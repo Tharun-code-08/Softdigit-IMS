@@ -54,9 +54,8 @@ export class ConfigAdminService {
     const search = query.search?.trim();
     const { take, skip, cursor } = prismaCursorArgs({ take: query.take ?? 20, cursor: query.cursor });
     // Listing tenants is the one cross-company read here; companies has forced RLS.
-    // Await inside run(): Prisma queries are lazy and take the context they execute in.
-    const rows = await TenantContext.run({ companyId: null, inRLSTx: false, systemAccess: true }, async () =>
-      await this.prisma.company.findMany({
+    const rows = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.company.findMany({
       take,
       skip,
       cursor,
