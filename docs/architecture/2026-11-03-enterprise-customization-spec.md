@@ -739,13 +739,16 @@ in `/me/config`, filtered by the user's `readRoles`.
 JwtAuthGuard          → authentication
 PermissionsGuard      → resource:action      (config cannot override)
 SubscriptionWriteGuard→ plan enforcement     (config cannot override)
-TenantRlsInterceptor  → tenant isolation
 ModuleEnabledGuard    → NEW: 403 MODULE_DISABLED if module not usable for this company
+TenantRlsInterceptor  → tenant isolation (interceptors run after all guards)
 Business logic        → reads resolved config; validates writes against it (§9.2)
 ```
 
 `ModuleEnabledGuard` closes a gap: hiding a module in the sidebar is not enough;
-its API must also refuse requests when the tenant has disabled it.
+its API must also refuse requests when the tenant has disabled it. Controllers
+opt in with `@RequiresModule('<key>')`. Because guards run before interceptors,
+the guard takes `companyId` from the authenticated `request.user` (the same
+source `TenantRlsInterceptor` uses), not from `TenantContext`.
 
 ### 9.2 API-Level Enforcement of Business Config
 
