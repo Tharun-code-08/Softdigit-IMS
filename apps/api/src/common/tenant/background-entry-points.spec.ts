@@ -7,10 +7,6 @@ import { join, relative } from 'path';
  * `TenantContext.runWithSystemAccess` for work across tenants. Without it, the
  * query falls back to implicit system access, which strict mode removes.
  */
-const PENDING: Record<string, string> = {
-  // Wrapped in #246 together with the reporter; remove once that merges.
-  'common/event-platform/event-relay.processor.ts': '#246',
-};
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -32,7 +28,6 @@ describe('background entry points set a TenantContext', () => {
 
   it('every processor wraps process() in an explicit TenantContext', () => {
     const missing = processors
-      .filter(({ file }) => !(file in PENDING))
       .filter(({ text }) => {
         const body = text.slice(text.indexOf('process('), text.indexOf('process(') + 400);
         return !/TenantContext\.(runWithSystemAccess|run)\(/.test(body);
