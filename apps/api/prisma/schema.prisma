@@ -4340,6 +4340,9 @@ model TenantModuleConfig {
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   shop    Shop?   @relation(fields: [shopId], references: [id], onDelete: Cascade)
 
+  // The migration creates this index with NULLS NOT DISTINCT, which Prisma cannot
+  // express; declaring it here stops `migrate dev` from generating a DROP for it.
+  @@unique([companyId, shopId, moduleKey], map: "tenant_module_configs_scope_key")
   @@index([companyId])
   @@map("tenant_module_configs")
 }
