@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Edit, Printer, Search, Star, Trash2, AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Check, Edit, Printer, Search, Star, Trash2, AlertTriangle, ChevronLeft, ChevronRight } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { cn } from '@/lib/cn';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -255,7 +255,7 @@ export function BarcodeSettingsSection() {
                       Loading registry items...
                     </TableCell>
                   </TableRow>
-                ) : !registry || registry.items.length === 0 ? (
+                ) : !registry?.items?.length ? (
                   <TableRow>
                     <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
                       No barcodes found matching the filters.

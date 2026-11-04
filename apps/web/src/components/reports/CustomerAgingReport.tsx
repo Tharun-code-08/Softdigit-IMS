@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, Fragment } from 'react';
 import { getCustomerAging, getRiskIcon, getRiskLabel, CustomerAgingResponse, CustomerAgingFilters } from '@/api/reports';
 import Loading from '@/components/Loading';
 import ErrorView from '@/components/Error';
@@ -141,8 +141,8 @@ export default function CustomerAgingReport({ shopId }: Props) {
                 </tr>
               ) : (
                 data.items.map((item) => (
-                  <>
-                    <tr key={item.customerId} className="hover:bg-muted">
+                  <Fragment key={item.customerId}>
+                    <tr className="hover:bg-muted">
                       <td className="px-6 py-4 text-sm font-medium text-foreground">{item.customerName}</td>
                       <td className="px-6 py-4 text-sm text-right font-medium text-green-600 dark:text-green-400">
                         ₹{(item.agingBuckets.current_0_30 / 100000).toFixed(2)}L
@@ -212,7 +212,7 @@ export default function CustomerAgingReport({ shopId }: Props) {
                         </td>
                       </tr>
                     )}
-                  </>
+                  </Fragment>
                 ))
               )}
             </tbody>
@@ -250,7 +250,7 @@ export default function CustomerAgingReport({ shopId }: Props) {
       {/* Key Insights */}
       {data.summary.overdueCustomers > 0 && (
         <div className="bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 rounded-lg p-4">
-          <h3 className="font-semibold text-red-900 mb-2 dark:text-red-300">⚠️ Attention Required</h3>
+          <h3 className="font-semibold text-red-900 mb-2 dark:text-red-300">Attention Required</h3>
           <p className="text-sm text-red-800 dark:text-red-300">
             {data.summary.overdueCustomers} customer(s) with overdue payments totaling ₹{(data.summary.totalOverdue / 100000).toFixed(1)}L.
             Collection action recommended.

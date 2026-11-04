@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm, useFieldArray, Controller } from 'react-hook-form';
 import { formResolver } from '@/lib/form-resolver';
@@ -18,13 +18,14 @@ import {
   X,
   Loader2,
   Download,
-} from 'lucide-react';
+} from '@/components/ui/icons';
 
 import { cn } from '@/lib/cn';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useAuthStore } from '@/store/authStore';
 import {
   useGoodsReceipts,
+  useGoodsReceipt,
   useCreateGoodsReceipt,
   useUpdateGoodsReceipt,
   usePostGoodsReceipt,
@@ -220,6 +221,9 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingGR, setEditingGR] = useState<GoodsReceipt | null>(null);
   const [viewingGR, setViewingGR] = useState<GoodsReceipt | null>(null);
+  const linkedReceipt = useGoodsReceipt(createOnly ? '' : searchParams.get('record') ?? '');
+  useEffect(() => { if (linkedReceipt.data) setViewingGR(linkedReceipt.data); }, [linkedReceipt.data]);
+  useEffect(() => { if (linkedReceipt.isError) toast.error('This receipt is unavailable or you do not have access.'); }, [linkedReceipt.isError]);
   const [postTarget, setPostTarget] = useState<GoodsReceipt | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<GoodsReceipt | null>(null);
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
@@ -257,17 +261,18 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
   const items: GoodsReceipt[] = data?.items ?? [];
   const meta = data?.meta ?? { total: 0, page: 1, limit: PAGE_SIZE, totalPages: 1 };
 
-  const debounceTimer = useState<ReturnType<typeof setTimeout> | null>(null);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current); }, []);
   const handleSearchChange = useCallback(
     (value: string) => {
       setSearch(value);
-      if (debounceTimer[0]) clearTimeout(debounceTimer[0]);
-      debounceTimer[0] = setTimeout(() => {
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = setTimeout(() => {
         setDebouncedSearch(value);
         setPage(1);
       }, 400);
     },
-    [debounceTimer],
+    [],
   );
 
   const form = useForm<GRFormValues>({

@@ -9,6 +9,11 @@
 ## 0. Revision Log
 
 **Revision 2 (2026-11-04)** — addresses the architecture review on PR #174.
+This version supersedes the partial reconciliation merged in PR #182, which kept
+the five-level merge, the undefined `role_ui_overrides` table, `/admin/tenants`,
+`/me/sidebar` and `UserConfigOverride`. Its additions (guard execution order,
+API-level field enforcement, custom field lifecycle) are covered in §9.1, §9.2
+and §4.5. GitHub issues #147–#185 are written against this version.
 
 | Change | Section |
 |---|---|
