@@ -4,6 +4,7 @@ import type { RequestUser } from '../types/request-user';
 import { TenantContext } from '../tenant/tenant-context';
 import { compileSnapshot } from './config-snapshot';
 import type { ConfigResolverService, ResolvedConfig } from './config-resolver.service';
+import { ModuleAccessService } from './module-access.service';
 import { ModuleEnabledGuard } from './module-enabled.guard';
 import { ModuleKey } from './module-registry';
 import { ModuleRegistryService } from './module-registry.service';
@@ -45,8 +46,7 @@ function setup(config: ResolvedConfig = resolved()) {
   };
   const guard = new ModuleEnabledGuard(
     new Reflector(),
-    resolver as unknown as ConfigResolverService,
-    new ModuleRegistryService(),
+    new ModuleAccessService(resolver as unknown as ConfigResolverService, new ModuleRegistryService()),
   );
   return { guard, resolver, seen };
 }

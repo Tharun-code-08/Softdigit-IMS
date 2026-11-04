@@ -39,9 +39,10 @@ const EXEMPT: Record<string, string> = {
   WhatsAppWebhookController: 'provider webhook',
   LinkController: 'WhatsApp account link',
   AiSettingsController: 'assistant settings',
-  // Public token portals have no tenant user; the company comes from the token.
-  SupplierPortalController: 'public portal (follow-up: check config by token company)',
-  QuotationPortalController: 'public portal (follow-up: check config by token company)',
+  // Public token portals have no tenant user. Their services check the module
+  // with ModuleAccessService, using the company the link token belongs to.
+  SupplierPortalController: 'public portal; SupplierPortalService checks supplier-portal',
+  QuotationPortalController: 'public portal; QuotationPortalService checks sales-quotations',
 };
 
 function controllerFiles(dir: string): string[] {
