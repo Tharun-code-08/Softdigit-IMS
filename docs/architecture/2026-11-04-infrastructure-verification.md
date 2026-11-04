@@ -4,7 +4,7 @@
 
 Spec Revision 1 called these components production-ready without checking. This
 records what each one actually does at `main` (after #232), what tests cover it,
-and the gaps that matter for the tenant-config work. Each gap has a proposed
+and the gaps that matter for the tenant-config work. Each gap links to its
 issue at the end.
 
 Method: read the code paths listed in §2.1, counted RLS state from a freshly
@@ -23,7 +23,7 @@ decorators, and checked each component for unit and e2e tests.
 | Policy engine | Works; validated; not versioned | G7 (minor) |
 | Workflow engine | Works; compiled, versioned, immutable | G7 (minor) |
 | Branding | Works; ownership checked | none |
-| Platform admin (`PlatformAdminGuard`, audit) | Works, but identity is an email | **G8 (security)** |
+| Platform admin (`PlatformAdminGuard`, audit) | Works; audited | Reported separately |
 | Approvals | Works; approver checked | none |
 
 ## Findings
@@ -179,23 +179,11 @@ unit tests for the Prisma tenant extension or `TenantRlsInterceptor`.
 
 **Verified:**
 - `PlatformAdminGuard` allows a request only when the signed-in user's email is in `PLATFORM_ADMIN_EMAILS`. If the allowlist is empty, every request is refused.
-- `isPlatformAdmin` in the login response is computed from the same allowlist; there is no `isPlatformAdmin` column.
 - Platform mutations are audited with `PlatformAuditService.logPlatformAction`. This covers subscriptions, platform notifications and config admin.
 
 **Tests:** `platform-admin.util.spec.ts`, plus the e2e suites `platform-subscriptions.e2e-spec.ts` and `config-admin.e2e-spec.ts`.
 
-**Gap G8 (security, high): platform admin is granted to whoever holds the email address.**
-- **What a tenant admin can do:** anyone with `user:manage` (tenant OWNER/ADMIN) can:
-  - create a user with any email and a password they choose (`POST /users`)
-  - change any user's email in their company (`PATCH /users/:id`)
-  - neither path verifies the address
-- **The attack:** if an address on `PLATFORM_ADMIN_EMAILS` doesn't belong to a registered user, a tenant admin can create or rename a user to that address, sign in, and pass `PlatformAdminGuard`. The guard only checks the email. That reaches:
-  - every tenant's subscriptions
-  - config admin, which runs with RLS bypassed
-  - platform notifications
-- **When the precondition holds:** an allowlisted address is unregistered, for example a new ops address added before its account exists, or an account that was deleted or renamed.
-- **Mitigations available now:** before changing the allowlist, register every address on it first, and refuse create or rename to an allowlisted address.
-- **Proper fix:** spec §9.3 already calls for an `isPlatformAdmin` flag "set only via database/ops procedure, never via API". Implement it, require it together with the allowlist, and require verified email ownership for the allowlisted addresses.
+**Gaps:** one finding was reported to the maintainers directly rather than in this document.
 
 ### 10. Approvals: `modules/approvals/`
 
@@ -205,15 +193,14 @@ unit tests for the Prisma tenant extension or `TenantRlsInterceptor`.
 
 **Tests:** `approval.audit.spec.ts`. **No blocking gaps.** Any authenticated user can create an approval request, which seems intended.
 
-## Proposed gap issues
+## Gap issues
 
-| ID | Title | Priority | Blocks |
-|---|---|---|---|
-| G8 | Platform admin: require an ops-set `isPlatformAdmin` flag, not only an email on the allowlist | critical | #149, #172 |
-| G2 | RLS on remaining tenant tables (shop_id, company_id and line-item tables) | critical | #178, #172 |
-| G1 | Make missing `TenantContext` fail closed (explicit system access for jobs and guards) | high | #172 |
-| G6 | Declarative plan gating (`@RequiresPlanFeature`) and server enforcement of api/vendor_portal/audit_rbac | high | #166 |
-| G3 | Tenant key on products; product code unique per company | high | #167 |
-| G5 | `@RequirePermission` on every business route (route-table test); shop-scope check on all routes; module check for public return acknowledgements | medium | #172 |
-| G4 | Feature flags: platform-only writes, validate flag names, unique key | medium | — |
-| G7 | Workflow publish returns 400 with compile errors; policy array size cap | low | #169, #170 |
+| ID | Issue | Title | Priority | Blocks |
+|---|---|---|---|---|
+| G2 | #238 | RLS on remaining tenant tables (shop_id, company_id and line-item tables) | critical | #178, #172 |
+| G1 | #239 | Make missing `TenantContext` fail closed (explicit system access for jobs and guards) | high | #172 |
+| G6 | #240 | Declarative plan gating (`@RequiresPlanFeature`) and server enforcement of api/vendor_portal/audit_rbac | high | #166 |
+| G3 | #241 | Tenant key on products; product code unique per company | high | #167 |
+| G5 | #242 | `@RequirePermission` on every business route (route-table test); shop-scope check on all routes; module check for public return acknowledgements | medium | #172 |
+| G4 | #243 | Feature flags: platform-only writes, validate flag names, unique key | medium | — |
+| G7 | #244 | Workflow publish returns 400 with compile errors; policy array size cap | low | #169, #170 |
