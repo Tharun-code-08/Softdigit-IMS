@@ -18,6 +18,8 @@ const EXEMPT: Record<string, string> = {
   BillingWebhookController: 'payment provider webhook',
   PlatformSubscriptionsController: 'platform admin',
   PlatformNotificationController: 'platform admin',
+  ConfigAdminController: 'platform admin (tenant config)',
+  MeConfigController: 'the user\'s own resolved config and preferences',
   // Infrastructure.
   HealthController: 'health checks',
   MetricsController: 'metrics scrape',
