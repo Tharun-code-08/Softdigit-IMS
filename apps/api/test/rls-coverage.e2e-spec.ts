@@ -1,7 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
-import { AuditAction, PlatformNotificationCategory, PlatformNotificationSeverity } from '@prisma/client';
+import { AuditAction, BillingCycle, PlatformNotificationCategory, PlatformNotificationSeverity, SubscriptionPlan } from '@prisma/client';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { AuditService } from '../src/modules/audit/audit.service';
+import { SubscriptionService } from '../src/modules/billing/subscription.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { seedWorkflowMasterData } from './helpers/workflow-fixture';
@@ -202,5 +203,42 @@ describe('Row-level security coverage (e2e)', () => {
     await expect(
       asTenant(a.companyId, () => prisma.userInvitation.create({ data: invite(null, b.user.id, `${tag}-forged@e2e.local`) })),
     ).rejects.toThrow(/row-level security/);
+  });
+
+  it('keeps Google onboarding sessions platform-only, and the payment check still sees them from a tenant request', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const tag = `rls-intent-${Date.now()}`;
+    await TenantContext.runWithSystemAccess(() =>
+      prisma.signupIntent.create({
+        data: {
+          plan: SubscriptionPlan.PRO,
+          billingCycle: BillingCycle.MONTHLY,
+          amountPaise: 39_900,
+          pricingVersion: 'test',
+          sessionHash: `${tag}-session`,
+          stateHash: `${tag}-state`,
+          nonceHash: `${tag}-nonce`,
+          oauthExpiresAt: new Date(Date.now() + 600_000),
+          expiresAt: new Date(Date.now() + 3_600_000),
+          companyId: a.companyId,
+          orderId: `${tag}-order`,
+        },
+      }),
+    );
+
+    // Not visible to a tenant, not even the company it was for, and not writable.
+    expect(await asTenant(a.companyId, () => prisma.signupIntent.count({ where: { orderId: `${tag}-order` } }))).toBe(0);
+    await expect(
+      asTenant(a.companyId, () =>
+        prisma.signupIntent.updateMany({ where: { orderId: `${tag}-order` }, data: { linkAttempts: 99 } }),
+      ),
+    ).resolves.toEqual({ count: 0 });
+
+    // The billing upgrade route runs as the tenant; it must still refuse an onboarding order.
+    const subscriptions = app.get(SubscriptionService);
+    expect(await asTenant(a.companyId, () => subscriptions.isOnboardingOrder(`${tag}-order`))).toBe(true);
+    expect(await asTenant(a.companyId, () => subscriptions.isOnboardingOrder(`${tag}-other`))).toBe(false);
+    expect(await asTenant(a.companyId, () => subscriptions.applyBoundPayment(`${tag}-order`, 'pay_x'))).toBeNull();
   });
 });

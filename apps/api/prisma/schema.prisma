@@ -1238,7 +1238,7 @@ model StoreClosingSession {
 
 model StockCountSession {
   id            String           @id @default(uuid()) @db.Uuid
-  sessionNumber String           @unique @map("session_number")
+  sessionNumber String           @map("session_number")
   companyId     String           @map("company_id") @db.Uuid
   shopId        String           @map("shop_id") @db.Uuid
   status        StockCountStatus @default(OPEN)
@@ -1262,6 +1262,8 @@ model StockCountSession {
   items StockCountItem[]
 
   @@index([companyId, status])
+  /// Numbers come from a per-shop document series (STC), so they repeat across shops.
+  @@unique([shopId, sessionNumber])
   @@index([shopId])
   @@map("stock_count_sessions")
 }

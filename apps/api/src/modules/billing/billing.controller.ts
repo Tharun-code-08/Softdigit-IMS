@@ -177,7 +177,7 @@ export class BillingController {
     if (!payment || payment.status !== 'paid') {
       throw new BadRequestException('Payment not verified');
     }
-    if (await this.prisma.signupIntent.findUnique({ where: { orderId } })) {
+    if (await this.subscriptions.isOnboardingOrder(orderId)) {
       throw new BadRequestException('Complete this payment through its Google onboarding session.');
     }
     if (payment.consumedAt) {
