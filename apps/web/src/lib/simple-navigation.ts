@@ -25,6 +25,7 @@ export const TOOL_COPY: Record<string, [string, string]> = {
   '/supplier-payments': ['Pay suppliers', 'Record payments made to suppliers'],
   '/quotations': ['Price quotes', 'Prepare a price offer for a customer'],
   '/sales': ['Customer orders', 'Track what your customers have ordered'],
+  '/pos': ['Point of sale', 'Complete a customer sale at the counter'],
   '/invoices': ['Customer bills', 'Create and manage customer invoices'],
   '/payments': ['Customer payments', 'Record money received from customers'],
   '/eway-bills': ['Transport documents', 'Manage E-Way Bills for moving goods'],
@@ -55,7 +56,7 @@ export function visibleTools(user: AuthUser | null | undefined, config?: MeConfi
 export const TOOL_GROUPS = [
   { id: 'stock', label: 'Stock & products', description: 'Keep track of your items.', paths: ['/products', '/warehouse', '/goods-receipts', '/goods-issues', '/stock-transfers', '/storage-locations', '/barcode-print'] },
   { id: 'buying', label: 'Buying', description: 'Order items, receive deliveries and pay suppliers.', paths: ['/purchase-orders', '/goods-receipts', '/returns', '/rfqs', '/contracts', '/supplier-bills', '/supplier-payments', '/supplier-portal'] },
-  { id: 'selling', label: 'Selling', description: 'Manage customer orders, bills and payments.', paths: ['/sales', '/quotations', '/invoices', '/payments', '/goods-issues', '/eway-bills'] },
+  { id: 'selling', label: 'Selling', description: 'Manage customer orders, bills and payments.', paths: ['/pos', '/sales', '/quotations', '/invoices', '/payments', '/goods-issues', '/eway-bills'] },
   { id: 'people', label: 'People', description: 'The people you buy from and sell to.', paths: ['/customers', '/suppliers'] },
   { id: 'review', label: 'Reports & other tools', description: 'Check progress and review requests.', paths: ['/reports', '/approvals', '/platform/subscriptions'] },
 ];
