@@ -69,6 +69,7 @@ const SalesOrderDetailPage = lazyPage(
 );
 const WarehousePage = lazyPage(() => import('@/pages/WarehousePage'), 'WarehousePage');
 const StoreClosingPage = lazyPage(() => import('@/pages/StoreClosingPage'), 'StoreClosingPage');
+const StocktakePage = lazyPage(() => import('@/pages/StocktakePage'), 'StocktakePage');
 const InvoicesPage = lazyPage(() => import('@/pages/InvoicesPage'), 'InvoicesPage');
 const PaymentsPage = lazyPage(() => import('@/pages/PaymentsPage'), 'PaymentsPage');
 const SupplierBillsPage = lazyPage(() => import('@/pages/SupplierBillsPage'), 'SupplierBillsPage');
@@ -416,6 +417,7 @@ export function AppRoutes() {
           <Route path="/eway-bills/new" element={<Protected><EwayBillsPage createOnly /></Protected>} />
           <Route path="/warehouse" element={<Protected><WarehousePage /></Protected>} />
           <Route path="/store-closing" element={<Protected><StoreClosingPage /></Protected>} />
+          <Route path="/stocktakes" element={<Protected><StocktakePage /></Protected>} />
           <Route path="/supplier-bills" element={<Protected><SupplierBillsPage /></Protected>} />
           <Route path="/supplier-payments" element={<Protected><SupplierPaymentsPage /></Protected>} />
           <Route path="/stock-transfers" element={<Protected><StockTransfersPage /></Protected>} />
