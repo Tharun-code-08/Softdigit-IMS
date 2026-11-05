@@ -49,6 +49,7 @@
     "lint": "npm run lint --workspace=api --if-present && npm run lint --workspace=web --if-present && npm run lint --workspace=admin --if-present",
     "check:runtime-health": "node scripts/runtime-health-check.mjs",
     "check:bundle-budget": "node scripts/check-web-bundle-budget.mjs",
+    "ci:local": "bash scripts/ci-local.sh",
     "check:api-slo": "node scripts/check-api-slo.mjs",
     "dev:admin": "npm run dev --workspace=admin"
   },
