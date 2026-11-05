@@ -92,6 +92,13 @@ export class ConfigAdminController {
     return this.admin.resetDraft(companyId, shopId, key, query.revision, actor);
   }
 
+  @Post(':companyId/draft/import')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Load an exported file or a template into the drafts. Never publishes: preview and publish it afterwards' })
+  importDraft(@Param('companyId', uuid) companyId: string, @Body() body: unknown, @CurrentUser() actor: RequestUser) {
+    return this.admin.importDraft(companyId, body, actor);
+  }
+
   @Post(':companyId/draft/preview')
   @HttpCode(200)
   @ApiOperation({ summary: 'Compile the drafts without publishing: snapshot, diff and every validation issue' })
@@ -115,6 +122,16 @@ export class ConfigAdminController {
   @ApiOperation({ summary: 'One published version including its snapshot' })
   getVersion(@Param('companyId', uuid) companyId: string, @Param('version', ParseIntPipe) version: number) {
     return this.admin.getVersion(companyId, version);
+  }
+
+  @Get(':companyId/versions/:version/export')
+  @ApiOperation({ summary: 'A published version as a portable file: module and field keys, no company data or ids' })
+  exportVersion(
+    @Param('companyId', uuid) companyId: string,
+    @Param('version', ParseIntPipe) version: number,
+    @CurrentUser() actor: RequestUser,
+  ) {
+    return this.admin.exportVersion(companyId, version, actor);
   }
 
   @Get(':companyId/versions/:from/diff/:to')

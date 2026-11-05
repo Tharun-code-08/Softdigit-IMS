@@ -8,6 +8,7 @@ const TABS: [string, string][] = [
   ['', 'Overview'],
   ['modules', 'Modules'],
   ['custom-fields', 'Custom fields'],
+  ['templates', 'Templates & files'],
   ['publish', 'Preview & publish'],
   ['versions', 'Versions'],
   ['effective', 'Effective config'],
