@@ -61,6 +61,7 @@ const QuotationPortalPage = lazyPage(
 );
 const InviteAcceptPage = lazyPage(() => import('@/pages/InviteAcceptPage'), 'InviteAcceptPage');
 const SalesPage = lazyPage(() => import('@/pages/SalesPage'), 'SalesPage');
+const PosPage = lazyPage(() => import('@/pages/PosPage'), 'PosPage');
 const SalesOrderDetailPage = lazyPage(
   () => import('@/pages/SalesOrderDetailPage'),
   'SalesOrderDetailPage',
@@ -317,6 +318,16 @@ export function AppRoutes() {
               <Protected>
                 <TrialFeatureGate subscription={subscription} feature="supplierPortal">
                   <SupplierPortalPage />
+                </TrialFeatureGate>
+              </Protected>
+            }
+          />
+          <Route
+            path="/pos"
+            element={
+              <Protected>
+                <TrialFeatureGate subscription={subscription} feature="invoices">
+                  <PosPage />
                 </TrialFeatureGate>
               </Protected>
             }

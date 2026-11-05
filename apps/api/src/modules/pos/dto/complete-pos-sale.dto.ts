@@ -1,0 +1,80 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  ArrayMinSize,
+  IsArray,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+
+export class PosSaleLineDto {
+  @ApiProperty()
+  @IsUUID()
+  productId!: string;
+
+  @ApiProperty()
+  @Type(() => Number)
+  @Min(0.0001)
+  quantity!: number;
+
+  @ApiPropertyOptional({ description: 'Discount amount for this line; price and GST are server-derived.' })
+  @IsOptional()
+  @Type(() => Number)
+  @Min(0)
+  discountAmount?: number;
+}
+
+export class PosPaymentDto {
+  @ApiProperty({ description: 'Configured payment method, e.g. CASH, UPI, CARD.' })
+  @IsString()
+  method!: string;
+
+  @ApiProperty()
+  @Type(() => Number)
+  @Min(0.01)
+  amount!: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  reference?: string;
+}
+
+export class CompletePosSaleDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  shopId?: string;
+
+  @ApiPropertyOptional({ description: 'Omit for the shop walk-in customer.' })
+  @IsOptional()
+  @IsUUID()
+  customerId?: string;
+
+  @ApiProperty({ type: [PosSaleLineDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => PosSaleLineDto)
+  lines!: PosSaleLineDto[];
+
+  @ApiProperty({ type: [PosPaymentDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => PosPaymentDto)
+  payments!: PosPaymentDto[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  remarks?: string;
+
+  @ApiPropertyOptional({ description: 'Retries with this key return the original sale.' })
+  @IsOptional()
+  @IsString()
+  idempotencyKey?: string;
+}

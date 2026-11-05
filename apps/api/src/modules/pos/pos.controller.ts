@@ -1,0 +1,23 @@
+import { Body, Controller, Headers, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import type { RequestUser } from '../../common/types/request-user';
+import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { CompletePosSaleDto } from './dto/complete-pos-sale.dto';
+import { PosService } from './pos.service';
+
+@ApiTags('pos')
+@ApiBearerAuth()
+@RequiresModule('invoices')
+@Controller('pos')
+export class PosController {
+  constructor(private readonly pos: PosService) {}
+
+  @Post('sales')
+  @RequirePermission('shop:write')
+  @ApiOperation({ summary: 'Complete a POS sale with invoice, stock and payment records atomically' })
+  completeSale(@CurrentUser() user: RequestUser, @Body() dto: CompletePosSaleDto, @Headers('x-idempotency-key') headerKey?: string) {
+    return this.pos.completeSale(user, { ...dto, idempotencyKey: dto.idempotencyKey ?? headerKey });
+  }
+}
