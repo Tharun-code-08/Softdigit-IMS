@@ -12,6 +12,7 @@ and everyday commands. Everything else lives here.
 | [Runbook](RUNBOOK.md) | Operating production: health checks, incidents, restarts, recovery |
 | [Rollback walkthrough](deploy-rollback-demo.md) | How `scripts/deploy.sh` rolls back, and how to re-verify it |
 | [Hardening operations](hardening-operations-runbook.md) | Permission matrix, rate limits and other security operations |
+| [First client pilot](first-client-pilot-checklist.md) | Taking the first client live on tenant configuration, and the regression suite behind it |
 
 ## Backups and recovery
 
