@@ -1,0 +1,51 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { StoreClosingStatus } from '@prisma/client';
+import type { RequestUser } from '../../common/types/request-user';
+import { assertShopScope } from '../../common/utils/shop-scope';
+import { asMoney, roundMoney } from '../../common/utils/money';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import type { CreateClosingDto, RejectClosingDto, SubmitClosingDto } from './dto/store-closing.dto';
+
+function day(value?: string) { const date = value ? new Date(value) : new Date(); date.setUTCHours(0, 0, 0, 0); return date; }
+function nextDay(date: Date) { const end = new Date(date); end.setUTCDate(end.getUTCDate() + 1); return end; }
+
+@Injectable()
+export class StoreClosingService {
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+
+  async create(user: RequestUser, dto: CreateClosingDto) {
+    const shopId = user.shopId;
+    if (!shopId || !user.companyId) throw new BadRequestException('A company-linked shop is required');
+    assertShopScope(user, shopId);
+    const closingDate = day(dto.closingDate);
+    const existing = await this.prisma.storeClosingSession.findUnique({ where: { shopId_closingDate: { shopId, closingDate } } });
+    if (existing) return existing;
+    const previous = await this.prisma.storeClosingSession.findFirst({ where: { shopId, status: StoreClosingStatus.COMPLETED, closingDate: { lt: closingDate }, actualCash: { not: null } }, orderBy: { closingDate: 'desc' }, select: { actualCash: true } });
+    return this.prisma.storeClosingSession.create({ data: { companyId: user.companyId, shopId, closingDate, openingCash: dto.openingCash ?? previous?.actualCash ?? 0 } });
+  }
+
+  async list(user: RequestUser, shopId?: string) { const target = shopId ?? user.shopId; if (!target) throw new BadRequestException('shopId is required'); assertShopScope(user, target); return this.prisma.storeClosingSession.findMany({ where: { shopId: target }, orderBy: { closingDate: 'desc' }, take: 100 }); }
+
+  async submit(user: RequestUser, id: string, dto: SubmitClosingDto) {
+    const session = await this.get(user, id);
+    if (![StoreClosingStatus.DRAFT, StoreClosingStatus.REJECTED].includes(session.status as 'DRAFT' | 'REJECTED')) throw new BadRequestException('This store day cannot be submitted');
+    const from = session.closingDate; const to = nextDay(from);
+    const payments = await this.prisma.paymentReceipt.findMany({ where: { shopId: session.shopId, receiptDate: { gte: from, lt: to } }, select: { method: true, amount: true } });
+    const totals: Record<string, number> = {};
+    for (const payment of payments) { const method = (payment.method ?? 'OTHER').trim().toUpperCase() || 'OTHER'; totals[method] = (totals[method] ?? 0) + Number(payment.amount); }
+    const cashSales = roundMoney(asMoney(totals.CASH ?? 0));
+    const expectedCash = roundMoney(asMoney(session.openingCash).add(cashSales).sub(session.cashRefunds).sub(session.cashExpenses).add(session.cashDeposits).sub(session.cashWithdrawals));
+    const actualCash = roundMoney(asMoney(dto.actualCash)); const variance = roundMoney(actualCash.sub(expectedCash));
+    if (!variance.eq(0) && !dto.varianceReason?.trim()) throw new BadRequestException('A discrepancy reason is required when cash variance exists');
+    return this.prisma.$transaction(async (tx) => tx.storeClosingSession.update({ where: { id }, data: { status: StoreClosingStatus.PENDING_APPROVAL, submittedById: user.id, paymentTotals: totals, cashSales, expectedCash, actualCash, variance, varianceReason: dto.varianceReason?.trim() || null } }));
+  }
+
+  async approve(user: RequestUser, id: string) { if (!['OWNER', 'ADMIN'].includes(String(user.role))) throw new ForbiddenException('Only an owner or admin may approve a closing'); const session = await this.get(user, id); if (session.status !== StoreClosingStatus.PENDING_APPROVAL) throw new BadRequestException('Closing is not awaiting approval'); if (session.submittedById === user.id) throw new BadRequestException('Self-approval is not allowed'); return this.prisma.storeClosingSession.update({ where: { id }, data: { status: StoreClosingStatus.APPROVED, approvedById: user.id, approvedAt: new Date() } }); }
+
+  async reject(user: RequestUser, id: string, dto: RejectClosingDto) { if (!['OWNER', 'ADMIN'].includes(String(user.role))) throw new ForbiddenException('Only an owner or admin may reject a closing'); const session = await this.get(user, id); if (session.status !== StoreClosingStatus.PENDING_APPROVAL) throw new BadRequestException('Closing is not awaiting approval'); return this.prisma.storeClosingSession.update({ where: { id }, data: { status: StoreClosingStatus.REJECTED, rejectedAt: new Date(), rejectionReason: dto.reason } }); }
+
+  async complete(user: RequestUser, id: string) { const session = await this.get(user, id); if (session.status === StoreClosingStatus.COMPLETED) return session; if (session.status !== StoreClosingStatus.APPROVED) throw new BadRequestException('Only an approved closing can be finalized'); return this.prisma.$transaction(async (tx) => { const updated = await tx.storeClosingSession.updateMany({ where: { id, status: StoreClosingStatus.APPROVED }, data: { status: StoreClosingStatus.COMPLETED, completedAt: new Date() } }); if (updated.count !== 1) throw new ConflictException('Closing was finalized concurrently'); return tx.storeClosingSession.findUniqueOrThrow({ where: { id } }); }); }
+
+  private async get(user: RequestUser, id: string) { const session = await this.prisma.storeClosingSession.findUnique({ where: { id } }); if (!session) throw new NotFoundException('Store closing session not found'); assertShopScope(user, session.shopId); return session; }
+}

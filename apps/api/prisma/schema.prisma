@@ -420,6 +420,7 @@ model Company {
   aiPromptHistory    AiPromptHistory[]
   aiUsageLogs        AiUsageLog[]
   agentTasks         AgentTask[]
+  storeClosingSessions StoreClosingSession[]
 
   @@map("companies")
 }
@@ -574,6 +575,7 @@ model Shop {
   lowStockAlerts        LowStockAlert[]
   ewayBills             EwayBill[]
   inventoryLots         InventoryLot[]
+  storeClosingSessions  StoreClosingSession[]
 
   // Enterprise Configuration
   tenantModuleConfigs TenantModuleConfig[]
@@ -1189,6 +1191,49 @@ enum StockCountStatus {
   REVIEW
   APPROVED
   CANCELLED
+}
+
+enum StoreClosingStatus {
+  DRAFT
+  SUBMITTED
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  COMPLETED
+}
+
+model StoreClosingSession {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @map("company_id") @db.Uuid
+  shopId String @map("shop_id") @db.Uuid
+  closingDate DateTime @map("closing_date") @db.Date
+  status StoreClosingStatus @default(DRAFT)
+  openingCash Decimal @default(0) @map("opening_cash") @db.Decimal(14, 2)
+  cashSales Decimal @default(0) @map("cash_sales") @db.Decimal(14, 2)
+  cashRefunds Decimal @default(0) @map("cash_refunds") @db.Decimal(14, 2)
+  cashExpenses Decimal @default(0) @map("cash_expenses") @db.Decimal(14, 2)
+  cashDeposits Decimal @default(0) @map("cash_deposits") @db.Decimal(14, 2)
+  cashWithdrawals Decimal @default(0) @map("cash_withdrawals") @db.Decimal(14, 2)
+  expectedCash Decimal @default(0) @map("expected_cash") @db.Decimal(14, 2)
+  actualCash Decimal? @map("actual_cash") @db.Decimal(14, 2)
+  variance Decimal @default(0) @db.Decimal(14, 2)
+  paymentTotals Json? @map("payment_totals")
+  varianceReason String? @map("variance_reason")
+  submittedById String? @map("submitted_by") @db.Uuid
+  approvedById String? @map("approved_by") @db.Uuid
+  approvedAt DateTime? @map("approved_at") @db.Timestamptz(6)
+  rejectedAt DateTime? @map("rejected_at") @db.Timestamptz(6)
+  rejectionReason String? @map("rejection_reason")
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop Shop @relation(fields: [shopId], references: [id])
+
+  @@unique([shopId, closingDate])
+  @@index([companyId, status, closingDate])
+  @@map("store_closing_sessions")
 }
 
 model StockCountSession {
