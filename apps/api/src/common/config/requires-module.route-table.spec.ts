@@ -12,6 +12,7 @@ import { REQUIRES_MODULE_KEY } from './requires-module.decorator';
 const EXEMPT: Record<string, string> = {
   // Identity, billing, platform and personal routes (spec §9.1).
   AuthController: 'sign-in and session',
+  GoogleOnboardingController: 'public sign-up before a company exists',
   UsersController: 'user admin and /users/me',
   DeviceRegistrationController: 'personal devices',
   BillingController: 'subscription billing must stay reachable',

@@ -16,7 +16,8 @@ describe('Google identity verification', () => {
   }
   let codeExchange: jest.SpyInstance;
   beforeEach(() => {
-    codeExchange = jest.spyOn(OAuth2Client.prototype, 'getToken').mockResolvedValue({ tokens: { id_token: token() }, res: null } as any);
+    // getToken is overloaded (callback and promise forms), so jest can't infer which one is mocked.
+    codeExchange = (jest.spyOn(OAuth2Client.prototype, 'getToken') as jest.SpyInstance).mockResolvedValue({ tokens: { id_token: token() }, res: null });
     jest.spyOn(OAuth2Client.prototype, 'getFederatedSignonCertsAsync').mockResolvedValue({ certs: { 'test-key': publicKey.export({ type: 'spki', format: 'pem' }).toString() }, format: 'PEM' } as any);
   });
   afterEach(() => jest.restoreAllMocks());

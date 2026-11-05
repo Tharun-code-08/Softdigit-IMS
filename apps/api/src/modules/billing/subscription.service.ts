@@ -399,9 +399,22 @@ export class SubscriptionService {
    * in-app upgrade checkout), so the plan activates even if the browser never
    * calls /billing/upgrade. Returns the company id when this call activated it.
    */
+  /**
+   * Whether `orderId` belongs to a Google onboarding session, which has its own
+   * expiry, identity, membership and amount checks and must not be applied here.
+   * signup_intents is platform data (RLS: system access only), so this looks
+   * with system access: inside a tenant's request it would otherwise see nothing
+   * and let the payment through this path.
+   */
+  async isOnboardingOrder(orderId: string): Promise<boolean> {
+    const intent = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.signupIntent.findUnique({ where: { orderId }, select: { id: true } }),
+    );
+    return intent !== null;
+  }
+
   async applyBoundPayment(orderId: string, paymentId: string): Promise<string | null> {
-    // Google onboarding has its own expiry, identity, membership and amount checks.
-    if (await this.prisma.signupIntent.findUnique({ where: { orderId } })) return null;
+    if (await this.isOnboardingOrder(orderId)) return null;
     const payment = await this.prisma.subscriptionPayment.findUnique({
       where: { razorpayOrderId: orderId },
     });
