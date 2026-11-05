@@ -4,6 +4,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { CreateSalesOrderDto } from './dto/create-sales-order.dto';
+import { FulfillSalesOrderItemDto } from './dto/fulfill-sales-order-item.dto';
 import { ListSalesOrdersDto } from './dto/list-sales-orders.dto';
 import { UpdateSalesOrderDto } from './dto/update-sales-order.dto';
 import { SalesOrdersService } from './sales-orders.service';
@@ -101,5 +102,20 @@ export class SalesOrdersController {
   @ApiResponse({ status: 422, description: 'Insufficient stock for one or more lines.' })
   fulfill(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.salesOrders.fulfill(user, id);
+  }
+
+  @RequirePermission('shop:write')
+  @Post(':id/items/:itemId/fulfill')
+  @ApiOperation({ summary: 'Ship part of one line of a CONFIRMED sales order (issues stock); the rest stays on backorder' })
+  @ApiResponse({ status: 200, description: 'Sales order with fulfillmentStatus PARTIAL, or FULL once every line is shipped.' })
+  @ApiResponse({ status: 400, description: 'More than remains on the line, or not enough stock.' })
+  @ApiResponse({ status: 409, description: 'The line was shipped concurrently; retry.' })
+  fulfillItem(
+    @CurrentUser() user: RequestUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('itemId', new ParseUUIDPipe()) itemId: string,
+    @Body() dto: FulfillSalesOrderItemDto,
+  ) {
+    return this.salesOrders.fulfillItem(user, id, itemId, dto.quantity);
   }
 }
