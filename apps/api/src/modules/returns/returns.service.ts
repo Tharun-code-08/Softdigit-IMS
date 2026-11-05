@@ -20,6 +20,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { ReturnImageStorageService } from '../../common/upload/return-image-storage.service';
 import { assertNotFuture } from '../../common/utils/date-guards';
 import { asMoney, roundMoney } from '../../common/utils/money';
+import { computeSalesOrderLineTotals } from '../../common/utils/sales-order-gst';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -144,8 +145,10 @@ export class ReturnsService {
   /**
    * A customer return must belong to the shop and customer, and when it names
    * an invoice or sales order, each line must be a product that was sold on it,
-   * within the quantity not yet returned and at no more than the sold price.
-   * Returns the sales order the return is checked against (or null).
+   * within the quantity not yet returned and at no more than the net price it
+   * was sold at (after the line discount). Returns the sales order the return is
+   * checked against, with each product's GST rates and the sale's supply type,
+   * so the return reverses GST exactly as it was charged.
    */
   private async assertCustomerReturnAgainstSale(shopId: string, dto: CreateCustomerReturnDto) {
     const customer = await this.prisma.customer.findUnique({
@@ -173,7 +176,7 @@ export class ReturnsService {
       }
       salesOrderId = salesOrderId ?? invoice.salesOrderId;
     }
-    if (!salesOrderId) return null;
+    if (!salesOrderId) return { salesOrderId: null, gst: null };
 
     const so = await this.prisma.salesOrderHeader.findUnique({
       where: { id: salesOrderId },
@@ -181,7 +184,10 @@ export class ReturnsService {
         shopId: true,
         customerId: true,
         status: true,
-        items: { select: { productId: true, quantity: true, unitPrice: true } },
+        gstSupplyType: true,
+        items: {
+          select: { productId: true, quantity: true, unitPrice: true, discountAmount: true, cgstRate: true, sgstRate: true, igstRate: true },
+        },
       },
     });
     if (!so || so.shopId !== shopId || so.customerId !== dto.customerId) {
@@ -191,12 +197,21 @@ export class ReturnsService {
       throw new BadRequestException('Cannot return against a draft or cancelled sales order');
     }
 
-    const sold = new Map<string, { qty: Prisma.Decimal; maxPrice: Prisma.Decimal }>();
+    type SoldLine = { qty: Prisma.Decimal; maxPrice: Prisma.Decimal; cgstRate: number; sgstRate: number; igstRate: number };
+    const sold = new Map<string, SoldLine>();
     for (const line of so.items) {
       const prev = sold.get(line.productId);
+      // Net pre-tax price per unit after the line discount: what the customer paid before GST.
+      const net = new Prisma.Decimal(line.quantity).gt(0)
+        ? new Prisma.Decimal(line.quantity).mul(line.unitPrice).sub(line.discountAmount ?? 0).div(line.quantity)
+        : new Prisma.Decimal(line.unitPrice);
       sold.set(line.productId, {
         qty: (prev?.qty ?? new Prisma.Decimal(0)).add(line.quantity),
-        maxPrice: Prisma.Decimal.max(prev?.maxPrice ?? new Prisma.Decimal(0), line.unitPrice),
+        maxPrice: Prisma.Decimal.max(prev?.maxPrice ?? new Prisma.Decimal(0), roundMoney(net)),
+        // A product sold on several lines keeps the first line's rates; GST rates are per product.
+        cgstRate: prev?.cgstRate ?? Number(line.cgstRate ?? 0),
+        sgstRate: prev?.sgstRate ?? Number(line.sgstRate ?? 0),
+        igstRate: prev?.igstRate ?? Number(line.igstRate ?? 0),
       });
     }
     const priorReturns = await this.prisma.customerReturnItem.groupBy({
@@ -215,7 +230,9 @@ export class ReturnsService {
         throw new BadRequestException(`Product ${it.productId} was not sold on this order`);
       }
       if (asMoney(it.unitPrice).gt(line.maxPrice)) {
-        throw new BadRequestException('Return price cannot exceed the price the product was sold at');
+        throw new BadRequestException(
+          `Return price cannot exceed the net price the product was sold at (${line.maxPrice.toString()} before GST)`,
+        );
       }
       requested.set(it.productId, (requested.get(it.productId) ?? new Prisma.Decimal(0)).add(asMoney(it.quantity)));
     }
@@ -228,7 +245,7 @@ export class ReturnsService {
         );
       }
     }
-    return salesOrderId;
+    return { salesOrderId, gst: { supplyType: so.gstSupplyType, lines: sold } };
   }
 
   async createCustomerReturn(user: RequestUser, dto: CreateCustomerReturnDto) {
@@ -238,19 +255,36 @@ export class ReturnsService {
 
     const returnDate = dto.returnDate ? new Date(dto.returnDate) : new Date();
     assertNotFuture(returnDate);
-    const salesOrderId = await this.assertCustomerReturnAgainstSale(shopId, dto);
+    const { salesOrderId, gst } = await this.assertCustomerReturnAgainstSale(shopId, dto);
     let total = new Prisma.Decimal(0);
     const items = dto.items.map((it) => {
-      const quantity = asMoney(it.quantity);
-      const unitPrice = asMoney(it.unitPrice);
-      const lineValue = roundMoney(quantity.mul(unitPrice));
-      total = total.add(lineValue);
+      // Against a sale, GST is reversed at the rates it was charged; a return with
+      // no sale carries no GST (a GST credit note needs the original invoice).
+      const rates = gst?.lines.get(it.productId);
+      const t = computeSalesOrderLineTotals(
+        {
+          quantity: Number(it.quantity),
+          unitPrice: Number(it.unitPrice),
+          cgstRate: rates?.cgstRate ?? 0,
+          sgstRate: rates?.sgstRate ?? 0,
+          igstRate: rates?.igstRate ?? 0,
+        },
+        gst?.supplyType,
+      );
+      total = total.add(t.lineValue);
       return {
         productId: it.productId,
-        quantity,
+        quantity: t.quantity,
         uom: it.uom ?? 'UNIT',
-        unitPrice: roundMoney(unitPrice),
-        lineValue,
+        unitPrice: t.unitPrice,
+        cgstRate: t.cgstRate,
+        sgstRate: t.sgstRate,
+        igstRate: t.igstRate,
+        taxableValue: t.taxable,
+        cgstAmount: t.cgstAmount,
+        sgstAmount: t.sgstAmount,
+        igstAmount: t.igstAmount,
+        lineValue: t.lineValue,
       };
     });
 
@@ -380,6 +414,7 @@ export class ReturnsService {
           returnId: ret.id,
           status: CreditNoteStatus.ISSUED,
           amount: ret.totalValue,
+          ...sumReturnGst(ret.items),
           createdById: user.id,
         },
       });
@@ -1231,4 +1266,16 @@ export class ReturnsService {
       include: supplierReturnInclude,
     });
   }
+}
+
+/** The GST a posted return reverses, summed from its lines, for its credit note. */
+function sumReturnGst(items: Array<{ taxableValue: Prisma.Decimal; cgstAmount: Prisma.Decimal; sgstAmount: Prisma.Decimal; igstAmount: Prisma.Decimal }>) {
+  const add = (pick: (i: (typeof items)[number]) => Prisma.Decimal) =>
+    roundMoney(items.reduce((sum, i) => sum.add(pick(i)), new Prisma.Decimal(0)));
+  return {
+    taxableValue: add((i) => i.taxableValue),
+    cgstAmount: add((i) => i.cgstAmount),
+    sgstAmount: add((i) => i.sgstAmount),
+    igstAmount: add((i) => i.igstAmount),
+  };
 }
