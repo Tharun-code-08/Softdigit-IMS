@@ -12,8 +12,6 @@ Admin API paths below are under `/api/v1/platform/tenants/:companyId`.
 - [ ] Regression suite green on the release going to production
       (`empty-config-regression` and `empty-config-surface`, see
       [below](#the-regression-suite))
-- [ ] Config export and import is available (#171). **Not built yet.** Without
-      it, the "Move to production" section has to be done by hand
 - [ ] Production decisions closed: database login role, admin console subdomain
 
 ## Map the client's requirements
@@ -33,7 +31,7 @@ Admin API paths below are under `/api/v1/platform/tenants/:companyId`.
 ## Build in staging
 
 - [ ] Staging company created with a copy of the client's plan and roles
-- [ ] Config built, from a template once templates exist (#171):
+- [ ] Config built, from a template with `POST draft/import` if one fits:
   - Modules: `PUT draft/modules/:key`
   - Custom fields: `POST draft/custom-fields`
   - Workflows: `POST workflows`, then `POST workflows/:id/enable`
@@ -62,7 +60,9 @@ Do this in staging before production, not after a problem appears.
 
 - [ ] Backup taken and restore path confirmed
       ([postgres-backup-recovery.md](postgres-backup-recovery.md))
-- [ ] Config exported from staging and imported into production (#171)
+- [ ] Config exported from staging with `GET versions/:v/export` and imported into
+      production with `POST draft/import`. Shop overrides, workflows and policies are
+      not in the file, so set those up in production separately
 - [ ] Production diff reviewed against staging before publishing
 - [ ] Published in an agreed window, and the version number noted here: ____
 - [ ] Previous version number noted as the rollback target: ____
