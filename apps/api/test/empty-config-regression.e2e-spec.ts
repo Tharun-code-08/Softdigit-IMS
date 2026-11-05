@@ -33,6 +33,8 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
   { field: 'customFields', value: null, on: () => true },
   // Products gained an owning company (#241).
   { field: 'companyId', value: '<uuid>', on: (row) => 'productCode' in row },
+  // Invoices record credit notes applied to them (#209). Zero with no returns.
+  { field: 'creditedValue', value: '0', on: (row) => 'invoiceNumber' in row },
 ];
 
 type Recorded = { status: number; body: unknown };
