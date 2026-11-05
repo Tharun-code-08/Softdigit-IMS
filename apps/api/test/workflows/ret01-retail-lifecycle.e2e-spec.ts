@@ -212,6 +212,11 @@ describe('RET-01 retail lifecycle across two stores (e2e)', () => {
     );
     ok(await api.post(`/api/v1/returns/customer/${ret.id}/post`), 201);
     expect(await stock(storeB.id)).toBe(4);
+    // Its credit note reverses the GST charged (RET-04): 4 x 100 + 12% split CGST/SGST.
+    const creditNote = await asSystem(() => prisma.creditNote.findUniqueOrThrow({ where: { returnId: ret.id } }));
+    expect([creditNote.taxableValue, creditNote.cgstAmount, creditNote.sgstAmount, creditNote.igstAmount, creditNote.amount].map(Number)).toEqual([
+      400, 24, 24, 0, 448,
+    ]);
 
     // ── Cancellation: a confirmed PO that was never received ────────────────
     const spare = ok<{ id: string }>(
