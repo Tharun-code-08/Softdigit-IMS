@@ -8,6 +8,7 @@ import { CreateSavedFilterDto } from './dto/create-saved-filter.dto';
 import { ReportsService } from './reports.service';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { EnterpriseReportingService } from './enterprise-reporting.service';
+import { GstSummaryService } from './gst-summary.service';
 
 @ApiTags('reports')
 @ApiBearerAuth()
@@ -17,6 +18,7 @@ export class ReportsController {
   constructor(
     private readonly reports: ReportsService,
     private readonly enterprise: EnterpriseReportingService,
+    private readonly gst: GstSummaryService,
   ) {}
 
   @RequirePermission('report:view')
@@ -310,6 +312,17 @@ export class ReportsController {
     @Query('shop_id') shopId?: string,
   ) {
     return this.reports.giRegister(user, dateFrom, dateTo, shopId);
+  }
+
+  @RequirePermission('report:view')
+  @Get('gst-summary')
+  gstSummary(
+    @CurrentUser() user: RequestUser,
+    @Query('from') from: string,
+    @Query('to') to: string,
+    @Query('shop_id') shopId?: string,
+  ) {
+    return this.gst.summary(user, from, to, shopId);
   }
 
   @RequirePermission('report:view')
