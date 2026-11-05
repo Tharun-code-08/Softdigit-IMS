@@ -75,6 +75,7 @@ import { WarehouseModule } from './modules/warehouse/warehouse.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { AgentPlatformModule } from './modules/agent-platform/agent-platform.module';
 import { PlatformModule } from './modules/platform/platform.module';
+import { StocktakeModule } from './modules/stocktake/stocktake.module';
 
 const envFileCandidates = resolveEnvFilePaths(__dirname);
 
@@ -214,6 +215,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     DocumentsModule,
     AgentPlatformModule,
     PlatformModule,
+    StocktakeModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
