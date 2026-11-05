@@ -75,6 +75,7 @@ import { WarehouseModule } from './modules/warehouse/warehouse.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { AgentPlatformModule } from './modules/agent-platform/agent-platform.module';
 import { PlatformModule } from './modules/platform/platform.module';
+import { StoreClosingModule } from './modules/store-closing/store-closing.module';
 import { StocktakeModule } from './modules/stocktake/stocktake.module';
 import { PosModule } from './modules/pos/pos.module';
 
@@ -216,6 +217,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     DocumentsModule,
     AgentPlatformModule,
     PlatformModule,
+    StoreClosingModule,
     StocktakeModule,
     PosModule,
   ],
