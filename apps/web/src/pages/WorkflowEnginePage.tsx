@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { Activity, Bot, Brain, GitBranch, PlayCircle, ScrollText, ToggleLeft } from '@/components/ui/icons';
+import { Activity, Bot, Brain, GitBranch, PlayCircle, ScrollText } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -355,32 +355,6 @@ function PoliciesTab() {
   );
 }
 
-const FEATURES = ['channel-routing', 'graph-execution', 'ai-advisor', 'simulation', 'optimizer', 'predictive-ai'];
-
-function FeaturesTab() {
-  const set = useMutation({
-    mutationFn: ({ f, on }: { f: string; on: boolean }) => wf.setFeature(f, on),
-    onSuccess: (_d, v) => toast.success(`${v.f} ${v.on ? 'enabled' : 'disabled'}`),
-    onError: () => toast.error('Could not update feature'),
-  });
-  return (
-    <Card>
-      <CardHeader><CardTitle>Feature flags (per tenant)</CardTitle></CardHeader>
-      <CardContent className="space-y-2">
-        {FEATURES.map((f) => (
-          <div key={f} className="flex items-center justify-between border rounded p-2">
-            <span className="text-sm font-medium">{f}</span>
-            <div className="space-x-2">
-              <Button size="sm" onClick={() => set.mutate({ f, on: true })}>Enable</Button>
-              <Button size="sm" variant="outline" onClick={() => set.mutate({ f, on: false })}>Disable</Button>
-            </div>
-          </div>
-        ))}
-      </CardContent>
-    </Card>
-  );
-}
-
 export function WorkflowEnginePage() {
   return (
     <AppLayout active="Automation">
@@ -396,14 +370,12 @@ export function WorkflowEnginePage() {
           <TabsTrigger value="assistant"><Bot className="w-4 h-4 mr-1" />Assistant</TabsTrigger>
           <TabsTrigger value="workflow"><GitBranch className="w-4 h-4 mr-1" />Workflow</TabsTrigger>
           <TabsTrigger value="policies"><ScrollText className="w-4 h-4 mr-1" />Policies</TabsTrigger>
-          <TabsTrigger value="features"><ToggleLeft className="w-4 h-4 mr-1" />Features</TabsTrigger>
         </TabsList>
         <TabsContent value="overview"><OverviewTab /></TabsContent>
         <TabsContent value="predictive"><PredictiveTab /></TabsContent>
         <TabsContent value="assistant"><AssistantTab /></TabsContent>
         <TabsContent value="workflow"><WorkflowTab /></TabsContent>
         <TabsContent value="policies"><PoliciesTab /></TabsContent>
-        <TabsContent value="features"><FeaturesTab /></TabsContent>
       </Tabs>
     </div>
     </AppLayout>

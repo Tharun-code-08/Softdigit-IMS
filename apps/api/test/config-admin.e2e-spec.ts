@@ -5,6 +5,8 @@ import { ModulesContainer } from '@nestjs/core';
 import { BillingCycle, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import request = require('supertest');
+import { TenantContext } from '../src/common/tenant/tenant-context';
+import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
 import { PlatformAdminGuard } from '../src/modules/platform/platform-admin.guard';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -246,5 +248,63 @@ describe('Platform config admin API (e2e)', () => {
     );
     expect(audit.items.filter((a) => a.newValues?.platformAction).every((a) => a.ipAddress)).toBe(true);
     await admin().get(`${base}/audit`).query({ type: 'users' }).expect(400);
+  });
+
+  describe('workflow feature flags', () => {
+    const flagRows = (feature: string) =>
+      TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () =>
+        prisma.notificationPolicy.count({ where: { companyId, scope: 'feature-flag', name: feature } }),
+      );
+    const isEnabled = (feature: 'ai-advisor') =>
+      TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () =>
+        app.get(FeatureFlagsService).isEnabled(companyId, feature),
+      );
+
+    it('tenants cannot write flags, directly or through the policy API', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const tenant = () => authed(app, tenantToken);
+      await tenant().post('/api/v1/workflow-engine/features/ai-advisor').send({ enabled: true }).expect(404);
+      await tenant()
+        .post('/api/v1/workflow-engine/policies')
+        .send({ name: 'ai-advisor', scope: 'feature-flag', condition: { fact: 'x', op: 'eq', value: 1 }, action: { enabled: true } })
+        .expect(400);
+    });
+
+    it('platform admins set flags: validated, audited, and live at once', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const base = `/api/v1/platform/tenants/${companyId}/features`;
+
+      await admin().put(`${base}/not-a-flag`).send({ enabled: true }).expect(400);
+      await admin().put(`${base}/ai-advisor`).send({}).expect(400);
+      await admin().put(`${base}/ai-advisor`).send({ enabled: 'yes' }).expect(400);
+      await admin().put(`${base}/ai-advisor`).send({ enabled: 'false' }).expect(400);
+      await admin().put(`/api/v1/platform/tenants/${randomUUID()}/features/ai-advisor`).send({ enabled: true }).expect(404);
+
+      // Reads the flag first, so a stale cached value would show if the write failed to clear it.
+      expect(await isEnabled('ai-advisor')).toBe(false);
+      const on = unwrap((await admin().put(`${base}/ai-advisor`).send({ enabled: true }).expect(200)).body);
+      expect(on).toEqual({ feature: 'ai-advisor', enabled: true, overridden: true });
+      expect(await isEnabled('ai-advisor')).toBe(true);
+
+      const off = unwrap((await admin().put(`${base}/ai-advisor`).send({ enabled: false }).expect(200)).body);
+      expect(off).toEqual({ feature: 'ai-advisor', enabled: false, overridden: true });
+      expect(await isEnabled('ai-advisor')).toBe(false);
+
+      const list = unwrap<{ feature: string; overridden: boolean }[]>((await admin().get(base).expect(200)).body);
+      expect(list.filter((f) => f.overridden).map((f) => f.feature)).toEqual(['ai-advisor']);
+
+      const audit = unwrap<{ items: { newValues: { platformAction?: string } | null }[] }>(
+        (await admin().get(`/api/v1/platform/tenants/${companyId}/audit`).query({ type: 'config', take: 100 }).expect(200)).body,
+      );
+      expect(audit.items.map((a) => a.newValues?.platformAction)).toContain('platform_feature_flag_set');
+    });
+
+    it('concurrent writes leave one row', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const url = `/api/v1/platform/tenants/${companyId}/features/optimizer`;
+      const results = await Promise.all(Array.from({ length: 8 }, (_, i) => admin().put(url).send({ enabled: i % 2 === 0 })));
+      expect(results.map((r) => r.status)).toEqual(Array(8).fill(200));
+      expect(await flagRows('optimizer')).toBe(1);
+    });
   });
 });

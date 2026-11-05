@@ -1,5 +1,13 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+
+export class SetFeatureFlagDto {
+  // The app's implicit conversion turns any string into true, so "false" would enable
+  // the flag. Validate what the client actually sent.
+  @Transform(({ obj }: { obj: { enabled?: unknown } }) => obj.enabled)
+  @IsBoolean()
+  enabled!: boolean;
+}
 
 export class SetDraftModuleDto {
   /** `null` inherits (registry default, or the company value for a shop row). */

@@ -12,6 +12,7 @@ import {
   PublishConfigDto,
   ResetDraftModuleQueryDto,
   SetDraftModuleDto,
+  SetFeatureFlagDto,
 } from './dto/config-admin.dto';
 
 /** Requests per minute per client on these routes; the app-wide default is 120. */
@@ -140,6 +141,23 @@ export class ConfigAdminController {
   @ApiOperation({ summary: 'Effective config with provenance, optionally for a shop and user' })
   effective(@Param('companyId', uuid) companyId: string, @Query() query: EffectiveConfigQueryDto) {
     return this.admin.effective(companyId, query.shopId, query.userId);
+  }
+
+  @Get(':companyId/features')
+  @ApiOperation({ summary: 'Workflow feature flags for the tenant, with whether each is overridden' })
+  listFeatureFlags(@Param('companyId', uuid) companyId: string) {
+    return this.admin.listFeatureFlags(companyId);
+  }
+
+  @Put(':companyId/features/:feature')
+  @ApiOperation({ summary: 'Enable or disable a workflow feature for the tenant' })
+  setFeatureFlag(
+    @Param('companyId', uuid) companyId: string,
+    @Param('feature') feature: string,
+    @Body() body: SetFeatureFlagDto,
+    @CurrentUser() actor: RequestUser,
+  ) {
+    return this.admin.setFeatureFlag(companyId, feature, body.enabled, actor);
   }
 
   @Get(':companyId/audit')

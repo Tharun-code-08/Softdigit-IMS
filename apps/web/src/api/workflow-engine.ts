@@ -124,10 +124,6 @@ export const publishWorkflow = async (key: string, def: WorkflowGraphDef) =>
 export const simulate = async (body: { workflowKey?: string; paidOnDay?: number }) =>
   unwrap<SimulatedStep[]>(await apiClient.post('/workflow-engine/simulate', body));
 
-// ── Feature flags (§10) ────────────────────────────────────────────────────────
-export const setFeature = async (feature: string, enabled: boolean) =>
-  apiClient.post(`/workflow-engine/features/${feature}`, { enabled });
-
 // ── Policies (§7) ──────────────────────────────────────────────────────────────
 export interface Policy {
   id: string;

@@ -1,3 +1,4 @@
+import { FeatureFlagsService, isWorkflowFeature } from '../../common/workflow-engine/ops/feature-flags.service';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { SubscriptionPlan, SubscriptionStatus, TenantModuleConfig } from '@prisma/client';
 import { resolveRolePermissions } from '../../common/auth/role-permissions';
@@ -36,7 +37,7 @@ const CONFIG_JSON_SCHEMAS = Object.fromEntries(
   ]),
 ) as unknown as Record<ModuleKey, Record<string, unknown>>;
 
-const CONFIG_AUDIT_ENTITY_TYPES = ['ConfigVersion', 'TenantModuleConfig'];
+const CONFIG_AUDIT_ENTITY_TYPES = ['ConfigVersion', 'TenantModuleConfig', 'FeatureFlag'];
 
 const draftView = (row: TenantModuleConfig | null | undefined) =>
   row ? { id: row.id, enabled: row.enabled, config: row.config, revision: row.revision, updatedAt: row.updatedAt, updatedBy: row.updatedBy } : null;
@@ -56,11 +57,30 @@ export class ConfigAdminService {
     private readonly registry: ModuleRegistryService,
     private readonly preferences: UserPreferenceService,
     private readonly platformAudit: PlatformAuditService,
+    private readonly featureFlags: FeatureFlagsService,
   ) {}
 
   assertModuleKey(key: string): ModuleKey {
     if (!isModuleKey(key)) throw new BadRequestException({ message: `Unknown module "${key}"`, code: 'UNKNOWN_MODULE' });
     return key;
+  }
+
+  listFeatureFlags(companyId: string) {
+    return this.inTenant(companyId, () => this.featureFlags.listStates(companyId));
+  }
+
+  async setFeatureFlag(companyId: string, feature: string, enabled: boolean, actor: RequestUser) {
+    if (!isWorkflowFeature(feature)) {
+      throw new BadRequestException({ message: `Unknown feature "${feature}"`, code: 'UNKNOWN_FEATURE' });
+    }
+    return this.inTenant(companyId, async () => {
+      const stateOf = async () => (await this.featureFlags.listStates(companyId)).find((f) => f.feature === feature)!;
+      const before = await stateOf();
+      await this.featureFlags.setEnabled(companyId, feature, enabled);
+      const after = await stateOf();
+      await this.audit(actor, companyId, 'platform_feature_flag_set', 'FeatureFlag', feature, { before, after });
+      return after;
+    });
   }
 
   async listTenants(query: ListTenantsQueryDto) {
@@ -322,7 +342,7 @@ export class ConfigAdminService {
   private audit(
     actor: RequestUser,
     companyId: string,
-    action: 'platform_config_draft_set' | 'platform_config_draft_reset' | 'platform_config_publish' | 'platform_config_rollback',
+    action: 'platform_config_draft_set' | 'platform_config_draft_reset' | 'platform_config_publish' | 'platform_config_rollback' | 'platform_feature_flag_set',
     entityType: string,
     entityId: string,
     change: { before: unknown; after: unknown },

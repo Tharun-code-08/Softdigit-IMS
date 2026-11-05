@@ -9,7 +9,6 @@ import type { RequestUser } from '@/common/types/request-user';
 import { AnalyticsRange, AnalyticsService } from './analytics/analytics.service';
 import { TimelineService } from './analytics/timeline.service';
 import { SimulationScenario, SimulationService } from './ops/simulation.service';
-import { FeatureFlagsService, WorkflowFeature } from './ops/feature-flags.service';
 import { WorkflowRegistryService } from './graph/workflow-registry.service';
 import { WorkflowGraphDef } from './graph/graph-types';
 import { PredictiveService } from './predictive/predictive.service';
@@ -23,7 +22,7 @@ import { PolicyService, PolicyInput } from './policy/policy.service';
  * §10 simulation/feature-flags, §5/§6 workflow publishing). JWT-guarded and
  * tenant-scoped: every handler reads companyId from the authenticated user.
  * Read endpoints are open to any authenticated user; mutating endpoints
- * (publish, policy CRUD, feature flags, assistant proposals/approvals) require
+ * (publish, policy CRUD, assistant proposals/approvals) require
  * OWNER/ADMIN via {@link RolesGuard}.
  */
 function parseDateParam(value: string | undefined, name: string): Date | undefined {
@@ -46,7 +45,6 @@ export class WorkflowEngineController {
     private readonly analytics: AnalyticsService,
     private readonly timeline: TimelineService,
     private readonly simulation: SimulationService,
-    private readonly features: FeatureFlagsService,
     private readonly registry: WorkflowRegistryService,
     private readonly predictive: PredictiveService,
     private readonly optimizer: OptimizerService,
@@ -109,17 +107,6 @@ export class WorkflowEngineController {
   @ApiOperation({ summary: 'Compile + publish a new immutable workflow version' })
   publish(@CurrentUser() user: RequestUser, @Param('key') key: string, @Body() def: WorkflowGraphDef) {
     return this.registry.publish(user.companyId!, { ...def, key });
-  }
-
-  @Post('features/:feature')
-  @Roles(RoleName.OWNER, RoleName.ADMIN)
-  @ApiOperation({ summary: 'Enable/disable a workflow feature for this tenant' })
-  setFeature(
-    @CurrentUser() user: RequestUser,
-    @Param('feature') feature: WorkflowFeature,
-    @Body() body: { enabled: boolean },
-  ) {
-    return this.features.setEnabled(user.companyId!, feature, body.enabled === true);
   }
 
   // ── Predictive AI (Phase 6) ────────────────────────────────────────────────

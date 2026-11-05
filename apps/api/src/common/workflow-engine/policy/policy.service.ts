@@ -1,3 +1,4 @@
+import { FEATURE_FLAG_SCOPE } from '../ops/feature-flags.service';
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Redis } from 'ioredis';
@@ -60,6 +61,10 @@ export function actionError(a: unknown): string | null {
 }
 
 function assertValidPolicy(input: Partial<PolicyInput>, creating: boolean): void {
+  // Flags share this table but are platform-only; a policy row in this scope would set one.
+  if (input.scope === FEATURE_FLAG_SCOPE) {
+    throw new BadRequestException(`Policy scope "${FEATURE_FLAG_SCOPE}" is reserved`);
+  }
   if (creating && (typeof input.name !== 'string' || !input.name.trim())) {
     throw new BadRequestException('Policy name is required');
   }
@@ -119,7 +124,7 @@ export class PolicyService {
   // ── CRUD (Plan §7 policy editor) ────────────────────────────────────────────
   list(companyId: string, scope?: string) {
     return this.prisma.notificationPolicy.findMany({
-      where: { companyId, ...(scope ? { scope } : {}) },
+      where: { companyId, AND: [{ scope: { not: FEATURE_FLAG_SCOPE } }, ...(scope ? [{ scope }] : [])] },
       orderBy: [{ scope: 'asc' }, { priority: 'asc' }, { createdAt: 'asc' }],
     });
   }
@@ -142,7 +147,9 @@ export class PolicyService {
   }
 
   async update(companyId: string, id: string, input: Partial<PolicyInput>) {
-    const existing = await this.prisma.notificationPolicy.findFirst({ where: { id, companyId } });
+    const existing = await this.prisma.notificationPolicy.findFirst({
+      where: { id, companyId, scope: { not: FEATURE_FLAG_SCOPE } },
+    });
     if (!existing) throw new NotFoundException('Policy not found');
     assertValidPolicy(input, false);
     const row = await this.prisma.notificationPolicy.update({
@@ -161,7 +168,9 @@ export class PolicyService {
   }
 
   async remove(companyId: string, id: string) {
-    const existing = await this.prisma.notificationPolicy.findFirst({ where: { id, companyId } });
+    const existing = await this.prisma.notificationPolicy.findFirst({
+      where: { id, companyId, scope: { not: FEATURE_FLAG_SCOPE } },
+    });
     if (!existing) throw new NotFoundException('Policy not found');
     await this.prisma.notificationPolicy.delete({ where: { id } });
     await this.invalidate(companyId);

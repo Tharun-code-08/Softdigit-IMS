@@ -14,16 +14,30 @@ import { REDIS_CLIENT } from '@/common/cache/redis.provider';
  * This lets AI / Simulation / Workflow Builder / Optimizer be dark-launched and
  * enabled tenant-by-tenant without a deploy. Backed by the existing
  * NotificationPolicy table (scope='feature-flag') to avoid new schema.
+ *
+ * Only platform admins may write flags (PUT /platform/tenants/:companyId/features/:feature).
+ * Tenants must not reach these rows: PolicyService refuses this scope.
  */
-export type WorkflowFeature =
-  | 'ai-advisor'
-  | 'simulation'
-  | 'workflow-builder'
-  | 'optimizer'
-  | 'predictive-ai'
-  | 'channel-routing'
+export const FEATURE_FLAG_SCOPE = 'feature-flag';
+
+export const WORKFLOW_FEATURES = [
+  'ai-advisor',
+  'simulation',
+  'workflow-builder',
+  'optimizer',
+  'predictive-ai',
+  'channel-routing',
   // Hands a tenant's dunning from the ladder sweep over to the workflow graph.
-  | 'graph-execution';
+  'graph-execution',
+] as const;
+
+export type WorkflowFeature = (typeof WORKFLOW_FEATURES)[number];
+
+export function isWorkflowFeature(value: string): value is WorkflowFeature {
+  return (WORKFLOW_FEATURES as readonly string[]).includes(value);
+}
+
+export type FeatureFlagState = { feature: WorkflowFeature; enabled: boolean; overridden: boolean };
 
 const BUILTIN_DEFAULTS: Record<WorkflowFeature, boolean> = {
   'ai-advisor': false,
@@ -61,7 +75,7 @@ export class FeatureFlagsService {
     }
 
     const override = await this.prisma.notificationPolicy.findFirst({
-      where: { companyId, scope: 'feature-flag', name: feature },
+      where: { companyId, scope: FEATURE_FLAG_SCOPE, name: feature },
     });
     const value = override ? this.readEnabled(override.action) : this.globalDefault(feature);
     await this.cacheSet(cacheKey, value);
@@ -74,7 +88,7 @@ export class FeatureFlagsService {
    */
   async companyFilter(feature: WorkflowFeature): Promise<{ in: string[] } | { notIn: string[] }> {
     const overrides = await this.prisma.notificationPolicy.findMany({
-      where: { scope: 'feature-flag', name: feature },
+      where: { scope: FEATURE_FLAG_SCOPE, name: feature },
       select: { companyId: true, action: true },
     });
     const defaultOn = this.globalDefault(feature);
@@ -84,18 +98,38 @@ export class FeatureFlagsService {
     return defaultOn ? { notIn: ids } : { in: ids };
   }
 
-  /** Set (upsert) a per-company override and invalidate the shared cache. */
-  async setEnabled(companyId: string, feature: WorkflowFeature, enabled: boolean): Promise<void> {
-    const existing = await this.prisma.notificationPolicy.findFirst({
-      where: { companyId, scope: 'feature-flag', name: feature },
+  /** Every known flag for a company, read from the source rather than the cache. */
+  async listStates(companyId: string): Promise<FeatureFlagState[]> {
+    const overrides = await this.prisma.notificationPolicy.findMany({
+      where: { companyId, scope: FEATURE_FLAG_SCOPE },
+      select: { name: true, action: true },
     });
-    if (existing) {
-      await this.prisma.notificationPolicy.update({ where: { id: existing.id }, data: { action: { enabled } } });
-    } else {
-      await this.prisma.notificationPolicy.create({
-        data: { companyId, scope: 'feature-flag', name: feature, condition: {}, action: { enabled }, priority: 0 },
-      });
-    }
+    const byName = new Map(overrides.map((o) => [o.name, o.action]));
+    return WORKFLOW_FEATURES.map((feature) => {
+      const overridden = byName.has(feature);
+      return {
+        feature,
+        overridden,
+        enabled: overridden ? this.readEnabled(byName.get(feature)) : this.globalDefault(feature),
+      };
+    });
+  }
+
+  /**
+   * Set a per-company override and invalidate the shared cache. Raw SQL because the
+   * conflict target is a partial unique index, which Prisma's upsert cannot name. It runs
+   * in $transaction because PrismaService sets the tenant for RLS there and on model
+   * calls, but not on a bare $executeRaw.
+   */
+  async setEnabled(companyId: string, feature: WorkflowFeature, enabled: boolean): Promise<void> {
+    const action = JSON.stringify({ enabled });
+    await this.prisma.$transaction(
+      (tx) => tx.$executeRaw`
+        INSERT INTO notification_policies (id, company_id, name, scope, priority, condition, action, updated_at)
+        VALUES (gen_random_uuid(), ${companyId}::uuid, ${feature}, ${FEATURE_FLAG_SCOPE}, 0, '{}'::jsonb, ${action}::jsonb, now())
+        ON CONFLICT (company_id, name) WHERE scope = 'feature-flag'
+        DO UPDATE SET action = EXCLUDED.action, updated_at = now()`,
+    );
     try {
       await this.redis.del(this.key(companyId, feature));
     } catch (err) {
