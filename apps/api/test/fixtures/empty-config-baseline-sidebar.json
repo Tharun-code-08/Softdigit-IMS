@@ -1,0 +1,184 @@
+{
+  "recordedAt": "18ff407",
+  "source": "apps/web/src/lib/sidebar-navigation.ts",
+  "sections": [
+    {
+      "id": "overview",
+      "title": "Overview",
+      "links": [
+        {
+          "label": "Dashboard",
+          "path": "/dashboard",
+          "icon": "dashboard",
+          "requireOrgAdmin": true
+        }
+      ]
+    },
+    {
+      "id": "master-data",
+      "title": "Catalog & contacts",
+      "links": [
+        {
+          "label": "Storage Locations",
+          "path": "/storage-locations",
+          "icon": "storageLocations",
+          "permission": "storage_location:read"
+        },
+        {
+          "label": "Products",
+          "path": "/products",
+          "icon": "products",
+          "permission": "product:read"
+        },
+        {
+          "label": "Suppliers",
+          "path": "/suppliers",
+          "icon": "suppliers",
+          "permission": "supplier:read"
+        },
+        {
+          "label": "Customers",
+          "path": "/customers",
+          "icon": "customers",
+          "permission": "shop:read"
+        }
+      ]
+    },
+    {
+      "id": "procurement",
+      "title": "Purchasing",
+      "links": [
+        {
+          "label": "Quote Requests",
+          "path": "/rfqs",
+          "icon": "rfqs",
+          "permission": "rfq:read"
+        },
+        {
+          "label": "Contracts",
+          "path": "/contracts",
+          "icon": "contracts",
+          "permission": "contract:read"
+        },
+        {
+          "label": "Purchase Orders",
+          "path": "/purchase-orders",
+          "icon": "purchaseOrders",
+          "permission": "purchase_order:read"
+        },
+        {
+          "label": "Receive Stock",
+          "path": "/goods-receipts",
+          "icon": "goodsReceipt"
+        },
+        {
+          "label": "Return Stock",
+          "path": "/returns",
+          "icon": "goodsReturns",
+          "permission": "shop:read"
+        },
+        {
+          "label": "Supplier Portal",
+          "path": "/supplier-portal",
+          "icon": "supplierPortal",
+          "permission": "supplier:read"
+        },
+        {
+          "label": "Supplier Bills",
+          "path": "/supplier-bills",
+          "icon": "supplierBills",
+          "permission": "shop:read"
+        },
+        {
+          "label": "Supplier Payments",
+          "path": "/supplier-payments",
+          "icon": "supplierPayments",
+          "permission": "shop:read"
+        }
+      ]
+    },
+    {
+      "id": "sales-finance",
+      "title": "Sales & billing",
+      "links": [
+        {
+          "label": "Sales Quotations",
+          "path": "/quotations",
+          "icon": "salesQuotations",
+          "permission": "shop:read"
+        },
+        {
+          "label": "Sales Orders",
+          "path": "/sales",
+          "icon": "sales",
+          "permission": "shop:read"
+        },
+        {
+          "label": "Send Stock",
+          "path": "/goods-issues",
+          "icon": "goodsIssue",
+          "permission": "goods_issue:read"
+        },
+        {
+          "label": "Invoices",
+          "path": "/invoices",
+          "icon": "invoices",
+          "permission": "shop:read"
+        },
+        {
+          "label": "E-Way Bills",
+          "path": "/eway-bills",
+          "icon": "ewayBills",
+          "permission": "shop:read"
+        },
+        {
+          "label": "Payments",
+          "path": "/payments",
+          "icon": "payments",
+          "permission": "shop:read"
+        }
+      ]
+    },
+    {
+      "id": "operations",
+      "title": "Inventory & tools",
+      "links": [
+        {
+          "label": "Stock Transfers",
+          "path": "/stock-transfers",
+          "icon": "stockTransfers",
+          "permission": "stock_transfer:read"
+        },
+        {
+          "label": "Warehouse",
+          "path": "/warehouse",
+          "icon": "warehouseOps",
+          "permission": "report:view"
+        },
+        {
+          "label": "Reports",
+          "path": "/reports",
+          "icon": "reports",
+          "permission": "report:view"
+        },
+        {
+          "label": "Approvals",
+          "path": "/approvals",
+          "icon": "approvals",
+          "permission": "shop:read"
+        },
+        {
+          "label": "Platform Admin",
+          "path": "/platform/subscriptions",
+          "icon": "platformAdmin",
+          "requirePlatformAdmin": true
+        },
+        {
+          "label": "Print Labels",
+          "path": "/barcode-print",
+          "icon": "printLabels"
+        }
+      ]
+    }
+  ]
+}
