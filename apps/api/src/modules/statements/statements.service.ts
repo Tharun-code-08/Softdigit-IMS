@@ -17,20 +17,19 @@ export class StatementsService {
     if (!customer) throw new NotFoundException('Customer not found');
     assertShopScope(user, customer.shopId); if (filters.shopId && filters.shopId !== customer.shopId) throw new BadRequestException('Customer is outside the selected shop');
     const { start, end } = range(filters.from, filters.to); const shopId = customer.shopId;
-    const [beforeInvoices, beforePayments, beforeCredits, invoices, payments, returns, credits] = await Promise.all([
+    // A posted return is credited through its credit note, so returns are not listed separately (RET-05).
+    const [beforeInvoices, beforePayments, beforeCredits, invoices, payments, credits] = await Promise.all([
       this.prisma.invoiceHeader.aggregate({ where: { customerId, shopId, invoiceDate: { lt: start }, status: { not: 'VOID' } }, _sum: { totalValue: true } }),
       this.prisma.paymentReceipt.aggregate({ where: { invoice: { customerId }, shopId, receiptDate: { lt: start } }, _sum: { amount: true } }),
       this.prisma.creditNote.aggregate({ where: { customerId, shopId, creditDate: { lt: start }, status: { not: CreditNoteStatus.VOID } }, _sum: { amount: true } }),
       this.prisma.invoiceHeader.findMany({ where: { customerId, shopId, invoiceDate: { gte: start, lte: end }, status: { not: 'VOID' } }, select: { id: true, invoiceNumber: true, invoiceDate: true, totalValue: true } }),
       this.prisma.paymentReceipt.findMany({ where: { invoice: { customerId }, shopId, receiptDate: { gte: start, lte: end } }, select: { id: true, receiptNumber: true, receiptDate: true, amount: true, method: true } }),
-      this.prisma.customerReturn.findMany({ where: { customerId, shopId, returnDate: { gte: start, lte: end }, status: { not: ReturnStatus.CANCELLED } }, select: { id: true, returnNumber: true, returnDate: true, totalValue: true } }),
       this.prisma.creditNote.findMany({ where: { customerId, shopId, creditDate: { gte: start, lte: end }, status: { not: CreditNoteStatus.VOID } }, select: { id: true, creditNumber: true, creditDate: true, amount: true } }),
     ]);
     const opening = Number(beforeInvoices._sum.totalValue ?? 0) - Number(beforePayments._sum.amount ?? 0) - Number(beforeCredits._sum?.amount ?? 0);
     const rows: StatementRow[] = [
       ...invoices.map((row) => ({ date: row.invoiceDate, type: 'INVOICE', reference: row.invoiceNumber, description: 'Sales invoice', debit: Number(row.totalValue), credit: 0, sourceId: row.id })),
       ...payments.map((row) => ({ date: row.receiptDate, type: 'PAYMENT', reference: row.receiptNumber, description: `Payment received${row.method ? ` · ${row.method}` : ''}`, debit: 0, credit: Number(row.amount), sourceId: row.id })),
-      ...returns.map((row) => ({ date: row.returnDate, type: 'RETURN', reference: row.returnNumber, description: 'Sales return', debit: 0, credit: Number(row.totalValue), sourceId: row.id })),
       ...credits.map((row) => ({ date: row.creditDate, type: 'CREDIT_NOTE', reference: row.creditNumber, description: 'Credit note', debit: 0, credit: Number(row.amount), sourceId: row.id })),
     ];
     return { party: customer, period: { from: start, to: end }, openingBalance: opening, closingBalance: sortAndBalance(rows, opening).at(-1)?.balance ?? opening, entries: sortAndBalance(rows, opening) };

@@ -65,6 +65,10 @@ Tests **skip automatically** when `DATABASE_URL` is unset (CI sandboxes without 
 | `phase3-sales-finance.e2e-spec.ts` | 3 | Sales order totals; goods issue blocked without stock; issue after receipt |
 | `phase5-security.e2e-spec.ts` | 5 | 401 without token; login failures; SHOP_USER 403 on `company:write` |
 | `phase9-business-scenarios.e2e-spec.ts` | 9 | Partial delivery (40+60); oversell guard |
+| `ret01-retail-lifecycle.e2e-spec.ts` | 9 | Two stores: PO → GR → transfer → SO with backorder → concurrent POS sales → GST → return → PO cancel; ledger = stock = report |
+| `ret02-multi-store-inventory.e2e-spec.ts` | 9 | Three stores: batch/expiry receipts, concurrent transfers, sale and return, damaged stock, store-scoped user |
+| `ret04-gst-summary.e2e-spec.ts` | 3 | CGST/SGST vs IGST by place of supply, B2B/B2C, credit-note reversal; GST summary reconciles (see `docs/gst-scenarios.md`) |
+| `ret05-payment-allocation.e2e-spec.ts` | 3 | Partial and idempotent payments; a return's credit note settles its invoice; leftover credit applied to another invoice; payment racing a return; statement closing = open balances − unapplied credit |
 
 Shared helpers: `test/helpers/e2e-bootstrap.ts`, `e2e-http.ts`, `workflow-fixture.ts`.
 

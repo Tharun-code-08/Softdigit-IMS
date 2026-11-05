@@ -9,6 +9,7 @@ import { getIdempotentResult, setIdempotentResult } from '../../common/utils/ide
 import { NotificationsService } from '../notifications/notifications.service';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { EFFECTIVE_CURRENT_STOCK_SQL } from '../stock/effective-current-stock';
+import { invoiceOpenBalance } from '../../common/utils/invoice-balance';
 
 const CONFIG_KEY_PREFIX = 'notifications_matrix_config_v1';
 
@@ -405,7 +406,7 @@ export class AlertsService {
         take: 500,
       });
       for (const invoice of overdueInvoices) {
-        const balance = Number(invoice.totalValue) - Number(invoice.paidValue);
+        const balance = Number(invoiceOpenBalance(invoice));
         if (balance <= 0) continue;
         await this.emailNotifications.sendInternalAlert({
           shopId: invoice.shopId,

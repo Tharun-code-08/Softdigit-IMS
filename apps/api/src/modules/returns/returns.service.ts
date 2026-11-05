@@ -21,6 +21,7 @@ import { ReturnImageStorageService } from '../../common/upload/return-image-stor
 import { assertNotFuture } from '../../common/utils/date-guards';
 import { asMoney, roundMoney } from '../../common/utils/money';
 import { computeSalesOrderLineTotals } from '../../common/utils/sales-order-gst';
+import { invoiceOpenBalance } from '../../common/utils/invoice-balance';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -28,6 +29,7 @@ import { AuditService } from '../audit/audit.service';
 import { CostingService } from '../stock/costing.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
+import { ApplyCreditNoteDto } from './dto/apply-credit-note.dto';
 import { CreateCustomerReturnDto } from './dto/create-customer-return.dto';
 import {
   CreateSupplierReturnDto,
@@ -404,7 +406,7 @@ export class ReturnsService {
         docType: 'CN',
         date: ret.returnDate,
       });
-      await tx.creditNote.create({
+      const creditNote = await tx.creditNote.create({
         data: {
           creditNumber,
           creditDate: ret.returnDate,
@@ -418,6 +420,11 @@ export class ReturnsService {
           createdById: user.id,
         },
       });
+      // A return against an invoice settles that invoice first (RET-05); any credit
+      // left over stays on the credit note for another invoice or a refund.
+      if (ret.invoiceId) {
+        await applyCreditToInvoice(tx, { creditNoteId: creditNote.id, invoiceId: ret.invoiceId, userId: user.id });
+      }
 
       await this.audit.logTenant(
         user,
@@ -434,6 +441,43 @@ export class ReturnsService {
         where: { id },
         include: { items: true, creditNote: true },
       });
+    });
+  }
+
+  /**
+   * Apply unapplied credit from a credit note to an open invoice of the same customer
+   * and shop (RET-05, #209). Applies at most the invoice's open balance.
+   */
+  async applyCreditNote(user: RequestUser, creditNoteId: string, dto: ApplyCreditNoteDto) {
+    const note = await this.prisma.creditNote.findUnique({ where: { id: creditNoteId } });
+    if (!note) throw new NotFoundException('Credit note not found');
+    assertShopScope(user, note.shopId);
+    return runSerializableTxWithRetry(this.prisma, async (tx) => {
+      const applied = await applyCreditToInvoice(tx, {
+        creditNoteId,
+        invoiceId: dto.invoiceId,
+        userId: user.id,
+        amount: dto.amount === undefined ? undefined : roundMoney(new Prisma.Decimal(dto.amount)),
+      });
+      if (applied.lte(0)) throw new BadRequestException('The invoice has no open balance to settle');
+      await this.audit.logTenant(
+        user,
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'CREDIT_NOTE',
+          entityId: creditNoteId,
+          newValues: { appliedToInvoiceId: dto.invoiceId, amount: applied.toString() },
+        },
+        tx,
+      );
+      const [creditNote, invoice] = await Promise.all([
+        tx.creditNote.findUniqueOrThrow({ where: { id: creditNoteId } }),
+        tx.invoiceHeader.findUniqueOrThrow({
+          where: { id: dto.invoiceId },
+          select: { id: true, invoiceNumber: true, status: true, totalValue: true, paidValue: true, creditedValue: true },
+        }),
+      ]);
+      return { applied: applied.toString(), creditNote, invoice: { ...invoice, balanceDue: invoiceOpenBalance(invoice).toString() } };
     });
   }
 
@@ -1278,4 +1322,50 @@ function sumReturnGst(items: Array<{ taxableValue: Prisma.Decimal; cgstAmount: P
     sgstAmount: add((i) => i.sgstAmount),
     igstAmount: add((i) => i.igstAmount),
   };
+}
+
+/**
+ * Apply up to `amount` (default: all) of a credit note's unapplied credit to an
+ * invoice's open balance. Both rows are updated only if unchanged since read, so a
+ * concurrent payment or application can't double-settle; that surfaces as 409.
+ * Returns the amount applied (0 when the invoice is already settled).
+ */
+export async function applyCreditToInvoice(
+  tx: Prisma.TransactionClient,
+  args: { creditNoteId: string; invoiceId: string; userId: string; amount?: Prisma.Decimal },
+): Promise<Prisma.Decimal> {
+  const note = await tx.creditNote.findUniqueOrThrow({ where: { id: args.creditNoteId } });
+  if (note.status === CreditNoteStatus.VOID) throw new BadRequestException('Cannot apply a voided credit note');
+  const invoice = await tx.invoiceHeader.findUniqueOrThrow({ where: { id: args.invoiceId } });
+  if (invoice.customerId !== note.customerId || invoice.shopId !== note.shopId) {
+    throw new BadRequestException('Credit can only be applied to an invoice of the same customer and shop');
+  }
+  if (invoice.status === InvoiceStatus.VOID) throw new BadRequestException('Cannot apply credit to a voided invoice');
+  const available = roundMoney(new Prisma.Decimal(note.amount).sub(note.appliedAmt));
+  const open = invoiceOpenBalance(invoice);
+  const wanted = args.amount ?? available;
+  if (wanted.gt(available)) throw new BadRequestException(`Only ${available.toString()} of this credit note is unapplied`);
+  const applied = Prisma.Decimal.min(wanted, open);
+  if (applied.lte(0)) return new Prisma.Decimal(0);
+
+  const credited = roundMoney(new Prisma.Decimal(invoice.creditedValue).add(applied));
+  const settled = new Prisma.Decimal(invoice.paidValue).add(credited).gte(invoice.totalValue);
+  const inv = await tx.invoiceHeader.updateMany({
+    where: { id: invoice.id, paidValue: invoice.paidValue, creditedValue: invoice.creditedValue },
+    data: {
+      creditedValue: credited,
+      status: settled ? InvoiceStatus.PAID : InvoiceStatus.PARTIALLY_PAID,
+      updatedById: args.userId,
+    },
+  });
+  const cn = await tx.creditNote.updateMany({
+    where: { id: note.id, appliedAmt: note.appliedAmt },
+    data: {
+      appliedAmt: roundMoney(new Prisma.Decimal(note.appliedAmt).add(applied)),
+      status: new Prisma.Decimal(note.appliedAmt).add(applied).gte(note.amount) ? CreditNoteStatus.APPLIED : note.status,
+      updatedById: args.userId,
+    },
+  });
+  if (inv.count !== 1 || cn.count !== 1) throw new ConflictException('Invoice or credit note changed concurrently; retry');
+  return applied;
 }

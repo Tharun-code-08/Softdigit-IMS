@@ -14,6 +14,7 @@ import { EmailNotificationsService } from './email-notifications.service';
 import type { EmailNotificationsConfig } from './email-notifications.constants';
 import { PAYMENT_REMINDER_QUEUE } from './payment-reminder.constants';
 import { TenantContext } from '../../common/tenant/tenant-context';
+import { invoiceOpenBalance } from '../../common/utils/invoice-balance';
 
 @Processor(PAYMENT_REMINDER_QUEUE)
 export class PaymentReminderProcessor extends WorkerHost {
@@ -95,7 +96,7 @@ export class PaymentReminderProcessor extends WorkerHost {
         });
         if (alreadySent) continue;
 
-        const balance = Number(invoice.totalValue) - Number(invoice.paidValue);
+        const balance = Number(invoiceOpenBalance(invoice));
         if (balance <= 0) continue;
 
         const formatMoney = (value: number) =>

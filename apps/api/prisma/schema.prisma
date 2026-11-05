@@ -2420,6 +2420,8 @@ model InvoiceHeader {
   taxAmount        Decimal       @default(0) @map("tax_amount") @db.Decimal(14, 2)
   totalValue       Decimal       @map("total_value") @db.Decimal(14, 2)
   paidValue        Decimal       @default(0) @map("paid_value") @db.Decimal(14, 2)
+  /// Settled by credit notes (returns) rather than payments. Open balance = totalValue - paidValue - creditedValue.
+  creditedValue    Decimal       @default(0) @map("credited_value") @db.Decimal(14, 2)
   dueDate          DateTime?     @map("due_date") @db.Date
   remarks          String?
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)

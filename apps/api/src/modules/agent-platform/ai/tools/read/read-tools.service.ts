@@ -344,7 +344,7 @@ export class ReadToolsService implements OnModuleInit {
         const status = enumValue(input.status, Object.values(InvoiceStatus));
         const result = await this.invoices.list(user, { take, ...(status ? { status } : {}) } as never);
         return result.data.map((inv) => ({
-          ...pick(inv, ['id', 'invoiceNumber', 'status', 'totalValue', 'paidValue', 'invoiceDate', 'dueDate']),
+          ...pick(inv, ['id', 'invoiceNumber', 'status', 'totalValue', 'paidValue', 'creditedValue', 'invoiceDate', 'dueDate']),
           customerName: inv.customer?.customerName ?? null,
         }));
       },

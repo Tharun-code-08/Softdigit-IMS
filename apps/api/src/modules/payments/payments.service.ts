@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { AuditAction, DocumentEmailTrigger, InvoiceStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
+import { invoiceOpenBalance } from '../../common/utils/invoice-balance';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
@@ -50,7 +51,7 @@ export class PaymentsService {
         reference: true,
         invoiceId: true,
         shopId: true,
-        invoice: { select: { id: true, invoiceNumber: true, totalValue: true, paidValue: true } },
+        invoice: { select: { id: true, invoiceNumber: true, totalValue: true, paidValue: true, creditedValue: true } },
       },
     });
     const hasMore = rows.length > take;
@@ -94,7 +95,8 @@ export class PaymentsService {
         throw new BadRequestException('Cannot collect payment on a voided invoice');
       }
 
-      const openBalance = roundMoney(asMoney(invoice.totalValue).sub(invoice.paidValue));
+      // Credit notes applied to the invoice (returns) are owed no longer.
+      const openBalance = invoiceOpenBalance(invoice);
       assertNonNegativeMoney(openBalance, 'Invoice open balance');
       if (amount.gt(openBalance)) {
         throw new BadRequestException(
@@ -103,7 +105,7 @@ export class PaymentsService {
       }
 
       const newPaid = roundMoney(asMoney(invoice.paidValue).add(amount));
-      const status = newPaid.greaterThanOrEqualTo(invoice.totalValue)
+      const status = newPaid.add(invoice.creditedValue).greaterThanOrEqualTo(invoice.totalValue)
         ? InvoiceStatus.PAID
         : InvoiceStatus.PARTIALLY_PAID;
 
@@ -111,7 +113,8 @@ export class PaymentsService {
       // observed. Concurrent payment attempts will affect 0 rows here and we
       // surface a 409 so the client can retry against the new state.
       const updated = await tx.invoiceHeader.updateMany({
-        where: { id: invoice.id, paidValue: invoice.paidValue },
+        // Also unchanged credit: a credit note applied concurrently changes the open balance.
+        where: { id: invoice.id, paidValue: invoice.paidValue, creditedValue: invoice.creditedValue },
         data: {
           paidValue: newPaid,
           status,
@@ -239,12 +242,13 @@ export class PaymentsService {
         invoiceNumber: string;
         totalValue: Prisma.Decimal;
         paidValue: Prisma.Decimal;
+        creditedValue?: Prisma.Decimal;
         customer?: { customerName: string } | null;
       };
     },
     companyName: string,
   ): PaymentReceivedEmailContent {
-    const balance = Number(payment.invoice.totalValue) - Number(payment.invoice.paidValue);
+    const balance = Number(invoiceOpenBalance(payment.invoice));
     return {
       customerName: payment.invoice.customer?.customerName ?? 'Customer',
       invoiceNumber: payment.invoice.invoiceNumber,
@@ -267,6 +271,7 @@ export class PaymentsService {
         invoiceNumber: string;
         totalValue: Prisma.Decimal;
         paidValue: Prisma.Decimal;
+        creditedValue?: Prisma.Decimal;
         customer?: { customerName: string; email: string | null } | null;
       };
     },

@@ -119,6 +119,7 @@ describe('PaymentsService.create', () => {
       status: InvoiceStatus.VOID,
       totalValue: new Prisma.Decimal('100.00'),
       paidValue: new Prisma.Decimal('0.00'),
+      creditedValue: new Prisma.Decimal('0.00'),
     });
     const prisma = makePrismaWithTx(tx);
     const service = makePaymentsService(prisma);
@@ -136,6 +137,7 @@ describe('PaymentsService.create', () => {
           status: InvoiceStatus.ISSUED,
           totalValue: new Prisma.Decimal('100.00'),
           paidValue: new Prisma.Decimal('80.00'),
+          creditedValue: new Prisma.Decimal('0.00'),
         });
     const prisma = makePrismaWithTx(tx);
     const service = makePaymentsService(prisma);
@@ -154,6 +156,7 @@ describe('PaymentsService.create', () => {
           status: InvoiceStatus.ISSUED,
           totalValue: new Prisma.Decimal('100.00'),
           paidValue: new Prisma.Decimal('0.00'),
+          creditedValue: new Prisma.Decimal('0.00'),
         }),
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
@@ -177,6 +180,7 @@ describe('PaymentsService.create', () => {
           status: InvoiceStatus.ISSUED,
           totalValue: new Prisma.Decimal('100.00'),
           paidValue: new Prisma.Decimal('0.00'),
+          creditedValue: new Prisma.Decimal('0.00'),
         }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
@@ -202,7 +206,7 @@ describe('PaymentsService.create', () => {
     expect(numbers.nextConfiguredNumber).toHaveBeenCalledTimes(1);
     expect(tx.invoiceHeader.updateMany).toHaveBeenCalledTimes(1);
     const updateArg = tx.invoiceHeader.updateMany.mock.calls[0][0];
-    expect(updateArg.where).toEqual({ id: 'inv-1', paidValue: new Prisma.Decimal('0.00') });
+    expect(updateArg.where).toEqual({ id: 'inv-1', paidValue: new Prisma.Decimal('0.00'), creditedValue: new Prisma.Decimal('0.00') });
     expect(updateArg.data.status).toBe(InvoiceStatus.PAID);
     expect(audit.logTenant).toHaveBeenCalledTimes(1);
     expect(tx.idempotencyKey.upsert).toHaveBeenCalledTimes(1);
@@ -262,6 +266,7 @@ describe('PaymentsService.create', () => {
       status: InvoiceStatus.ISSUED,
       totalValue: new Prisma.Decimal('100.00'),
       paidValue: new Prisma.Decimal('0.00'),
+      creditedValue: new Prisma.Decimal('0.00'),
     });
     const prisma = makePrismaWithTx(tx);
     const service = makePaymentsService(prisma);
@@ -280,6 +285,7 @@ describe('PaymentsService.create', () => {
           status: InvoiceStatus.ISSUED,
           totalValue: new Prisma.Decimal('100.00'),
           paidValue: new Prisma.Decimal('20.00'),
+          creditedValue: new Prisma.Decimal('0.00'),
         }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
