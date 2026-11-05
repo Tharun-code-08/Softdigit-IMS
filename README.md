@@ -235,7 +235,20 @@ See `apps/api/.env.example` for the full list with descriptions.
 
 ## Testing
 
-CI runs automatically on every pull request:
+GitHub Actions is not available for this repository, so run the same checks locally before
+merging. `npm run ci:local` runs the steps of `ci.yml`, `ci-quality-gate.yml` and
+`integration-tests.yml` in order and prints a pass/fail table. It needs PostgreSQL and Redis
+running, and two connection strings: `DATABASE_URL` for the non-superuser app role (so RLS is
+enforced) and `ADMIN_DATABASE_URL` for a role that can migrate and seed. CodeQL is not covered.
+See the header of [`scripts/ci-local.sh`](scripts/ci-local.sh).
+
+```bash
+DATABASE_URL=postgresql://retail_app:retail_app@localhost:5432/retail_ims \
+ADMIN_DATABASE_URL=postgresql://retail:retail@localhost:5432/retail_ims \
+npm run ci:local
+```
+
+The checks the workflows define:
 
 | Check | What it verifies |
 | :--- | :--- |
