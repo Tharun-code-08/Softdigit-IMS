@@ -123,12 +123,8 @@ describe('feature flag input', () => {
 
 describe('tenant flag route', () => {
   const setEnabled = jest.fn(async () => ({}));
-  const controller = new WorkflowEngineController(
-    ...(Array.from({ length: 2 }, () => ({})) as never[]),
-    {} as never,
-    { setEnabled } as never,
-    ...(Array.from({ length: 5 }, () => ({})) as never[]),
-  );
+  const none = {} as never;
+  const controller = new WorkflowEngineController(none, none, none, { setEnabled } as never, none, none, none, none, none);
   const user = { companyId: COMPANY } as never;
 
   beforeEach(() => setEnabled.mockClear());
