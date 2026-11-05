@@ -1,0 +1,60 @@
+{
+  "key": "manufacturing",
+  "version": 1,
+  "schemaVersion": 1,
+  "metadata": {
+    "label": "Manufacturing",
+    "description": "For raw material purchasing and warehouse management. Does not include bills of materials or production planning.",
+    "icon": "manufacturing",
+    "industry": "Manufacturing",
+    "tags": [
+      "factory",
+      "production",
+      "raw-materials",
+      "procurement"
+    ]
+  },
+  "compatibility": {
+    "minConfigSchemaVersion": 1
+  },
+  "configuration": {
+    "modules": {
+      "products": {
+        "enabled": true,
+        "config": {
+          "label": "Materials & Products"
+        }
+      },
+      "suppliers": {
+        "enabled": true
+      },
+      "purchase-orders": {
+        "enabled": true
+      },
+      "goods-receipts": {
+        "enabled": true
+      },
+      "warehouse": {
+        "enabled": true
+      },
+      "stock-transfers": {
+        "enabled": true
+      },
+      "contracts": {
+        "enabled": true
+      },
+      "approvals": {
+        "enabled": true
+      },
+      "reports": {
+        "enabled": true
+      },
+      "sales-quotations": {
+        "enabled": false
+      },
+      "eway-bills": {
+        "enabled": false
+      }
+    }
+  }
+}
