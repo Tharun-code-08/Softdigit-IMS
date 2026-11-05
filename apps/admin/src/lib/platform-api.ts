@@ -212,6 +212,31 @@ export const configApi = {
 
 const customFieldsPath = (companyId: string) => `${tenantPath(companyId)}/draft/custom-fields`;
 
+export type BusinessTemplate = {
+  key: string;
+  version: number;
+  label: string;
+  description: string;
+  modules: Record<string, { enabled: boolean }>;
+};
+export type DraftImportResult = { mode: 'replace' | 'merge'; planLocked: string[]; preview: Preview };
+
+export const transferApi = {
+  async listTemplates(): Promise<BusinessTemplate[]> {
+    const res = await api.get('/platform/templates');
+    return unwrap<BusinessTemplate[]>(res.data);
+  },
+  /** Loads into drafts only. The result still has to be previewed and published. */
+  async importDraft(companyId: string, body: { templateKey: string } | { file: unknown }): Promise<DraftImportResult> {
+    const res = await api.post(`${tenantPath(companyId)}/draft/import`, body);
+    return unwrap<DraftImportResult>(res.data);
+  },
+  async exportVersion(companyId: string, version: number): Promise<unknown> {
+    const res = await api.get(`${tenantPath(companyId)}/versions/${version}/export`);
+    return unwrap<unknown>(res.data);
+  },
+};
+
 export const customFieldApi = {
   async list(companyId: string): Promise<CustomFieldDefinition[]> {
     const res = await api.get(customFieldsPath(companyId));

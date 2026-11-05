@@ -1,0 +1,60 @@
+{
+  "key": "wholesale",
+  "version": 1,
+  "schemaVersion": 1,
+  "metadata": {
+    "label": "Wholesale & Distribution",
+    "description": "For businesses that buy and sell in bulk, with purchasing and sales both active.",
+    "icon": "wholesale",
+    "industry": "Wholesale",
+    "tags": [
+      "distribution",
+      "bulk",
+      "b2b",
+      "trading"
+    ]
+  },
+  "compatibility": {
+    "minConfigSchemaVersion": 1
+  },
+  "configuration": {
+    "modules": {
+      "products": {
+        "enabled": true
+      },
+      "suppliers": {
+        "enabled": true
+      },
+      "customers": {
+        "enabled": true
+      },
+      "purchase-orders": {
+        "enabled": true
+      },
+      "goods-receipts": {
+        "enabled": true
+      },
+      "goods-issues": {
+        "enabled": true
+      },
+      "sales": {
+        "enabled": true
+      },
+      "invoices": {
+        "enabled": true
+      },
+      "eway-bills": {
+        "enabled": true
+      },
+      "reports": {
+        "enabled": true
+      },
+      "supplier-portal": {
+        "enabled": false
+      },
+      "rfqs": {
+        "enabled": false
+      }
+    }
+  }
+}

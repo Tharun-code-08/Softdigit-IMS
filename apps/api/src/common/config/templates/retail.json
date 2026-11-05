@@ -1,0 +1,67 @@
+{
+  "key": "retail",
+  "version": 1,
+  "schemaVersion": 1,
+  "metadata": {
+    "label": "Retail & POS",
+    "description": "For retail shops and multi-store chains. Focused on sales, invoicing, customers and returns.",
+    "icon": "retail",
+    "industry": "Retail",
+    "tags": [
+      "pos",
+      "shop",
+      "b2c",
+      "store",
+      "counter-sales"
+    ]
+  },
+  "compatibility": {
+    "minConfigSchemaVersion": 1
+  },
+  "configuration": {
+    "modules": {
+      "products": {
+        "enabled": true
+      },
+      "customers": {
+        "enabled": true
+      },
+      "sales": {
+        "enabled": true
+      },
+      "invoices": {
+        "enabled": true
+      },
+      "payments": {
+        "enabled": true
+      },
+      "barcode-print": {
+        "enabled": true
+      },
+      "returns": {
+        "enabled": true
+      },
+      "reports": {
+        "enabled": true
+      },
+      "rfqs": {
+        "enabled": false
+      },
+      "contracts": {
+        "enabled": false
+      },
+      "supplier-portal": {
+        "enabled": false
+      },
+      "stock-transfers": {
+        "enabled": false
+      },
+      "warehouse": {
+        "enabled": false
+      },
+      "eway-bills": {
+        "enabled": false
+      }
+    }
+  }
+}

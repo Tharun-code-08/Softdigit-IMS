@@ -7,6 +7,7 @@ import { ConfigAdminService } from './config-admin.service';
 import { PlatformCustomFieldsController } from './platform-custom-fields.controller';
 import { PlatformCustomFieldsService } from './platform-custom-fields.service';
 import { PlatformFeatureFlagsController } from './platform-feature-flags.controller';
+import { PlatformTemplatesController } from './platform-templates.controller';
 import { PlatformWorkflowsController } from './platform-workflows.controller';
 import { PlatformWorkflowsService } from './platform-workflows.service';
 import { PlatformFeatureFlagsService } from './platform-feature-flags.service';
@@ -15,7 +16,7 @@ import { PlatformPoliciesService } from './platform-policies.service';
 
 @Module({
   imports: [TenantConfigModule, PlatformModule, WorkflowEngineModule],
-  controllers: [ConfigAdminController, PlatformFeatureFlagsController, PlatformCustomFieldsController, PlatformWorkflowsController, PlatformPoliciesController, PlatformPolicyVocabularyController],
+  controllers: [ConfigAdminController, PlatformFeatureFlagsController, PlatformCustomFieldsController, PlatformWorkflowsController, PlatformPoliciesController, PlatformPolicyVocabularyController, PlatformTemplatesController],
   providers: [ConfigAdminService, PlatformFeatureFlagsService, PlatformCustomFieldsService, PlatformWorkflowsService, PlatformPoliciesService],
 })
 export class ConfigAdminModule {}

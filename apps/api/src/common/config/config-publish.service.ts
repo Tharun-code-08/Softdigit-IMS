@@ -6,6 +6,7 @@ import { customFieldHasValues } from './custom-field.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { REDIS_CLIENT } from '../cache/redis.provider';
 import { ConfigResolverService } from './config-resolver.service';
+import type { DraftImport } from './config-transfer';
 import {
   ConfigChange,
   ConfigIssue,
@@ -48,6 +49,37 @@ export class ConfigPublishService {
   /** The live version: the highest `version` for the company, or null before the first publish. */
   activeVersion(companyId: string, db: Db = this.prisma): Promise<ConfigVersion | null> {
     return db.configVersion.findFirst({ where: { companyId }, orderBy: { version: 'desc' } });
+  }
+
+  /**
+   * Loads a validated import into the drafts, and nothing further: it never
+   * publishes, so the change still needs a preview and a publish. Takes the publish
+   * lock so it cannot land in the middle of a publish or a second import.
+   */
+  async importDrafts(args: { companyId: string; draft: DraftImport; actorId: string }): Promise<ConfigPreview> {
+    const { companyId, draft, actorId } = args;
+    await this.prisma.$transaction(async (tx) => {
+      await this.takePublishLock(tx, companyId);
+      if (draft.mode === 'replace') await this.assertFieldTypesRestorable(tx, companyId, draft.customFields);
+
+      const existing = await tx.tenantModuleConfig.findMany({ where: { companyId, shopId: null } });
+      for (const row of draft.modules) {
+        const data = { enabled: row.enabled, config: row.config as Prisma.InputJsonValue, updatedBy: actorId };
+        const current = existing.find((e) => e.moduleKey === row.moduleKey);
+        // Bumping the revision makes anyone mid-edit on the old row get a conflict.
+        if (current) {
+          await tx.tenantModuleConfig.update({ where: { id: current.id }, data: { ...data, revision: { increment: 1 } } });
+        } else {
+          await tx.tenantModuleConfig.create({ data: { ...data, companyId, shopId: null, moduleKey: row.moduleKey } });
+        }
+      }
+      if (draft.mode === 'replace') {
+        const kept = draft.modules.map((row) => row.moduleKey);
+        await tx.tenantModuleConfig.deleteMany({ where: { companyId, shopId: null, moduleKey: { notIn: kept } } });
+        await this.restoreCustomFields(tx, companyId, draft.customFields);
+      }
+    });
+    return this.compileDraft(companyId);
   }
 
   /** Compiles the current drafts without writing anything. */
@@ -154,7 +186,7 @@ export class ConfigPublishService {
   ): Promise<T> {
     try {
       return await this.prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`config_publish:${companyId}`}, 0))`;
+        await this.takePublishLock(tx, companyId);
         const active = await this.activeVersion(companyId, tx);
         const activeVersion = active?.version ?? 0;
         if (activeVersion !== expectedBaseVersion) {
@@ -170,6 +202,10 @@ export class ConfigPublishService {
       }
       throw err;
     }
+  }
+
+  private async takePublishLock(tx: Prisma.TransactionClient, companyId: string) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`config_publish:${companyId}`}, 0))`;
   }
 
   private loadDrafts(db: Db, companyId: string): Promise<DraftRow[]> {
@@ -191,7 +227,7 @@ export class ConfigPublishService {
     return compileSnapshot(drafts, new Set(shops.map((s) => s.id)), (active?.version ?? 0) + 1, fields);
   }
 
-  /** A rollback must not bring back a type that values stored since would no longer fit. */
+  /** A rollback or import must not set a type that values already stored would no longer fit. */
   private async assertFieldTypesRestorable(tx: Prisma.TransactionClient, companyId: string, fields: CustomFieldDraft[]) {
     const current = await tx.customFieldDefinition.findMany({ where: { companyId } });
     const issues: ConfigIssue[] = [];
@@ -200,7 +236,7 @@ export class ConfigPublishService {
       if (row && row.fieldType !== field.fieldType && (await customFieldHasValues(tx, companyId, row.moduleKey, row.fieldKey))) {
         issues.push({
           path: `customFields.${row.moduleKey}.${row.fieldKey}.fieldType`,
-          message: `Records hold ${row.fieldType} values for this field, so it cannot go back to ${field.fieldType}`,
+          message: `Records hold ${row.fieldType} values for this field, so it cannot become ${field.fieldType}`,
         });
       }
     }

@@ -15,6 +15,8 @@ export type PlatformAuditAction =
   | 'platform_config_rollback'
   | 'platform_feature_flag_set'
   | 'platform_custom_field_set'
+  | 'platform_config_export'
+  | 'platform_config_import'
   | 'platform_workflow_set'
   | 'platform_policy_set';
 
