@@ -58,7 +58,7 @@ export const TOOL_GROUPS = [
   { id: 'buying', label: 'Buying', description: 'Order items, receive deliveries and pay suppliers.', paths: ['/purchase-orders', '/goods-receipts', '/returns', '/rfqs', '/contracts', '/supplier-bills', '/supplier-payments', '/supplier-portal'] },
   { id: 'selling', label: 'Selling', description: 'Manage customer orders, bills and payments.', paths: ['/pos', '/sales', '/quotations', '/invoices', '/payments', '/goods-issues', '/eway-bills'] },
   { id: 'people', label: 'People', description: 'The people you buy from and sell to.', paths: ['/customers', '/suppliers'] },
-  { id: 'review', label: 'Reports & other tools', description: 'Check progress and review requests.', paths: ['/reports', '/store-closing', '/approvals', '/platform/subscriptions'] },
+  { id: 'review', label: 'Reports & other tools', description: 'Check progress and review requests.', paths: ['/reports', '/statements', '/store-closing', '/approvals', '/platform/subscriptions'] },
 ];
 
 export function simpleNavigation(user: AuthUser | null | undefined, config?: MeConfig | null) {
@@ -72,7 +72,7 @@ export function simpleNavigation(user: AuthUser | null | undefined, config?: MeC
     { label: 'Buying', hint: 'Order and receive items', path: '/tools?section=buying', icon: menuIcons.purchaseOrders, matches: groupPaths('buying'), visible: groupPaths('buying').some(can) },
     { label: 'Selling', hint: 'Orders, bills and payments', path: '/tools?section=selling', icon: menuIcons.sales, matches: groupPaths('selling').filter(p => p !== '/goods-issues'), visible: groupPaths('selling').some(can) },
     { label: 'People', hint: 'Customers and suppliers', path: '/tools?section=people', icon: menuIcons.customers, matches: groupPaths('people'), visible: groupPaths('people').some(can) },
-    { label: 'Reports', hint: 'See how things are going', path: '/reports', icon: menuIcons.reports, matches: ['/reports'], visible: can('/reports') },
+    { label: 'Reports', hint: 'See how things are going', path: '/reports', icon: menuIcons.reports, matches: ['/reports', '/statements'], visible: can('/reports') },
     { label: 'More tools', hint: 'Find any other task', path: '/tools', icon: MoreHorizontal, matches: ['/store-closing', '/approvals', '/platform/subscriptions', '/goods-issues'], visible: true },
   ].filter(item => item.visible);
 }
