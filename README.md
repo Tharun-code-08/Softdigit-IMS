@@ -237,7 +237,8 @@ See `apps/api/.env.example` for the full list with descriptions.
 
 GitHub Actions is not available for this repository, so run the same checks locally before
 merging. `npm run ci:local` runs the steps of `ci.yml`, `ci-quality-gate.yml` and
-`integration-tests.yml` in order and prints a pass/fail table. It needs PostgreSQL and Redis
+`integration-tests.yml` in order, plus the admin unit tests and the mobile typecheck that no
+workflow ran, and prints a pass/fail table. It needs PostgreSQL and Redis
 running, and two connection strings: `DATABASE_URL` for the non-superuser app role (so RLS is
 enforced) and `ADMIN_DATABASE_URL` for a role that can migrate and seed. CodeQL is not covered.
 See the header of [`scripts/ci-local.sh`](scripts/ci-local.sh).
