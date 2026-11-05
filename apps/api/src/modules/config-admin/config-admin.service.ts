@@ -4,10 +4,13 @@ import { resolveRolePermissions } from '../../common/auth/role-permissions';
 import { ConfigDraftService, DraftRevisionConflictException } from '../../common/config/config-draft.service';
 import { ConfigPublishService } from '../../common/config/config-publish.service';
 import { ConfigResolverService } from '../../common/config/config-resolver.service';
+import type { PublishedSnapshot } from '../../common/config/config-snapshot';
+import { BUSINESS_TEMPLATES, exportFromSnapshot, parseConfigExport, templateImport } from '../../common/config/config-transfer';
 import { z } from 'zod';
 import { MODULE_KEYS, MODULE_REGISTRY, ModuleKey, isModuleKey } from '../../common/config/module-registry';
 import { ModuleRegistryService } from '../../common/config/module-registry.service';
 import { UserPreferenceService } from '../../common/config/user-preference.service';
+import { planAllowsFeature } from '../../common/plans/plan-config';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { buildMeta, prismaCursorArgs } from '../../common/utils/pagination';
@@ -36,7 +39,12 @@ const CONFIG_JSON_SCHEMAS = Object.fromEntries(
   ]),
 ) as unknown as Record<ModuleKey, Record<string, unknown>>;
 
-const CONFIG_AUDIT_ENTITY_TYPES = ['ConfigVersion', 'TenantModuleConfig', 'FeatureFlag', 'CustomFieldDefinition', 'WorkflowGraph'];
+const importRequestSchema = z.union([
+  z.strictObject({ templateKey: z.string().min(1) }),
+  z.strictObject({ file: z.unknown().refine((value) => value !== undefined) }),
+]);
+
+const CONFIG_AUDIT_ENTITY_TYPES = ['ConfigVersion', 'TenantModuleConfig', 'FeatureFlag', 'CustomFieldDefinition', 'WorkflowGraph', 'NotificationPolicy'];
 
 const draftView = (row: TenantModuleConfig | null | undefined) =>
   row ? { id: row.id, enabled: row.enabled, config: row.config, revision: row.revision, updatedAt: row.updatedAt, updatedBy: row.updatedBy } : null;
@@ -199,6 +207,57 @@ export class ConfigAdminService {
     });
   }
 
+  /** A published version as a file for another environment. No company data or ids. */
+  exportVersion(companyId: string, version: number, actor: RequestUser) {
+    return this.inTenant(companyId, async () => {
+      const row = await this.prisma.configVersion.findUnique({ where: { companyId_version: { companyId, version } } });
+      if (!row) throw new NotFoundException(`Config version ${version} not found`);
+      await this.audit(actor, companyId, 'platform_config_export', 'ConfigVersion', row.id, { before: null, after: { version } });
+      return exportFromSnapshot(row.snapshot as unknown as PublishedSnapshot, new Date());
+    });
+  }
+
+  listTemplates() {
+    return BUSINESS_TEMPLATES.map(({ key, version, metadata, configuration }) => ({
+      key,
+      version,
+      ...metadata,
+      modules: configuration.modules,
+    }));
+  }
+
+  /** Loads a file or a template into the drafts. It never publishes. */
+  importDraft(companyId: string, body: unknown, actor: RequestUser) {
+    const parsed = importRequestSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException('Send either templateKey or file');
+    const request = parsed.data;
+    const template = 'templateKey' in request ? BUSINESS_TEMPLATES.find((t) => t.key === request.templateKey) : undefined;
+    if ('templateKey' in request && !template) throw new NotFoundException(`Template "${request.templateKey}" not found`);
+    const draft = template ? templateImport(template) : parseConfigExport('file' in request ? request.file : undefined);
+
+    return this.inTenant(companyId, async (company) => {
+      const preview = await this.publisher.importDrafts({ companyId, draft, actorId: actor.id });
+      await this.audit(actor, companyId, 'platform_config_import', 'TenantModuleConfig', companyId, {
+        before: null,
+        after: {
+          source: template ? { templateKey: template.key, templateVersion: template.version } : 'file',
+          mode: draft.mode,
+          modules: draft.modules.length,
+          customFields: draft.customFields.length,
+          issues: preview.issues.length,
+        },
+      });
+      // The plan still blocks these at runtime; the admin should know before publishing.
+      const planLocked = draft.modules
+        .filter((row) => {
+          const gate = MODULE_REGISTRY[row.moduleKey as ModuleKey].planGate;
+          return row.enabled && gate !== null && !planAllowsFeature(company.subscriptionPlan, gate);
+        })
+        .map((row) => row.moduleKey);
+      return { mode: draft.mode, planLocked, preview };
+    });
+  }
+
   preview(companyId: string) {
     return this.inTenant(companyId, () => this.publisher.compileDraft(companyId));
   }
@@ -323,7 +382,13 @@ export class ConfigAdminService {
   private audit(
     actor: RequestUser,
     companyId: string,
-    action: 'platform_config_draft_set' | 'platform_config_draft_reset' | 'platform_config_publish' | 'platform_config_rollback',
+    action:
+      | 'platform_config_draft_set'
+      | 'platform_config_draft_reset'
+      | 'platform_config_publish'
+      | 'platform_config_rollback'
+      | 'platform_config_export'
+      | 'platform_config_import',
     entityType: string,
     entityId: string,
     change: { before: unknown; after: unknown },

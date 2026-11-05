@@ -571,8 +571,10 @@ Full specification in `docs/architecture/2026-11-04-business-templates-spec.md`.
 - **Reapplication:** merges template into the current draft, preserving tenant
   customizations on modules not in the template. Categories are deduplicated.
 - **Provenance:** published snapshots record `sourceTemplate` metadata.
-- **Export/import of tenant config:** deferred — requires sanitization of tenant
-  data, IDs, and sequence counters before it can be safe.
+- **Export/import of tenant config:** built in #171. An export holds module and
+  field keys only, with no tenant data or IDs. It leaves out shop overrides, whose
+  keys are shop IDs, as well as workflows and policies. Import loads into drafts,
+  replacing the company-wide draft, and never publishes.
 
 ### 5.6 Workflow and Policy Administration (Phase 6)
 

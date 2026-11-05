@@ -842,8 +842,9 @@ remaining templates be written.
 
 ## 11. Out of Scope
 
-- **Tenant config export as reusable template** — requires sanitization
-  of tenant data, IDs, and sequence counters. Deferred to a later phase.
+- **Tenant config export as reusable template** — tenant config export and
+  import exist (#171) for moving a config between environments. Turning an
+  export into a library template stays out of scope.
 - **Template marketplace or user-created templates** — templates are
   SoftDigit-maintained code.
 - **Automatic template updates for existing tenants** — code releases

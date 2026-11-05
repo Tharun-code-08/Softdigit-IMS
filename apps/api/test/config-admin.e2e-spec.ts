@@ -5,6 +5,8 @@ import { ModulesContainer } from '@nestjs/core';
 import { BillingCycle, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import request = require('supertest');
+import { PolicyService } from '../src/common/workflow-engine/policy/policy.service';
+import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PlatformAdminGuard } from '../src/modules/platform/platform-admin.guard';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -302,5 +304,76 @@ describe('Platform config admin API (e2e)', () => {
     const policies = unwrap<{ scope: string }[]>((await tenant().get('/api/v1/workflow-engine/policies').expect(200)).body);
     expect(policies.filter((p) => p.scope === 'feature-flag')).toEqual([]);
     expect(await flagRows(outsiderCompanyId, 'ai-advisor')).toBe(0);
+  });
+
+  it('administers policy rules from the fixed vocabulary, in priority order, audited (#170)', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const base = `/api/v1/platform/tenants/${companyId}/policies`;
+    type Row = { id: string; name: string; priority: number; enabled: boolean };
+    const big = { fact: 'amount', op: 'gte', value: 50_000 };
+
+    // The vocabulary an editor builds from.
+    const vocab = unwrap<{ scopes: { scope: string; facts: { name: string }[] }[] }>(
+      (await admin().get('/api/v1/platform/policy-vocabulary').expect(200)).body,
+    );
+    expect(vocab.scopes[0].facts.map((f) => f.name)).toEqual(expect.arrayContaining(['amount', 'daysOverdue', 'tone']));
+
+    // Out-of-vocabulary rules are 422, with every problem listed.
+    const bad = async (body: object, code: string) => {
+      const res = await admin().post(base).send(body).expect(422);
+      expect(res.body.error.code).toBe('POLICY_INVALID');
+      expect(res.body.error.details.map((d: { code: string }) => d.code)).toContain(code);
+    };
+    await bad({ name: 'po', condition: { fact: 'po.totalValue', op: 'gte', value: 50_000 }, action: { priority: 'HIGH' } }, 'UNKNOWN_FACT');
+    await bad({ name: 'like', condition: { fact: 'amount', op: 'like', value: 1 }, action: { priority: 'HIGH' } }, 'UNKNOWN_COMPARATOR');
+    await bad({ name: 'expr', condition: 'amount >= 50000', action: { priority: 'HIGH' } }, 'NOT_A_CONDITION');
+    await bad({ name: 'esc', condition: big, action: { escalateAfterHours: 24 } }, 'UNKNOWN_ACTION');
+    await bad({ name: 'po scope', scope: 'purchase-order', condition: big, action: { priority: 'HIGH' } }, 'UNKNOWN_SCOPE');
+    await bad({ name: 'extra', condition: big, action: { priority: 'HIGH' }, code: 'x' }, 'UNKNOWN_KEY');
+    await bad({ condition: big }, 'REQUIRED');
+    await admin().post(`/api/v1/platform/tenants/${randomUUID()}/policies`).send({ name: 'x', condition: big, action: { suppress: true } }).expect(404);
+
+    // Two rules that both match a large invoice and disagree on the channel.
+    const email = unwrap<Row>(
+      (await admin().post(base).send({ name: 'Large: email', priority: 10, condition: big, action: { channel: 'EMAIL' } }).expect(201)).body,
+    );
+    const whatsapp = unwrap<Row>(
+      (await admin().post(base).send({ name: 'Large: WhatsApp', priority: 20, condition: big, action: { channel: 'WHATSAPP' } }).expect(201)).body,
+    );
+    const decide = () =>
+      TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, () =>
+        app.get(PolicyService).decide(companyId, 'dunning', { amount: 60_000, daysOverdue: 10 }),
+      );
+    // The lower priority number is evaluated first and wins.
+    expect((await decide()).action.channel).toBe('EMAIL');
+
+    // Reordering flips it; the order must name every rule exactly once.
+    await admin().put(`${base}/order`).send({ ids: [whatsapp.id] }).expect(422);
+    await admin().put(`${base}/order`).send({ ids: [whatsapp.id, email.id, randomUUID()] }).expect(422);
+    const ordered = unwrap<Row[]>((await admin().put(`${base}/order`).send({ ids: [whatsapp.id, email.id] }).expect(200)).body);
+    expect(ordered.map((r) => r.id)).toEqual([whatsapp.id, email.id]);
+    expect((await decide()).action.channel).toBe('WHATSAPP');
+
+    // Update (partial) and delete.
+    await admin().put(`${base}/${whatsapp.id}`).send({ enabled: false }).expect(200);
+    expect((await decide()).action.channel).toBe('EMAIL');
+    await admin().put(`${base}/${email.id}`).send({ condition: { fact: 'amount', op: 'gte', value: 'lots' } }).expect(422);
+    await admin().delete(`${base}/${whatsapp.id}`).expect(200);
+    await admin().put(`${base}/${whatsapp.id}`).send({ enabled: true }).expect(404);
+    expect(unwrap<Row[]>((await admin().get(base).expect(200)).body).map((r) => r.id)).toEqual([email.id]);
+
+    // A rule stored earlier through the looser tenant API can still be switched off here.
+    const legacy = await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, () =>
+      app.get(PolicyService).create(companyId, { name: 'legacy', condition: { fact: 'customerTier', op: 'eq', value: 'VIP' }, action: { suppress: true } }),
+    );
+    await admin().put(`${base}/${legacy.id}`).send({ enabled: false }).expect(200);
+    await admin().put(`${base}/${legacy.id}`).send({ action: { suppress: true } }).expect(422);
+
+    // Every write is in the tenant's config audit.
+    const audit = unwrap<{ items: { newValues: { platformAction?: string; change?: string } | null }[] }>(
+      (await admin().get(`/api/v1/platform/tenants/${companyId}/audit`).query({ type: 'config', take: 100 }).expect(200)).body,
+    );
+    const changes = audit.items.filter((a) => a.newValues?.platformAction === 'platform_policy_set').map((a) => a.newValues?.change);
+    expect(changes).toEqual(expect.arrayContaining(['created', 'reordered', 'updated', 'deleted']));
   });
 });
