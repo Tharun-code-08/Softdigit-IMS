@@ -7,6 +7,7 @@ import { EffectivePage } from '@/pages/config/EffectivePage';
 import { CustomFieldsPage } from '@/pages/config/CustomFieldsPage';
 import { ModulesPage } from '@/pages/config/ModulesPage';
 import { PublishPage } from '@/pages/config/PublishPage';
+import { TemplatesPage } from '@/pages/config/TemplatesPage';
 import { VersionsPage } from '@/pages/config/VersionsPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { TenantDetailPage } from '@/pages/TenantDetailPage';
@@ -24,6 +25,7 @@ export function App() {
             <Route index element={<TenantDetailPage />} />
             <Route path="modules" element={<ModulesPage />} />
             <Route path="custom-fields" element={<CustomFieldsPage />} />
+            <Route path="templates" element={<TemplatesPage />} />
             <Route path="publish" element={<PublishPage />} />
             <Route path="versions" element={<VersionsPage />} />
             <Route path="effective" element={<EffectivePage />} />

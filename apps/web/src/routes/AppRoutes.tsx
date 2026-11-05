@@ -32,6 +32,7 @@ const GoodsIssueCreatePage = lazyPage(
 const PurchaseOrdersPage = lazyPage(() => import('@/pages/PurchaseOrdersPage'), 'PurchaseOrdersPage');
 const ReportsPage = lazyPage(() => import('@/pages/ReportsPage'), 'ReportsPage');
 const StatementsPage = lazyPage(() => import('@/pages/StatementsPage'), 'StatementsPage');
+const EnterpriseReportsPage = lazyPage(() => import('@/pages/EnterpriseReportsPage'), 'EnterpriseReportsPage');
 const WorkflowEnginePage = lazyPage(() => import('@/pages/WorkflowEnginePage'), 'WorkflowEnginePage');
 const BarcodePrintPage = lazyPage(() => import('@/pages/BarcodePrintPage'), 'BarcodePrintPage');
 const CompaniesPage = lazyPage(() => import('@/pages/CompaniesPage'), 'CompaniesPage');
@@ -62,6 +63,7 @@ const QuotationPortalPage = lazyPage(
 );
 const InviteAcceptPage = lazyPage(() => import('@/pages/InviteAcceptPage'), 'InviteAcceptPage');
 const SalesPage = lazyPage(() => import('@/pages/SalesPage'), 'SalesPage');
+const PosPage = lazyPage(() => import('@/pages/PosPage'), 'PosPage');
 const SalesOrderDetailPage = lazyPage(
   () => import('@/pages/SalesOrderDetailPage'),
   'SalesOrderDetailPage',
@@ -98,6 +100,7 @@ const PlatformSubscriptionsPage = lazyPage(
 const SettingsPage = lazyPage(() => import('@/pages/SettingsPage'), 'SettingsPage');
 const ToolsPage = lazyPage(() => import('@/pages/ToolsPage'), 'ToolsPage');
 const AuthStatusPage = lazyPage(() => import('@/pages/AuthStatusPage'), 'AuthStatusPage');
+const GoogleOnboardingPage = lazyPage(() => import('@/pages/GoogleOnboardingPage'), 'GoogleOnboardingPage');
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
@@ -181,12 +184,14 @@ export function AppRoutes() {
     <AppErrorBoundary>
       <Suspense fallback={<PageFallbackRoute />}>
         <Routes>
-          {/* Root redirects to login */}
-          <Route path="/" element={<Navigate to="/login" replace />} />
+          {/* Preview the existing public landing page during local development. */}
+          <Route path="/" element={import.meta.env.DEV ? <HomePage /> : <Navigate to="/login" replace />} />
           <Route path="/login"          element={<AuthRoute><LoginPage /></AuthRoute>} />
           <Route path="/session-expired" element={<AuthRoute><AuthStatusPage expired /></AuthRoute>} />
           <Route path="/access-denied" element={<AuthRoute><AuthStatusPage /></AuthRoute>} />
           <Route path="/signup"         element={<AuthRoute><SignupPage /></AuthRoute>} />
+          <Route path="/signup/google" element={<GoogleOnboardingPage />} />
+          <Route path="/signup/google/continue" element={<GoogleOnboardingPage />} />
           <Route path="/forgot-password" element={<AuthRoute><ForgotPasswordPage /></AuthRoute>} />
           <Route path="/reset-password"  element={<AuthRoute><ResetPasswordPage /></AuthRoute>} />
           <Route path="/supplier-portal/submit"  element={<AuthRoute><SupplierPortalSubmitPage /></AuthRoute>} />
@@ -320,6 +325,16 @@ export function AppRoutes() {
             }
           />
           <Route
+            path="/pos"
+            element={
+              <Protected>
+                <TrialFeatureGate subscription={subscription} feature="invoices">
+                  <PosPage />
+                </TrialFeatureGate>
+              </Protected>
+            }
+          />
+          <Route
             path="/sales/new"
             element={
               <Protected>
@@ -444,6 +459,7 @@ export function AppRoutes() {
             }
           />
           <Route path="/statements" element={<Protected><StatementsPage /></Protected>} />
+          <Route path="/reports/enterprise" element={<Protected><TrialFeatureGate subscription={subscription} feature="reports"><EnterpriseReportsPage /></TrialFeatureGate></Protected>} />
           <Route path="/workflow-engine" element={<Protected><AdminOnly><WorkflowEnginePage /></AdminOnly></Protected>} />
           <Route path="/settings" element={<Protected><SettingsPage /></Protected>} />
           <Route path="/tools" element={<Protected><ToolsPage /></Protected>} />
