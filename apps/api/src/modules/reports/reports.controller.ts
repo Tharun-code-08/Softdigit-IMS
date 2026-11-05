@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, Post, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -7,13 +7,57 @@ import type { RequestUser } from '../../common/types/request-user';
 import { CreateSavedFilterDto } from './dto/create-saved-filter.dto';
 import { ReportsService } from './reports.service';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { EnterpriseReportingService } from './enterprise-reporting.service';
 
 @ApiTags('reports')
 @ApiBearerAuth()
 @RequiresModule('reports')
 @Controller('reports')
 export class ReportsController {
-  constructor(private readonly reports: ReportsService) {}
+  constructor(
+    private readonly reports: ReportsService,
+    private readonly enterprise: EnterpriseReportingService,
+  ) {}
+
+  @RequirePermission('report:view')
+  @Get('enterprise')
+  enterpriseReport(
+    @CurrentUser() user: RequestUser,
+    @Query('type') type = 'overview',
+    @Query('shop_id') shopId?: string,
+    @Query('date_from') dateFrom?: string,
+    @Query('date_to') dateTo?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.enterprise.run(user, {
+      type,
+      shop_id: shopId,
+      date_from: dateFrom,
+      date_to: dateTo,
+      page: page ? Number(page) : undefined,
+      limit: limit ? Number(limit) : undefined,
+    });
+  }
+
+  @RequirePermission('report:view')
+  @Get('enterprise/export')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  async enterpriseExport(
+    @CurrentUser() user: RequestUser,
+    @Query('type') type = 'overview',
+    @Query('shop_id') shopId?: string,
+    @Query('date_from') dateFrom?: string,
+    @Query('date_to') dateTo?: string,
+  ) {
+    const result = await this.enterprise.run(user, { type, shop_id: shopId, date_from: dateFrom, date_to: dateTo });
+    const data = result.data as Record<string, unknown>;
+    const rows = Array.isArray(data.rows) ? data.rows : [data];
+    if (rows.length === 0) return 'No data\n';
+    const columns = [...new Set(rows.flatMap((row) => Object.keys(row as Record<string, unknown>)))];
+    const escape = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+    return [columns.map(escape).join(','), ...rows.map((row) => columns.map((column) => escape((row as Record<string, unknown>)[column])).join(','))].join('\n');
+  }
 
   @RequirePermission('report:view')
   @Get('analytics/overview')
