@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Header, Param, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -9,6 +10,7 @@ import { ReportsService } from './reports.service';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { EnterpriseReportingService } from './enterprise-reporting.service';
 import { GstSummaryService } from './gst-summary.service';
+import { toCsv, toExcel, toPdf } from './report-export';
 
 @ApiTags('reports')
 @ApiBearerAuth()
@@ -31,9 +33,11 @@ export class ReportsController {
     @Query('date_to') dateTo?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('shop_ids') shopIds?: string,
   ) {
     return this.enterprise.run(user, {
       type,
+      shop_ids: shopIds,
       shop_id: shopId,
       date_from: dateFrom,
       date_to: dateTo,
@@ -44,21 +48,36 @@ export class ReportsController {
 
   @RequirePermission('report:view')
   @Get('enterprise/export')
-  @Header('Content-Type', 'text/csv; charset=utf-8')
   async enterpriseExport(
     @CurrentUser() user: RequestUser,
     @Query('type') type = 'overview',
     @Query('shop_id') shopId?: string,
     @Query('date_from') dateFrom?: string,
     @Query('date_to') dateTo?: string,
+    @Query('shop_ids') shopIds?: string,
+    @Query('format') format?: string,
+    @Res() response?: Response,
   ) {
-    const result = await this.enterprise.run(user, { type, shop_id: shopId, date_from: dateFrom, date_to: dateTo });
-    const data = result.data as Record<string, unknown>;
-    const rows = Array.isArray(data.rows) ? data.rows : [data];
-    if (rows.length === 0) return 'No data\n';
-    const columns = [...new Set(rows.flatMap((row) => Object.keys(row as Record<string, unknown>)))];
-    const escape = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`;
-    return [columns.map(escape).join(','), ...rows.map((row) => columns.map((column) => escape((row as Record<string, unknown>)[column])).join(','))].join('\n');
+    const requested = format === 'excel' || format === 'pdf' || format === 'csv' ? format : 'csv';
+    const result = await this.enterprise.run(user, { type, shop_id: shopId, shop_ids: shopIds, date_from: dateFrom, date_to: dateTo });
+    if (!result) throw new BadRequestException(`Unsupported enterprise report: ${type}`);
+    if (!response) throw new Error('Response handle unavailable');
+    const data = (result.data ?? {}) as Record<string, unknown>;
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (requested === 'excel') {
+      response.setHeader('Content-Type', 'application/vnd.ms-excel; charset=utf-8');
+      response.setHeader('Content-Disposition', `attachment; filename="${type}-${stamp}.xls"`);
+      return response.send(toExcel(data, type));
+    }
+    if (requested === 'pdf') {
+      const buffer = await toPdf(data, type);
+      response.setHeader('Content-Type', 'application/pdf');
+      response.setHeader('Content-Disposition', `attachment; filename="${type}-${stamp}.pdf"`);
+      return response.send(buffer);
+    }
+    response.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    response.setHeader('Content-Disposition', `attachment; filename="${type}-${stamp}.csv"`);
+    return response.send(toCsv(data));
   }
 
   @RequirePermission('report:view')

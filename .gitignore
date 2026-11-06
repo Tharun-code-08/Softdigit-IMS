@@ -53,3 +53,6 @@ Thumbs.db
 *.tmp
 *.temp
 .*-backup-*/
+
+# Local validation builds (never deployed)
+apps/api/.validation-build/
