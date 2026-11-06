@@ -49,6 +49,7 @@ const EXEMPT: Record<string, string> = {
   WhatsAppWebhookController: 'provider webhook',
   LinkController: 'WhatsApp account link',
   AiSettingsController: 'assistant settings',
+  SecretVaultController: 'integration credentials must stay manageable, like billing',
   // Public token portals have no tenant user. Their services check the module
   // with ModuleAccessService, using the company the link token belongs to.
   SupplierPortalController: 'public portal; SupplierPortalService checks supplier-portal',

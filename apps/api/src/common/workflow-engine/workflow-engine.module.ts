@@ -4,6 +4,7 @@ import { EventBus } from '../event-platform/event-bus';
 import { NotificationsModule } from '@/modules/notifications/notifications.module';
 import { WorkflowEngineConsumer } from './workflow-engine.consumer';
 import { ConnectorRunnerConsumer } from './connectors/connector-runner.consumer';
+import { SecretVaultModule } from '@/modules/secret-vault/secret-vault.module';
 import { WorkflowDecisionLogService } from './workflow-decision-log.service';
 import { WorkflowRegistryService } from './graph/workflow-registry.service';
 import { GraphDunningExecutor } from './graph/graph-dunning-executor.service';
@@ -55,6 +56,7 @@ import { TenantContext } from '../tenant/tenant-context';
 @Module({
   imports: [
     NotificationsModule,
+    SecretVaultModule,
     EmailSendersModule,
     CommonPdfModule,
     CacheModule,

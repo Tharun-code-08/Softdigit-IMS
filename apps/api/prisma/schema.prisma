@@ -158,6 +158,12 @@ enum AuditAction {
   SUPPORT_SESSION_EXPIRED
   SUPPORT_SESSION_REJECTED
   SUPPORT_ACTION
+
+  // Tenant secret vault (#195)
+  SECRET_CREATED
+  SECRET_ROTATED
+  SECRET_DELETED
+  SECRET_ACCESSED
 }
 
 enum SupportSessionStatus {
@@ -442,6 +448,7 @@ model Company {
   storeClosingSessions StoreClosingSession[]
   supportSessions      SupportSession[]
   connectorExecutions  ConnectorExecution[]
+  tenantSecrets        TenantSecret[]
   supportSessionActions SupportSessionAction[]
 
   @@map("companies")
@@ -4748,4 +4755,28 @@ model ConnectorExecution {
   @@index([companyId, createdAt])
   @@index([correlationId])
   @@map("connector_executions")
+}
+
+/// A tenant's integration credential (#195). Envelope-encrypted: the value is
+/// sealed with its own data key, which is wrapped by a vault master key
+/// (`kekId`). Both are bound to the company and name, so a row copied to
+/// another tenant does not open. The value is never returned by any API.
+model TenantSecret {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId   String    @map("company_id") @db.Uuid
+  name        String
+  kekId       String    @map("kek_id")
+  wrappedKey  String    @map("wrapped_key")
+  ciphertext  String
+  version     Int       @default(1)
+  lastUsedAt  DateTime? @map("last_used_at") @db.Timestamptz(6)
+  createdById String?   @map("created_by") @db.Uuid
+  updatedById String?   @map("updated_by") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, name])
+  @@map("tenant_secrets")
 }
