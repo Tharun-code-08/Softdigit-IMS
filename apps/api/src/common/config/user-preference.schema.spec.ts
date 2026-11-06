@@ -3,6 +3,7 @@ import {
   InvalidPreferencesException,
   applyMandatoryColumns,
   parseUserPreferences,
+  parseRegionalPresentationPreferences,
 } from './user-preference.schema';
 
 describe('parseUserPreferences', () => {
@@ -54,6 +55,15 @@ describe('parseUserPreferences', () => {
   it('rejects non-object input', () => {
     expect(() => parseUserPreferences(null)).toThrow(InvalidPreferencesException);
     expect(() => parseUserPreferences(['hiddenColumns'])).toThrow(InvalidPreferencesException);
+  });
+});
+
+describe('regional presentation preferences', () => {
+  it('allows only personal locale and time-zone overrides', () => {
+    expect(parseRegionalPresentationPreferences({ locale: 'de-DE', timeZone: 'Europe/Berlin' })).toEqual({ locale: 'de-DE', timeZone: 'Europe/Berlin' });
+  });
+  it('rejects an attempt to change accounting currency', () => {
+    expect(() => parseRegionalPresentationPreferences({ currency: 'EUR' })).toThrow(InvalidPreferencesException);
   });
 });
 
