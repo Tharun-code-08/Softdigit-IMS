@@ -275,5 +275,5 @@ describe('Config resolution under load (#173)', () => {
     report.sustained = { requests: times.length, latency: summary(times), heapMb: { start: Number(avg(samples.slice(0, third)).toFixed(1)), end: Number(avg(samples.slice(-third)).toFixed(1)), growth: Number(growth.toFixed(1)), gcExposed: Boolean(gc) } };
     expect(pct(times, 95)).toBeLessThan(TARGETS.meConfigP95Ms);
     expect(growth).toBeLessThan(TARGETS.heapGrowthMb);
-  });
+  }, (DURATION_S + 120) * 1000);
 });
