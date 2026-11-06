@@ -21,7 +21,7 @@ checks have all passed.
 
 | Workstream | Issue | Status | Branch / PR | Verified state | Blocker |
 |---|---:|---|---|---|---|
-| Controlled tenant support access | #203 | READY FOR PR | `feature/controlled-tenant-support-access` | API lifecycle, tenant RLS, append-only action evidence, least-privilege scope guard, visible active-session banner, tenant-admin review/revocation UI, focused tests | CI and PR review pending |
+| Controlled tenant support access | #203 | PR OPEN | [#297](https://github.com/Tharun-code-08/Softdigit-IMS/pull/297) | API lifecycle, tenant RLS, append-only action evidence, least-privilege scope guard, visible active-session banner, tenant-admin review/revocation UI, focused tests | CI and PR review pending |
 | Localization and regional settings | #201 | NOT STARTED | — | Existing currency, document and preference systems audited for reuse | Depends on first shared settings contract |
 | Mobile config sync and offline conflicts | #200 | NOT STARTED | — | Expo/mobile and published config architecture identified | Depends on versioned config contract |
 | Data portability, retention and recovery | #199 | NOT STARTED | — | Existing export/backup modules identified | Needs retention model and recovery drill database |
