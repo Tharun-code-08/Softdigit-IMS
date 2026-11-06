@@ -3,7 +3,7 @@ import { CreditNoteStatus, InvoiceStatus, Prisma } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { isValidGstin } from '../../common/utils/gstin';
 import { roundMoney } from '../../common/utils/money';
-import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
+import { assertShopScope, isShopScopedRole, shopListWhere } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 
 type Tax = { taxable: number; cgst: number; sgst: number; igst: number };
@@ -58,7 +58,15 @@ export class GstSummaryService {
       throw new BadRequestException('from and to must be dates (YYYY-MM-DD) with from on or before to');
     }
     if (shopId) assertShopScope(user, shopId);
-    const shopWhere = shopId ? { shopId } : { shop: shopListWhere(user) };
+    // Enterprise report selection narrows tenantShopIds.  `shopListWhere` starts
+    // with the company-wide scope for tenant admins, so retain the selected set
+    // explicitly instead of accidentally widening a consolidated request.
+    const selectedShopIds = !isShopScopedRole(user.role) ? user.tenantShopIds : undefined;
+    const shopWhere = shopId
+      ? { shopId }
+      : selectedShopIds?.length
+        ? { shop: { AND: [shopListWhere(user), { id: { in: selectedShopIds } }] } }
+        : { shop: shopListWhere(user) };
 
     const invoices = await this.prisma.invoiceHeader.findMany({
       where: { ...shopWhere, invoiceDate: { gte: start, lte: end }, status: { not: InvoiceStatus.VOID } },
