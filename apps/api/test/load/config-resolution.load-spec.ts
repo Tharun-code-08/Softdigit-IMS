@@ -11,7 +11,8 @@ import { MetricsService } from '../../src/common/observability/metrics.service';
 import { TenantContext } from '../../src/common/tenant/tenant-context';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from '../helpers/e2e-bootstrap';
-import { seedWorkflowMasterData, type WorkflowContext } from '../helpers/workflow-fixture';
+import { login } from '../helpers/e2e-http';
+import { seedWorkflowMasterData, WORKFLOW_OWNER_PASSWORD, type WorkflowContext } from '../helpers/workflow-fixture';
 
 /**
  * Config-resolution load test (#173). Boots API nodes in-process against the
@@ -262,7 +263,13 @@ describe('Config resolution under load (#173)', () => {
     const times: number[] = [];
     const end = performance.now() + DURATION_S * 1000;
     let lastSample = 0;
+    let lastLogin = performance.now();
     while (performance.now() < end) {
+      // Access tokens are short-lived: sessions sign in again on a long run.
+      if (performance.now() - lastLogin > 5 * 60_000) {
+        for (const t of tenants) t.token = (await login(nodeA, t.user.email, WORKFLOW_OWNER_PASSWORD)).accessToken;
+        lastLogin = performance.now();
+      }
       times.push(...(await openLoop(nodeA, Math.min(5, (end - performance.now()) / 1000))));
       if (performance.now() - lastSample > 1000) {
         samples.push(heap());
