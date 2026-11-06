@@ -5,6 +5,7 @@ import { NotificationsModule } from '@/modules/notifications/notifications.modul
 import { WorkflowEngineConsumer } from './workflow-engine.consumer';
 import { ConnectorRunnerConsumer } from './connectors/connector-runner.consumer';
 import { SecretVaultModule } from '@/modules/secret-vault/secret-vault.module';
+import { IntegrationsModule } from '@/modules/integrations/integrations.module';
 import { WorkflowDecisionLogService } from './workflow-decision-log.service';
 import { WorkflowRegistryService } from './graph/workflow-registry.service';
 import { GraphDunningExecutor } from './graph/graph-dunning-executor.service';
@@ -57,6 +58,7 @@ import { TenantContext } from '../tenant/tenant-context';
   imports: [
     NotificationsModule,
     SecretVaultModule,
+    IntegrationsModule,
     EmailSendersModule,
     CommonPdfModule,
     CacheModule,

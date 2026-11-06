@@ -5,9 +5,26 @@ import { AssistantService } from '../assistant/assistant.service';
 import { DocumentPdfService } from '@/common/pdf/document-pdf.service';
 import { assertAllowedUrl, EgressBlockedError, egressPolicyFromEnv, safePostJson, type EgressPolicy, type SafePostDeps } from '@/common/net/safe-egress';
 import { resolveSecretRefs, SecretVaultService } from '@/modules/secret-vault/secret-vault.service';
+import { ConnectionsService } from '@/modules/integrations/connections.service';
 
 /** Looks up a vault secret for an outbound call; audited by the vault. */
 export type SecretResolver = (name: string, purpose: string) => Promise<string>;
+
+/** A saved integration connection a webhook may target by name (#195). */
+export type ConnectionLookup = (name: string) => Promise<{ baseUrl: string; headers: Record<string, string> } | null>;
+
+/** A webhook's destination: `url`, or `connection` + optional `path` (base path kept). */
+export function webhookTarget(
+  params: Readonly<Record<string, unknown>> | undefined,
+  connection?: { baseUrl: string; headers: Record<string, string> } | null,
+): { url: string; headers: Record<string, string> } {
+  const own = asHeaders(params?.headers);
+  if (connection) {
+    const path = typeof params?.path === 'string' ? params.path : '';
+    return { url: `${connection.baseUrl.replace(/\/+$/, '')}${path}`, headers: { ...connection.headers, ...own } };
+  }
+  return { url: typeof params?.url === 'string' ? params.url : '', headers: own };
+}
 
 /**
  * Pluggable Action registry (Plan §1 "Actions", §5). An Action is a unit of work
@@ -56,6 +73,7 @@ export class WebhookAction implements WorkflowAction {
     private readonly policy: () => EgressPolicy = () => egressPolicyFromEnv(),
     private readonly deps: SafePostDeps = {},
     private readonly secrets?: SecretResolver,
+    private readonly connections?: ConnectionLookup,
   ) {}
 
   /** Header values may hold {{secret:NAME}} references; they are filled in only here, at send time. */
@@ -74,7 +92,14 @@ export class WebhookAction implements WorkflowAction {
   }
 
   async execute(ctx: ActionContext, params?: Readonly<Record<string, unknown>>): Promise<ActionResult> {
-    const url = typeof params?.url === 'string' ? params.url : '';
+    let connection: { baseUrl: string; headers: Record<string, string> } | null = null;
+    if (typeof params?.connection === 'string') {
+      connection = this.connections ? await this.connections(params.connection) : null;
+      // Not retried: the connection was deleted or renamed, which needs a person.
+      if (!connection) return { performed: false, detail: `webhook: no connection named ${params.connection}`, retryable: false };
+    }
+    const target = webhookTarget(params, connection);
+    const url = target.url;
     if (!url) return { performed: false, detail: 'webhook: no url configured' };
     const policy = this.policy();
     // Check the destination first, so no secret is decrypted for a request that would be blocked.
@@ -86,7 +111,7 @@ export class WebhookAction implements WorkflowAction {
     let headers: Record<string, string>;
     try {
       headers = {
-        ...(await this.resolveHeaders(asHeaders(params?.headers), ctx)),
+        ...(await this.resolveHeaders(target.headers, ctx)),
         // Attribution: which tenant and run sent this, for the receiver and for support.
         ...(ctx.correlationId ? { 'X-Correlation-Id': ctx.correlationId } : {}),
       };
@@ -207,9 +232,15 @@ export class ActionRegistry {
     @Optional() pdf?: DocumentPdfService,
     @Optional() prisma?: PrismaService,
     @Optional() vault?: SecretVaultService,
+    @Optional() connections?: ConnectionsService,
   ) {
     for (const a of [
-      new WebhookAction(undefined, undefined, vault ? (name, purpose) => vault.reveal(name, purpose) : undefined),
+      new WebhookAction(
+        undefined,
+        undefined,
+        vault ? (name, purpose) => vault.reveal(name, purpose) : undefined,
+        connections ? (name) => connections.lookup(name) : undefined,
+      ),
       new NotifyMarkerAction('notify.customer'),
       new NotifyMarkerAction('notify.in-app'),
       new ApprovalAction(),

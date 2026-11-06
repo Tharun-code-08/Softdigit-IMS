@@ -81,6 +81,13 @@ export class ConnectionsService {
     return this.prisma.integrationConnection.findMany({ where: { companyId }, orderBy: { name: 'asc' } }).then((rows) => rows.map((r) => this.view(r)));
   }
 
+  /** A connection's target for an outbound call by this company (headers still hold {{secret:...}} references). */
+  async lookup(name: string): Promise<{ baseUrl: string; headers: Record<string, string> } | null> {
+    const companyId = requireTenantCompanyId();
+    const row = await this.prisma.integrationConnection.findUnique({ where: { companyId_name: { companyId, name } }, select: { baseUrl: true, headers: true } });
+    return row ? { baseUrl: row.baseUrl, headers: (row.headers ?? {}) as Record<string, string> } : null;
+  }
+
   private async find(name: string) {
     const companyId = requireTenantCompanyId();
     const row = await this.prisma.integrationConnection.findUnique({ where: { companyId_name: { companyId, name } } });

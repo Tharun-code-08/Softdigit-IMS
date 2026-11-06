@@ -131,6 +131,7 @@ export class PlatformWorkflowsService {
 
   private async save(companyId: string, def: WorkflowGraphDef, actor: RequestUser, change: string) {
     this.assertKnownTypes(def);
+    await this.assertConnectionsExist(companyId, def);
     const published = await this.registry.publish(companyId, def);
     await this.audit(actor, companyId, published.graphId, def.key, change, published.version);
     return { ...this.view(await this.findGraph(published.graphId)), warnings: this.warnings(def) };
@@ -146,7 +147,14 @@ export class PlatformWorkflowsService {
         return [{ code: 'UNKNOWN_ACTION', nodeKey: node.key, message: `Unknown action "${node.action.type}"` }];
       }
       if (node?.action?.type === 'webhook') {
-        const found = plaintextCredentialFindings(node.action.params);
+        const p = node.action.params ?? {};
+        if (typeof p.connection === 'string' && p.url !== undefined) {
+          return [{ code: 'BAD_WEBHOOK', nodeKey: node.key, message: 'A webhook names either a url or a connection, not both' }];
+        }
+        if (p.path !== undefined && (typeof p.path !== 'string' || !p.path.startsWith('/'))) {
+          return [{ code: 'BAD_WEBHOOK', nodeKey: node.key, message: 'A webhook path starts with "/"' }];
+        }
+        const found = plaintextCredentialFindings({ ...p, url: typeof p.connection === 'string' ? `https://connection.invalid${typeof p.path === 'string' ? p.path : ''}` : p.url });
         if (found.length) {
           return [{
             code: 'PLAINTEXT_CREDENTIAL',
@@ -166,6 +174,27 @@ export class PlatformWorkflowsService {
     });
     if (errors.length) {
       throw new UnprocessableEntityException({ code: 'WORKFLOW_INVALID', message: `Cannot save workflow: it has ${errors.length} error(s)`, details: errors });
+    }
+  }
+
+  /** Every connection a webhook node names must exist for this company (looked up under its RLS). */
+  private async assertConnectionsExist(companyId: string, def: WorkflowGraphDef): Promise<void> {
+    const names = [
+      ...new Set(
+        (def.nodes ?? [])
+          .filter((n) => n?.action?.type === 'webhook' && typeof n.action.params?.connection === 'string')
+          .map((n) => String(n.action!.params!.connection)),
+      ),
+    ];
+    if (!names.length) return;
+    const found = await this.prisma.integrationConnection.findMany({ where: { companyId, name: { in: names } }, select: { name: true } });
+    const missing = names.filter((n) => !found.some((f) => f.name === n));
+    if (missing.length) {
+      throw new UnprocessableEntityException({
+        code: 'WORKFLOW_INVALID',
+        message: `Cannot save workflow: unknown connection(s) ${missing.join(', ')}`,
+        details: missing.map((name) => ({ code: 'UNKNOWN_CONNECTION', message: `No connection named ${name}` })),
+      });
     }
   }
 

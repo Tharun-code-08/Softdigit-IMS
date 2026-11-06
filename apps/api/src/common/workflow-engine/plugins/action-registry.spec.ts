@@ -87,6 +87,30 @@ describe('WebhookAction', () => {
     expect(res.detail).toMatch(/ECONNREFUSED/);
   });
 
+  it('targets a saved connection: its base URL + path, its headers with secrets filled at send time', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(response(200));
+    const connections = jest.fn(async (name: string) =>
+      name === 'erp' ? { baseUrl: 'https://hook.test/v2/', headers: { Authorization: 'Bearer {{secret:ERP}}', 'X-Tenant': 'a' } } : null,
+    );
+    const secrets = jest.fn(async () => 'sk_erp');
+    const action = new WebhookAction(policy, { resolve, fetch: fetchMock as never }, secrets, connections);
+    const res = await action.execute(ctx, { connection: 'erp', path: '/orders', headers: { 'X-Tenant': 'b' } });
+    expect(res.performed).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe('https://hook.test/v2/orders');
+    expect(init.headers).toMatchObject({ Authorization: 'Bearer sk_erp', 'X-Tenant': 'b' });
+
+    const gone = await action.execute(ctx, { connection: 'deleted' });
+    expect(gone).toEqual({ performed: false, detail: 'webhook: no connection named deleted', retryable: false });
+  });
+
+  it('checks a connection target against the allowlist before revealing its secrets', async () => {
+    const secrets = jest.fn(async () => 'sk');
+    const action = new WebhookAction(policy, { resolve, fetch: jest.fn() as never }, secrets, async () => ({ baseUrl: 'https://evil.test', headers: { Authorization: 'Bearer {{secret:X}}' } }));
+    expect((await action.execute(ctx, { connection: 'c' })).detail).toMatch(/^webhook: blocked: .*allowlist/);
+    expect(secrets).not.toHaveBeenCalled();
+  });
+
   it('sends nothing when no allowlist is configured', async () => {
     const fetchMock = jest.fn();
     const res = await new WebhookAction(() => ({ ...DEFAULT_EGRESS_LIMITS, allowedHosts: [] }), { resolve, fetch: fetchMock as never }).execute(ctx, {
