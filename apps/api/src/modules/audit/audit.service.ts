@@ -93,7 +93,7 @@ export class AuditService {
           ? (params.metadata as Record<string, unknown>)
           : undefined;
       const metadata = requestId
-        ? { ...(baseMetadata ?? {}), requestId }
+        ? { ...(baseMetadata ?? {}), requestId, ...(RequestContextStore.get()?.supportSessionId ? { supportSessionId: RequestContextStore.get()?.supportSessionId } : {}) }
         : params.metadata ?? undefined;
 
       // Build data object with conditional fields for proper Prisma typing

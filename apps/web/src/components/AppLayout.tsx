@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { clearActiveSupportSessionId, activeSupportSessionId } from '@/lib/support-session';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Bell, ChevronDown, Menu, Loader2 } from '@/components/ui/icons';
 import { ProfileMenuLinks } from '@/components/ProfileMenuLinks';
@@ -69,6 +70,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [showLogoutSplash, setShowLogoutSplash] = useState(false);
   const [routeProgress, setRouteProgress] = useState(false);
+  const [supportSessionId, setSupportSessionId] = useState(activeSupportSessionId());
   const profileRef = useRef<HTMLDivElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
   const feedQuery = useNotificationFeed({ limit: 8 });
@@ -102,6 +104,12 @@ export function AppLayout({ children, active }: AppLayoutProps) {
       setMobileSidebarOpen(false);
     }
   }, [isMobile, location.pathname]);
+
+  useEffect(() => {
+    const update = () => setSupportSessionId(activeSupportSessionId());
+    window.addEventListener('support-session-changed', update);
+    return () => window.removeEventListener('support-session-changed', update);
+  }, []);
 
   useEffect(() => {
     setRouteProgress(true);
@@ -349,6 +357,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
         <main className="flex min-w-0 flex-1 flex-col p-4 sm:p-6">
           <RouteProgressBar active={routeProgress} />
           <div className="mx-auto w-full max-w-[1400px] flex-1">
+            {supportSessionId && <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-amber-400/70 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100"><span><strong>Limited support access is active.</strong> Diagnostics are tenant-scoped, audited, and time-limited.</span><button type="button" className="font-medium underline" onClick={() => { clearActiveSupportSessionId(); setSupportSessionId(null); }}>End local session</button></div>}
             <TrialUpgradeBanner subscription={subscription} />
             <PageTransition routeKey={location.pathname}>{children}</PageTransition>
           </div>

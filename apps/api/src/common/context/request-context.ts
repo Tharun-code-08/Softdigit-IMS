@@ -13,6 +13,7 @@ export type RequestContext = {
   shopId?: string | null;
   ipAddress?: string | null;
   userAgent?: string | null;
+  supportSessionId?: string | null;
 };
 
 const storage = new AsyncLocalStorage<RequestContext>();
