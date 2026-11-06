@@ -17,11 +17,20 @@ export class SupportSessionGuard implements CanActivate {
   async canActivate(context: ExecutionContext) {
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [context.getHandler(), context.getClass()]);
     if (isPublic) return true;
-    const request = context.switchToHttp().getRequest<{ user?: RequestUser; headers?: Record<string, string | string[] | undefined> }>();
+    const request = context.switchToHttp().getRequest<{ user?: RequestUser; headers?: Record<string, string | string[] | undefined>; path?: string; method?: string }>();
+    // Lifecycle endpoints always use the operator's ordinary identity. This
+    // prevents an already-active narrowed context from blocking termination.
+    if (request.path?.includes('/support-sessions')) return true;
     const raw = request.headers?.['x-support-session-id'];
     const sessionId = Array.isArray(raw) ? raw[0] : raw;
     if (!sessionId) return true;
     if (!request.user) throw new ForbiddenException('Authentication is required for support access');
+    // A support header narrows the entire request context. Explicitly allow
+    // only read-only diagnostic routes so endpoints without permission
+    // decorators cannot become an alternate privileged path.
+    if (request.method !== 'GET' || !/^\/api\/v1\/products(?:\/|$)/.test(request.path ?? '')) {
+      throw new ForbiddenException('This operation is not available during support access');
+    }
     const grant = await this.sessions.resolveActive(request.user.id, sessionId);
     request.user = {
       ...request.user,

@@ -20,6 +20,24 @@ export class SupportSessionController {
     return this.sessions.request(user, dto);
   }
 
+  @Get('mine')
+  @UseGuards(PlatformAdminGuard)
+  mine(@CurrentUser() user: RequestUser, @Query() query: SupportSessionListDto) {
+    return this.sessions.listForOperator(user, query.page, query.limit);
+  }
+
+  @Post(':id/activate')
+  @UseGuards(PlatformAdminGuard)
+  activate(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.sessions.activate(user, id);
+  }
+
+  @Post(':id/end')
+  @UseGuards(PlatformAdminGuard)
+  end(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.sessions.end(user, id);
+  }
+
   /** Tenant administrators review only their own tenant's sessions. */
   @Get()
   @RequirePermission('user:view')
@@ -43,5 +61,11 @@ export class SupportSessionController {
   @RequirePermission('user:manage')
   revoke(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SupportSessionDecisionDto) {
     return this.sessions.revoke(user, id, dto.reason);
+  }
+
+  @Get('audit-history')
+  @RequirePermission('user:manage')
+  auditHistory(@CurrentUser() user: RequestUser, @Query() query: SupportSessionListDto) {
+    return this.sessions.auditHistory(user, query.page, query.limit);
   }
 }

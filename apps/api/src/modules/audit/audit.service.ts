@@ -69,6 +69,11 @@ export class AuditService {
     await this.logAsync(params);
   }
 
+  /** Use for security-sensitive operations that must fail closed if evidence cannot be persisted. */
+  async logRequired(params: AuditLogParams): Promise<void> {
+    await this.logAsync(params, true);
+  }
+
   /**
    * Audit write. Awaited by callers so the row is durable before the operation
    * responds, but failures are caught and logged here — audit is observability
@@ -76,7 +81,7 @@ export class AuditService {
    * connection (never the caller's `tx`) so a failed audit insert cannot poison
    * the operation's transaction.
    */
-  private async logAsync(params: AuditLogParams): Promise<void> {
+  private async logAsync(params: AuditLogParams, required = false): Promise<void> {
     try {
       const client = this.prisma;
 
@@ -92,9 +97,9 @@ export class AuditService {
         params.metadata && typeof params.metadata === 'object' && !Array.isArray(params.metadata)
           ? (params.metadata as Record<string, unknown>)
           : undefined;
-      const metadata = requestId
+      const metadata = redactSensitive(requestId
         ? { ...(baseMetadata ?? {}), requestId, ...(RequestContextStore.get()?.supportSessionId ? { supportSessionId: RequestContextStore.get()?.supportSessionId } : {}) }
-        : params.metadata ?? undefined;
+        : params.metadata ?? undefined) as Prisma.InputJsonValue | undefined;
 
       // Build data object with conditional fields for proper Prisma typing
       const data: Prisma.AuditLogCreateInput = {
@@ -125,7 +130,8 @@ export class AuditService {
         await TenantContext.runWithSystemAccess(() => client.auditLog.create({ data }));
       }
     } catch (error) {
-      // Log audit failure but never throw — audit is observability, not critical path
+      if (required) throw error;
+      // Non-sensitive telemetry remains best effort.
       this.logger.error(`Audit write failed for action ${params.action}:`, error);
     }
   }

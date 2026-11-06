@@ -79,3 +79,18 @@ describe('redactSensitive value types', () => {
     expect(out.password).toBe('[REDACTED]');
   });
 });
+
+describe('diagnostic credential redaction', () => {
+  it('redacts credential values recursively without relying on their key names', () => {
+    const output = redactSensitive({
+      diagnostic: {
+        header: 'Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature',
+        connection: 'postgresql://app:password@db.internal/ims',
+        nested: [{ value: '-----BEGIN PRIVATE KEY-----\nsecret' }],
+      },
+    }) as any;
+    expect(output.diagnostic.header).toBe('[REDACTED]');
+    expect(output.diagnostic.connection).toBe('[REDACTED]');
+    expect(output.diagnostic.nested[0].value).toBe('[REDACTED]');
+  });
+});

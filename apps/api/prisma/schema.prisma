@@ -3556,6 +3556,7 @@ model SupportSession {
   operatorId           String               @map("operator_id") @db.Uuid
   status               SupportSessionStatus @default(PENDING_APPROVAL)
   justification        String               @db.Text
+  purpose              String               @db.Text
   requestedPermissions Json                 @map("requested_permissions")
   requestedResources   Json                 @map("requested_resources")
   grantedPermissions   Json?                @map("granted_permissions")

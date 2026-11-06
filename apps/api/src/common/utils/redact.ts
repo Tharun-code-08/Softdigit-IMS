@@ -4,15 +4,14 @@
  * payloads (oldValues/newValues) before they hit the audit_log table where
  * read access is broader than for the source row.
  *
- * Notes:
- *   - We only inspect keys, not values, because matching values to reasonable
- *     entropy/format heuristics produces too many false positives.
+ * Values are also screened for the credential formats that routinely occur in
+ * diagnostics (Bearer credentials, JWTs, connection strings and PEM blocks).
  *   - Cycles are guarded with a WeakSet — defensive against accidental
  *     `JSON.stringify`-unfriendly inputs.
  *   - Returns a new object; never mutates the caller's input.
  */
 const SENSITIVE_KEY_RE =
-  /(password|passwordhash|password_hash|token|tokenhash|token_hash|refresh|secret|csrf|apikey|api_key|authorization)/i;
+  /(password|passwordhash|password_hash|token|tokenhash|token_hash|refresh|secret|csrf|apikey|api_key|authorization|cookie|credential|privatekey|private_key|connectionstring|connection_string|card(number)?|cvv|ssn)/i;
 
 const REDACTED = '[REDACTED]';
 
@@ -22,6 +21,7 @@ export function redactSensitive<T>(value: T): T {
 
 function walk(value: unknown, seen: WeakSet<object>): unknown {
   if (value === null || value === undefined) return value;
+  if (typeof value === 'string') return looksSensitive(value) ? REDACTED : value;
   if (typeof value !== 'object') return value;
   // Dates and Decimals have no meaningful own keys; rebuilding them as plain
   // objects would store {} in the audit JSON. Keep their serialised value.
@@ -43,6 +43,15 @@ function walk(value: unknown, seen: WeakSet<object>): unknown {
     }
   }
   return out;
+}
+
+function looksSensitive(value: string): boolean {
+  const text = value.trim();
+  return /^(?:bearer|basic)\s+\S+/i.test(text)
+    || /^[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}$/.test(text)
+    || /^(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?):\/\/[^\s]+/i.test(text)
+    || /-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----/.test(text)
+    || /(?:api[_-]?key|access[_-]?token|password|secret)\s*[=:]\s*\S+/i.test(text);
 }
 
 function isDecimalLike(value: object): boolean {

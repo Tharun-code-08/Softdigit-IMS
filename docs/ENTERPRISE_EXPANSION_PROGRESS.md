@@ -9,7 +9,8 @@ Last updated: 2026-11-06 (Asia/Kolkata)
 - `deploy` is the repository default and the PR base.
 - GitHub reports no check runs; CI is unverified, not passing.
 - Security review found platform admin authorization still accepted the operator email during a narrowed support session. The platform guard now rejects that context.
-- #203 remains incomplete pending broader security tests, usable operator activation, diagnostic redaction, audit-history UI and CI validation.
+- Follow-up hardening adds an explicit purpose, operator request/status/activation workflow, tenant audit-history view, server route allowlisting for active sessions, recursive diagnostic value redaction, and fail-closed support audit writes.
+- PR #297 is already merged by GitHub; it cannot be updated or reopened. Validation below distinguishes executed checks from the unavailable local dependency install.
 
 This file records verified implementation state. A workstream is not marked
 complete until its migration, authorization boundaries, tests, builds, and PR
@@ -30,7 +31,7 @@ checks have all passed.
 
 | Workstream | Issue | Status | Branch / PR | Verified state | Blocker |
 |---|---:|---|---|---|---|
-| Controlled tenant support access | #203 | PR OPEN | [#297](https://github.com/Tharun-code-08/Softdigit-IMS/pull/297) | API lifecycle, tenant RLS, append-only action evidence, least-privilege scope guard, visible active-session banner, tenant-admin review/revocation UI, focused tests | CI and PR review pending |
+| Controlled tenant support access | #203 | IMPLEMENTED — local dependency validation blocked | [#297 (merged)](https://github.com/Tharun-code-08/Softdigit-IMS/pull/297) | Purpose-bound request and approval; explicit activation/end; max eight-hour server expiry; read-only product diagnostics only; tenant RLS; append-only evidence; redacted diagnostics; banner; tenant review, revocation and history | Existing worktree dependency cache lacks Jest/Vite/Nest binaries; install required before final local build/test rerun |
 | Localization and regional settings | #201 | NOT STARTED | — | Existing currency, document and preference systems audited for reuse | Depends on first shared settings contract |
 | Mobile config sync and offline conflicts | #200 | NOT STARTED | — | Expo/mobile and published config architecture identified | Depends on versioned config contract |
 | Data portability, retention and recovery | #199 | NOT STARTED | — | Existing export/backup modules identified | Needs retention model and recovery drill database |
@@ -53,6 +54,9 @@ checks have all passed.
 - Redis: existing `retail-ims-redis` container recovered on `6380`.
 
 ## Validation log
+
+- 2026-11-06: audited the support session flow and closed self-approval, implicit activation, alternate-route and key-only-redaction gaps.
+- 2026-11-06: added focused redaction and self-approval tests. They could not execute in this isolated worktree because its linked dependency cache lacks `jest`, `vite`, and the web React plugin; no test result is claimed.
 
 - 2026-11-06: controlled support access Prisma schema validation passed.
 - 2026-11-06: controlled support access API build and lint passed.

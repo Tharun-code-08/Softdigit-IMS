@@ -10,6 +10,11 @@ export class CreateSupportSessionDto {
   @MaxLength(2000)
   justification!: string;
 
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
+  purpose!: string;
+
   @IsArray()
   @ArrayNotEmpty()
   @ArrayMaxSize(30)
