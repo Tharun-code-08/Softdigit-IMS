@@ -53,7 +53,8 @@ async function buildE2eApp(): Promise<INestApplication> {
     .overrideProvider(getOptionsToken())
     .useValue({ throttlers: [{ name: 'global', ttl: 60_000, limit: 1 }], skipIf: () => true })
     .compile();
-  const app = moduleRef.createNestApplication();
+  // rawBody as in main.ts, so signed webhooks (Razorpay) verify in e2e too.
+  const app = moduleRef.createNestApplication({ rawBody: true });
   app.use(cookieParser(process.env.COOKIE_SECRET ?? 'test-secret-key-for-e2e-only'));
   app.use(requestContextMiddleware());
   app.setGlobalPrefix('api/v1');

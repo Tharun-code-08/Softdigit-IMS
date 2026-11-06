@@ -392,6 +392,9 @@ export class SubscriptionService {
         throw new BadRequestException('Payment already consumed by a concurrent request');
       }
     });
+    // Again after commit: a request between the clear above and the commit could
+    // have cached the old read-only state for up to a minute.
+    this.clearWriteBlockCache(args.companyId);
   }
 
   /**
@@ -485,6 +488,7 @@ export class SubscriptionService {
       });
       this.clearWriteBlockCache(companyId);
     });
+    this.clearWriteBlockCache(companyId);
   }
 }
 
