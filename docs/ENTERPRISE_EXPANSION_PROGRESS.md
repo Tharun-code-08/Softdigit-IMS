@@ -2,6 +2,15 @@
 
 Last updated: 2026-11-06 (Asia/Kolkata)
 
+## PR #297 re-audit
+
+- Remote head `c6bff2498b2e57342f69fb1f45dbfcce3eb48172` matched the local support branch before audit repairs.
+- All 21 expected changed files are present, including the review page, route, banner, API, two migrations, tests and this tracker.
+- `deploy` is the repository default and the PR base.
+- GitHub reports no check runs; CI is unverified, not passing.
+- Security review found platform admin authorization still accepted the operator email during a narrowed support session. The platform guard now rejects that context.
+- #203 remains incomplete pending broader security tests, usable operator activation, diagnostic redaction, audit-history UI and CI validation.
+
 This file records verified implementation state. A workstream is not marked
 complete until its migration, authorization boundaries, tests, builds, and PR
 checks have all passed.
