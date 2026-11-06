@@ -28,5 +28,6 @@ describe('SupportSessionService', () => {
     const service = new SupportSessionService(prisma, audit, config);
     await expect(service.resolveActive(operator.id, 'session')).rejects.toThrow('expired');
     expect(prisma.supportSession.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { status: SupportSessionStatus.EXPIRED } }));
+    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'SUPPORT_SESSION_EXPIRED' }));
   });
 });

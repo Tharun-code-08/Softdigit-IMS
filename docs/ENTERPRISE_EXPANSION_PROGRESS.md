@@ -21,7 +21,7 @@ checks have all passed.
 
 | Workstream | Issue | Status | Branch / PR | Verified state | Blocker |
 |---|---:|---|---|---|---|
-| Controlled tenant support access | #203 | TESTING | `feature/controlled-tenant-support-access` | API lifecycle, migration, RLS, support scope guard, audit hooks, tenant-admin review UI, focused tests | End-to-end authorization test and PR review pending |
+| Controlled tenant support access | #203 | READY FOR PR | `feature/controlled-tenant-support-access` | API lifecycle, tenant RLS, append-only action evidence, least-privilege scope guard, visible active-session banner, tenant-admin review/revocation UI, focused tests | CI and PR review pending |
 | Localization and regional settings | #201 | NOT STARTED | — | Existing currency, document and preference systems audited for reuse | Depends on first shared settings contract |
 | Mobile config sync and offline conflicts | #200 | NOT STARTED | — | Expo/mobile and published config architecture identified | Depends on versioned config contract |
 | Data portability, retention and recovery | #199 | NOT STARTED | — | Existing export/backup modules identified | Needs retention model and recovery drill database |
@@ -50,3 +50,5 @@ checks have all passed.
 - 2026-11-06: controlled support access focused unit tests passed (2 tests).
 - 2026-11-06: `20261106110000_controlled_support_access` migration applied successfully to local development PostgreSQL.
 - 2026-11-06: support-access tenant-admin web page build and lint passed.
+- 2026-11-06: `20261106113000_support_session_actions_append_only` migration applied; RLS policy inspection confirmed only SELECT and INSERT policies on the evidence ledger.
+- 2026-11-06: support-access API/web production builds and both linters passed; API health returned 200 after restart.

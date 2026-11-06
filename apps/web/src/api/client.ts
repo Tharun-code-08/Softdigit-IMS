@@ -3,6 +3,7 @@ import axios from 'axios';
 import { readBrowserCookie } from '@/lib/browser-cookies';
 import { CSRF_COOKIE_NAME } from '@/lib/cookie-consent';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
+import { activeSupportSessionId } from '@/lib/support-session';
 
 const CSRF_HEADER_NAME = 'x-csrf-token';
 
@@ -51,6 +52,8 @@ api.interceptors.request.use((config) => {
       : `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   config.headers = AxiosHeaders.from(config.headers ?? {});
   config.headers.set('x-request-id', requestId);
+  const supportSessionId = activeSupportSessionId();
+  if (supportSessionId) config.headers.set('x-support-session-id', supportSessionId);
   const csrfToken = readBrowserCookie(CSRF_COOKIE_NAME);
   if (csrfToken) {
     config.headers.set(CSRF_HEADER_NAME, csrfToken);

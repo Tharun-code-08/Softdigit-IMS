@@ -9,7 +9,12 @@ import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateSupportSessionDto } from './dto/support-session.dto';
 
-const DEFAULT_DIAGNOSTIC_PERMISSIONS = ['report:view', 'product:view', 'customer:view', 'supplier:view', 'stock:view'];
+/**
+ * Support access begins with non-PII inventory diagnostics only. Broader
+ * capability must be explicitly configured by the platform and then approved
+ * by the affected tenant for a specific, time-limited session.
+ */
+const DEFAULT_DIAGNOSTIC_PERMISSIONS = ['product:view', 'stock:view'];
 
 @Injectable()
 export class SupportSessionService {
@@ -93,7 +98,10 @@ export class SupportSessionService {
     if (!session) throw new ForbiddenException('Support session is not available to this operator');
     if (session.expiresAt <= now) {
       if (([SupportSessionStatus.APPROVED, SupportSessionStatus.ACTIVE] as SupportSessionStatus[]).includes(session.status)) {
-        await TenantContext.runWithSystemAccess(() => this.prisma.supportSession.updateMany({ where: { id, status: { in: [SupportSessionStatus.APPROVED, SupportSessionStatus.ACTIVE] } }, data: { status: SupportSessionStatus.EXPIRED } }));
+        const expired = await TenantContext.runWithSystemAccess(() => this.prisma.supportSession.updateMany({ where: { id, status: { in: [SupportSessionStatus.APPROVED, SupportSessionStatus.ACTIVE] } }, data: { status: SupportSessionStatus.EXPIRED } }));
+        if (expired.count > 0) {
+          await this.audit.log({ companyId: session.companyId, userId: operatorId, action: AuditAction.SUPPORT_SESSION_EXPIRED, entityType: 'SupportSession', entityId: id, metadata: { window: { startsAt: session.startsAt, expiresAt: session.expiresAt }, ...auditRequestMetadata() } });
+        }
       }
       throw new ForbiddenException('Support session has expired');
     }
@@ -109,7 +117,20 @@ export class SupportSessionService {
 
   async recordAction(input: { sessionId: string; companyId: string; actorId: string; action: string; resourceType?: string; resourceId?: string }) {
     const ctx = auditRequestMetadata();
-    await this.prisma.supportSessionAction.create({ data: { supportSessionId: input.sessionId, companyId: input.companyId, actorId: input.actorId, action: input.action, resourceType: input.resourceType, resourceId: input.resourceId, sourceIp: ctx.ipAddress, metadata: { requestId: ctx.requestId, userAgent: ctx.userAgent } } });
-    await this.audit.log({ companyId: input.companyId, userId: input.actorId, action: AuditAction.SUPPORT_ACTION, entityType: input.resourceType ?? 'SupportAccess', entityId: input.resourceId, metadata: { supportSessionId: input.sessionId, action: input.action, ...ctx } });
+    const session = await this.prisma.supportSession.findFirst({
+      where: { id: input.sessionId, companyId: input.companyId },
+      select: { justification: true, startsAt: true, expiresAt: true },
+    });
+    if (!session) throw new ForbiddenException('Support session audit context is no longer available');
+    const evidence = {
+      supportSessionId: input.sessionId,
+      justification: session.justification,
+      window: { startsAt: session.startsAt, expiresAt: session.expiresAt },
+      affectedData: { resourceType: input.resourceType, resourceId: input.resourceId },
+      requestId: ctx.requestId,
+      userAgent: ctx.userAgent,
+    };
+    await this.prisma.supportSessionAction.create({ data: { supportSessionId: input.sessionId, companyId: input.companyId, actorId: input.actorId, action: input.action, resourceType: input.resourceType, resourceId: input.resourceId, sourceIp: ctx.ipAddress, metadata: evidence } });
+    await this.audit.log({ companyId: input.companyId, userId: input.actorId, action: AuditAction.SUPPORT_ACTION, entityType: input.resourceType ?? 'SupportAccess', entityId: input.resourceId, reason: session.justification, metadata: { action: input.action, ...evidence, ipAddress: ctx.ipAddress } });
   }
 }
