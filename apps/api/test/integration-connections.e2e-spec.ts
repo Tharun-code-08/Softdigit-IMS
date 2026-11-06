@@ -5,6 +5,7 @@ import { TenantContext } from '../src/common/tenant/tenant-context';
 import { ConnectionsService } from '../src/modules/integrations/connections.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
+const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL ?? 'admin@retailims.com';
 import { authed, login, unwrap } from './helpers/e2e-http';
 import { seedWorkflowMasterData } from './helpers/workflow-fixture';
 
@@ -18,11 +19,12 @@ type Test = { ok: boolean; status: number | null; latencyMs: number; detail: str
 describe('Integration connections (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
-  const saved = { keys: process.env.SECRET_VAULT_KEYS, hosts: process.env.WEBHOOK_EGRESS_ALLOWED_HOSTS, limit: process.env.CONNECTION_TEST_LIMIT_PER_MINUTE };
+  const saved = { allowlist: process.env.PLATFORM_ADMIN_EMAILS, keys: process.env.SECRET_VAULT_KEYS, hosts: process.env.WEBHOOK_EGRESS_ALLOWED_HOSTS, limit: process.env.CONNECTION_TEST_LIMIT_PER_MINUTE };
   jest.setTimeout(120_000);
 
   beforeAll(async () => {
     if (!E2E_DB_ENABLED) return;
+    process.env.PLATFORM_ADMIN_EMAILS = ADMIN_EMAIL;
     process.env.SECRET_VAULT_KEYS = `c1:${randomBytes(32).toString('base64')}`;
     process.env.WEBHOOK_EGRESS_ALLOWED_HOSTS = 'erp.example.com';
     app = await createE2eApp();
@@ -31,6 +33,7 @@ describe('Integration connections (e2e)', () => {
 
   afterAll(async () => {
     if (!E2E_DB_ENABLED) return;
+    process.env.PLATFORM_ADMIN_EMAILS = saved.allowlist;
     process.env.SECRET_VAULT_KEYS = saved.keys;
     process.env.WEBHOOK_EGRESS_ALLOWED_HOSTS = saved.hosts;
     process.env.CONNECTION_TEST_LIMIT_PER_MINUTE = saved.limit;
@@ -100,6 +103,33 @@ describe('Integration connections (e2e)', () => {
     await api.post('/api/v1/integrations/connections/meta/test').expect(200);
     await api.post('/api/v1/integrations/connections/meta/test').expect(429);
     process.env.CONNECTION_TEST_LIMIT_PER_MINUTE = saved.limit;
+  });
+
+  it('lets a workflow webhook target a saved connection, which must exist for that company', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    await authed(app, a.token).put('/api/v1/integrations/connections/erp').send({ baseUrl: 'https://erp.example.com/v2' }).expect(200);
+    const admin = authed(app, (await login(app)).accessToken);
+    const graph = (params: Record<string, unknown>) => ({
+      name: 'Tell the ERP',
+      key: `e2e-conn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      nodes: [
+        { key: 'start', kind: 'ENTRY' },
+        { key: 'tell', kind: 'ACTION', action: { type: 'webhook', params } },
+        { key: 'end', kind: 'TERMINAL', terminalReason: 'told' },
+      ],
+      edges: [{ from: 'start', to: 'tell' }, { from: 'tell', to: 'end' }],
+    });
+    const save = (companyId: string, params: Record<string, unknown>) => admin.post(`/api/v1/platform/tenants/${companyId}/workflows`).send(graph(params));
+    await save(a.companyId, { connection: 'erp', path: '/orders' }).expect(201);
+    // Another company's connection of the same name does not count.
+    const missing = await save(b.companyId, { connection: 'erp', path: '/orders' });
+    expect(missing.status).toBe(422);
+    expect(JSON.stringify(missing.body)).toContain('UNKNOWN_CONNECTION');
+    expect((await save(a.companyId, { connection: 'erp', url: 'https://erp.example.com' })).status).toBe(422);
+    expect((await save(a.companyId, { connection: 'erp', path: 'orders' })).status).toBe(422);
+    expect((await save(a.companyId, { connection: 'erp', path: '/orders?token=inline' })).status).toBe(422);
   });
 
   it("keeps one tenant's connections and history from another, and requires api:manage", async () => {
