@@ -21,11 +21,14 @@ export interface ActionContext {
   readonly tone?: string;
   readonly correlationId?: string;
   readonly nodeKey?: string;
+  readonly workflowVersion?: number;
 }
 
 export interface ActionResult {
   readonly performed: boolean;
   readonly detail: string;
+  /** A transient failure (network, 5xx, 429) worth retrying; anything else is final. */
+  readonly retryable?: boolean;
   readonly providerRef?: string | null;
 }
 
@@ -60,14 +63,16 @@ export class WebhookAction implements WorkflowAction {
     };
     try {
       const { status } = await safePostJson(url, { event: 'workflow.action', context: ctx }, headers, this.policy(), this.deps);
-      if (status < 200 || status >= 300) return { performed: false, detail: `webhook: HTTP ${status}` };
+      if (status < 200 || status >= 300) {
+        return { performed: false, detail: `webhook: HTTP ${status}`, retryable: status >= 500 || status === 429 };
+      }
       return { performed: true, detail: `webhook: delivered (HTTP ${status})` };
     } catch (err) {
       const blocked = err instanceof EgressBlockedError;
       this.logger.warn(
         `webhook ${blocked ? 'blocked' : 'failed'} for company ${ctx.companyId} (correlation ${ctx.correlationId ?? '-'}, node ${ctx.nodeKey ?? '-'}): ${(err as Error).message}`,
       );
-      return { performed: false, detail: `webhook: ${blocked ? 'blocked: ' : ''}${(err as Error).message}` };
+      return { performed: false, detail: `webhook: ${blocked ? 'blocked: ' : ''}${(err as Error).message}`, retryable: !blocked };
     }
   }
 }
@@ -188,6 +193,12 @@ export class ActionRegistry {
 
   has(type: string): boolean {
     return this.actions.has(type);
+  }
+
+  /** True when the action is registered and actually does something (not a deferred placeholder). */
+  isExecutable(type: string): boolean {
+    const action = this.actions.get(type);
+    return Boolean(action) && action!.executable !== false;
   }
 
   /** Registered actions and whether each one actually does anything (deferred placeholders do not). */

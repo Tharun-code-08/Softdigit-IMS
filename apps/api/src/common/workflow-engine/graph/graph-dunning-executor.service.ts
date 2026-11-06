@@ -156,10 +156,29 @@ export class GraphDunningExecutor {
 
       const request = await this.prisma.$transaction(async (tx) => {
         for (const effect of advance.effects) {
-          // Only customer-notify actions become dunning messages; other action
-          // types (webhook, crm.update, ...) are not executed by this sweep.
+          // Customer-notify actions become dunning messages. Any other action
+          // (webhook, crm.update, ...) is handed to the connector runner through
+          // the outbox, in this same transaction, so it runs at least once and is
+          // deduplicated, entitled, rate limited and audited there (#190).
           if (effect.kind === 'ACTION' && !CUSTOMER_MESSAGE_ACTIONS.has(effect.action.type)) {
-            this.logger.warn(`Graph action ${effect.action.type} skipped for thread ${thread.id}`);
+            await this.outbox.emit(tx, {
+              eventType: 'workflow.action-requested',
+              eventVersion: 1,
+              aggregateType: 'followup-thread',
+              aggregateId: thread.id,
+              companyId: thread.companyId,
+              payload: {
+                workflowKey: WORKFLOW_KEY,
+                workflowVersion: published.version,
+                threadId: thread.id,
+                nodeKey: effect.nodeKey,
+                actionType: effect.action.type,
+                params: { ...(effect.action.params ?? {}) },
+                invoiceId: thread.entityId,
+                invoiceNumber: facts.invoiceNumber,
+                customerId: thread.customerId,
+              },
+            });
             continue;
           }
           const payload =

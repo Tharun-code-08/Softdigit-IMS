@@ -165,11 +165,25 @@ export class PlatformWorkflowsService {
       warnings.push(`Only "${EXECUTED_KEY}" runs automatically today. This workflow can be simulated, but nothing starts it.`);
     }
     for (const node of def.nodes) {
-      if (node.action?.type && !EXECUTED_ACTIONS.has(node.action.type)) {
-        warnings.push(`Node "${node.key}": the "${node.action.type}" action is skipped when this runs; only notify.customer and approval are carried out.`);
+      const type = node.action?.type;
+      if (!type || EXECUTED_ACTIONS.has(type)) continue;
+      if (!this.actions.isExecutable(type)) {
+        warnings.push(`Node "${node.key}": the "${type}" action is not implemented yet and does nothing when this runs.`);
+      } else {
+        warnings.push(
+          `Node "${node.key}": "${type}" runs as a connector, only once the platform enables connectors for this company, and is rate limited and audited (#190).`,
+        );
       }
     }
     return warnings;
+  }
+
+  /** Every action a workflow node can use: what kind it is and whether it actually runs (#190). */
+  actionCatalog() {
+    return this.actions.describe().map((a) => ({
+      ...a,
+      kind: a.type === 'approval' ? 'approval' : a.type.startsWith('notify.') ? 'message' : 'connector',
+    }));
   }
 
   private isEnabled(graph: GraphRow): boolean {
