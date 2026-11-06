@@ -9,8 +9,10 @@ import {
   DocumentStatus,
   InvoiceStatus,
   Prisma,
+  ReturnCondition,
   ReturnStatus,
   SalesOrderStatus,
+  SupplierBillStatus,
   SupplierReturnReasonCode,
   TransactionType,
 } from '@prisma/client';
@@ -21,7 +23,7 @@ import { ReturnImageStorageService } from '../../common/upload/return-image-stor
 import { assertNotFuture } from '../../common/utils/date-guards';
 import { asMoney, roundMoney } from '../../common/utils/money';
 import { computeSalesOrderLineTotals } from '../../common/utils/sales-order-gst';
-import { invoiceOpenBalance } from '../../common/utils/invoice-balance';
+import { invoiceOpenBalance, supplierBillOpenBalance } from '../../common/utils/invoice-balance';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -287,6 +289,7 @@ export class ReturnsService {
         sgstAmount: t.sgstAmount,
         igstAmount: t.igstAmount,
         lineValue: t.lineValue,
+        condition: it.condition ?? ReturnCondition.SELLABLE,
       };
     });
 
@@ -399,6 +402,9 @@ export class ReturnsService {
           unitCost,
           method,
         });
+        if (line.condition === ReturnCondition.DAMAGED) {
+          await this.writeOffDamagedReturnLine(tx, ret, line, method, user.id);
+        }
       }
 
       const creditNumber = await this.numbers.nextConfiguredNumber(tx, {
@@ -479,6 +485,58 @@ export class ReturnsService {
       ]);
       return { applied: applied.toString(), creditNote, invoice: { ...invoice, balanceDue: invoiceOpenBalance(invoice).toString() } };
     });
+  }
+
+  /**
+   * A damaged returned line is received (so the ledger shows the return) and then
+   * written off straight to the damaged register, so it never becomes sellable
+   * (RET-06). One damaged-stock record and one DAMAGE movement per line, both
+   * keyed by the line so a retry cannot write them twice.
+   */
+  private async writeOffDamagedReturnLine(
+    tx: Prisma.TransactionClient,
+    ret: { id: string; shopId: string; returnNumber: string; returnDate: Date },
+    line: { id: string; productId: string; quantity: Prisma.Decimal },
+    method: CostingMethod,
+    userId: string,
+  ) {
+    const damageNumber = await this.numbers.nextConfiguredNumber(tx, { shopId: ret.shopId, docType: 'DM', date: ret.returnDate });
+    const damaged = await tx.damagedStock.create({
+      data: {
+        damageNumber,
+        damageDate: ret.returnDate,
+        shopId: ret.shopId,
+        productId: line.productId,
+        damagedQuantity: new Prisma.Decimal(line.quantity),
+        reason: `Damaged on customer return ${ret.returnNumber}`,
+        status: DocumentStatus.POSTED,
+        postedAt: new Date(),
+        createdById: userId,
+      },
+    });
+    const { unitCost } = await this.costing.recordOutflow(tx, {
+      shopId: ret.shopId,
+      productId: line.productId,
+      qty: new Prisma.Decimal(line.quantity),
+      method,
+    });
+    await this.stock.postMovementOnce(tx, {
+      type: TransactionType.DAMAGE,
+      ref: damageNumber,
+      date: ret.returnDate,
+      shopId: ret.shopId,
+      productId: line.productId,
+      inQty: 0,
+      outQty: Number(line.quantity),
+      unitRate: Number(unitCost),
+      remarks: `Damaged on customer return ${ret.returnNumber}`,
+      sourceType: 'CUSTOMER_RETURN',
+      sourceId: ret.id,
+      sourceLineId: line.id,
+      idempotencyKey: `cust-ret-dm:${ret.id}:${line.id}`,
+      userId,
+    });
+    return damaged;
   }
 
   // -- Supplier returns -----------------------------------------------------
@@ -1069,6 +1127,8 @@ export class ReturnsService {
         userId,
       });
     }
+    // The goods have left: the return is a debit note against the supplier's bill (RET-06).
+    await applyDebitToSupplierBill(tx, ret, userId);
   }
 
   async postSupplierReturn(user: RequestUser, id: string) {
@@ -1367,5 +1427,52 @@ export async function applyCreditToInvoice(
     },
   });
   if (inv.count !== 1 || cn.count !== 1) throw new ConflictException('Invoice or credit note changed concurrently; retry');
+  return applied;
+}
+
+/**
+ * Set a supplier return's value against the open bill for the same goods receipt
+ * (or purchase order), at most that bill's open balance (RET-06, #210). What is
+ * set off is recorded on the return as its debit note; with no open bill nothing
+ * is set off and the return stays a credit on the supplier's statement.
+ */
+export async function applyDebitToSupplierBill(
+  tx: Prisma.TransactionClient,
+  ret: { id: string; shopId: string; supplierId: string | null; goodsReceiptId: string | null; purchaseOrderId: string | null; totalValue: Prisma.Decimal.Value },
+  userId: string | null,
+): Promise<Prisma.Decimal> {
+  const links = [
+    ...(ret.goodsReceiptId ? [{ goodsReceiptId: ret.goodsReceiptId }] : []),
+    ...(ret.purchaseOrderId ? [{ purchaseOrderId: ret.purchaseOrderId }] : []),
+  ];
+  if (links.length === 0 || new Prisma.Decimal(ret.totalValue).lte(0)) return new Prisma.Decimal(0);
+  const bills = await tx.supplierBillHeader.findMany({
+    where: {
+      shopId: ret.shopId,
+      ...(ret.supplierId ? { supplierId: ret.supplierId } : {}),
+      status: { in: [SupplierBillStatus.ISSUED, SupplierBillStatus.PARTIALLY_PAID] },
+      OR: links,
+    },
+    orderBy: [{ billDate: 'asc' }, { createdAt: 'asc' }],
+  });
+  // Prefer the bill for the same goods receipt.
+  const bill =
+    bills.find((b) => ret.goodsReceiptId && b.goodsReceiptId === ret.goodsReceiptId && supplierBillOpenBalance(b).gt(0)) ??
+    bills.find((b) => supplierBillOpenBalance(b).gt(0));
+  if (!bill) return new Prisma.Decimal(0);
+
+  const applied = Prisma.Decimal.min(roundMoney(new Prisma.Decimal(ret.totalValue)), supplierBillOpenBalance(bill));
+  const debited = roundMoney(new Prisma.Decimal(bill.debitedValue).add(applied));
+  const settled = new Prisma.Decimal(bill.paidValue).add(debited).gte(bill.totalValue);
+  const updated = await tx.supplierBillHeader.updateMany({
+    where: { id: bill.id, paidValue: bill.paidValue, debitedValue: bill.debitedValue },
+    data: {
+      debitedValue: debited,
+      status: settled ? SupplierBillStatus.PAID : SupplierBillStatus.PARTIALLY_PAID,
+      updatedById: userId,
+    },
+  });
+  if (updated.count !== 1) throw new ConflictException('Supplier bill changed concurrently; retry');
+  await tx.supplierReturn.update({ where: { id: ret.id }, data: { debitedAmount: applied, supplierBillId: bill.id } });
   return applied;
 }

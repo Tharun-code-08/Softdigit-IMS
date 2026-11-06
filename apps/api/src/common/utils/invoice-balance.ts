@@ -12,3 +12,12 @@ export function invoiceOpenBalance(invoice: {
   );
   return open.lt(0) ? new Prisma.Decimal(0) : open;
 }
+
+/** What is still owed on a supplier bill: total, less payments, less supplier returns debited, never below zero (RET-06). */
+export function supplierBillOpenBalance(bill: {
+  totalValue: Prisma.Decimal.Value;
+  paidValue: Prisma.Decimal.Value;
+  debitedValue?: Prisma.Decimal.Value | null;
+}): Prisma.Decimal {
+  return invoiceOpenBalance({ totalValue: bill.totalValue, paidValue: bill.paidValue, creditedValue: bill.debitedValue });
+}

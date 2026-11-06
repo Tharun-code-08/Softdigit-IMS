@@ -1,9 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ReturnCondition } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
   IsDateString,
+  IsEnum,
   IsOptional,
   IsString,
   IsUUID,
@@ -30,6 +32,11 @@ export class CreateCustomerReturnItemDto {
   @Type(() => Number)
   @Min(0)
   unitPrice!: number;
+
+  @ApiPropertyOptional({ enum: ReturnCondition, default: ReturnCondition.SELLABLE, description: 'DAMAGED goods are written off to the damaged register instead of restocked' })
+  @IsOptional()
+  @IsEnum(ReturnCondition)
+  condition?: ReturnCondition;
 }
 
 export class CreateCustomerReturnDto {

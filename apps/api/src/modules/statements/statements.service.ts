@@ -39,14 +39,17 @@ export class StatementsService {
     const supplier = await this.prisma.supplier.findUnique({ where: { id: supplierId }, select: { id: true, supplierName: true, supplierCode: true, email: true, phone: true, companyId: true } });
     if (!supplier) throw new NotFoundException('Supplier not found'); const shopId = filters.shopId ?? user.shopId; if (!shopId) throw new BadRequestException('shopId is required'); assertShopScope(user, shopId);
     const { start, end } = range(filters.from, filters.to);
-    const [beforeBills, beforePayments, bills, payments, returns] = await Promise.all([
+    // A supplier return counts once its goods have left (POSTED or DONE): that is when it debits the supplier (RET-06).
+    const returned = { in: [ReturnStatus.POSTED, ReturnStatus.DONE] };
+    const [beforeBills, beforePayments, beforeReturns, bills, payments, returns] = await Promise.all([
       this.prisma.supplierBillHeader.aggregate({ where: { supplierId, shopId, billDate: { lt: start }, status: { not: SupplierBillStatus.VOID } }, _sum: { totalValue: true } }),
       this.prisma.supplierPayment.aggregate({ where: { supplierBill: { supplierId }, shopId, paymentDate: { lt: start } }, _sum: { amount: true } }),
+      this.prisma.supplierReturn.aggregate({ where: { supplierId, shopId, returnDate: { lt: start }, status: returned }, _sum: { totalValue: true } }),
       this.prisma.supplierBillHeader.findMany({ where: { supplierId, shopId, billDate: { gte: start, lte: end }, status: { not: SupplierBillStatus.VOID } }, select: { id: true, billNumber: true, billDate: true, totalValue: true } }),
       this.prisma.supplierPayment.findMany({ where: { supplierBill: { supplierId }, shopId, paymentDate: { gte: start, lte: end } }, select: { id: true, paymentNumber: true, paymentDate: true, amount: true, method: true } }),
-      this.prisma.supplierReturn.findMany({ where: { supplierId, shopId, returnDate: { gte: start, lte: end }, status: { not: ReturnStatus.CANCELLED } }, select: { id: true, returnNumber: true, returnDate: true, totalValue: true } }),
+      this.prisma.supplierReturn.findMany({ where: { supplierId, shopId, returnDate: { gte: start, lte: end }, status: returned }, select: { id: true, returnNumber: true, returnDate: true, totalValue: true } }),
     ]);
-    const opening = Number(beforeBills._sum.totalValue ?? 0) - Number(beforePayments._sum.amount ?? 0); const rows: StatementRow[] = [
+    const opening = Number(beforeBills._sum.totalValue ?? 0) - Number(beforePayments._sum.amount ?? 0) - Number(beforeReturns._sum?.totalValue ?? 0); const rows: StatementRow[] = [
       ...bills.map((row) => ({ date: row.billDate, type: 'BILL', reference: row.billNumber, description: 'Supplier bill', debit: Number(row.totalValue), credit: 0, sourceId: row.id })),
       ...payments.map((row) => ({ date: row.paymentDate, type: 'PAYMENT', reference: row.paymentNumber, description: `Payment made${row.method ? ` · ${row.method}` : ''}`, debit: 0, credit: Number(row.amount), sourceId: row.id })),
       ...returns.map((row) => ({ date: row.returnDate, type: 'RETURN', reference: row.returnNumber, description: 'Purchase return', debit: 0, credit: Number(row.totalValue), sourceId: row.id })),

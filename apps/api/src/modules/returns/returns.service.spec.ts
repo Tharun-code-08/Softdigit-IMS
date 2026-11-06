@@ -138,6 +138,7 @@ function makeService() {
       delete: jest.fn(),
     },
     shop: { findUnique: jest.fn() },
+    supplierBillHeader: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
   } as any;
 
   const prisma = {
@@ -292,6 +293,29 @@ describe('ReturnsService', () => {
     expect(costing.recordOutflow).toHaveBeenCalledTimes(1);
     expect(stock.postMovementOnce).toHaveBeenCalledTimes(1);
     expect(result.returnOrder.status).toBe(ReturnStatus.DONE);
+  });
+
+  it('sets an acknowledged return against the open bill for its goods receipt (debit note)', async () => {
+    const { service, prisma, tx, costing } = makeService();
+    const submitted = makeBaseReturn(ReturnStatus.SUBMITTED);
+    prisma.supplierReturn.findFirst.mockResolvedValue(submitted);
+    tx.supplierReturn.updateMany.mockResolvedValue({ count: 1 });
+    tx.shop.findUnique.mockResolvedValue({ costingMethod: 'AVERAGE' });
+    costing.recordOutflow.mockResolvedValue({ unitCost: new Prisma.Decimal(100) });
+    tx.supplierReturn.update.mockResolvedValue({ ...submitted, status: ReturnStatus.DONE });
+    const bill = {
+      id: 'bill-1', goodsReceiptId: submitted.goodsReceiptId, status: 'PARTIALLY_PAID',
+      totalValue: new Prisma.Decimal(1000), paidValue: new Prisma.Decimal(950), debitedValue: new Prisma.Decimal(0),
+    };
+    tx.supplierBillHeader.findMany.mockResolvedValue([bill]);
+
+    await service.acknowledgeSupplierReturn('plain-token');
+
+    // Capped at the bill's open balance (50), which settles the bill.
+    const update = tx.supplierBillHeader.updateMany.mock.calls[0][0];
+    expect(update.where).toEqual({ id: 'bill-1', paidValue: bill.paidValue, debitedValue: bill.debitedValue });
+    expect(update.data).toMatchObject({ debitedValue: new Prisma.Decimal(50), status: 'PAID' });
+    expect(tx.supplierReturn.update).toHaveBeenCalledWith({ where: { id: submitted.id }, data: { debitedAmount: new Prisma.Decimal(50), supplierBillId: 'bill-1' } });
   });
 
   it('treats repeated acknowledgement as idempotent', async () => {

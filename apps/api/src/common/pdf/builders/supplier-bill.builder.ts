@@ -45,7 +45,7 @@ export async function buildSupplierBillPdfViewModel(
   const subtotal = bill.items.reduce((sum, item) => sum + Number(item.lineValue), 0);
   const grandTotal = Number(bill.totalValue);
   const paid = Number(bill.paidValue);
-  const balance = Math.max(grandTotal - paid, 0);
+  const balance = Math.max(grandTotal - paid - Number(bill.debitedValue ?? 0), 0);
 
   const metaRows = [
     { label: 'Status', value: bill.status },

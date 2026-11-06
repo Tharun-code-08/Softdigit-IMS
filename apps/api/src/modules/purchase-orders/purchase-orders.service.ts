@@ -753,7 +753,7 @@ export class PurchaseOrdersService {
         shop: { select: { id: true, shopName: true, shopNumber: true } },
         goodsReceipts: { ...RECEIPT_INCLUDE, orderBy: { grDate: 'asc' } },
         supplierReturns: RETURN_INCLUDE,
-        supplierBills: { select: { id: true, status: true, totalValue: true, paidValue: true } },
+        supplierBills: { select: { id: true, status: true, totalValue: true, paidValue: true, debitedValue: true } },
       },
     });
     if (!po) throw new NotFoundException('Not found');
