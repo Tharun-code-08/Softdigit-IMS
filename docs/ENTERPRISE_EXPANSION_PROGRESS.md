@@ -32,7 +32,7 @@ checks have all passed.
 | Workstream | Issue | Status | Branch / PR | Verified state | Blocker |
 |---|---:|---|---|---|---|
 | Controlled tenant support access | #203 | IMPLEMENTED — local dependency validation blocked | [#297 (merged)](https://github.com/Tharun-code-08/Softdigit-IMS/pull/297) | Purpose-bound request and approval; explicit activation/end; max eight-hour server expiry; read-only product diagnostics only; tenant RLS; append-only evidence; redacted diagnostics; banner; tenant review, revocation and history | Existing worktree dependency cache lacks Jest/Vite/Nest binaries; install required before final local build/test rerun |
-| Localization and regional settings | #201 | NOT STARTED | — | Existing currency, document and preference systems audited for reuse | Depends on first shared settings contract |
+| Localization and regional settings | #201 | IN PROGRESS | `feature/localization-regional-settings` | Tenant regional policy, RLS model, protected API, restricted personal locale/timezone overrides, settings UI, locale formatters, and catalog fallback added | Document rendering and workflow scheduling still need tenant-format adoption and integration coverage |
 | Mobile config sync and offline conflicts | #200 | NOT STARTED | — | Expo/mobile and published config architecture identified | Depends on versioned config contract |
 | Data portability, retention and recovery | #199 | NOT STARTED | — | Existing export/backup modules identified | Needs retention model and recovery drill database |
 | Observability, metering and quotas | #198 | NOT STARTED | — | Existing observability and queue metrics identified | Needs durable metering foundation |
@@ -54,6 +54,8 @@ checks have all passed.
 - Redis: existing `retail-ims-redis` container recovered on `6380`.
 
 ## Validation log
+
+- 2026-11-06: E23 schema validation and focused web formatter/catalog tests passed. API and full web validation remain pending the isolated worktree dependency install.
 
 - 2026-11-06: audited the support session flow and closed self-approval, implicit activation, alternate-route and key-only-redaction gaps.
 - 2026-11-06: added focused redaction and self-approval tests. They could not execute in this isolated worktree because its linked dependency cache lacks `jest`, `vite`, and the web React plugin; no test result is claimed.

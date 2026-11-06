@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchMeConfig, type MeConfig } from '@/api/me-config';
 import { useAuthStore } from '@/store/authStore';
+import { setRegionalFormat } from '@/lib/regional-format';
 
 /**
  * Keeps `authStore.meConfig` in step with `GET /me/config` for the signed-in user.
@@ -25,7 +26,10 @@ export function useMeConfigSync() {
   });
 
   useEffect(() => {
-    if (query.data) setMeConfig(query.data);
+    if (query.data) {
+      setMeConfig(query.data);
+      if (query.data.data.regional) setRegionalFormat(query.data.data.regional);
+    }
   }, [query.data, setMeConfig]);
 
   useEffect(() => {

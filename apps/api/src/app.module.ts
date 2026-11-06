@@ -82,6 +82,7 @@ import { StoreClosingModule } from './modules/store-closing/store-closing.module
 import { StocktakeModule } from './modules/stocktake/stocktake.module';
 import { PosModule } from './modules/pos/pos.module';
 import { SupportAccessModule } from './modules/support-access/support-access.module';
+import { RegionalSettingsModule } from './modules/regional-settings/regional-settings.module';
 import { SupportSessionGuard } from './modules/support-access/support-session.guard';
 import { SupportSessionAuditInterceptor } from './modules/support-access/support-session-audit.interceptor';
 
@@ -230,6 +231,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     StocktakeModule,
     PosModule,
     SupportAccessModule,
+    RegionalSettingsModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

@@ -44,6 +44,8 @@ export type MeConfigResponse = {
   modules: Record<ModuleKey, { usable: boolean; blockedBy: ModuleBlock | null; label: string; config: ModuleSettings & { customFields?: MeCustomField[] } }>;
   sidebar: { id: SidebarSectionId; title: string; children: MeSidebarLink[] }[];
   preferences: Record<string, UserPreferences>;
+  /** Effective display policy; monetary records remain stored in canonical values. */
+  regional: { locale: string; timeZone: string; currency: string; dateStyle: string; numberStyle: string };
 };
 
 const ORG_ADMIN_ROLES: ReadonlySet<RoleName> = new Set([RoleName.OWNER, RoleName.ADMIN]);
@@ -62,13 +64,14 @@ export class MeConfigService {
     const companyId = requireTenantCompanyId();
     const company = await this.prisma.company.findUnique({
       where: { id: companyId },
-      select: { subscriptionPlan: true },
+      select: { subscriptionPlan: true, regionalSettings: true },
     });
     if (!company) throw new NotFoundException('Company not found');
 
-    const [config, preferences] = await Promise.all([
+    const [config, preferences, regionalOverride] = await Promise.all([
       this.resolver.resolve({ shopId: user.shopId }),
       this.preferences.get(user.id),
+      this.preferences.getRegional(user.id),
     ]);
     const permissions = new Set(user.permissions);
     const isOrgAdmin = ORG_ADMIN_ROLES.has(user.role);
@@ -125,7 +128,11 @@ export class MeConfigService {
       ),
     })).filter((section) => section.children.length > 0);
 
-    const body: MeConfigResponse = { version: config.version, modules, sidebar, preferences };
+    const policy = company.regionalSettings ?? { locale: 'en-IN', timeZone: 'Asia/Kolkata', accountingCurrency: 'INR', dateStyle: 'medium', numberStyle: 'decimal' };
+    const body: MeConfigResponse = {
+      version: config.version, modules, sidebar, preferences,
+      regional: { locale: regionalOverride.locale ?? policy.locale, timeZone: regionalOverride.timeZone ?? policy.timeZone, currency: policy.accountingCurrency, dateStyle: policy.dateStyle, numberStyle: policy.numberStyle },
+    };
     // Hash the whole payload: plan, role or permission changes alter it without a new version.
     const etag = `"${createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 27)}"`;
     return { body, etag };

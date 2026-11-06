@@ -439,6 +439,7 @@ model Company {
   tenantModuleConfigs    TenantModuleConfig[]
   customFieldDefinitions CustomFieldDefinition[]
   userPreferences        UserPreference[]
+  regionalSettings       TenantRegionalSettings?
   configVersions         ConfigVersion[]
 
   // Agent Platform (WhatsApp assistant)
@@ -4715,6 +4716,24 @@ model UserPreference {
 
   @@unique([companyId, userId, scope])
   @@map("user_preferences")
+}
+
+/// Tenant-owned regional policy. Monetary values and timestamps remain stored
+/// canonically; these fields govern presentation and the currency used for new
+/// tenant documents, never parsing of submitted accounting values.
+model TenantRegionalSettings {
+  companyId          String   @id @map("company_id") @db.Uuid
+  locale             String   @default("en-IN")
+  timeZone           String   @default("Asia/Kolkata") @map("time_zone")
+  accountingCurrency String   @default("INR") @map("accounting_currency")
+  dateStyle          String   @default("medium") @map("date_style")
+  numberStyle        String   @default("decimal") @map("number_style")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("tenant_regional_settings")
 }
 
 model CompanyHealthScoreConfig {

@@ -39,6 +39,7 @@ export type MeConfig = {
   >;
   sidebar: MeSidebarSection[];
   preferences: Record<string, MeUserPreferences>;
+  regional?: { locale: string; timeZone: string; currency: string; dateStyle: Intl.DateTimeFormatOptions['dateStyle']; numberStyle: string };
 };
 
 export type CachedMeConfig = { userId: string; etag: string | null; data: MeConfig };
