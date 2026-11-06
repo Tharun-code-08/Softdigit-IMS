@@ -41,8 +41,8 @@ describe('ActionRegistry', () => {
 describe('ActionRegistry metadata', () => {
   it('marks deferred placeholders as non-executable', () => {
     const meta = new ActionRegistry().describe();
-    expect(meta.find((a) => a.type === 'webhook')).toEqual({ type: 'webhook', executable: true });
-    expect(meta.find((a) => a.type === 'crm.update')).toEqual({ type: 'crm.update', executable: false });
+    expect(meta.find((a) => a.type === 'webhook')).toMatchObject({ type: 'webhook', executable: true });
+    expect(meta.find((a) => a.type === 'crm.update')).toMatchObject({ type: 'crm.update', executable: false });
     expect(meta.find((a) => a.type === 'approval')?.executable).toBe(true);
   });
 });

@@ -1,3 +1,4 @@
+import { validateParams } from '../../common/workflow-engine/plugins/contract';
 import { plaintextCredentialFindings } from '../secret-vault/secret-vault.service';
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { RoleName, type Prisma } from '@prisma/client';
@@ -170,6 +171,12 @@ export class PlatformWorkflowsService {
       if (node?.condition?.type && !this.conditions.has(node.condition.type)) {
         return [{ code: 'UNKNOWN_CONDITION', nodeKey: node.key, message: `Unknown condition "${node.condition.type}"` }];
       }
+      // The node's parameters must match what the action or condition actually takes (#190).
+      const issues = [
+        ...(node?.action?.type ? validateParams(this.actions.contractOf(node.action.type)!, node.action.params, `Action "${node.action.type}"`) : []),
+        ...(node?.condition?.type ? validateParams(this.conditions.contractOf(node.condition.type)!, node.condition.params, `Condition "${node.condition.type}"`) : []),
+      ];
+      if (issues.length) return issues.map((i) => ({ code: i.code, nodeKey: node.key, message: i.message }));
       return [];
     });
     if (errors.length) {
@@ -216,6 +223,11 @@ export class PlatformWorkflowsService {
       }
     }
     return warnings;
+  }
+
+  /** Every condition a workflow node can use, with its version and parameters (#190). */
+  conditionCatalog() {
+    return this.conditions.describe();
   }
 
   /** Every action a workflow node can use: what kind it is and whether it actually runs (#190). */

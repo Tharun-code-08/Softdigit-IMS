@@ -1,0 +1,75 @@
+# Workflow connectors (E12, #190)
+
+A **connector** is a workflow action that reaches outside the system (`webhook`), or writes somewhere other than a customer message (`crm.update`, `pdf.generate`, `ai.summary`). This page covers how connectors run, the contract each one declares, and how to add and test a new one.
+
+## How a connector runs
+
+1. **Emit.** The graph executor reaches an `ACTION` node whose type isn't a customer message. It emits `workflow.action-requested` to the outbox, in the same transaction as the workflow step.
+2. **Pick up.** The `connector-runner` consumer (`src/common/workflow-engine/connectors/connector-runner.consumer.ts`) handles the event as the event's company, under RLS. Its checks run in this order:
+   - **Dedup.** It writes one `connector_executions` row per event. A row with a final status means the event was already handled.
+   - **Entitlement.** The company needs the platform-only `connectors` flag, which is off by default. Otherwise the row is `NOT_ENTITLED`.
+   - **Executable.** A deferred placeholder is `FAILED` and never runs.
+   - **Rate limit.** At most `CONNECTOR_RATE_LIMIT_PER_MINUTE` per company (Redis, shared across nodes). Over the limit, the event is retried later.
+3. **Outcome.** The action returns an `ActionResult`:
+
+   | Result | Row | Retried? |
+   |---|---|---|
+   | `performed: true` | `SUCCEEDED` | no |
+   | `retryable: true` (network, 5xx, 429) | `RETRYING` | yes: relay backoff, then `DEAD` |
+   | detail contains `blocked` | `BLOCKED` | no |
+   | anything else | `FAILED` | no |
+
+   The row is the audit trail. It records tenant, workflow key and version, thread, node, action, correlation id, attempts and the last detail.
+
+## The contract
+
+Every action and condition declares a `Contract` (`src/common/workflow-engine/plugins/contract.ts`):
+
+```ts
+readonly contract: Contract = {
+  version: 1,       // bump when the parameters change meaning
+  strict: true,     // refuse parameters not declared below
+  description: 'POST the workflow context as JSON to an allowlisted HTTPS endpoint.',
+  params: {
+    url: { type: 'string', description: 'HTTPS URL on the egress allowlist (or use connection)' },
+    headers: { type: 'object', description: 'Extra headers; credentials only as {{secret:NAME}}' },
+  },
+};
+```
+
+- **Save time.** Saving a workflow checks every node's parameters against its contract: `UNKNOWN_PARAM`, `MISSING_PARAM` and `BAD_PARAM` give 422, and every problem is listed. A typo fails at save time, not silently in production.
+- **Catalogs.** `GET /platform/tenants/:id/workflows/actions` lists every action with its `kind`, `executable`, `version`, `description` and `params`. `GET …/workflows/conditions` does the same for conditions.
+- **Open contracts.** A plugin whose options belong to another subsystem (`notify.*`, owned by the dispatch pipeline) uses `OPEN_CONTRACT`, which accepts any parameters.
+
+## Rules every connector follows
+
+- **Outbound HTTP** goes through `src/common/net/safe-egress.ts` (`safeRequest` / `safePostJson`). It allows HTTPS only, on hosts in `WEBHOOK_EGRESS_ALLOWED_HOSTS`. Every resolved address must be public, and the connection is pinned to it. Redirects are re-checked. A request has a 5 s timeout and size limits. Never call `fetch` directly.
+- **Credentials** come from the tenant secret vault, never from parameters. Configuration refers to them as `{{secret:NAME}}`. Check the destination with `assertAllowedUrl` before revealing a secret, and never put a secret value in `detail`. Saving a workflow with a plaintext credential gives 422 `PLAINTEXT_CREDENTIAL`.
+- **Saved connections:** a connector may target one (`/integrations/connections`) instead of a URL. Its headers hold only secret references.
+- **Retries:** set `retryable: true` only for transient failures. Anything that needs a person (a bad destination, a missing secret or connection, a 4xx) is final.
+
+## Adding a connector
+
+1. **Implement** `WorkflowAction` with `type`, `executable: true`, a strict `contract`, and `execute(ctx, params)` returning an `ActionResult`. Follow the rules above.
+2. **Register** it in `ActionRegistry`'s constructor, with an `@Optional()` dependency if it needs one. Without the dependency, register a `DeferredAction` for the type.
+3. **Test** it with the kit (`src/common/workflow-engine/connectors/connector-test-kit.ts`):
+
+   ```ts
+   const http = fakeHttp([{ status: 503 }, { status: 200 }]);
+   const action = new MyAction(policyFor('api.example.com'), http.deps);
+   expect(await runConnector(action, { url: 'https://api.example.com/x' })).toMatchObject({ retryable: true });
+   ```
+
+   `runConnector` validates the parameters against the action's contract before running it, so a test can't pass with parameters a saved workflow would be refused for. `fakeHttp` records every request (method, URL, headers, body), and `policyFor` builds an egress policy for the given hosts.
+4. **End to end:** see `test/connector-runner.e2e-spec.ts` for running through the real outbox and relay.
+
+## Existing adapters
+
+| Type | What it does | Parameters |
+|---|---|---|
+| `webhook` (v1) | POSTs `{ event: 'workflow.action', context }` as JSON | `url`, or `connection` + `path`; `headers` |
+| `crm.update` (v1) | Adds a customer activity entry | `note`, `type` |
+| `pdf.generate` (v1) | Renders the invoice PDF | none |
+| `ai.summary` (v1) | Proposes an AI summary, pending approval | none |
+
+SMTP email and WhatsApp messages are sent by the customer dispatch pipeline (`notify.customer`), not as connectors. Razorpay is the platform's own billing provider and is not a tenant connector. Adapters for tenant-owned SMTP, WhatsApp or payment accounts are future connectors under these same rules.

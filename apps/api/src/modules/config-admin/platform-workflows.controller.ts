@@ -23,6 +23,12 @@ export class PlatformWorkflowsController {
     return this.workflows.actionCatalog();
   }
 
+  @Get(':companyId/workflows/conditions')
+  @ApiOperation({ summary: 'Conditions a workflow node can use, with their version and parameters' })
+  conditions(@Param('companyId', uuid) _companyId: string) {
+    return this.workflows.conditionCatalog();
+  }
+
   @Get(':companyId/workflows')
   @ApiOperation({ summary: "A tenant's workflows, and the system defaults it can clone or override" })
   list(@Param('companyId', uuid) companyId: string) {
