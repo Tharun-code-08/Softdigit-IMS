@@ -69,6 +69,7 @@ Tests **skip automatically** when `DATABASE_URL` is unset (CI sandboxes without 
 | `ret02-multi-store-inventory.e2e-spec.ts` | 9 | Three stores: batch/expiry receipts, concurrent transfers, sale and return, damaged stock, store-scoped user |
 | `ret04-gst-summary.e2e-spec.ts` | 3 | CGST/SGST vs IGST by place of supply, B2B/B2C, credit-note reversal; GST summary reconciles (see `docs/gst-scenarios.md`) |
 | `ret05-payment-allocation.e2e-spec.ts` | 3 | Partial and idempotent payments; a return's credit note settles its invoice; leftover credit applied to another invoice; payment racing a return; statement closing = open balances − unapplied credit |
+| `ret06-returns.e2e-spec.ts` | 3 | Partial and full customer returns; a DAMAGED line goes to the damaged register, not stock; concurrent posts write the ledger once; a supplier return, once acknowledged, debits its bill; posted returns can't be cancelled; supplier and customer statements reconcile |
 
 Shared helpers: `test/helpers/e2e-bootstrap.ts`, `e2e-http.ts`, `workflow-fixture.ts`.
 

@@ -2177,6 +2177,11 @@ enum EwayVehicleType {
   EXEMPTED
 }
 
+enum ReturnCondition {
+  SELLABLE
+  DAMAGED
+}
+
 enum SupplierBillStatus {
   DRAFT
   ISSUED
@@ -2708,6 +2713,8 @@ model CustomerReturnItem {
   igstAmount   Decimal @default(0) @map("igst_amount") @db.Decimal(14, 2)
   /// Taxable value plus GST: what the customer is credited for this line.
   lineValue Decimal @map("line_value") @db.Decimal(14, 2)
+  /// SELLABLE goes back into stock; DAMAGED is received and written off to the damaged register (RET-06).
+  condition ReturnCondition @default(SELLABLE)
 
   header  CustomerReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
   product Product        @relation(fields: [productId], references: [id])
@@ -2734,6 +2741,9 @@ model SupplierReturn {
   templateVersion  Int          @default(1) @map("template_version")
   status           ReturnStatus @default(DRAFT)
   totalValue       Decimal      @default(0) @map("total_value") @db.Decimal(14, 2)
+  /// Debit note: how much of totalValue was set against supplierBillId when stock left (RET-06).
+  debitedAmount    Decimal      @default(0) @map("debited_amount") @db.Decimal(14, 2)
+  supplierBillId   String?      @map("supplier_bill_id") @db.Uuid
   postedAt         DateTime?    @map("posted_at") @db.Timestamptz(6)
   submittedAt      DateTime?    @map("submitted_at") @db.Timestamptz(6)
   acknowledgedAt   DateTime?    @map("acknowledged_at") @db.Timestamptz(6)
@@ -2747,6 +2757,7 @@ model SupplierReturn {
 
   shop          Shop                  @relation(fields: [shopId], references: [id])
   supplier      Supplier?             @relation(fields: [supplierId], references: [id])
+  supplierBill  SupplierBillHeader?   @relation(fields: [supplierBillId], references: [id])
   purchaseOrder PurchaseOrderHeader?  @relation(fields: [purchaseOrderId], references: [id])
   goodsReceipt  GoodsReceiptHeader?   @relation(fields: [goodsReceiptId], references: [id])
   items         SupplierReturnItem[]
@@ -2757,6 +2768,7 @@ model SupplierReturn {
   @@index([supplierId])
   @@index([purchaseOrderId])
   @@index([goodsReceiptId])
+  @@index([supplierBillId])
   @@map("supplier_returns")
 }
 
@@ -2869,6 +2881,8 @@ model SupplierBillHeader {
   templateVersion  Int                @default(1) @map("template_version")
   totalValue       Decimal            @map("total_value") @db.Decimal(14, 2)
   paidValue        Decimal            @default(0) @map("paid_value") @db.Decimal(14, 2)
+  /// Supplier returns (debit notes) applied to this bill (RET-06).
+  debitedValue     Decimal            @default(0) @map("debited_value") @db.Decimal(14, 2)
   remarks          String?
   createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -2881,6 +2895,7 @@ model SupplierBillHeader {
   goodsReceipt  GoodsReceiptHeader?  @relation(fields: [goodsReceiptId], references: [id])
   items         SupplierBillItem[]
   payments      SupplierPayment[]
+  debitReturns  SupplierReturn[]
 
   @@unique([shopId, billNumber])
   @@index([shopId, billDate])
