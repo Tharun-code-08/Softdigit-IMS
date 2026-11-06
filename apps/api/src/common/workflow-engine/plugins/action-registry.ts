@@ -3,6 +3,7 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { ActionSpec } from '../graph/graph-types';
 import { AssistantService } from '../assistant/assistant.service';
 import { DocumentPdfService } from '@/common/pdf/document-pdf.service';
+import { EgressBlockedError, egressPolicyFromEnv, safePostJson, type EgressPolicy, type SafePostDeps } from '@/common/net/safe-egress';
 
 /**
  * Pluggable Action registry (Plan §1 "Actions", §5). An Action is a unit of work
@@ -30,35 +31,43 @@ export interface ActionResult {
 
 export interface WorkflowAction {
   readonly type: string;
+  /** False for registered placeholders that do nothing yet (#190: visible in metadata). */
+  readonly executable?: boolean;
   execute(ctx: ActionContext, params?: Readonly<Record<string, unknown>>): Promise<ActionResult>;
 }
 
-const HTTP_TIMEOUT_MS = 5_000;
-
-/** Real outbound webhook action (Plan §1 Actions: Webhook). */
+/**
+ * Outbound webhook action (Plan §1 Actions: Webhook). Only reaches allowlisted
+ * HTTPS hosts on public addresses, through the secure egress guard (#190).
+ */
 export class WebhookAction implements WorkflowAction {
   readonly type = 'webhook';
+  readonly executable = true;
   private readonly logger = new Logger(WebhookAction.name);
+
+  constructor(
+    private readonly policy: () => EgressPolicy = () => egressPolicyFromEnv(),
+    private readonly deps: SafePostDeps = {},
+  ) {}
 
   async execute(ctx: ActionContext, params?: Readonly<Record<string, unknown>>): Promise<ActionResult> {
     const url = typeof params?.url === 'string' ? params.url : '';
     if (!url) return { performed: false, detail: 'webhook: no url configured' };
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), HTTP_TIMEOUT_MS);
+    const headers = {
+      ...asHeaders(params?.headers),
+      // Attribution: which tenant and run sent this, for the receiver and for support.
+      ...(ctx.correlationId ? { 'X-Correlation-Id': ctx.correlationId } : {}),
+    };
     try {
-      const res = await fetch(url, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: { 'content-type': 'application/json', ...(asHeaders(params?.headers)) },
-        body: JSON.stringify({ event: 'workflow.action', context: ctx }),
-      });
-      if (!res.ok) return { performed: false, detail: `webhook: HTTP ${res.status}` };
-      return { performed: true, detail: `webhook: delivered (HTTP ${res.status})` };
+      const { status } = await safePostJson(url, { event: 'workflow.action', context: ctx }, headers, this.policy(), this.deps);
+      if (status < 200 || status >= 300) return { performed: false, detail: `webhook: HTTP ${status}` };
+      return { performed: true, detail: `webhook: delivered (HTTP ${status})` };
     } catch (err) {
-      this.logger.warn(`webhook to ${url} failed: ${(err as Error).message}`);
-      return { performed: false, detail: `webhook: ${(err as Error).message}` };
-    } finally {
-      clearTimeout(timer);
+      const blocked = err instanceof EgressBlockedError;
+      this.logger.warn(
+        `webhook ${blocked ? 'blocked' : 'failed'} for company ${ctx.companyId} (correlation ${ctx.correlationId ?? '-'}, node ${ctx.nodeKey ?? '-'}): ${(err as Error).message}`,
+      );
+      return { performed: false, detail: `webhook: ${blocked ? 'blocked: ' : ''}${(err as Error).message}` };
     }
   }
 }
@@ -81,6 +90,7 @@ class ApprovalAction implements WorkflowAction {
 
 /** Deferred integrations — registered so graphs referencing them are valid. */
 class DeferredAction implements WorkflowAction {
+  readonly executable = false;
   constructor(readonly type: string) {}
   async execute(): Promise<ActionResult> {
     return { performed: false, detail: `${this.type}: integration not yet implemented (deferred)` };
@@ -178,6 +188,13 @@ export class ActionRegistry {
 
   has(type: string): boolean {
     return this.actions.has(type);
+  }
+
+  /** Registered actions and whether each one actually does anything (deferred placeholders do not). */
+  describe(): { type: string; executable: boolean }[] {
+    return [...this.actions.values()]
+      .map((a) => ({ type: a.type, executable: a.executable !== false }))
+      .sort((a, b) => a.type.localeCompare(b.type));
   }
 
   /** Execute a spec's action; an unregistered type is a safe no-op. */
