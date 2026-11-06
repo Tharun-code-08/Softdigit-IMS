@@ -160,7 +160,11 @@ export function EnterpriseReportsPage() {
   const kpiCards = useMemo(() => {
     if (type !== 'consolidated-dashboard' || !Array.isArray(data.currencyTotals)) return [];
     const cards: { label: string; value: string }[] = [];
-    for (const totals of data.currencyTotals as Record<string, unknown>[]) {
+    // A company with no invoices in the range still sees its sales KPIs, at zero.
+    const currencyTotals = (data.currencyTotals as Record<string, unknown>[]).length
+      ? (data.currencyTotals as Record<string, unknown>[])
+      : [{ currency: 'INR' }];
+    for (const totals of currencyTotals) {
       cards.push(
         { label: `Invoices (${totals.currency})`, value: String(totals.transactions ?? 0) },
         { label: `Net sales (${totals.currency})`, value: currencyLabel(Number(totals.net_sales ?? 0)) },
