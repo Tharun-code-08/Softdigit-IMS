@@ -122,7 +122,6 @@ describe('RET-13 subscription lifecycle (e2e)', () => {
     expect(ends).toBeLessThan(Date.now() + 32 * DAY);
     expect((await paymentRow(upgrade)).consumedAt).not.toBeNull();
     // One invoice for the payment however often the event arrived (issued asynchronously).
-    const paymentId = (await paymentRow(upgrade)).id;
     let invoices = 0;
     for (let i = 0; i < 40 && invoices === 0; i += 1) {
       invoices = await asSystem(() => prisma.subscriptionInvoice.count({ where: { companyId: ctx.companyId } }));
