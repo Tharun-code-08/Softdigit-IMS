@@ -296,7 +296,7 @@ export class ConfigPublishService {
     try {
       await this.redis.del(latestVersionCacheKey(companyId));
     } catch (err) {
-      // The latest-version key has a 5s TTL, so a missed delete only delays visibility.
+      // The latest-version key has a short TTL, so a missed delete only delays visibility.
       this.logger.warn(`Could not invalidate config cache for company ${companyId}: ${(err as Error).message}`);
     }
   }

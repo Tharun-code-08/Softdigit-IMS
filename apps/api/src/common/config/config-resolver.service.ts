@@ -14,7 +14,11 @@ import { MODULE_KEYS, MODULE_REGISTRY, ModuleKey, ModuleSettings } from './modul
 import { UserPreferences, applyMandatoryColumns, parseUserPreferences } from './user-preference.schema';
 import type { CustomFieldSnapshot } from './custom-fields';
 
-export const LATEST_TTL_SECONDS = 5;
+/**
+ * How long a node trusts its "latest version" pointer. A publish deletes the Redis
+ * copy, so another node sees it within about two of these (#173: < 5s).
+ */
+export const LATEST_TTL_SECONDS = 2;
 export const SNAPSHOT_TTL_SECONDS = 24 * 60 * 60;
 export const PREFERENCES_TTL_SECONDS = 5 * 60;
 const LOCAL_SNAPSHOT_LIMIT = 1000;
@@ -81,7 +85,7 @@ const DEFAULT_SNAPSHOT = compileSnapshot([], new Set(), 0).snapshot;
 /**
  * Reads the business config a tenant request runs under. Read path per key:
  * in-process cache -> Redis -> Postgres, with one in-flight load per key.
- * Snapshots are immutable, so only the "latest version" pointer can go stale (5s).
+ * Snapshots are immutable, so only the "latest version" pointer can go stale (LATEST_TTL_SECONDS).
  */
 @Injectable()
 export class ConfigResolverService {
