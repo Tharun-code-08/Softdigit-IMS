@@ -1,3 +1,4 @@
+import { DEFAULT_EGRESS_LIMITS } from '@/common/net/safe-egress';
 import { ActionRegistry, ActionContext, WebhookAction } from './action-registry';
 
 const ctx: ActionContext = { companyId: 'co', invoiceId: 'inv', invoiceNumber: 'INV-1', balanceDue: 1000 };
@@ -37,31 +38,61 @@ describe('ActionRegistry', () => {
   });
 });
 
-describe('WebhookAction', () => {
-  const action = new WebhookAction();
-  const origFetch = global.fetch;
-  afterEach(() => {
-    global.fetch = origFetch;
+describe('ActionRegistry metadata', () => {
+  it('marks deferred placeholders as non-executable', () => {
+    const meta = new ActionRegistry().describe();
+    expect(meta.find((a) => a.type === 'webhook')).toEqual({ type: 'webhook', executable: true });
+    expect(meta.find((a) => a.type === 'crm.update')).toEqual({ type: 'crm.update', executable: false });
+    expect(meta.find((a) => a.type === 'approval')?.executable).toBe(true);
   });
+});
+
+describe('WebhookAction', () => {
+  const policy = () => ({ ...DEFAULT_EGRESS_LIMITS, allowedHosts: ['hook.test'] });
+  const resolve = async () => [{ address: '93.184.216.34', family: 4 }];
+  const response = (status: number) => ({ status, headers: new Headers(), body: null });
 
   it('does nothing when no url is configured', async () => {
-    const res = await action.execute(ctx, {});
+    const res = await new WebhookAction(policy, { resolve }).execute(ctx, {});
     expect(res.performed).toBe(false);
     expect(res.detail).toMatch(/no url/);
   });
 
-  it('POSTs to the configured url and reports success', async () => {
-    const fetchMock = jest.fn().mockResolvedValue({ ok: true, status: 200 });
-    global.fetch = fetchMock as never;
-    const res = await action.execute(ctx, { url: 'https://hook.test/x' });
+  it('POSTs to an allowlisted https url and reports success, with the correlation id', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(response(200));
+    const res = await new WebhookAction(policy, { resolve, fetch: fetchMock as never }).execute(
+      { ...ctx, correlationId: 'corr-1' },
+      { url: 'https://hook.test/x' },
+    );
     expect(res.performed).toBe(true);
-    expect(fetchMock).toHaveBeenCalledWith('https://hook.test/x', expect.objectContaining({ method: 'POST' }));
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe('https://hook.test/x');
+    expect(init).toMatchObject({ method: 'POST', redirect: 'manual', headers: expect.objectContaining({ 'X-Correlation-Id': 'corr-1' }) });
+  });
+
+  it('blocks an unallowlisted or private destination without any request', async () => {
+    const fetchMock = jest.fn();
+    const action = new WebhookAction(policy, { resolve, fetch: fetchMock as never });
+    for (const url of ['https://evil.test/x', 'http://hook.test/x', 'https://169.254.169.254/latest/meta-data', 'https://localhost/x']) {
+      const res = await action.execute(ctx, { url });
+      expect(res).toMatchObject({ performed: false, detail: expect.stringMatching(/^webhook: blocked/) });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('degrades to not-performed (never throws) on a network error', async () => {
-    global.fetch = jest.fn().mockRejectedValue(new Error('ECONNREFUSED')) as never;
-    const res = await action.execute(ctx, { url: 'https://hook.test/x' });
+    const fetchMock = jest.fn().mockRejectedValue(new Error('ECONNREFUSED'));
+    const res = await new WebhookAction(policy, { resolve, fetch: fetchMock as never }).execute(ctx, { url: 'https://hook.test/x' });
     expect(res.performed).toBe(false);
     expect(res.detail).toMatch(/ECONNREFUSED/);
+  });
+
+  it('sends nothing when no allowlist is configured', async () => {
+    const fetchMock = jest.fn();
+    const res = await new WebhookAction(() => ({ ...DEFAULT_EGRESS_LIMITS, allowedHosts: [] }), { resolve, fetch: fetchMock as never }).execute(ctx, {
+      url: 'https://hook.test/x',
+    });
+    expect(res.detail).toMatch(/not on the egress allowlist/);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

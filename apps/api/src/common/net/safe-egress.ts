@@ -1,0 +1,241 @@
+import { promises as dns, type LookupAddress } from 'dns';
+import { BlockList, isIP } from 'net';
+import { Agent, fetch as undiciFetch } from 'undici';
+
+/**
+ * Secure outbound HTTP for workflow webhooks (E12, #190). A workflow can only
+ * reach an allowlisted HTTPS host on port 443, every address the host resolves
+ * to must be public, the connection is pinned to an address that was checked
+ * (so DNS rebinding cannot swap in a private one), redirects are re-checked,
+ * and the request has a timeout and size limits. Nothing here reads secrets:
+ * header values come from the workflow configuration as given.
+ */
+
+export class EgressBlockedError extends Error {
+  readonly code = 'EGRESS_BLOCKED';
+  constructor(message: string) {
+    super(message);
+    this.name = 'EgressBlockedError';
+  }
+}
+
+export type EgressPolicy = {
+  /** Exact host names, or `*.example.com` for any subdomain of example.com. Empty blocks everything. */
+  readonly allowedHosts: readonly string[];
+  readonly timeoutMs: number;
+  readonly maxBodyBytes: number;
+  readonly maxHeaders: number;
+  readonly maxHeaderValueBytes: number;
+  readonly maxRedirects: number;
+};
+
+export const DEFAULT_EGRESS_LIMITS = {
+  timeoutMs: 5_000,
+  maxBodyBytes: 64 * 1024,
+  maxHeaders: 20,
+  maxHeaderValueBytes: 1024,
+  maxRedirects: 3,
+} as const;
+
+/** WEBHOOK_EGRESS_ALLOWED_HOSTS: comma-separated hosts (or `*.domain`). Unset means no webhook may be sent. */
+export function egressPolicyFromEnv(env: NodeJS.ProcessEnv = process.env): EgressPolicy {
+  const allowedHosts = (env.WEBHOOK_EGRESS_ALLOWED_HOSTS ?? '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase().replace(/\.$/, ''))
+    .filter(Boolean);
+  return { allowedHosts, ...DEFAULT_EGRESS_LIMITS };
+}
+
+const blocked = new BlockList();
+for (const [net, prefix] of [
+  ['0.0.0.0', 8], // "this network"
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10], // carrier-grade NAT
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16], // link-local, cloud metadata (169.254.169.254)
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.88.99.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
+  ['224.0.0.0', 4], // multicast
+  ['240.0.0.0', 4], // reserved, broadcast
+] as const) {
+  blocked.addSubnet(net, prefix, 'ipv4');
+}
+for (const [net, prefix] of [
+  ['::', 128], // unspecified
+  ['::1', 128], // loopback
+  ['64:ff9b::', 96], // NAT64
+  ['64:ff9b:1::', 48],
+  ['100::', 64], // discard
+  ['2001::', 23], // IETF protocol assignments (incl. Teredo)
+  ['2001:db8::', 32], // documentation
+  ['2002::', 16], // 6to4
+  ['fc00::', 7], // unique local
+  ['fe80::', 10], // link-local
+  ['fec0::', 10], // site-local (deprecated)
+  ['ff00::', 8], // multicast
+] as const) {
+  blocked.addSubnet(net, prefix, 'ipv6');
+}
+
+/** True for any address a webhook must not reach: loopback, private, link-local, metadata, multicast, reserved. */
+export function isBlockedAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) return blocked.check(address, 'ipv4');
+  if (family === 6) {
+    // IPv4-mapped (::ffff:a.b.c.d or ::ffff:xxxx:xxxx): never a legitimate webhook target.
+    if (/^::ffff:/i.test(address) || /^0{0,4}:0{0,4}:0{0,4}:0{0,4}:0{0,4}:ffff:/i.test(address)) return true;
+    return blocked.check(address, 'ipv6');
+  }
+  return true; // not an IP at all
+}
+
+function hostAllowed(host: string, allowedHosts: readonly string[]): boolean {
+  return allowedHosts.some((entry) =>
+    entry.startsWith('*.') ? host.endsWith(entry.slice(1)) && host.length > entry.length - 1 : host === entry,
+  );
+}
+
+/** Parse and check a destination URL against the policy, before any network access. */
+export function assertAllowedUrl(raw: string, policy: EgressPolicy): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new EgressBlockedError('Webhook URL is not a valid URL');
+  }
+  if (url.protocol !== 'https:') throw new EgressBlockedError('Webhook URL must use https');
+  if (url.username || url.password) throw new EgressBlockedError('Webhook URL must not contain credentials');
+  if (url.port && url.port !== '443') throw new EgressBlockedError('Webhook URL must use the default https port');
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (isIP(host)) throw new EgressBlockedError('Webhook URL must name a host, not an IP address');
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
+    throw new EgressBlockedError(`Webhook host ${host} is not allowed`);
+  }
+  if (!hostAllowed(host, policy.allowedHosts)) {
+    throw new EgressBlockedError(`Webhook host ${host} is not on the egress allowlist`);
+  }
+  return url;
+}
+
+export type Resolver = (hostname: string) => Promise<LookupAddress[]>;
+const systemResolver: Resolver = (hostname) => dns.lookup(hostname, { all: true, verbatim: true });
+
+/** Resolve a host and refuse it if any of its addresses is not public (no mixing a private address into round-robin). */
+export async function resolvePublic(hostname: string, resolve: Resolver = systemResolver): Promise<LookupAddress[]> {
+  let addresses: LookupAddress[];
+  try {
+    addresses = await resolve(hostname);
+  } catch (err) {
+    throw new EgressBlockedError(`Webhook host ${hostname} did not resolve: ${(err as Error).message}`);
+  }
+  if (addresses.length === 0) throw new EgressBlockedError(`Webhook host ${hostname} did not resolve`);
+  const bad = addresses.find((a) => isBlockedAddress(a.address));
+  if (bad) throw new EgressBlockedError(`Webhook host ${hostname} resolves to a non-public address`);
+  return addresses;
+}
+
+type LookupCallback = (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void;
+
+/**
+ * A `lookup` for the socket itself: the address the connection uses is the one
+ * that was checked, so a second, rebinding DNS answer cannot reach a private host.
+ */
+export function pinnedLookup(resolve: Resolver = systemResolver) {
+  return (hostname: string, options: { all?: boolean } | number | undefined, callback: LookupCallback) => {
+    resolvePublic(hostname, resolve).then(
+      (addresses) => {
+        if (typeof options === 'object' && options?.all) callback(null, addresses);
+        else callback(null, addresses[0].address, addresses[0].family);
+      },
+      (err: Error) => callback(Object.assign(err, { code: 'EGRESS_BLOCKED' }) as NodeJS.ErrnoException, ''),
+    );
+  };
+}
+
+const FORBIDDEN_HEADERS = new Set([
+  'host',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'keep-alive',
+  'upgrade',
+  'proxy-authorization',
+  'proxy-connection',
+  'te',
+  'trailer',
+  'expect',
+]);
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
+
+/** Validate workflow-supplied headers: no hop-by-hop or routing headers, bounded count and size, no CR/LF. */
+export function sanitizeHeaders(headers: Record<string, string>, policy: EgressPolicy): Record<string, string> {
+  const entries = Object.entries(headers);
+  if (entries.length > policy.maxHeaders) throw new EgressBlockedError(`At most ${policy.maxHeaders} webhook headers are allowed`);
+  const out: Record<string, string> = {};
+  for (const [name, value] of entries) {
+    if (!HEADER_NAME.test(name)) throw new EgressBlockedError(`Webhook header name "${name.slice(0, 64)}" is invalid`);
+    if (FORBIDDEN_HEADERS.has(name.toLowerCase())) throw new EgressBlockedError(`Webhook header ${name} may not be set`);
+    if (/[\r\n\0]/.test(value) || Buffer.byteLength(value) > policy.maxHeaderValueBytes) {
+      throw new EgressBlockedError(`Webhook header ${name} has an invalid or oversized value`);
+    }
+    out[name] = value;
+  }
+  return out;
+}
+
+export type SafePostDeps = { resolve?: Resolver; fetch?: typeof undiciFetch };
+
+/**
+ * POST a JSON body to an allowlisted HTTPS endpoint. Redirects are followed
+ * only for 307/308 (which keep the method and body), at most maxRedirects
+ * times, each target re-checked. Returns the final status; the response body
+ * is never read.
+ */
+export async function safePostJson(
+  rawUrl: string,
+  payload: unknown,
+  headers: Record<string, string>,
+  policy: EgressPolicy,
+  deps: SafePostDeps = {},
+): Promise<{ status: number; url: string }> {
+  const body = JSON.stringify(payload);
+  if (Buffer.byteLength(body) > policy.maxBodyBytes) throw new EgressBlockedError(`Webhook payload exceeds ${policy.maxBodyBytes} bytes`);
+  const safeHeaders = sanitizeHeaders(headers, policy);
+  const resolve = deps.resolve ?? systemResolver;
+  const doFetch = deps.fetch ?? undiciFetch;
+  const dispatcher = new Agent({ connect: { lookup: pinnedLookup(resolve) as never, timeout: policy.timeoutMs } });
+  const signal = AbortSignal.timeout(policy.timeoutMs);
+  try {
+    let url = assertAllowedUrl(rawUrl, policy);
+    for (let hop = 0; ; hop += 1) {
+      await resolvePublic(url.hostname, resolve);
+      const res = await doFetch(url, {
+        method: 'POST',
+        redirect: 'manual',
+        signal,
+        dispatcher,
+        headers: { ...safeHeaders, 'content-type': 'application/json' },
+        body,
+      });
+      await res.body?.cancel().catch(() => undefined);
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get('location');
+        if (!location || (res.status !== 307 && res.status !== 308)) {
+          throw new EgressBlockedError(`Webhook redirect (HTTP ${res.status}) not followed`);
+        }
+        if (hop >= policy.maxRedirects) throw new EgressBlockedError('Webhook redirected too many times');
+        url = assertAllowedUrl(new URL(location, url).toString(), policy);
+        continue;
+      }
+      return { status: res.status, url: url.toString() };
+    }
+  } finally {
+    await dispatcher.close().catch(() => undefined);
+  }
+}
