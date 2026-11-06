@@ -115,11 +115,27 @@ describe('Platform workflow admin (e2e)', () => {
     );
     expect(catalog).toEqual(
       expect.arrayContaining([
-        { type: 'webhook', kind: 'connector', executable: true },
-        { type: 'notify.customer', kind: 'message', executable: true },
-        { type: 'approval', kind: 'approval', executable: true },
+        expect.objectContaining({ type: 'webhook', kind: 'connector', executable: true, version: 1, strict: true, params: expect.objectContaining({ url: expect.objectContaining({ type: 'string' }) }) }),
+        expect.objectContaining({ type: 'notify.customer', kind: 'message', executable: true }),
+        expect.objectContaining({ type: 'approval', kind: 'approval', executable: true }),
       ]),
     );
+    const conditions = unwrap<Array<{ type: string; params: Record<string, { required?: boolean }> }>>(
+      (await admin().get(`/api/v1/platform/tenants/${tenant.companyId}/workflows/conditions`).expect(200)).body,
+    );
+    expect(conditions.find((c) => c.type === 'amount.gt')?.params.value).toMatchObject({ type: 'number', required: true });
+
+    // A node's parameters must match its contract: a typo or a wrong type is refused at save time.
+    const withParams = (action: Record<string, unknown>) => ({
+      ...graph,
+      key: key(),
+      nodes: graph.nodes.map((n) => (n.key === 'remind' ? { ...n, action } : n)),
+    });
+    const typo = await admin().post(url(tenant.companyId)).send(withParams({ type: 'webhook', params: { urll: 'https://h.example.com' } }));
+    expect(typo.status).toBe(422);
+    expect(JSON.stringify(typo.body)).toContain('UNKNOWN_PARAM');
+    const wrongType = await admin().post(url(tenant.companyId)).send(withParams({ type: 'crm.update', params: { note: 42 } }));
+    expect(JSON.stringify(wrongType.body)).toContain('BAD_PARAM');
     await authed(app, tenant.token).get(`/api/v1/platform/tenants/${tenant.companyId}/workflows/actions`).expect(403);
 
     const clean = await create(tenant.companyId, { ...graph, key: DUNNING_KEY });
