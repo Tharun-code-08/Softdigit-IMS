@@ -1,0 +1,70 @@
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import type { RequestUser } from '../../common/types/request-user';
+import { ConnectionsService } from './connections.service';
+
+class ConnectionDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  baseUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  testPath?: string | null;
+
+  @IsOptional()
+  @IsObject()
+  headers?: Record<string, string>;
+}
+
+/** The company's connections to external systems (#195). Credentials live in the secret vault. */
+@ApiTags('integrations')
+@ApiBearerAuth()
+@Controller('integrations/connections')
+@Throttle({ global: { ttl: 60_000, limit: 30 } })
+export class ConnectionsController {
+  constructor(private readonly connections: ConnectionsService) {}
+
+  @Get()
+  @RequirePermission('api:manage')
+  @ApiOperation({ summary: "The company's connections and their last test result" })
+  list() {
+    return this.connections.list();
+  }
+
+  @Put(':name')
+  @RequirePermission('api:manage')
+  @ApiOperation({ summary: 'Create a connection (headers may only refer to vault secrets as {{secret:NAME}})' })
+  create(@CurrentUser() user: RequestUser, @Param('name') name: string, @Body() dto: ConnectionDto) {
+    return this.connections.create(user, name, dto);
+  }
+
+  @Patch(':name')
+  @RequirePermission('api:manage')
+  @ApiOperation({ summary: 'Change a connection' })
+  update(@CurrentUser() user: RequestUser, @Param('name') name: string, @Body() dto: ConnectionDto) {
+    return this.connections.update(user, name, dto);
+  }
+
+  @Delete(':name')
+  @HttpCode(204)
+  @RequirePermission('api:manage')
+  @ApiOperation({ summary: 'Delete a connection' })
+  async remove(@CurrentUser() user: RequestUser, @Param('name') name: string) {
+    await this.connections.remove(user, name);
+  }
+
+  @Post(':name/test')
+  @HttpCode(200)
+  @RequirePermission('api:manage')
+  @ApiOperation({ summary: 'Reach the connection once; rate limited, audited, diagnostics redacted' })
+  test(@CurrentUser() user: RequestUser, @Param('name') name: string) {
+    return this.connections.test(user, name);
+  }
+}
