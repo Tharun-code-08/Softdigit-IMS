@@ -1,0 +1,51 @@
+# Enterprise expansion progress
+
+Last updated: 2026-11-06 (Asia/Kolkata)
+
+This file records verified implementation state. A workstream is not marked
+complete until its migration, authorization boundaries, tests, builds, and PR
+checks have all passed.
+
+## Shared platform dependency map
+
+| Foundation | Reused by |
+|---|---|
+| Tenant RLS (`TenantContext`, `TenantRlsInterceptor`) | Every tenant feature |
+| Published config (`TenantModuleConfig`, `ConfigVersion`, config-admin) | Mobile sync, onboarding, extensions, forms, templates, dashboards, marketplace |
+| Audit service and request context | Support access, portability, quotas, onboarding, workflows |
+| Policy/workflow runtime | Rules studio, workflow studio, onboarding approvals |
+| Document/PDF services | Localization, template designer, portability |
+| Plan/module guards | Quotas, mobile navigation, dashboards, extensions |
+
+## Workstreams
+
+| Workstream | Issue | Status | Branch / PR | Verified state | Blocker |
+|---|---:|---|---|---|---|
+| Controlled tenant support access | #203 | IN PROGRESS | `feature/controlled-tenant-support-access` | API lifecycle, RLS migration, support scope guard, audit hooks, focused tests | PostgreSQL migration and tenant-admin UI pending |
+| Localization and regional settings | #201 | NOT STARTED | — | Existing currency, document and preference systems audited for reuse | Depends on first shared settings contract |
+| Mobile config sync and offline conflicts | #200 | NOT STARTED | — | Expo/mobile and published config architecture identified | Depends on versioned config contract |
+| Data portability, retention and recovery | #199 | NOT STARTED | — | Existing export/backup modules identified | Needs retention model and recovery drill database |
+| Observability, metering and quotas | #198 | NOT STARTED | — | Existing observability and queue metrics identified | Needs durable metering foundation |
+| Onboarding and guided migration | #197 | NOT STARTED | — | Existing signup/config templates/import primitives identified | Depends on localization and template contracts |
+| Declarative extension framework | #196 | NOT STARTED | — | Module registry and config versions identified | Depends on manifest validation contract |
+| Document template designer | #194 | NOT STARTED | — | Existing document/PDF/branding services identified | Depends on localization settings |
+| Custom dashboard builder | #193 | NOT STARTED | — | Existing dashboard/reports/permissions identified | Depends on widget registry |
+| Advanced business rules studio | #192 | NOT STARTED | — | Existing policy API #170 identified | Depends on published policy version API |
+| Visual workflow studio | #191 | NOT STARTED | — | Existing graph compiler/runtime identified | Depends on published workflow API #169 |
+| Visual form and UI studio | #189 | NOT STARTED | — | Existing custom field engine identified | Depends on safe form definition contract |
+| Industry template marketplace | #188 | NOT STARTED | — | Existing template/config import/export identified | Depends on extensions/forms/workflows/templates |
+
+## Local development
+
+- Web HMR: `http://localhost:5200` — running.
+- API: blocked; configured PostgreSQL endpoint `localhost:15432` is not listening.
+- Docker Desktop: unavailable on this machine.
+- A local PostgreSQL 17 service is listening on port 5432, but its credentials and database ownership have not been verified; no changes have been made to preserve existing data.
+- Redis is listening on 6379, while the application configuration expects 6380.
+
+## Validation log
+
+- 2026-11-06: controlled support access Prisma schema validation passed.
+- 2026-11-06: controlled support access API build and lint passed.
+- 2026-11-06: controlled support access focused unit tests passed (2 tests).
+- 2026-11-06: migration was not applied because the configured development database is unavailable.
