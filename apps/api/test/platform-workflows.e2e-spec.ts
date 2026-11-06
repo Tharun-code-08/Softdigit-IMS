@@ -106,9 +106,21 @@ describe('Platform workflow admin (e2e)', () => {
     expect(warnings).toEqual(
       expect.arrayContaining([
         expect.stringContaining('runs automatically'),
-        expect.stringContaining('"crm.update" action is skipped'),
+        expect.stringContaining('"crm.update" runs as a connector'),
       ]),
     );
+    // The catalog says which actions run and which are placeholders.
+    const catalog = unwrap<Array<{ type: string; kind: string; executable: boolean }>>(
+      (await admin().get(`/api/v1/platform/tenants/${tenant.companyId}/workflows/actions`).expect(200)).body,
+    );
+    expect(catalog).toEqual(
+      expect.arrayContaining([
+        { type: 'webhook', kind: 'connector', executable: true },
+        { type: 'notify.customer', kind: 'message', executable: true },
+        { type: 'approval', kind: 'approval', executable: true },
+      ]),
+    );
+    await authed(app, tenant.token).get(`/api/v1/platform/tenants/${tenant.companyId}/workflows/actions`).expect(403);
 
     const clean = await create(tenant.companyId, { ...graph, key: DUNNING_KEY });
     expect(clean.warnings).toEqual([]);

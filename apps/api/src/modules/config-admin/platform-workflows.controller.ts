@@ -17,6 +17,12 @@ const uuid = new ParseUUIDPipe({ version: '4' });
 export class PlatformWorkflowsController {
   constructor(private readonly workflows: PlatformWorkflowsService) {}
 
+  @Get(':companyId/workflows/actions')
+  @ApiOperation({ summary: 'Actions a workflow node can use, with their kind and whether each is executable or a deferred placeholder' })
+  actions(@Param('companyId', uuid) _companyId: string) {
+    return this.workflows.actionCatalog();
+  }
+
   @Get(':companyId/workflows')
   @ApiOperation({ summary: "A tenant's workflows, and the system defaults it can clone or override" })
   list(@Param('companyId', uuid) companyId: string) {
