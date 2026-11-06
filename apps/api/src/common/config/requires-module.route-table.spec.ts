@@ -14,6 +14,7 @@ const EXEMPT: Record<string, string> = {
   AuthController: 'sign-in and session',
   GoogleOnboardingController: 'public sign-up before a company exists',
   UsersController: 'user admin and /users/me',
+  SupportSessionController: 'support access review must stay reachable, like user admin',
   DeviceRegistrationController: 'personal devices',
   BillingController: 'subscription billing must stay reachable',
   BillingWebhookController: 'payment provider webhook',
