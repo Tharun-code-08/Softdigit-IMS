@@ -3,6 +3,7 @@ import { Logger, Module, OnApplicationBootstrap, OnModuleInit } from '@nestjs/co
 import { EventBus } from '../event-platform/event-bus';
 import { NotificationsModule } from '@/modules/notifications/notifications.module';
 import { WorkflowEngineConsumer } from './workflow-engine.consumer';
+import { ConnectorRunnerConsumer } from './connectors/connector-runner.consumer';
 import { WorkflowDecisionLogService } from './workflow-decision-log.service';
 import { WorkflowRegistryService } from './graph/workflow-registry.service';
 import { GraphDunningExecutor } from './graph/graph-dunning-executor.service';
@@ -62,6 +63,7 @@ import { TenantContext } from '../tenant/tenant-context';
   controllers: [WorkflowEngineController, DispatchWebhookController],
   providers: [
     WorkflowEngineConsumer,
+    ConnectorRunnerConsumer,
     WorkflowDecisionLogService,
     WorkflowRegistryService,
     GraphDunningExecutor,
@@ -120,11 +122,13 @@ export class WorkflowEngineModule implements OnModuleInit, OnApplicationBootstra
   constructor(
     private readonly bus: EventBus,
     private readonly consumer: WorkflowEngineConsumer,
+    private readonly connectorRunner: ConnectorRunnerConsumer,
     private readonly registry: WorkflowRegistryService,
   ) {}
 
   onModuleInit(): void {
     this.bus.register(this.consumer);
+    this.bus.register(this.connectorRunner);
   }
 
   async onApplicationBootstrap(): Promise<void> {

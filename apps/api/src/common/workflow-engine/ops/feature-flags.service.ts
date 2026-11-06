@@ -26,6 +26,8 @@ export const WORKFLOW_FEATURES = [
   'channel-routing',
   // Hands a tenant's dunning from the ladder sweep over to the workflow graph.
   'graph-execution',
+  // Lets the tenant's workflows run connector actions (webhook, ...) (#190). Platform-only.
+  'connectors',
 ] as const;
 
 export type WorkflowFeature = (typeof WORKFLOW_FEATURES)[number];
@@ -41,6 +43,7 @@ const BUILTIN_DEFAULTS: Record<WorkflowFeature, boolean> = {
   'predictive-ai': false,
   'channel-routing': false,
   'graph-execution': false,
+  connectors: false,
 };
 
 /**
