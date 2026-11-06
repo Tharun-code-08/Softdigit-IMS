@@ -280,10 +280,10 @@ export class GraphDunningExecutor {
   > {
     const invoice = await this.prisma.invoiceHeader.findUnique({
       where: { id: invoiceId },
-      select: { invoiceNumber: true, status: true, dueDate: true, totalValue: true, paidValue: true, createdById: true },
+      select: { invoiceNumber: true, status: true, dueDate: true, totalValue: true, paidValue: true, creditedValue: true, createdById: true },
     });
     if (!invoice) return null;
-    const balanceDue = Number(invoice.totalValue) - Number(invoice.paidValue);
+    const balanceDue = Number(invoice.totalValue) - Number(invoice.paidValue) - Number(invoice.creditedValue ?? 0);
     const invoicePaid = invoice.status === InvoiceStatus.PAID || balanceDue <= 0;
     const daysFromDue = invoice.dueDate ? Math.floor((Date.now() - invoice.dueDate.getTime()) / DAY_MS) : 0;
     return {

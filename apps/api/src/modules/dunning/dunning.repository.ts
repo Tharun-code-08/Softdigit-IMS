@@ -10,6 +10,7 @@ import {
   toDunningConsent,
 } from '@/common/workflow-engine/consent';
 import { DUNNING_ENTITY_TYPE } from './dunning.constants';
+import { invoiceOpenBalance } from '../../common/utils/invoice-balance';
 
 const CANDIDATE_PAGE_SIZE = 1000;
 
@@ -37,6 +38,7 @@ export class DunningRepository {
         dueDate: true,
         totalValue: true,
         paidValue: true,
+        creditedValue: true,
         shop: { select: { companyId: true } },
       },
       orderBy: [{ dueDate: 'asc' }, { id: 'asc' }],
@@ -94,7 +96,7 @@ export class DunningRepository {
           companyId,
           customerId: i.customerId,
           dueDate: i.dueDate,
-          balanceDue: Number(i.totalValue) - Number(i.paidValue),
+          balanceDue: Number(invoiceOpenBalance(i)),
           invoiceStatus: i.status as InvoiceCollectStatus,
           // Stop-on-reply is enforced by the lifecycle handler pausing the thread;
           // the sweep then skips PAUSED threads, so per-candidate default is false.

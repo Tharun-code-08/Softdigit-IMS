@@ -95,12 +95,12 @@ export class AssistantService {
   private async loadInvoice(companyId: string, invoiceId: string) {
     const invoice = await this.prisma.invoiceHeader.findFirst({
       where: { id: invoiceId, shop: { companyId } },
-      select: { invoiceNumber: true, dueDate: true, totalValue: true, paidValue: true },
+      select: { invoiceNumber: true, dueDate: true, totalValue: true, paidValue: true, creditedValue: true },
     });
     if (!invoice) return null;
     return {
       invoiceNumber: invoice.invoiceNumber,
-      balanceDue: Number(invoice.totalValue) - Number(invoice.paidValue),
+      balanceDue: Number(invoice.totalValue) - Number(invoice.paidValue) - Number(invoice.creditedValue ?? 0),
       daysOverdue: invoice.dueDate ? Math.floor((Date.now() - invoice.dueDate.getTime()) / DAY_MS) : 0,
     };
   }
