@@ -1,7 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { MetricsService } from '../observability/metrics.service';
 import { TenantContext } from '../tenant/tenant-context';
-import { ConfigResolverService, preferencesCacheKey, snapshotCacheKey } from './config-resolver.service';
+import { ConfigResolverService, LATEST_TTL_SECONDS, preferencesCacheKey, snapshotCacheKey } from './config-resolver.service';
 import { DraftRow, PublishedSnapshot, compileSnapshot, latestVersionCacheKey } from './config-snapshot';
 import { MODULE_KEYS, MODULE_REGISTRY } from './module-registry';
 
@@ -101,7 +101,7 @@ describe('ConfigResolverService', () => {
     expect(prisma.configVersion.findUnique).not.toHaveBeenCalled();
   });
 
-  it('re-reads the latest version after the 5s pointer TTL, picking up a new publish', async () => {
+  it('re-reads the latest version after the pointer TTL, picking up a new publish', async () => {
     const rows = { [COMPANY]: [snapshotFrom([], 1)] };
     const { resolver, store } = setup(rows);
     const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
@@ -109,9 +109,9 @@ describe('ConfigResolverService', () => {
 
     rows[COMPANY].push(snapshotFrom([{ shopId: null, moduleKey: 'contracts', enabled: false, config: {} }], 2));
     store.delete(latestVersionCacheKey(COMPANY)); // what publish does
-    now.mockReturnValue(1_004_000);
+    now.mockReturnValue(1_000_000 + LATEST_TTL_SECONDS * 1000 - 1);
     expect((await inTenant(() => resolver.resolve())).version).toBe(1);
-    now.mockReturnValue(1_005_001);
+    now.mockReturnValue(1_000_000 + LATEST_TTL_SECONDS * 1000 + 1);
     expect((await inTenant(() => resolver.resolve())).version).toBe(2);
   });
 
