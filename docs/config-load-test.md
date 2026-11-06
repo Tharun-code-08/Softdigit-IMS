@@ -39,7 +39,19 @@ Local sandbox: 4 vCPU, with Postgres 16, Redis and the API all on one host. Two 
 
 ### 30-minute run
 
-_Pending: the result is filled in from `LOAD_DURATION_S=1800`._
+`LOAD_DURATION_S=1800`: all 7 checks passed.
+
+- **Sustained run:** 102,201 requests at 60 req/s. p50 10.3 ms, p95 **15.0 ms**, p99 20.9 ms, max 150 ms.
+- **Heap after GC:** 324 MB at the start and 314 MB at the end, a **−10 MB** change, so no growth.
+- **The other checks in the same run:**
+  - steady p95 15 ms
+  - cold first request p95 22 ms
+  - cold stampede p95 121 ms (50 loads of the latest version)
+  - Redis down p95 5 ms
+  - publish of 30 modules in 21 ms, visible on the other node in 2.0 s
+  - capacity 140 req/s per node
+
+Sessions sign in again every 5 minutes during long runs, because access tokens expire.
 
 ## Findings
 
