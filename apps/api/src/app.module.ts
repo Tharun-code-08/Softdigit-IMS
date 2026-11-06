@@ -34,6 +34,7 @@ import { UsersModule } from './modules/users/users.module';
 import { ExportModule } from './modules/export/export.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { SecretVaultModule } from './modules/secret-vault/secret-vault.module';
+import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { CompaniesModule } from './modules/companies/companies.module';
 import { StorageLocationsModule } from './modules/storage-locations/storage-locations.module';
 import { SuppliersModule } from './modules/suppliers/suppliers.module';
@@ -181,6 +182,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     FxModule,
     AuditModule,
     SecretVaultModule,
+    IntegrationsModule,
     StockModule,
     AuthModule,
     ShopsModule,

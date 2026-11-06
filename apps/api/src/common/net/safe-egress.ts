@@ -192,20 +192,21 @@ export function sanitizeHeaders(headers: Record<string, string>, policy: EgressP
 export type SafePostDeps = { resolve?: Resolver; fetch?: typeof undiciFetch };
 
 /**
- * POST a JSON body to an allowlisted HTTPS endpoint. Redirects are followed
+ * Send one request to an allowlisted HTTPS endpoint. Redirects are followed
  * only for 307/308 (which keep the method and body), at most maxRedirects
  * times, each target re-checked. Returns the final status; the response body
  * is never read.
  */
-export async function safePostJson(
+export async function safeRequest(
+  method: 'GET' | 'POST',
   rawUrl: string,
   payload: unknown,
   headers: Record<string, string>,
   policy: EgressPolicy,
   deps: SafePostDeps = {},
 ): Promise<{ status: number; url: string }> {
-  const body = JSON.stringify(payload);
-  if (Buffer.byteLength(body) > policy.maxBodyBytes) throw new EgressBlockedError(`Webhook payload exceeds ${policy.maxBodyBytes} bytes`);
+  const body = method === 'POST' ? JSON.stringify(payload) : undefined;
+  if (body !== undefined && Buffer.byteLength(body) > policy.maxBodyBytes) throw new EgressBlockedError(`Webhook payload exceeds ${policy.maxBodyBytes} bytes`);
   const safeHeaders = sanitizeHeaders(headers, policy);
   const resolve = deps.resolve ?? systemResolver;
   const doFetch = deps.fetch ?? undiciFetch;
@@ -216,12 +217,12 @@ export async function safePostJson(
     for (let hop = 0; ; hop += 1) {
       await resolvePublic(url.hostname, resolve);
       const res = await doFetch(url, {
-        method: 'POST',
+        method,
         redirect: 'manual',
         signal,
         dispatcher,
-        headers: { ...safeHeaders, 'content-type': 'application/json' },
-        body,
+        headers: body !== undefined ? { ...safeHeaders, 'content-type': 'application/json' } : safeHeaders,
+        ...(body !== undefined ? { body } : {}),
       });
       await res.body?.cancel().catch(() => undefined);
       if (res.status >= 300 && res.status < 400) {
@@ -238,4 +239,15 @@ export async function safePostJson(
   } finally {
     await dispatcher.close().catch(() => undefined);
   }
+}
+
+/** POST a JSON body to an allowlisted HTTPS endpoint (see safeRequest). */
+export function safePostJson(
+  rawUrl: string,
+  payload: unknown,
+  headers: Record<string, string>,
+  policy: EgressPolicy,
+  deps: SafePostDeps = {},
+): Promise<{ status: number; url: string }> {
+  return safeRequest('POST', rawUrl, payload, headers, policy, deps);
 }

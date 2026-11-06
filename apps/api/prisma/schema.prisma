@@ -164,6 +164,12 @@ enum AuditAction {
   SECRET_ROTATED
   SECRET_DELETED
   SECRET_ACCESSED
+
+  // Integration connections (#195)
+  CONNECTION_CREATED
+  CONNECTION_UPDATED
+  CONNECTION_DELETED
+  CONNECTION_TESTED
 }
 
 enum SupportSessionStatus {
@@ -449,6 +455,7 @@ model Company {
   supportSessions      SupportSession[]
   connectorExecutions  ConnectorExecution[]
   tenantSecrets        TenantSecret[]
+  integrationConnections IntegrationConnection[]
   supportSessionActions SupportSessionAction[]
 
   @@map("companies")
@@ -4779,4 +4786,28 @@ model TenantSecret {
 
   @@unique([companyId, name])
   @@map("tenant_secrets")
+}
+
+/// A tenant's connection to an external system (#195). Holds no credentials:
+/// headers may only refer to vault secrets as {{secret:NAME}}.
+model IntegrationConnection {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId      String    @map("company_id") @db.Uuid
+  name           String
+  kind           String    @default("REST")
+  baseUrl        String    @map("base_url")
+  testPath       String?   @map("test_path")
+  headers        Json      @default("{}")
+  lastTestedAt   DateTime? @map("last_tested_at") @db.Timestamptz(6)
+  lastTestOk     Boolean?  @map("last_test_ok")
+  lastTestDetail String?   @map("last_test_detail")
+  createdById    String?   @map("created_by") @db.Uuid
+  updatedById    String?   @map("updated_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, name])
+  @@map("integration_connections")
 }
