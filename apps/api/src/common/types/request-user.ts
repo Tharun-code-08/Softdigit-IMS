@@ -9,4 +9,7 @@ export type RequestUser = {
   /** Shops belonging to the user's company; empty for platform-wide admins. */
   tenantShopIds: string[];
   permissions: string[];
+  /** Present only while using an explicitly approved support diagnostic window. */
+  supportSessionId?: string;
+  supportOperatorId?: string;
 };

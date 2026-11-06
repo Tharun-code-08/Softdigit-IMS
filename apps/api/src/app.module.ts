@@ -79,6 +79,9 @@ import { StatementsModule } from './modules/statements/statements.module';
 import { StoreClosingModule } from './modules/store-closing/store-closing.module';
 import { StocktakeModule } from './modules/stocktake/stocktake.module';
 import { PosModule } from './modules/pos/pos.module';
+import { SupportAccessModule } from './modules/support-access/support-access.module';
+import { SupportSessionGuard } from './modules/support-access/support-session.guard';
+import { SupportSessionAuditInterceptor } from './modules/support-access/support-session-audit.interceptor';
 
 const envFileCandidates = resolveEnvFilePaths(__dirname);
 
@@ -222,10 +225,12 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     StoreClosingModule,
     StocktakeModule,
     PosModule,
+    SupportAccessModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: SupportSessionGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
     // Runs after auth so req.user is known; expired plans become read-only.
     { provide: APP_GUARD, useClass: SubscriptionWriteGuard },
@@ -234,6 +239,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     // Runs after the plan check; refuses modules the company's config has disabled.
     { provide: APP_GUARD, useClass: ModuleEnabledGuard },
     { provide: APP_INTERCEPTOR, useClass: TenantRlsInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: SupportSessionAuditInterceptor },
     // After TenantRlsInterceptor: applies company field config (mandatory/hidden) to opted-in controllers.
     { provide: APP_INTERCEPTOR, useClass: ModuleFieldsInterceptor },
     { provide: APP_INTERCEPTOR, useClass: CustomFieldsInterceptor },

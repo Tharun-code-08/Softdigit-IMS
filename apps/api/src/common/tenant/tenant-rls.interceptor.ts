@@ -20,7 +20,11 @@ export class TenantRlsInterceptor implements NestInterceptor {
       ]) ?? false;
     // Auth has resolved by now: expose the actor to audit/outbox writes made
     // during the request (the middleware only knows it at response finish).
-    if (req.user) RequestContextStore.patch({ userId: req.user.id, shopId: req.user.shopId ?? null });
+    if (req.user) RequestContextStore.patch({
+      userId: req.user.id,
+      shopId: req.user.shopId ?? null,
+      supportSessionId: req.user.supportSessionId ?? null,
+    });
 
     return new Observable((subscriber) => {
       TenantContext.run({ companyId, inRLSTx: false, systemAccess }, () => {

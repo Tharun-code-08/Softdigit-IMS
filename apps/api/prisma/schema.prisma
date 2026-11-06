@@ -149,6 +149,25 @@ enum AuditAction {
   DEVICE_LINKED
   DEVICE_REVOKED
   DEVICE_REJECTED
+
+  // Time-limited, tenant-approved support access
+  SUPPORT_SESSION_REQUESTED
+  SUPPORT_SESSION_APPROVED
+  SUPPORT_SESSION_ACTIVATED
+  SUPPORT_SESSION_REVOKED
+  SUPPORT_SESSION_EXPIRED
+  SUPPORT_SESSION_REJECTED
+  SUPPORT_ACTION
+}
+
+enum SupportSessionStatus {
+  REQUESTED
+  PENDING_APPROVAL
+  APPROVED
+  ACTIVE
+  EXPIRED
+  REVOKED
+  REJECTED
 }
 
 enum AuditSeverity {
@@ -421,6 +440,8 @@ model Company {
   aiUsageLogs        AiUsageLog[]
   agentTasks         AgentTask[]
   storeClosingSessions StoreClosingSession[]
+  supportSessions      SupportSession[]
+  supportSessionActions SupportSessionAction[]
 
   @@map("companies")
 }
@@ -885,6 +906,10 @@ model User {
 
   // Enterprise Configuration
   preferences UserPreference[]
+  supportSessionsRequested SupportSession[] @relation("SupportSessionOperator")
+  supportSessionsApproved SupportSession[] @relation("SupportSessionApprover")
+  supportSessionsRevoked SupportSession[] @relation("SupportSessionRevoker")
+  supportSessionActions SupportSessionAction[]
 
   @@index([deletedAt])
   @@map("users")
@@ -3506,6 +3531,65 @@ model NotificationSubscription {
 // ============================================
 // COMPREHENSIVE AUDIT LOGGING
 // ============================================
+
+/// A tenant-approved, purpose-bound diagnostic window. This is deliberately
+/// separate from authentication sessions: it can only narrow an operator's
+/// permissions and it always expires or is revoked.
+model SupportSession {
+  id                   String               @id @default(uuid()) @db.Uuid
+  companyId            String               @map("company_id") @db.Uuid
+  operatorId           String               @map("operator_id") @db.Uuid
+  status               SupportSessionStatus @default(PENDING_APPROVAL)
+  justification        String               @db.Text
+  requestedPermissions Json                 @map("requested_permissions")
+  requestedResources   Json                 @map("requested_resources")
+  grantedPermissions   Json?                @map("granted_permissions")
+  startsAt             DateTime             @map("starts_at") @db.Timestamptz(6)
+  expiresAt            DateTime             @map("expires_at") @db.Timestamptz(6)
+  approvedAt           DateTime?            @map("approved_at") @db.Timestamptz(6)
+  approvedById         String?              @map("approved_by_id") @db.Uuid
+  activatedAt          DateTime?            @map("activated_at") @db.Timestamptz(6)
+  revokedAt            DateTime?            @map("revoked_at") @db.Timestamptz(6)
+  revokedById          String?              @map("revoked_by_id") @db.Uuid
+  revocationReason     String?              @map("revocation_reason") @db.Text
+  rejectedAt           DateTime?            @map("rejected_at") @db.Timestamptz(6)
+  rejectionReason      String?              @map("rejection_reason") @db.Text
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company    Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  operator   User    @relation("SupportSessionOperator", fields: [operatorId], references: [id], onDelete: Restrict)
+  approvedBy User?   @relation("SupportSessionApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  revokedBy  User?   @relation("SupportSessionRevoker", fields: [revokedById], references: [id], onDelete: Restrict)
+  actions    SupportSessionAction[]
+
+  @@index([companyId, status, expiresAt])
+  @@index([operatorId, status, expiresAt])
+  @@map("support_sessions")
+}
+
+/// Append-only evidence for the lifecycle and diagnostic actions performed
+/// through a support session. Request metadata is captured before redaction.
+model SupportSessionAction {
+  id               String   @id @default(uuid()) @db.Uuid
+  supportSessionId String   @map("support_session_id") @db.Uuid
+  companyId        String   @map("company_id") @db.Uuid
+  actorId          String?  @map("actor_id") @db.Uuid
+  action           String
+  resourceType     String?  @map("resource_type")
+  resourceId       String?  @map("resource_id")
+  sourceIp         String?  @map("source_ip")
+  metadata         Json?
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  session SupportSession @relation(fields: [supportSessionId], references: [id], onDelete: Restrict)
+  company Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  actor   User?          @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([supportSessionId, createdAt])
+  @@index([companyId, createdAt])
+  @@map("support_session_actions")
+}
 
 model AuditLog {
   id         String         @id @default(uuid()) @db.Uuid
