@@ -21,7 +21,7 @@ checks have all passed.
 
 | Workstream | Issue | Status | Branch / PR | Verified state | Blocker |
 |---|---:|---|---|---|---|
-| Controlled tenant support access | #203 | IN PROGRESS | `feature/controlled-tenant-support-access` | API lifecycle, RLS migration, support scope guard, audit hooks, focused tests | PostgreSQL migration and tenant-admin UI pending |
+| Controlled tenant support access | #203 | TESTING | `feature/controlled-tenant-support-access` | API lifecycle, migration, RLS, support scope guard, audit hooks, tenant-admin review UI, focused tests | End-to-end authorization test and PR review pending |
 | Localization and regional settings | #201 | NOT STARTED | — | Existing currency, document and preference systems audited for reuse | Depends on first shared settings contract |
 | Mobile config sync and offline conflicts | #200 | NOT STARTED | — | Expo/mobile and published config architecture identified | Depends on versioned config contract |
 | Data portability, retention and recovery | #199 | NOT STARTED | — | Existing export/backup modules identified | Needs retention model and recovery drill database |
@@ -38,14 +38,15 @@ checks have all passed.
 ## Local development
 
 - Web HMR: `http://localhost:5200` — running.
-- API: blocked; configured PostgreSQL endpoint `localhost:15432` is not listening.
-- Docker Desktop: unavailable on this machine.
-- A local PostgreSQL 17 service is listening on port 5432, but its credentials and database ownership have not been verified; no changes have been made to preserve existing data.
-- Redis is listening on 6379, while the application configuration expects 6380.
+- API: `http://localhost:3000` — running and health endpoint returns 200.
+- API docs: `http://localhost:3000/api`.
+- PostgreSQL: existing `retail-ims-postgres` container recovered on `15432`; migration applied.
+- Redis: existing `retail-ims-redis` container recovered on `6380`.
 
 ## Validation log
 
 - 2026-11-06: controlled support access Prisma schema validation passed.
 - 2026-11-06: controlled support access API build and lint passed.
 - 2026-11-06: controlled support access focused unit tests passed (2 tests).
-- 2026-11-06: migration was not applied because the configured development database is unavailable.
+- 2026-11-06: `20261106110000_controlled_support_access` migration applied successfully to local development PostgreSQL.
+- 2026-11-06: support-access tenant-admin web page build and lint passed.
