@@ -1,3 +1,4 @@
+import { plaintextCredentialFindings } from '../secret-vault/secret-vault.service';
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { RoleName, type Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -143,6 +144,16 @@ export class PlatformWorkflowsService {
     const errors = (def.nodes ?? []).flatMap((node) => {
       if (node?.action?.type && !this.actions.has(node.action.type)) {
         return [{ code: 'UNKNOWN_ACTION', nodeKey: node.key, message: `Unknown action "${node.action.type}"` }];
+      }
+      if (node?.action?.type === 'webhook') {
+        const found = plaintextCredentialFindings(node.action.params);
+        if (found.length) {
+          return [{
+            code: 'PLAINTEXT_CREDENTIAL',
+            nodeKey: node.key,
+            message: `Store credentials in the secret vault and refer to them as {{secret:NAME}}: ${found.join(', ')}`,
+          }];
+        }
       }
       const approverRole = node?.action?.type === 'approval' ? node.action.params?.approverRole : undefined;
       if (approverRole !== undefined && !(Object.values(RoleName) as unknown[]).includes(approverRole)) {

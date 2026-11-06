@@ -3,7 +3,11 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { ActionSpec } from '../graph/graph-types';
 import { AssistantService } from '../assistant/assistant.service';
 import { DocumentPdfService } from '@/common/pdf/document-pdf.service';
-import { EgressBlockedError, egressPolicyFromEnv, safePostJson, type EgressPolicy, type SafePostDeps } from '@/common/net/safe-egress';
+import { assertAllowedUrl, EgressBlockedError, egressPolicyFromEnv, safePostJson, type EgressPolicy, type SafePostDeps } from '@/common/net/safe-egress';
+import { resolveSecretRefs, SecretVaultService } from '@/modules/secret-vault/secret-vault.service';
+
+/** Looks up a vault secret for an outbound call; audited by the vault. */
+export type SecretResolver = (name: string, purpose: string) => Promise<string>;
 
 /**
  * Pluggable Action registry (Plan §1 "Actions", §5). An Action is a unit of work
@@ -51,18 +55,47 @@ export class WebhookAction implements WorkflowAction {
   constructor(
     private readonly policy: () => EgressPolicy = () => egressPolicyFromEnv(),
     private readonly deps: SafePostDeps = {},
+    private readonly secrets?: SecretResolver,
   ) {}
+
+  /** Header values may hold {{secret:NAME}} references; they are filled in only here, at send time. */
+  private async resolveHeaders(headers: Record<string, string>, ctx: ActionContext): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    const purpose = `webhook for workflow v${ctx.workflowVersion ?? '?'} node ${ctx.nodeKey ?? '?'} (correlation ${ctx.correlationId ?? '-'})`;
+    for (const [name, value] of Object.entries(headers)) {
+      if (!value.includes('{{secret:')) {
+        out[name] = value;
+        continue;
+      }
+      if (!this.secrets) throw new Error('the secret vault is not available');
+      out[name] = await resolveSecretRefs(value, (secret) => this.secrets!(secret, purpose));
+    }
+    return out;
+  }
 
   async execute(ctx: ActionContext, params?: Readonly<Record<string, unknown>>): Promise<ActionResult> {
     const url = typeof params?.url === 'string' ? params.url : '';
     if (!url) return { performed: false, detail: 'webhook: no url configured' };
-    const headers = {
-      ...asHeaders(params?.headers),
-      // Attribution: which tenant and run sent this, for the receiver and for support.
-      ...(ctx.correlationId ? { 'X-Correlation-Id': ctx.correlationId } : {}),
-    };
+    const policy = this.policy();
+    // Check the destination first, so no secret is decrypted for a request that would be blocked.
     try {
-      const { status } = await safePostJson(url, { event: 'workflow.action', context: ctx }, headers, this.policy(), this.deps);
+      assertAllowedUrl(url, policy);
+    } catch (err) {
+      return { performed: false, detail: `webhook: blocked: ${(err as Error).message}`, retryable: false };
+    }
+    let headers: Record<string, string>;
+    try {
+      headers = {
+        ...(await this.resolveHeaders(asHeaders(params?.headers), ctx)),
+        // Attribution: which tenant and run sent this, for the receiver and for support.
+        ...(ctx.correlationId ? { 'X-Correlation-Id': ctx.correlationId } : {}),
+      };
+    } catch (err) {
+      // Never retried: a missing secret or vault needs a person, and the value is never echoed.
+      return { performed: false, detail: `webhook: secret unavailable: ${(err as Error).message}`, retryable: false };
+    }
+    try {
+      const { status } = await safePostJson(url, { event: 'workflow.action', context: ctx }, headers, policy, this.deps);
       if (status < 200 || status >= 300) {
         return { performed: false, detail: `webhook: HTTP ${status}`, retryable: status >= 500 || status === 429 };
       }
@@ -173,9 +206,10 @@ export class ActionRegistry {
     @Optional() assistant?: AssistantService,
     @Optional() pdf?: DocumentPdfService,
     @Optional() prisma?: PrismaService,
+    @Optional() vault?: SecretVaultService,
   ) {
     for (const a of [
-      new WebhookAction(),
+      new WebhookAction(undefined, undefined, vault ? (name, purpose) => vault.reveal(name, purpose) : undefined),
       new NotifyMarkerAction('notify.customer'),
       new NotifyMarkerAction('notify.in-app'),
       new ApprovalAction(),
