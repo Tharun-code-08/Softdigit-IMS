@@ -8,15 +8,42 @@ import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { seedWorkflowMasterData } from './helpers/workflow-fixture';
 
 /**
- * Tables that carry `company_id` or `shop_id` but do not have forced RLS yet.
- * Only the #241 product tables are left. Remove a table here in the migration
- * that protects it. A new tenant table must ship with RLS or be added here with a
- * reason, so nothing becomes tenant data without a decision.
+ * Every table without forced RLS, and why (#238). A new table must ship with RLS
+ * or be added here with a reason, so nothing becomes tenant data without a
+ * decision. Remove a table here in the migration that protects it: the list only
+ * shrinks.
  */
-const PENDING_RLS: Record<string, string> = {
-  // company_id added in the #241 expand step; RLS comes with the contract step, once the backfill is verified.
+const WITHOUT_RLS: Record<string, string> = {
+  // No tenant owns these rows.
+  _prisma_migrations: 'migration history',
+  currencies: 'reference data shared by every tenant',
+  fx_rates: 'reference data shared by every tenant',
+  roles: 'the role catalogue shared by every tenant',
+  system_settings: 'platform-wide settings',
+  data_retention_config: 'platform-wide retention policy',
+  barcode_template_versions: 'built-in label templates shared by every tenant',
+  job_failures: 'platform operations: failed queue jobs',
+  platform_audit_log: 'platform admin audit trail',
+  platform_notification_reads: "platform admins' read markers; platform_notifications is system-access only",
+  signup_verifications: 'sign-up, before the company exists',
+  // Owned by a user: read during authentication, before any tenant context exists.
+  auth_challenges: 'owned by a user, read while signing in',
+  oauth_accounts: 'owned by a user, read while signing in',
+  password_reset_requests: 'owned by a user, read while signing in',
+  sessions: 'owned by a user, read while signing in',
+  trusted_mfa_devices: 'owned by a user, read while signing in',
+  user_backup_codes: 'owned by a user, read while signing in',
+  user_consents: 'owned by a user, read while signing in',
+  idempotency_keys: 'owned by a user, checked before the tenant context is set',
+  report_saved_filters: "owned by a user (follows users in a later step)",
+  barcode_print_jobs: 'owned by a user, no foreign key (follows users in a later step)',
+  // No tenant key to write a policy on yet.
+  email_delivery_log: 'refers to its document only by entity type and id',
+  branding_profiles: 'reached from its company, which holds the reference',
+  // #241: company_id added in the expand step; RLS comes with the contract step, once the backfill is verified.
   products: '#241',
   product_barcodes: 'nullable company_id (moves with products, #241)',
+  product_specifications: 'follows products (#241)',
 };
 
 describe('Row-level security coverage (e2e)', () => {
@@ -37,24 +64,82 @@ describe('Row-level security coverage (e2e)', () => {
   const asTenant = <T>(companyId: string, fn: () => Promise<T>) =>
     TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await fn());
 
-  it('every table with company_id or shop_id has forced RLS or a pending entry', async () => {
+  it('every table has forced RLS or is listed with the reason it has none', async () => {
     if (!E2E_DB_ENABLED) return;
     const rows = await TenantContext.runWithSystemAccess(() =>
       prisma.$queryRaw<{ table: string; protected: boolean }[]>`
         SELECT c.relname AS table, (c.relrowsecurity AND c.relforcerowsecurity) AS protected
         FROM pg_class c
         JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'public' AND c.relkind = 'r'
-          AND EXISTS (
-            SELECT 1 FROM pg_attribute a
-            WHERE a.attrelid = c.oid AND a.attname IN ('company_id', 'shop_id') AND NOT a.attisdropped
-          )`,
+        WHERE n.nspname = 'public' AND c.relkind = 'r'`,
     );
     const unprotected = rows.filter((r) => !r.protected).map((r) => r.table).sort();
-    // New tenant tables must ship with RLS or be listed with a reason.
-    expect(unprotected.filter((t) => !(t in PENDING_RLS))).toEqual([]);
+    // New tables must ship with RLS or be listed with a reason.
+    expect(unprotected.filter((t) => !(t in WITHOUT_RLS))).toEqual([]);
     // Protected (or dropped) tables must leave the list, so it only shrinks.
-    expect(Object.keys(PENDING_RLS).filter((t) => !unprotected.includes(t)).sort()).toEqual([]);
+    expect(Object.keys(WITHOUT_RLS).filter((t) => !unprotected.includes(t)).sort()).toEqual([]);
+  });
+
+  it("hides another company's line items, transfers and jobs, and refuses writes into them", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    const tag = `RLS-${Date.now()}`;
+    // In B: a quotation with a line, a transfer with a line, and a PDF job.
+    const quote = await asTenant(b.companyId, () =>
+      prisma.salesQuotationHeader.create({
+        data: {
+          quoteNumber: `SQ-${tag}`,
+          quoteDate: new Date(),
+          customerId: b.customerId,
+          shopId: b.shopId,
+          totalValue: 10,
+          items: { create: [{ productId: b.productId, quantity: 1, uom: 'PCS', unitPrice: 10, lineValue: 10 }] },
+        },
+        select: { id: true },
+      }),
+    );
+    const transfer = await asTenant(b.companyId, () =>
+      prisma.stockTransferHeader.create({
+        data: {
+          transferNumber: `ST-${tag}`,
+          transferDate: new Date(),
+          fromShopId: b.shopId,
+          toShopId: b.shopId,
+          items: { create: [{ productId: b.productId, quantity: 1, uom: 'PCS' }] },
+        },
+        select: { id: true },
+      }),
+    );
+    await asTenant(b.companyId, () => prisma.pdfJob.create({ data: { id: `pdf-${tag}`, tenantId: b.companyId, jobType: 'invoice', status: 'queued' } }));
+
+    // B sees its own rows.
+    expect(await asTenant(b.companyId, () => prisma.salesQuotationItem.count({ where: { quoteHeaderId: quote.id } }))).toBe(1);
+    expect(await asTenant(b.companyId, () => prisma.stockTransferItem.count({ where: { transferId: transfer.id } }))).toBe(1);
+    expect(await asTenant(b.companyId, () => prisma.pdfJob.count({ where: { id: `pdf-${tag}` } }))).toBe(1);
+
+    // A sees none of them, even asking by B's ids: a child follows its parent.
+    expect(await asTenant(a.companyId, () => prisma.salesQuotationItem.count({ where: { quoteHeaderId: quote.id } }))).toBe(0);
+    expect(await asTenant(a.companyId, () => prisma.stockTransferHeader.count({ where: { id: transfer.id } }))).toBe(0);
+    expect(await asTenant(a.companyId, () => prisma.stockTransferItem.count({ where: { transferId: transfer.id } }))).toBe(0);
+    expect(await asTenant(a.companyId, () => prisma.pdfJob.count({ where: { id: `pdf-${tag}` } }))).toBe(0);
+
+    // A cannot add a line to B's quotation, move stock into B's shop, or change B's lines.
+    await expect(
+      asTenant(a.companyId, () =>
+        prisma.salesQuotationItem.create({ data: { quoteHeaderId: quote.id, productId: a.productId, quantity: 1, uom: 'PCS', unitPrice: 1, lineValue: 1 } }),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    await expect(
+      asTenant(a.companyId, () =>
+        prisma.stockTransferHeader.create({ data: { transferNumber: `ST-${tag}-A`, transferDate: new Date(), fromShopId: a.shopId, toShopId: b.shopId } }),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    const changed = await asTenant(a.companyId, () =>
+      prisma.stockTransferItem.updateMany({ where: { transferId: transfer.id }, data: { quantity: 99 } }),
+    );
+    expect(changed.count).toBe(0);
+    expect(await TenantContext.runWithSystemAccess(() => prisma.stockTransferItem.count({ where: { transferId: transfer.id, quantity: 1 } }))).toBe(1);
   });
 
   it("hides another company's stock, plant and settings rows, and refuses writes into them", async () => {

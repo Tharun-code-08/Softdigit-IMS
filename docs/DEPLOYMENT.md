@@ -86,6 +86,24 @@ The health endpoint should return `status: "ok"` and readiness should return
 `database: "connected"`. Check the public URL and deployed commit in the
 workflow's post-deployment verification step.
 
+## Before the products tenant-key contract step (#241)
+
+Products gained an owning company in two steps. The expand step added a nullable `products.company_id` and backfilled it. The contract step makes it required, makes product codes unique per company instead of globally, and adds row-level security to `products`. Every product must have one owner, stocked only by that owner, before the contract step ships. Otherwise another company would lose sight of the product its stock rows point to.
+
+Run the read-only check against a staging copy of production, then against production before that deploy:
+
+```bash
+DATABASE_URL=... npm run products:tenant-check -w apps/api
+DATABASE_URL=... npm run products:tenant-check -w apps/api -- --json report.json
+```
+
+It lists each product that blocks the contract step, and exits 1 while there is any:
+- **Stocked by more than one company, with no owner.** Split it into one product per company, or move the plants.
+- **No owner yet.** For a product stocked by a single company, re-run `SELECT * FROM products_backfill_company_id();`. Otherwise set `company_id` by hand, or delete the product if it is unused.
+- **Owned by one company, stocked by another.** Give the other company its own product, or move the plants.
+
+Apply the contract step only once it prints `Ready`.
+
 ## Rotating the secret vault master key
 
 Tenant secrets (#195) are sealed under a master key from `SECRET_VAULT_KEYS`, and new ones under `SECRET_VAULT_ACTIVE_KEY`. Each secret records which key sealed it, so old and new keys can be configured side by side.
