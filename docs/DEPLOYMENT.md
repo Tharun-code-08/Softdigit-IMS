@@ -86,6 +86,19 @@ The health endpoint should return `status: "ok"` and readiness should return
 `database: "connected"`. Check the public URL and deployed commit in the
 workflow's post-deployment verification step.
 
+## Rotating the secret vault master key
+
+Tenant secrets (#195) are sealed under a master key from `SECRET_VAULT_KEYS`, and new ones under `SECRET_VAULT_ACTIVE_KEY`. Each secret records which key sealed it, so old and new keys can be configured side by side.
+
+1. **Add the new key without activating it.** Generate it with `openssl rand -base64 32` and append `<id>:<key>` to `SECRET_VAULT_KEYS`. Leave `SECRET_VAULT_ACTIVE_KEY` as it is, and deploy. Every instance must be able to open secrets under the new key before any instance writes one.
+2. **Activate it.** Set `SECRET_VAULT_ACTIVE_KEY=<new id>` and deploy. New and rotated secrets are now sealed under it, and existing ones still open with the old key.
+3. **Re-wrap.** With the same two variables, run:
+   ```bash
+   DATABASE_URL=... npm run vault:rewrap -w apps/api
+   ```
+   It re-seals every secret under another key with a fresh data key. A secret's value never changes and is never printed. Each re-wrap is audited for the secret's company as `SECRET_REWRAPPED`. A secret a tenant rotates while this runs is left alone, because that write already used the active key.
+4. **Check, then remove the old key.** Run `npm run vault:rewrap -w apps/api -- --check`, which reports how many secrets each key holds and exits 1 if any is under a key other than the active one. Once it passes, remove the old key from `SECRET_VAULT_KEYS` and deploy. Never remove a key that still holds secrets: they could no longer be opened.
+
 ## Troubleshooting and rollback
 
 1. Read the failed GitHub Actions step and `pm2 logs retail-ims-prod --lines 100`.
