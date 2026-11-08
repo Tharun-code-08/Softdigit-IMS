@@ -96,7 +96,11 @@ export class ConnectorExecutionsService {
       data: { status: ConnectorExecutionStatus.RETRYING, detail: 'retry requested' },
     });
     if (!claimed.count) throw notRetryable('This execution changed meanwhile; reload it');
-    await this.relay.replay(row.eventId);
+    if (!(await this.relay.replay(row.eventId))) {
+      // Its event was pruned in between: put the row back as it was rather than leave it waiting.
+      await this.prisma.connectorExecution.updateMany({ where: { id, detail: 'retry requested' }, data: { status: row.status, detail: row.detail } });
+      throw notRetryable('The request this execution ran for is no longer stored, so it cannot be run again');
+    }
     await this.audit.logTenant(user, {
       action: AuditAction.CONNECTOR_RETRIED,
       entityType: 'ConnectorExecution',

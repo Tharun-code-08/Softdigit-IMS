@@ -38,7 +38,8 @@ function setup(rows: ConnectorExecution[], events: { eventId: string; status: st
         rows.find((r) => (where.id ? r.id === where.id : r.connection === where.connection)) ?? null,
       ),
       updateMany: jest.fn(async ({ where, data }: { where: Partial<ConnectorExecution>; data: Partial<ConnectorExecution> }) => {
-        const row = rows.find((r) => r.id === where.id && r.status === where.status && r.attempts === where.attempts && r.detail === where.detail);
+        const keys = Object.keys(where) as (keyof ConnectorExecution)[];
+        const row = rows.find((r) => keys.every((k) => r[k] === where[k]));
         if (row) Object.assign(row, data);
         return { count: row ? 1 : 0 };
       }),
@@ -148,6 +149,14 @@ describe('ConnectorExecutionsService', () => {
     await expect(asTenant(() => service.retry(USER, 'c'))).rejects.toThrow(/changed meanwhile/);
     expect(relay.replay).not.toHaveBeenCalled();
     await expect(asTenant(() => service.retry(USER, 'missing'))).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('puts the execution back as it was if its event is pruned between the check and the replay', async () => {
+    const { service, relay, audit, asTenant } = setup([execution('a', 'FAILED', { detail: 'webhook: HTTP 400' })], [event('e-a', 'ACKNOWLEDGED')]);
+    relay.replay.mockResolvedValueOnce(false);
+    await expect(asTenant(() => service.retry(USER, 'a'))).rejects.toThrow(/no longer stored/);
+    await expect(asTenant(() => service.get('a'))).resolves.toMatchObject({ status: 'FAILED', detail: 'webhook: HTTP 400' });
+    expect(audit.logTenant).not.toHaveBeenCalled();
   });
 
   it('needs a tenant context', async () => {
