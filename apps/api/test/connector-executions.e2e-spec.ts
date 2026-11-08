@@ -1,6 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
 import { RoleName } from '@prisma/client';
-import { EventRelayService } from '../src/common/event-platform/event-relay.service';
 import { OutboxService } from '../src/common/event-platform/outbox.service';
 import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
 import { ActionRegistry } from '../src/common/workflow-engine/plugins/action-registry';
@@ -8,6 +7,7 @@ import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, login, unwrap } from './helpers/e2e-http';
+import { settleRelay } from './helpers/relay';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
 type Execution = {
@@ -52,21 +52,6 @@ describe('Connector execution history (e2e)', () => {
 
   const asTenant = <T>(companyId: string, fn: () => Promise<T>) =>
     TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await fn());
-  const tick = () => TenantContext.runWithSystemAccess(() => app.get(EventRelayService).tick());
-  /**
-   * Runs the relay and waits until none of the company's events is still pending. The app's own
-   * scheduled relay (every 5 s) may have claimed one first: the tick here then skips that locked
-   * row, and the row stays PENDING until the other run commits, so wait for it rather than read early.
-   */
-  const settle = async (companyId: string) => {
-    for (let i = 0; i < 100; i += 1) {
-      await tick();
-      const pending = await TenantContext.runWithSystemAccess(() => prisma.outboxEvent.count({ where: { companyId, status: 'PENDING' } }));
-      if (!pending) return;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    throw new Error(`events of company ${companyId} are still pending`);
-  };
   /** Ask for a connector action as a workflow would. */
   const request = (t: WorkflowContext, actionType: string, params: Record<string, unknown> = {}) =>
     asTenant(t.companyId, () =>
@@ -100,7 +85,7 @@ describe('Connector execution history (e2e)', () => {
     await request(a, 'webhook', { connection: 'erp', path: '/orders?sig=abc' });
     await request(a, 'webhook', { url: 'https://169.254.169.254/latest/meta-data?token=abc' });
     const unavailable = await request(a, 'e2e.unavailable');
-    await settle(a.companyId);
+    await settleRelay(app, a.companyId);
 
     const all = await page(a);
     expect(all.items).toHaveLength(3);
@@ -163,7 +148,7 @@ describe('Connector execution history (e2e)', () => {
       execute: async () => (fixed ? { performed: true, detail: 'ok' } : { performed: false, detail: 'HTTP 400: unknown customer', retryable: false }),
     });
     await request(a, 'e2e.erp');
-    await settle(a.companyId);
+    await settleRelay(app, a.companyId);
     const [failed] = (await page(a)).items;
     expect(failed).toMatchObject({ status: 'FAILED', attempts: 1, detail: 'HTTP 400: unknown customer' });
 
@@ -178,7 +163,7 @@ describe('Connector execution history (e2e)', () => {
     expect(again.status).toBe(409);
     expect(again.body.error).toMatchObject({ code: 'EXECUTION_NOT_RETRYABLE' });
 
-    await settle(a.companyId);
+    await settleRelay(app, a.companyId);
     const done = unwrap<Execution>((await api.get(`/api/v1/integrations/executions/${failed.id}`).expect(200)).body);
     expect(done).toMatchObject({ status: 'SUCCEEDED', attempts: 2, detail: 'ok' });
     expect((await api.post(`/api/v1/integrations/executions/${failed.id}/retry`)).status).toBe(409);
