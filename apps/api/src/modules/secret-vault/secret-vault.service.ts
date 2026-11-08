@@ -4,7 +4,8 @@ import type { RequestUser } from '../../common/types/request-user';
 import { requireTenantCompanyId } from '../../common/config/config-resolver.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { keyringFromEnv, openSecret, rewrapSecret, sealSecret, VaultUnavailableError, type Keyring } from './vault-crypto';
+import { keyringFromEnv, openSecret, sealSecret, VaultUnavailableError, type Keyring } from './vault-crypto';
+import { rewrapStaleSecrets } from './vault-rotation';
 
 export const SECRET_NAME = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 const MAX_SECRET_BYTES = 8 * 1024;
@@ -148,16 +149,14 @@ export class SecretVaultService {
   /**
    * After adding a new master key and making it active: re-seal every secret of
    * this company under it, so the old key can be removed. Returns how many moved.
+   * For every company at once, operators run `npm run vault:rewrap -w apps/api`.
    */
   async rewrapAll(): Promise<number> {
     const companyId = requireTenantCompanyId();
     const keyring = this.keyring();
-    const rows = await this.prisma.tenantSecret.findMany({ where: { companyId, kekId: { not: keyring.activeId } } });
-    for (const row of rows) {
-      const sealed = rewrapSecret(keyring, companyId, row.name, row);
-      await this.prisma.tenantSecret.update({ where: { id: row.id }, data: sealed });
-    }
-    if (rows.length) this.logger.log(`Re-wrapped ${rows.length} secret(s) for company ${companyId} under ${keyring.activeId}`);
-    return rows.length;
+    const result = await rewrapStaleSecrets(this.prisma, keyring, companyId);
+    if (result.rewrapped) this.logger.log(`Re-wrapped ${result.rewrapped} secret(s) for company ${companyId} under ${keyring.activeId}`);
+    for (const f of result.failed) this.logger.error(`Secret ${f.name} of company ${companyId} could not be re-wrapped: ${f.reason}`);
+    return result.rewrapped;
   }
 }
