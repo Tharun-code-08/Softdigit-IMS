@@ -3,11 +3,13 @@ import { CacheModule } from '../../common/cache/cache.module';
 import { SecretVaultModule } from '../secret-vault/secret-vault.module';
 import { ConnectionsController } from './connections.controller';
 import { ConnectionsService } from './connections.service';
+import { ConnectorExecutionsController } from './connector-executions.controller';
+import { ConnectorExecutionsService } from './connector-executions.service';
 
 @Module({
   imports: [CacheModule, SecretVaultModule],
-  controllers: [ConnectionsController],
-  providers: [ConnectionsService],
+  controllers: [ConnectionsController, ConnectorExecutionsController],
+  providers: [ConnectionsService, ConnectorExecutionsService],
   exports: [ConnectionsService],
 })
 export class IntegrationsModule {}

@@ -19,7 +19,22 @@ A **connector** is a workflow action that reaches outside the system (`webhook`)
    | detail contains `blocked` | `BLOCKED` | no |
    | anything else | `FAILED` | no |
 
-   The row is the audit trail. It records tenant, workflow key and version, thread, node, action, correlation id, attempts and the last detail.
+   The row is the audit trail. It records tenant, workflow key and version, thread, node, action, the connection and destination, correlation id, attempts and the last detail.
+
+## Execution history (#195)
+
+A company reads its own rows, newest first. Both routes need `api:manage`, and RLS scopes them to the caller's company:
+
+- `GET /integrations/executions` takes the filters `status`, `connection`, `actionType` and `workflowKey`, and pages with `take` (at most 100) and `cursor`. It returns `{ items, meta: { nextCursor, hasMore, limit } }`.
+- `GET /integrations/executions/:id` returns one execution.
+
+Each execution shows:
+- **`connection`** is the saved connection a webhook named.
+- **`target`** is the destination: a URL's origin and path, or a connection's path. It never includes a query string or user info.
+- **`detail`** has any query string replaced with `[REDACTED]` before it is stored.
+- **`retry`** appears only on a `RETRYING` execution and comes from its outbox event. It has the relay's `attempts`, `nextAttemptAt`, and `gaveUp: true` once the event was parked as `DEAD`.
+
+`GET /integrations/connections` also gives each connection its `lastRun`: the latest execution that used it (`id`, `status`, `detail`, `at`).
 
 ## The contract
 
