@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException, ServiceUnav
 import { AuditAction } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { requireTenantCompanyId } from '../../common/config/config-resolver.service';
+import { assertIntegrationLimit, secretLimit } from '../../common/integrations/integration-limits';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { keyringFromEnv, openSecret, sealSecret, VaultUnavailableError, type Keyring } from './vault-crypto';
@@ -100,9 +101,13 @@ export class SecretVaultService {
     }
     const sealed = sealSecret(this.keyring(), companyId, name, value);
     const existing = await this.prisma.tenantSecret.findUnique({ where: { companyId_name: { companyId, name } }, select: { id: true } });
+    // Rotating a secret is always allowed; a new one counts against the company's limit.
     const row = existing
       ? await this.prisma.tenantSecret.update({ where: { id: existing.id }, data: { ...sealed, version: { increment: 1 }, updatedById: user.id } })
-      : await this.prisma.tenantSecret.create({ data: { companyId, name, ...sealed, createdById: user.id, updatedById: user.id } });
+      : await this.prisma.$transaction(async (tx) => {
+          await assertIntegrationLimit(tx, 'secrets', companyId, secretLimit(), () => tx.tenantSecret.count({ where: { companyId } }));
+          return tx.tenantSecret.create({ data: { companyId, name, ...sealed, createdById: user.id, updatedById: user.id } });
+        });
     await this.audit.logTenant(user, {
       action: existing ? AuditAction.SECRET_ROTATED : AuditAction.SECRET_CREATED,
       entityType: 'TenantSecret',

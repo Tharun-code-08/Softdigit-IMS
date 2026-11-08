@@ -4,6 +4,7 @@ import type { Redis } from 'ioredis';
 import { performance } from 'perf_hooks';
 import { REDIS_CLIENT } from '../../common/cache/redis.provider';
 import { requireTenantCompanyId } from '../../common/config/config-resolver.service';
+import { assertIntegrationLimit, connectionLimit } from '../../common/integrations/integration-limits';
 import { assertAllowedUrl, EgressBlockedError, egressPolicyFromEnv, safeRequest, type SafePostDeps } from '../../common/net/safe-egress';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -105,8 +106,11 @@ export class ConnectionsService {
     if (!SECRET_NAME.test(name)) throw new BadRequestException('Connection names start with a letter and use letters, digits, ".", "_" or "-" (at most 64)');
     this.validate(input, false);
     try {
-      const row = await this.prisma.integrationConnection.create({
-        data: { companyId, name, baseUrl: input.baseUrl!, testPath: input.testPath ?? null, headers: input.headers ?? {}, createdById: user.id, updatedById: user.id },
+      const row = await this.prisma.$transaction(async (tx) => {
+        await assertIntegrationLimit(tx, 'connections', companyId, connectionLimit(), () => tx.integrationConnection.count({ where: { companyId } }));
+        return tx.integrationConnection.create({
+          data: { companyId, name, baseUrl: input.baseUrl!, testPath: input.testPath ?? null, headers: input.headers ?? {}, createdById: user.id, updatedById: user.id },
+        });
       });
       await this.audit.logTenant(user, { action: AuditAction.CONNECTION_CREATED, entityType: 'IntegrationConnection', entityId: row.id, newValues: { name, baseUrl: row.baseUrl } });
       return this.view(row);
