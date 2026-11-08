@@ -1,10 +1,12 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { ConnectorExecutionStatus } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import type { RequestUser } from '../../common/types/request-user';
 import { ConnectorExecutionsService } from './connector-executions.service';
 
 class ListExecutionsQueryDto {
@@ -59,5 +61,14 @@ export class ConnectorExecutionsController {
   @ApiOperation({ summary: 'One connector execution, with what the relay is doing with it' })
   get(@Param('id', ParseUUIDPipe) id: string) {
     return this.executions.get(id);
+  }
+
+  @Post(':id/retry')
+  @HttpCode(200)
+  @RequirePermission('api:manage')
+  @Throttle({ global: { ttl: 60_000, limit: 10 } })
+  @ApiOperation({ summary: 'Run a failed, blocked or abandoned execution again; audited, and checked again like the first run' })
+  retry(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.executions.retry(user, id);
   }
 }
