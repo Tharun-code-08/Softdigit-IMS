@@ -154,7 +154,7 @@ describe('Config compatibility across releases (e2e)', () => {
     const ctx = await seedWorkflowMasterData(app);
     const key = `e2e-compat-${randomUUID().slice(0, 8)}`;
     const graph = await prisma.workflowGraph.create({ data: { companyId: ctx.companyId, key, name: 'Old automation', latestVersion: 1 } });
-    await prisma.workflowVersion.create({
+    const version = await prisma.workflowVersion.create({
       data: {
         graphId: graph.id,
         version: 1,
@@ -177,5 +177,10 @@ describe('Config compatibility across releases (e2e)', () => {
     const entry = report.workflows.find((w) => w.companyId === ctx.companyId && w.key === key);
     expect(entry).toMatchObject({ version: 1, status: 'incompatible', issues: [expect.objectContaining({ path: 'nodes.fax.action' })] });
     expect(report.summary.workflows.incompatible).toBeGreaterThanOrEqual(1);
+
+    // Archived with no thread on it, the version is out of use and no longer reported.
+    await prisma.workflowVersion.update({ where: { id: version.id }, data: { status: 'ARCHIVED' } });
+    const after = unwrap<Report>((await admin().get('/api/v1/platform/config/compatibility').expect(200)).body);
+    expect(after.workflows.find((w) => w.companyId === ctx.companyId && w.key === key)).toBeUndefined();
   });
 });
