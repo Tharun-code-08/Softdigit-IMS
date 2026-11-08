@@ -1,0 +1,80 @@
+import { AuditAction, type PrismaClient } from '@prisma/client';
+import { rewrapSecret, VaultUnavailableError, type Keyring } from './vault-crypto';
+
+/** What the rotation reads and writes: the CLI passes a bare PrismaClient, the service its PrismaService. */
+export type RotationDb = Pick<PrismaClient, 'tenantSecret' | 'auditLog'>;
+
+export interface RewrapResult {
+  /** Secrets now sealed under the active key. */
+  readonly rewrapped: number;
+  /** Secrets whose value was rotated while this ran; that write already used the active key. */
+  readonly changedMeanwhile: number;
+  /** Secrets that could not be opened, e.g. because their key is no longer configured. Never their values. */
+  readonly failed: readonly { readonly companyId: string; readonly name: string; readonly kekId: string; readonly reason: string }[];
+}
+
+/** Rows read per batch, so a large vault is not loaded at once. */
+const BATCH = 200;
+
+/**
+ * Re-seals every secret that is not under the active master key, so an old key can be removed
+ * from SECRET_VAULT_KEYS (#195). Each value is opened with its own key and sealed again under the
+ * active one with a fresh data key; the value itself does not change.
+ *
+ * A row is written only if it still has the key and version it was read with. If the tenant
+ * rotated the value in between, that write already used the active key, and this must not put
+ * the old value back. Each re-wrap is audited as SECRET_REWRAPPED for the secret's company.
+ * `companyId` limits the run to one company; without it, the caller needs access to every tenant.
+ */
+export async function rewrapStaleSecrets(db: RotationDb, keyring: Keyring, companyId?: string): Promise<RewrapResult> {
+  let rewrapped = 0;
+  let changedMeanwhile = 0;
+  const failed: RewrapResult['failed'][number][] = [];
+  const skip = new Set<string>();
+  for (;;) {
+    const rows = await db.tenantSecret.findMany({
+      where: { kekId: { not: keyring.activeId }, ...(companyId ? { companyId } : {}), ...(skip.size ? { id: { notIn: [...skip] } } : {}) },
+      select: { id: true, companyId: true, name: true, kekId: true, wrappedKey: true, ciphertext: true, version: true },
+      orderBy: { id: 'asc' },
+      take: BATCH,
+    });
+    if (!rows.length) break;
+    for (const row of rows) {
+      let sealed;
+      try {
+        sealed = rewrapSecret(keyring, row.companyId, row.name, row);
+      } catch (err) {
+        // Not retried in this run: skip it from the next batches and report it.
+        skip.add(row.id);
+        const reason = err instanceof VaultUnavailableError ? err.message : 'it does not open with its key (corrupt or moved)';
+        failed.push({ companyId: row.companyId, name: row.name, kekId: row.kekId, reason });
+        continue;
+      }
+      const { count } = await db.tenantSecret.updateMany({ where: { id: row.id, kekId: row.kekId, version: row.version }, data: sealed });
+      if (!count) {
+        // Rotated meanwhile: that write sealed it, so leave it (and never loop on it).
+        skip.add(row.id);
+        changedMeanwhile += 1;
+        continue;
+      }
+      rewrapped += 1;
+      await db.auditLog.create({
+        data: {
+          companyId: row.companyId,
+          action: AuditAction.SECRET_REWRAPPED,
+          entityType: 'TenantSecret',
+          entityId: row.id,
+          newValues: { name: row.name, version: row.version, fromKey: row.kekId, toKey: keyring.activeId },
+          reason: 'vault master key rotation',
+        },
+      });
+    }
+  }
+  return { rewrapped, changedMeanwhile, failed };
+}
+
+/** How many secrets each master key holds: an old key can be removed once it holds none. */
+export async function secretsByKey(db: Pick<PrismaClient, 'tenantSecret'>): Promise<Record<string, number>> {
+  const groups = await db.tenantSecret.groupBy({ by: ['kekId'], _count: { _all: true }, orderBy: { kekId: 'asc' } });
+  return Object.fromEntries(groups.map((g) => [g.kekId, g._count._all]));
+}

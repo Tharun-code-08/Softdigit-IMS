@@ -164,6 +164,7 @@ enum AuditAction {
   SECRET_ROTATED
   SECRET_DELETED
   SECRET_ACCESSED
+  SECRET_REWRAPPED
 
   // Integration connections (#195)
   CONNECTION_CREATED
