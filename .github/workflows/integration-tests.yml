@@ -106,6 +106,10 @@ jobs:
             echo "::error::DATABASE_URL sees $visible companies without a tenant context; RLS is not enforced"
             exit 1
           fi
+      # The deploy preflight (#202) on the freshly seeded database: the release
+      # can read every stored config and run every workflow version in use.
+      - name: Config compatibility preflight
+        run: npm run -s config:preflight --workspace=api
       # All API e2e suites (workflows plus auth/CSRF, idempotency, PO listing,
       # OpenAPI). Running only the workflow specs let the others go stale.
       # One suite at a time, in a single worker that jest recycles past 1GB

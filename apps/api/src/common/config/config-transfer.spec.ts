@@ -1,6 +1,6 @@
 import { readdirSync } from 'fs';
 import { join } from 'path';
-import { ConfigValidationException, compileSnapshot } from './config-snapshot';
+import { ConfigIncompatibleException, ConfigValidationException, compileSnapshot } from './config-snapshot';
 import {
   BUSINESS_TEMPLATES,
   CONFIG_EXPORT_FORMAT,
@@ -45,7 +45,7 @@ const issuesFrom = (run: () => unknown) => {
   try {
     run();
   } catch (err) {
-    if (err instanceof ConfigValidationException) return err.details.map((d) => d.path);
+    if (err instanceof ConfigValidationException || err instanceof ConfigIncompatibleException) return err.details.map((d) => d.path);
     throw err;
   }
   throw new Error('Expected the file to be refused');

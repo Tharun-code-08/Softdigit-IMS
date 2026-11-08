@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   CONFIG_SNAPSHOT_SCHEMA_VERSION,
+  ConfigIncompatibleException,
   ConfigIssue,
   ConfigValidationException,
   CustomFieldDraft,
@@ -10,6 +11,7 @@ import {
 } from './config-snapshot';
 import { CustomFieldSnapshot, createCustomFieldSchema } from './custom-fields';
 import { MODULE_KEYS, ModuleKey, ModuleSettings } from './module-registry';
+import { schemaProblem, upgradeSnapshot } from './snapshot-migrations';
 import manufacturing = require('./templates/manufacturing.json');
 import retail = require('./templates/retail.json');
 import wholesale = require('./templates/wholesale.json');
@@ -81,13 +83,24 @@ export function parseConfigExport(input: unknown): DraftImport {
   const parsed = exportFileSchema.safeParse(input);
   if (!parsed.success) throw new ConfigValidationException(issuesOf('', parsed.error));
   const file = parsed.data;
-  if (file.schemaVersion !== CONFIG_SNAPSHOT_SCHEMA_VERSION) {
-    throw new ConfigValidationException([
-      {
-        path: 'schemaVersion',
-        message: `This file uses schema version ${file.schemaVersion}; this release reads version ${CONFIG_SNAPSHOT_SCHEMA_VERSION}`,
-      },
+  // A file from an older release is upgraded like a stored snapshot; one from a
+  // newer release, or older than this release supports, is refused with the reason (#202).
+  const problem = schemaProblem(file.schemaVersion);
+  if (problem) {
+    throw new ConfigIncompatibleException(`This file cannot be imported on this release. ${problem.message}`, [
+      { path: 'schemaVersion', message: problem.message },
     ]);
+  }
+  if (file.schemaVersion < CONFIG_SNAPSHOT_SCHEMA_VERSION) {
+    const { snapshot } = upgradeSnapshot({
+      schemaVersion: file.schemaVersion,
+      version: file.sourceVersion,
+      company: file.modules,
+      shops: {},
+      customFields: file.customFields,
+    });
+    file.modules = snapshot.company as typeof file.modules;
+    file.customFields = (snapshot.customFields ?? {}) as typeof file.customFields;
   }
 
   const issues: ConfigIssue[] = [];

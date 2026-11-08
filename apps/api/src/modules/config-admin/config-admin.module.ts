@@ -13,10 +13,11 @@ import { PlatformWorkflowsService } from './platform-workflows.service';
 import { PlatformFeatureFlagsService } from './platform-feature-flags.service';
 import { PlatformPoliciesController, PlatformPolicyVocabularyController } from './platform-policies.controller';
 import { PlatformPoliciesService } from './platform-policies.service';
+import { PlatformConfigCompatibilityController, PlatformConfigCompatibilityService } from './platform-config-compatibility.controller';
 
 @Module({
   imports: [TenantConfigModule, PlatformModule, WorkflowEngineModule],
-  controllers: [ConfigAdminController, PlatformFeatureFlagsController, PlatformCustomFieldsController, PlatformWorkflowsController, PlatformPoliciesController, PlatformPolicyVocabularyController, PlatformTemplatesController],
-  providers: [ConfigAdminService, PlatformFeatureFlagsService, PlatformCustomFieldsService, PlatformWorkflowsService, PlatformPoliciesService],
+  controllers: [PlatformConfigCompatibilityController, ConfigAdminController, PlatformFeatureFlagsController, PlatformCustomFieldsController, PlatformWorkflowsController, PlatformPoliciesController, PlatformPolicyVocabularyController, PlatformTemplatesController],
+  providers: [PlatformConfigCompatibilityService, ConfigAdminService, PlatformFeatureFlagsService, PlatformCustomFieldsService, PlatformWorkflowsService, PlatformPoliciesService],
 })
 export class ConfigAdminModule {}

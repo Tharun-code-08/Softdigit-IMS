@@ -27,10 +27,16 @@ function setup(rows: Record<string, PublishedSnapshot[]> = {}, prefs: { scope: s
     del: jest.fn(async (key: string) => Number(store.delete(key))),
   };
   const configVersion = {
-    findFirst: jest.fn(async ({ where }: { where: { companyId: string } }) => {
-      const list = rows[where.companyId] ?? [];
-      return list.length ? { version: Math.max(...list.map((s) => s.version)) } : null;
-    }),
+    findFirst: jest.fn(
+      async ({ where }: { where: { companyId: string; version?: { lt: number }; schemaVersion?: { gte: number; lte: number } } }) => {
+        const list = (rows[where.companyId] ?? []).filter(
+          (s) =>
+            (!where.version || s.version < where.version.lt) &&
+            (!where.schemaVersion || (s.schemaVersion >= where.schemaVersion.gte && s.schemaVersion <= where.schemaVersion.lte)),
+        );
+        return list.length ? { version: Math.max(...list.map((s) => s.version)) } : null;
+      },
+    ),
     findUnique: jest.fn(
       async ({ where }: { where: { companyId_version: { companyId: string; version: number } } }) => {
         const { companyId, version } = where.companyId_version;
@@ -142,6 +148,34 @@ describe('ConfigResolverService', () => {
     const { resolver, prisma } = setup({ [COMPANY]: [snapshotFrom([], 1)] });
     prisma.configVersion.findUnique.mockRejectedValue(new Error('database unavailable'));
     await expect(inTenant(() => resolver.resolve())).rejects.toThrow('database unavailable');
+  });
+
+  it('after an app rollback, serves the newest version this release can read, and counts it (#202)', async () => {
+    const v1 = snapshotFrom([{ shopId: null, moduleKey: 'contracts', enabled: false, config: {} }], 1);
+    const v2 = { ...snapshotFrom([], 2), schemaVersion: 99 } as unknown as PublishedSnapshot;
+    const { resolver, store, metrics } = setup({ [COMPANY]: [v1, v2] });
+
+    const resolved = await inTenant(() => resolver.resolve());
+    expect(resolved.version).toBe(1);
+    expect(resolved.modules.contracts.enabled).toBe(false);
+    expect((await metrics.configSnapshotIncompatible.get()).values).toEqual([expect.objectContaining({ value: 1, labels: { reason: 'TOO_NEW' } })]);
+    // Redis keeps the stored document as published, for nodes on the newer release.
+    expect(JSON.parse(store.get(snapshotCacheKey(COMPANY, 2))!).schemaVersion).toBe(99);
+  });
+
+  it('fails rather than serving defaults when no readable version exists', async () => {
+    const only = { ...snapshotFrom([], 1), schemaVersion: 99 } as unknown as PublishedSnapshot;
+    const { resolver } = setup({ [COMPANY]: [only] });
+    await expect(inTenant(() => resolver.resolve())).rejects.toThrow(/newer release/);
+  });
+
+  it('reads a stored snapshot the way this release understands it', async () => {
+    // A copy: compiled snapshots share the registry's default settings objects.
+    const v1 = JSON.parse(JSON.stringify(snapshotFrom([], 1))) as Record<string, any>;
+    v1.company['purchase-orders'].config.mandatoryFields = ['remarks', 'retiredField'];
+    const { resolver } = setup({ [COMPANY]: [v1 as unknown as PublishedSnapshot] });
+    const resolved = await inTenant(() => resolver.resolve());
+    expect(resolved.modules['purchase-orders'].config.mandatoryFields).toEqual(['remarks']);
   });
 
   it('ignores a corrupt Redis snapshot and reloads it from Postgres', async () => {

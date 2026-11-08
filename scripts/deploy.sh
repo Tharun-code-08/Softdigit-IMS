@@ -236,6 +236,21 @@ echo -e "\n${GREEN}Running migrations...${NC}"
 bash "$APP_DIR/scripts/migrate-deploy.sh"
 echo "✓ Migrations applied"
 
+# Step 4b: Config compatibility preflight (#202). After migrations (it reads the
+# new schema) and before the restart: the new release checks every tenant's
+# active configuration and every workflow version in use. A failure trips the
+# ERR trap -> rollback of source+dist, so the old release keeps serving.
+# CONFIG_PREFLIGHT=warn reports without stopping the deploy (an operator's call,
+# e.g. a hotfix while a known finding is being fixed).
+CURRENT_STEP="config-preflight"
+echo -e "\n${GREEN}Checking tenant configuration compatibility...${NC}"
+if [ "${CONFIG_PREFLIGHT:-enforce}" = "warn" ]; then
+  (cd apps/api && npm run -s config:preflight) || echo -e "${YELLOW}⚠ Config preflight found problems (CONFIG_PREFLIGHT=warn: continuing)${NC}"
+else
+  (cd apps/api && npm run -s config:preflight)
+fi
+echo "✓ Config preflight done"
+
 # Step 5: Restart API (build identity is exported so the app can log what it is)
 CURRENT_STEP="pm2-restart"
 echo -e "\n${GREEN}Restarting API...${NC}"

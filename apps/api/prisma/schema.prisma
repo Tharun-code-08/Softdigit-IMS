@@ -4692,6 +4692,8 @@ model ConfigVersion {
   version       Int
   schemaVersion Int      @map("schema_version")
   snapshot      Json
+  /// The application release that published this version (APP_VERSION), for compatibility reports (#202).
+  appVersion    String?  @map("app_version")
   sourceVersion Int?     @map("source_version")
   changeNote    String?  @map("change_note")
   publishedBy   String   @map("published_by") @db.Uuid

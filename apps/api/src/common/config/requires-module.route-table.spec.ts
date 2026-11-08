@@ -27,6 +27,7 @@ const EXEMPT: Record<string, string> = {
   PlatformPoliciesController: 'platform admin (tenant policy rules)',
   PlatformPolicyVocabularyController: 'platform admin (policy vocabulary)',
   PlatformTemplatesController: 'platform admin (config templates)',
+  PlatformConfigCompatibilityController: 'platform admin (config compatibility report)',
   MeConfigController: 'the user\'s own resolved config and preferences',
   // Infrastructure.
   HealthController: 'health checks',
