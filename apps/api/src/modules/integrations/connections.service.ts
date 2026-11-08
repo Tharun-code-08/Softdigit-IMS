@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, HttpException, HttpStatus, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, Prisma } from '@prisma/client';
 import type { Redis } from 'ioredis';
+import type { ConnectionBearer } from '../../common/workflow-engine/plugins/action-registry';
+import { createHash } from 'crypto';
 import { performance } from 'perf_hooks';
 import { REDIS_CLIENT } from '../../common/cache/redis.provider';
 import { requireTenantCompanyId } from '../../common/config/config-resolver.service';
@@ -10,6 +12,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { plaintextCredentialFindings, resolveSecretRefs, SECRET_NAME, SecretVaultService } from '../secret-vault/secret-vault.service';
+import { bearerToken, ConnectionAuthError, OAuthTokenCache, OAuthTokenError, validateConnectionAuth, type ConnectionAuth } from './connection-auth';
 import { ConnectorExecutionsService } from './connector-executions.service';
 
 /** Connection tests a company may run per minute (env CONNECTION_TEST_LIMIT_PER_MINUTE, default 5). */
@@ -18,7 +21,12 @@ export function connectionTestLimit(env: NodeJS.ProcessEnv = process.env): numbe
   return Number.isInteger(n) && n > 0 ? n : 5;
 }
 
-export type ConnectionInput = { baseUrl?: string; testPath?: string | null; headers?: Record<string, string> };
+export type ConnectionInput = { baseUrl?: string; testPath?: string | null; headers?: Record<string, string>; auth?: unknown };
+
+const hasAuthorizationHeader = (headers: Record<string, string> | undefined) => Object.keys(headers ?? {}).some((h) => h.toLowerCase() === 'authorization');
+/** What the audit trail records of a connection's auth: its kind and endpoint, never more. */
+const authSummary = (auth: Prisma.JsonValue | null | undefined) =>
+  auth && typeof auth === 'object' && !Array.isArray(auth) ? { type: auth.type ?? null, tokenUrl: auth.tokenUrl ?? null } : null;
 export type TestResult = { ok: boolean; status: number | null; latencyMs: number; detail: string; testedAt: Date };
 
 /** Remove anything a diagnostic must not show: the secret values used, and any query string. */
@@ -45,8 +53,38 @@ export class ConnectionsService {
     private readonly executions: ConnectorExecutionsService,
   ) {}
 
-  /** Exposed for tests: the HTTP client and DNS the test request uses. */
+  /** Exposed for tests: the HTTP client and DNS the test and token requests use. */
   deps: SafePostDeps = {};
+
+  /** OAuth access tokens, in this process only (see OAuthTokenCache). */
+  readonly tokens = new OAuthTokenCache();
+
+  /** The stored auth, checked; a 400 with the reason when it is not usable. */
+  private parseAuth(auth: unknown): ConnectionAuth | null {
+    try {
+      return validateConnectionAuth(auth);
+    } catch (err) {
+      if (err instanceof ConnectionAuthError) throw new BadRequestException({ code: err.code, message: err.message });
+      throw err;
+    }
+  }
+
+  /**
+   * OAuth access for an outbound call, when the connection uses it. Tokens are cached per
+   * connection and auth settings: changing those drops the token, while writing a test result
+   * to the row does not.
+   */
+  private bearerFor(row: { id: string; companyId: string; auth: Prisma.JsonValue | null }, used?: string[]): ConnectionBearer | undefined {
+    const auth = row.auth ? validateConnectionAuth(row.auth) : null;
+    if (!auth) return undefined;
+    const settings = createHash('sha256').update(JSON.stringify([auth.tokenUrl, auth.clientId, auth.clientSecret, auth.scope ?? null, auth.audience ?? null])).digest('hex').slice(0, 16);
+    const cacheKey = `${row.companyId}:${row.id}:${settings}`;
+    return {
+      bearer: (purpose) =>
+        bearerToken(this.tokens, { cacheKey, auth, reveal: (secret) => this.vault.reveal(secret, `${purpose} (oauth token)`), policy: egressPolicyFromEnv(), deps: this.deps, used }),
+      drop: () => this.tokens.delete(cacheKey),
+    };
+  }
 
   private validate(input: ConnectionInput, partial: boolean) {
     if (!partial || input.baseUrl !== undefined) {
@@ -65,6 +103,9 @@ export class ConnectionsService {
       if (typeof input.headers !== 'object' || Array.isArray(input.headers) || Object.values(input.headers).some((v) => typeof v !== 'string')) {
         throw new BadRequestException('headers must map names to strings');
       }
+    }
+    if (input.auth && hasAuthorizationHeader(input.headers)) {
+      throw new BadRequestException({ code: 'BAD_AUTH', message: 'A connection with auth sends its own Authorization header; remove the header' });
     }
     const found = plaintextCredentialFindings({ url: input.baseUrl, headers: input.headers });
     if (found.length) {
@@ -87,11 +128,19 @@ export class ConnectionsService {
     return rows.map((r) => ({ ...this.view(r), lastRun: lastRuns.get(r.name) ?? null }));
   }
 
-  /** A connection's target for an outbound call by this company (headers still hold {{secret:...}} references). */
-  async lookup(name: string): Promise<{ baseUrl: string; headers: Record<string, string> } | null> {
+  /**
+   * A connection's target for an outbound call by this company. Headers still hold
+   * {{secret:...}} references; `oauth` gives a Bearer token when the connection uses OAuth.
+   */
+  async lookup(name: string): Promise<{ baseUrl: string; headers: Record<string, string>; oauth?: ConnectionBearer } | null> {
     const companyId = requireTenantCompanyId();
-    const row = await this.prisma.integrationConnection.findUnique({ where: { companyId_name: { companyId, name } }, select: { baseUrl: true, headers: true } });
-    return row ? { baseUrl: row.baseUrl, headers: (row.headers ?? {}) as Record<string, string> } : null;
+    const row = await this.prisma.integrationConnection.findUnique({
+      where: { companyId_name: { companyId, name } },
+      select: { id: true, companyId: true, baseUrl: true, headers: true, auth: true },
+    });
+    if (!row) return null;
+    const oauth = this.bearerFor(row);
+    return { baseUrl: row.baseUrl, headers: (row.headers ?? {}) as Record<string, string>, ...(oauth ? { oauth } : {}) };
   }
 
   private async find(name: string) {
@@ -105,14 +154,29 @@ export class ConnectionsService {
     const companyId = requireTenantCompanyId();
     if (!SECRET_NAME.test(name)) throw new BadRequestException('Connection names start with a letter and use letters, digits, ".", "_" or "-" (at most 64)');
     this.validate(input, false);
+    const auth = this.parseAuth(input.auth);
     try {
       const row = await this.prisma.$transaction(async (tx) => {
         await assertIntegrationLimit(tx, 'connections', companyId, connectionLimit(), () => tx.integrationConnection.count({ where: { companyId } }));
         return tx.integrationConnection.create({
-          data: { companyId, name, baseUrl: input.baseUrl!, testPath: input.testPath ?? null, headers: input.headers ?? {}, createdById: user.id, updatedById: user.id },
+          data: {
+            companyId,
+            name,
+            baseUrl: input.baseUrl!,
+            testPath: input.testPath ?? null,
+            headers: input.headers ?? {},
+            ...(auth ? { auth: auth as unknown as Prisma.InputJsonValue } : {}),
+            createdById: user.id,
+            updatedById: user.id,
+          },
         });
       });
-      await this.audit.logTenant(user, { action: AuditAction.CONNECTION_CREATED, entityType: 'IntegrationConnection', entityId: row.id, newValues: { name, baseUrl: row.baseUrl } });
+      await this.audit.logTenant(user, {
+        action: AuditAction.CONNECTION_CREATED,
+        entityType: 'IntegrationConnection',
+        entityId: row.id,
+        newValues: { name, baseUrl: row.baseUrl, auth: authSummary(row.auth) },
+      });
       return this.view(row);
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new ConflictException(`A connection named ${name} already exists`);
@@ -122,13 +186,18 @@ export class ConnectionsService {
 
   async update(user: RequestUser, name: string, input: ConnectionInput) {
     const before = await this.find(name);
-    this.validate({ baseUrl: input.baseUrl ?? before.baseUrl, testPath: input.testPath, headers: input.headers }, false);
+    // Checked as it will be stored: changed fields, else the current ones.
+    const headers = input.headers ?? ((before.headers ?? {}) as Record<string, string>);
+    const auth = input.auth !== undefined ? this.parseAuth(input.auth) : before.auth;
+    this.validate({ baseUrl: input.baseUrl ?? before.baseUrl, testPath: input.testPath, headers, auth }, false);
     const row = await this.prisma.integrationConnection.update({
       where: { id: before.id },
       data: {
         ...(input.baseUrl !== undefined ? { baseUrl: input.baseUrl } : {}),
         ...(input.testPath !== undefined ? { testPath: input.testPath } : {}),
         ...(input.headers !== undefined ? { headers: input.headers } : {}),
+        // null removes it.
+        ...(input.auth !== undefined ? { auth: auth ? (auth as unknown as Prisma.InputJsonValue) : Prisma.DbNull } : {}),
         updatedById: user.id,
       },
     });
@@ -136,8 +205,8 @@ export class ConnectionsService {
       action: AuditAction.CONNECTION_UPDATED,
       entityType: 'IntegrationConnection',
       entityId: row.id,
-      oldValues: { baseUrl: before.baseUrl, testPath: before.testPath, headerNames: Object.keys((before.headers ?? {}) as object) },
-      newValues: { baseUrl: row.baseUrl, testPath: row.testPath, headerNames: Object.keys((row.headers ?? {}) as object) },
+      oldValues: { baseUrl: before.baseUrl, testPath: before.testPath, headerNames: Object.keys((before.headers ?? {}) as object), auth: authSummary(before.auth) },
+      newValues: { baseUrl: row.baseUrl, testPath: row.testPath, headerNames: Object.keys((row.headers ?? {}) as object), auth: authSummary(row.auth) },
     });
     return this.view(row);
   }
@@ -171,12 +240,20 @@ export class ConnectionsService {
           return v;
         });
       }
-      const { status } = await safeRequest('GET', url, undefined, headers, policy, this.deps);
+      const oauth = this.bearerFor(row, used);
+      const request = async () =>
+        safeRequest('GET', url, undefined, oauth ? { ...headers, Authorization: `Bearer ${await oauth.bearer(`connection test ${name}`)}` } : headers, policy, this.deps);
+      let { status } = await request();
+      // A token the endpoint no longer accepts: a fresh one, once.
+      if (oauth && status === 401) {
+        oauth.drop();
+        ({ status } = await request());
+      }
       result = { ok: status >= 200 && status < 300, status, detail: `HTTP ${status}` };
     } catch (err) {
       const blocked = err instanceof EgressBlockedError;
       const message = err instanceof HttpException ? String((err.getResponse() as { message?: string }).message ?? err.message) : (err as Error).message;
-      result = { ok: false, status: null, detail: `${blocked ? 'blocked: ' : ''}${message}` };
+      result = { ok: false, status: null, detail: `${blocked ? 'blocked: ' : err instanceof OAuthTokenError ? 'oauth: ' : ''}${message}` };
     }
     const tested: TestResult = { ...result, detail: redact(result.detail, used), latencyMs: Math.round(performance.now() - started), testedAt: new Date() };
     await this.prisma.integrationConnection.update({

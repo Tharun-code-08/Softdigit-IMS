@@ -241,6 +241,64 @@ export async function safeRequest(
   }
 }
 
+/** Most of a response body safePostForm reads; a token endpoint's answer is small. */
+export const MAX_FORM_RESPONSE_BYTES = 64 * 1024;
+
+/**
+ * POST a form-encoded body to an allowlisted HTTPS endpoint and read its
+ * response body, for an OAuth token endpoint. Unlike safeRequest it follows no
+ * redirect, since the request carries client credentials that must not be sent
+ * on to another host, and it reads at most maxResponseBytes of the answer.
+ */
+export async function safePostForm(
+  rawUrl: string,
+  form: Readonly<Record<string, string>>,
+  headers: Record<string, string>,
+  policy: EgressPolicy,
+  deps: SafePostDeps = {},
+  maxResponseBytes: number = MAX_FORM_RESPONSE_BYTES,
+): Promise<{ status: number; body: string }> {
+  const body = new URLSearchParams(form).toString();
+  if (Buffer.byteLength(body) > policy.maxBodyBytes) throw new EgressBlockedError(`Request body exceeds ${policy.maxBodyBytes} bytes`);
+  const safeHeaders = sanitizeHeaders(headers, policy);
+  const resolve = deps.resolve ?? systemResolver;
+  const doFetch = deps.fetch ?? undiciFetch;
+  const dispatcher = new Agent({ connect: { lookup: pinnedLookup(resolve) as never, timeout: policy.timeoutMs } });
+  const signal = AbortSignal.timeout(policy.timeoutMs);
+  try {
+    const url = assertAllowedUrl(rawUrl, policy);
+    await resolvePublic(url.hostname, resolve);
+    const res = await doFetch(url, {
+      method: 'POST',
+      redirect: 'manual',
+      signal,
+      dispatcher,
+      headers: { ...safeHeaders, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      body,
+    });
+    if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new EgressBlockedError(`Redirect (HTTP ${res.status}) not followed: it would resend the credentials`);
+    }
+    return { status: res.status, body: await readBounded(res.body, maxResponseBytes) };
+  } finally {
+    await dispatcher.close().catch(() => undefined);
+  }
+}
+
+/** Reads a response body as text, refusing one longer than `max` bytes. */
+async function readBounded(stream: AsyncIterable<Uint8Array> | null | undefined, max: number): Promise<string> {
+  if (!stream) return '';
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    size += chunk.byteLength;
+    if (size > max) throw new EgressBlockedError(`Response exceeds ${max} bytes`);
+    chunks.push(Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 /** POST a JSON body to an allowlisted HTTPS endpoint (see safeRequest). */
 export function safePostJson(
   rawUrl: string,

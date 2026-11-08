@@ -21,6 +21,14 @@ class ConnectionDto {
   @IsOptional()
   @IsObject()
   headers?: Record<string, string>;
+
+  /**
+   * OAuth 2.0 client credentials: { type: 'oauth2_client_credentials', tokenUrl, clientId, clientSecret: '{{secret:NAME}}', scope?, audience? }.
+   * null removes it. Checked by the service.
+   */
+  @IsOptional()
+  @IsObject()
+  auth?: Record<string, unknown> | null;
 }
 
 /** The company's connections to external systems (#195). Credentials live in the secret vault. */
