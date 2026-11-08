@@ -96,7 +96,7 @@ describe('rewrapStaleSecrets', () => {
     expect(result.rewrapped).toBe(1);
     expect(result.failed).toEqual([
       { companyId: A, name: 'LOST', kekId: 'k0', reason: 'Vault key "k0" is no longer configured' },
-      { companyId: A, name: 'BROKEN', kekId: 'k1', reason: 'it does not open with its key (corrupt or moved)' },
+      { companyId: A, name: 'BROKEN', kekId: 'k1', reason: 'Stored secret could not be decrypted' },
     ]);
     expect(rows.map((r) => r.kekId)).toEqual(['k0', 'k1', 'k2']);
     // Failed rows are not read again, so the run ends.
