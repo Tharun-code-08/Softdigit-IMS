@@ -4773,6 +4773,10 @@ model ConnectorExecution {
   threadId        String?                  @map("thread_id") @db.Uuid
   nodeKey         String                   @map("node_key")
   actionType      String                   @map("action_type")
+  /// The integration connection a webhook node names, if any (#195).
+  connection      String?
+  /// Where it was sent, without query string or credentials (see executionTarget).
+  target          String?
   status          ConnectorExecutionStatus @default(RETRYING)
   attempts        Int                      @default(0)
   detail          String?
@@ -4782,6 +4786,7 @@ model ConnectorExecution {
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@index([companyId, createdAt])
+  @@index([companyId, connection, createdAt])
   @@index([correlationId])
   @@map("connector_executions")
 }

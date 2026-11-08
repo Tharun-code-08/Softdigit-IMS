@@ -9,6 +9,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { plaintextCredentialFindings, resolveSecretRefs, SECRET_NAME, SecretVaultService } from '../secret-vault/secret-vault.service';
+import { ConnectorExecutionsService } from './connector-executions.service';
 
 /** Connection tests a company may run per minute (env CONNECTION_TEST_LIMIT_PER_MINUTE, default 5). */
 export function connectionTestLimit(env: NodeJS.ProcessEnv = process.env): number {
@@ -40,6 +41,7 @@ export class ConnectionsService {
     private readonly audit: AuditService,
     private readonly vault: SecretVaultService,
     @Inject(REDIS_CLIENT) private readonly redis: Pick<Redis, 'incr' | 'expire'>,
+    private readonly executions: ConnectorExecutionsService,
   ) {}
 
   /** Exposed for tests: the HTTP client and DNS the test request uses. */
@@ -76,9 +78,12 @@ export class ConnectionsService {
     return { ...row, headers: (row.headers ?? {}) as Record<string, string> };
   }
 
-  list() {
+  /** The connections, each with its last test result and the last time a workflow used it. */
+  async list() {
     const companyId = requireTenantCompanyId();
-    return this.prisma.integrationConnection.findMany({ where: { companyId }, orderBy: { name: 'asc' } }).then((rows) => rows.map((r) => this.view(r)));
+    const rows = await this.prisma.integrationConnection.findMany({ where: { companyId }, orderBy: { name: 'asc' } });
+    const lastRuns = await this.executions.lastRuns(rows.map((r) => r.name));
+    return rows.map((r) => ({ ...this.view(r), lastRun: lastRuns.get(r.name) ?? null }));
   }
 
   /** A connection's target for an outbound call by this company (headers still hold {{secret:...}} references). */
