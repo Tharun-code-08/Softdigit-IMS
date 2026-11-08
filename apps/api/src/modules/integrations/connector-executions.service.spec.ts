@@ -33,10 +33,12 @@ const execution = (id: string, status: ConnectorExecution['status'], extra: Part
 function setup(rows: ConnectorExecution[], events: { eventId: string; status: string; retryCount: number; nextAttemptAt: Date | null }[] = []) {
   const prisma = {
     connectorExecution: {
-      findMany: jest.fn(async () => rows),
-      findFirst: jest.fn(async ({ where }: { where: { id?: string; connection?: string } }) =>
-        rows.find((r) => (where.id ? r.id === where.id : r.connection === where.connection)) ?? null,
-      ),
+      // Copies, as Prisma returns: a later update must not change what the service read.
+      findMany: jest.fn(async () => rows.map((r) => ({ ...r }))),
+      findFirst: jest.fn(async ({ where }: { where: { id?: string; connection?: string } }) => {
+        const row = rows.find((r) => (where.id ? r.id === where.id : r.connection === where.connection));
+        return row ? { ...row } : null;
+      }),
       updateMany: jest.fn(async ({ where, data }: { where: Partial<ConnectorExecution>; data: Partial<ConnectorExecution> }) => {
         const keys = Object.keys(where) as (keyof ConnectorExecution)[];
         const row = rows.find((r) => keys.every((k) => r[k] === where[k]));
