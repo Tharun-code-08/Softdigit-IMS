@@ -135,4 +135,45 @@ describe('Connector execution history (e2e)', () => {
     await staff.get('/api/v1/integrations/executions').expect(403);
     await staff.get(`/api/v1/integrations/executions/${retrying.id}`).expect(403);
   });
+
+  it('runs a failed execution again once the cause is fixed, never twice at once, and never once it succeeded', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    const api = authed(app, a.token);
+    await asTenant(a.companyId, () => app.get(FeatureFlagsService).setEnabled(a.companyId, 'connectors', true));
+    let fixed = false;
+    app.get(ActionRegistry).register({
+      type: 'e2e.erp',
+      executable: true,
+      execute: async () => (fixed ? { performed: true, detail: 'ok' } : { performed: false, detail: 'HTTP 400: unknown customer', retryable: false }),
+    });
+    await request(a, 'e2e.erp');
+    await tick();
+    const [failed] = (await page(a)).items;
+    expect(failed).toMatchObject({ status: 'FAILED', attempts: 1, detail: 'HTTP 400: unknown customer' });
+
+    // Another company cannot touch it.
+    await authed(app, b.token).post(`/api/v1/integrations/executions/${failed.id}/retry`).expect(404);
+
+    fixed = true;
+    const retried = unwrap<Execution>((await api.post(`/api/v1/integrations/executions/${failed.id}/retry`).expect(200)).body);
+    expect(retried).toMatchObject({ id: failed.id, status: 'RETRYING', detail: 'retry requested', retry: { gaveUp: false } });
+    // A second click before it ran is refused, so it cannot run twice.
+    const again = await api.post(`/api/v1/integrations/executions/${failed.id}/retry`);
+    expect(again.status).toBe(409);
+    expect(again.body.error).toMatchObject({ code: 'EXECUTION_NOT_RETRYABLE' });
+
+    await tick();
+    const done = unwrap<Execution>((await api.get(`/api/v1/integrations/executions/${failed.id}`).expect(200)).body);
+    expect(done).toMatchObject({ status: 'SUCCEEDED', attempts: 2, detail: 'ok' });
+    expect((await api.post(`/api/v1/integrations/executions/${failed.id}/retry`)).status).toBe(409);
+    // One history: still the one execution.
+    expect((await page(a)).items).toHaveLength(1);
+
+    const trail = await TenantContext.runWithSystemAccess(() =>
+      prisma.auditLog.findMany({ where: { companyId: a.companyId, action: 'CONNECTOR_RETRIED' }, select: { entityId: true, newValues: true } }),
+    );
+    expect(trail).toEqual([{ entityId: failed.id, newValues: expect.objectContaining({ actionType: 'e2e.erp', previousStatus: 'FAILED', attempts: 1 }) }]);
+  });
 });

@@ -1,8 +1,11 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { ConnectorExecutionStatus, OutboxStatus, type ConnectorExecution } from '@prisma/client';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { AuditAction, ConnectorExecutionStatus, OutboxStatus, type ConnectorExecution } from '@prisma/client';
 import { requireTenantCompanyId } from '../../common/config/config-resolver.service';
+import { EventRelayService } from '../../common/event-platform/event-relay.service';
+import type { RequestUser } from '../../common/types/request-user';
 import { buildMeta, prismaCursorArgs } from '../../common/utils/pagination';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
 
 export interface ExecutionQuery {
   readonly status?: ConnectorExecutionStatus;
@@ -19,6 +22,15 @@ export interface ExecutionQuery {
  */
 export type ExecutionRetry = { readonly attempts: number; readonly nextAttemptAt: Date | null; readonly gaveUp: boolean } | null;
 
+/** Finished for good without succeeding: a person may run these again. */
+const RETRYABLE: ReadonlySet<ConnectorExecutionStatus> = new Set([
+  ConnectorExecutionStatus.FAILED,
+  ConnectorExecutionStatus.BLOCKED,
+  ConnectorExecutionStatus.NOT_ENTITLED,
+]);
+
+const notRetryable = (message: string) => new ConflictException({ code: 'EXECUTION_NOT_RETRYABLE', message });
+
 /** The latest execution of a connection, shown on the connection list. */
 export type LastRun = { readonly id: string; readonly status: ConnectorExecutionStatus; readonly detail: string | null; readonly at: Date };
 
@@ -30,7 +42,11 @@ export type LastRun = { readonly id: string; readonly status: ConnectorExecution
  */
 @Injectable()
 export class ConnectorExecutionsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly relay: EventRelayService,
+    private readonly audit: AuditService,
+  ) {}
 
   async list(query: ExecutionQuery) {
     const companyId = requireTenantCompanyId();
@@ -52,6 +68,46 @@ export class ConnectorExecutionsService {
     const row = await this.prisma.connectorExecution.findFirst({ where: { id, companyId } });
     if (!row) throw new NotFoundException('Execution not found');
     return view(row, await this.retries([row]));
+  }
+
+  /**
+   * Runs a finished execution again, after the cause was fixed: a connection or allowlist
+   * entry added, connectors enabled, the receiving system back. Allowed for FAILED, BLOCKED
+   * and NOT_ENTITLED executions, and for a RETRYING one the relay gave up on. The execution's
+   * own event is delivered again, so the runner repeats every check (entitlement, rate limit,
+   * egress) and the row keeps one history. The row is claimed first, so of two retries sent
+   * together only one runs, and an execution that succeeded is never run again.
+   */
+  async retry(user: RequestUser, id: string) {
+    const companyId = requireTenantCompanyId();
+    const row = await this.prisma.connectorExecution.findFirst({ where: { id, companyId } });
+    if (!row) throw new NotFoundException('Execution not found');
+    const event = await this.prisma.outboxEvent.findUnique({ where: { eventId: row.eventId }, select: { status: true } });
+    if (!event) throw notRetryable('The request this execution ran for is no longer stored, so it cannot be run again');
+    const gaveUp = row.status === ConnectorExecutionStatus.RETRYING && event.status === OutboxStatus.DEAD;
+    if (!RETRYABLE.has(row.status) && !gaveUp) {
+      throw notRetryable(
+        row.status === ConnectorExecutionStatus.RETRYING ? 'This execution is still being retried' : `A ${row.status.toLowerCase()} execution is not run again`,
+      );
+    }
+    // Claim the row as read: a concurrent retry or run changes status, attempts or detail.
+    const claimed = await this.prisma.connectorExecution.updateMany({
+      where: { id, status: row.status, attempts: row.attempts, detail: row.detail },
+      data: { status: ConnectorExecutionStatus.RETRYING, detail: 'retry requested' },
+    });
+    if (!claimed.count) throw notRetryable('This execution changed meanwhile; reload it');
+    if (!(await this.relay.replay(row.eventId))) {
+      // Its event was pruned in between: put the row back as it was rather than leave it waiting.
+      await this.prisma.connectorExecution.updateMany({ where: { id, detail: 'retry requested' }, data: { status: row.status, detail: row.detail } });
+      throw notRetryable('The request this execution ran for is no longer stored, so it cannot be run again');
+    }
+    await this.audit.logTenant(user, {
+      action: AuditAction.CONNECTOR_RETRIED,
+      entityType: 'ConnectorExecution',
+      entityId: row.id,
+      newValues: { actionType: row.actionType, connection: row.connection, previousStatus: row.status, attempts: row.attempts },
+    });
+    return this.get(id);
   }
 
   /** The latest execution of each named connection; a connection never used has none. */

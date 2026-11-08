@@ -171,6 +171,7 @@ enum AuditAction {
   CONNECTION_UPDATED
   CONNECTION_DELETED
   CONNECTION_TESTED
+  CONNECTOR_RETRIED
 }
 
 enum SupportSessionStatus {

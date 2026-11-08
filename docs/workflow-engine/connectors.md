@@ -36,6 +36,12 @@ Each execution shows:
 
 `GET /integrations/connections` also gives each connection its `lastRun`: the latest execution that used it (`id`, `status`, `detail`, `at`).
 
+**Running one again.** `POST /integrations/executions/:id/retry` runs an execution again once its cause is fixed, for example after adding a connection or allowlist entry, enabling connectors, or once the receiving system is back.
+- It works for `FAILED`, `BLOCKED` and `NOT_ENTITLED` executions, and for a `RETRYING` one whose `retry.gaveUp` is true.
+- The execution's own event is delivered again. The runner repeats every check (entitlement, rate limit, egress) and keeps one history: `attempts` keeps counting.
+- The row is claimed before the event is replayed. A second retry sent at the same time, a retry of an execution still being retried, or a retry of one that `SUCCEEDED` gets 409 `EXECUTION_NOT_RETRYABLE`. So does one whose outbox event is gone: acknowledged events are kept 90 days.
+- Retries are audited as `CONNECTOR_RETRIED` and limited to 10 a minute.
+
 ## The contract
 
 Every action and condition declares a `Contract` (`src/common/workflow-engine/plugins/contract.ts`):
