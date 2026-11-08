@@ -111,6 +111,39 @@ describe('WebhookAction', () => {
     expect(secrets).not.toHaveBeenCalled();
   });
 
+  it("sends a connection's OAuth token, and on a 401 drops it and retries once with a fresh one", async () => {
+    const tokens = ['tok-1', 'tok-2'];
+    const oauth = { bearer: jest.fn(async () => tokens[0]), drop: jest.fn(() => tokens.shift()) };
+    const connections = async () => ({ baseUrl: 'https://hook.test/api', headers: {}, oauth });
+    const fetchMock = jest.fn().mockResolvedValueOnce(response(401)).mockResolvedValueOnce(response(200));
+    const action = new WebhookAction(policy, { resolve, fetch: fetchMock as never }, undefined, connections);
+
+    const res = await action.execute(ctx, { connection: 'erp', path: '/orders' });
+    expect(res).toMatchObject({ performed: true });
+    expect(fetchMock.mock.calls.map(([, init]) => (init as { headers: Record<string, string> }).headers.Authorization)).toEqual(['Bearer tok-1', 'Bearer tok-2']);
+    expect(oauth.drop).toHaveBeenCalledTimes(1);
+
+    // Rejected again with a fresh token: final, not retried in a loop.
+    fetchMock.mockReset().mockResolvedValue(response(401));
+    expect(await action.execute(ctx, { connection: 'erp' })).toMatchObject({ performed: false, detail: 'webhook: HTTP 401', retryable: false });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a token failure without sending anything, retryable only when the endpoint may answer later', async () => {
+    const failing = (retryable: boolean) => ({
+      bearer: jest.fn(async () => {
+        throw Object.assign(new Error('token endpoint answered HTTP 503'), { retryable });
+      }),
+      drop: jest.fn(),
+    });
+    const fetchMock = jest.fn();
+    const action = (oauth: ReturnType<typeof failing>) =>
+      new WebhookAction(policy, { resolve, fetch: fetchMock as never }, undefined, async () => ({ baseUrl: 'https://hook.test', headers: {}, oauth }));
+    expect(await action(failing(true)).execute(ctx, { connection: 'erp' })).toEqual({ performed: false, detail: 'webhook: oauth: token endpoint answered HTTP 503', retryable: true });
+    expect((await action(failing(false)).execute(ctx, { connection: 'erp' })).retryable).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('sends nothing when no allowlist is configured', async () => {
     const fetchMock = jest.fn();
     const res = await new WebhookAction(() => ({ ...DEFAULT_EGRESS_LIMITS, allowedHosts: [] }), { resolve, fetch: fetchMock as never }).execute(ctx, {

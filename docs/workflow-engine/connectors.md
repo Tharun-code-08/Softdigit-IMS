@@ -87,6 +87,14 @@ The deferred triggers are domain events the system already emits. A workflow may
 - **Outbound HTTP** goes through `src/common/net/safe-egress.ts` (`safeRequest` / `safePostJson`). It allows HTTPS only, on hosts in `WEBHOOK_EGRESS_ALLOWED_HOSTS`. Every resolved address must be public, and the connection is pinned to it. Redirects are re-checked. A request has a 5 s timeout and size limits. Never call `fetch` directly.
 - **Credentials** come from the tenant secret vault, never from parameters. Configuration refers to them as `{{secret:NAME}}`. Check the destination with `assertAllowedUrl` before revealing a secret, and never put a secret value in `detail`. Saving a workflow with a plaintext credential gives 422 `PLAINTEXT_CREDENTIAL`.
 - **Saved connections:** a connector may target one (`/integrations/connections`) instead of a URL. Its headers hold only secret references.
+- **OAuth 2.0 client credentials:** a connection may carry `auth: { type: 'oauth2_client_credentials', tokenUrl, clientId, clientSecret: '{{secret:NAME}}', scope?, audience? }` instead of an `Authorization` header.
+  - The client secret must be a vault reference; a plain value is refused with `PLAINTEXT_CREDENTIAL`.
+  - Before any secret is revealed, the token endpoint must pass the same egress check as the destination.
+  - The token request uses HTTP Basic client authentication (RFC 6749 §2.3.1) and follows no redirect, since that would resend the credentials.
+  - The token is cached in the process only, never in Redis or the database, until a minute before it expires. Changing the connection's auth settings drops it.
+  - When the destination answers 401, the connector drops the token, gets a fresh one, and retries once.
+  - A token-endpoint failure is retried only on network errors, 5xx and 429. It never echoes the secret or the token.
+  - Connection tests use the same path.
 - **Retries:** set `retryable: true` only for transient failures. Anything that needs a person (a bad destination, a missing secret or connection, a 4xx) is final.
 
 ## Adding a connector

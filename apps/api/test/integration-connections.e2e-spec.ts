@@ -153,6 +153,63 @@ describe('Integration connections (e2e)', () => {
     await authed(app, a.token).delete('/api/v1/integrations/connections/shared').expect(204);
   });
 
+  it('authenticates with OAuth client credentials: the secret stays in the vault, the token is cached, and renewed on a 401', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const t = await seedWorkflowMasterData(app);
+    const api = authed(app, t.token);
+    await api.put('/api/v1/integrations/secrets/ERP_CLIENT_SECRET').send({ value: 'cs_live_42abc' }).expect(200);
+    const auth = { type: 'oauth2_client_credentials', tokenUrl: 'https://erp.example.com/oauth/token', clientId: 'softdigit', clientSecret: '{{secret:ERP_CLIENT_SECRET}}', scope: 'orders' };
+    const put = (body: Record<string, unknown>) => api.put('/api/v1/integrations/connections/oauth-erp').send({ baseUrl: 'https://erp.example.com/v2', testPath: '/ping', ...body });
+
+    // Refused: the secret itself instead of a reference, or auth beside an Authorization header.
+    const plaintext = await put({ auth: { ...auth, clientSecret: 'cs_live_42abc' } });
+    expect(plaintext.status).toBe(400);
+    expect(JSON.stringify(plaintext.body)).toContain('PLAINTEXT_CREDENTIAL');
+    expect((await put({ auth, headers: { Authorization: 'Bearer {{secret:ERP_CLIENT_SECRET}}' } })).status).toBe(400);
+    const created = unwrap<{ auth: unknown }>((await put({ auth }).expect(200)).body);
+    expect(created.auth).toEqual(auth);
+
+    let issued = 0;
+    let revoked: string | null = null;
+    const fetch = jest.fn(async (url: URL, init: { headers: Record<string, string> }) => {
+      if (String(url) === auth.tokenUrl) {
+        issued += 1;
+        return new Response(JSON.stringify({ access_token: `tok-${issued}`, token_type: 'Bearer', expires_in: 3600 }), { status: 200 });
+      }
+      return { status: init.headers.Authorization === `Bearer ${revoked}` ? 401 : 200, headers: new Headers(), body: null };
+    });
+    const svc = app.get(ConnectionsService);
+    svc.deps = { resolve: async () => [{ address: '93.184.216.34', family: 4 }], fetch: fetch as never };
+    const test = async () => unwrap<Test>((await api.post('/api/v1/integrations/connections/oauth-erp/test').expect(200)).body);
+    try {
+      expect(await test()).toMatchObject({ ok: true, status: 200 });
+      const [tokenUrl, tokenInit] = fetch.mock.calls[0] as unknown as [URL, { headers: Record<string, string>; body: string }];
+      expect(String(tokenUrl)).toBe(auth.tokenUrl);
+      expect(tokenInit.headers.Authorization).toBe(`Basic ${Buffer.from('softdigit:cs_live_42abc').toString('base64')}`);
+      expect(tokenInit.body).toBe('grant_type=client_credentials&scope=orders');
+      expect(String(fetch.mock.calls[1][0])).toBe('https://erp.example.com/v2/ping');
+      expect((fetch.mock.calls[1][1] as { headers: Record<string, string> }).headers.Authorization).toBe('Bearer tok-1');
+
+      // The token is reused...
+      expect(await test()).toMatchObject({ ok: true });
+      expect(issued).toBe(1);
+      // ...until the endpoint stops accepting it: then a fresh one, once.
+      revoked = 'tok-1';
+      expect(await test()).toMatchObject({ ok: true, status: 200 });
+      expect(issued).toBe(2);
+
+      // Nothing returned or audited holds the secret or a token.
+      const listed = unwrap<unknown[]>((await api.get('/api/v1/integrations/connections').expect(200)).body);
+      expect(JSON.stringify([listed, await audits(t.companyId)])).not.toMatch(/cs_live_42abc|tok-\d/);
+
+      // Removing auth leaves a plain connection.
+      const plain = unwrap<{ auth: unknown }>((await api.patch('/api/v1/integrations/connections/oauth-erp').send({ auth: null }).expect(200)).body);
+      expect(plain.auth).toBeNull();
+    } finally {
+      svc.deps = {};
+    }
+  });
+
   it('holds a company to its connection limit, even for creates sent together', async () => {
     if (!E2E_DB_ENABLED) return;
     const t = await seedWorkflowMasterData(app);

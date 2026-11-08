@@ -11,8 +11,25 @@ import { ConnectionsService } from '@/modules/integrations/connections.service';
 /** Looks up a vault secret for an outbound call; audited by the vault. */
 export type SecretResolver = (name: string, purpose: string) => Promise<string>;
 
+/**
+ * A connection's OAuth access, when it has one (#195): `bearer` gives a token
+ * (cached, else fetched from the token endpoint after its egress check), and
+ * `drop` forgets the cached one after the destination rejected it.
+ */
+export type ConnectionBearer = {
+  bearer(purpose: string): Promise<string>;
+  drop(): void;
+};
+
 /** A saved integration connection a webhook may target by name (#195). */
-export type ConnectionLookup = (name: string) => Promise<{ baseUrl: string; headers: Record<string, string> } | null>;
+export type ConnectionLookup = (
+  name: string,
+) => Promise<{ baseUrl: string; headers: Record<string, string>; oauth?: ConnectionBearer } | null>;
+
+/** The token endpoint failed; `retryable` when it may answer later. Thrown by ConnectionBearer.bearer. */
+export interface TokenFailure extends Error {
+  readonly retryable?: boolean;
+}
 
 /** A webhook's destination: `url`, or `connection` + optional `path` (base path kept). */
 export function webhookTarget(
@@ -106,7 +123,7 @@ export class WebhookAction implements WorkflowAction {
   }
 
   async execute(ctx: ActionContext, params?: Readonly<Record<string, unknown>>): Promise<ActionResult> {
-    let connection: { baseUrl: string; headers: Record<string, string> } | null = null;
+    let connection: { baseUrl: string; headers: Record<string, string>; oauth?: ConnectionBearer } | null = null;
     if (typeof params?.connection === 'string') {
       connection = this.connections ? await this.connections(params.connection) : null;
       // Not retried: the connection was deleted or renamed, which needs a person.
@@ -133,8 +150,30 @@ export class WebhookAction implements WorkflowAction {
       // Never retried: a missing secret or vault needs a person, and the value is never echoed.
       return { performed: false, detail: `webhook: secret unavailable: ${(err as Error).message}`, retryable: false };
     }
+    const oauth = connection?.oauth;
+    const purpose = `webhook for workflow v${ctx.workflowVersion ?? '?'} node ${ctx.nodeKey ?? '?'} (correlation ${ctx.correlationId ?? '-'})`;
+    /** Sends once, with a Bearer token when the connection uses OAuth. A token failure is the result. */
+    const send = async (): Promise<{ failed: ActionResult } | { status: number }> => {
+      let authed = headers;
+      if (oauth) {
+        try {
+          authed = { ...headers, Authorization: `Bearer ${await oauth.bearer(purpose)}` };
+        } catch (err) {
+          // The token and the client secret are never echoed; the endpoint's status is.
+          return { failed: { performed: false, detail: `webhook: oauth: ${(err as Error).message}`, retryable: (err as TokenFailure).retryable ?? false } };
+        }
+      }
+      return safePostJson(url, { event: 'workflow.action', context: ctx }, authed, policy, this.deps);
+    };
     try {
-      const { status } = await safePostJson(url, { event: 'workflow.action', context: ctx }, headers, policy, this.deps);
+      let sent = await send();
+      // A token the destination no longer accepts (revoked, or expired early): get a fresh one, once.
+      if (oauth && 'status' in sent && sent.status === 401) {
+        oauth.drop();
+        sent = await send();
+      }
+      if ('failed' in sent) return sent.failed;
+      const { status } = sent;
       if (status < 200 || status >= 300) {
         return { performed: false, detail: `webhook: HTTP ${status}`, retryable: status >= 500 || status === 429 };
       }
