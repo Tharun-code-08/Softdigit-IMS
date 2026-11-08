@@ -2,12 +2,14 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConnectorExecutionStatus } from '@prisma/client';
 import type { Redis } from 'ioredis';
 import { REDIS_CLIENT } from '@/common/cache/redis.provider';
+import { redact } from '@/modules/integrations/connections.service';
 import { runJobAsCompany } from '@/common/tenant/job-tenant';
 import { PrismaService } from '@/prisma/prisma.service';
 import { EventConsumer } from '../../event-platform/event-bus';
 import { EventEnvelope } from '../../event-platform/event-envelope';
 import { FeatureFlagsService } from '../ops/feature-flags.service';
 import { ActionRegistry } from '../plugins/action-registry';
+import { executionTarget } from './execution-target';
 
 export const CONNECTOR_EVENT = 'workflow.action-requested';
 
@@ -59,7 +61,8 @@ const FINAL: ReadonlySet<ConnectorExecutionStatus> = new Set([
  *    destination or any other failure is final and not retried.
  *
  * Every attempt updates the row: tenant, workflow and version, node, action,
- * correlation id, attempts and the last detail form the audit trail.
+ * connection and destination, correlation id, attempts and the last detail form
+ * the audit trail, which the company reads at /integrations/executions (#195).
  */
 @Injectable()
 export class ConnectorRunnerConsumer implements EventConsumer {
@@ -94,6 +97,7 @@ export class ConnectorRunnerConsumer implements EventConsumer {
         threadId: p.threadId,
         nodeKey: p.nodeKey,
         actionType: p.actionType,
+        ...executionTarget(p.actionType, p.params),
       },
       update: {},
     });
@@ -102,7 +106,8 @@ export class ConnectorRunnerConsumer implements EventConsumer {
     const finish = (status: ConnectorExecutionStatus, detail: string, attempted = true) =>
       this.prisma.connectorExecution.update({
         where: { id: row.id },
-        data: { status, detail: detail.slice(0, 1000), ...(attempted ? { attempts: { increment: 1 } } : {}) },
+        // The history is shown to the company: never a query string, which can carry a token.
+        data: { status, detail: redact(detail, []), ...(attempted ? { attempts: { increment: 1 } } : {}) },
       });
 
     if (!(await this.features.isEnabled(envelope.companyId, 'connectors'))) {
