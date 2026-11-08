@@ -8,6 +8,7 @@ import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, login, unwrap } from './helpers/e2e-http';
+import { settleRelay } from './helpers/relay';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
 const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL ?? 'admin@retailims.com';
@@ -58,7 +59,6 @@ describe('Connector runner (e2e)', () => {
 
   const asTenant = <T>(companyId: string, fn: () => Promise<T>) =>
     TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await fn());
-  const tick = () => TenantContext.runWithSystemAccess(() => app.get(EventRelayService).tick());
   const enable = (companyId: string, feature: 'graph-execution' | 'connectors') =>
     asTenant(companyId, () => app.get(FeatureFlagsService).setEnabled(companyId, feature, true));
   const executions = (companyId: string) =>
@@ -98,7 +98,7 @@ describe('Connector runner (e2e)', () => {
     );
     expect(event.payload).toMatchObject({ actionType: 'webhook', nodeKey: 'tell-erp', workflowVersion: 1, invoiceId: invoice.id, params: { url: 'https://hooks.example.com/in' } });
 
-    await tick();
+    await settleRelay(app, tenant.companyId);
     expect(await executions(tenant.companyId)).toEqual([
       expect.objectContaining({ eventId: event.eventId, status: 'NOT_ENTITLED', attempts: 0, actionType: 'webhook', nodeKey: 'tell-erp', workflowVersion: 1, correlationId: event.correlationId }),
     ]);
@@ -112,7 +112,7 @@ describe('Connector runner (e2e)', () => {
 
     // A metadata address is refused and not retried.
     const blockedId = await request(tenant, 'webhook', { url: 'https://169.254.169.254/latest/meta-data' });
-    await tick();
+    await settleRelay(app, tenant.companyId);
     expect((await executions(tenant.companyId))[0]).toMatchObject({ status: 'BLOCKED', attempts: 1, detail: expect.stringMatching(/blocked/) });
     expect((await outbox(blockedId)).status).toBe('ACKNOWLEDGED');
 
@@ -124,18 +124,18 @@ describe('Connector runner (e2e)', () => {
       execute: async (): Promise<ActionResult> => (++calls === 1 ? { performed: false, detail: 'HTTP 503', retryable: true } : { performed: true, detail: 'ok' }),
     });
     const flakyId = await request(tenant, 'e2e.flaky');
-    await tick();
+    await settleRelay(app, tenant.companyId);
     expect((await executions(tenant.companyId))[1]).toMatchObject({ status: 'RETRYING', attempts: 1, detail: 'HTTP 503' });
     expect((await outbox(flakyId)).status).toBe('FAILED');
     // The relay's backoff elapses; the retry succeeds.
     await TenantContext.runWithSystemAccess(() => prisma.outboxEvent.update({ where: { eventId: flakyId }, data: { nextAttemptAt: new Date(0) } }));
-    await tick();
+    await settleRelay(app, tenant.companyId);
     expect((await executions(tenant.companyId))[1]).toMatchObject({ status: 'SUCCEEDED', attempts: 2 });
     expect((await outbox(flakyId)).status).toBe('ACKNOWLEDGED');
 
     // Redelivering the event does not run the connector again.
     await app.get(EventRelayService).replay(flakyId);
-    await tick();
+    await settleRelay(app, tenant.companyId);
     expect(calls).toBe(2);
     expect(await executions(tenant.companyId)).toHaveLength(2);
   });
@@ -147,7 +147,7 @@ describe('Connector runner (e2e)', () => {
     await enable(tenant.companyId, 'connectors');
     app.get(ActionRegistry).register({ type: 'e2e.ok', executable: true, execute: async () => ({ performed: true, detail: 'ok' }) });
     for (let i = 0; i < 3; i += 1) await request(tenant, 'e2e.ok');
-    await tick();
+    await settleRelay(app, tenant.companyId);
     const rows = await executions(tenant.companyId);
     // Even across a minute boundary at most two run; the rest wait for a retry.
     expect(rows.filter((r) => r.status === 'SUCCEEDED').length).toBeLessThanOrEqual(2);
@@ -160,7 +160,7 @@ describe('Connector runner (e2e)', () => {
     const a = await seedWorkflowMasterData(app);
     const b = await seedWorkflowMasterData(app);
     await request(a, 'webhook', { url: 'https://hooks.example.com/in' });
-    await tick();
+    await settleRelay(app, a.companyId);
     expect(await asTenant(b.companyId, () => prisma.connectorExecution.count({ where: { companyId: a.companyId } }))).toBe(0);
     expect(await asTenant(a.companyId, () => prisma.connectorExecution.count({ where: { companyId: a.companyId } }))).toBe(1);
   });
