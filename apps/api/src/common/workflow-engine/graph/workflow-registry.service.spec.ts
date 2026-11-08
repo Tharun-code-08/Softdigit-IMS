@@ -1,8 +1,10 @@
 import { ConflictException, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '@/prisma/prisma.service';
-import { INVOICE_DUNNING_GRAPH } from './default-workflows';
-import type { WorkflowGraphDef } from './graph-types';
+import { ActionRegistry } from '../plugins/action-registry';
+import { ConditionRegistry } from '../plugins/condition-registry';
+import { INVOICE_DUNNING_GRAPH, SYSTEM_WORKFLOWS } from './default-workflows';
+import type { WorkflowGraphDef, WorkflowNodeDef } from './graph-types';
 import { WorkflowRegistryService } from './workflow-registry.service';
 
 const COMPANY = '11111111-1111-4111-8111-111111111111';
@@ -12,7 +14,7 @@ const GRAPH: WorkflowGraphDef = {
   name: 'n',
   nodes: [
     { key: 'e', kind: 'ENTRY' },
-    { key: 'a', kind: 'ACTION', action: { type: 'x' } },
+    { key: 'a', kind: 'ACTION', action: { type: 'notify.in-app' } },
     { key: 't', kind: 'TERMINAL', terminalReason: 'done' },
   ],
   edges: [
@@ -24,8 +26,23 @@ const GRAPH: WorkflowGraphDef = {
 const uniqueViolation = () =>
   new Prisma.PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: 'test' });
 
+/** GRAPH with its action node replaced. */
+const withAction = (action: WorkflowNodeDef['action']): WorkflowGraphDef => ({
+  ...GRAPH,
+  nodes: GRAPH.nodes.map((n) => (n.key === 'a' ? { ...n, action } : n)),
+});
+
+/** The details of the 422 a publish was refused with. */
+async function refusal(promise: Promise<unknown>): Promise<{ message: string; details: { code: string; nodeKey?: string; message: string }[] }> {
+  const error = await promise.catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(UnprocessableEntityException);
+  const body = (error as UnprocessableEntityException).getResponse() as { code: string; message: string; details: { code: string; message: string }[] };
+  expect(body.code).toBe('WORKFLOW_INVALID');
+  return body;
+}
+
 /** In-memory graph/version tables behind the subset of Prisma the registry uses. */
-function setup() {
+function setup(connections: string[] = []) {
   const graphs: { id: string; companyId: string | null; key: string; name: string; latestVersion: number }[] = [];
   const versions: { id: string; graphId: string; version: number; status: string; document: unknown }[] = [];
   const failNext: Error[] = [];
@@ -68,9 +85,14 @@ function setup() {
         return { ...graph, versions: latest };
       }),
     },
+    integrationConnection: {
+      findMany: jest.fn(async ({ where }: { where: { companyId: string; name: { in: string[] } } }) =>
+        connections.filter((name) => where.name.in.includes(name)).map((name) => ({ name })),
+      ),
+    },
     $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
   };
-  const service = new WorkflowRegistryService(prisma as unknown as PrismaService);
+  const service = new WorkflowRegistryService(prisma as unknown as PrismaService, new ActionRegistry(), new ConditionRegistry());
   return { service, prisma, graphs, versions, failNext };
 }
 
@@ -94,6 +116,69 @@ describe('WorkflowRegistryService.publish', () => {
       const details = ((error as UnprocessableEntityException).getResponse() as { details: { code: string }[] }).details;
       expect(details.every((d) => d.code === 'BAD_SHAPE')).toBe(true);
     }
+  });
+
+  it('refuses actions and conditions this release does not have, and parameters outside their contract', async () => {
+    const { service, prisma } = setup();
+    const typo = await refusal(service.publish(COMPANY, withAction({ type: 'notify.typo' })));
+    expect(typo.details).toEqual([expect.objectContaining({ code: 'UNKNOWN_ACTION', nodeKey: 'a' })]);
+    expect(typo.message).toBe('Cannot publish workflow "k": it has 1 error(s)');
+
+    const condition: WorkflowGraphDef = {
+      ...GRAPH,
+      nodes: [
+        { key: 'e', kind: 'ENTRY' },
+        { key: 'c', kind: 'CONDITION', condition: { type: 'invoice.typo' } },
+        { key: 'a', kind: 'ACTION', action: { type: 'approval', params: { approverRole: 'KING', note: 'x' } } },
+        { key: 't', kind: 'TERMINAL', terminalReason: 'done' },
+      ],
+      edges: [
+        { from: 'e', to: 'c' },
+        { from: 'c', to: 'a', when: true },
+        { from: 'c', to: 't', when: false },
+        { from: 'a', to: 't' },
+      ],
+    };
+    const codes = (await refusal(service.publish(COMPANY, condition))).details.map((d) => d.code);
+    expect(codes).toEqual(expect.arrayContaining(['UNKNOWN_CONDITION', 'UNKNOWN_ROLE']));
+
+    const param = await refusal(service.publish(COMPANY, withAction({ type: 'webhook', params: { url: 'https://hooks.example.com/in', retries: 3, headers: 'x' } })));
+    expect(param.details.map((d) => d.code).sort()).toEqual(['BAD_PARAM', 'UNKNOWN_PARAM']);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('refuses a webhook that carries a credential instead of naming a vault secret', async () => {
+    const { service, prisma } = setup();
+    const inline = withAction({ type: 'webhook', params: { url: 'https://hooks.example.com/in', headers: { Authorization: 'Bearer abc123' } } });
+    expect((await refusal(service.publish(COMPANY, inline))).details).toEqual([expect.objectContaining({ code: 'PLAINTEXT_CREDENTIAL', nodeKey: 'a' })]);
+    const query = withAction({ type: 'webhook', params: { url: 'https://hooks.example.com/in?api_key=abc123' } });
+    expect((await refusal(service.publish(COMPANY, query))).details.map((d) => d.code)).toEqual(['PLAINTEXT_CREDENTIAL']);
+    const both = withAction({ type: 'webhook', params: { connection: 'erp', url: 'https://erp.example.com' } });
+    expect((await refusal(service.publish(COMPANY, both))).details.map((d) => d.code)).toEqual(['BAD_WEBHOOK']);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+
+    const vaulted = withAction({ type: 'webhook', params: { url: 'https://hooks.example.com/in', headers: { Authorization: 'Bearer {{secret:HOOK_TOKEN}}' } } });
+    await expect(service.publish(COMPANY, vaulted)).resolves.toMatchObject({ version: 1 });
+  });
+
+  it("publishes a webhook only through one of the company's own connections", async () => {
+    const { service, prisma } = setup(['erp']);
+    const missing = await refusal(service.publish(COMPANY, withAction({ type: 'webhook', params: { connection: 'crm', path: '/orders' } })));
+    expect(missing.details).toEqual([expect.objectContaining({ code: 'UNKNOWN_CONNECTION', message: 'No connection named crm' })]);
+    expect(prisma.integrationConnection.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { companyId: COMPANY, name: { in: ['crm'] } } }));
+
+    await expect(service.publish(COMPANY, withAction({ type: 'webhook', params: { connection: 'erp', path: '/orders' } }))).resolves.toMatchObject({ version: 1 });
+
+    // A system default runs for every tenant, so it cannot name a company's connection.
+    prisma.integrationConnection.findMany.mockClear();
+    const system = await refusal(service.publish(null, withAction({ type: 'webhook', params: { connection: 'erp', path: '/orders' } })));
+    expect(system.details.map((d) => d.code)).toEqual(['UNKNOWN_CONNECTION']);
+    expect(prisma.integrationConnection.findMany).not.toHaveBeenCalled();
+  });
+
+  it('accepts every system default it seeds', async () => {
+    const { service } = setup();
+    for (const def of SYSTEM_WORKFLOWS) await expect(service.publish(null, def)).resolves.toMatchObject({ version: 1 });
   });
 
   it('numbers versions 1, 2, … per graph and never mutates an earlier one', async () => {

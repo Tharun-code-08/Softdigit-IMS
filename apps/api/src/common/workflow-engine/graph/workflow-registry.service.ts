@@ -1,12 +1,23 @@
 import { ConflictException, Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
+import { ActionRegistry } from '../plugins/action-registry';
+import { ConditionRegistry } from '../plugins/condition-registry';
 import { approvalGateErrors, compileWorkflow } from './workflow-compiler';
-import { CompiledWorkflow, WorkflowGraphDef } from './graph-types';
+import { CompileError, CompiledWorkflow, WorkflowGraphDef } from './graph-types';
 import { SYSTEM_WORKFLOWS } from './default-workflows';
+import { connectionNames, workflowNodeErrors } from './workflow-validation';
 
 function isUniqueViolation(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+}
+
+function invalid(def: WorkflowGraphDef, errors: readonly CompileError[], summary = `it has ${errors.length} error(s)`) {
+  return new UnprocessableEntityException({
+    code: 'WORKFLOW_INVALID',
+    message: `Cannot publish workflow "${String(def?.key)}": ${summary}`,
+    details: errors,
+  });
 }
 
 export interface PublishedWorkflow {
@@ -35,7 +46,11 @@ export class WorkflowRegistryService {
   private static readonly PUBLISH_ATTEMPTS = 2;
   private readonly publishedCache = new Map<string, { at: number; value: PublishedWorkflow | null }>();
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly actions: ActionRegistry,
+    private readonly conditions: ConditionRegistry,
+  ) {}
 
   /** Seed/refresh the system default graphs. Idempotent; safe on every boot. */
   async seedSystemWorkflows(): Promise<void> {
@@ -53,32 +68,26 @@ export class WorkflowRegistryService {
   }
 
   /**
-   * Compile + publish a new immutable version of a graph.
+   * Compile, check and publish a new immutable version of a graph. Every path
+   * that publishes comes through here: the tenant route, the platform admin's
+   * routes and the system defaults.
    *
-   * An invalid graph is refused with 422 WORKFLOW_INVALID carrying every
-   * compiler error. Concurrent publishes of one graph are serialised by the row
-   * lock the version increment takes; a unique-key race that still slips
-   * through (two first publishes both creating the graph row) is retried once,
-   * then reported as 409 WORKFLOW_PUBLISH_CONFLICT.
+   * A graph that does not compile, has an approval with no gate, uses an action
+   * or condition this release does not have (or parameters outside its
+   * contract), carries a plaintext credential, or names a connection its
+   * company does not have, is refused with 422 WORKFLOW_INVALID and every error
+   * found. Concurrent publishes of one graph are serialised by the row lock the
+   * version increment takes; a unique-key race that still slips through (two
+   * first publishes both creating the graph row) is retried once, then reported
+   * as 409 WORKFLOW_PUBLISH_CONFLICT.
    */
   async publish(companyId: string | null, def: WorkflowGraphDef): Promise<PublishedWorkflow> {
     const compiled = compileWorkflow(def);
-    if (!compiled.ok) {
-      throw new UnprocessableEntityException({
-        code: 'WORKFLOW_INVALID',
-        message: `Cannot publish workflow "${String(def?.key)}": it has ${compiled.errors.length} error(s)`,
-        details: compiled.errors,
-      });
-    }
+    if (!compiled.ok) throw invalid(def, compiled.errors);
 
-    const gateErrors = approvalGateErrors(def);
-    if (gateErrors.length) {
-      throw new UnprocessableEntityException({
-        code: 'WORKFLOW_INVALID',
-        message: `Cannot publish workflow "${String(def?.key)}": it has ${gateErrors.length} error(s)`,
-        details: gateErrors,
-      });
-    }
+    const errors = [...approvalGateErrors(def), ...workflowNodeErrors(def, { actions: this.actions, conditions: this.conditions })];
+    if (errors.length) throw invalid(def, errors);
+    await this.assertConnectionsExist(companyId, def);
 
     let published: PublishedWorkflow | undefined;
     for (let attempt = 1; !published; attempt++) {
@@ -99,6 +108,32 @@ export class WorkflowRegistryService {
     // to a system default that just changed).
     this.publishedCache.clear();
     return published;
+  }
+
+  /**
+   * Every connection a webhook node names must exist for this company, looked up
+   * under the caller's tenant context. Connections belong to a company, so a
+   * system default, which runs for every tenant, cannot name one.
+   */
+  private async assertConnectionsExist(companyId: string | null, def: WorkflowGraphDef): Promise<void> {
+    const names = connectionNames(def);
+    if (!names.length) return;
+    if (companyId === null) {
+      throw invalid(
+        def,
+        names.map((name) => ({ code: 'UNKNOWN_CONNECTION', message: `A system workflow cannot use connection ${name}: connections belong to a company` })),
+        'a system workflow cannot use a connection',
+      );
+    }
+    const found = await this.prisma.integrationConnection.findMany({ where: { companyId, name: { in: names } }, select: { name: true } });
+    const missing = names.filter((name) => !found.some((row) => row.name === name));
+    if (missing.length) {
+      throw invalid(
+        def,
+        missing.map((name) => ({ code: 'UNKNOWN_CONNECTION', message: `No connection named ${name}` })),
+        `unknown connection(s) ${missing.join(', ')}`,
+      );
+    }
   }
 
   private writeVersion(companyId: string | null, def: WorkflowGraphDef, workflow: CompiledWorkflow): Promise<PublishedWorkflow> {

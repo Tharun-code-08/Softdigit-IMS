@@ -11,7 +11,7 @@ const GRAPH: Omit<WorkflowGraphDef, 'key'> = {
   name: 'E2E publish',
   nodes: [
     { key: 'e', kind: 'ENTRY' },
-    { key: 'a', kind: 'ACTION', action: { type: 'x' } },
+    { key: 'a', kind: 'ACTION', action: { type: 'notify.in-app' } },
     { key: 't', kind: 'TERMINAL', terminalReason: 'done' },
   ],
   edges: [
@@ -19,6 +19,8 @@ const GRAPH: Omit<WorkflowGraphDef, 'key'> = {
     { from: 'a', to: 't' },
   ],
 };
+
+const withAction = (action: Record<string, unknown>) => ({ ...GRAPH, nodes: GRAPH.nodes.map((n) => (n.key === 'a' ? { ...n, action } : n)) });
 
 /** Publishing a workflow graph: compile errors are 422, and concurrent publishes get distinct versions (#244). */
 describe('Workflow publish (e2e)', () => {
@@ -51,6 +53,25 @@ describe('Workflow publish (e2e)', () => {
 
     const ok = unwrap<{ version: number }>((await api.post(`/api/v1/workflow-engine/workflows/${key}/publish`).send(GRAPH).expect(201)).body);
     expect(ok.version).toBe(1);
+  });
+
+  it("checks a tenant's own publish the way the platform's is checked", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const url = `/api/v1/workflow-engine/workflows/e2e-checked-${Date.now()}/publish`;
+    const refused = async (action: Record<string, unknown>, code: string) => {
+      const res = await api.post(url).send(withAction(action));
+      expect(res.status).toBe(422);
+      expect(JSON.stringify(res.body)).toContain(code);
+    };
+
+    await refused({ type: 'fax.send' }, 'UNKNOWN_ACTION');
+    await refused({ type: 'webhook', params: { url: 'https://hooks.example.com/in', retries: 3 } }, 'UNKNOWN_PARAM');
+    await refused({ type: 'webhook', params: { url: 'https://hooks.example.com/in', headers: { Authorization: 'Bearer inline-token' } } }, 'PLAINTEXT_CREDENTIAL');
+    await refused({ type: 'webhook', params: { connection: 'no-such-connection', path: '/orders' } }, 'UNKNOWN_CONNECTION');
+    // Nothing was stored for any of them.
+    await api.get(url.replace(/\/publish$/, '')).expect(200).expect((res) => expect(unwrap(res.body)).toBeNull());
   });
 
   it('gives concurrent publishes of one graph distinct, consecutive versions', async () => {
