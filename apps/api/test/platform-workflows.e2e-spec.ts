@@ -105,7 +105,7 @@ describe('Platform workflow admin (e2e)', () => {
     const { warnings } = await create(tenant.companyId, gated);
     expect(warnings).toEqual(
       expect.arrayContaining([
-        expect.stringContaining('runs automatically'),
+        expect.stringContaining('names no trigger, so nothing starts it'),
         expect.stringContaining('"crm.update" runs as a connector'),
       ]),
     );
@@ -140,6 +140,44 @@ describe('Platform workflow admin (e2e)', () => {
 
     const clean = await create(tenant.companyId, { ...graph, key: DUNNING_KEY });
     expect(clean.warnings).toEqual([]);
+  });
+
+  it('starts workflows on versioned triggers, and says which ones are wired', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const tenant = await seedWorkflowMasterData(app);
+    const triggers = unwrap<Array<{ type: string; executable: boolean; version: number; workflowKey: string | null }>>(
+      (await admin().get(`/api/v1/platform/tenants/${tenant.companyId}/workflows/triggers`).expect(200)).body,
+    );
+    expect(triggers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'invoice.due', executable: true, version: 1, workflowKey: DUNNING_KEY }),
+        expect.objectContaining({ type: 'stock.fell-below-minimum', executable: false, workflowKey: null }),
+      ]),
+    );
+    await authed(app, tenant.token).get(`/api/v1/platform/tenants/${tenant.companyId}/workflows/triggers`).expect(403);
+
+    // A deferred trigger is accepted, with a warning that nothing starts the workflow yet.
+    const restock = await create(tenant.companyId, { ...approvalGraph(), key: key(), trigger: { type: 'stock.fell-below-minimum', version: 1 } });
+    expect(restock.warnings).toEqual(expect.arrayContaining([expect.stringContaining('"stock.fell-below-minimum" trigger is not wired yet')]));
+    // invoice.due starts only invoice-dunning; unknown triggers and versions are refused.
+    for (const [trigger, code] of [
+      [{ type: 'invoice.due' }, 'TRIGGER_KEY'],
+      [{ type: 'order.shipped' }, 'UNKNOWN_TRIGGER'],
+      [{ type: 'invoice.paid', version: 9 }, 'TRIGGER_VERSION'],
+    ] as const) {
+      const res = await admin().post(url(tenant.companyId)).send({ ...approvalGraph(), key: key(), trigger });
+      expect(res.status).toBe(422);
+      expect(JSON.stringify(res.body)).toContain(code);
+    }
+
+    // The dunning workflow names its trigger; a copy under another key drops it, since nothing would start it.
+    const dunning = await create(tenant.companyId, { ...approvalGraph(), key: DUNNING_KEY, trigger: { type: 'invoice.due', version: 1 } });
+    expect(dunning.warnings).toEqual([]);
+    const copy = unwrap<Workflow & { document: { trigger?: unknown } }>(
+      (await admin().post(`${url(tenant.companyId)}/${dunning.id}/clone`).send({ key: key() }).expect(201)).body,
+    );
+    expect(copy.document.trigger).toBeUndefined();
+    expect(copy.warnings).toEqual(expect.arrayContaining([expect.stringContaining('names no trigger')]));
   });
 
   it('versions updates, and manages only the tenant\'s own graphs', async () => {

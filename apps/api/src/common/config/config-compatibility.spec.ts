@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { ActionRegistry } from '../workflow-engine/plugins/action-registry';
 import { ConditionRegistry } from '../workflow-engine/plugins/condition-registry';
+import { TriggerRegistry } from '../workflow-engine/plugins/trigger-registry';
 import { CompatibilityScan, checkSnapshot, checkWorkflowDocument, currentRelease, readSnapshot, reconcileSnapshot, scanBlocksDeploy } from './config-compatibility';
 import { PublishedSnapshot, compileSnapshot } from './config-snapshot';
 import { MODULE_KEYS } from './module-registry';
@@ -191,6 +192,25 @@ describe('workflow versions against this release', () => {
     expect(r).toMatchObject({ status: 'degraded', issues: [expect.objectContaining({ path: 'nodes.act.action.params.urll' })] });
     expect(checkWorkflowDocument(doc({ type: 'crm.update' }), catalog).notes).toEqual(['nodes.act.action: "crm.update" is not implemented yet and does nothing']);
     expect(checkWorkflowDocument({ nodes: 'x' }, catalog).status).toBe('incompatible');
+  });
+
+  it('checks the trigger a stored workflow names, when the catalog has triggers', () => {
+    const withTriggers = { ...catalog, triggers: new TriggerRegistry() };
+    const ok = doc({ type: 'notify.customer' });
+    expect(checkWorkflowDocument({ ...ok, trigger: { type: 'invoice.due', version: 1 } }, withTriggers)).toMatchObject({ status: 'compatible', notes: [] });
+    // A trigger this release does not have starts nothing: incompatible.
+    const gone = checkWorkflowDocument({ ...ok, trigger: { type: 'order.shipped' } }, withTriggers);
+    expect(gone).toMatchObject({ status: 'incompatible', issues: [expect.objectContaining({ path: 'trigger' })] });
+    // Written for another version of a trigger, or with parameters it does not take: degraded.
+    expect(checkWorkflowDocument({ ...ok, trigger: { type: 'invoice.due', version: 2 } }, withTriggers)).toMatchObject({
+      status: 'degraded',
+      issues: [expect.objectContaining({ path: 'trigger.version', message: expect.stringMatching(/version 1 in this release; this workflow was written for version 2/) })],
+    });
+    expect(checkWorkflowDocument({ ...ok, trigger: { type: 'invoice.due', params: { days: 1 } } }, withTriggers).issues.map((i) => i.path)).toEqual(['trigger.params.days']);
+    // A deferred trigger is noted, as a placeholder action is.
+    expect(checkWorkflowDocument({ ...ok, trigger: { type: 'invoice.paid' } }, withTriggers).notes).toEqual(['trigger: "invoice.paid" is not wired yet; nothing starts this workflow']);
+    // Without triggers in the catalog (older callers), the trigger is not checked.
+    expect(checkWorkflowDocument({ ...ok, trigger: { type: 'order.shipped' } }, catalog).status).toBe('compatible');
   });
 
   it('blocks a deploy on anything incompatible, and on degraded items when strict', () => {

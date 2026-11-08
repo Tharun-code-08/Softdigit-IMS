@@ -1,12 +1,67 @@
 import { RoleName } from '@prisma/client';
 import { plaintextCredentialFindings } from '@/modules/secret-vault/secret-vault.service';
 import { validateParams, type Contract } from '../plugins/contract';
+import type { WorkflowTrigger } from '../plugins/trigger-registry';
 import type { CompileError, WorkflowGraphDef } from './graph-types';
 
 /** The actions and conditions this release has, with the contract each one takes. */
 export interface WorkflowCatalog {
   readonly actions: { has(type: string): boolean; contractOf(type: string): Contract | undefined };
   readonly conditions: { has(type: string): boolean; contractOf(type: string): Contract | undefined };
+}
+
+/** The triggers this release has (TriggerRegistry). */
+export interface TriggerCatalog {
+  get(type: string): WorkflowTrigger | undefined;
+  forKey(key: string): WorkflowTrigger | undefined;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * The trigger a workflow names, checked against this release (#190): it must
+ * exist, its parameters must fit its contract, a version it names must be the
+ * one this release has, and a trigger tied to a workflow key (invoice.due runs
+ * "invoice-dunning") must be used by that key. A workflow that names none runs
+ * on the trigger its key implies, if any.
+ */
+export function workflowTriggerErrors(def: WorkflowGraphDef, triggers: TriggerCatalog): CompileError[] {
+  const spec: unknown = def.trigger;
+  if (spec === undefined) return [];
+  if (!isObject(spec) || typeof spec.type !== 'string' || !spec.type) {
+    return [{ code: 'BAD_TRIGGER', message: 'trigger needs a string "type"' }];
+  }
+  if (spec.version !== undefined && !Number.isInteger(spec.version)) {
+    return [{ code: 'BAD_TRIGGER', message: 'trigger.version must be an integer' }];
+  }
+  if (spec.params !== undefined && !isObject(spec.params)) {
+    return [{ code: 'BAD_TRIGGER', message: 'trigger.params must be an object' }];
+  }
+  const trigger = triggers.get(spec.type);
+  if (!trigger) return [{ code: 'UNKNOWN_TRIGGER', message: `Unknown trigger "${spec.type}"` }];
+  const errors: CompileError[] = [];
+  if (spec.version !== undefined && spec.version !== trigger.contract.version) {
+    errors.push({
+      code: 'TRIGGER_VERSION',
+      message: `Trigger "${spec.type}" is version ${trigger.contract.version} in this release; the workflow was written for version ${String(spec.version)}`,
+    });
+  }
+  if (trigger.workflowKey && trigger.workflowKey !== def.key) {
+    errors.push({ code: 'TRIGGER_KEY', message: `Trigger "${spec.type}" starts only the workflow "${trigger.workflowKey}"` });
+  }
+  const implied = triggers.forKey(def.key);
+  if (implied && implied.type !== spec.type) {
+    errors.push({ code: 'TRIGGER_KEY', message: `The workflow "${def.key}" is started by the "${implied.type}" trigger` });
+  }
+  errors.push(
+    ...validateParams(trigger.contract, spec.params as Record<string, unknown> | undefined, `Trigger "${spec.type}"`).map((i) => ({ code: i.code, message: i.message })),
+  );
+  return errors;
+}
+
+/** The trigger a workflow runs on: the one it names, else the one its key implies. */
+export function effectiveTrigger(def: Pick<WorkflowGraphDef, 'key' | 'trigger'>, triggers: TriggerCatalog): WorkflowTrigger | undefined {
+  return typeof def.trigger?.type === 'string' ? triggers.get(def.trigger.type) : triggers.forKey(def.key);
 }
 
 const ROLES = new Set<unknown>(Object.values(RoleName));

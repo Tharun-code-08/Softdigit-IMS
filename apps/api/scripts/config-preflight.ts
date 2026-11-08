@@ -22,6 +22,7 @@ import { join } from 'path';
 import { scanBlocksDeploy, scanCompatibility, type CompatibilityScan } from '../src/common/config/config-compatibility';
 import { ActionRegistry } from '../src/common/workflow-engine/plugins/action-registry';
 import { ConditionRegistry } from '../src/common/workflow-engine/plugins/condition-registry';
+import { TriggerRegistry } from '../src/common/workflow-engine/plugins/trigger-registry';
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -59,7 +60,7 @@ async function main() {
   try {
     // Real actions are registered (never executed) so their contracts are checked.
     const unused = {} as never;
-    const catalog = { actions: new ActionRegistry(unused, unused, unused), conditions: new ConditionRegistry() };
+    const catalog = { actions: new ActionRegistry(unused, unused, unused), conditions: new ConditionRegistry(), triggers: new TriggerRegistry() };
     const scan = await scanCompatibility(prisma, catalog);
     print(scan);
     const json = arg('--json');

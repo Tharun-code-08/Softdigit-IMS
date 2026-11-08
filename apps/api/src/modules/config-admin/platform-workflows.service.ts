@@ -5,13 +5,13 @@ import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import type { WorkflowGraphDef } from '../../common/workflow-engine/graph/graph-types';
 import { WorkflowRegistryService } from '../../common/workflow-engine/graph/workflow-registry.service';
+import { effectiveTrigger } from '../../common/workflow-engine/graph/workflow-validation';
 import { ActionRegistry } from '../../common/workflow-engine/plugins/action-registry';
 import { ConditionRegistry } from '../../common/workflow-engine/plugins/condition-registry';
+import { TriggerRegistry } from '../../common/workflow-engine/plugins/trigger-registry';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PlatformAuditService } from '../platform/platform-audit.service';
 
-/** The only graph the engine runs on its own today (GraphDunningExecutor). */
-const EXECUTED_KEY = 'invoice-dunning';
 /** The only action type that sweep carries out; others are logged and skipped. */
 const EXECUTED_ACTIONS = new Set(['notify.customer', 'approval']);
 const KEY = /^[a-z0-9][a-z0-9-]{1,79}$/;
@@ -19,6 +19,8 @@ const KEY_MESSAGE = 'Must be 2-80 lowercase letters, digits or hyphens';
 
 const graphBody = z.object({
   name: z.string().trim().min(1).max(200),
+  // Checked against the trigger registry when the graph is published (#190).
+  trigger: z.record(z.string(), z.unknown()).optional(),
   nodes: z.array(z.record(z.string(), z.unknown())),
   edges: z.array(z.record(z.string(), z.unknown())),
 });
@@ -53,6 +55,7 @@ export class PlatformWorkflowsService {
     private readonly registry: WorkflowRegistryService,
     private readonly actions: ActionRegistry,
     private readonly conditions: ConditionRegistry,
+    private readonly triggers: TriggerRegistry,
     private readonly platformAudit: PlatformAuditService,
   ) {}
 
@@ -123,7 +126,10 @@ export class PlatformWorkflowsService {
     return this.inTenant(targetId, async () => {
       await this.assertKeyFree(targetId, key);
       const document = source.versions[0].document as unknown as WorkflowGraphDef;
-      const def = { ...document, key, name: input.name ?? source.name };
+      const { trigger, ...rest } = { ...document, key, name: input.name ?? source.name };
+      // A trigger tied to the source's key (invoice.due runs "invoice-dunning") cannot start a copy under another key.
+      const tiedTo = typeof trigger?.type === 'string' ? this.triggers.get(trigger.type)?.workflowKey : undefined;
+      const def: WorkflowGraphDef = tiedTo && tiedTo !== key ? rest : { ...rest, ...(trigger ? { trigger } : {}) };
       return this.save(targetId, def, actor, `cloned from ${source.key}`);
     });
   }
@@ -138,8 +144,11 @@ export class PlatformWorkflowsService {
   /** What a valid graph won't do once saved, so nobody discovers it in production. */
   private warnings(def: WorkflowGraphDef): string[] {
     const warnings: string[] = [];
-    if (def.key !== EXECUTED_KEY) {
-      warnings.push(`Only "${EXECUTED_KEY}" runs automatically today. This workflow can be simulated, but nothing starts it.`);
+    const trigger = effectiveTrigger(def, this.triggers);
+    if (!trigger) {
+      warnings.push('This workflow names no trigger, so nothing starts it. It can be simulated. Triggers: GET …/workflows/triggers.');
+    } else if (!trigger.executable) {
+      warnings.push(`The "${trigger.type}" trigger is not wired yet, so nothing starts this workflow. It can be simulated.`);
     }
     for (const node of def.nodes) {
       const type = node.action?.type;
@@ -158,6 +167,11 @@ export class PlatformWorkflowsService {
   /** Every condition a workflow node can use, with its version and parameters (#190). */
   conditionCatalog() {
     return this.conditions.describe();
+  }
+
+  /** Every trigger a workflow can start on: its version and parameters, the key it starts, and whether it is wired yet (#190). */
+  triggerCatalog() {
+    return this.triggers.describe();
   }
 
   /** Every action a workflow node can use: what kind it is and whether it actually runs (#190). */

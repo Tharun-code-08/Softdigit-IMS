@@ -3,10 +3,11 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ActionRegistry } from '../plugins/action-registry';
 import { ConditionRegistry } from '../plugins/condition-registry';
+import { TriggerRegistry } from '../plugins/trigger-registry';
 import { approvalGateErrors, compileWorkflow } from './workflow-compiler';
 import { CompileError, CompiledWorkflow, WorkflowGraphDef } from './graph-types';
 import { SYSTEM_WORKFLOWS } from './default-workflows';
-import { connectionNames, workflowNodeErrors } from './workflow-validation';
+import { connectionNames, workflowNodeErrors, workflowTriggerErrors } from './workflow-validation';
 
 function isUniqueViolation(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
@@ -50,6 +51,7 @@ export class WorkflowRegistryService {
     private readonly prisma: PrismaService,
     private readonly actions: ActionRegistry,
     private readonly conditions: ConditionRegistry,
+    private readonly triggers: TriggerRegistry,
   ) {}
 
   /** Seed/refresh the system default graphs. Idempotent; safe on every boot. */
@@ -72,11 +74,11 @@ export class WorkflowRegistryService {
    * that publishes comes through here: the tenant route, the platform admin's
    * routes and the system defaults.
    *
-   * A graph that does not compile, has an approval with no gate, uses an action
-   * or condition this release does not have (or parameters outside its
-   * contract), carries a plaintext credential, or names a connection its
-   * company does not have, is refused with 422 WORKFLOW_INVALID and every error
-   * found. Concurrent publishes of one graph are serialised by the row lock the
+   * A graph that does not compile, has an approval with no gate, names a
+   * trigger, action or condition this release does not have (or parameters or a
+   * version outside its contract), carries a plaintext credential, or names a
+   * connection its company does not have, is refused with 422 WORKFLOW_INVALID
+   * and every error found. Concurrent publishes of one graph are serialised by the row lock the
    * version increment takes; a unique-key race that still slips through (two
    * first publishes both creating the graph row) is retried once, then reported
    * as 409 WORKFLOW_PUBLISH_CONFLICT.
@@ -85,7 +87,11 @@ export class WorkflowRegistryService {
     const compiled = compileWorkflow(def);
     if (!compiled.ok) throw invalid(def, compiled.errors);
 
-    const errors = [...approvalGateErrors(def), ...workflowNodeErrors(def, { actions: this.actions, conditions: this.conditions })];
+    const errors = [
+      ...workflowTriggerErrors(def, this.triggers),
+      ...approvalGateErrors(def),
+      ...workflowNodeErrors(def, { actions: this.actions, conditions: this.conditions }),
+    ];
     if (errors.length) throw invalid(def, errors);
     await this.assertConnectionsExist(companyId, def);
 

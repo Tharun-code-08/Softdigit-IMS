@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import type { PrismaService } from '@/prisma/prisma.service';
 import { ActionRegistry } from '../plugins/action-registry';
 import { ConditionRegistry } from '../plugins/condition-registry';
+import { TriggerRegistry } from '../plugins/trigger-registry';
 import { INVOICE_DUNNING_GRAPH, SYSTEM_WORKFLOWS } from './default-workflows';
 import type { WorkflowGraphDef, WorkflowNodeDef } from './graph-types';
 import { WorkflowRegistryService } from './workflow-registry.service';
@@ -92,7 +93,7 @@ function setup(connections: string[] = []) {
     },
     $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
   };
-  const service = new WorkflowRegistryService(prisma as unknown as PrismaService, new ActionRegistry(), new ConditionRegistry());
+  const service = new WorkflowRegistryService(prisma as unknown as PrismaService, new ActionRegistry(), new ConditionRegistry(), new TriggerRegistry());
   return { service, prisma, graphs, versions, failNext };
 }
 
@@ -174,6 +175,25 @@ describe('WorkflowRegistryService.publish', () => {
     const system = await refusal(service.publish(null, withAction({ type: 'webhook', params: { connection: 'erp', path: '/orders' } })));
     expect(system.details.map((d) => d.code)).toEqual(['UNKNOWN_CONNECTION']);
     expect(prisma.integrationConnection.findMany).not.toHaveBeenCalled();
+  });
+
+  it('checks the trigger a graph names against this release', async () => {
+    const { service, prisma } = setup();
+    const codes = async (def: WorkflowGraphDef) => (await refusal(service.publish(COMPANY, def))).details.map((d) => d.code);
+    expect(await codes({ ...GRAPH, trigger: { type: 'invoice.typo' } })).toEqual(['UNKNOWN_TRIGGER']);
+    expect(await codes({ ...GRAPH, trigger: 'invoice.due' } as unknown as WorkflowGraphDef)).toEqual(['BAD_TRIGGER']);
+    expect(await codes({ ...GRAPH, trigger: { type: 'invoice.paid', version: 2 } })).toEqual(['TRIGGER_VERSION']);
+    expect(await codes({ ...GRAPH, trigger: { type: 'invoice.paid', params: { days: 3 } } })).toEqual(['UNKNOWN_PARAM']);
+    // A trigger tied to a key starts only that key, and that key only runs on it.
+    expect(await codes({ ...GRAPH, trigger: { type: 'invoice.due' } })).toEqual(['TRIGGER_KEY']);
+    expect(await codes({ ...GRAPH, key: 'invoice-dunning', trigger: { type: 'invoice.paid' } })).toEqual(['TRIGGER_KEY']);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+
+    // A deferred trigger is accepted (it just starts nothing yet), with or without its version.
+    await expect(service.publish(COMPANY, { ...GRAPH, trigger: { type: 'stock.fell-below-minimum', version: 1 } })).resolves.toMatchObject({ version: 1 });
+    // invoice-dunning saved before triggers existed names none, and keeps publishing.
+    await expect(service.publish(COMPANY, { ...GRAPH, key: 'invoice-dunning' })).resolves.toMatchObject({ version: 1 });
+    await expect(service.publish(COMPANY, { ...GRAPH, key: 'invoice-dunning', trigger: { type: 'invoice.due', version: 1 } })).resolves.toMatchObject({ version: 2 });
   });
 
   it('accepts every system default it seeds', async () => {
