@@ -4,7 +4,9 @@ import { resolveRolePermissions } from '../../common/auth/role-permissions';
 import { ConfigDraftService, DraftRevisionConflictException } from '../../common/config/config-draft.service';
 import { ConfigPublishService } from '../../common/config/config-publish.service';
 import { ConfigResolverService } from '../../common/config/config-resolver.service';
-import type { PublishedSnapshot } from '../../common/config/config-snapshot';
+import { checkSnapshot, readSnapshot } from '../../common/config/config-compatibility';
+import { ConfigIncompatibleException } from '../../common/config/config-snapshot';
+import { SnapshotIncompatibleError, schemaProblem } from '../../common/config/snapshot-migrations';
 import { BUSINESS_TEMPLATES, exportFromSnapshot, parseConfigExport, templateImport } from '../../common/config/config-transfer';
 import { z } from 'zod';
 import { MODULE_KEYS, MODULE_REGISTRY, ModuleKey, isModuleKey } from '../../common/config/module-registry';
@@ -212,8 +214,16 @@ export class ConfigAdminService {
     return this.inTenant(companyId, async () => {
       const row = await this.prisma.configVersion.findUnique({ where: { companyId_version: { companyId, version } } });
       if (!row) throw new NotFoundException(`Config version ${version} not found`);
+      // Exported in this release's format; a version it cannot read is refused with the reason.
+      let snapshot: ReturnType<typeof readSnapshot>['snapshot'];
+      try {
+        snapshot = readSnapshot(row.snapshot).snapshot;
+      } catch (err) {
+        if (!(err instanceof SnapshotIncompatibleError)) throw err;
+        throw new ConfigIncompatibleException(`Version ${version} cannot be exported from this release. ${err.message}`);
+      }
       await this.audit(actor, companyId, 'platform_config_export', 'ConfigVersion', row.id, { before: null, after: { version } });
-      return exportFromSnapshot(row.snapshot as unknown as PublishedSnapshot, new Date());
+      return exportFromSnapshot(snapshot, new Date());
     });
   }
 
@@ -284,21 +294,24 @@ export class ConfigAdminService {
     });
   }
 
+  /** Every published version; `readable` says whether this release can roll back to or export it (#202). */
   listVersions(companyId: string) {
-    return this.inTenant(companyId, async () =>
-      await this.prisma.configVersion.findMany({
+    return this.inTenant(companyId, async () => {
+      const rows = await this.prisma.configVersion.findMany({
         where: { companyId },
         orderBy: { version: 'desc' },
-        select: { id: true, version: true, schemaVersion: true, sourceVersion: true, changeNote: true, publishedBy: true, publishedAt: true },
-      }),
-    );
+        select: { id: true, version: true, schemaVersion: true, appVersion: true, sourceVersion: true, changeNote: true, publishedBy: true, publishedAt: true },
+      });
+      return rows.map((row) => ({ ...row, readable: schemaProblem(row.schemaVersion) === null }));
+    });
   }
 
   getVersion(companyId: string, version: number) {
     return this.inTenant(companyId, async () => {
       const row = await this.prisma.configVersion.findUnique({ where: { companyId_version: { companyId, version } } });
       if (!row) throw new NotFoundException(`Config version ${version} not found`);
-      return row;
+      // How this release reads it: compatible, migrated, degraded (with what was replaced) or incompatible.
+      return { ...row, compatibility: checkSnapshot(row.snapshot) };
     });
   }
 

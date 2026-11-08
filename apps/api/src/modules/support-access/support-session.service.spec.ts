@@ -25,6 +25,19 @@ describe('SupportSessionService', () => {
     expect(prisma.supportSession.update).toBeUndefined();
   });
 
+  it("lists an operator's sessions with the tenant's name", async () => {
+    const prisma = {
+      supportSession: {
+        findMany: jest.fn().mockResolvedValue([{ id: 's1', status: SupportSessionStatus.APPROVED, company: { id: 'c1', companyName: 'Acme Retail' }, approvedBy: null }]),
+        count: jest.fn().mockResolvedValue(1),
+      },
+    } as any;
+    const service = new SupportSessionService(prisma, audit, config);
+    const result = await service.listForOperator(operator, 1, 25);
+    expect(result).toEqual({ data: [{ id: 's1', status: SupportSessionStatus.APPROVED, company: { id: 'c1', name: 'Acme Retail' }, approvedBy: null }], pagination: { page: 1, limit: 25, total: 1 } });
+    expect(prisma.supportSession.findMany.mock.calls[0][0].include.company).toEqual({ select: { id: true, companyName: true } });
+  });
+
   it('expires a support session before granting any tenant scope', async () => {
     const prisma = {
       supportSession: {

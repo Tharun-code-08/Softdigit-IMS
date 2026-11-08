@@ -5,10 +5,13 @@ import { AuditService } from '../../modules/audit/audit.service';
 import { customFieldHasValues } from './custom-field.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { REDIS_CLIENT } from '../cache/redis.provider';
+import { readSnapshot, releaseInfo } from './config-compatibility';
 import { ConfigResolverService } from './config-resolver.service';
+import { SnapshotIncompatibleError } from './snapshot-migrations';
 import type { DraftImport } from './config-transfer';
 import {
   ConfigChange,
+  ConfigIncompatibleException,
   ConfigIssue,
   ConfigValidationException,
   ConfigVersionConflictException,
@@ -31,7 +34,12 @@ export type ConfigPreview = {
   changes: ConfigChange[];
 };
 
-export type PublishResult = { version: ConfigVersion; changes: ConfigChange[] };
+export type PublishResult = {
+  version: ConfigVersion;
+  changes: ConfigChange[];
+  /** A rollback to a version published under an older release: stored values this release replaced (#202). */
+  warnings?: ConfigIssue[];
+};
 
 const AUDITED_PATH_LIMIT = 50;
 
@@ -86,7 +94,7 @@ export class ConfigPublishService {
   async compileDraft(companyId: string): Promise<ConfigPreview> {
     const active = await this.activeVersion(companyId);
     const { snapshot, issues } = await this.compile(this.prisma, companyId, await this.loadDrafts(this.prisma, companyId), active);
-    return { baseVersion: active?.version ?? 0, snapshot, issues, changes: diffSnapshots(snapshotOf(active), snapshot) };
+    return { baseVersion: active?.version ?? 0, snapshot, issues, changes: diffSnapshots(snapshotForDiff(active), snapshot) };
   }
 
   async publish(args: {
@@ -103,11 +111,12 @@ export class ConfigPublishService {
           version: snapshot.version,
           schemaVersion: snapshot.schemaVersion,
           snapshot: snapshot as unknown as Prisma.InputJsonValue,
+          appVersion: releaseInfo().appVersion,
           changeNote: args.note ?? null,
           publishedBy: args.actorId,
         },
       });
-      return { version, changes: diffSnapshots(snapshotOf(active), snapshot) };
+      return { version, changes: diffSnapshots(snapshotForDiff(active), snapshot) };
     });
     await this.afterCommit(args.companyId, args.actorId, args.expectedBaseVersion, result);
     return result;
@@ -127,16 +136,35 @@ export class ConfigPublishService {
       });
       if (!target) throw new NotFoundException(`Config version ${args.targetVersion} not found`);
 
-      const drafts = draftsFromSnapshot(snapshotOf(target)!);
-      const fields = customFieldDraftsFromSnapshot(snapshotOf(target)!);
+      // A version published under another release is read the way this release
+      // reads it: upgraded, with values it no longer accepts replaced (reported back).
+      let restored: ReturnType<typeof readSnapshot>;
+      try {
+        restored = readSnapshot(target.snapshot);
+      } catch (err) {
+        if (!(err instanceof SnapshotIncompatibleError)) throw err;
+        throw new ConfigIncompatibleException(`Version ${target.version} cannot be restored on this release. ${err.message}`);
+      }
+      const drafts = draftsFromSnapshot(restored.snapshot);
+      const fields = customFieldDraftsFromSnapshot(restored.snapshot);
       await this.assertFieldTypesRestorable(tx, args.companyId, fields);
-      const { snapshot } = await this.compileOrThrow(tx, args.companyId, drafts, active, fields);
+      let snapshot: PublishedSnapshot;
+      try {
+        ({ snapshot } = await this.compileOrThrow(tx, args.companyId, drafts, active, fields));
+      } catch (err) {
+        if (!(err instanceof ConfigValidationException)) throw err;
+        throw new ConfigIncompatibleException(
+          `Version ${target.version} no longer validates on this release. Publish a corrected version from the draft instead.`,
+          err.details,
+        );
+      }
       const version = await tx.configVersion.create({
         data: {
           companyId: args.companyId,
           version: snapshot.version,
           schemaVersion: snapshot.schemaVersion,
           snapshot: snapshot as unknown as Prisma.InputJsonValue,
+          appVersion: releaseInfo().appVersion,
           sourceVersion: target.version,
           changeNote: args.note ?? `Rollback to version ${target.version}`,
           publishedBy: args.actorId,
@@ -155,7 +183,11 @@ export class ConfigPublishService {
         })),
       });
       await this.restoreCustomFields(tx, args.companyId, fields);
-      return { version, changes: diffSnapshots(snapshotOf(active), snapshot) };
+      return {
+        version,
+        changes: diffSnapshots(snapshotForDiff(active), snapshot),
+        ...(restored.report.issues.length ? { warnings: restored.report.issues } : {}),
+      };
     });
     await this.afterCommit(args.companyId, args.actorId, args.expectedBaseVersion, result);
     return result;
@@ -169,7 +201,12 @@ export class ConfigPublishService {
         where: { companyId_version: { companyId, version } },
       });
       if (!row) throw new NotFoundException(`Config version ${version} not found`);
-      return snapshotOf(row);
+      try {
+        return readSnapshot(row.snapshot).snapshot;
+      } catch (err) {
+        if (!(err instanceof SnapshotIncompatibleError)) throw err;
+        throw new ConfigIncompatibleException(`Version ${version} cannot be read on this release. ${err.message}`);
+      }
     };
     const [from, to] = await Promise.all([load(fromVersion), load(toVersion)]);
     return diffSnapshots(from, to ?? compileSnapshot([], new Set(), 0).snapshot);
@@ -276,7 +313,7 @@ export class ConfigPublishService {
   }
 
   private async afterCommit(companyId: string, actorId: string, baseVersion: number, result: PublishResult) {
-    const { version, changes } = result;
+    const { version, changes, warnings } = result;
     await this.audit.log({
       companyId,
       userId: actorId,
@@ -290,6 +327,8 @@ export class ConfigPublishService {
         changeNote: version.changeNote,
         changeCount: changes.length,
         changedPaths: changes.slice(0, AUDITED_PATH_LIMIT).map((c) => c.path),
+        appVersion: version.appVersion,
+        ...(warnings?.length ? { replacedOnRestore: warnings.slice(0, AUDITED_PATH_LIMIT).map((w) => `${w.path}: ${w.message}`) } : {}),
       },
     });
     this.resolver.invalidateLatest(companyId);
@@ -302,6 +341,17 @@ export class ConfigPublishService {
   }
 }
 
-function snapshotOf(row: ConfigVersion | null): PublishedSnapshot | null {
-  return row ? (row.snapshot as unknown as PublishedSnapshot) : null;
+/**
+ * The active version as this release reads it, to diff a new version against. A
+ * version this release cannot read (published by a newer release before a
+ * rollback) is diffed as if nothing were published: the publish itself still works.
+ */
+function snapshotForDiff(row: ConfigVersion | null): PublishedSnapshot | null {
+  if (!row) return null;
+  try {
+    return readSnapshot(row.snapshot).snapshot;
+  } catch (err) {
+    if (err instanceof SnapshotIncompatibleError) return null;
+    throw err;
+  }
 }

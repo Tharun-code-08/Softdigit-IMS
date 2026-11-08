@@ -119,6 +119,7 @@ step "Mobile typecheck" npm run typecheck --workspace=mobile
 # integration-tests.yml
 step "Migrate and seed" migrate_and_seed
 step "RLS enforced for the app role" rls_enforced
+step "Config compatibility preflight" env DATABASE_URL="$ADMIN_DATABASE_URL" npm run -s config:preflight --workspace=api
 step "API e2e" env NODE_ENV='test' npm run test:e2e --workspace=api -- --forceExit
 step "API e2e (strict tenant context)" env NODE_ENV='test' TENANT_CONTEXT_MODE=strict npm run test:e2e --workspace=api -- --forceExit
 if [ "$skip_playwright" = 0 ]; then

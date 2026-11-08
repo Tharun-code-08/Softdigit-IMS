@@ -1,0 +1,267 @@
+{
+  "schemaVersion": 1,
+  "version": 12,
+  "company": {
+    "dashboard": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "companies": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "plants": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "storage-locations": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "products": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [
+          "hsnCode"
+        ],
+        "hiddenFields": [
+          "drawingReference"
+        ]
+      }
+    },
+    "suppliers": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "customers": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "rfqs": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "contracts": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "purchase-orders": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [
+          "remarks"
+        ],
+        "hiddenFields": [
+          "rfqId"
+        ]
+      }
+    },
+    "goods-receipts": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "returns": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "supplier-portal": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "supplier-bills": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "supplier-payments": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "sales-quotations": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "sales": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "goods-issues": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "invoices": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "eway-bills": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "payments": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "stock-transfers": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "warehouse": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "reports": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "notifications": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "approvals": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "barcode-print": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "settings": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    },
+    "upgrade": {
+      "enabled": true,
+      "config": {
+        "mandatoryFields": [],
+        "hiddenFields": []
+      }
+    }
+  },
+  "shops": {
+    "22222222-2222-4222-8222-222222222222": {
+      "sales": {
+        "enabled": false,
+        "config": {}
+      },
+      "returns": {
+        "enabled": false,
+        "config": {}
+      }
+    }
+  },
+  "customFields": {
+    "customers": [
+      {
+        "fieldKey": "loyalty_tier",
+        "label": "Loyalty tier",
+        "fieldType": "text",
+        "required": false,
+        "searchable": false,
+        "readRoles": [],
+        "writeRoles": [],
+        "sortOrder": 0
+      }
+    ],
+    "products": [
+      {
+        "fieldKey": "grade",
+        "label": "Grade",
+        "fieldType": "select",
+        "options": [
+          {
+            "value": "a",
+            "label": "A"
+          },
+          {
+            "value": "b",
+            "label": "B"
+          }
+        ],
+        "required": false,
+        "searchable": true,
+        "readRoles": [],
+        "writeRoles": [
+          "OWNER"
+        ],
+        "sortOrder": 1
+      }
+    ]
+  }
+}

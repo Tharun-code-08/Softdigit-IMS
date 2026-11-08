@@ -27,6 +27,12 @@ configured) the public HTTPS endpoint.
 The deployment script rolls code and builds back if a deploy fails. Database
 migrations are not rolled back; migrations must be backward compatible.
 
+After migrations and before the restart, the deploy runs the configuration
+compatibility preflight (`npm run config:preflight -w apps/api`). If the new
+release cannot read a tenant's active configuration or run a workflow version in
+use, the deploy stops and the old release keeps serving. See
+`docs/config-compatibility.md`; `CONFIG_PREFLIGHT=warn` reports without stopping.
+
 ## GitHub Actions configuration
 
 Configure these values under **Settings → Secrets and variables → Actions**.

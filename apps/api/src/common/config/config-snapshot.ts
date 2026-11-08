@@ -37,6 +37,20 @@ export class ConfigValidationException extends HttpException {
   }
 }
 
+/**
+ * Something stored or uploaded that this release cannot use as-is (E24 #202):
+ * written by a newer release, older than this release supports, or no longer
+ * valid here. `message` says what to do about it.
+ */
+export class ConfigIncompatibleException extends HttpException {
+  constructor(
+    message: string,
+    public readonly details: ConfigIssue[] = [],
+  ) {
+    super({ message, code: 'CONFIG_INCOMPATIBLE', details }, HttpStatus.UNPROCESSABLE_ENTITY);
+  }
+}
+
 export class ConfigVersionConflictException extends HttpException {
   constructor(expectedBaseVersion: number, activeVersion: number) {
     super(
@@ -196,7 +210,7 @@ export function validateDraftRow(row: DraftRow): ConfigIssue[] {
   return issues;
 }
 
-function dependencyIssues(prefix: string, isEnabled: (key: ModuleKey) => boolean): ConfigIssue[] {
+export function dependencyIssues(prefix: string, isEnabled: (key: ModuleKey) => boolean): ConfigIssue[] {
   const issues: ConfigIssue[] = [];
   for (const key of MODULE_KEYS) {
     if (!isEnabled(key)) continue;

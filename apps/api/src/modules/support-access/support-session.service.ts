@@ -66,10 +66,12 @@ export class SupportSessionService {
   async listForOperator(operator: RequestUser, page = 1, limit = 25) {
     const safePage = Math.max(1, page); const safeLimit = Math.min(100, Math.max(1, limit));
     const where = { operatorId: operator.id };
-    const [data, total] = await TenantContext.runWithSystemAccess(() => Promise.all([
-      this.prisma.supportSession.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (safePage - 1) * safeLimit, take: safeLimit, include: { company: { select: { id: true, name: true } }, approvedBy: { select: { id: true, name: true, email: true } } } }),
+    const [rows, total] = await TenantContext.runWithSystemAccess(() => Promise.all([
+      this.prisma.supportSession.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (safePage - 1) * safeLimit, take: safeLimit, include: { company: { select: { id: true, companyName: true } }, approvedBy: { select: { id: true, name: true, email: true } } } }),
       this.prisma.supportSession.count({ where }),
     ]));
+    // The web app shows the tenant as `company.name`; the column is company_name.
+    const data = rows.map(({ company, ...row }) => ({ ...row, company: company ? { id: company.id, name: company.companyName } : null }));
     return { data, pagination: { page: safePage, limit: safeLimit, total } };
   }
 
