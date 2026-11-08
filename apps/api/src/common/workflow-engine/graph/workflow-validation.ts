@@ -1,6 +1,7 @@
 import { RoleName } from '@prisma/client';
 import { plaintextCredentialFindings } from '@/modules/secret-vault/secret-vault.service';
 import { validateParams, type Contract } from '../plugins/contract';
+import { templateIssues } from '../plugins/payload-template';
 import type { WorkflowTrigger } from '../plugins/trigger-registry';
 import type { CompileError, WorkflowGraphDef } from './graph-types';
 
@@ -87,6 +88,11 @@ export function workflowNodeErrors(def: WorkflowGraphDef, catalog: WorkflowCatal
       }
       if (p.path !== undefined && (typeof p.path !== 'string' || !p.path.startsWith('/'))) {
         return [{ code: 'BAD_WEBHOOK', nodeKey: node.key, message: 'A webhook path starts with "/"' }];
+      }
+      // A body template: only known fields, no secrets, within size limits (#195).
+      if (p.body !== undefined) {
+        const issues = templateIssues(p.body);
+        if (issues.length) return issues.map((i) => ({ code: i.code, nodeKey: node.key, message: i.message }));
       }
       // A connection's path is checked as part of a URL, so a token in its query string is found too.
       const url = typeof p.connection === 'string' ? `https://connection.invalid${typeof p.path === 'string' ? p.path : ''}` : p.url;

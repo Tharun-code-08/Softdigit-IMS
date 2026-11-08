@@ -132,6 +132,7 @@ export class ConnectorRunnerConsumer implements EventConsumer {
         invoiceNumber: p.invoiceNumber,
         correlationId: envelope.correlationId,
         nodeKey: p.nodeKey,
+        workflowKey: p.workflowKey,
         workflowVersion: p.workflowVersion,
       },
     );

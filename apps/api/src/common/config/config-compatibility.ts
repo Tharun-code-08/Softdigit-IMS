@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import type { Contract } from '../workflow-engine/plugins/contract';
 import { validateParams } from '../workflow-engine/plugins/contract';
+import { templateIssues } from '../workflow-engine/plugins/payload-template';
 import { ConfigIssue, PublishedSnapshot, ShopModuleOverride, dependencyIssues } from './config-snapshot';
 import { customFieldIssues } from './custom-fields';
 import { MODULE_KEYS, MODULE_REGISTRY, ModuleKey, ModuleSettings, isModuleKey } from './module-registry';
@@ -301,6 +302,10 @@ export function checkWorkflowDocument(doc: unknown, catalog: PluginCatalog): Com
         if (!catalog.actions.isExecutable(action.type)) notes.push(`${path}: "${action.type}" is not implemented yet and does nothing`);
         const params = isPlainObject(action.params) ? action.params : undefined;
         issues.push(...validateParams(catalog.actions.contractOf(action.type)!, params, `Action "${action.type}"`).map((i) => ({ path: `${path}.params.${i.param}`, message: i.message })));
+        // A body template naming a field this release does not have sends null for it.
+        if (action.type === 'webhook' && params?.body !== undefined) {
+          issues.push(...templateIssues(params.body).map((i) => ({ path: `${path}.params.body`, message: i.message })));
+        }
       }
     }
     const condition = isPlainObject(node.condition) ? node.condition : null;

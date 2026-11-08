@@ -29,6 +29,12 @@ export class PlatformWorkflowsController {
     return this.workflows.conditionCatalog();
   }
 
+  @Get(':companyId/workflows/fields')
+  @ApiOperation({ summary: 'Fields a webhook body template may use, as {{invoice.number}}' })
+  fields(@Param('companyId', uuid) _companyId: string) {
+    return this.workflows.fieldCatalog();
+  }
+
   @Get(':companyId/workflows/triggers')
   @ApiOperation({ summary: 'Triggers a workflow can start on, with their version and parameters, and whether each is wired yet' })
   triggers(@Param('companyId', uuid) _companyId: string) {
