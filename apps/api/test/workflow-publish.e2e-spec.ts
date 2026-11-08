@@ -70,6 +70,10 @@ describe('Workflow publish (e2e)', () => {
     await refused({ type: 'webhook', params: { url: 'https://hooks.example.com/in', retries: 3 } }, 'UNKNOWN_PARAM');
     await refused({ type: 'webhook', params: { url: 'https://hooks.example.com/in', headers: { Authorization: 'Bearer inline-token' } } }, 'PLAINTEXT_CREDENTIAL');
     await refused({ type: 'webhook', params: { connection: 'no-such-connection', path: '/orders' } }, 'UNKNOWN_CONNECTION');
+    // The trigger is checked here too.
+    const trigger = await api.post(url).send({ ...GRAPH, trigger: { type: 'order.shipped' } });
+    expect(trigger.status).toBe(422);
+    expect(JSON.stringify(trigger.body)).toContain('UNKNOWN_TRIGGER');
     // Nothing was stored for any of them.
     await api.get(url.replace(/\/publish$/, '')).expect(200).expect((res) => expect(unwrap(res.body)).toBeNull());
   });

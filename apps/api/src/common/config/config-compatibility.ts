@@ -256,6 +256,8 @@ export function checkSnapshot(raw: unknown, policy: SnapshotPolicy = SNAPSHOT_PO
 export type PluginCatalog = {
   actions: { has(type: string): boolean; isExecutable(type: string): boolean; contractOf(type: string): Contract | undefined };
   conditions: { has(type: string): boolean; contractOf(type: string): Contract | undefined };
+  /** When given, the trigger a stored workflow names is checked too (#190). */
+  triggers?: { get(type: string): { executable: boolean; contract: Contract } | undefined };
 };
 
 /**
@@ -271,6 +273,21 @@ export function checkWorkflowDocument(doc: unknown, catalog: PluginCatalog): Com
   const issues: ConfigIssue[] = [];
   const notes: string[] = [];
   let missing = false;
+  const trigger = isPlainObject(doc) && isPlainObject(doc.trigger) && typeof doc.trigger.type === 'string' ? doc.trigger : null;
+  if (trigger && catalog.triggers) {
+    const known = catalog.triggers.get(trigger.type as string);
+    if (!known) {
+      missing = true;
+      issues.push({ path: 'trigger', message: `Trigger "${String(trigger.type)}" does not exist in this release; nothing starts this workflow` });
+    } else {
+      if (!known.executable) notes.push(`trigger: "${String(trigger.type)}" is not wired yet; nothing starts this workflow`);
+      if (trigger.version !== undefined && trigger.version !== known.contract.version) {
+        issues.push({ path: 'trigger.version', message: `Trigger "${String(trigger.type)}" is version ${known.contract.version} in this release; this workflow was written for version ${String(trigger.version)}` });
+      }
+      const params = isPlainObject(trigger.params) ? trigger.params : undefined;
+      issues.push(...validateParams(known.contract, params, `Trigger "${String(trigger.type)}"`).map((i) => ({ path: `trigger.params.${i.param}`, message: i.message })));
+    }
+  }
   for (const node of nodes) {
     if (!isPlainObject(node)) continue;
     const key = String(node.key ?? '?');
@@ -306,9 +323,9 @@ export function checkWorkflowDocument(doc: unknown, catalog: PluginCatalog): Com
     notes,
     remediation:
       status === 'incompatible'
-        ? 'Publish a new version of this workflow without the missing steps. Threads already running on this version keep it and skip them.'
+        ? 'Publish a new version of this workflow without the missing steps or trigger. Threads already running on this version keep it and skip them.'
         : status === 'degraded'
-          ? "Publish a new version whose parameters match each action's and condition's contract."
+          ? "Publish a new version whose trigger version and parameters match each trigger's, action's and condition's contract."
           : null,
   };
 }

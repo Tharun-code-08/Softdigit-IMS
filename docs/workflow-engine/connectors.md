@@ -44,7 +44,7 @@ Each execution shows:
 
 ## The contract
 
-Every action and condition declares a `Contract` (`src/common/workflow-engine/plugins/contract.ts`):
+Every trigger, action and condition declares a `Contract` (`src/common/workflow-engine/plugins/contract.ts`):
 
 ```ts
 readonly contract: Contract = {
@@ -59,8 +59,26 @@ readonly contract: Contract = {
 ```
 
 - **Save time.** Saving a workflow checks every node's parameters against its contract: `UNKNOWN_PARAM`, `MISSING_PARAM` and `BAD_PARAM` give 422, and every problem is listed. A typo fails at save time, not silently in production. The checks run in `WorkflowRegistryService.publish`, so they apply to every way a workflow is published: the platform admin's routes, a tenant's `POST /workflow-engine/workflows/:key/publish`, and the system defaults. An action or condition this release does not have gives `UNKNOWN_ACTION` or `UNKNOWN_CONDITION`, and a connection the company does not have gives `UNKNOWN_CONNECTION`. A system default cannot name a connection.
-- **Catalogs.** `GET /platform/tenants/:id/workflows/actions` lists every action with its `kind`, `executable`, `version`, `description` and `params`. `GET …/workflows/conditions` does the same for conditions.
+- **Catalogs.** `GET /platform/tenants/:id/workflows/actions` lists every action with its `kind`, `executable`, `version`, `description` and `params`. `GET …/workflows/conditions` does the same for conditions, and `GET …/workflows/triggers` for triggers, with `workflowKey` for a trigger tied to one key.
 - **Open contracts.** A plugin whose options belong to another subsystem (`notify.*`, owned by the dispatch pipeline) uses `OPEN_CONTRACT`, which accepts any parameters.
+
+## Triggers
+
+A workflow names what starts it: `trigger: { type, version?, params? }`, checked against `TriggerRegistry` (`plugins/trigger-registry.ts`) on every publish path.
+- **`UNKNOWN_TRIGGER`:** a type this release does not have.
+- **`TRIGGER_VERSION`:** a `version` that is not the one this release has. Leave it out to accept the current one.
+- **`UNKNOWN_PARAM` / `MISSING_PARAM` / `BAD_PARAM`:** parameters that break the trigger's contract.
+- **`BAD_TRIGGER`:** a malformed trigger.
+- **`TRIGGER_KEY`:** a trigger tied to a workflow key used on another key, or that key with another trigger.
+
+| Trigger | Starts | Wired |
+|---|---|---|
+| `invoice.due` (v1) | the company's `invoice-dunning` workflow: the dunning sweep starts one thread per invoice | yes |
+| `invoice.paid`, `stock.fell-below-minimum`, `inventory-lot.expiring`, `purchase-order.created`, `goods-receipt.created` (v1) | any key | not yet |
+
+The deferred triggers are domain events the system already emits. A workflow may use one, and saving it warns that nothing starts it yet. It can still be simulated, and it starts running once a runner for that event ships. A workflow that names no trigger runs on the one its key implies, so an `invoice-dunning` graph saved before triggers existed still runs on `invoice.due`. A copy cloned under another key drops a trigger tied to the original key. The config compatibility check (#202) also reads the trigger of every stored workflow version in use:
+- a trigger this release lacks is `incompatible`;
+- another version, or parameters outside the contract, is `degraded`.
 
 ## Rules every connector follows
 

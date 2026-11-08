@@ -5,6 +5,7 @@ import { scanCompatibility, type CompatibilityScan } from '../../common/config/c
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { ActionRegistry } from '../../common/workflow-engine/plugins/action-registry';
 import { ConditionRegistry } from '../../common/workflow-engine/plugins/condition-registry';
+import { TriggerRegistry } from '../../common/workflow-engine/plugins/trigger-registry';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PlatformAdminGuard } from '../platform/platform-admin.guard';
 import { PLATFORM_CONFIG_RATE_LIMIT } from './config-admin.controller';
@@ -16,12 +17,13 @@ export class PlatformConfigCompatibilityService {
     private readonly prisma: PrismaService,
     private readonly actions: ActionRegistry,
     private readonly conditions: ConditionRegistry,
+    private readonly triggers: TriggerRegistry,
   ) {}
 
   /** Reads every company's config and workflows, so it runs with explicit system access. */
   report(): Promise<CompatibilityScan> {
     return TenantContext.runWithSystemAccess(() =>
-      scanCompatibility(this.prisma as unknown as Parameters<typeof scanCompatibility>[0], { actions: this.actions, conditions: this.conditions }),
+      scanCompatibility(this.prisma as unknown as Parameters<typeof scanCompatibility>[0], { actions: this.actions, conditions: this.conditions, triggers: this.triggers }),
     );
   }
 }

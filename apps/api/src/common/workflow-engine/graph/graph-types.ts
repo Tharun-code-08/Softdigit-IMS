@@ -59,10 +59,23 @@ export interface WorkflowEdgeDef {
   readonly label?: string;
 }
 
+/**
+ * What starts a workflow (#190). `type` is looked up in the TriggerRegistry;
+ * `version`, when given, is the trigger contract version the workflow was
+ * written for. A graph without one runs on the trigger its key implies, if any
+ * ("invoice-dunning" runs on invoice.due), as graphs saved before triggers do.
+ */
+export interface TriggerSpec {
+  readonly type: string;
+  readonly version?: number;
+  readonly params?: Readonly<Record<string, unknown>>;
+}
+
 /** The authored graph, before compilation. */
 export interface WorkflowGraphDef {
   readonly key: string; // e.g. "invoice-dunning"
   readonly name: string;
+  readonly trigger?: TriggerSpec;
   readonly nodes: readonly WorkflowNodeDef[];
   readonly edges: readonly WorkflowEdgeDef[];
 }

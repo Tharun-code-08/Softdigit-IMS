@@ -29,6 +29,7 @@ export const INVOICE_DUNNING_GRAPH: WorkflowGraphDef = (() => {
 
   return {
     key: 'invoice-dunning',
+    trigger: { type: 'invoice.due', version: 1 },
     name: 'Invoice Dunning (default)',
     nodes: [
       { key: 'entry', kind: 'ENTRY', label: 'Invoice issued' },
