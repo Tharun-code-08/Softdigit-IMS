@@ -163,4 +163,27 @@ describe('Tenant secret vault (e2e)', () => {
       process.env.SECRET_VAULT_KEYS = keys;
     }
   });
+
+  it('holds a company to its secret limit, and always lets it rotate the ones it has', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const t: WorkflowContext = await seedWorkflowMasterData(app);
+    const other: WorkflowContext = await seedWorkflowMasterData(app);
+    const previous = process.env.MAX_SECRETS_PER_COMPANY;
+    process.env.MAX_SECRETS_PER_COMPANY = '2';
+    try {
+      const api = authed(app, t.token);
+      // Two at once: the limit is checked under a per-company lock, so both fit and no more.
+      await Promise.all(['A', 'B'].map((name) => api.put(`/api/v1/integrations/secrets/${name}`).send({ value: `v-${name}` }).expect(200)));
+      const third = await api.put('/api/v1/integrations/secrets/C').send({ value: 'v' });
+      expect(third.status).toBe(403);
+      expect(third.body.error).toMatchObject({ code: 'INTEGRATION_LIMIT_REACHED' });
+      await api.put('/api/v1/integrations/secrets/A').send({ value: 'rotated' }).expect(200);
+      // Another company has its own allowance.
+      await authed(app, other.token).put('/api/v1/integrations/secrets/C').send({ value: 'v' }).expect(200);
+      await api.delete('/api/v1/integrations/secrets/B').expect(204);
+      await api.put('/api/v1/integrations/secrets/C').send({ value: 'v' }).expect(200);
+    } finally {
+      process.env.MAX_SECRETS_PER_COMPANY = previous;
+    }
+  });
 });

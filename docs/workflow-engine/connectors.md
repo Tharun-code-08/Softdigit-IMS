@@ -36,6 +36,8 @@ Each execution shows:
 
 `GET /integrations/connections` also gives each connection its `lastRun`: the latest execution that used it (`id`, `status`, `detail`, `at`).
 
+**Retention.** The daily retention job removes a finished execution (`SUCCEEDED`, `FAILED`, `BLOCKED`, `NOT_ENTITLED`) 365 days after its last change (`CONNECTOR_EXECUTION_RETENTION_DAYS`), the same window as notification deliveries. A `RETRYING` execution is kept.
+
 **Running one again.** `POST /integrations/executions/:id/retry` runs an execution again once its cause is fixed, for example after adding a connection or allowlist entry, enabling connectors, or once the receiving system is back.
 - It works for `FAILED`, `BLOCKED` and `NOT_ENTITLED` executions, and for a `RETRYING` one whose `retry.gaveUp` is true.
 - The execution's own event is delivered again. The runner repeats every check (entitlement, rate limit, egress) and keeps one history: `attempts` keeps counting.

@@ -152,4 +152,20 @@ describe('Integration connections (e2e)', () => {
     await authed(app, a.token).patch('/api/v1/integrations/connections/shared').send({ headers: { Cookie: 'session=abc' } }).expect(400);
     await authed(app, a.token).delete('/api/v1/integrations/connections/shared').expect(204);
   });
+
+  it('holds a company to its connection limit, even for creates sent together', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const t = await seedWorkflowMasterData(app);
+    const previous = process.env.MAX_CONNECTIONS_PER_COMPANY;
+    process.env.MAX_CONNECTIONS_PER_COMPANY = '2';
+    try {
+      const api = authed(app, t.token);
+      const results = await Promise.all(['one', 'two', 'three'].map((name) => api.put(`/api/v1/integrations/connections/${name}`).send({ baseUrl: 'https://erp.example.com' })));
+      expect(results.map((r) => r.status).sort()).toEqual([200, 200, 403]);
+      expect(results.find((r) => r.status === 403)!.body.error).toMatchObject({ code: 'INTEGRATION_LIMIT_REACHED' });
+      expect(unwrap<unknown[]>((await api.get('/api/v1/integrations/connections').expect(200)).body)).toHaveLength(2);
+    } finally {
+      process.env.MAX_CONNECTIONS_PER_COMPANY = previous;
+    }
+  });
 });
