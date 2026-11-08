@@ -1,7 +1,6 @@
 import { randomBytes } from 'crypto';
 import type { INestApplication } from '@nestjs/common';
 import { RoleName } from '@prisma/client';
-import { EventRelayService } from '../src/common/event-platform/event-relay.service';
 import { OutboxService } from '../src/common/event-platform/outbox.service';
 import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
@@ -10,6 +9,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, login, unwrap } from './helpers/e2e-http';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
+import { settleRelay } from './helpers/relay';
 
 const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL ?? 'admin@retailims.com';
 
@@ -145,7 +145,7 @@ describe('Tenant secret vault (e2e)', () => {
         }),
       ),
     );
-    await TenantContext.runWithSystemAccess(() => app.get(EventRelayService).tick());
+    await settleRelay(app, t.companyId);
     const [execution] = await asTenant(t.companyId, () => prisma.connectorExecution.findMany({ where: { companyId: t.companyId } }));
     expect(execution).toMatchObject({ status: 'FAILED', detail: expect.stringContaining('secret unavailable') });
     delete process.env.WEBHOOK_EGRESS_ALLOWED_HOSTS;
