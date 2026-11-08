@@ -37,7 +37,7 @@ readonly contract: Contract = {
 };
 ```
 
-- **Save time.** Saving a workflow checks every node's parameters against its contract: `UNKNOWN_PARAM`, `MISSING_PARAM` and `BAD_PARAM` give 422, and every problem is listed. A typo fails at save time, not silently in production.
+- **Save time.** Saving a workflow checks every node's parameters against its contract: `UNKNOWN_PARAM`, `MISSING_PARAM` and `BAD_PARAM` give 422, and every problem is listed. A typo fails at save time, not silently in production. The checks run in `WorkflowRegistryService.publish`, so they apply to every way a workflow is published: the platform admin's routes, a tenant's `POST /workflow-engine/workflows/:key/publish`, and the system defaults. An action or condition this release does not have gives `UNKNOWN_ACTION` or `UNKNOWN_CONDITION`, and a connection the company does not have gives `UNKNOWN_CONNECTION`. A system default cannot name a connection.
 - **Catalogs.** `GET /platform/tenants/:id/workflows/actions` lists every action with its `kind`, `executable`, `version`, `description` and `params`. `GET …/workflows/conditions` does the same for conditions.
 - **Open contracts.** A plugin whose options belong to another subsystem (`notify.*`, owned by the dispatch pipeline) uses `OPEN_CONTRACT`, which accepts any parameters.
 

@@ -1,7 +1,5 @@
-import { validateParams } from '../../common/workflow-engine/plugins/contract';
-import { plaintextCredentialFindings } from '../secret-vault/secret-vault.service';
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { RoleName, type Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
@@ -131,78 +129,10 @@ export class PlatformWorkflowsService {
   }
 
   private async save(companyId: string, def: WorkflowGraphDef, actor: RequestUser, change: string) {
-    this.assertKnownTypes(def);
-    await this.assertConnectionsExist(companyId, def);
+    // The registry checks the graph, its actions and conditions, and its connections, as on every publish path.
     const published = await this.registry.publish(companyId, def);
     await this.audit(actor, companyId, published.graphId, def.key, change, published.version);
     return { ...this.view(await this.findGraph(published.graphId)), warnings: this.warnings(def) };
-  }
-
-  /**
-   * The compiler checks the graph's shape only. An unknown condition quietly evaluates to
-   * false and an unknown action does nothing, so a typo would fail silently at run time.
-   */
-  private assertKnownTypes(def: WorkflowGraphDef): void {
-    const errors = (def.nodes ?? []).flatMap((node) => {
-      if (node?.action?.type && !this.actions.has(node.action.type)) {
-        return [{ code: 'UNKNOWN_ACTION', nodeKey: node.key, message: `Unknown action "${node.action.type}"` }];
-      }
-      if (node?.action?.type === 'webhook') {
-        const p = node.action.params ?? {};
-        if (typeof p.connection === 'string' && p.url !== undefined) {
-          return [{ code: 'BAD_WEBHOOK', nodeKey: node.key, message: 'A webhook names either a url or a connection, not both' }];
-        }
-        if (p.path !== undefined && (typeof p.path !== 'string' || !p.path.startsWith('/'))) {
-          return [{ code: 'BAD_WEBHOOK', nodeKey: node.key, message: 'A webhook path starts with "/"' }];
-        }
-        const found = plaintextCredentialFindings({ ...p, url: typeof p.connection === 'string' ? `https://connection.invalid${typeof p.path === 'string' ? p.path : ''}` : p.url });
-        if (found.length) {
-          return [{
-            code: 'PLAINTEXT_CREDENTIAL',
-            nodeKey: node.key,
-            message: `Store credentials in the secret vault and refer to them as {{secret:NAME}}: ${found.join(', ')}`,
-          }];
-        }
-      }
-      const approverRole = node?.action?.type === 'approval' ? node.action.params?.approverRole : undefined;
-      if (approverRole !== undefined && !(Object.values(RoleName) as unknown[]).includes(approverRole)) {
-        return [{ code: 'UNKNOWN_ROLE', nodeKey: node.key, message: `Unknown approver role "${String(approverRole)}"` }];
-      }
-      if (node?.condition?.type && !this.conditions.has(node.condition.type)) {
-        return [{ code: 'UNKNOWN_CONDITION', nodeKey: node.key, message: `Unknown condition "${node.condition.type}"` }];
-      }
-      // The node's parameters must match what the action or condition actually takes (#190).
-      const issues = [
-        ...(node?.action?.type ? validateParams(this.actions.contractOf(node.action.type)!, node.action.params, `Action "${node.action.type}"`) : []),
-        ...(node?.condition?.type ? validateParams(this.conditions.contractOf(node.condition.type)!, node.condition.params, `Condition "${node.condition.type}"`) : []),
-      ];
-      if (issues.length) return issues.map((i) => ({ code: i.code, nodeKey: node.key, message: i.message }));
-      return [];
-    });
-    if (errors.length) {
-      throw new UnprocessableEntityException({ code: 'WORKFLOW_INVALID', message: `Cannot save workflow: it has ${errors.length} error(s)`, details: errors });
-    }
-  }
-
-  /** Every connection a webhook node names must exist for this company (looked up under its RLS). */
-  private async assertConnectionsExist(companyId: string, def: WorkflowGraphDef): Promise<void> {
-    const names = [
-      ...new Set(
-        (def.nodes ?? [])
-          .filter((n) => n?.action?.type === 'webhook' && typeof n.action.params?.connection === 'string')
-          .map((n) => String(n.action!.params!.connection)),
-      ),
-    ];
-    if (!names.length) return;
-    const found = await this.prisma.integrationConnection.findMany({ where: { companyId, name: { in: names } }, select: { name: true } });
-    const missing = names.filter((n) => !found.some((f) => f.name === n));
-    if (missing.length) {
-      throw new UnprocessableEntityException({
-        code: 'WORKFLOW_INVALID',
-        message: `Cannot save workflow: unknown connection(s) ${missing.join(', ')}`,
-        details: missing.map((name) => ({ code: 'UNKNOWN_CONNECTION', message: `No connection named ${name}` })),
-      });
-    }
   }
 
   /** What a valid graph won't do once saved, so nobody discovers it in production. */
