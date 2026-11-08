@@ -144,6 +144,36 @@ describe('WebhookAction', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('sends the body template filled in for the run, instead of the workflow context', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(response(200));
+    const fields = jest.fn(async () => ({ 'invoice.number': 'INV-7', 'invoice.balance': 41.5 }));
+    const action = new WebhookAction(policy, { resolve, fetch: fetchMock as never }, undefined, undefined, fields);
+    const res = await action.execute(
+      { ...ctx, correlationId: 'c-1', workflowKey: 'invoice-dunning', invoiceId: 'inv-1' },
+      { url: 'https://hook.test/x', body: { number: '{{invoice.number}}', due: '{{invoice.balance}}', ref: '{{workflow.key}}/{{correlationId}}' } },
+    );
+    expect(res.performed).toBe(true);
+    expect(JSON.parse((fetchMock.mock.calls[0][1] as { body: string }).body)).toEqual({ number: 'INV-7', due: 41.5, ref: 'invoice-dunning/c-1' });
+    expect(fields).toHaveBeenCalledWith(expect.objectContaining({ invoiceId: 'inv-1' }), new Set(['invoice']));
+
+    // Without a template, the workflow context goes as before.
+    await action.execute(ctx, { url: 'https://hook.test/x' });
+    expect(JSON.parse((fetchMock.mock.calls[1][1] as { body: string }).body)).toMatchObject({ event: 'workflow.action', context: expect.objectContaining({ companyId: ctx.companyId }) });
+  });
+
+  it("sends nothing when the body's fields cannot be read, and retries later", async () => {
+    const fetchMock = jest.fn();
+    const action = new WebhookAction(policy, { resolve, fetch: fetchMock as never }, undefined, undefined, async () => {
+      throw new Error('connection reset');
+    });
+    expect(await action.execute(ctx, { url: 'https://hook.test/x', body: { n: '{{invoice.number}}' } })).toEqual({
+      performed: false,
+      detail: 'webhook: could not read the fields for its body',
+      retryable: true,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('sends nothing when no allowlist is configured', async () => {
     const fetchMock = jest.fn();
     const res = await new WebhookAction(() => ({ ...DEFAULT_EGRESS_LIMITS, allowedHosts: [] }), { resolve, fetch: fetchMock as never }).execute(ctx, {

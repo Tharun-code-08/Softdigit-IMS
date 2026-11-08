@@ -82,6 +82,22 @@ The deferred triggers are domain events the system already emits. A workflow may
 - a trigger this release lacks is `incompatible`;
 - another version, or parameters outside the contract, is `degraded`.
 
+## Field mapping: webhook body templates (#195)
+
+A webhook node may give `params.body`, a JSON object to send instead of the workflow context. It is filled in for each run.
+- **Placeholders.** String values may name fields as `{{invoice.number}}`. `GET /platform/tenants/:id/workflows/fields` lists them:
+  - invoice number, dates, currency, status, total, tax, discount, paid, credited and balance;
+  - customer code, name, email, phone, tax id (GSTIN), PAN and address;
+  - workflow key, version and node;
+  - correlation id.
+- **Types.** A string that is only a placeholder becomes the field's value with its type: `"{{invoice.balance}}"` sends a number. Other strings get their placeholders filled in as text. A field with no value is `null`, or empty inside text.
+- **Where the values come from.** The invoice and customer are read for the run only when the template names them, within the run's company: its tenant context plus an explicit company filter. If they can't be read, nothing is sent and the action is retried.
+- **Save-time checks.** These give 422:
+  - `UNKNOWN_FIELD`: an unknown field;
+  - `BAD_TEMPLATE`: a secret in the body (secrets go in headers), more than 6 levels, 200 values or 8 KB.
+
+  The config compatibility check reports a stored template with a field this release lacks as `degraded`.
+
 ## Rules every connector follows
 
 - **Outbound HTTP** goes through `src/common/net/safe-egress.ts` (`safeRequest` / `safePostJson`). It allows HTTPS only, on hosts in `WEBHOOK_EGRESS_ALLOWED_HOSTS`. Every resolved address must be public, and the connection is pinned to it. Redirects are re-checked. A request has a 5 s timeout and size limits. Never call `fetch` directly.
@@ -116,7 +132,7 @@ The deferred triggers are domain events the system already emits. A workflow may
 
 | Type | What it does | Parameters |
 |---|---|---|
-| `webhook` (v1) | POSTs `{ event: 'workflow.action', context }` as JSON | `url`, or `connection` + `path`; `headers` |
+| `webhook` (v1) | POSTs `{ event: 'workflow.action', context }` as JSON, or the node's `body` template filled in | `url`, or `connection` + `path`; `headers`; `body` |
 | `crm.update` (v1) | Adds a customer activity entry | `note`, `type` |
 | `pdf.generate` (v1) | Renders the invoice PDF | none |
 | `ai.summary` (v1) | Proposes an AI summary, pending approval | none |

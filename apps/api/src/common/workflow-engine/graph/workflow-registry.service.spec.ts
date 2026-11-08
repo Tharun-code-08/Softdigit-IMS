@@ -162,6 +162,18 @@ describe('WorkflowRegistryService.publish', () => {
     await expect(service.publish(COMPANY, vaulted)).resolves.toMatchObject({ version: 1 });
   });
 
+  it('checks a webhook body template: known fields only, and no secrets in it', async () => {
+    const { service, prisma } = setup();
+    const unknown = await refusal(service.publish(COMPANY, withAction({ type: 'webhook', params: { url: 'https://hooks.example.com/in', body: { n: '{{invoice.amount}}' } } })));
+    expect(unknown.details).toEqual([expect.objectContaining({ code: 'UNKNOWN_FIELD', nodeKey: 'a' })]);
+    const secret = await refusal(service.publish(COMPANY, withAction({ type: 'webhook', params: { url: 'https://hooks.example.com/in', body: { key: '{{secret:K}}' } } })));
+    expect(secret.details.map((d) => d.code)).toEqual(['BAD_TEMPLATE']);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    await expect(
+      service.publish(COMPANY, withAction({ type: 'webhook', params: { url: 'https://hooks.example.com/in', body: { n: '{{invoice.number}}', total: '{{invoice.total}}' } } })),
+    ).resolves.toMatchObject({ version: 1 });
+  });
+
   it("publishes a webhook only through one of the company's own connections", async () => {
     const { service, prisma } = setup(['erp']);
     const missing = await refusal(service.publish(COMPANY, withAction({ type: 'webhook', params: { connection: 'crm', path: '/orders' } })));

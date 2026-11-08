@@ -194,6 +194,12 @@ describe('workflow versions against this release', () => {
     expect(checkWorkflowDocument({ nodes: 'x' }, catalog).status).toBe('incompatible');
   });
 
+  it('flags a webhook body template that names a field this release does not have as degraded', () => {
+    const r = checkWorkflowDocument(doc({ type: 'webhook', params: { url: 'https://h.example.com', body: { n: '{{invoice.number}}', old: '{{invoice.retired}}' } } }), catalog);
+    expect(r).toMatchObject({ status: 'degraded', issues: [expect.objectContaining({ path: 'nodes.act.action.params.body', message: expect.stringContaining('no field "invoice.retired"') })] });
+    expect(checkWorkflowDocument(doc({ type: 'webhook', params: { url: 'https://h.example.com', body: { n: '{{invoice.number}}' } } }), catalog).status).toBe('compatible');
+  });
+
   it('checks the trigger a stored workflow names, when the catalog has triggers', () => {
     const withTriggers = { ...catalog, triggers: new TriggerRegistry() };
     const ok = doc({ type: 'notify.customer' });

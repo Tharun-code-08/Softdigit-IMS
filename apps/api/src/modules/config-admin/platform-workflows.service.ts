@@ -8,6 +8,7 @@ import { WorkflowRegistryService } from '../../common/workflow-engine/graph/work
 import { effectiveTrigger } from '../../common/workflow-engine/graph/workflow-validation';
 import { ActionRegistry } from '../../common/workflow-engine/plugins/action-registry';
 import { ConditionRegistry } from '../../common/workflow-engine/plugins/condition-registry';
+import { TEMPLATE_FIELDS } from '../../common/workflow-engine/plugins/payload-template';
 import { TriggerRegistry } from '../../common/workflow-engine/plugins/trigger-registry';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PlatformAuditService } from '../platform/platform-audit.service';
@@ -167,6 +168,11 @@ export class PlatformWorkflowsService {
   /** Every condition a workflow node can use, with its version and parameters (#190). */
   conditionCatalog() {
     return this.conditions.describe();
+  }
+
+  /** Every field a webhook body template may use (#195). */
+  fieldCatalog() {
+    return Object.entries(TEMPLATE_FIELDS).map(([field, description]) => ({ field, description }));
   }
 
   /** Every trigger a workflow can start on: its version and parameters, the key it starts, and whether it is wired yet (#190). */

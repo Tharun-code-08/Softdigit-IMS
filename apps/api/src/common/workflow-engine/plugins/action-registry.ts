@@ -4,6 +4,8 @@ import { ActionSpec } from '../graph/graph-types';
 import { AssistantService } from '../assistant/assistant.service';
 import { DocumentPdfService } from '@/common/pdf/document-pdf.service';
 import { OPEN_CONTRACT, type Contract } from './contract';
+import { renderTemplate, templateRoots, type TemplateFields, type TemplateRoot } from './payload-template';
+import { loadTemplateFields, type TemplateRun } from './template-fields';
 import { assertAllowedUrl, EgressBlockedError, egressPolicyFromEnv, safePostJson, type EgressPolicy, type SafePostDeps } from '@/common/net/safe-egress';
 import { resolveSecretRefs, SecretVaultService } from '@/modules/secret-vault/secret-vault.service';
 import { ConnectionsService } from '@/modules/integrations/connections.service';
@@ -60,8 +62,12 @@ export interface ActionContext {
   readonly tone?: string;
   readonly correlationId?: string;
   readonly nodeKey?: string;
+  readonly workflowKey?: string;
   readonly workflowVersion?: number;
 }
+
+/** Loads the field values a webhook body template uses (see payload-template.ts). */
+export type TemplateFieldSource = (run: TemplateRun, roots: ReadonlySet<TemplateRoot>) => Promise<TemplateFields>;
 
 export interface ActionResult {
   readonly performed: boolean;
@@ -96,6 +102,7 @@ export class WebhookAction implements WorkflowAction {
       connection: { type: 'string', description: 'Name of a saved integration connection, instead of url' },
       path: { type: 'string', description: 'Path appended to the connection base URL, starting with "/"' },
       headers: { type: 'object', description: 'Extra headers; credentials only as {{secret:NAME}}' },
+      body: { type: 'object', description: 'JSON to send instead of the workflow context; strings may use fields such as {{invoice.number}} (GET …/workflows/fields)' },
     },
   };
   private readonly logger = new Logger(WebhookAction.name);
@@ -105,7 +112,24 @@ export class WebhookAction implements WorkflowAction {
     private readonly deps: SafePostDeps = {},
     private readonly secrets?: SecretResolver,
     private readonly connections?: ConnectionLookup,
+    private readonly fields?: TemplateFieldSource,
   ) {}
+
+  /** The body to send: the node's template filled in for this run, else the workflow context. */
+  private async payload(params: Readonly<Record<string, unknown>> | undefined, ctx: ActionContext): Promise<unknown> {
+    const template = params?.body;
+    if (!template || typeof template !== 'object' || Array.isArray(template)) return { event: 'workflow.action', context: ctx };
+    const roots = templateRoots(template);
+    const run: TemplateRun = { ...ctx };
+    const values = this.fields ? await this.fields(run, roots) : {};
+    return renderTemplate(template, {
+      'workflow.key': ctx.workflowKey ?? null,
+      'workflow.version': ctx.workflowVersion ?? null,
+      'workflow.node': ctx.nodeKey ?? null,
+      correlationId: ctx.correlationId ?? null,
+      ...values,
+    });
+  }
 
   /** Header values may hold {{secret:NAME}} references; they are filled in only here, at send time. */
   private async resolveHeaders(headers: Record<string, string>, ctx: ActionContext): Promise<Record<string, string>> {
@@ -150,6 +174,13 @@ export class WebhookAction implements WorkflowAction {
       // Never retried: a missing secret or vault needs a person, and the value is never echoed.
       return { performed: false, detail: `webhook: secret unavailable: ${(err as Error).message}`, retryable: false };
     }
+    let body: unknown;
+    try {
+      body = await this.payload(params, ctx);
+    } catch (err) {
+      this.logger.warn(`webhook body fields could not be read for company ${ctx.companyId} (correlation ${ctx.correlationId ?? '-'}): ${(err as Error).message}`);
+      return { performed: false, detail: 'webhook: could not read the fields for its body', retryable: true };
+    }
     const oauth = connection?.oauth;
     const purpose = `webhook for workflow v${ctx.workflowVersion ?? '?'} node ${ctx.nodeKey ?? '?'} (correlation ${ctx.correlationId ?? '-'})`;
     /** Sends once, with a Bearer token when the connection uses OAuth. A token failure is the result. */
@@ -163,7 +194,7 @@ export class WebhookAction implements WorkflowAction {
           return { failed: { performed: false, detail: `webhook: oauth: ${(err as Error).message}`, retryable: (err as TokenFailure).retryable ?? false } };
         }
       }
-      return safePostJson(url, { event: 'workflow.action', context: ctx }, authed, policy, this.deps);
+      return safePostJson(url, body, authed, policy, this.deps);
     };
     try {
       let sent = await send();
@@ -316,6 +347,7 @@ export class ActionRegistry {
         undefined,
         vault ? (name, purpose) => vault.reveal(name, purpose) : undefined,
         connections ? (name) => connections.lookup(name) : undefined,
+        prisma ? (run, roots) => loadTemplateFields(prisma, run, roots) : undefined,
       ),
       new NotifyMarkerAction('notify.customer'),
       new NotifyMarkerAction('notify.in-app'),
