@@ -62,6 +62,8 @@ export interface ActionContext {
   /** The product and shop a sync's connector acts on (#195). */
   readonly productId?: string;
   readonly shopId?: string;
+  /** The sync an inbound import runs for, whose cursor it moves (#195). */
+  readonly syncId?: string;
   readonly balanceDue?: number;
   readonly tone?: string;
   readonly correlationId?: string;

@@ -262,6 +262,8 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
       // A sync's product or stock record (#195).
       productId: { ...UUID, optional: true },
       shopId: { ...UUID, optional: true },
+      // An inbound import's sync, whose cursor the import moves.
+      syncId: { ...UUID, optional: true },
     },
     retention: 'standard',
     description: 'A workflow or a sync reached a connector action (webhook, crm.update, shopify.*, ...); the connector runner executes it (#190, #195).',
