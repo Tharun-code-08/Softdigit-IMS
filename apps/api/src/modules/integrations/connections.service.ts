@@ -213,6 +213,10 @@ export class ConnectionsService {
 
   async remove(user: RequestUser, name: string) {
     const row = await this.find(name);
+    const syncs = await this.prisma.integrationSync.findMany({ where: { connectionId: row.id }, select: { name: true } });
+    if (syncs.length) {
+      throw new ConflictException({ code: 'CONNECTION_IN_USE', message: `Syncs use this connection: ${syncs.map((s) => s.name).join(', ')}. Delete or move them first.` });
+    }
     await this.prisma.integrationConnection.delete({ where: { id: row.id } });
     await this.audit.logTenant(user, { action: AuditAction.CONNECTION_DELETED, entityType: 'IntegrationConnection', entityId: row.id, newValues: { name } });
   }

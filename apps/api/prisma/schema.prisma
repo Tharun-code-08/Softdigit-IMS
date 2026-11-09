@@ -172,6 +172,11 @@ enum AuditAction {
   CONNECTION_DELETED
   CONNECTION_TESTED
   CONNECTOR_RETRIED
+
+  // Scheduled syncs to connections (#195)
+  SYNC_CREATED
+  SYNC_UPDATED
+  SYNC_DELETED
 }
 
 enum SupportSessionStatus {
@@ -459,6 +464,7 @@ model Company {
   connectorExecutions  ConnectorExecution[]
   tenantSecrets        TenantSecret[]
   integrationConnections IntegrationConnection[]
+  integrationSyncs     IntegrationSync[]
   supportSessionActions SupportSessionAction[]
 
   @@map("companies")
@@ -4838,7 +4844,47 @@ model IntegrationConnection {
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  syncs   IntegrationSync[]
 
   @@unique([companyId, name])
   @@map("integration_connections")
+}
+
+/// A scheduled push of changed records to a connection (#195). Every
+/// intervalMinutes the dispatcher queues each invoice changed since the cursor
+/// as a connector webhook through the outbox, so delivery, retries, rate
+/// limits and history are the connector runner's. At least once: a receiver
+/// should treat the invoice number as its key.
+model IntegrationSync {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId       String    @map("company_id") @db.Uuid
+  connectionId    String    @map("connection_id") @db.Uuid
+  name            String
+  entity          String    @default("invoice")
+  /// Appended to the connection's base URL, starting with "/".
+  path            String?
+  /// Body template (see payload-template.ts); null sends the workflow context.
+  body            Json?
+  intervalMinutes Int       @map("interval_minutes")
+  enabled         Boolean   @default(true)
+  /// Bumped when the definition changes; sent as the workflow version.
+  version         Int       @default(1)
+  /// The last record queued: changes after (cursorAt, cursorId) are next. Null cursorAt means from the start.
+  cursorAt        DateTime? @map("cursor_at") @db.Timestamptz(6)
+  cursorId        String?   @map("cursor_id") @db.Uuid
+  nextRunAt       DateTime  @default(now()) @map("next_run_at") @db.Timestamptz(6)
+  lastRunAt       DateTime? @map("last_run_at") @db.Timestamptz(6)
+  lastQueued      Int?      @map("last_queued")
+  lastDetail      String?   @map("last_detail")
+  createdById     String?   @map("created_by") @db.Uuid
+  updatedById     String?   @map("updated_by") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company    Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  connection IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, name])
+  @@index([enabled, nextRunAt])
+  @@map("integration_syncs")
 }

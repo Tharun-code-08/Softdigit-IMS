@@ -4,6 +4,10 @@ import { EventBus } from '../event-platform/event-bus';
 import { NotificationsModule } from '@/modules/notifications/notifications.module';
 import { WorkflowEngineConsumer } from './workflow-engine.consumer';
 import { ConnectorRunnerConsumer } from './connectors/connector-runner.consumer';
+import { IntegrationSyncDispatcher } from './connectors/integration-sync.dispatcher';
+import { IntegrationSyncProcessor } from './connectors/integration-sync.processor';
+import { IntegrationSyncScheduler } from './connectors/integration-sync.scheduler';
+import { INTEGRATION_SYNC_QUEUE } from './connectors/integration-sync.constants';
 import { SecretVaultModule } from '@/modules/secret-vault/secret-vault.module';
 import { IntegrationsModule } from '@/modules/integrations/integrations.module';
 import { WorkflowDecisionLogService } from './workflow-decision-log.service';
@@ -64,11 +68,15 @@ import { TenantContext } from '../tenant/tenant-context';
     CommonPdfModule,
     CacheModule,
     BullModule.registerQueue({ name: NOTIFICATION_DISPATCH_QUEUE }),
+    BullModule.registerQueue({ name: INTEGRATION_SYNC_QUEUE }),
   ],
   controllers: [WorkflowEngineController, DispatchWebhookController],
   providers: [
     WorkflowEngineConsumer,
     ConnectorRunnerConsumer,
+    IntegrationSyncDispatcher,
+    IntegrationSyncProcessor,
+    IntegrationSyncScheduler,
     WorkflowDecisionLogService,
     WorkflowRegistryService,
     GraphDunningExecutor,
@@ -131,11 +139,13 @@ export class WorkflowEngineModule implements OnModuleInit, OnApplicationBootstra
     private readonly consumer: WorkflowEngineConsumer,
     private readonly connectorRunner: ConnectorRunnerConsumer,
     private readonly registry: WorkflowRegistryService,
+    private readonly syncScheduler: IntegrationSyncScheduler,
   ) {}
 
   onModuleInit(): void {
     this.bus.register(this.consumer);
     this.bus.register(this.connectorRunner);
+    void this.syncScheduler.registerRepeatableJob().catch((err: Error) => this.logger.warn(`Integration sync schedule not registered: ${err.message}`));
   }
 
   async onApplicationBootstrap(): Promise<void> {

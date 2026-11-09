@@ -98,6 +98,29 @@ A webhook node may give `params.body`, a JSON object to send instead of the work
 
   The config compatibility check reports a stored template with a field this release lacks as `degraded`.
 
+## Scheduled syncs (#195)
+
+A sync pushes the company's changed records to a connection on a schedule. It uses `api:manage`.
+- `PUT /integrations/syncs/:name` creates one with `{ connection, path?, body?, entity: 'invoice', intervalMinutes (5–1440), enabled?, startFrom? }`.
+- `PATCH /integrations/syncs/:name` changes one; `DELETE /integrations/syncs/:name` removes it.
+- `POST /integrations/syncs/:name/reset { from: 'all' | 'now' | <ISO time> }` moves where the next run starts.
+- `POST /integrations/syncs/:name/run` makes it due now.
+
+How a run works:
+- **One-minute dispatch.** A scheduled job finds due syncs and claims each `FOR UPDATE SKIP LOCKED`, so two API instances never queue the same changes. It then reads, for the sync's company only, up to 100 invoices changed after its cursor: `updated_at`, then `id`.
+- **Queuing.** It queues one `workflow.action-requested` webhook per invoice through the outbox, with:
+  - `params: { connection, path, body }`;
+  - `workflowKey: sync:<name>`, `workflowVersion` the sync's version, and `threadId` the sync's id.
+
+  It moves the cursor in the same transaction, so each change is queued once.
+- **Batches and scheduling.** A full batch makes the sync due again on the next tick; otherwise the next run is `intervalMinutes` later.
+- **Delivery.** It goes through the connector runner as for any webhook: entitlement, rate limit, egress, OAuth, the body template, retries, the execution history (`?workflowKey=sync:<name>`) and manual retry.
+- **Without the `connectors` entitlement** nothing is queued and the cursor stays. Once connectors are enabled, the changes go.
+- **Starting point.** A new sync starts from now (`startFrom: 'now'`); `startFrom: 'all'` sends every invoice first.
+- **What raises its version.** Changing what it sends (connection, path, body or entity) raises its version. A connection a sync uses cannot be deleted (`CONNECTION_IN_USE`).
+- **Delivery is at least once.** A receiver should treat the invoice number as its key.
+- **Limit.** A company may have `MAX_SYNCS_PER_COMPANY` syncs, 20 by default.
+
 ## Rules every connector follows
 
 - **Outbound HTTP** goes through `src/common/net/safe-egress.ts` (`safeRequest` / `safePostJson`). It allows HTTPS only, on hosts in `WEBHOOK_EGRESS_ALLOWED_HOSTS`. Every resolved address must be public, and the connection is pinned to it. Redirects are re-checked. A request has a 5 s timeout and size limits. Never call `fetch` directly.
