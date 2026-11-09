@@ -134,6 +134,17 @@ How a run works:
 - **Delivery is at least once.** A receiver should treat the invoice number as its key.
 - **Limit.** A company may have `MAX_SYNCS_PER_COMPANY` syncs, 20 by default.
 
+## In the app: Settings → Integrations (#195)
+
+Anyone with `api:manage` has an **Integrations** tab in Settings. It covers:
+- the connections, with their last test and last run;
+- adding a REST or Shopify connection, whose credentials are chosen from the vault;
+- the vault's secrets, by name only, which can be added, replaced or deleted;
+- the syncs, which can be added (a Shopify stock sync picks its location from the store), switched on or off, run now, sent again from the start, or deleted;
+- the history of runs, with retry for those that failed.
+
+On a plan without integrations the tab shows what is set up and offers an upgrade instead of changes.
+
 ## Shopify connections (#195)
 
 A connection of `kind: "SHOPIFY"` is one store's GraphQL Admin API. Its base URL is the store's admin domain, `https://{store}.myshopify.com`, and nothing else. Every query the adapter sends is written against one API version, `SHOPIFY_API_VERSION` (`2026-10`, accessible until 16 October 2027), which moves with the code.

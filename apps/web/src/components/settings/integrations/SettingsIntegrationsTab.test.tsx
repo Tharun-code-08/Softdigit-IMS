@@ -1,0 +1,158 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
+import { integrationsApi, isRetryable } from '@/api/integrations';
+import { connectionBody, parseHeaders } from './ConnectionsCard';
+import { SettingsIntegrationsTab } from './SettingsIntegrationsTab';
+import { syncBody } from './SyncsCard';
+
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+let integrationsInPlan = true;
+vi.mock('@/hooks/use-subscription', () => ({ useSubscription: () => ({ data: { features: { integrations: integrationsInPlan } } }) }));
+vi.mock('@/hooks/use-shops', () => ({ useShops: () => ({ data: [{ id: 's1', shopName: 'Main store' }] }) }));
+vi.mock('@/api/integrations', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/integrations')>();
+  return {
+    ...actual,
+    integrationsApi: {
+      connections: vi.fn(async () => [
+        {
+          id: 'c1',
+          name: 'shop',
+          kind: 'SHOPIFY',
+          baseUrl: 'https://acme.myshopify.com',
+          testPath: null,
+          headers: {},
+          auth: { type: 'shopify_client_credentials', clientId: 'cid', clientSecret: '{{secret:SHOPIFY_SECRET}}' },
+          lastTestedAt: '2026-11-09T08:00:00Z',
+          lastTestOk: true,
+          lastTestDetail: 'Shopify Acme (acme.myshopify.com), API 2026-10; scopes: read_products',
+          lastRun: { id: 'e1', status: 'SUCCEEDED', detail: 'ok', at: '2026-11-09T08:05:00Z' },
+        },
+      ]),
+      secrets: vi.fn(async () => [{ name: 'SHOPIFY_SECRET', version: 2, lastUsedAt: null, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-02T00:00:00Z' }]),
+      syncs: vi.fn(async () => [
+        {
+          id: 'y1',
+          name: 'shop-stock',
+          connection: 'shop',
+          entity: 'stock',
+          path: null,
+          options: { shopId: 's1', locationId: 'gid://shopify/Location/7' },
+          intervalMinutes: 15,
+          enabled: true,
+          version: 1,
+          cursorAt: null,
+          nextRunAt: '2026-11-09T08:15:00Z',
+          lastRunAt: '2026-11-09T08:00:00Z',
+          lastQueued: 3,
+          lastDetail: 'queued 3 stock level(s)',
+        },
+      ]),
+      executions: vi.fn(async () => [
+        {
+          id: 'x1',
+          status: 'FAILED',
+          actionType: 'shopify.inventory.sync',
+          connection: 'shop',
+          target: 'gid://shopify/Location/7',
+          attempts: 1,
+          detail: 'shopify: no Shopify variant has SKU ELEC-0001',
+          retry: null,
+          workflow: { key: 'sync:shop-stock', version: 1, nodeKey: 'shop-stock' },
+          updatedAt: '2026-11-09T08:01:00Z',
+        },
+      ]),
+      testConnection: vi.fn(async () => ({ ok: true, status: 200, latencyMs: 80, detail: 'Shopify Acme (acme.myshopify.com), API 2026-10; scopes: read_products' })),
+      retryExecution: vi.fn(async () => ({})),
+      locations: vi.fn(async () => []),
+    },
+  };
+});
+
+const renderTab = () =>
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>
+        <SettingsIntegrationsTab />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+describe('Settings → Integrations', () => {
+  beforeEach(() => {
+    integrationsInPlan = true;
+    vi.clearAllMocks();
+  });
+
+  it("shows the company's connections, syncs, secrets and history, and tests a connection", async () => {
+    renderTab();
+    expect(await screen.findByText('https://acme.myshopify.com')).toBeInTheDocument();
+    expect(screen.getByText('Shopify')).toBeInTheDocument();
+    expect(await screen.findByText('shop-stock')).toBeInTheDocument();
+    expect(screen.getByText(/queued 3 stock level\(s\)/)).toBeInTheDocument();
+    expect(await screen.findByText('SHOPIFY_SECRET')).toBeInTheDocument();
+    expect(await screen.findByText('shopify: no Shopify variant has SKU ELEC-0001')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+    expect(integrationsApi.testConnection).toHaveBeenCalledWith('shop');
+    expect(toast.success).toHaveBeenCalledWith('shop: Shopify Acme (acme.myshopify.com), API 2026-10; scopes: read_products');
+
+    // A failed run can run again.
+    await userEvent.click(screen.getByRole('button', { name: /Retry/ }));
+    expect(integrationsApi.retryExecution).toHaveBeenCalledWith('x1');
+  });
+
+  it('on a plan without integrations, shows what is set up and offers an upgrade instead of changes', async () => {
+    integrationsInPlan = false;
+    renderTab();
+    expect(await screen.findByText(/Integrations need a paid plan/)).toBeInTheDocument();
+    expect(await screen.findByText('shop-stock')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Add connection/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Run now/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('what the forms send', () => {
+  it('a Shopify connection names its credentials in the vault, one way', () => {
+    const base = { kind: 'SHOPIFY' as const, name: 'shop', baseUrl: 'https://acme.myshopify.com/', testPath: '', headers: '', clientId: ' cid ', secret: 'SHOPIFY_SECRET' };
+    expect(connectionBody({ ...base, shopifyAuth: 'client_credentials' })).toEqual({
+      kind: 'SHOPIFY',
+      baseUrl: 'https://acme.myshopify.com',
+      auth: { type: 'shopify_client_credentials', clientId: 'cid', clientSecret: '{{secret:SHOPIFY_SECRET}}' },
+    });
+    expect(connectionBody({ ...base, shopifyAuth: 'token' })).toEqual({ kind: 'SHOPIFY', baseUrl: 'https://acme.myshopify.com', headers: { 'X-Shopify-Access-Token': '{{secret:SHOPIFY_SECRET}}' } });
+  });
+
+  it('a REST connection takes its headers one per line', () => {
+    expect(parseHeaders('Authorization: Bearer {{secret:ERP}}\n\nX-Tenant:  acme \nbroken line')).toEqual({ Authorization: 'Bearer {{secret:ERP}}', 'X-Tenant': 'acme' });
+    expect(
+      connectionBody({ kind: 'REST', name: 'erp', baseUrl: ' https://erp.example.com/v2 ', testPath: '/ping', headers: 'X-Key: {{secret:K}}', shopifyAuth: 'token', clientId: '', secret: '' }),
+    ).toEqual({ kind: 'REST', baseUrl: 'https://erp.example.com/v2', testPath: '/ping', headers: { 'X-Key': '{{secret:K}}' } });
+  });
+
+  it("a sync takes options only where its entity does, and a path only to a REST connection", () => {
+    const draft = { name: 's', connection: 'shop', intervalMinutes: '30', startFrom: 'all' as const, shopId: 's1', locationId: 'gid://shopify/Location/7', path: '/x' };
+    expect(syncBody({ ...draft, entity: 'stock' }, 'SHOPIFY')).toEqual({
+      connection: 'shop',
+      entity: 'stock',
+      intervalMinutes: 30,
+      startFrom: 'all',
+      options: { shopId: 's1', locationId: 'gid://shopify/Location/7' },
+    });
+    expect(syncBody({ ...draft, entity: 'order' }, 'SHOPIFY')).toMatchObject({ entity: 'order', options: { shopId: 's1' } });
+    expect(syncBody({ ...draft, entity: '' }, 'SHOPIFY')).toEqual({ connection: 'shop', entity: 'product', intervalMinutes: 30, startFrom: 'all' });
+    expect(syncBody({ ...draft, connection: 'erp', entity: '' }, 'REST')).toEqual({ connection: 'erp', entity: 'invoice', intervalMinutes: 30, startFrom: 'all', path: '/x' });
+  });
+
+  it('only a run that failed or gave up can run again', () => {
+    expect(isRetryable({ status: 'FAILED', retry: null })).toBe(true);
+    expect(isRetryable({ status: 'RETRYING', retry: { attempts: 6, nextAttemptAt: null, gaveUp: true } })).toBe(true);
+    expect(isRetryable({ status: 'RETRYING', retry: { attempts: 2, nextAttemptAt: '2026-11-09T08:00:00Z', gaveUp: false } })).toBe(false);
+    expect(isRetryable({ status: 'SUCCEEDED', retry: null })).toBe(false);
+  });
+});
