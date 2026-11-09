@@ -110,10 +110,10 @@ describe('WooCommerce orders in (e2e)', () => {
     const svc = app.get(ConnectionsService);
     svc.deps = { resolve: async () => [{ address: '93.184.216.34', family: 4 }], fetch: store.fetch as never };
     try {
-      // An order sync of a WooCommerce connection: the only sync it takes, into a named shop.
-      const product = await api.put('/api/v1/integrations/syncs/woo-products').send({ connection: 'woo', entity: 'product', intervalMinutes: 15 });
-      expect(product.status).toBe(400);
-      expect(product.body.error).toMatchObject({ code: 'BAD_SYNC', message: 'entity must be one of order for a WOOCOMMERCE connection' });
+      // An order sync of a WooCommerce connection, into a named shop.
+      const refused = await api.put('/api/v1/integrations/syncs/woo-customers').send({ connection: 'woo', entity: 'customer', intervalMinutes: 15 });
+      expect(refused.status).toBe(400);
+      expect(refused.body.error).toMatchObject({ code: 'BAD_SYNC', message: 'entity must be one of product, stock, order for a WOOCOMMERCE connection' });
       await api
         .put('/api/v1/integrations/syncs/woo-orders')
         .send({ connection: 'woo', entity: 'order', intervalMinutes: 15, startFrom: 'all', enabled: false, options: { shopId: t.shopId } })

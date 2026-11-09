@@ -185,8 +185,8 @@ describe('WooCommerce product and stock syncs (e2e)', () => {
 
       // 5. The order ships in SoftdigitIMS: the stock goes down by 3 and nothing is held, so the store stays at 9.
       const so = await TenantContext.runWithSystemAccess(() => prisma.salesOrderHeader.findFirstOrThrow({ where: { shop: { companyId: t.companyId }, remarks: { startsWith: 'WooCommerce order #901' } } }));
-      await api.post(`/api/v1/sales-orders/${so.id}/confirm`).expect(200);
-      await api.post(`/api/v1/sales-orders/${so.id}/fulfill`).expect(200);
+      await api.post(`/api/v1/sales-orders/${so.id}/confirm`).expect(201);
+      await api.post(`/api/v1/sales-orders/${so.id}/fulfill`).expect(201);
       await run(t, 'stock');
       expect(store.bySku(code)!.stock_quantity).toBe(9);
 
