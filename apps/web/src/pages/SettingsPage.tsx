@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { CompaniesListView } from './CompaniesPage';
 import { PlantsListView } from './PlantsPage';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -27,6 +27,7 @@ import {
   Building2,
   MapPin,
   AlertTriangle,
+  Link2,
 } from '@/components/ui/icons';
 import { api, applyAccessToken } from '@/api/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -87,6 +88,9 @@ import { SettingsRolesTab } from '@/components/settings/SettingsRolesTab';
 import { SettingsBackupTab } from '@/components/settings/SettingsBackupTab';
 import { SettingsWhatsAppTab } from '@/components/settings/SettingsWhatsAppTab';
 import { SettingsCustomizationTab } from '@/components/settings/SettingsCustomizationTab';
+
+// Loaded when opened: most people never need it (#195).
+const SettingsIntegrationsTab = lazy(() => import('@/components/settings/integrations/SettingsIntegrationsTab'));
 import { useSubscription } from '@/hooks/use-subscription';
 import { backupsAllowed } from '@/lib/plans';
 import {
@@ -1587,6 +1591,8 @@ export function SettingsPage() {
   const isAdmin = isOrgAdminUser(user);
   const { data: subscription } = useSubscription();
   const backupEnabled = backupsAllowed(subscription);
+  // The Integration Hub's routes need api:manage (#195).
+  const canIntegrate = Boolean(user?.permissions?.includes('api:manage'));
   const [searchParams, setSearchParams] = useSearchParams();
 
   const activeTab = useMemo(() => {
@@ -1595,6 +1601,7 @@ export function SettingsPage() {
     if (isAdmin || user?.permissions?.includes('company:read')) allowed.add('organisation');
     if (isAdmin || user?.permissions?.includes('shop:read')) allowed.add('locations');
     if (isAdmin && backupEnabled) allowed.add('backups');
+    if (canIntegrate) allowed.add('integrations');
     if (isAdmin) {
       allowed.add('users');
       allowed.add('categories');
@@ -1604,7 +1611,7 @@ export function SettingsPage() {
     }
     if (requested && allowed.has(requested)) return requested;
     return 'profile';
-  }, [backupEnabled, isAdmin, searchParams, user?.permissions]);
+  }, [backupEnabled, canIntegrate, isAdmin, searchParams, user?.permissions]);
 
   return (
     <AppLayout active="Settings">
@@ -1655,6 +1662,12 @@ export function SettingsPage() {
               <MessageCircle className="h-3.5 w-3.5" />
               WhatsApp AI
             </TabsTrigger>
+            {canIntegrate && (
+              <TabsTrigger value="integrations" className="gap-1.5">
+                <Link2 className="h-3.5 w-3.5" />
+                Integrations
+              </TabsTrigger>
+            )}
             {isAdmin && (
               <TabsTrigger value="users" className="gap-1.5">
                 <UsersIcon className="h-3.5 w-3.5" />
@@ -1710,6 +1723,14 @@ export function SettingsPage() {
           <TabsContent value="whatsapp">
             <SettingsWhatsAppTab />
           </TabsContent>
+
+          {canIntegrate && (
+            <TabsContent value="integrations">
+              <Suspense fallback={<Skeleton className="h-48 w-full" />}>
+                <SettingsIntegrationsTab />
+              </Suspense>
+            </TabsContent>
+          )}
 
           {isAdmin && (
             <TabsContent value="users">
