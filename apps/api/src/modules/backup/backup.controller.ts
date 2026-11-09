@@ -17,6 +17,7 @@ import { Response } from 'express';
 import { createReadStream } from 'fs';
 import { memoryStorage } from 'multer';
 import { Public } from '../../common/decorators/public.decorator';
+import { SystemAccess } from '../../common/decorators/system-access.decorator';
 import { SkipEnvelope } from '../../common/decorators/skip-envelope.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
@@ -60,6 +61,7 @@ export class BackupController {
   }
 
   @Public()
+  @SystemAccess('Google Drive authorisation callback: finds the backup connection by its state token')
   @Get('google/callback')
   async googleCallback(@Query('code') code: string, @Query('state') state: string, @Res() res: Response) {
     try {

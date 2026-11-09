@@ -15,6 +15,7 @@ import type { Response } from 'express';
 import { randomUUID } from 'crypto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
+import { SystemAccess } from '../../common/decorators/system-access.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import {
@@ -43,6 +44,7 @@ export class BillingController {
   ) {}
 
   @Public()
+  @SystemAccess('Paid sign-up checkout: creates and verifies the Razorpay order before the company has a tenant context')
   @Post('create-order')
   @HttpCode(200)
   @ApiOperation({ summary: 'Create Razorpay order for Pro/Plus checkout (signup)' })
@@ -107,6 +109,7 @@ export class BillingController {
   }
 
   @Public()
+  @SystemAccess('Paid sign-up checkout: creates and verifies the Razorpay order before the company has a tenant context')
   @Post('verify-payment')
   @HttpCode(200)
   @ApiOperation({ summary: 'Verify Razorpay payment signature' })

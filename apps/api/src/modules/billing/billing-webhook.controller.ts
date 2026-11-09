@@ -12,6 +12,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Prisma } from '@prisma/client';
 import type { Request } from 'express';
 import { Public } from '../../common/decorators/public.decorator';
+import { SystemAccess } from '../../common/decorators/system-access.decorator';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LifecycleOrchestratorService } from '../subscription-lifecycle/lifecycle-orchestrator.service';
 import { PlatformRevenueService } from '../platform-notifications/platform-revenue.service';
@@ -57,6 +58,7 @@ export class BillingWebhookController {
   ) {}
 
   @Public()
+  @SystemAccess('Razorpay webhook: finds the order, payment or subscription by the provider reference, across companies')
   @Post('razorpay')
   @HttpCode(200)
   @ApiOperation({ summary: 'Razorpay payment webhook (signature verified)' })

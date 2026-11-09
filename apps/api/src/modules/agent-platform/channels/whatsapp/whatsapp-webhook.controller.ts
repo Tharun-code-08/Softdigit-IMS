@@ -15,6 +15,7 @@ import { ConfigService } from '@nestjs/config';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { Public } from '@/common/decorators/public.decorator';
+import { SystemAccess } from '../../../../common/decorators/system-access.decorator';
 import { SkipEnvelope } from '@/common/decorators/skip-envelope.decorator';
 import { ConversationService } from '../../conversation/conversation.service';
 import { verifyMetaSignature } from './whatsapp-signature.util';
@@ -74,6 +75,7 @@ export class WhatsAppWebhookController {
 
   /** Inbound events. Signature is verified on the raw body before parsing. */
   @Public()
+  @SystemAccess('WhatsApp webhook: routes each inbound message to its company by the receiving number')
   @Post('webhook')
   @HttpCode(200)
   @ApiOperation({ summary: 'Meta webhook receiver (signed)' })
