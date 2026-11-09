@@ -121,6 +121,33 @@ How a run works:
 - **Delivery is at least once.** A receiver should treat the invoice number as its key.
 - **Limit.** A company may have `MAX_SYNCS_PER_COMPANY` syncs, 20 by default.
 
+## Shopify connections (#195)
+
+A connection of `kind: "SHOPIFY"` is one store's GraphQL Admin API. Its base URL is the store's admin domain, `https://{store}.myshopify.com`, and nothing else. Every query the adapter sends is written against one API version, `SHOPIFY_API_VERSION` (`2026-10`, accessible until 16 October 2027), which moves with the code.
+
+The token comes from the vault in one of two ways, never both:
+
+| The store's app | Connection settings |
+|---|---|
+| A Dev Dashboard app in the store's own organization (Shopify's current way) | `auth: { type: "shopify_client_credentials", clientId, clientSecret: "{{secret:NAME}}" }` |
+| A custom app made in the store's admin (older) | `headers: { "X-Shopify-Access-Token": "{{secret:NAME}}" }` |
+
+- **Client credentials.** The connector asks the store's `/admin/oauth/access_token` for a token, with the id and secret in the form body, as Shopify's reference does. It sends no scope: the token carries what the store granted the app.
+  - The token lasts 24 hours and is cached in the process only.
+  - When Shopify refuses it (401), the connector drops it and gets a fresh one, once.
+  - The grant only works for a store in the app's own organization. Otherwise Shopify answers `shop_not_permitted`, and the test shows that code.
+- **A custom app's token** is revealed from the vault for each use, like a webhook header.
+- **Egress.** The store must be on `WEBHOOK_EGRESS_ALLOWED_HOSTS`, as `*.myshopify.com` or its own host. The check runs before the token is revealed or fetched.
+- **Test.** `POST /integrations/connections/:name/test` asks the store for its name and domain, and for the scopes the token carries: `Shopify Acme (acme.myshopify.com), API 2026-10; scopes: read_products, write_inventory`.
+- **Failures** follow Shopify's status codes:
+  - retried: throttling (HTTP 429 or `THROTTLED`), Shopify's own errors (5xx or `INTERNAL_SERVER_ERROR`), a locked shop (423) and network trouble;
+  - final: a refused token, a missing scope (`ACCESS_DENIED`), a frozen or forbidden shop (402, 403) and a wrong store (404).
+- **Settings checks** (400):
+  - `BAD_CONNECTION`: a URL that is not a store's admin domain, a test path, a header other than the token, the token given twice or not at all, or a change of `kind`;
+  - `PLAINTEXT_CREDENTIAL`: a token or client secret that is not a vault reference;
+  - `BAD_AUTH`: the wrong auth type for the kind.
+- **Only the Shopify adapter uses it.** A webhook node naming a Shopify connection is refused when the workflow is saved (422 `CONNECTION_KIND`) and when it runs. So is a sync (400 `CONNECTION_KIND`).
+
 ## Rules every connector follows
 
 - **Outbound HTTP** goes through `src/common/net/safe-egress.ts` (`safeRequest` / `safePostJson`). It allows HTTPS only, on hosts in `WEBHOOK_EGRESS_ALLOWED_HOSTS`. Every resolved address must be public, and the connection is pinned to it. Redirects are re-checked. A request has a 5 s timeout and size limits. Never call `fetch` directly.

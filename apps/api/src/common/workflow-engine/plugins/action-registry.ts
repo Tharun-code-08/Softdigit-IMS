@@ -23,10 +23,10 @@ export type ConnectionBearer = {
   drop(): void;
 };
 
-/** A saved integration connection a webhook may target by name (#195). */
+/** A saved integration connection a webhook may target by name (#195); `kind` REST is the only kind a webhook takes. */
 export type ConnectionLookup = (
   name: string,
-) => Promise<{ baseUrl: string; headers: Record<string, string>; oauth?: ConnectionBearer } | null>;
+) => Promise<{ kind?: string; baseUrl: string; headers: Record<string, string>; oauth?: ConnectionBearer } | null>;
 
 /** The token endpoint failed; `retryable` when it may answer later. Thrown by ConnectionBearer.bearer. */
 export interface TokenFailure extends Error {
@@ -147,11 +147,15 @@ export class WebhookAction implements WorkflowAction {
   }
 
   async execute(ctx: ActionContext, params?: Readonly<Record<string, unknown>>): Promise<ActionResult> {
-    let connection: { baseUrl: string; headers: Record<string, string>; oauth?: ConnectionBearer } | null = null;
+    let connection: Awaited<ReturnType<ConnectionLookup>> = null;
     if (typeof params?.connection === 'string') {
       connection = this.connections ? await this.connections(params.connection) : null;
       // Not retried: the connection was deleted or renamed, which needs a person.
       if (!connection) return { performed: false, detail: `webhook: no connection named ${params.connection}`, retryable: false };
+      // A Shopify connection is the store's Admin API, reached only by the Shopify adapter.
+      if (connection.kind && connection.kind !== 'REST') {
+        return { performed: false, detail: `webhook: ${params.connection} is a ${connection.kind} connection; a webhook needs a REST connection`, retryable: false };
+      }
     }
     const target = webhookTarget(params, connection);
     const url = target.url;

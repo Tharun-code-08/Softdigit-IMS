@@ -104,6 +104,23 @@ describe('WebhookAction', () => {
     expect(gone).toEqual({ performed: false, detail: 'webhook: no connection named deleted', retryable: false });
   });
 
+  it("refuses a Shopify connection, which is the store's Admin API, without revealing or sending anything", async () => {
+    const fetchMock = jest.fn();
+    const secrets = jest.fn(async () => 'shpat');
+    const action = new WebhookAction(policy, { resolve, fetch: fetchMock as never }, secrets, async () => ({
+      kind: 'SHOPIFY',
+      baseUrl: 'https://hook.test',
+      headers: { 'X-Shopify-Access-Token': '{{secret:SHOP}}' },
+    }));
+    expect(await action.execute(ctx, { connection: 'store' })).toEqual({
+      performed: false,
+      detail: 'webhook: store is a SHOPIFY connection; a webhook needs a REST connection',
+      retryable: false,
+    });
+    expect(secrets).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('checks a connection target against the allowlist before revealing its secrets', async () => {
     const secrets = jest.fn(async () => 'sk');
     const action = new WebhookAction(policy, { resolve, fetch: jest.fn() as never }, secrets, async () => ({ baseUrl: 'https://evil.test', headers: { Authorization: 'Bearer {{secret:X}}' } }));

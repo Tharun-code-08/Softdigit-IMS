@@ -131,13 +131,22 @@ export class WorkflowRegistryService {
         'a system workflow cannot use a connection',
       );
     }
-    const found = await this.prisma.integrationConnection.findMany({ where: { companyId, name: { in: names } }, select: { name: true } });
+    const found = await this.prisma.integrationConnection.findMany({ where: { companyId, name: { in: names } }, select: { name: true, kind: true } });
     const missing = names.filter((name) => !found.some((row) => row.name === name));
     if (missing.length) {
       throw invalid(
         def,
         missing.map((name) => ({ code: 'UNKNOWN_CONNECTION', message: `No connection named ${name}` })),
         `unknown connection(s) ${missing.join(', ')}`,
+      );
+    }
+    // A webhook posts to a REST API; a Shopify connection is only for the Shopify adapter.
+    const wrongKind = found.filter((row) => row.kind !== 'REST');
+    if (wrongKind.length) {
+      throw invalid(
+        def,
+        wrongKind.map((row) => ({ code: 'CONNECTION_KIND', message: `Connection ${row.name} is a ${row.kind} connection; a webhook needs a REST connection` })),
+        `webhook to a non-REST connection ${wrongKind.map((r) => r.name).join(', ')}`,
       );
     }
   }

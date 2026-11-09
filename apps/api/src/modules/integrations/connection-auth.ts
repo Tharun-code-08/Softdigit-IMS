@@ -7,7 +7,7 @@ import { plaintextCredentialFindings, resolveSecretRefs } from '../secret-vault/
  * token endpoint with the client's id and secret, and sends it as a Bearer
  * token. The secret is never stored here, only a vault reference to it.
  */
-export type ConnectionAuth = {
+export type OAuthClientCredentials = {
   readonly type: 'oauth2_client_credentials';
   readonly tokenUrl: string;
   /** Plain, or a {{secret:NAME}} reference. */
@@ -17,6 +17,22 @@ export type ConnectionAuth = {
   readonly scope?: string;
   readonly audience?: string;
 };
+
+/**
+ * Shopify's client credentials grant, for an app made in the Shopify Dev
+ * Dashboard and installed on a store of the same organization. The token
+ * endpoint is the store's own /admin/oauth/access_token; the id and secret go
+ * in the form body, and the token is sent as X-Shopify-Access-Token.
+ */
+export type ShopifyClientCredentials = {
+  readonly type: 'shopify_client_credentials';
+  /** Plain, or a {{secret:NAME}} reference. */
+  readonly clientId: string;
+  /** Always a {{secret:NAME}} reference. */
+  readonly clientSecret: string;
+};
+
+export type ConnectionAuth = OAuthClientCredentials | ShopifyClientCredentials;
 
 /** A problem with a connection's auth settings, as the API reports it (400). */
 export class ConnectionAuthError extends Error {
@@ -38,18 +54,33 @@ export class OAuthTokenError extends Error {
   }
 }
 
-const SECRET_REF_ONLY = /^\{\{secret:[A-Za-z][A-Za-z0-9._-]{0,63}\}\}$/;
+export const SECRET_REF_ONLY = /^\{\{secret:[A-Za-z][A-Za-z0-9._-]{0,63}\}\}$/;
 const KEYS = new Set(['type', 'tokenUrl', 'clientId', 'clientSecret', 'scope', 'audience']);
+const SHOPIFY_KEYS = new Set(['type', 'clientId', 'clientSecret']);
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown, max: number) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
+
+/** The client id and secret both kinds of client credentials take. */
+function clientCredentials(auth: Record<string, unknown>): { clientId: string; clientSecret: string } {
+  if (!text(auth.clientId, 512)) throw new ConnectionAuthError('BAD_AUTH', 'auth.clientId is required');
+  if (typeof auth.clientSecret !== 'string' || !SECRET_REF_ONLY.test(auth.clientSecret.trim())) {
+    throw new ConnectionAuthError('PLAINTEXT_CREDENTIAL', 'auth.clientSecret must be a vault reference, {{secret:NAME}}');
+  }
+  return { clientId: (auth.clientId as string).trim(), clientSecret: auth.clientSecret.trim() };
+}
 
 /** Checks auth settings as saved on a connection; `null` (or undefined) means none. */
 export function validateConnectionAuth(auth: unknown): ConnectionAuth | null {
   if (auth === null || auth === undefined) return null;
   if (!isObject(auth)) throw new ConnectionAuthError('BAD_AUTH', 'auth must be an object');
+  if (auth.type === 'shopify_client_credentials') {
+    const unknownKeys = Object.keys(auth).filter((k) => !SHOPIFY_KEYS.has(k));
+    if (unknownKeys.length) throw new ConnectionAuthError('BAD_AUTH', `auth has no setting ${unknownKeys.join(', ')}`);
+    return { type: 'shopify_client_credentials', ...clientCredentials(auth) };
+  }
   const unknown = Object.keys(auth).filter((k) => !KEYS.has(k));
   if (unknown.length) throw new ConnectionAuthError('BAD_AUTH', `auth has no setting ${unknown.join(', ')}`);
-  if (auth.type !== 'oauth2_client_credentials') throw new ConnectionAuthError('BAD_AUTH', 'auth.type must be "oauth2_client_credentials"');
+  if (auth.type !== 'oauth2_client_credentials') throw new ConnectionAuthError('BAD_AUTH', 'auth.type must be "oauth2_client_credentials" or "shopify_client_credentials"');
   if (!text(auth.tokenUrl, 2000)) throw new ConnectionAuthError('BAD_AUTH', 'auth.tokenUrl is required');
   let url: URL;
   try {
@@ -60,18 +91,14 @@ export function validateConnectionAuth(auth: unknown): ConnectionAuth | null {
   if (url.protocol !== 'https:') throw new ConnectionAuthError('BAD_AUTH', 'auth.tokenUrl must use https');
   const inUrl = plaintextCredentialFindings({ url: auth.tokenUrl as string });
   if (inUrl.length) throw new ConnectionAuthError('PLAINTEXT_CREDENTIAL', `auth.tokenUrl carries ${inUrl.join(', ')}`);
-  if (!text(auth.clientId, 512)) throw new ConnectionAuthError('BAD_AUTH', 'auth.clientId is required');
-  if (typeof auth.clientSecret !== 'string' || !SECRET_REF_ONLY.test(auth.clientSecret.trim())) {
-    throw new ConnectionAuthError('PLAINTEXT_CREDENTIAL', 'auth.clientSecret must be a vault reference, {{secret:NAME}}');
-  }
+  const credentials = clientCredentials(auth);
   for (const key of ['scope', 'audience'] as const) {
     if (auth[key] !== undefined && !text(auth[key], 1000)) throw new ConnectionAuthError('BAD_AUTH', `auth.${key} must be a non-empty string`);
   }
   return {
     type: 'oauth2_client_credentials',
     tokenUrl: auth.tokenUrl as string,
-    clientId: (auth.clientId as string).trim(),
-    clientSecret: (auth.clientSecret as string).trim(),
+    ...credentials,
     ...(auth.scope !== undefined ? { scope: auth.scope as string } : {}),
     ...(auth.audience !== undefined ? { audience: auth.audience as string } : {}),
   };
@@ -113,7 +140,7 @@ export class OAuthTokenCache {
 
 export type TokenRequest = {
   readonly cacheKey: string;
-  readonly auth: ConnectionAuth;
+  readonly auth: OAuthClientCredentials;
   /** Reveals a vault secret by name; audited by the vault. */
   readonly reveal: (name: string) => Promise<string>;
   readonly policy: EgressPolicy;
@@ -133,30 +160,79 @@ export async function bearerToken(cache: OAuthTokenCache, req: TokenRequest): Pr
   const cached = cache.get(req.cacheKey);
   if (cached) return cached;
   assertAllowedUrl(req.auth.tokenUrl, req.policy);
-  const reveal = async (name: string) => {
-    const value = await req.reveal(name);
-    req.used?.push(value);
-    return value;
-  };
+  const reveal = revealer(req);
   const clientId = await resolveSecretRefs(req.auth.clientId, reveal);
   const clientSecret = await resolveSecretRefs(req.auth.clientSecret, reveal);
   const basic = Buffer.from(`${form(clientId)}:${form(clientSecret)}`).toString('base64');
   req.used?.push(basic);
+  const fields = { grant_type: 'client_credentials', ...(req.auth.scope ? { scope: req.auth.scope } : {}), ...(req.auth.audience ? { audience: req.auth.audience } : {}) };
+  return requestToken(cache, req, req.auth.tokenUrl, fields, { Authorization: `Basic ${basic}` }, true);
+}
+
+/** The Shopify token endpoint of a store: https://{store}.myshopify.com/admin/oauth/access_token. */
+export const shopifyTokenUrl = (storeUrl: string) => new URL('/admin/oauth/access_token', storeUrl).toString();
+
+export type ShopifyTokenRequest = Omit<TokenRequest, 'auth'> & {
+  readonly auth: ShopifyClientCredentials;
+  /** The store, https://{store}.myshopify.com. */
+  readonly storeUrl: string;
+};
+
+/**
+ * A Shopify access token from the store's client credentials grant, cached
+ * until a minute before it expires (Shopify's last 24 hours). As Shopify's
+ * reference shows, the client id and secret go in the form body and no scope
+ * is sent: the token carries the scopes the store granted the app. The answer
+ * has no token_type, so none is required.
+ */
+export async function shopifyAccessToken(cache: OAuthTokenCache, req: ShopifyTokenRequest): Promise<string> {
+  const cached = cache.get(req.cacheKey);
+  if (cached) return cached;
+  const tokenUrl = shopifyTokenUrl(req.storeUrl);
+  assertAllowedUrl(tokenUrl, req.policy);
+  const reveal = revealer(req);
+  const clientId = await resolveSecretRefs(req.auth.clientId, reveal);
+  const clientSecret = await resolveSecretRefs(req.auth.clientSecret, reveal);
+  return requestToken(cache, req, tokenUrl, { grant_type: 'client_credentials', client_id: clientId, client_secret: clientSecret }, {}, false);
+}
+
+/** Reveals a vault secret and remembers its value, so diagnostics can be redacted. */
+const revealer = (req: Pick<TokenRequest, 'reveal' | 'used'>) => async (name: string) => {
+  const value = await req.reveal(name);
+  req.used?.push(value);
+  return value;
+};
+
+/** An OAuth error code from a token endpoint's answer (RFC 6749 §5.2), when it is one. */
+function errorCode(body: string): string | null {
+  try {
+    const code = (JSON.parse(body) as { error?: unknown }).error;
+    return typeof code === 'string' && /^[a-z_]{1,64}$/.test(code) ? code : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Asks the token endpoint, reads its answer and caches the token. */
+async function requestToken(
+  cache: OAuthTokenCache,
+  req: Pick<TokenRequest, 'cacheKey' | 'policy' | 'deps' | 'used'>,
+  tokenUrl: string,
+  fields: Record<string, string>,
+  headers: Record<string, string>,
+  requireBearer: boolean,
+): Promise<string> {
   let res: { status: number; body: string };
   try {
-    res = await safePostForm(
-      req.auth.tokenUrl,
-      { grant_type: 'client_credentials', ...(req.auth.scope ? { scope: req.auth.scope } : {}), ...(req.auth.audience ? { audience: req.auth.audience } : {}) },
-      { Authorization: `Basic ${basic}` },
-      req.policy,
-      req.deps,
-    );
+    res = await safePostForm(tokenUrl, fields, headers, req.policy, req.deps);
   } catch (err) {
     // A request the guard refused (a redirect, an oversized answer) will be refused again.
     throw new OAuthTokenError(`token request failed: ${(err as Error).message}`, !(err instanceof EgressBlockedError));
   }
   if (res.status < 200 || res.status >= 300) {
-    throw new OAuthTokenError(`token endpoint answered HTTP ${res.status}`, res.status >= 500 || res.status === 429);
+    // The OAuth error code says why (invalid_client, shop_not_permitted); the description is not echoed.
+    const code = errorCode(res.body);
+    throw new OAuthTokenError(`token endpoint answered HTTP ${res.status}${code ? ` (${code})` : ''}`, res.status >= 500 || res.status === 429);
   }
   let parsed: { access_token?: unknown; token_type?: unknown; expires_in?: unknown };
   try {
@@ -165,7 +241,7 @@ export async function bearerToken(cache: OAuthTokenCache, req: TokenRequest): Pr
     throw new OAuthTokenError('token endpoint did not answer JSON', false);
   }
   if (typeof parsed.access_token !== 'string' || !parsed.access_token) throw new OAuthTokenError('token endpoint gave no access_token', false);
-  if (typeof parsed.token_type !== 'string' || parsed.token_type.toLowerCase() !== 'bearer') {
+  if (requireBearer && (typeof parsed.token_type !== 'string' || parsed.token_type.toLowerCase() !== 'bearer')) {
     throw new OAuthTokenError(`token endpoint gave a ${String(parsed.token_type ?? 'missing')} token, not a Bearer token`, false);
   }
   req.used?.push(parsed.access_token);
