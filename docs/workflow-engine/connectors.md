@@ -110,6 +110,7 @@ A sync pushes the company's changed records to a connection on a schedule. It us
   | SHOPIFY | `product` | the company's changed products | `shopify.product.sync` |
   | SHOPIFY | `stock` | changed stock in `options.shopId` | `shopify.inventory.sync` at `options.locationId` |
   | SHOPIFY | `order` | the store's new orders (inbound) | `shopify.orders.import` into `options.shopId` |
+  | SHOPIFY | `invoice` | changed invoices | `shopify.invoice.sync`, as Shopify orders |
 
   A stock sync takes `options { shopId, locationId }` and an order sync `options { shopId }`; no other sync takes options. A Shopify sync takes no `path` or `body` (400 `BAD_SYNC`).
 - `PATCH /integrations/syncs/:name` changes one; `DELETE /integrations/syncs/:name` removes it.
@@ -201,6 +202,32 @@ An order sync makes each new Shopify order a **sales order** in its shop (`optio
 - **Who it acts as.** The sales order is made as the user who created the sync, with that user's permissions and the company's plan. If that user can no longer act for the company, the import stops: create the sync again.
 - **Scopes:** `read_orders`. Shopify gives it the last 60 days of orders; older ones need `read_all_orders`. A new sync starts from now; `startFrom: 'all'` imports every order the token can read.
 
+### Shopify syncs: invoices out
+
+An invoice sync on a Shopify connection makes each issued invoice a **Shopify order**, once, and keeps the order level with the invoice after that.
+
+- **Created** with `orderCreate`:
+  - `sourceIdentifier` is the invoice number, with the tags `softdigit-ims` and `invoice`. So the order import never brings it back.
+  - It is already `FULFILLED`: the goods left through SoftdigitIMS, so it stays out of Shopify's fulfillment queue.
+  - No receipt goes to the customer, and stock is left alone (`inventoryBehaviour: BYPASS`): the stock sync owns stock.
+  - Its financial status is `PAID`, `PARTIALLY_PAID` or `PENDING`, from what is paid.
+- **Lines.** When the invoice covers its whole sales order, the lines are the order's:
+  - a linked product goes as its variant;
+  - the price is per unit, after the line discount and before tax;
+  - each line carries its tax;
+  - a fractional quantity goes as one line for its amount.
+
+  Otherwise there is one line for the invoice's amount before tax, with its tax. The customer is upserted by email, when the invoice's customer has one.
+- **Exactly once.** The order is linked to the invoice. Before creating one, the sync looks for the order it made for the invoice number, so a lost answer never makes a second order.
+- **After that.**
+  - An invoice paid in full marks the order paid (`orderMarkAsPaid`).
+  - A voided invoice cancels it (`orderCancel`): no restock, no refund, no message to the customer.
+- **Not sent:**
+  - drafts;
+  - invoices voided before they were sent;
+  - invoices for a sales order that came from Shopify, whose order is already there.
+- **Scopes:** `write_orders`, and `read_orders` for the check before creating.
+
 ## Rules every connector follows
 
 - **Outbound HTTP** goes through `src/common/net/safe-egress.ts` (`safeRequest` / `safePostJson`). It allows HTTPS only, on hosts in `WEBHOOK_EGRESS_ALLOWED_HOSTS`. Every resolved address must be public, and the connection is pinned to it. Redirects are re-checked. A request has a 5 s timeout and size limits. Never call `fetch` directly.
@@ -246,5 +273,6 @@ An order sync makes each new Shopify order a **sales order** in its shop (`optio
 | `shopify.product.sync` (v1) | Creates or updates the product's Shopify variant: SKU and price (a product sync) | `connection` |
 | `shopify.inventory.sync` (v1) | Sets the product's on-hand stock at a Shopify location (a stock sync) | `connection`, `locationId` |
 | `shopify.orders.import` (v1) | Imports the store's new orders as sales orders in a shop (an order sync) | `connection`, `shopId` |
+| `shopify.invoice.sync` (v1) | Sends an invoice to Shopify as an order, then marks it paid or cancels it (an invoice sync) | `connection` |
 
 SMTP email and WhatsApp messages are sent by the customer dispatch pipeline (`notify.customer`), not as connectors. Razorpay is the platform's own billing provider and is not a tenant connector. Adapters for tenant-owned SMTP, WhatsApp or payment accounts are future connectors under these same rules.

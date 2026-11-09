@@ -15,7 +15,7 @@ import { plaintextCredentialFindings, SECRET_NAME } from '../secret-vault/secret
  * (webhooks to a REST API), changed products, or changed stock in one shop
  * (the Shopify adapter, #195).
  */
-export const SYNC_ENTITIES: Readonly<Record<string, readonly SyncEntity[]>> = { REST: ['invoice'], SHOPIFY: ['product', 'stock', 'order'] };
+export const SYNC_ENTITIES: Readonly<Record<string, readonly SyncEntity[]>> = { REST: ['invoice'], SHOPIFY: ['product', 'stock', 'order', 'invoice'] };
 export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order';
 
 /** A stock sync's options: whose stock it sends, and where in Shopify it goes. An order sync's: the shop its sales orders are made in. */

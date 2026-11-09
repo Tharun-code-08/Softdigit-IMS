@@ -294,7 +294,7 @@ describe('Integration connections (e2e)', () => {
       process.env.WEBHOOK_EGRESS_ALLOWED_HOSTS = 'erp.example.com';
     }
 
-    // A Shopify connection is the store's Admin API: no webhook may post to it, and no invoice webhook sync may use it.
+    // A Shopify connection is the store's Admin API: no webhook may post to it, and a sync to it sends only what the adapter maps.
     const graph = {
       name: 'Tell the store',
       nodes: [
@@ -307,9 +307,9 @@ describe('Integration connections (e2e)', () => {
     const published = await api.post(`/api/v1/workflow-engine/workflows/e2e-shopify-${Date.now()}/publish`).send(graph);
     expect(published.status).toBe(422);
     expect(JSON.stringify(published.body)).toContain('CONNECTION_KIND');
-    const sync = await api.put('/api/v1/integrations/syncs/to-store').send({ connection: 'store', entity: 'invoice', intervalMinutes: 15 });
+    const sync = await api.put('/api/v1/integrations/syncs/to-store').send({ connection: 'store', entity: 'customer', intervalMinutes: 15 });
     expect(sync.status).toBe(400);
-    expect(sync.body.error).toMatchObject({ code: 'BAD_SYNC', message: 'entity must be one of product, stock, order for a SHOPIFY connection' });
+    expect(sync.body.error).toMatchObject({ code: 'BAD_SYNC', message: 'entity must be one of product, stock, order, invoice for a SHOPIFY connection' });
   });
 
   it('holds a company to its connection limit, even for creates sent together', async () => {

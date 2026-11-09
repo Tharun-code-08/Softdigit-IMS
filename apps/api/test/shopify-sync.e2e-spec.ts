@@ -154,7 +154,7 @@ describe('Shopify product and stock syncs (e2e)', () => {
       expect(await codeOf(sync('x3', { entity: 'stock', options: { shopId: randomUUID(), locationId: LOCATION } }))).toBe('BAD_SYNC');
       expect(await codeOf(sync('x4', { entity: 'product', path: '/products' }))).toBe('BAD_SYNC');
       expect(await codeOf(sync('x5', { entity: 'product', options: { shopId: t.shopId, locationId: LOCATION } }))).toBe('BAD_SYNC');
-      expect(await codeOf(sync('x6', { entity: 'invoice' }))).toBe('BAD_SYNC');
+      expect(await codeOf(sync('x6', { entity: 'customer' }))).toBe('BAD_SYNC');
 
       await receive(t, t.productId, 10);
       // From every record; created disabled, so no background tick runs them before the test does.
