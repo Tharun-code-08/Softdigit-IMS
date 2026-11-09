@@ -39,6 +39,7 @@ type Payload = {
   customerId?: string;
   productId?: string;
   shopId?: string;
+  syncId?: string;
 };
 
 const FINAL: ReadonlySet<ConnectorExecutionStatus> = new Set([
@@ -134,6 +135,7 @@ export class ConnectorRunnerConsumer implements EventConsumer {
         invoiceNumber: p.invoiceNumber,
         productId: p.productId,
         shopId: p.shopId,
+        syncId: p.syncId,
         correlationId: envelope.correlationId,
         nodeKey: p.nodeKey,
         workflowKey: p.workflowKey,

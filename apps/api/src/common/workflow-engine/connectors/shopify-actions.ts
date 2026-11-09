@@ -27,14 +27,36 @@ export type ShopifyActionDeps = {
   readonly http?: () => SafePostDeps;
 };
 
-const final = (detail: string): ActionResult => ({ performed: false, detail: `shopify: ${detail}`, retryable: false });
+/** A failure that needs a person: recorded as FAILED, not retried. */
+export const final = (detail: string): ActionResult => ({ performed: false, detail: `shopify: ${detail}`, retryable: false });
 
 /** A failure as the runner records it: Shopify's own errors as classified, a blocked store as BLOCKED, anything else retried. */
-function failure(err: unknown): ActionResult {
+export function failure(err: unknown): ActionResult {
   if (err instanceof EgressBlockedError) return { performed: false, detail: `shopify: blocked: ${err.message}`, retryable: false };
   if (err instanceof ShopifyError) return { performed: false, detail: `shopify: ${err.message}`, retryable: err.retryable };
   // The database, most likely: worth another attempt.
   return { performed: false, detail: `shopify: ${(err as Error).message}`, retryable: true };
+}
+
+/** The Shopify connection a sync's params name, in the run's company, or why there is none. */
+export async function shopifyStore(
+  connections: ShopifyActionDeps['connections'],
+  name: unknown,
+): Promise<{ id: string; access: ShopifyAccess } | { failed: ActionResult }> {
+  if (typeof name !== 'string') return { failed: final('no connection named') };
+  const connection = await connections(name);
+  if (!connection) return { failed: final(`no connection named ${name}`) };
+  if (connection.kind !== 'SHOPIFY' || !connection.shopify) return { failed: final(`${name} is a ${connection.kind} connection, not a Shopify one`) };
+  return { id: connection.id, access: connection.shopify };
+}
+
+/** The GraphQL call settings for a Shopify action's run: the egress policy, the HTTP client, the token's purpose. */
+export function shopifyCall(deps: Pick<ShopifyActionDeps, 'policy' | 'http'>, type: string, ctx: ActionContext): ShopifyCall {
+  return {
+    policy: (deps.policy ?? (() => egressPolicyFromEnv()))(),
+    deps: deps.http?.() ?? {},
+    purpose: `${type} (sync ${ctx.nodeKey ?? '?'} v${ctx.workflowVersion ?? '?'}, correlation ${ctx.correlationId ?? '-'})`,
+  };
 }
 
 /** Shopify counts whole units: fractional stock is rounded down, and never below zero. */
@@ -51,20 +73,11 @@ abstract class ShopifySyncAction implements WorkflowAction {
   abstract execute(ctx: ActionContext, params?: Readonly<Record<string, unknown>>): Promise<ActionResult>;
 
   protected call(ctx: ActionContext): ShopifyCall {
-    return {
-      policy: (this.deps.policy ?? (() => egressPolicyFromEnv()))(),
-      deps: this.deps.http?.() ?? {},
-      purpose: `${this.type} (sync ${ctx.nodeKey ?? '?'} v${ctx.workflowVersion ?? '?'}, correlation ${ctx.correlationId ?? '-'})`,
-    };
+    return shopifyCall(this.deps, this.type, ctx);
   }
 
-  /** The Shopify connection the params name, or why there is none. */
-  protected async store(name: unknown): Promise<{ id: string; access: ShopifyAccess } | { failed: ActionResult }> {
-    if (typeof name !== 'string') return { failed: final('no connection named') };
-    const connection = await this.deps.connections(name);
-    if (!connection) return { failed: final(`no connection named ${name}`) };
-    if (connection.kind !== 'SHOPIFY' || !connection.shopify) return { failed: final(`${name} is a ${connection.kind} connection, not a Shopify one`) };
-    return { id: connection.id, access: connection.shopify };
+  protected store(name: unknown) {
+    return shopifyStore(this.deps.connections, name);
   }
 
   /** The run's product, only if it is one of the company's (it has a plant in one of its shops). */

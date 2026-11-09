@@ -105,10 +105,24 @@ describe('IntegrationSyncDispatcher', () => {
     const unset = setup({ claimed: [sync({ entity: 'stock', options: null })] });
     await unset.dispatcher.dispatchDue(NOW);
     expect(unset.updates[0].data).toEqual(expect.objectContaining({ lastQueued: 0, lastDetail: 'its shop and location are not set; nothing queued' }));
-    const future = setup({ claimed: [sync({ entity: 'order' })] });
+    const future = setup({ claimed: [sync({ entity: 'customer' })] });
     await future.dispatcher.dispatchDue(NOW);
-    expect(future.updates[0].data.lastDetail).toBe('this release cannot send order; nothing queued');
+    expect(future.updates[0].data.lastDetail).toBe('this release cannot send customer; nothing queued');
     expect(future.outbox.emit).not.toHaveBeenCalled();
+  });
+
+  it("queues one import per run for an order sync, carrying the sync, and leaves its cursor to the import", async () => {
+    const orders = setup({ claimed: [sync({ entity: 'order', path: null, body: null, options: { shopId: '55555555-5555-4555-8555-555555555551' } })] });
+    expect(await orders.dispatcher.dispatchDue(NOW)).toBe(1);
+    expect((orders.outbox.emit.mock.calls[0] as unknown[])[1]).toMatchObject({
+      payload: { actionType: 'shopify.orders.import', params: { connection: 'erp', shopId: '55555555-5555-4555-8555-555555555551' }, syncId: sync().id },
+    });
+    expect(orders.updates[0].data).toEqual(expect.objectContaining({ lastQueued: 1, lastDetail: 'queued 1 import(s)', nextRunAt: new Date(NOW.getTime() + 15 * 60_000) }));
+    expect(orders.updates[0].data).not.toHaveProperty('cursorAt');
+
+    const unset = setup({ claimed: [sync({ entity: 'order', options: null })] });
+    await unset.dispatcher.dispatchDue(NOW);
+    expect(unset.updates[0].data.lastDetail).toBe('its shop is not set; nothing queued');
   });
 
   it('queues nothing, and keeps the cursor, for a company without connectors or a sync whose connection is gone', async () => {

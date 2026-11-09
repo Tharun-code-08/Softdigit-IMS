@@ -109,8 +109,9 @@ A sync pushes the company's changed records to a connection on a schedule. It us
   | REST | `invoice` | changed invoices | webhooks, with `path` and `body` |
   | SHOPIFY | `product` | the company's changed products | `shopify.product.sync` |
   | SHOPIFY | `stock` | changed stock in `options.shopId` | `shopify.inventory.sync` at `options.locationId` |
+  | SHOPIFY | `order` | the store's new orders (inbound) | `shopify.orders.import` into `options.shopId` |
 
-  Only a stock sync takes `options`, and it needs both; a Shopify sync takes no `path` or `body` (400 `BAD_SYNC`).
+  A stock sync takes `options { shopId, locationId }` and an order sync `options { shopId }`; no other sync takes options. A Shopify sync takes no `path` or `body` (400 `BAD_SYNC`).
 - `PATCH /integrations/syncs/:name` changes one; `DELETE /integrations/syncs/:name` removes it.
 - `POST /integrations/syncs/:name/reset { from: 'all' | 'now' | <ISO time> }` moves where the next run starts.
 - `POST /integrations/syncs/:name/run` makes it due now.
@@ -185,6 +186,21 @@ Each SoftdigitIMS product is one Shopify variant, matched by SKU (the product co
 2. Create a product sync with `startFrom: 'all'`.
 3. Then create a stock sync with `startFrom: 'all'` and `options: { shopId, locationId }`.
 
+### Shopify syncs: orders in
+
+An order sync makes each new Shopify order a **sales order** in its shop (`options.shopId`), once. It reads the store rather than SoftdigitIMS's changes, so each run queues one `shopify.orders.import`, which reads up to 4 orders changed since the sync's cursor, oldest first, and moves the cursor as it goes. A full page makes the sync due again at once.
+
+- **Exactly once.** Each order is linked to its sales order (`integration_links`, entity `shopify-order`). The sales order is created with the idempotency key `shopify-order:{id}`, so a retry or two runs at once never make another.
+- **Lines** match products by SKU (the product code) among the shop's products, with the quantity after edits and the price after every discount.
+  - Prices are before tax: in a store that shows prices with tax, the tax is taken out.
+  - The tax rate is the sum of the line's Shopify tax rates, under the sales order rules (GST must be a valid slab).
+  - Lines without a SKU, such as a custom item, are left out and named in the sales order's remarks.
+- **Stops, never skips, on what needs a person.** An order with an SKU that isn't a product of the shop stops the run there, with the cursor before it. So does one refused by the sales order rules (the plan, the tax), or one with more than 50 lines. The execution history says why, and the next run imports it once fixed. To move past such an order instead, reset the sync to after it.
+- **Skipped:** test and cancelled orders, orders with no line with a SKU, and orders SoftdigitIMS made itself (tagged `softdigit-ims`).
+- **The customer** is the shop's customer with the order's email. Otherwise a new one is made, `SHOPIFY-{customer id}`. An order with neither email nor phone goes to `SHOPIFY-ONLINE`.
+- **Who it acts as.** The sales order is made as the user who created the sync, with that user's permissions and the company's plan. If that user can no longer act for the company, the import stops: create the sync again.
+- **Scopes:** `read_orders`. Shopify gives it the last 60 days of orders; older ones need `read_all_orders`. A new sync starts from now; `startFrom: 'all'` imports every order the token can read.
+
 ## Rules every connector follows
 
 - **Outbound HTTP** goes through `src/common/net/safe-egress.ts` (`safeRequest` / `safePostJson`). It allows HTTPS only, on hosts in `WEBHOOK_EGRESS_ALLOWED_HOSTS`. Every resolved address must be public, and the connection is pinned to it. Redirects are re-checked. A request has a 5 s timeout and size limits. Never call `fetch` directly.
@@ -229,5 +245,6 @@ Each SoftdigitIMS product is one Shopify variant, matched by SKU (the product co
 | `ai.summary` (v1) | Proposes an AI summary, pending approval | none |
 | `shopify.product.sync` (v1) | Creates or updates the product's Shopify variant: SKU and price (a product sync) | `connection` |
 | `shopify.inventory.sync` (v1) | Sets the product's on-hand stock at a Shopify location (a stock sync) | `connection`, `locationId` |
+| `shopify.orders.import` (v1) | Imports the store's new orders as sales orders in a shop (an order sync) | `connection`, `shopId` |
 
 SMTP email and WhatsApp messages are sent by the customer dispatch pipeline (`notify.customer`), not as connectors. Razorpay is the platform's own billing provider and is not a tenant connector. Adapters for tenant-owned SMTP, WhatsApp or payment accounts are future connectors under these same rules.

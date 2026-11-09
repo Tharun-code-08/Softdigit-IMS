@@ -6,6 +6,7 @@ import { runJobAsCompany } from '@/common/tenant/job-tenant';
 import { PrismaService } from '@/prisma/prisma.service';
 import { FeatureFlagsService } from '../ops/feature-flags.service';
 import { CONNECTOR_EVENT } from './connector-runner.consumer';
+import { SHOPIFY_ORDERS_ACTION } from '@/common/integrations/shopify/shopify-orders';
 import { SHOPIFY_INVENTORY_ACTION, SHOPIFY_PRODUCT_ACTION } from './shopify-actions';
 
 /** Records one run queues for one sync; a full batch makes the sync due again at once, to catch up. */
@@ -44,11 +45,17 @@ type After = { OR: ({ updatedAt: { gt: Date } } | { updatedAt: Date; id: { gt: s
 type Source = {
   /** For the run's summary: "queued 3 products". */
   readonly noun: string;
+  /**
+   * An inbound sync reads the other system, not our changes: each run queues one
+   * import, which moves the sync's cursor itself as it goes.
+   */
+  readonly inbound?: boolean;
   action(sync: DueSync, connection: string): { actionType: string; params: Record<string, unknown> } | { problem: string };
   read(tx: Tx, sync: DueSync, after: After, settled: Date): Promise<Changed[]>;
 };
 
 const stockOptions = (sync: DueSync) => (sync.options ?? {}) as { shopId?: string; locationId?: string };
+const NOTHING_CHANGED: Changed[] = [];
 
 const SOURCES: Record<string, Source> = {
   // Invoices to a REST connection, as webhooks with the sync's path and body template.
@@ -98,6 +105,16 @@ const SOURCES: Record<string, Source> = {
           select: { id: true, productId: true, shopId: true, updatedAt: true },
         })
       ).map((s) => ({ id: s.id, updatedAt: s.updatedAt, fields: { productId: s.productId, shopId: s.shopId } })),
+  },
+  // Orders in from Shopify: one import per run, into the sync's shop.
+  order: {
+    noun: 'import(s)',
+    inbound: true,
+    action: (sync, connection) => {
+      const { shopId } = stockOptions(sync);
+      return shopId ? { actionType: SHOPIFY_ORDERS_ACTION, params: { connection, shopId } } : { problem: 'its shop is not set' };
+    },
+    read: async () => NOTHING_CHANGED,
   },
 };
 
@@ -171,7 +188,10 @@ export class IntegrationSyncDispatcher {
       const after: After = sync.cursor_at
         ? { OR: [{ updatedAt: { gt: sync.cursor_at } }, ...(sync.cursor_id ? [{ updatedAt: sync.cursor_at, id: { gt: sync.cursor_id } }] : [])] }
         : {};
-      const rows = await source.read(tx, sync, after, new Date(now.getTime() - SYNC_SETTLE_MS));
+      // Inbound: one import, carrying the sync; the import moves the cursor as it goes.
+      const rows = source.inbound
+        ? [{ id: sync.id, updatedAt: now, fields: { syncId: sync.id } }]
+        : await source.read(tx, sync, after, new Date(now.getTime() - SYNC_SETTLE_MS));
       for (const row of rows) {
         await this.outbox.emit(tx, {
           eventType: CONNECTOR_EVENT,
@@ -190,13 +210,13 @@ export class IntegrationSyncDispatcher {
           },
         });
       }
-      const last = rows.at(-1);
+      const last = source.inbound ? undefined : rows.at(-1);
       await finish({
         ...(last ? { cursorAt: last.updatedAt, cursorId: last.id } : {}),
         lastQueued: rows.length,
         lastDetail: rows.length ? `queued ${rows.length} ${source.noun}` : 'no changes',
-        // A full batch: more may be waiting, so run again on the next tick.
-        nextRunAt: rows.length === SYNC_BATCH ? now : later,
+        // A full batch: more may be waiting, so run again on the next tick. An import catching up says so itself.
+        nextRunAt: !source.inbound && rows.length === SYNC_BATCH ? now : later,
       });
       return rows.length;
     });

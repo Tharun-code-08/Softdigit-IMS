@@ -15,11 +15,12 @@ import { plaintextCredentialFindings, SECRET_NAME } from '../secret-vault/secret
  * (webhooks to a REST API), changed products, or changed stock in one shop
  * (the Shopify adapter, #195).
  */
-export const SYNC_ENTITIES: Readonly<Record<string, readonly SyncEntity[]>> = { REST: ['invoice'], SHOPIFY: ['product', 'stock'] };
-export type SyncEntity = 'invoice' | 'product' | 'stock';
+export const SYNC_ENTITIES: Readonly<Record<string, readonly SyncEntity[]>> = { REST: ['invoice'], SHOPIFY: ['product', 'stock', 'order'] };
+export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order';
 
-/** A stock sync's options: whose stock it sends, and where in Shopify it goes. */
+/** A stock sync's options: whose stock it sends, and where in Shopify it goes. An order sync's: the shop its sales orders are made in. */
 export type StockSyncOptions = { shopId: string; locationId: string };
+export type OrderSyncOptions = { shopId: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -34,7 +35,7 @@ export type SyncInput = {
   enabled?: boolean;
   /** On create: "now" (default) sends only records changed from now on; "all" sends every record first. */
   startFrom?: 'now' | 'all';
-  /** A stock sync's { shopId, locationId }; no other entity takes options. */
+  /** A stock sync's { shopId, locationId }, an order sync's { shopId }; no other entity takes options. */
   options?: Record<string, unknown> | null;
 };
 
@@ -90,10 +91,22 @@ export class IntegrationSyncsService {
       const issues = templateIssues(input.body);
       if (issues.length) throw new BadRequestException({ code: issues[0].code, message: issues.map((i) => i.message).join('; ') });
     }
-    let options: StockSyncOptions | null = null;
+    let options: StockSyncOptions | OrderSyncOptions | null = null;
     if (entity === 'stock') options = await this.stockOptions(companyId, input.options);
-    else if (input.options != null) throw invalid('BAD_SYNC', 'options are for a stock sync only');
+    else if (entity === 'order') options = await this.orderOptions(companyId, input.options);
+    else if (input.options != null) throw invalid('BAD_SYNC', 'options are for a stock or order sync only');
     return { entity, connection: { id: connection.id, name: connection.name }, options };
+  }
+
+  /** An order sync's shop (one of the company's), where the sales orders are made. */
+  private async orderOptions(companyId: string, options: unknown): Promise<OrderSyncOptions> {
+    const shape = 'An order sync needs options { shopId }: the shop its sales orders are made in';
+    if (!options || typeof options !== 'object' || Array.isArray(options)) throw invalid('BAD_SYNC', shape);
+    const { shopId, ...rest } = options as Record<string, unknown>;
+    if (Object.keys(rest).length) throw invalid('BAD_SYNC', `options has no setting ${Object.keys(rest).join(', ')}`);
+    const shop = typeof shopId === 'string' && UUID.test(shopId) ? await this.prisma.shop.findFirst({ where: { id: shopId, companyId }, select: { id: true } }) : null;
+    if (!shop) throw invalid('BAD_SYNC', `options.shopId must be one of this company's shops; ${shape}`);
+    return { shopId: shop.id };
   }
 
   /** A stock sync's shop (one of the company's) and Shopify location. */
@@ -161,7 +174,7 @@ export class IntegrationSyncsService {
       entity: entityAfter,
       path: input.path !== undefined ? input.path : before.path,
       body: input.body !== undefined ? input.body : (before.body as Record<string, unknown> | null),
-      options: input.options !== undefined ? input.options : entityAfter === 'stock' ? (before.options as Record<string, unknown> | null) : null,
+      options: input.options !== undefined ? input.options : entityAfter === 'stock' || entityAfter === 'order' ? (before.options as Record<string, unknown> | null) : null,
     });
     const definitionChanged = ['connection', 'entity', 'path', 'body', 'options'].some((k) => input[k as keyof SyncInput] !== undefined);
     const row = await this.prisma.integrationSync.update({
