@@ -111,9 +111,11 @@ A sync pushes the company's changed records to a connection on a schedule. It us
   | SHOPIFY | `stock` | changed stock in `options.shopId` | `shopify.inventory.sync` at `options.locationId` |
   | SHOPIFY | `order` | the store's new orders (inbound) | `shopify.orders.import` into `options.shopId` |
   | SHOPIFY | `invoice` | changed invoices | `shopify.invoice.sync`, as Shopify orders |
+  | WOOCOMMERCE | `product` | the company's changed products | `woocommerce.product.sync` |
+  | WOOCOMMERCE | `stock` | changed stock in `options.shopId` | `woocommerce.inventory.sync` |
   | WOOCOMMERCE | `order` | the store's new orders (inbound) | `woocommerce.orders.import` into `options.shopId` |
 
-  A stock sync takes `options { shopId, locationId }` and an order sync `options { shopId }`; no other sync takes options. A Shopify or WooCommerce sync takes no `path` or `body` (400 `BAD_SYNC`).
+  A Shopify stock sync takes `options { shopId, locationId }`; a WooCommerce stock sync and an order sync take `options { shopId }`; no other sync takes options. A WooCommerce store keeps one stock count per product, so it takes one stock sync (a second is 400 `BAD_SYNC`). A Shopify or WooCommerce sync takes no `path` or `body` (400 `BAD_SYNC`).
 - `PATCH /integrations/syncs/:name` changes one; `DELETE /integrations/syncs/:name` removes it.
 - `POST /integrations/syncs/:name/reset { from: 'all' | 'now' | <ISO time> }` moves where the next run starts.
 - `POST /integrations/syncs/:name/run` makes it due now.
@@ -259,7 +261,30 @@ A connection of `kind: "WOOCOMMERCE"` is one store's REST API, v3 (`/wp-json/wc/
   - `BAD_CONNECTION`: an address with an API path, a query or a user; a test path or a header; no key; or a change of `kind`;
   - `PLAINTEXT_CREDENTIAL`: a consumer key or secret that is not a vault reference;
   - `BAD_AUTH`: the wrong auth type for the kind.
-- **Only the WooCommerce adapter uses it.** A webhook node naming a WooCommerce connection is refused when the workflow is saved (422 `CONNECTION_KIND`) and when it runs. A sync to it imports the store's orders (below).
+- **Only the WooCommerce adapter uses it.** A webhook node naming a WooCommerce connection is refused when the workflow is saved (422 `CONNECTION_KIND`) and when it runs. A sync to it sends products and stock levels, or imports the store's orders (below).
+
+### WooCommerce syncs: products and stock levels out
+
+Each SoftdigitIMS product is one WooCommerce product or variation, matched by SKU (the product code) and remembered as a link (`integration_links`, entity `product`, with a variation's parent). **SoftdigitIMS owns its SKU, regular price and stock. The merchant owns the rest in WooCommerce:** name, description, images, categories, attributes and publishing.
+
+`woocommerce.product.sync`, for each changed product:
+1. **Linked:** the regular price and SKU are updated (a variation under its parent). A product deleted or trashed in WooCommerce is linked again.
+2. **Not linked:** a product or variation whose SKU is the product code is linked to.
+   - WooCommerce searches variations too when asked for a SKU.
+   - It compares SKUs without regard to case, and so does the match. A SKU on several products is refused: make it unique in WooCommerce.
+3. **Neither:** the product is made as a **draft** simple product, for the merchant to review and publish, with the SKU, the price, managed stock and no backorders. WooCommerce refuses a second product with that SKU, so a retry finds this one instead of making another.
+- A newly linked product gets its stock at once, where the connection's stock sync sends stock.
+- An inactive product is left alone. Prices go as they are, in the store's currency.
+
+`woocommerce.inventory.sync`, for each changed stock row of the sync's shop:
+- **What is set.** The product's stock in WooCommerce (`manage_stock: true`, `stock_quantity`) becomes what the store may sell. That is the shop's stock less what open sales orders imported from this store (draft or confirmed) have not shipped.
+  - WooCommerce takes an order's stock when the order is paid, while SoftdigitIMS takes it when the sales order ships. Without the difference, a push would hand back what web orders already took.
+  - Counts are whole units, rounded down, never below zero.
+  - The count is absolute and SoftdigitIMS is its source, so setting it twice changes nothing.
+- **When an order is imported**, its products' stock is set again at once, since the new sales order now holds what WooCommerce took. A product the store doesn't have is left to the product sync.
+- **A product not linked yet** is linked by SKU. With no such product it fails until the product sync adds it, and the product sync then sets its stock.
+- **What stays the merchant's.** A web order cancelled in WooCommerce gives its stock back there. The sales order made for it still holds it until it is cancelled in SoftdigitIMS too. Refunds and stock edits in WooCommerce are overwritten by the next push.
+- **Keep the shops the same.** The stock sync and the order sync should name the same shop: only orders imported into the stock sync's shop are held.
 
 ### WooCommerce syncs: orders in
 
@@ -280,6 +305,7 @@ An order sync makes each new WooCommerce sale a **sales order** in its shop (`op
 - **Skipped:** orders SoftdigitIMS made itself (`created_via: softdigit-ims`) and orders with no line with a SKU.
 - **The customer** is the shop's customer with the order's billing email. Otherwise a new one is made: `WOO-{CONNECTION}-{account id}`, or `WOO-{CONNECTION}-O{order id}` for a guest. An order with neither email nor phone goes to `WOO-{CONNECTION}-ONLINE`.
 - **Who it acts as.** The sales order is made as the user who created the sync, with that user's permissions and the company's plan. If that user can no longer act for the company, the import stops: create the sync again.
+- **Stock.** Where the connection's stock sync sends this shop's stock, the imported order's products are set again at once (above).
 - **The key** needs Read access to orders. A new sync starts from now; `startFrom: 'all'` imports every sale the key can read.
 
 ## Rules every connector follows
@@ -328,6 +354,8 @@ An order sync makes each new WooCommerce sale a **sales order** in its shop (`op
 | `shopify.inventory.sync` (v1) | Sets the product's on-hand stock at a Shopify location (a stock sync) | `connection`, `locationId` |
 | `shopify.orders.import` (v1) | Imports the store's new orders as sales orders in a shop (an order sync) | `connection`, `shopId` |
 | `shopify.invoice.sync` (v1) | Sends an invoice to Shopify as an order, then marks it paid or cancels it (an invoice sync) | `connection` |
+| `woocommerce.product.sync` (v1) | Creates or updates the product's WooCommerce product or variation: SKU and regular price (a product sync) | `connection` |
+| `woocommerce.inventory.sync` (v1) | Sets the stock the store may sell of the product (a stock sync) | `connection` |
 | `woocommerce.orders.import` (v1) | Imports the store's new sales as sales orders in a shop (an order sync) | `connection`, `shopId` |
 
 SMTP email and WhatsApp messages are sent by the customer dispatch pipeline (`notify.customer`), not as connectors. Razorpay is the platform's own billing provider and is not a tenant connector. Adapters for tenant-owned SMTP, WhatsApp or payment accounts are future connectors under these same rules.

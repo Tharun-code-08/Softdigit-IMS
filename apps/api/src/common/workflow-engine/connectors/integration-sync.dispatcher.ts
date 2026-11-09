@@ -10,6 +10,7 @@ import { SHOPIFY_INVOICE_ACTION } from '@/common/integrations/shopify/shopify-in
 import { SHOPIFY_ORDERS_ACTION } from '@/common/integrations/shopify/shopify-orders';
 import { WOO_ORDERS_ACTION } from '@/common/integrations/woocommerce/woocommerce-orders';
 import { SHOPIFY_INVENTORY_ACTION, SHOPIFY_PRODUCT_ACTION } from './shopify-actions';
+import { WOO_INVENTORY_ACTION, WOO_PRODUCT_ACTION } from './woocommerce-actions';
 
 /** Records one run queues for one sync; a full batch makes the sync due again at once, to catch up. */
 export const SYNC_BATCH = 100;
@@ -80,10 +81,10 @@ const SOURCES: Record<string, Source> = {
         })
       ).map((i) => ({ id: i.id, updatedAt: i.updatedAt, fields: { invoiceId: i.id, invoiceNumber: i.invoiceNumber, customerId: i.customerId } })),
   },
-  // The company's products (those with a plant in one of its shops) to Shopify.
+  // The company's products (those with a plant in one of its shops) to Shopify or WooCommerce.
   product: {
     noun: 'product(s)',
-    action: (_sync, connection) => ({ actionType: SHOPIFY_PRODUCT_ACTION, params: { connection } }),
+    action: (_sync, connection, kind) => ({ actionType: kind === 'WOOCOMMERCE' ? WOO_PRODUCT_ACTION : SHOPIFY_PRODUCT_ACTION, params: { connection } }),
     read: async (tx, sync, after, settled) =>
       (
         await tx.product.findMany({
@@ -94,11 +95,13 @@ const SOURCES: Record<string, Source> = {
         })
       ).map((p) => ({ id: p.id, updatedAt: p.updatedAt, fields: { productId: p.id } })),
   },
-  // Stock in the sync's shop to its Shopify location: each movement updates the shop's stock row.
+  // Stock in the sync's shop, to its Shopify location or its WooCommerce store: each movement updates the shop's stock row.
   stock: {
     noun: 'stock level(s)',
-    action: (sync, connection) => {
+    action: (sync, connection, kind) => {
       const { shopId, locationId } = stockOptions(sync);
+      // A WooCommerce store keeps one stock count per product: the sync names only the shop.
+      if (kind === 'WOOCOMMERCE') return shopId ? { actionType: WOO_INVENTORY_ACTION, params: { connection } } : { problem: 'its shop is not set' };
       return shopId && locationId ? { actionType: SHOPIFY_INVENTORY_ACTION, params: { connection, locationId } } : { problem: 'its shop and location are not set' };
     },
     read: async (tx, sync, after, settled) =>
@@ -132,7 +135,7 @@ const SOURCES: Record<string, Source> = {
  * rate limit, egress, credentials, retries, execution history).
  *
  * Invoices go to a REST connection as webhooks; products and stock levels go
- * to a Shopify connection through the Shopify actions. An order sync queues
+ * to a Shopify or WooCommerce connection through its adapter. An order sync queues
  * one import of the store's new orders (Shopify or WooCommerce) per run.
  *
  * A sync row is claimed FOR UPDATE SKIP LOCKED and only while still due, so

@@ -27,21 +27,31 @@ const order = (id: number, over: Record<string, unknown> = {}) => ({
 
 type Page = { orders: unknown[]; totalPages?: number };
 
-function setup(opts: { pages?: Page[]; linked?: string[]; products?: string[]; known?: boolean; user?: boolean; create?: jest.Mock; kind?: string } = {}) {
+function setup(opts: { pages?: Page[]; linked?: string[]; products?: string[]; known?: boolean; user?: boolean; create?: jest.Mock; kind?: string; stockSyncShop?: string } = {}) {
   const linked = new Set(opts.linked ?? []);
   const syncUpdates: Record<string, unknown>[] = [];
   const customers: Record<string, unknown>[] = [];
   const prisma = {
     integrationSync: {
-      findFirst: jest.fn(async () => ({ id: SYNC, cursorAt: new Date('2026-11-09T07:00:00Z'), createdById: USER })),
+      // The sync itself, or (asked by entity) the connection's stock sync.
+      findFirst: jest.fn(async ({ where }: { where: { entity?: string } }) =>
+        where.entity === 'stock' ? (opts.stockSyncShop ? { options: { shopId: opts.stockSyncShop } } : null) : { id: SYNC, cursorAt: new Date('2026-11-09T07:00:00Z'), createdById: USER },
+      ),
       update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => syncUpdates.push(data)),
     },
     integrationLink: {
-      findUnique: jest.fn(async ({ where }: { where: { connectionId_entity_externalId: { externalId: string } } }) =>
-        linked.has(where.connectionId_entity_externalId.externalId) ? { id: 'l' } : null,
+      // An imported order by its WooCommerce id; a product's link (none: it is linked by SKU).
+      findUnique: jest.fn(async ({ where }: { where: { connectionId_entity_externalId?: { externalId: string } } }) =>
+        where.connectionId_entity_externalId && linked.has(where.connectionId_entity_externalId.externalId) ? { id: 'l' } : null,
       ),
-      upsert: jest.fn(async ({ create }: { create: { externalId: string } }) => linked.add(create.externalId)),
+      upsert: jest.fn(async ({ create }: { create: { entity: string; externalId: string; detail: unknown } }) => {
+        linked.add(create.externalId);
+        return { id: 'link-p', externalId: create.externalId, detail: create.detail };
+      }),
+      findMany: jest.fn(async () => [{ localId: 'so-1' }]),
     },
+    stockSummary: { findFirst: jest.fn(async () => ({ currentStock: 9 })) },
+    salesOrderItem: { findMany: jest.fn(async () => [{ soHeaderId: 'so-1', quantity: 2, shippedQty: 0 }]) },
     product: {
       findMany: jest.fn(async ({ where }: { where: { productCode: { in: string[] } } }) =>
         (opts.products ?? ['ELEC-0001']).filter((c) => where.productCode.in.includes(c)).map((c) => ({ id: `p-${c}`, productCode: c, uom: 'PCS' })),
@@ -61,8 +71,14 @@ function setup(opts: { pages?: Page[]; linked?: string[]; products?: string[]; k
   let n = 0;
   const create = opts.create ?? jest.fn(async () => ({ id: `so-${++n}`, soNumber: `SO-000${n}` }));
   const pages = opts.pages ?? [{ orders: [order(1001)], totalPages: 1 }];
-  const fetch = jest.fn(async (url: unknown, _init?: unknown) => {
-    const page = Number(new URL(String(url)).searchParams.get('page') ?? 1);
+  const fetch = jest.fn(async (url: unknown, init?: unknown) => {
+    const u = new URL(String(url));
+    // The catalog, for setting stock again: one simple product with the SKU.
+    if (u.pathname.startsWith('/wp-json/wc/v3/products')) {
+      const body = (init as { method: string }).method === 'GET' ? [{ id: 41, type: 'simple', parent_id: 0, sku: 'ELEC-0001', status: 'publish' }] : { id: 41, status: 'publish' };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }
+    const page = Number(u.searchParams.get('page') ?? 1);
     const answer = pages[page - 1] ?? { orders: [] };
     return new Response(JSON.stringify(answer.orders), { status: 200, headers: answer.totalPages ? { 'x-wp-totalpages': String(answer.totalPages) } : {} });
   });
@@ -180,6 +196,18 @@ describe('WooOrdersImportAction', () => {
     const endless = setup({ pages: Array.from({ length: WOO_SAME_SECOND_PAGES + 1 }, () => ({ orders: bulk, totalPages: WOO_SAME_SECOND_PAGES + 5 })), linked: bulk.map((o) => String(o.id)) });
     expect(await endless.run()).toEqual({ performed: false, detail: expect.stringMatching(/orders changed at 2026-11-09T09:00:00.000Z: reset the sync past that time$/), retryable: false });
     expect(endless.fetch).toHaveBeenCalledTimes(WOO_SAME_SECOND_PAGES);
+  });
+
+  it("sets the imported order's products' stock again where the stock sync sends this shop's stock", async () => {
+    const t = setup({ stockSyncShop: SHOP });
+    // 9 in stock, 2 held by the order just imported: the store may sell 7.
+    expect(await t.run()).toEqual({ performed: true, detail: 'woocommerce: imported 1 order(s): #1001 → SO-0001; set ELEC-0001 stock 7 (9 in stock, 2 held by open WooCommerce orders)' });
+    const writes = t.fetch.mock.calls.filter((c) => (c[1] as { method: string }).method === 'POST');
+    expect(writes.map((c) => [new URL(String(c[0])).pathname, JSON.parse((c[1] as { body: string }).body)])).toEqual([['/wp-json/wc/v3/products/41', { manage_stock: true, stock_quantity: 7 }]]);
+
+    // Elsewhere, or with no stock sync: nothing is set.
+    const other = setup({ stockSyncShop: '00000000-0000-4000-8000-0000000000c2' });
+    expect((await other.run()).detail).toBe('woocommerce: imported 1 order(s): #1001 → SO-0001');
   });
 
   it("retries when the store fails, keeping what it imported, and needs a person when the key is refused", async () => {

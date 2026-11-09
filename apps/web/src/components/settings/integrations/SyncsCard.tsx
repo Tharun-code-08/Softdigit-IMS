@@ -28,7 +28,8 @@ export function syncBody(d: Draft, kind: Connection['kind']): Record<string, unk
     intervalMinutes: Number(d.intervalMinutes),
     startFrom: d.startFrom,
     ...(kind === 'REST' && d.path.trim() ? { path: d.path.trim() } : {}),
-    ...(entity === 'stock' ? { options: { shopId: d.shopId, locationId: d.locationId } } : {}),
+    // A Shopify stock sync names its location; a WooCommerce store keeps one count per product.
+    ...(entity === 'stock' ? { options: kind === 'SHOPIFY' ? { shopId: d.shopId, locationId: d.locationId } : { shopId: d.shopId } } : {}),
     ...(entity === 'order' ? { options: { shopId: d.shopId } } : {}),
   };
 }
@@ -59,7 +60,8 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
     onError: (err) => toast.error(getApiErrorMessage(err, 'The sync could not be created')),
   });
   const needsShop = entity === 'stock' || entity === 'order';
-  const ready = draft.name.trim() && connection && Number(draft.intervalMinutes) >= 5 && (!needsShop || draft.shopId) && (entity !== 'stock' || draft.locationId);
+  const needsLocation = entity === 'stock' && kind === 'SHOPIFY';
+  const ready = draft.name.trim() && connection && Number(draft.intervalMinutes) >= 5 && (!needsShop || draft.shopId) && (!needsLocation || draft.locationId);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
@@ -121,7 +123,7 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
               </Select>
             </div>
           )}
-          {entity === 'stock' && (
+          {needsLocation && (
             <div className="space-y-1.5">
               <Label htmlFor="sync-location">At Shopify location</Label>
               <Select value={draft.locationId} onValueChange={(locationId) => set({ locationId })}>
