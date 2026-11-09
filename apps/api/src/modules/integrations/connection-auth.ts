@@ -32,7 +32,22 @@ export type ShopifyClientCredentials = {
   readonly clientSecret: string;
 };
 
-export type ConnectionAuth = OAuthClientCredentials | ShopifyClientCredentials;
+/**
+ * A WooCommerce REST API key, made in WooCommerce → Settings → Advanced → REST
+ * API. Together the consumer key and secret authenticate a request (the key as
+ * the user name, the secret as the password), so both live in the vault. Over
+ * HTTPS the adapter sends them as HTTP Basic credentials, as WooCommerce's
+ * reference says, never in the query string.
+ */
+export type WooCommerceApiKey = {
+  readonly type: 'woocommerce_api_key';
+  /** Always a {{secret:NAME}} reference (the ck_… value). */
+  readonly consumerKey: string;
+  /** Always a {{secret:NAME}} reference (the cs_… value). */
+  readonly consumerSecret: string;
+};
+
+export type ConnectionAuth = OAuthClientCredentials | ShopifyClientCredentials | WooCommerceApiKey;
 
 /** A problem with a connection's auth settings, as the API reports it (400). */
 export class ConnectionAuthError extends Error {
@@ -57,6 +72,7 @@ export class OAuthTokenError extends Error {
 export const SECRET_REF_ONLY = /^\{\{secret:[A-Za-z][A-Za-z0-9._-]{0,63}\}\}$/;
 const KEYS = new Set(['type', 'tokenUrl', 'clientId', 'clientSecret', 'scope', 'audience']);
 const SHOPIFY_KEYS = new Set(['type', 'clientId', 'clientSecret']);
+const WOOCOMMERCE_KEYS = new Set(['type', 'consumerKey', 'consumerSecret']);
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown, max: number) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
 
@@ -73,6 +89,16 @@ function clientCredentials(auth: Record<string, unknown>): { clientId: string; c
 export function validateConnectionAuth(auth: unknown): ConnectionAuth | null {
   if (auth === null || auth === undefined) return null;
   if (!isObject(auth)) throw new ConnectionAuthError('BAD_AUTH', 'auth must be an object');
+  if (auth.type === 'woocommerce_api_key') {
+    const unknownKeys = Object.keys(auth).filter((k) => !WOOCOMMERCE_KEYS.has(k));
+    if (unknownKeys.length) throw new ConnectionAuthError('BAD_AUTH', `auth has no setting ${unknownKeys.join(', ')}`);
+    for (const key of ['consumerKey', 'consumerSecret'] as const) {
+      if (typeof auth[key] !== 'string' || !SECRET_REF_ONLY.test((auth[key] as string).trim())) {
+        throw new ConnectionAuthError('PLAINTEXT_CREDENTIAL', `auth.${key} must be a vault reference, {{secret:NAME}}`);
+      }
+    }
+    return { type: 'woocommerce_api_key', consumerKey: (auth.consumerKey as string).trim(), consumerSecret: (auth.consumerSecret as string).trim() };
+  }
   if (auth.type === 'shopify_client_credentials') {
     const unknownKeys = Object.keys(auth).filter((k) => !SHOPIFY_KEYS.has(k));
     if (unknownKeys.length) throw new ConnectionAuthError('BAD_AUTH', `auth has no setting ${unknownKeys.join(', ')}`);
@@ -80,7 +106,7 @@ export function validateConnectionAuth(auth: unknown): ConnectionAuth | null {
   }
   const unknown = Object.keys(auth).filter((k) => !KEYS.has(k));
   if (unknown.length) throw new ConnectionAuthError('BAD_AUTH', `auth has no setting ${unknown.join(', ')}`);
-  if (auth.type !== 'oauth2_client_credentials') throw new ConnectionAuthError('BAD_AUTH', 'auth.type must be "oauth2_client_credentials" or "shopify_client_credentials"');
+  if (auth.type !== 'oauth2_client_credentials') throw new ConnectionAuthError('BAD_AUTH', 'auth.type must be "oauth2_client_credentials", "shopify_client_credentials" or "woocommerce_api_key"');
   if (!text(auth.tokenUrl, 2000)) throw new ConnectionAuthError('BAD_AUTH', 'auth.tokenUrl is required');
   let url: URL;
   try {

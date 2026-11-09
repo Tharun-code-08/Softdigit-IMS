@@ -9,7 +9,7 @@ import { CONNECTION_KINDS, ConnectionsService } from './connections.service';
 import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 
 class ConnectionDto {
-  /** REST (default) for any HTTPS API; SHOPIFY for a Shopify store's Admin API. Set on create only. */
+  /** REST (default) for any HTTPS API; SHOPIFY for a Shopify store's Admin API; WOOCOMMERCE for a WooCommerce store's REST API. Set on create only. */
   @IsOptional()
   @IsIn([...CONNECTION_KINDS])
   kind?: string;
@@ -30,7 +30,8 @@ class ConnectionDto {
 
   /**
    * OAuth 2.0 client credentials: { type: 'oauth2_client_credentials', tokenUrl, clientId, clientSecret: '{{secret:NAME}}', scope?, audience? };
-   * for a Shopify connection, { type: 'shopify_client_credentials', clientId, clientSecret: '{{secret:NAME}}' }.
+   * for a Shopify connection, { type: 'shopify_client_credentials', clientId, clientSecret: '{{secret:NAME}}' };
+   * for a WooCommerce connection, { type: 'woocommerce_api_key', consumerKey: '{{secret:NAME}}', consumerSecret: '{{secret:NAME}}' }.
    * null removes it. Checked by the service.
    */
   @IsOptional()

@@ -70,6 +70,24 @@ describe('validateConnectionAuth', () => {
     expect(code({ ...shopify, scope: 'read_products' })).toBe('BAD_AUTH');
     expect(code({ ...shopify, clientId: ' ' })).toBe('BAD_AUTH');
   });
+
+  it("accepts a WooCommerce API key only as two vault references, and nothing else", () => {
+    const woo = { type: 'woocommerce_api_key', consumerKey: '{{secret:WOO_KEY}}', consumerSecret: ' {{secret:WOO_SECRET}} ' };
+    expect(validateConnectionAuth({ ...woo })).toEqual({ ...woo, consumerSecret: '{{secret:WOO_SECRET}}' });
+    const code = (auth: unknown) => {
+      try {
+        validateConnectionAuth(auth);
+        return 'ok';
+      } catch (err) {
+        return (err as ConnectionAuthError).code;
+      }
+    };
+    // The key is half of what authenticates a request: neither part is taken in plain text.
+    expect(code({ ...woo, consumerKey: 'ck_0123456789abcdef' })).toBe('PLAINTEXT_CREDENTIAL');
+    expect(code({ ...woo, consumerSecret: 'cs_0123456789abcdef' })).toBe('PLAINTEXT_CREDENTIAL');
+    expect(code({ ...woo, consumerSecret: undefined })).toBe('PLAINTEXT_CREDENTIAL');
+    expect(code({ ...woo, clientId: 'x' })).toBe('BAD_AUTH');
+  });
 });
 
 describe('shopifyAccessToken', () => {

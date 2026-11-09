@@ -258,7 +258,7 @@ export async function safePostForm(
   deps: SafePostDeps = {},
   maxResponseBytes: number = MAX_FORM_RESPONSE_BYTES,
 ): Promise<{ status: number; body: string }> {
-  const { status, body } = await exchange(rawUrl, new URLSearchParams(form).toString(), 'application/x-www-form-urlencoded', headers, policy, deps, maxResponseBytes);
+  const { status, body } = await exchange('POST', rawUrl, { body: new URLSearchParams(form).toString(), contentType: 'application/x-www-form-urlencoded' }, headers, policy, deps, maxResponseBytes);
   return { status, body };
 }
 
@@ -280,20 +280,40 @@ export function safePostJsonForResponse(
   deps: SafePostDeps = {},
   maxResponseBytes: number = MAX_JSON_RESPONSE_BYTES,
 ): Promise<{ status: number; body: string; headers: Headers }> {
-  return exchange(rawUrl, JSON.stringify(payload), 'application/json', headers, policy, deps, maxResponseBytes);
+  return exchange('POST', rawUrl, { body: JSON.stringify(payload), contentType: 'application/json' }, headers, policy, deps, maxResponseBytes);
 }
 
-/** One POST that reads its answer: no redirect followed, the body bounded. */
-async function exchange(
+/**
+ * GET, or POST a JSON body, to an allowlisted HTTPS endpoint and read the
+ * answer, for a REST API the connector reads and writes (WooCommerce's). Like
+ * safePostJsonForResponse it follows no redirect, since the request carries
+ * credentials, and it reads at most maxResponseBytes; the response headers
+ * come back for what the API reports in them (totals for paging).
+ */
+export function safeJsonRequest(
+  method: 'GET' | 'POST',
   rawUrl: string,
-  body: string,
-  contentType: string,
+  payload: unknown,
+  headers: Record<string, string>,
+  policy: EgressPolicy,
+  deps: SafePostDeps = {},
+  maxResponseBytes: number = MAX_JSON_RESPONSE_BYTES,
+): Promise<{ status: number; body: string; headers: Headers }> {
+  const sent = method === 'POST' ? { body: JSON.stringify(payload ?? {}), contentType: 'application/json' } : undefined;
+  return exchange(method, rawUrl, sent, headers, policy, deps, maxResponseBytes);
+}
+
+/** One request that reads its answer: no redirect followed, the body bounded. */
+async function exchange(
+  method: 'GET' | 'POST',
+  rawUrl: string,
+  sent: { body: string; contentType: string } | undefined,
   headers: Record<string, string>,
   policy: EgressPolicy,
   deps: SafePostDeps,
   maxResponseBytes: number,
 ): Promise<{ status: number; body: string; headers: Headers }> {
-  if (Buffer.byteLength(body) > policy.maxBodyBytes) throw new EgressBlockedError(`Request body exceeds ${policy.maxBodyBytes} bytes`);
+  if (sent && Buffer.byteLength(sent.body) > policy.maxBodyBytes) throw new EgressBlockedError(`Request body exceeds ${policy.maxBodyBytes} bytes`);
   const safeHeaders = sanitizeHeaders(headers, policy);
   const resolve = deps.resolve ?? systemResolver;
   const doFetch = deps.fetch ?? undiciFetch;
@@ -303,12 +323,12 @@ async function exchange(
     const url = assertAllowedUrl(rawUrl, policy);
     await resolvePublic(url.hostname, resolve);
     const res = await doFetch(url, {
-      method: 'POST',
+      method,
       redirect: 'manual',
       signal,
       dispatcher,
-      headers: { ...safeHeaders, 'content-type': contentType, accept: 'application/json' },
-      body,
+      headers: sent ? { ...safeHeaders, 'content-type': sent.contentType, accept: 'application/json' } : { ...safeHeaders, accept: 'application/json' },
+      ...(sent ? { body: sent.body } : {}),
     });
     if (res.status >= 300 && res.status < 400) {
       await res.body?.cancel().catch(() => undefined);

@@ -138,7 +138,7 @@ How a run works:
 
 Anyone with `api:manage` has an **Integrations** tab in Settings. It covers:
 - the connections, with their last test and last run;
-- adding a REST or Shopify connection, whose credentials are chosen from the vault;
+- adding a REST, Shopify or WooCommerce connection, whose credentials are chosen from the vault;
 - the vault's secrets, by name only, which can be added, replaced or deleted;
 - the syncs, which can be added (a Shopify stock sync picks its location from the store), switched on or off, run now, sent again from the start, or deleted;
 - the history of runs, with retry for those that failed.
@@ -238,6 +238,27 @@ An invoice sync on a Shopify connection makes each issued invoice a **Shopify or
   - invoices voided before they were sent;
   - invoices for a sales order that came from Shopify, whose order is already there.
 - **Scopes:** `write_orders`, and `read_orders` for the check before creating.
+
+## WooCommerce connections (#195)
+
+A connection of `kind: "WOOCOMMERCE"` is one store's REST API, v3 (`/wp-json/wc/v3`). Its base URL is the store's address, `https://shop.example.com`, or with WordPress's own path, such as `https://example.com/store`. The adapter adds the API path, so a URL with `/wp-json` or `/wp-admin` is refused, as is one with a query (`?rest_route=`). The store needs WooCommerce 3.5+, WordPress 4.4+ and pretty permalinks: WooCommerce's REST API is not served under plain ones.
+
+- **The key.** A REST API key made in WooCommerce → Settings → Advanced → REST API, with Read/Write access.
+  - Together the consumer key and secret authenticate a request (the key as the user name, the secret as the password), so both live in the vault: `auth: { type: "woocommerce_api_key", consumerKey: "{{secret:NAME}}", consumerSecret: "{{secret:NAME}}" }`.
+  - They go as HTTP Basic credentials, as WooCommerce's reference says for HTTPS. They are never sent in the query string, which the reference allows for servers that drop the `Authorization` header.
+  - The key acts with its WordPress user's capabilities, so that user must be able to manage products and orders.
+- **Methods.** The adapter sends only GET and POST. WooCommerce's routes take POST for an update as well as PUT, and some servers (ModSecurity) refuse PUT.
+- **Egress.** The store's host must be on `WEBHOOK_EGRESS_ALLOWED_HOSTS`. The check runs before the key is revealed.
+  - No redirect is followed, since the request carries the key: give the address as WordPress serves it (with or without `www`).
+- **Test.** `POST /integrations/connections/:name/test` reads one product and one order, for the totals WordPress reports (`X-WP-Total`), then the store's currency: `WooCommerce shop.example.com: 120 products, 7 orders; currency INR`. A key whose user may not read the store's settings still passes, without a currency.
+- **Failures** carry WordPress's own `code` and `message` (`woocommerce_rest_authentication_error: Consumer key is invalid.`):
+  - retried: network trouble, throttling (429), a gateway timeout (408, 504) and the store's own failures (500, 502, 503);
+  - final: a refused key (401), a missing permission or a firewall (403), a wrong address or plain permalinks (404, or an answer that is not JSON), a refused method (501) and a rejected value (400).
+- **Settings checks** (400):
+  - `BAD_CONNECTION`: an address with an API path, a query or a user; a test path or a header; no key; or a change of `kind`;
+  - `PLAINTEXT_CREDENTIAL`: a consumer key or secret that is not a vault reference;
+  - `BAD_AUTH`: the wrong auth type for the kind.
+- **Only the WooCommerce adapter uses it.** A webhook node naming a WooCommerce connection is refused when the workflow is saved (422 `CONNECTION_KIND`) and when it runs. It takes no sync yet.
 
 ## Rules every connector follows
 
