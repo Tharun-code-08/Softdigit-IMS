@@ -2,11 +2,13 @@ import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Public } from '../../common/decorators/public.decorator';
+import { SystemAccess } from '../../common/decorators/system-access.decorator';
 import { RequestQuotationRevisionDto } from './dto/request-quotation-revision.dto';
 import { QuotationPortalService } from './quotation-portal.service';
 
 @ApiTags('quotation-portal')
 @Public()
+@SystemAccess('Customer quotation link: finds the quotation by its token, across companies')
 @Controller('quotation-portal')
 export class QuotationPortalController {
   constructor(private readonly portal: QuotationPortalService) {}

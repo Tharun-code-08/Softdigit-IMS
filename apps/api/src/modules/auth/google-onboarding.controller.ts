@@ -4,6 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { randomBytes, randomUUID } from 'crypto';
 import { Public } from '../../common/decorators/public.decorator';
+import { SystemAccess } from '../../common/decorators/system-access.decorator';
 import { CSRF_COOKIE_NAME, CsrfGuard } from '../../common/guards/csrf.guard';
 import { OnboardingBillingService } from '../billing/onboarding-billing.service';
 import { VerifyPaymentDto } from '../billing/dto/billing.dto';
@@ -16,6 +17,7 @@ const COOKIE = 'google_onboarding';
 const PATH = '/api/v1/auth/onboarding';
 
 @Public()
+@SystemAccess('Google sign-up: finds or creates the company and user before any tenant context exists')
 @Throttle({ auth: { ttl: 60_000, limit: 10 } })
 @Controller('auth/onboarding')
 export class GoogleOnboardingController {

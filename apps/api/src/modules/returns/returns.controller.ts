@@ -15,6 +15,7 @@ import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nes
 import { FileInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
+import { SystemAccess } from '../../common/decorators/system-access.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { returnImageMulterOptions } from '../../common/upload/return-image-multer.options';
@@ -196,6 +197,7 @@ export class ReturnsController {
   }
 
   @Public()
+  @SystemAccess('Supplier return link: finds the return by its token, across companies')
   @Get('supplier/public/:token')
   @ApiOperation({ summary: 'Public supplier return acknowledgement preview' })
   getSupplierPublic(@Param('token') token: string) {
@@ -203,6 +205,7 @@ export class ReturnsController {
   }
 
   @Public()
+  @SystemAccess('Supplier return link: finds the return by its token, across companies')
   @Post('supplier/public/:token/acknowledge')
   @ApiOperation({ summary: 'Public supplier acknowledgement for a return notice' })
   acknowledgeSupplierPublic(@Param('token') token: string) {

@@ -2,12 +2,14 @@ import { Body, Controller, Get, HttpCode, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Public } from '../../common/decorators/public.decorator';
+import { SystemAccess } from '../../common/decorators/system-access.decorator';
 import { RequestPortalLinkDto } from './dto/request-portal-link.dto';
 import { SubmitPortalQuoteDto } from './dto/submit-portal-quote.dto';
 import { SupplierPortalService } from './supplier-portal.service';
 
 @ApiTags('supplier-portal')
 @Public()
+@SystemAccess('Supplier portal link request: finds the supplier by email, across companies')
 @Controller('supplier-portal')
 export class SupplierPortalController {
   constructor(private readonly portal: SupplierPortalService) {}

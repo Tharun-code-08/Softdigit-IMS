@@ -3,16 +3,18 @@ import { Reflector } from '@nestjs/core';
 import { firstValueFrom, Observable, of, throwError } from 'rxjs';
 import { RequestContextStore } from '../context/request-context';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+import { SYSTEM_ACCESS_KEY } from '../decorators/system-access.decorator';
 import type { RequestUser } from '../types/request-user';
 import { TenantContext } from './tenant-context';
 import { TenantRlsInterceptor } from './tenant-rls.interceptor';
 
 const COMPANY = '11111111-1111-4111-8111-111111111111';
 
-/** An HTTP execution context for `req`, whose handler is marked public or not. */
-function http(req: { user?: Partial<RequestUser> }, isPublic?: boolean) {
+/** An HTTP execution context for `req`, whose handler is marked public or not, and given system access or not. */
+function http(req: { user?: Partial<RequestUser> }, isPublic?: boolean, systemAccess?: string) {
   const handler = () => undefined;
   if (isPublic !== undefined) Reflect.defineMetadata(IS_PUBLIC_KEY, isPublic, handler);
+  if (systemAccess !== undefined) Reflect.defineMetadata(SYSTEM_ACCESS_KEY, systemAccess, handler);
   return {
     switchToHttp: () => ({ getRequest: () => req }),
     getHandler: () => handler,
@@ -36,12 +38,14 @@ describe('TenantRlsInterceptor', () => {
     await expect(run(http({ user: { id: 'platform', companyId: null } }))).resolves.toEqual({ companyId: null, inRLSTx: false, systemAccess: false });
   });
 
-  it('runs a @Public route with system access, with or without a signed-in user', async () => {
-    // Public routes (sign-in, webhooks, signed links) have no tenant of their own and must scope by
-    // what they are given. Changing this is a decision for #239, so this test records it.
-    await expect(run(http({}, true))).resolves.toEqual({ companyId: null, inRLSTx: false, systemAccess: true });
-    await expect(run(http({ user: { id: 'u1', companyId: COMPANY } }, true))).resolves.toMatchObject({ companyId: COMPANY, systemAccess: true });
-    await expect(run(http({ user: { id: 'u1', companyId: COMPANY } }, false))).resolves.toMatchObject({ systemAccess: false });
+  it('runs a @Public route with system access only when it declares why (#239)', async () => {
+    const reason = 'finds the quotation by its token, across companies';
+    // Declared: sign-in, webhooks and signed links find what they need across companies.
+    await expect(run(http({}, true, reason))).resolves.toEqual({ companyId: null, inRLSTx: false, systemAccess: true });
+    // Not declared: no tenant and no system access, so it sees no tenant data.
+    await expect(run(http({}, true))).resolves.toEqual({ companyId: null, inRLSTx: false, systemAccess: false });
+    // @SystemAccess does nothing on a signed-in route.
+    await expect(run(http({ user: { id: 'u1', companyId: COMPANY } }, false, reason))).resolves.toMatchObject({ companyId: COMPANY, systemAccess: false });
   });
 
   it('keeps the context for the whole response, including work the handler finishes later', async () => {
