@@ -69,7 +69,7 @@ export const SYNC_ENTITIES: Record<ConnectionKind, { value: SyncEntity; label: s
     { value: 'order', label: 'Orders in, as sales orders' },
     { value: 'invoice', label: 'Invoices out, as orders' },
   ],
-  WOOCOMMERCE: [],
+  WOOCOMMERCE: [{ value: 'order', label: 'Orders in, as sales orders' }],
 };
 
 /** What the hub calls each kind of connection. */

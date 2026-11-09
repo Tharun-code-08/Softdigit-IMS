@@ -13,9 +13,14 @@ import { plaintextCredentialFindings, SECRET_NAME } from '../secret-vault/secret
  * What a sync may push, by its connection's kind; the first is the default.
  * Each entity names the records the dispatcher reads: changed invoices
  * (webhooks to a REST API), changed products, or changed stock in one shop
- * (the Shopify adapter, #195).
+ * (the Shopify adapter, #195). An order sync reads the store instead: its new
+ * orders (Shopify or WooCommerce) become sales orders.
  */
-export const SYNC_ENTITIES: Readonly<Record<string, readonly SyncEntity[]>> = { REST: ['invoice'], SHOPIFY: ['product', 'stock', 'order', 'invoice'] };
+export const SYNC_ENTITIES: Readonly<Record<string, readonly SyncEntity[]>> = {
+  REST: ['invoice'],
+  SHOPIFY: ['product', 'stock', 'order', 'invoice'],
+  WOOCOMMERCE: ['order'],
+};
 export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order';
 
 /** A stock sync's options: whose stock it sends, and where in Shopify it goes. An order sync's: the shop its sales orders are made in. */
