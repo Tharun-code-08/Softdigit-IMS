@@ -6,6 +6,7 @@ import { runJobAsCompany } from '@/common/tenant/job-tenant';
 import { PrismaService } from '@/prisma/prisma.service';
 import { FeatureFlagsService } from '../ops/feature-flags.service';
 import { CONNECTOR_EVENT } from './connector-runner.consumer';
+import { SHOPIFY_INVOICE_ACTION } from '@/common/integrations/shopify/shopify-invoice-orders';
 import { SHOPIFY_ORDERS_ACTION } from '@/common/integrations/shopify/shopify-orders';
 import { SHOPIFY_INVENTORY_ACTION, SHOPIFY_PRODUCT_ACTION } from './shopify-actions';
 
@@ -50,7 +51,7 @@ type Source = {
    * import, which moves the sync's cursor itself as it goes.
    */
   readonly inbound?: boolean;
-  action(sync: DueSync, connection: string): { actionType: string; params: Record<string, unknown> } | { problem: string };
+  action(sync: DueSync, connection: string, kind: string): { actionType: string; params: Record<string, unknown> } | { problem: string };
   read(tx: Tx, sync: DueSync, after: After, settled: Date): Promise<Changed[]>;
 };
 
@@ -58,13 +59,16 @@ const stockOptions = (sync: DueSync) => (sync.options ?? {}) as { shopId?: strin
 const NOTHING_CHANGED: Changed[] = [];
 
 const SOURCES: Record<string, Source> = {
-  // Invoices to a REST connection, as webhooks with the sync's path and body template.
+  // Invoices: to a REST connection as webhooks with the sync's path and body template; to Shopify as orders.
   invoice: {
     noun: 'invoice(s)',
-    action: (sync, connection) => ({
-      actionType: 'webhook',
-      params: { connection, ...(sync.path ? { path: sync.path } : {}), ...(sync.body ? { body: sync.body as Record<string, unknown> } : {}) },
-    }),
+    action: (sync, connection, kind) =>
+      kind === 'SHOPIFY'
+        ? { actionType: SHOPIFY_INVOICE_ACTION, params: { connection } }
+        : {
+            actionType: 'webhook',
+            params: { connection, ...(sync.path ? { path: sync.path } : {}), ...(sync.body ? { body: sync.body as Record<string, unknown> } : {}) },
+          },
     read: async (tx, sync, after, settled) =>
       (
         await tx.invoiceHeader.findMany({
@@ -178,11 +182,11 @@ export class IntegrationSyncDispatcher {
 
       // Not entitled: queue nothing and keep the cursor, so the changes go once connectors are enabled.
       if (!(await this.features.isEnabled(sync.company_id, 'connectors'))) return nothing('connectors are not enabled for this company');
-      const connection = await tx.integrationConnection.findUnique({ where: { id: sync.connection_id }, select: { name: true } });
+      const connection = await tx.integrationConnection.findUnique({ where: { id: sync.connection_id }, select: { name: true, kind: true } });
       if (!connection) return nothing('its connection no longer exists');
       const source = SOURCES[sync.entity];
       if (!source) return nothing(`this release cannot send ${sync.entity}`);
-      const action = source.action(sync, connection.name);
+      const action = source.action(sync, connection.name, connection.kind);
       if ('problem' in action) return nothing(action.problem);
 
       const after: After = sync.cursor_at

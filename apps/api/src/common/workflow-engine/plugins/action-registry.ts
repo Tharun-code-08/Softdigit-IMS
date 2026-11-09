@@ -10,6 +10,8 @@ import { assertAllowedUrl, EgressBlockedError, egressPolicyFromEnv, safePostJson
 import { resolveSecretRefs, SecretVaultService } from '@/modules/secret-vault/secret-vault.service';
 import { ConnectionsService } from '@/modules/integrations/connections.service';
 import { SHOPIFY_INVENTORY_ACTION, SHOPIFY_PRODUCT_ACTION, ShopifyInventorySyncAction, ShopifyProductSyncAction } from '../connectors/shopify-actions';
+import { ShopifyInvoiceSyncAction } from '../connectors/shopify-invoice-action';
+import { SHOPIFY_INVOICE_ACTION } from '@/common/integrations/shopify/shopify-invoice-orders';
 
 /** Looks up a vault secret for an outbound call; audited by the vault. */
 export type SecretResolver = (name: string, purpose: string) => Promise<string>;
@@ -367,8 +369,8 @@ export class ActionRegistry {
       assistant ? new AiSummaryAction(assistant) : new DeferredAction('ai.summary'),
       // The Shopify syncs (#195): their HTTP client is the connections', so tests fake one place.
       ...(prisma && connections
-        ? [ShopifyProductSyncAction, ShopifyInventorySyncAction].map((A) => new A({ prisma, connections: (name) => connections.lookup(name), http: () => connections.deps }))
-        : [new DeferredAction(SHOPIFY_PRODUCT_ACTION), new DeferredAction(SHOPIFY_INVENTORY_ACTION)]),
+        ? [ShopifyProductSyncAction, ShopifyInventorySyncAction, ShopifyInvoiceSyncAction].map((A) => new A({ prisma, connections: (name) => connections.lookup(name), http: () => connections.deps }))
+        : [new DeferredAction(SHOPIFY_PRODUCT_ACTION), new DeferredAction(SHOPIFY_INVENTORY_ACTION), new DeferredAction(SHOPIFY_INVOICE_ACTION)]),
     ]) {
       this.register(a);
     }
