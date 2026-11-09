@@ -14,6 +14,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import {
   isDowngrade,
   planAllowsFeature,
+  planNeededFor,
   PLAN_LIMITS,
   subscriptionEndDate,
   trialEndDate,
@@ -37,6 +38,7 @@ export type SubscriptionSnapshot = {
     maxUsers: number | null;
     maxWarehouses: number | null;
     maxSkus: number | null;
+    maxIntegrations: number | null;
   };
   features: {
     reports: boolean;
@@ -134,6 +136,7 @@ export class SubscriptionService {
         maxUsers: limits.maxUsers,
         maxWarehouses: limits.maxWarehouses,
         maxSkus: limits.maxSkus,
+        maxIntegrations: limits.maxIntegrations,
       },
       features: {
         reports: allows('reports'),
@@ -253,7 +256,7 @@ export class SubscriptionService {
     if (!company) throw new NotFoundException('Company not found');
     if (!planAllowsFeature(company.subscriptionPlan, feature)) {
       throw new ForbiddenException(
-        `This feature requires a paid plan. Upgrade from Settings → Upgrade.`,
+        `This feature requires ${planNeededFor(feature)}. Upgrade from Settings → Upgrade.`,
       );
     }
   }

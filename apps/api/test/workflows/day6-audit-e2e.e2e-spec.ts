@@ -1,9 +1,10 @@
 import type { INestApplication } from '@nestjs/common';
 import request = require('supertest');
-import { AuditAction } from '@prisma/client';
+import { AuditAction, SubscriptionPlan } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { E2E_DB_ENABLED, getSharedE2eApp } from '../helpers/e2e-bootstrap';
 import { authed, grLineItem, todayDateString, unwrap } from '../helpers/e2e-http';
+import { SubscriptionService } from '../../src/modules/billing/subscription.service';
 import { PrismaService } from '../../src/prisma/prisma.service';
 
 /**
@@ -27,13 +28,24 @@ describe('Day 6 — E2E Audit Validation', () => {
   let prisma: any;
   jest.setTimeout(30_000);
 
+  // Audit logs are a Plus feature (#240), and the seeded company is on Pro in tests: Plus for this suite, then back.
+  let restorePlan: (() => Promise<void>) | undefined;
+
   beforeAll(async () => {
     if (!E2E_DB_ENABLED) return;
     app = await getSharedE2eApp();
     prisma = app.get(PrismaService);
+    const hq = await prisma.company.findUniqueOrThrow({ where: { companyCode: 'HQ-CO' }, select: { id: true, subscriptionPlan: true } });
+    const setPlan = async (plan: SubscriptionPlan) => {
+      await prisma.company.update({ where: { id: hq.id }, data: { subscriptionPlan: plan } });
+      app.get(SubscriptionService).clearWriteBlockCache(hq.id);
+    };
+    await setPlan(SubscriptionPlan.PLUS);
+    restorePlan = () => setPlan(hq.subscriptionPlan);
   });
 
   afterAll(async () => {
+    await restorePlan?.();
     if (app) await app.close();
   });
 

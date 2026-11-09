@@ -126,6 +126,10 @@ How a run works:
 - **Outbound HTTP** goes through `src/common/net/safe-egress.ts` (`safeRequest` / `safePostJson`). It allows HTTPS only, on hosts in `WEBHOOK_EGRESS_ALLOWED_HOSTS`. Every resolved address must be public, and the connection is pinned to it. Redirects are re-checked. A request has a 5 s timeout and size limits. Never call `fetch` directly.
 - **Credentials** come from the tenant secret vault, never from parameters. Configuration refers to them as `{{secret:NAME}}`. Check the destination with `assertAllowedUrl` before revealing a secret, and never put a secret value in `detail`. Saving a workflow with a plaintext credential gives 422 `PLAINTEXT_CREDENTIAL`.
 - **Saved connections:** a connector may target one (`/integrations/connections`) instead of a URL. Its headers hold only secret references.
+- **Plans (#240):** changing the integration hub (connections, vault secrets, syncs, retrying an execution) needs a paid plan; reading it does not, so a company that downgrades still sees what it set up.
+  - Trial: 403 `PLAN_FEATURE_REQUIRED`, `details.feature: 'integrations'`.
+  - Pro: up to two connections (`PLAN_LIMITS.PRO.maxIntegrations`); the third is 403 `PLAN_LIMIT_REACHED`, `details: { limit: 2, plan: 'PRO' }`.
+  - Plus: no plan limit, only the per-company abuse limit `MAX_CONNECTIONS_PER_COMPANY`.
 - **OAuth 2.0 client credentials:** a connection may carry `auth: { type: 'oauth2_client_credentials', tokenUrl, clientId, clientSecret: '{{secret:NAME}}', scope?, audience? }` instead of an `Authorization` header.
   - The client secret must be a vault reference; a plain value is refused with `PLAINTEXT_CREDENTIAL`.
   - Before any secret is revealed, the token endpoint must pass the same egress check as the destination.

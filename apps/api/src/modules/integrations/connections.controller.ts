@@ -6,6 +6,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { ConnectionsService } from './connections.service';
+import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 
 class ConnectionDto {
   @IsOptional()
@@ -34,6 +35,8 @@ class ConnectionDto {
 /** The company's connections to external systems (#195). Credentials live in the secret vault. */
 @ApiTags('integrations')
 @ApiBearerAuth()
+// Writes need a plan with integrations (#240); reads stay open, so a company that downgrades can still see what it set up.
+@RequiresPlanFeature('integrations')
 @Controller('integrations/connections')
 @Throttle({ global: { ttl: 60_000, limit: 30 } })
 export class ConnectionsController {

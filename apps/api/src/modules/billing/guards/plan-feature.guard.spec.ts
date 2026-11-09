@@ -2,6 +2,7 @@ import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { SubscriptionPlan } from '@prisma/client';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
+import { RequiresPlanFeature } from '../decorators/requires-plan-feature.decorator';
 import type { SubscriptionService } from '../subscription.service';
 import { PlanFeatureGuard } from './plan-feature.guard';
 
@@ -14,6 +15,14 @@ class ProductsController {
   write() {}
 }
 class OpenController {
+  write() {}
+}
+@RequiresPlanFeature('integrations')
+class ConnectionsLikeController {
+  write() {}
+}
+@RequiresPlanFeature('audit_rbac', { reads: true })
+class AuditLikeController {
   write() {}
 }
 
@@ -39,8 +48,9 @@ describe('PlanFeatureGuard', () => {
       expect(error).toBeInstanceOf(ForbiddenException);
       expect((error as ForbiddenException).getResponse()).toMatchObject({
         code: 'PLAN_FEATURE_REQUIRED',
-        feature: 'purchase_orders',
-        module: 'purchase-orders',
+        // Unchanged for a feature Pro has: any paid plan will do.
+        message: 'Purchase Orders requires a paid plan. Upgrade from Settings → Upgrade.',
+        details: { feature: 'purchase_orders', module: 'purchase-orders' },
       });
     }
   });
@@ -51,6 +61,31 @@ describe('PlanFeatureGuard', () => {
       await expect(guard.canActivate(ctx(PoController, method))).resolves.toBe(true);
     }
     expect(subscriptions.currentPlan).not.toHaveBeenCalled();
+  });
+
+  it('gates a route outside the module registry by the feature it names (#240)', async () => {
+    // integrations: writes only, so a downgraded company still sees its connections.
+    const trial = setup(SubscriptionPlan.TRIAL);
+    const error = await trial.guard.canActivate(ctx(ConnectionsLikeController, 'PUT')).catch((e: unknown) => e);
+    expect((error as ForbiddenException).getResponse()).toEqual({
+      code: 'PLAN_FEATURE_REQUIRED',
+      message: 'Integrations requires a paid plan. Upgrade from Settings → Upgrade.',
+      details: { feature: 'integrations' },
+    });
+    await expect(trial.guard.canActivate(ctx(ConnectionsLikeController, 'GET'))).resolves.toBe(true);
+    await expect(setup(SubscriptionPlan.PRO).guard.canActivate(ctx(ConnectionsLikeController, 'PUT'))).resolves.toBe(true);
+
+    // audit_rbac: reading is the feature, so reads are gated too; Pro does not have it, Plus does.
+    const pro = setup(SubscriptionPlan.PRO);
+    for (const method of ['GET', 'POST']) {
+      const refused = await pro.guard.canActivate(ctx(AuditLikeController, method)).catch((e: unknown) => e);
+      expect((refused as ForbiddenException).getResponse()).toMatchObject({
+        code: 'PLAN_FEATURE_REQUIRED',
+        message: 'Audit logging requires the Plus plan. Upgrade from Settings → Upgrade.',
+        details: { feature: 'audit_rbac' },
+      });
+    }
+    await expect(setup(SubscriptionPlan.PLUS).guard.canActivate(ctx(AuditLikeController, 'GET'))).resolves.toBe(true);
   });
 
   it('allows writes when the plan includes the feature', async () => {

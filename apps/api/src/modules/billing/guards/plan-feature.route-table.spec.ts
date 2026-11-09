@@ -1,0 +1,63 @@
+import { readdirSync, statSync } from 'fs';
+import { join, relative } from 'path';
+import { PATH_METADATA } from '@nestjs/common/constants';
+import { REQUIRES_PLAN_FEATURE_KEY, type PlanFeatureRequirement } from '../decorators/requires-plan-feature.decorator';
+
+/**
+ * Every route PlanFeatureGuard gates by an explicit @RequiresPlanFeature (#240),
+ * outside the module registry. Adding, removing or changing one is a reviewed
+ * change to this list.
+ */
+const EXPLICIT: Record<string, PlanFeatureRequirement> = {
+  AuditController: { feature: 'audit_rbac', reads: true },
+  ConnectionsController: { feature: 'integrations', reads: false },
+  ConnectorExecutionsController: { feature: 'integrations', reads: false },
+  IntegrationSyncsController: { feature: 'integrations', reads: false },
+  SecretVaultController: { feature: 'integrations', reads: false },
+};
+
+/** Directories whose every controller is part of the integration hub. */
+const INTEGRATION_HUB = ['modules/integrations', 'modules/secret-vault'];
+
+function controllerFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return controllerFiles(path);
+    return name.endsWith('.controller.ts') ? [path] : [];
+  });
+}
+
+/** The explicit plan requirement of each controller and of each of its handlers, by "Class" or "Class.method". */
+function requirements(): { file: string; target: string; requirement: PlanFeatureRequirement | undefined }[] {
+  const src = join(__dirname, '..', '..', '..');
+  return controllerFiles(src).flatMap((file) =>
+    Object.values(require(file) as Record<string, unknown>)
+      .filter((value): value is new (...args: never[]) => object => typeof value === 'function')
+      .filter((cls) => Reflect.getMetadata(PATH_METADATA, cls) !== undefined)
+      .flatMap((cls) => [
+        { file: relative(src, file), target: cls.name, requirement: Reflect.getMetadata(REQUIRES_PLAN_FEATURE_KEY, cls) as PlanFeatureRequirement | undefined },
+        ...Object.getOwnPropertyNames(cls.prototype)
+          .filter((m) => m !== 'constructor')
+          .map((m) => ({
+            file: relative(src, file),
+            target: `${cls.name}.${m}`,
+            requirement: Reflect.getMetadata(REQUIRES_PLAN_FEATURE_KEY, (cls.prototype as Record<string, object>)[m]) as PlanFeatureRequirement | undefined,
+          })),
+      ]),
+  );
+}
+
+describe('@RequiresPlanFeature route table (#240)', () => {
+  const all = requirements();
+
+  it('lists every explicit plan gate', () => {
+    const declared = Object.fromEntries(all.filter((r) => r.requirement).map((r) => [r.target, r.requirement]));
+    expect(declared).toEqual(EXPLICIT);
+  });
+
+  it('gates every controller of the integration hub by the integrations feature', () => {
+    const hub = all.filter((r) => !r.target.includes('.') && INTEGRATION_HUB.some((dir) => r.file.startsWith(dir)));
+    expect(hub.length).toBeGreaterThanOrEqual(4);
+    expect(hub.filter((r) => r.requirement?.feature !== 'integrations').map((r) => r.file)).toEqual([]);
+  });
+});

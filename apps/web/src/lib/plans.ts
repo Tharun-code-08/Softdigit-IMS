@@ -112,7 +112,7 @@ export type SubscriptionSnapshot = {
   isTrialExpired: boolean;
   lifecycleStage: string | null;
   trialProgressPct: number | null;
-  limits: { maxUsers: number | null; maxWarehouses: number | null; maxSkus: number | null };
+  limits: { maxUsers: number | null; maxWarehouses: number | null; maxSkus: number | null; maxIntegrations?: number | null };
   features: {
     reports: boolean;
     purchaseOrders: boolean;
