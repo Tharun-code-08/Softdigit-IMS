@@ -77,6 +77,13 @@ export class ConnectionsController {
     await this.connections.remove(user, name);
   }
 
+  @Get(':name/locations')
+  @RequirePermission('api:manage')
+  @ApiOperation({ summary: "A Shopify connection's store locations, for a stock sync's locationId (rate limited like tests)" })
+  locations(@Param('name') name: string) {
+    return this.connections.shopifyLocations(name);
+  }
+
   @Post(':name/test')
   @HttpCode(200)
   @RequirePermission('api:manage')

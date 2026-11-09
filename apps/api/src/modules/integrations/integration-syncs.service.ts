@@ -2,15 +2,26 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { AuditAction, Prisma, type IntegrationSync } from '@prisma/client';
 import { requireTenantCompanyId } from '../../common/config/config-resolver.service';
 import { assertIntegrationLimit, syncLimit } from '../../common/integrations/integration-limits';
+import { SHOPIFY_LOCATION_ID } from '../../common/integrations/shopify/shopify-catalog';
 import type { RequestUser } from '../../common/types/request-user';
 import { templateIssues } from '../../common/workflow-engine/plugins/payload-template';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { plaintextCredentialFindings, SECRET_NAME } from '../secret-vault/secret-vault.service';
 
-/** What a sync may push today. Each entity names the records the dispatcher reads. */
-export const SYNC_ENTITIES = ['invoice'] as const;
-export type SyncEntity = (typeof SYNC_ENTITIES)[number];
+/**
+ * What a sync may push, by its connection's kind; the first is the default.
+ * Each entity names the records the dispatcher reads: changed invoices
+ * (webhooks to a REST API), changed products, or changed stock in one shop
+ * (the Shopify adapter, #195).
+ */
+export const SYNC_ENTITIES: Readonly<Record<string, readonly SyncEntity[]>> = { REST: ['invoice'], SHOPIFY: ['product', 'stock'] };
+export type SyncEntity = 'invoice' | 'product' | 'stock';
+
+/** A stock sync's options: whose stock it sends, and where in Shopify it goes. */
+export type StockSyncOptions = { shopId: string; locationId: string };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const SYNC_INTERVAL_MINUTES = { min: 5, max: 1440 } as const;
 
@@ -23,6 +34,8 @@ export type SyncInput = {
   enabled?: boolean;
   /** On create: "now" (default) sends only records changed from now on; "all" sends every record first. */
   startFrom?: 'now' | 'all';
+  /** A stock sync's { shopId, locationId }; no other entity takes options. */
+  options?: Record<string, unknown> | null;
 };
 
 /** Where the next run starts: "all", "now", or an ISO date/time (changes after it). */
@@ -57,12 +70,17 @@ export class IntegrationSyncsService {
 
   /** Checks a definition as it will be stored, and resolves its connection. */
   private async validate(companyId: string, input: Required<Pick<SyncInput, 'connection' | 'intervalMinutes'>> & SyncInput) {
-    const entity = input.entity ?? 'invoice';
-    if (!(SYNC_ENTITIES as readonly string[]).includes(entity)) throw invalid('BAD_SYNC', `entity must be one of ${SYNC_ENTITIES.join(', ')}`);
+    const connection = await this.prisma.integrationConnection.findUnique({ where: { companyId_name: { companyId, name: input.connection } }, select: { id: true, name: true, kind: true } });
+    if (!connection) throw invalid('UNKNOWN_CONNECTION', `No connection named ${input.connection}`);
+    const allowed = SYNC_ENTITIES[connection.kind] ?? [];
+    const entity = (input.entity ?? allowed[0]) as SyncEntity;
+    if (!allowed.includes(entity)) throw invalid('BAD_SYNC', `entity must be one of ${allowed.join(', ')} for a ${connection.kind} connection`);
     const { min, max } = SYNC_INTERVAL_MINUTES;
     if (!Number.isInteger(input.intervalMinutes) || input.intervalMinutes < min || input.intervalMinutes > max) {
       throw invalid('BAD_SYNC', `intervalMinutes must be a whole number from ${min} to ${max}`);
     }
+    // The adapter maps a Shopify sync's records itself; a path and body template are for webhooks.
+    if (connection.kind !== 'REST' && (input.path != null || input.body != null)) throw invalid('BAD_SYNC', `A ${connection.kind} sync takes no path or body`);
     if (input.path != null) {
       if (typeof input.path !== 'string' || !input.path.startsWith('/') || input.path.length > 500) throw invalid('BAD_SYNC', 'path must start with "/"');
       const found = plaintextCredentialFindings({ url: `https://connection.invalid${input.path}` });
@@ -72,11 +90,22 @@ export class IntegrationSyncsService {
       const issues = templateIssues(input.body);
       if (issues.length) throw new BadRequestException({ code: issues[0].code, message: issues.map((i) => i.message).join('; ') });
     }
-    const connection = await this.prisma.integrationConnection.findUnique({ where: { companyId_name: { companyId, name: input.connection } }, select: { id: true, name: true, kind: true } });
-    if (!connection) throw invalid('UNKNOWN_CONNECTION', `No connection named ${input.connection}`);
-    // A sync queues webhooks, which post to a REST API.
-    if (connection.kind !== 'REST') throw invalid('CONNECTION_KIND', `Connection ${connection.name} is a ${connection.kind} connection; a sync needs a REST connection`);
-    return { entity, connection: { id: connection.id, name: connection.name } };
+    let options: StockSyncOptions | null = null;
+    if (entity === 'stock') options = await this.stockOptions(companyId, input.options);
+    else if (input.options != null) throw invalid('BAD_SYNC', 'options are for a stock sync only');
+    return { entity, connection: { id: connection.id, name: connection.name }, options };
+  }
+
+  /** A stock sync's shop (one of the company's) and Shopify location. */
+  private async stockOptions(companyId: string, options: unknown): Promise<StockSyncOptions> {
+    const shape = 'A stock sync needs options { shopId, locationId }: the shop whose stock it sends, and the Shopify location (GET /integrations/connections/:name/locations)';
+    if (!options || typeof options !== 'object' || Array.isArray(options)) throw invalid('BAD_SYNC', shape);
+    const { shopId, locationId, ...rest } = options as Record<string, unknown>;
+    if (Object.keys(rest).length) throw invalid('BAD_SYNC', `options has no setting ${Object.keys(rest).join(', ')}`);
+    if (typeof locationId !== 'string' || !SHOPIFY_LOCATION_ID.test(locationId)) throw invalid('BAD_SYNC', `options.locationId must be a Shopify location, gid://shopify/Location/…; ${shape}`);
+    const shop = typeof shopId === 'string' && UUID.test(shopId) ? await this.prisma.shop.findFirst({ where: { id: shopId, companyId }, select: { id: true } }) : null;
+    if (!shop) throw invalid('BAD_SYNC', `options.shopId must be one of this company's shops; ${shape}`);
+    return { shopId: shop.id, locationId };
   }
 
   async list() {
@@ -90,7 +119,7 @@ export class IntegrationSyncsService {
     if (!SECRET_NAME.test(name)) throw new BadRequestException('Sync names start with a letter and use letters, digits, ".", "_" or "-" (at most 64)');
     if (typeof input.connection !== 'string' || input.intervalMinutes === undefined) throw invalid('BAD_SYNC', 'connection and intervalMinutes are required');
     if (input.startFrom !== undefined && input.startFrom !== 'now' && input.startFrom !== 'all') throw invalid('BAD_SYNC', 'startFrom must be "now" or "all"');
-    const { entity, connection } = await this.validate(companyId, { ...input, connection: input.connection, intervalMinutes: input.intervalMinutes });
+    const { entity, connection, options } = await this.validate(companyId, { ...input, connection: input.connection, intervalMinutes: input.intervalMinutes });
     try {
       const row = await this.prisma.$transaction(async (tx) => {
         await assertIntegrationLimit(tx, 'syncs', companyId, syncLimit(), () => tx.integrationSync.count({ where: { companyId } }));
@@ -102,6 +131,7 @@ export class IntegrationSyncsService {
             entity,
             path: input.path ?? null,
             body: input.body ? (input.body as Prisma.InputJsonValue) : Prisma.DbNull,
+            options: options ? (options as Prisma.InputJsonValue) : Prisma.DbNull,
             intervalMinutes: input.intervalMinutes!,
             enabled: input.enabled ?? true,
             // From now: only changes made after the sync exists, unless asked for every record.
@@ -122,18 +152,24 @@ export class IntegrationSyncsService {
 
   async update(user: RequestUser, name: string, input: SyncInput) {
     const before = await this.find(name);
-    const { entity, connection } = await this.validate(before.companyId, {
+    const entityAfter = input.entity ?? before.entity;
+    // Checked as it will be stored: changed fields, else the current ones. Options go with a stock sync only.
+    const { entity, connection, options } = await this.validate(before.companyId, {
       ...input,
       connection: input.connection ?? before.connection.name,
       intervalMinutes: input.intervalMinutes ?? before.intervalMinutes,
-      entity: input.entity ?? before.entity,
+      entity: entityAfter,
+      path: input.path !== undefined ? input.path : before.path,
+      body: input.body !== undefined ? input.body : (before.body as Record<string, unknown> | null),
+      options: input.options !== undefined ? input.options : entityAfter === 'stock' ? (before.options as Record<string, unknown> | null) : null,
     });
-    const definitionChanged = ['connection', 'entity', 'path', 'body'].some((k) => input[k as keyof SyncInput] !== undefined);
+    const definitionChanged = ['connection', 'entity', 'path', 'body', 'options'].some((k) => input[k as keyof SyncInput] !== undefined);
     const row = await this.prisma.integrationSync.update({
       where: { id: before.id },
       data: {
         connectionId: connection.id,
         entity,
+        options: options ? (options as Prisma.InputJsonValue) : Prisma.DbNull,
         ...(input.path !== undefined ? { path: input.path } : {}),
         ...(input.body !== undefined ? { body: input.body ? (input.body as Prisma.InputJsonValue) : Prisma.DbNull } : {}),
         ...(input.intervalMinutes !== undefined ? { intervalMinutes: input.intervalMinutes } : {}),
@@ -188,6 +224,16 @@ export class IntegrationSyncsService {
   }
 
   private auditView(row: IntegrationSync & { connection: { name: string } }) {
-    return { name: row.name, connection: row.connection.name, entity: row.entity, path: row.path, intervalMinutes: row.intervalMinutes, enabled: row.enabled, version: row.version, hasBody: row.body !== null };
+    return {
+      name: row.name,
+      connection: row.connection.name,
+      entity: row.entity,
+      path: row.path,
+      options: row.options,
+      intervalMinutes: row.intervalMinutes,
+      enabled: row.enabled,
+      version: row.version,
+      hasBody: row.body !== null,
+    };
   }
 }

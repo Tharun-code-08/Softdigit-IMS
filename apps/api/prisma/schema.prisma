@@ -465,6 +465,7 @@ model Company {
   tenantSecrets        TenantSecret[]
   integrationConnections IntegrationConnection[]
   integrationSyncs     IntegrationSync[]
+  integrationLinks     IntegrationLink[]
   supportSessionActions SupportSessionAction[]
 
   @@map("companies")
@@ -4845,6 +4846,7 @@ model IntegrationConnection {
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   syncs   IntegrationSync[]
+  links   IntegrationLink[]
 
   @@unique([companyId, name])
   @@map("integration_connections")
@@ -4865,6 +4867,8 @@ model IntegrationSync {
   path            String?
   /// Body template (see payload-template.ts); null sends the workflow context.
   body            Json?
+  /// What the entity needs beyond the connection: a stock sync's shopId and Shopify locationId.
+  options         Json?
   intervalMinutes Int       @map("interval_minutes")
   enabled         Boolean   @default(true)
   /// Bumped when the definition changes; sent as the workflow version.
@@ -4887,4 +4891,28 @@ model IntegrationSync {
   @@unique([companyId, name])
   @@index([enabled, nextRunAt])
   @@map("integration_syncs")
+}
+
+/// Which record of an external system a record of ours is (#195). For a
+/// product on a Shopify connection: externalId is the Shopify variant, and
+/// detail holds its productId, inventoryItemId and the locations it was
+/// activated at.
+model IntegrationLink {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  connectionId String   @map("connection_id") @db.Uuid
+  entity       String
+  localId      String   @map("local_id") @db.Uuid
+  externalId   String   @map("external_id")
+  detail       Json     @default("{}")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company    Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  connection IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, entity, localId])
+  @@unique([connectionId, entity, externalId])
+  @@index([companyId])
+  @@map("integration_links")
 }

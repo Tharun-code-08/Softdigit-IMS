@@ -9,6 +9,7 @@ import { loadTemplateFields, type TemplateRun } from './template-fields';
 import { assertAllowedUrl, EgressBlockedError, egressPolicyFromEnv, safePostJson, type EgressPolicy, type SafePostDeps } from '@/common/net/safe-egress';
 import { resolveSecretRefs, SecretVaultService } from '@/modules/secret-vault/secret-vault.service';
 import { ConnectionsService } from '@/modules/integrations/connections.service';
+import { SHOPIFY_INVENTORY_ACTION, SHOPIFY_PRODUCT_ACTION, ShopifyInventorySyncAction, ShopifyProductSyncAction } from '../connectors/shopify-actions';
 
 /** Looks up a vault secret for an outbound call; audited by the vault. */
 export type SecretResolver = (name: string, purpose: string) => Promise<string>;
@@ -58,6 +59,9 @@ export interface ActionContext {
   readonly customerId?: string;
   readonly invoiceId?: string;
   readonly invoiceNumber?: string;
+  /** The product and shop a sync's connector acts on (#195). */
+  readonly productId?: string;
+  readonly shopId?: string;
   readonly balanceDue?: number;
   readonly tone?: string;
   readonly correlationId?: string;
@@ -359,6 +363,10 @@ export class ActionRegistry {
       prisma ? new CrmUpdateAction(prisma) : new DeferredAction('crm.update'),
       pdf ? new PdfGenerateAction(pdf) : new DeferredAction('pdf.generate'),
       assistant ? new AiSummaryAction(assistant) : new DeferredAction('ai.summary'),
+      // The Shopify syncs (#195): their HTTP client is the connections', so tests fake one place.
+      ...(prisma && connections
+        ? [ShopifyProductSyncAction, ShopifyInventorySyncAction].map((A) => new A({ prisma, connections: (name) => connections.lookup(name), http: () => connections.deps }))
+        : [new DeferredAction(SHOPIFY_PRODUCT_ACTION), new DeferredAction(SHOPIFY_INVENTORY_ACTION)]),
     ]) {
       this.register(a);
     }

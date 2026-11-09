@@ -9,6 +9,7 @@ import { requireTenantCompanyId } from '../../common/config/config-resolver.serv
 import { assertIntegrationLimit, connectionLimit } from '../../common/integrations/integration-limits';
 import { PLAN_LIMITS } from '../../common/plans/plan-config';
 import { SHOPIFY_API_VERSION, SHOPIFY_STORE_URL, SHOPIFY_TOKEN_HEADER, ShopifyError, shopifyGraphql, type ShopifyAccess } from '../../common/integrations/shopify/shopify-admin';
+import { listLocations } from '../../common/integrations/shopify/shopify-catalog';
 import { assertAllowedUrl, EgressBlockedError, egressPolicyFromEnv, safeRequest, type SafePostDeps } from '../../common/net/safe-egress';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -35,6 +36,7 @@ export type ConnectionInput = { kind?: string; baseUrl?: string; testPath?: stri
 
 /** A saved connection as the connectors use it. Headers still hold {{secret:...}} references. */
 export type ConnectionTarget = {
+  readonly id: string;
   readonly kind: string;
   readonly baseUrl: string;
   readonly headers: Record<string, string>;
@@ -237,9 +239,9 @@ export class ConnectionsService {
     });
     if (!row) return null;
     const headers = (row.headers ?? {}) as Record<string, string>;
-    if (row.kind === 'SHOPIFY') return { kind: row.kind, baseUrl: row.baseUrl, headers, shopify: this.shopifyAccessFor(row) };
+    if (row.kind === 'SHOPIFY') return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, shopify: this.shopifyAccessFor(row) };
     const oauth = this.bearerFor(row);
-    return { kind: row.kind, baseUrl: row.baseUrl, headers, ...(oauth ? { oauth } : {}) };
+    return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, ...(oauth ? { oauth } : {}) };
   }
 
   private async find(name: string) {
@@ -414,6 +416,26 @@ export class ConnectionsService {
       newValues: { name, ok: tested.ok, status: tested.status, detail: tested.detail },
     });
     return tested;
+  }
+
+  /**
+   * The store's active locations, so a stock sync can name one. Rate limited with the tests,
+   * since each one calls the store with its token.
+   */
+  async shopifyLocations(name: string): Promise<{ id: string; name: string }[]> {
+    const row = await this.find(name);
+    if (row.kind !== 'SHOPIFY') throw badConnection(`${name} is a ${row.kind} connection; only a Shopify connection has locations`);
+    if (!(await this.withinTestLimit(row.companyId))) {
+      throw new HttpException(`At most ${connectionTestLimit()} connection tests per minute`, HttpStatus.TOO_MANY_REQUESTS);
+    }
+    const used: string[] = [];
+    try {
+      return await listLocations(this.shopifyAccessFor(row, used), { policy: egressPolicyFromEnv(), deps: this.deps, purpose: `locations of ${name}` });
+    } catch (err) {
+      if (err instanceof EgressBlockedError) throw badConnection(`blocked: ${err.message}`);
+      if (err instanceof ShopifyError) throw new HttpException({ code: 'SHOPIFY_ERROR', message: redact(`shopify: ${err.message}`, used) }, HttpStatus.BAD_GATEWAY);
+      throw err;
+    }
   }
 
   private async withinTestLimit(companyId: string): Promise<boolean> {
