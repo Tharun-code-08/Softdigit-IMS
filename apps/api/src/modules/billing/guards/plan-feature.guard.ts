@@ -54,7 +54,8 @@ export class PlanFeatureGuard implements CanActivate {
 
     const plan = await this.subscriptions.currentPlan(companyId);
     if (plan && !planAllowsFeature(plan, feature)) {
-      const label = key ? MODULE_REGISTRY[key].label : (FEATURE_LABELS[feature] ?? feature);
+      // Named after what is enforced: the explicit feature, else the module.
+      const label = !explicit && key ? MODULE_REGISTRY[key].label : (FEATURE_LABELS[feature] ?? feature);
       throw new ForbiddenException({
         code: 'PLAN_FEATURE_REQUIRED',
         message: `${label} requires ${planNeededFor(feature)}. Upgrade from Settings → Upgrade.`,
