@@ -1,11 +1,11 @@
 import { Prisma } from '@prisma/client';
-import { resolveRolePermissions } from '@/common/auth/role-permissions';
 import { LINES_PER_ORDER, lineAmounts, ORDER_LINK, ordersChangedSince, SHOPIFY_ORDERS_ACTION, skipReason, type ShopifyOrder } from '@/common/integrations/shopify/shopify-orders';
 import type { RequestUser } from '@/common/types/request-user';
 import { failure, final, shopifyCall, shopifyStore, type ShopifyActionDeps } from '@/common/workflow-engine/connectors/shopify-actions';
 import type { Contract } from '@/common/workflow-engine/plugins/contract';
 import type { ActionContext, ActionResult, WorkflowAction } from '@/common/workflow-engine/plugins/action-registry';
 import type { SalesOrdersService } from '../../sales-orders/sales-orders.service';
+import { importCustomer, refusalMessage, syncActingUser } from '../order-import';
 
 /** The default customer of an order with no email or phone. */
 export const ONLINE_CUSTOMER_CODE = 'SHOPIFY-ONLINE';
@@ -57,7 +57,7 @@ export class ShopifyOrdersImportAction implements WorkflowAction {
     const { prisma } = this.deps;
     const sync = await prisma.integrationSync.findFirst({ where: { id: ctx.syncId, companyId: ctx.companyId }, select: { id: true, cursorAt: true, createdById: true } });
     if (!sync) return final('its sync no longer exists');
-    const user = await this.actingUser(ctx.companyId, sync.createdById);
+    const user = await syncActingUser(prisma, ctx.companyId, sync.createdById);
     if (!user) return final('the user who created the sync can no longer act for the company; create the sync again as an active user');
 
     const imported: string[] = [];
@@ -107,7 +107,7 @@ export class ShopifyOrdersImportAction implements WorkflowAction {
     const missing = codes.filter((code) => !products.some((p) => p.productCode === code));
     if (missing.length) return { problem: `SKU ${missing.join(', ')} is not a product of this shop` };
 
-    const customerId = await this.customerFor(ctx, user, shopId, order);
+    const customerId = await this.customerFor(user, shopId, order);
     const notes = [`Shopify order ${order.name}`, ...(left.length ? [`left out: ${left.map((l) => `${l.currentQuantity} × ${l.title}`).join(', ')} (no SKU)`] : [])];
     try {
       const salesOrder = (await this.deps.salesOrders.create(user, {
@@ -131,54 +131,21 @@ export class ShopifyOrdersImportAction implements WorkflowAction {
       return { soNumber: salesOrder.soNumber };
     } catch (err) {
       // Refused by the sales order rules (the plan, a validation): needs a person.
-      const response = (err as { getResponse?: () => unknown }).getResponse?.();
-      const message = typeof response === 'object' && response && 'message' in response ? String((response as { message: unknown }).message) : (err as Error).message;
-      return { problem: message };
+      return { problem: refusalMessage(err) };
     }
   }
 
   /** The shop's customer with the order's email, else one made for it; SHOPIFY-ONLINE with neither email nor phone. */
-  private async customerFor(ctx: ActionContext, user: RequestUser, shopId: string, order: ShopifyOrder): Promise<string> {
-    const { prisma } = this.deps;
+  private customerFor(user: RequestUser, shopId: string, order: ShopifyOrder): Promise<string> {
     const email = (order.customer?.email ?? order.email)?.trim().toLowerCase() || null;
     const phone = (order.customer?.phone ?? order.phone)?.trim() || null;
-    if (email) {
-      const known = await prisma.customer.findFirst({ where: { shopId, email: { equals: email, mode: 'insensitive' } }, select: { id: true } });
-      if (known) return known.id;
-    }
     const numericId = (order.customer?.id ?? order.id).split('/').pop();
-    const code = email || phone ? `SHOPIFY-${numericId}` : ONLINE_CUSTOMER_CODE;
-    const name = [order.customer?.firstName, order.customer?.lastName].filter(Boolean).join(' ').trim();
-    const row = await prisma.customer.upsert({
-      where: { shopId_customerCode: { shopId, customerCode: code } },
-      create: {
-        shopId,
-        customerCode: code,
-        customerName: (code === ONLINE_CUSTOMER_CODE ? 'Shopify online customer' : name || email || phone || code).slice(0, 200),
-        ...(code === ONLINE_CUSTOMER_CODE ? {} : { email, phone }),
-        createdById: user.id,
-      },
-      update: {},
-      select: { id: true },
+    return importCustomer(this.deps.prisma, user, shopId, {
+      email,
+      phone,
+      name: [order.customer?.firstName, order.customer?.lastName].filter(Boolean).join(' ').trim(),
+      code: `SHOPIFY-${numericId}`,
+      online: { code: ONLINE_CUSTOMER_CODE, name: 'Shopify online customer' },
     });
-    return row.id;
-  }
-
-  /** The sync's creator as a signed-in user of the company, or null when that user can no longer act for it. */
-  private async actingUser(companyId: string, userId: string | null): Promise<RequestUser | null> {
-    if (!userId) return null;
-    const { prisma } = this.deps;
-    const user = await prisma.user.findFirst({ where: { id: userId, isActive: true, deletedAt: null, shop: { companyId } }, include: { role: true } });
-    if (!user) return null;
-    const shops = await prisma.shop.findMany({ where: { companyId }, select: { id: true } });
-    return {
-      id: user.id,
-      email: user.email,
-      role: user.role.name,
-      shopId: user.shopId,
-      companyId,
-      tenantShopIds: shops.map((s) => s.id),
-      permissions: await resolveRolePermissions(prisma, companyId, user.role),
-    };
   }
 }

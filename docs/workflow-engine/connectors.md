@@ -111,8 +111,9 @@ A sync pushes the company's changed records to a connection on a schedule. It us
   | SHOPIFY | `stock` | changed stock in `options.shopId` | `shopify.inventory.sync` at `options.locationId` |
   | SHOPIFY | `order` | the store's new orders (inbound) | `shopify.orders.import` into `options.shopId` |
   | SHOPIFY | `invoice` | changed invoices | `shopify.invoice.sync`, as Shopify orders |
+  | WOOCOMMERCE | `order` | the store's new orders (inbound) | `woocommerce.orders.import` into `options.shopId` |
 
-  A stock sync takes `options { shopId, locationId }` and an order sync `options { shopId }`; no other sync takes options. A Shopify sync takes no `path` or `body` (400 `BAD_SYNC`).
+  A stock sync takes `options { shopId, locationId }` and an order sync `options { shopId }`; no other sync takes options. A Shopify or WooCommerce sync takes no `path` or `body` (400 `BAD_SYNC`).
 - `PATCH /integrations/syncs/:name` changes one; `DELETE /integrations/syncs/:name` removes it.
 - `POST /integrations/syncs/:name/reset { from: 'all' | 'now' | <ISO time> }` moves where the next run starts.
 - `POST /integrations/syncs/:name/run` makes it due now.
@@ -258,7 +259,28 @@ A connection of `kind: "WOOCOMMERCE"` is one store's REST API, v3 (`/wp-json/wc/
   - `BAD_CONNECTION`: an address with an API path, a query or a user; a test path or a header; no key; or a change of `kind`;
   - `PLAINTEXT_CREDENTIAL`: a consumer key or secret that is not a vault reference;
   - `BAD_AUTH`: the wrong auth type for the kind.
-- **Only the WooCommerce adapter uses it.** A webhook node naming a WooCommerce connection is refused when the workflow is saved (422 `CONNECTION_KIND`) and when it runs. It takes no sync yet.
+- **Only the WooCommerce adapter uses it.** A webhook node naming a WooCommerce connection is refused when the workflow is saved (422 `CONNECTION_KIND`) and when it runs. A sync to it imports the store's orders (below).
+
+### WooCommerce syncs: orders in
+
+An order sync makes each new WooCommerce sale a **sales order** in its shop (`options.shopId`), once. It needs WooCommerce 5.8 or later (`modified_after`). Each run queues one `woocommerce.orders.import`, which reads up to 50 orders changed since the sync's cursor, oldest first, and moves the cursor as it goes. A full page makes the sync due again at once.
+
+- **Which orders.** Sales: orders on hold or processing, whose stock WooCommerce has taken, and completed ones. A pending order is not paid yet. It is read once it moves on, because that changes it.
+- **Reading by change time.**
+  - The query is `modified_after` with `dates_are_gmt`, the time in UTC with no offset. Every WooCommerce version reads that as given; older ones shift a time with an offset by the site's timezone.
+  - The filter is exclusive and to the second, so a page starts a second before the cursor. Orders sharing the cursor's second are read again and skipped, since they are linked.
+  - A whole page changed in one second, as by a bulk edit, would never move the cursor, so the run reads on to the next page. It stops after 1,000 such orders and says so: reset the sync past that time.
+  - A store that ignores `modified_after` (before 5.8) answers older orders. The import refuses that rather than bringing in the store's whole history.
+- **Exactly once.** Each order is linked to its sales order (`integration_links`, entity `woocommerce-order`). The sales order is created with the idempotency key `woocommerce-order:{connection id}:{order id}`, since order ids are only unique within a store.
+- **Lines** match products by SKU (the product code) among the shop's products, with the ordered quantity.
+  - Prices are after discounts and before tax: WooCommerce keeps line totals without tax, whether the store shows prices with tax or not.
+  - WooCommerce gives no tax rate per line, so the rate is the line's tax over its total, as a fraction, to the nearest whole percent when it is within 0.05 points. It is under the sales order rules (GST must be a valid slab).
+  - Lines without a SKU are left out and named in the remarks. Shipping and fees are not imported, nor are refunds made in WooCommerce later.
+- **Stops, never skips, on what needs a person.** An order with an SKU that isn't a product of the shop stops the run there, with the cursor before it, as does one refused by the sales order rules. The next run imports it once fixed, or reset the sync past it.
+- **Skipped:** orders SoftdigitIMS made itself (`created_via: softdigit-ims`) and orders with no line with a SKU.
+- **The customer** is the shop's customer with the order's billing email. Otherwise a new one is made: `WOO-{CONNECTION}-{account id}`, or `WOO-{CONNECTION}-O{order id}` for a guest. An order with neither email nor phone goes to `WOO-{CONNECTION}-ONLINE`.
+- **Who it acts as.** The sales order is made as the user who created the sync, with that user's permissions and the company's plan. If that user can no longer act for the company, the import stops: create the sync again.
+- **The key** needs Read access to orders. A new sync starts from now; `startFrom: 'all'` imports every sale the key can read.
 
 ## Rules every connector follows
 
@@ -306,5 +328,6 @@ A connection of `kind: "WOOCOMMERCE"` is one store's REST API, v3 (`/wp-json/wc/
 | `shopify.inventory.sync` (v1) | Sets the product's on-hand stock at a Shopify location (a stock sync) | `connection`, `locationId` |
 | `shopify.orders.import` (v1) | Imports the store's new orders as sales orders in a shop (an order sync) | `connection`, `shopId` |
 | `shopify.invoice.sync` (v1) | Sends an invoice to Shopify as an order, then marks it paid or cancels it (an invoice sync) | `connection` |
+| `woocommerce.orders.import` (v1) | Imports the store's new sales as sales orders in a shop (an order sync) | `connection`, `shopId` |
 
 SMTP email and WhatsApp messages are sent by the customer dispatch pipeline (`notify.customer`), not as connectors. Razorpay is the platform's own billing provider and is not a tenant connector. Adapters for tenant-owned SMTP, WhatsApp or payment accounts are future connectors under these same rules.

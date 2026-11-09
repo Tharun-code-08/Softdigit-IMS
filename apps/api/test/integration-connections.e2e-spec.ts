@@ -384,7 +384,7 @@ describe('Integration connections (e2e)', () => {
       process.env.WEBHOOK_EGRESS_ALLOWED_HOSTS = 'erp.example.com';
     }
 
-    // A WooCommerce connection is the store's REST API: no webhook may post to it, and it takes no sync.
+    // A WooCommerce connection is the store's REST API: no webhook may post to it, and a sync to it is what the adapter does.
     const graph = {
       name: 'Tell the store',
       nodes: [
@@ -399,7 +399,7 @@ describe('Integration connections (e2e)', () => {
     expect(JSON.stringify(published.body)).toContain('CONNECTION_KIND');
     const sync = await api.put('/api/v1/integrations/syncs/to-woo').send({ connection: 'woo', entity: 'invoice', intervalMinutes: 15 });
     expect(sync.status).toBe(400);
-    expect(sync.body.error).toMatchObject({ code: 'BAD_SYNC', message: 'A WOOCOMMERCE connection takes no syncs' });
+    expect(sync.body.error).toMatchObject({ code: 'BAD_SYNC', message: 'entity must be one of order for a WOOCOMMERCE connection' });
   });
 
   it('holds a company to its connection limit, even for creates sent together', async () => {

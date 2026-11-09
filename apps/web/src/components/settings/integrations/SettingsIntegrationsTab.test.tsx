@@ -153,6 +153,8 @@ describe('what the forms send', () => {
     expect(syncBody({ ...draft, entity: 'order' }, 'SHOPIFY')).toMatchObject({ entity: 'order', options: { shopId: 's1' } });
     expect(syncBody({ ...draft, entity: '' }, 'SHOPIFY')).toEqual({ connection: 'shop', entity: 'product', intervalMinutes: 30, startFrom: 'all' });
     expect(syncBody({ ...draft, connection: 'erp', entity: '' }, 'REST')).toEqual({ connection: 'erp', entity: 'invoice', intervalMinutes: 30, startFrom: 'all', path: '/x' });
+    // A WooCommerce connection's sync imports its orders into a shop.
+    expect(syncBody({ ...draft, connection: 'woo', entity: '' }, 'WOOCOMMERCE')).toEqual({ connection: 'woo', entity: 'order', intervalMinutes: 30, startFrom: 'all', options: { shopId: 's1' } });
   });
 
   it('only a run that failed or gave up can run again', () => {

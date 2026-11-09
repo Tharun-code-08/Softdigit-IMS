@@ -120,6 +120,13 @@ describe('IntegrationSyncDispatcher', () => {
     expect(orders.updates[0].data).toEqual(expect.objectContaining({ lastQueued: 1, lastDetail: 'queued 1 import(s)', nextRunAt: new Date(NOW.getTime() + 15 * 60_000) }));
     expect(orders.updates[0].data).not.toHaveProperty('cursorAt');
 
+    // The import is the connection's own: WooCommerce's for a WooCommerce store.
+    const woo = setup({ claimed: [sync({ entity: 'order', path: null, body: null, options: { shopId: '55555555-5555-4555-8555-555555555551' } })], connection: { name: 'woo', kind: 'WOOCOMMERCE' } });
+    await woo.dispatcher.dispatchDue(NOW);
+    expect((woo.outbox.emit.mock.calls[0] as unknown[])[1]).toMatchObject({
+      payload: { actionType: 'woocommerce.orders.import', params: { connection: 'woo', shopId: '55555555-5555-4555-8555-555555555551' }, syncId: sync().id },
+    });
+
     const unset = setup({ claimed: [sync({ entity: 'order', options: null })] });
     await unset.dispatcher.dispatchDue(NOW);
     expect(unset.updates[0].data.lastDetail).toBe('its shop is not set; nothing queued');

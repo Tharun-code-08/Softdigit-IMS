@@ -8,6 +8,7 @@ import { FeatureFlagsService } from '../ops/feature-flags.service';
 import { CONNECTOR_EVENT } from './connector-runner.consumer';
 import { SHOPIFY_INVOICE_ACTION } from '@/common/integrations/shopify/shopify-invoice-orders';
 import { SHOPIFY_ORDERS_ACTION } from '@/common/integrations/shopify/shopify-orders';
+import { WOO_ORDERS_ACTION } from '@/common/integrations/woocommerce/woocommerce-orders';
 import { SHOPIFY_INVENTORY_ACTION, SHOPIFY_PRODUCT_ACTION } from './shopify-actions';
 
 /** Records one run queues for one sync; a full batch makes the sync due again at once, to catch up. */
@@ -110,13 +111,14 @@ const SOURCES: Record<string, Source> = {
         })
       ).map((s) => ({ id: s.id, updatedAt: s.updatedAt, fields: { productId: s.productId, shopId: s.shopId } })),
   },
-  // Orders in from Shopify: one import per run, into the sync's shop.
+  // Orders in from Shopify or WooCommerce: one import per run, into the sync's shop.
   order: {
     noun: 'import(s)',
     inbound: true,
-    action: (sync, connection) => {
+    action: (sync, connection, kind) => {
       const { shopId } = stockOptions(sync);
-      return shopId ? { actionType: SHOPIFY_ORDERS_ACTION, params: { connection, shopId } } : { problem: 'its shop is not set' };
+      if (!shopId) return { problem: 'its shop is not set' };
+      return { actionType: kind === 'WOOCOMMERCE' ? WOO_ORDERS_ACTION : SHOPIFY_ORDERS_ACTION, params: { connection, shopId } };
     },
     read: async () => NOTHING_CHANGED,
   },
@@ -130,7 +132,8 @@ const SOURCES: Record<string, Source> = {
  * rate limit, egress, credentials, retries, execution history).
  *
  * Invoices go to a REST connection as webhooks; products and stock levels go
- * to a Shopify connection through the Shopify actions.
+ * to a Shopify connection through the Shopify actions. An order sync queues
+ * one import of the store's new orders (Shopify or WooCommerce) per run.
  *
  * A sync row is claimed FOR UPDATE SKIP LOCKED and only while still due, so
  * several API instances never queue the same changes twice.
