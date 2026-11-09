@@ -43,7 +43,9 @@ async function refusal(promise: Promise<unknown>): Promise<{ message: string; de
 }
 
 /** In-memory graph/version tables behind the subset of Prisma the registry uses. */
-function setup(connections: string[] = []) {
+/** Connections by name; a plain name is a REST connection. */
+function setup(connections: (string | { name: string; kind: string })[] = []) {
+  const rows = connections.map((c) => (typeof c === 'string' ? { name: c, kind: 'REST' } : c));
   const graphs: { id: string; companyId: string | null; key: string; name: string; latestVersion: number }[] = [];
   const versions: { id: string; graphId: string; version: number; status: string; document: unknown }[] = [];
   const failNext: Error[] = [];
@@ -87,9 +89,7 @@ function setup(connections: string[] = []) {
       }),
     },
     integrationConnection: {
-      findMany: jest.fn(async ({ where }: { where: { companyId: string; name: { in: string[] } } }) =>
-        connections.filter((name) => where.name.in.includes(name)).map((name) => ({ name })),
-      ),
+      findMany: jest.fn(async ({ where }: { where: { companyId: string; name: { in: string[] } } }) => rows.filter((row) => where.name.in.includes(row.name))),
     },
     $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
   };
@@ -175,12 +175,16 @@ describe('WorkflowRegistryService.publish', () => {
   });
 
   it("publishes a webhook only through one of the company's own connections", async () => {
-    const { service, prisma } = setup(['erp']);
+    const { service, prisma } = setup(['erp', { name: 'store', kind: 'SHOPIFY' }]);
     const missing = await refusal(service.publish(COMPANY, withAction({ type: 'webhook', params: { connection: 'crm', path: '/orders' } })));
     expect(missing.details).toEqual([expect.objectContaining({ code: 'UNKNOWN_CONNECTION', message: 'No connection named crm' })]);
     expect(prisma.integrationConnection.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { companyId: COMPANY, name: { in: ['crm'] } } }));
 
     await expect(service.publish(COMPANY, withAction({ type: 'webhook', params: { connection: 'erp', path: '/orders' } }))).resolves.toMatchObject({ version: 1 });
+
+    // A Shopify connection is the store's Admin API, not a webhook target.
+    const shopify = await refusal(service.publish(COMPANY, withAction({ type: 'webhook', params: { connection: 'store', path: '/orders' } })));
+    expect(shopify.details).toEqual([expect.objectContaining({ code: 'CONNECTION_KIND', message: 'Connection store is a SHOPIFY connection; a webhook needs a REST connection' })]);
 
     // A system default runs for every tenant, so it cannot name a company's connection.
     prisma.integrationConnection.findMany.mockClear();

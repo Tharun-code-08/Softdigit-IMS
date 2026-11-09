@@ -72,9 +72,11 @@ export class IntegrationSyncsService {
       const issues = templateIssues(input.body);
       if (issues.length) throw new BadRequestException({ code: issues[0].code, message: issues.map((i) => i.message).join('; ') });
     }
-    const connection = await this.prisma.integrationConnection.findUnique({ where: { companyId_name: { companyId, name: input.connection } }, select: { id: true, name: true } });
+    const connection = await this.prisma.integrationConnection.findUnique({ where: { companyId_name: { companyId, name: input.connection } }, select: { id: true, name: true, kind: true } });
     if (!connection) throw invalid('UNKNOWN_CONNECTION', `No connection named ${input.connection}`);
-    return { entity, connection };
+    // A sync queues webhooks, which post to a REST API.
+    if (connection.kind !== 'REST') throw invalid('CONNECTION_KIND', `Connection ${connection.name} is a ${connection.kind} connection; a sync needs a REST connection`);
+    return { entity, connection: { id: connection.id, name: connection.name } };
   }
 
   async list() {

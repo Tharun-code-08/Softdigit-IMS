@@ -7,6 +7,7 @@ import {
   pinnedLookup,
   resolvePublic,
   safePostJson,
+  safePostJsonForResponse,
   sanitizeHeaders,
   type EgressPolicy,
 } from './safe-egress';
@@ -182,5 +183,25 @@ describe('safePostJson', () => {
       /too many times/,
     );
     expect(fetch).toHaveBeenCalledTimes(policy.maxRedirects + 1);
+  });
+});
+
+describe('safePostJsonForResponse', () => {
+  const deps = (res: Response) => ({ resolve: publicIp, fetch: jest.fn().mockResolvedValue(res) as never });
+
+  it('posts JSON and returns the status, the body and the headers', async () => {
+    const d = deps(new Response('{"data":{"ok":true}}', { status: 200, headers: { 'x-shopify-api-version': '2026-10' } }));
+    const res = await safePostJsonForResponse('https://hooks.example.com/graphql', { query: '{ ok }' }, { 'X-Token': 't' }, policy, d);
+    expect(res).toMatchObject({ status: 200, body: '{"data":{"ok":true}}' });
+    expect(res.headers.get('x-shopify-api-version')).toBe('2026-10');
+    const init = (d.fetch as unknown as jest.Mock).mock.calls[0][1];
+    expect(init).toMatchObject({ method: 'POST', redirect: 'manual', body: '{"query":"{ ok }"}', headers: { 'X-Token': 't', 'content-type': 'application/json', accept: 'application/json' } });
+  });
+
+  it('follows no redirect, since the request carries a token, and refuses an oversized answer', async () => {
+    await expect(
+      safePostJsonForResponse('https://hooks.example.com/graphql', {}, {}, policy, deps(new Response(null, { status: 307, headers: { location: 'https://hooks.example.com/b' } }))),
+    ).rejects.toThrow(/not followed/);
+    await expect(safePostJsonForResponse('https://hooks.example.com/graphql', {}, {}, policy, deps(new Response('x'.repeat(2000))), 1000)).rejects.toThrow(/exceeds 1000 bytes/);
   });
 });

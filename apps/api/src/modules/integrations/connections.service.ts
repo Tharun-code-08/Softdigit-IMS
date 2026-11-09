@@ -8,12 +8,13 @@ import { REDIS_CLIENT } from '../../common/cache/redis.provider';
 import { requireTenantCompanyId } from '../../common/config/config-resolver.service';
 import { assertIntegrationLimit, connectionLimit } from '../../common/integrations/integration-limits';
 import { PLAN_LIMITS } from '../../common/plans/plan-config';
+import { SHOPIFY_API_VERSION, SHOPIFY_STORE_URL, SHOPIFY_TOKEN_HEADER, ShopifyError, shopifyGraphql, type ShopifyAccess } from '../../common/integrations/shopify/shopify-admin';
 import { assertAllowedUrl, EgressBlockedError, egressPolicyFromEnv, safeRequest, type SafePostDeps } from '../../common/net/safe-egress';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { plaintextCredentialFindings, resolveSecretRefs, SECRET_NAME, SecretVaultService } from '../secret-vault/secret-vault.service';
-import { bearerToken, ConnectionAuthError, OAuthTokenCache, OAuthTokenError, validateConnectionAuth, type ConnectionAuth } from './connection-auth';
+import { bearerToken, ConnectionAuthError, OAuthTokenCache, OAuthTokenError, SECRET_REF_ONLY, shopifyAccessToken, validateConnectionAuth, type ConnectionAuth } from './connection-auth';
 import { ConnectorExecutionsService } from './connector-executions.service';
 
 /** Connection tests a company may run per minute (env CONNECTION_TEST_LIMIT_PER_MINUTE, default 5). */
@@ -22,12 +23,38 @@ export function connectionTestLimit(env: NodeJS.ProcessEnv = process.env): numbe
   return Number.isInteger(n) && n > 0 ? n : 5;
 }
 
-export type ConnectionInput = { baseUrl?: string; testPath?: string | null; headers?: Record<string, string>; auth?: unknown };
+/**
+ * What a connection talks to. REST: any HTTPS API, reached by webhooks and syncs.
+ * SHOPIFY: one Shopify store's GraphQL Admin API (#195), reached only by the
+ * Shopify adapter.
+ */
+export const CONNECTION_KINDS = ['REST', 'SHOPIFY'] as const;
+export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
+
+export type ConnectionInput = { kind?: string; baseUrl?: string; testPath?: string | null; headers?: Record<string, string>; auth?: unknown };
+
+/** A saved connection as the connectors use it. Headers still hold {{secret:...}} references. */
+export type ConnectionTarget = {
+  readonly kind: string;
+  readonly baseUrl: string;
+  readonly headers: Record<string, string>;
+  /** A Bearer token, when a REST connection uses OAuth client credentials. */
+  readonly oauth?: ConnectionBearer;
+  /** The store, when the connection is a Shopify one. */
+  readonly shopify?: ShopifyAccess;
+};
 
 const hasAuthorizationHeader = (headers: Record<string, string> | undefined) => Object.keys(headers ?? {}).some((h) => h.toLowerCase() === 'authorization');
+const tokenHeaderOf = (headers: Record<string, string> | undefined) => Object.keys(headers ?? {}).find((h) => h.toLowerCase() === SHOPIFY_TOKEN_HEADER.toLowerCase());
 /** What the audit trail records of a connection's auth: its kind and endpoint, never more. */
 const authSummary = (auth: Prisma.JsonValue | null | undefined) =>
   auth && typeof auth === 'object' && !Array.isArray(auth) ? { type: auth.type ?? null, tokenUrl: auth.tokenUrl ?? null } : null;
+const badConnection = (message: string) => new BadRequestException({ code: 'BAD_CONNECTION', message });
+/** A cache key part that changes whenever the settings a token depends on do. */
+const settingsKey = (...parts: unknown[]) => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
+
+/** What a Shopify connection test asks: the store, and the scopes the token carries. */
+const SHOPIFY_TEST_QUERY = 'query ConnectionTest { shop { name myshopifyDomain } currentAppInstallation { accessScopes { handle } } }';
 export type TestResult = { ok: boolean; status: number | null; latencyMs: number; detail: string; testedAt: Date };
 
 /** Remove anything a diagnostic must not show: the secret values used, and any query string. */
@@ -77,14 +104,79 @@ export class ConnectionsService {
    */
   private bearerFor(row: { id: string; companyId: string; auth: Prisma.JsonValue | null }, used?: string[]): ConnectionBearer | undefined {
     const auth = row.auth ? validateConnectionAuth(row.auth) : null;
-    if (!auth) return undefined;
-    const settings = createHash('sha256').update(JSON.stringify([auth.tokenUrl, auth.clientId, auth.clientSecret, auth.scope ?? null, auth.audience ?? null])).digest('hex').slice(0, 16);
-    const cacheKey = `${row.companyId}:${row.id}:${settings}`;
+    if (auth?.type !== 'oauth2_client_credentials') return undefined;
+    const cacheKey = `${row.companyId}:${row.id}:${settingsKey(auth.tokenUrl, auth.clientId, auth.clientSecret, auth.scope ?? null, auth.audience ?? null)}`;
     return {
       bearer: (purpose) =>
         bearerToken(this.tokens, { cacheKey, auth, reveal: (secret) => this.vault.reveal(secret, `${purpose} (oauth token)`), policy: egressPolicyFromEnv(), deps: this.deps, used }),
       drop: () => this.tokens.delete(cacheKey),
     };
+  }
+
+  /**
+   * How the Shopify adapter reaches a Shopify connection's store: with the token the
+   * client credentials grant gives (cached like an OAuth token), or with a custom app's
+   * token from the vault, revealed once per use of the access.
+   */
+  private shopifyAccessFor(
+    row: { id: string; companyId: string; baseUrl: string; headers: Prisma.JsonValue; auth: Prisma.JsonValue | null },
+    used?: string[],
+  ): ShopifyAccess {
+    const storeUrl = row.baseUrl.replace(/\/+$/, '');
+    const auth = row.auth ? validateConnectionAuth(row.auth) : null;
+    if (auth?.type === 'shopify_client_credentials') {
+      const cacheKey = `${row.companyId}:${row.id}:${settingsKey(storeUrl, auth.clientId, auth.clientSecret)}`;
+      return {
+        storeUrl,
+        token: (purpose) =>
+          shopifyAccessToken(this.tokens, {
+            cacheKey,
+            auth,
+            storeUrl,
+            reveal: (secret) => this.vault.reveal(secret, `${purpose} (shopify token)`),
+            policy: egressPolicyFromEnv(),
+            deps: this.deps,
+            used,
+          }),
+        dropToken: () => this.tokens.delete(cacheKey),
+      };
+    }
+    const headers = (row.headers ?? {}) as Record<string, string>;
+    const header = tokenHeaderOf(headers);
+    let revealed: string | undefined;
+    return {
+      storeUrl,
+      token: async (purpose) => {
+        if (!header) throw new Error('the connection has no access token');
+        revealed ??= await resolveSecretRefs(headers[header], (secret) => this.vault.reveal(secret, purpose));
+        used?.push(revealed);
+        return revealed;
+      },
+    };
+  }
+
+  /** A Shopify connection: the store's admin domain, and one way to get its token, from the vault only. */
+  private validateShopify(input: { baseUrl?: string; testPath?: string | null; headers?: Record<string, string>; auth?: unknown }) {
+    if (!SHOPIFY_STORE_URL.test(String(input.baseUrl ?? ''))) {
+      throw badConnection("A Shopify connection's baseUrl is the store's admin domain, https://{store}.myshopify.com");
+    }
+    if (input.testPath != null) throw badConnection('A Shopify connection has no testPath: its test asks the store for its name and scopes');
+    const header = tokenHeaderOf(input.headers);
+    const others = Object.keys(input.headers ?? {}).filter((h) => h !== header);
+    if (others.length) throw badConnection(`A Shopify connection takes no header but ${SHOPIFY_TOKEN_HEADER}: remove ${others.join(', ')}`);
+    const auth = input.auth as ConnectionAuth | null | undefined;
+    if (auth && auth.type !== 'shopify_client_credentials') {
+      throw new BadRequestException({ code: 'BAD_AUTH', message: "A Shopify connection's auth.type is \"shopify_client_credentials\"" });
+    }
+    if (auth && header) throw badConnection(`Give the access token one way: the ${SHOPIFY_TOKEN_HEADER} header, or auth`);
+    if (!auth && !header) {
+      throw badConnection(
+        `Give the access token: headers { "${SHOPIFY_TOKEN_HEADER}": "{{secret:NAME}}" } for a custom app, or auth { type: "shopify_client_credentials", clientId, clientSecret: "{{secret:NAME}}" } for a Dev Dashboard app`,
+      );
+    }
+    if (header && !SECRET_REF_ONLY.test(input.headers![header].trim())) {
+      throw new BadRequestException({ code: 'PLAINTEXT_CREDENTIAL', message: `Store the access token in the secret vault and give ${SHOPIFY_TOKEN_HEADER} as {{secret:NAME}}` });
+    }
   }
 
   private validate(input: ConnectionInput, partial: boolean) {
@@ -107,6 +199,10 @@ export class ConnectionsService {
     }
     if (input.auth && hasAuthorizationHeader(input.headers)) {
       throw new BadRequestException({ code: 'BAD_AUTH', message: 'A connection with auth sends its own Authorization header; remove the header' });
+    }
+    if (input.kind === 'SHOPIFY') this.validateShopify(input);
+    else if ((input.auth as ConnectionAuth | null | undefined)?.type === 'shopify_client_credentials') {
+      throw new BadRequestException({ code: 'BAD_AUTH', message: 'shopify_client_credentials is for a Shopify connection (kind "SHOPIFY")' });
     }
     const found = plaintextCredentialFindings({ url: input.baseUrl, headers: input.headers });
     if (found.length) {
@@ -133,15 +229,17 @@ export class ConnectionsService {
    * A connection's target for an outbound call by this company. Headers still hold
    * {{secret:...}} references; `oauth` gives a Bearer token when the connection uses OAuth.
    */
-  async lookup(name: string): Promise<{ baseUrl: string; headers: Record<string, string>; oauth?: ConnectionBearer } | null> {
+  async lookup(name: string): Promise<ConnectionTarget | null> {
     const companyId = requireTenantCompanyId();
     const row = await this.prisma.integrationConnection.findUnique({
       where: { companyId_name: { companyId, name } },
-      select: { id: true, companyId: true, baseUrl: true, headers: true, auth: true },
+      select: { id: true, companyId: true, kind: true, baseUrl: true, headers: true, auth: true },
     });
     if (!row) return null;
+    const headers = (row.headers ?? {}) as Record<string, string>;
+    if (row.kind === 'SHOPIFY') return { kind: row.kind, baseUrl: row.baseUrl, headers, shopify: this.shopifyAccessFor(row) };
     const oauth = this.bearerFor(row);
-    return { baseUrl: row.baseUrl, headers: (row.headers ?? {}) as Record<string, string>, ...(oauth ? { oauth } : {}) };
+    return { kind: row.kind, baseUrl: row.baseUrl, headers, ...(oauth ? { oauth } : {}) };
   }
 
   private async find(name: string) {
@@ -154,8 +252,10 @@ export class ConnectionsService {
   async create(user: RequestUser, name: string, input: ConnectionInput) {
     const companyId = requireTenantCompanyId();
     if (!SECRET_NAME.test(name)) throw new BadRequestException('Connection names start with a letter and use letters, digits, ".", "_" or "-" (at most 64)');
-    this.validate(input, false);
+    const kind = input.kind ?? 'REST';
+    if (!(CONNECTION_KINDS as readonly string[]).includes(kind)) throw badConnection(`kind must be one of ${CONNECTION_KINDS.join(', ')}`);
     const auth = this.parseAuth(input.auth);
+    this.validate({ ...input, kind, auth }, false);
     try {
       const row = await this.prisma.$transaction(async (tx) => {
         await assertIntegrationLimit(tx, 'connections', companyId, connectionLimit(), () => tx.integrationConnection.count({ where: { companyId } }));
@@ -169,6 +269,7 @@ export class ConnectionsService {
           data: {
             companyId,
             name,
+            kind,
             baseUrl: input.baseUrl!,
             testPath: input.testPath ?? null,
             headers: input.headers ?? {},
@@ -182,7 +283,7 @@ export class ConnectionsService {
         action: AuditAction.CONNECTION_CREATED,
         entityType: 'IntegrationConnection',
         entityId: row.id,
-        newValues: { name, baseUrl: row.baseUrl, auth: authSummary(row.auth) },
+        newValues: { name, kind: row.kind, baseUrl: row.baseUrl, auth: authSummary(row.auth) },
       });
       return this.view(row);
     } catch (err) {
@@ -193,10 +294,12 @@ export class ConnectionsService {
 
   async update(user: RequestUser, name: string, input: ConnectionInput) {
     const before = await this.find(name);
+    if (input.kind !== undefined && input.kind !== before.kind) throw badConnection("A connection's kind cannot change: create another connection");
     // Checked as it will be stored: changed fields, else the current ones.
     const headers = input.headers ?? ((before.headers ?? {}) as Record<string, string>);
     const auth = input.auth !== undefined ? this.parseAuth(input.auth) : before.auth;
-    this.validate({ baseUrl: input.baseUrl ?? before.baseUrl, testPath: input.testPath, headers, auth }, false);
+    const testPath = input.testPath !== undefined ? input.testPath : before.testPath;
+    this.validate({ kind: before.kind, baseUrl: input.baseUrl ?? before.baseUrl, testPath, headers, auth }, false);
     const row = await this.prisma.integrationConnection.update({
       where: { id: before.id },
       data: {
@@ -228,17 +331,21 @@ export class ConnectionsService {
     await this.audit.logTenant(user, { action: AuditAction.CONNECTION_DELETED, entityType: 'IntegrationConnection', entityId: row.id, newValues: { name } });
   }
 
-  /** Reach the connection once (GET base URL + test path) and record what happened. */
+  /**
+   * Reach the connection once and record what happened: a GET of the base URL and test path,
+   * or for a Shopify connection a GraphQL query for the store's name and the token's scopes.
+   */
   async test(user: RequestUser, name: string): Promise<TestResult> {
     const row = await this.find(name);
     if (!(await this.withinTestLimit(row.companyId))) {
       throw new HttpException(`At most ${connectionTestLimit()} connection tests per minute`, HttpStatus.TOO_MANY_REQUESTS);
     }
+    const used: string[] = [];
+    const started = performance.now();
+    if (row.kind === 'SHOPIFY') return this.recordTest(user, row, name, await this.testShopify(row, used, name), used, started);
     // Base path is kept: https://api.example.com/v2 + /ping is https://api.example.com/v2/ping.
     const url = row.testPath ? `${row.baseUrl.replace(/\/+$/, '')}${row.testPath}` : row.baseUrl;
     const policy = egressPolicyFromEnv();
-    const used: string[] = [];
-    const started = performance.now();
     let result: Omit<TestResult, 'latencyMs' | 'testedAt'>;
     try {
       // Same order as a webhook: the destination must be allowed before any secret is decrypted.
@@ -266,6 +373,35 @@ export class ConnectionsService {
       const message = err instanceof HttpException ? String((err.getResponse() as { message?: string }).message ?? err.message) : (err as Error).message;
       result = { ok: false, status: null, detail: `${blocked ? 'blocked: ' : err instanceof OAuthTokenError ? 'oauth: ' : ''}${message}` };
     }
+    return this.recordTest(user, row, name, result, used, started);
+  }
+
+  /** The store's name and domain, and the scopes the token carries, through the egress guard. */
+  private async testShopify(
+    row: { id: string; companyId: string; baseUrl: string; headers: Prisma.JsonValue; auth: Prisma.JsonValue | null },
+    used: string[],
+    name: string,
+  ): Promise<Omit<TestResult, 'latencyMs' | 'testedAt'>> {
+    type Answer = { shop: { name: string; myshopifyDomain: string }; currentAppInstallation: { accessScopes: { handle: string }[] } | null };
+    try {
+      const data = await shopifyGraphql<Answer>(this.shopifyAccessFor(row, used), SHOPIFY_TEST_QUERY, {}, { policy: egressPolicyFromEnv(), deps: this.deps, purpose: `connection test ${name}` });
+      const scopes = (data.currentAppInstallation?.accessScopes ?? []).map((s) => s.handle).sort();
+      return { ok: true, status: 200, detail: `Shopify ${data.shop.name} (${data.shop.myshopifyDomain}), API ${SHOPIFY_API_VERSION}; scopes: ${scopes.join(', ') || 'none'}` };
+    } catch (err) {
+      if (err instanceof EgressBlockedError) return { ok: false, status: null, detail: `blocked: ${err.message}` };
+      if (err instanceof ShopifyError) return { ok: false, status: err.code && /^\d{3}$/.test(err.code) ? Number(err.code) : null, detail: `shopify: ${err.message}` };
+      throw err;
+    }
+  }
+
+  private async recordTest(
+    user: RequestUser,
+    row: { id: string },
+    name: string,
+    result: Omit<TestResult, 'latencyMs' | 'testedAt'>,
+    used: readonly string[],
+    started: number,
+  ): Promise<TestResult> {
     const tested: TestResult = { ...result, detail: redact(result.detail, used), latencyMs: Math.round(performance.now() - started), testedAt: new Date() };
     await this.prisma.integrationConnection.update({
       where: { id: row.id },

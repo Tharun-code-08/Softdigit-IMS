@@ -1,14 +1,19 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsIn, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
-import { ConnectionsService } from './connections.service';
+import { CONNECTION_KINDS, ConnectionsService } from './connections.service';
 import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 
 class ConnectionDto {
+  /** REST (default) for any HTTPS API; SHOPIFY for a Shopify store's Admin API. Set on create only. */
+  @IsOptional()
+  @IsIn([...CONNECTION_KINDS])
+  kind?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(2000)
@@ -24,7 +29,8 @@ class ConnectionDto {
   headers?: Record<string, string>;
 
   /**
-   * OAuth 2.0 client credentials: { type: 'oauth2_client_credentials', tokenUrl, clientId, clientSecret: '{{secret:NAME}}', scope?, audience? }.
+   * OAuth 2.0 client credentials: { type: 'oauth2_client_credentials', tokenUrl, clientId, clientSecret: '{{secret:NAME}}', scope?, audience? };
+   * for a Shopify connection, { type: 'shopify_client_credentials', clientId, clientSecret: '{{secret:NAME}}' }.
    * null removes it. Checked by the service.
    */
   @IsOptional()

@@ -2,6 +2,7 @@ import { randomBytes } from 'crypto';
 import type { INestApplication } from '@nestjs/common';
 import { RoleName } from '@prisma/client';
 import { TenantContext } from '../src/common/tenant/tenant-context';
+import { SHOPIFY_API_VERSION } from '../src/common/integrations/shopify/shopify-admin';
 import { ConnectionsService } from '../src/modules/integrations/connections.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -208,6 +209,107 @@ describe('Integration connections (e2e)', () => {
     } finally {
       svc.deps = {};
     }
+  });
+
+  it('connects a Shopify store with a vault token or client credentials, tests it with a GraphQL query, and keeps webhooks and syncs off it', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const t = await seedWorkflowMasterData(app);
+    const api = authed(app, t.token);
+    await api.put('/api/v1/integrations/secrets/SHOPIFY_TOKEN').send({ value: 'shpat_live_123abc' }).expect(200);
+    await api.put('/api/v1/integrations/secrets/SHOPIFY_CLIENT_SECRET').send({ value: 'shpss_live_456def' }).expect(200);
+    const token = { 'X-Shopify-Access-Token': '{{secret:SHOPIFY_TOKEN}}' };
+    const clientCredentials = { type: 'shopify_client_credentials', clientId: 'cid-1', clientSecret: '{{secret:SHOPIFY_CLIENT_SECRET}}' };
+    const put = (name: string, body: Record<string, unknown>) =>
+      api.put(`/api/v1/integrations/connections/${name}`).send({ kind: 'SHOPIFY', baseUrl: 'https://acme-e2e.myshopify.com', ...body });
+    const code = async (name: string, body: Record<string, unknown>) => {
+      const res = await put(name, body);
+      expect(res.status).toBe(400);
+      return (res.body.error?.code ?? res.body.error?.message) as string;
+    };
+
+    // The store's admin domain only, and the token from the vault, given one way.
+    expect(await code('s1', { baseUrl: 'https://shop.acme-e2e.com', headers: token })).toBe('BAD_CONNECTION');
+    expect(await code('s2', { headers: { 'X-Shopify-Access-Token': 'shpat_live_123abc' } })).toBe('PLAINTEXT_CREDENTIAL');
+    expect(await code('s3', {})).toBe('BAD_CONNECTION');
+    expect(await code('s4', { headers: token, auth: clientCredentials })).toBe('BAD_CONNECTION');
+    expect(await code('s5', { headers: { ...token, 'X-Extra': 'a' } })).toBe('BAD_CONNECTION');
+    expect(await code('s6', { headers: token, testPath: '/ping' })).toBe('BAD_CONNECTION');
+    expect(await code('s7', { auth: { ...clientCredentials, clientSecret: 'shpss_live_456def' } })).toBe('PLAINTEXT_CREDENTIAL');
+    expect(await code('s8', { auth: { type: 'oauth2_client_credentials', tokenUrl: 'https://erp.example.com/token', clientId: 'x', clientSecret: '{{secret:SHOPIFY_CLIENT_SECRET}}' } })).toBe(
+      'BAD_AUTH',
+    );
+    const shopifyAuthOnRest = await api.put('/api/v1/integrations/connections/s9').send({ baseUrl: 'https://erp.example.com', auth: clientCredentials });
+    expect(shopifyAuthOnRest.status).toBe(400);
+    expect(shopifyAuthOnRest.body.error.code).toBe('BAD_AUTH');
+    expect((await put('s10', { kind: 'GRAPHQL', headers: token })).status).toBe(400);
+
+    const store = unwrap<{ kind: string; headers: unknown }>((await put('store', { headers: token }).expect(200)).body);
+    expect(store).toMatchObject({ kind: 'SHOPIFY', headers: token });
+    await put('dev-app', { auth: clientCredentials }).expect(200);
+    const kindChange = await api.patch('/api/v1/integrations/connections/store').send({ kind: 'REST' });
+    expect(kindChange.status).toBe(400);
+    expect(kindChange.body.error.code).toBe('BAD_CONNECTION');
+
+    // Off the allowlist: blocked before the token is revealed.
+    const blocked = unwrap<Test>((await api.post('/api/v1/integrations/connections/store/test').expect(200)).body);
+    expect(blocked).toMatchObject({ ok: false, status: null, detail: expect.stringMatching(/^blocked: .*allowlist/) });
+    expect((await audits(t.companyId)).map((a) => a.action)).not.toContain('SECRET_ACCESSED');
+
+    // Allowlisted, against a fake store: a GraphQL query for the shop and the token's scopes.
+    process.env.WEBHOOK_EGRESS_ALLOWED_HOSTS = 'erp.example.com,*.myshopify.com';
+    const fetch = jest.fn(async (url: URL, init: { headers: Record<string, string>; body: string }) => {
+      if (String(url).endsWith('/admin/oauth/access_token')) {
+        return new Response(JSON.stringify({ access_token: 'shpat_granted_789', scope: 'read_products', expires_in: 86399 }), { status: 200 });
+      }
+      if (!['shpat_live_123abc', 'shpat_granted_789'].includes(init.headers['X-Shopify-Access-Token'])) return new Response('{}', { status: 401 });
+      const scopes = init.headers['X-Shopify-Access-Token'] === 'shpat_live_123abc' ? ['write_inventory', 'read_products'] : ['read_products'];
+      return new Response(
+        JSON.stringify({ data: { shop: { name: 'Acme E2E', myshopifyDomain: 'acme-e2e.myshopify.com' }, currentAppInstallation: { accessScopes: scopes.map((handle) => ({ handle })) } } }),
+        { status: 200 },
+      );
+    });
+    const svc = app.get(ConnectionsService);
+    svc.deps = { resolve: async () => [{ address: '23.227.38.65', family: 4 }], fetch: fetch as never };
+    try {
+      const tested = unwrap<Test>((await api.post('/api/v1/integrations/connections/store/test').expect(200)).body);
+      expect(tested).toMatchObject({ ok: true, status: 200, detail: `Shopify Acme E2E (acme-e2e.myshopify.com), API ${SHOPIFY_API_VERSION}; scopes: read_products, write_inventory` });
+      const [url, init] = fetch.mock.calls[0] as unknown as [URL, { headers: Record<string, string>; body: string }];
+      expect(String(url)).toBe(`https://acme-e2e.myshopify.com/admin/api/${SHOPIFY_API_VERSION}/graphql.json`);
+      expect(init.headers['X-Shopify-Access-Token']).toBe('shpat_live_123abc');
+      expect(JSON.parse(init.body).query).toContain('accessScopes');
+
+      // A Dev Dashboard app: the grant first, with the id and secret in the form body, then the query with its token.
+      const granted = unwrap<Test>((await api.post('/api/v1/integrations/connections/dev-app/test').expect(200)).body);
+      expect(granted).toMatchObject({ ok: true, detail: expect.stringContaining('scopes: read_products') });
+      const [grantUrl, grantInit] = fetch.mock.calls[1] as unknown as [URL, { body: string }];
+      expect(String(grantUrl)).toBe('https://acme-e2e.myshopify.com/admin/oauth/access_token');
+      expect(Object.fromEntries(new URLSearchParams(grantInit.body))).toEqual({ grant_type: 'client_credentials', client_id: 'cid-1', client_secret: 'shpss_live_456def' });
+      expect((fetch.mock.calls[2] as unknown as [URL, { headers: Record<string, string> }])[1].headers['X-Shopify-Access-Token']).toBe('shpat_granted_789');
+
+      // Nothing returned or audited holds the token, the client secret or a granted token.
+      const listed = unwrap<unknown[]>((await api.get('/api/v1/integrations/connections').expect(200)).body);
+      expect(JSON.stringify([listed, await audits(t.companyId)])).not.toMatch(/shpat_live|shpss_live|shpat_granted/);
+    } finally {
+      svc.deps = {};
+      process.env.WEBHOOK_EGRESS_ALLOWED_HOSTS = 'erp.example.com';
+    }
+
+    // A Shopify connection is the store's Admin API: no webhook may post to it, and no sync may use it.
+    const graph = {
+      name: 'Tell the store',
+      nodes: [
+        { key: 'start', kind: 'ENTRY' },
+        { key: 'tell', kind: 'ACTION', action: { type: 'webhook', params: { connection: 'store', path: '/orders' } } },
+        { key: 'end', kind: 'TERMINAL', terminalReason: 'told' },
+      ],
+      edges: [{ from: 'start', to: 'tell' }, { from: 'tell', to: 'end' }],
+    };
+    const published = await api.post(`/api/v1/workflow-engine/workflows/e2e-shopify-${Date.now()}/publish`).send(graph);
+    expect(published.status).toBe(422);
+    expect(JSON.stringify(published.body)).toContain('CONNECTION_KIND');
+    const sync = await api.put('/api/v1/integrations/syncs/to-store').send({ connection: 'store', intervalMinutes: 15 });
+    expect(sync.status).toBe(400);
+    expect(sync.body.error.code).toBe('CONNECTION_KIND');
   });
 
   it('holds a company to its connection limit, even for creates sent together', async () => {

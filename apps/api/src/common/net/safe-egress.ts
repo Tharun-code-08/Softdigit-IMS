@@ -258,7 +258,41 @@ export async function safePostForm(
   deps: SafePostDeps = {},
   maxResponseBytes: number = MAX_FORM_RESPONSE_BYTES,
 ): Promise<{ status: number; body: string }> {
-  const body = new URLSearchParams(form).toString();
+  const { status, body } = await exchange(rawUrl, new URLSearchParams(form).toString(), 'application/x-www-form-urlencoded', headers, policy, deps, maxResponseBytes);
+  return { status, body };
+}
+
+/** Most of a response body safePostJsonForResponse reads: a page of records from an API. */
+export const MAX_JSON_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+/**
+ * POST a JSON body to an allowlisted HTTPS endpoint and read the answer, for an
+ * API whose response the connector needs (Shopify's GraphQL Admin API). Like
+ * safePostForm it follows no redirect, since the request carries an access
+ * token, and it reads at most maxResponseBytes. The response headers come back
+ * too, for what the API reports in them (the version it answered with).
+ */
+export function safePostJsonForResponse(
+  rawUrl: string,
+  payload: unknown,
+  headers: Record<string, string>,
+  policy: EgressPolicy,
+  deps: SafePostDeps = {},
+  maxResponseBytes: number = MAX_JSON_RESPONSE_BYTES,
+): Promise<{ status: number; body: string; headers: Headers }> {
+  return exchange(rawUrl, JSON.stringify(payload), 'application/json', headers, policy, deps, maxResponseBytes);
+}
+
+/** One POST that reads its answer: no redirect followed, the body bounded. */
+async function exchange(
+  rawUrl: string,
+  body: string,
+  contentType: string,
+  headers: Record<string, string>,
+  policy: EgressPolicy,
+  deps: SafePostDeps,
+  maxResponseBytes: number,
+): Promise<{ status: number; body: string; headers: Headers }> {
   if (Buffer.byteLength(body) > policy.maxBodyBytes) throw new EgressBlockedError(`Request body exceeds ${policy.maxBodyBytes} bytes`);
   const safeHeaders = sanitizeHeaders(headers, policy);
   const resolve = deps.resolve ?? systemResolver;
@@ -273,14 +307,14 @@ export async function safePostForm(
       redirect: 'manual',
       signal,
       dispatcher,
-      headers: { ...safeHeaders, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      headers: { ...safeHeaders, 'content-type': contentType, accept: 'application/json' },
       body,
     });
     if (res.status >= 300 && res.status < 400) {
       await res.body?.cancel().catch(() => undefined);
       throw new EgressBlockedError(`Redirect (HTTP ${res.status}) not followed: it would resend the credentials`);
     }
-    return { status: res.status, body: await readBounded(res.body, maxResponseBytes) };
+    return { status: res.status, body: await readBounded(res.body, maxResponseBytes), headers: new Headers(res.headers as unknown as HeadersInit) };
   } finally {
     await dispatcher.close().catch(() => undefined);
   }
