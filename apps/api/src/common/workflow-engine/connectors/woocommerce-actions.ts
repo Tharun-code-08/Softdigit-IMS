@@ -91,6 +91,20 @@ async function adoptBySku(
   return saveLink(prisma, ctx.companyId, store.id, productId, found[0]);
 }
 
+/** The product's link on the connection, or one made by SKU; null when the store has no such product, or several have it. */
+export async function linkOrFindBySku(
+  prisma: WooActionDeps['prisma'],
+  ctx: ActionContext,
+  store: WooStore,
+  product: { readonly id: string; readonly productCode: string },
+  call: WooCall,
+): Promise<WooLink | null> {
+  const link = await wooProductLink(prisma, store.id, product.id);
+  if (link) return link;
+  const adopted = await adoptBySku(prisma, ctx, store, product.id, product.productCode, call);
+  return adopted === 'none' || 'failed' in adopted ? null : adopted;
+}
+
 /** The shop whose stock the connection's stock sync sends, when it has one switched on (a store takes one). */
 export async function stockSyncShop(prisma: WooActionDeps['prisma'], connectionId: string): Promise<string | null> {
   const sync = await prisma.integrationSync.findFirst({ where: { connectionId, entity: 'stock', enabled: true }, select: { options: true } });
@@ -152,12 +166,8 @@ export async function restockAfterOrders(
   if ((await stockSyncShop(deps.prisma, store.id)) !== shopId) return [];
   const notes: string[] = [];
   for (const product of products) {
-    let link = await wooProductLink(deps.prisma, store.id, product.id);
-    if (!link) {
-      const adopted = await adoptBySku(deps.prisma, ctx, store, product.id, product.productCode, call);
-      if (adopted === 'none' || 'failed' in adopted) continue;
-      link = adopted;
-    }
+    const link = await linkOrFindBySku(deps.prisma, ctx, store, product, call);
+    if (!link) continue;
     const pushed = await pushAvailable(deps.prisma, ctx, store, link, shopId, product.id, call);
     if (pushed === 'missing') await dropLink(deps.prisma, link);
     else notes.push(`${product.productCode} ${pushed}`);

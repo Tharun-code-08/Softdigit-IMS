@@ -67,6 +67,11 @@ describe('IntegrationSyncDispatcher', () => {
       payload: { workflowKey: 'sync:erp-invoices', workflowVersion: 2, threadId: sync().id, actionType: 'webhook', params: { connection: 'erp', path: '/invoices', body: { n: '{{invoice.number}}' } }, invoiceId: 'inv-0' },
     });
     expect(updates[0].data).toMatchObject({ cursorId: 'inv-1', lastQueued: 2, nextRunAt: new Date(NOW.getTime() + 15 * 60_000), lastRunAt: NOW });
+
+    // To a WooCommerce store: its invoice action, with no path or body.
+    const woo = setup({ claimed: [sync({ path: null, body: null })], connection: { name: 'woo', kind: 'WOOCOMMERCE' } });
+    await woo.dispatcher.dispatchDue(NOW);
+    expect((woo.outbox.emit.mock.calls[0] as unknown[])[1]).toMatchObject({ payload: { actionType: 'woocommerce.invoice.sync', params: { connection: 'woo' }, invoiceId: 'inv-0' } });
   });
 
   it('runs again on the next tick when a batch was full, to catch up', async () => {

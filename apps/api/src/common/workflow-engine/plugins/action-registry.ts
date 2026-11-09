@@ -12,6 +12,8 @@ import { ConnectionsService } from '@/modules/integrations/connections.service';
 import { SHOPIFY_INVENTORY_ACTION, SHOPIFY_PRODUCT_ACTION, ShopifyInventorySyncAction, ShopifyProductSyncAction } from '../connectors/shopify-actions';
 import { ShopifyInvoiceSyncAction } from '../connectors/shopify-invoice-action';
 import { WOO_INVENTORY_ACTION, WOO_PRODUCT_ACTION, WooInventorySyncAction, WooProductSyncAction } from '../connectors/woocommerce-actions';
+import { WooInvoiceSyncAction } from '../connectors/woocommerce-invoice-action';
+import { WOO_INVOICE_ACTION } from '@/common/integrations/woocommerce/woocommerce-invoice-orders';
 import { SHOPIFY_INVOICE_ACTION } from '@/common/integrations/shopify/shopify-invoice-orders';
 
 /** Looks up a vault secret for an outbound call; audited by the vault. */
@@ -374,8 +376,8 @@ export class ActionRegistry {
         : [new DeferredAction(SHOPIFY_PRODUCT_ACTION), new DeferredAction(SHOPIFY_INVENTORY_ACTION), new DeferredAction(SHOPIFY_INVOICE_ACTION)]),
       // The WooCommerce syncs (#195), the same way.
       ...(prisma && connections
-        ? [WooProductSyncAction, WooInventorySyncAction].map((A) => new A({ prisma, connections: (name) => connections.lookup(name), http: () => connections.deps }))
-        : [new DeferredAction(WOO_PRODUCT_ACTION), new DeferredAction(WOO_INVENTORY_ACTION)]),
+        ? [WooProductSyncAction, WooInventorySyncAction, WooInvoiceSyncAction].map((A) => new A({ prisma, connections: (name) => connections.lookup(name), http: () => connections.deps }))
+        : [new DeferredAction(WOO_PRODUCT_ACTION), new DeferredAction(WOO_INVENTORY_ACTION), new DeferredAction(WOO_INVOICE_ACTION)]),
     ]) {
       this.register(a);
     }

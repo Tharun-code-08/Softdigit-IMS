@@ -10,8 +10,13 @@ import { WooError, wooRequest, type WooAccess, type WooCall } from './woocommerc
 export const WOO_ORDERS_ACTION = 'woocommerce.orders.import';
 /** The link entity an imported order is stored under: externalId the WooCommerce order id, localId the sales order. */
 export const WOO_ORDER_LINK = 'woocommerce-order';
-/** The created_via of the orders SoftdigitIMS itself makes in WooCommerce, so they are never imported back. */
+/**
+ * How the orders SoftdigitIMS itself makes in WooCommerce (an invoice's) say so, so they are never
+ * imported back: created_via, which WooCommerce takes on a new order from 9.9 (before, every REST
+ * order is "rest-api"), and the payment method, which every version keeps.
+ */
 export const WOO_CREATED_VIA = 'softdigit-ims';
+export const WOO_PAYMENT_METHOD = 'softdigit-ims';
 /** Orders one page reads. */
 export const WOO_ORDERS_PER_PAGE = 50;
 /** Pages one run reads past a second shared by a whole page of orders (a bulk edit), before it gives up. */
@@ -23,7 +28,7 @@ export const WOO_SAME_SECOND_PAGES = 20;
  */
 export const WOO_SALE_STATUSES = ['on-hold', 'processing', 'completed'] as const;
 /** The fields an import reads, so a page stays small (WordPress's _fields; a store that ignores it sends everything). */
-const ORDER_FIELDS = ['id', 'number', 'status', 'created_via', 'currency', 'date_created_gmt', 'date_modified_gmt', 'customer_id', 'billing', 'line_items'];
+const ORDER_FIELDS = ['id', 'number', 'status', 'created_via', 'payment_method', 'currency', 'date_created_gmt', 'date_modified_gmt', 'customer_id', 'billing', 'line_items'];
 
 export type WooOrderLine = {
   readonly sku: string | null;
@@ -40,6 +45,7 @@ export type WooOrder = {
   readonly number: string;
   readonly status: string;
   readonly createdVia: string;
+  readonly paymentMethod: string;
   readonly currency: string;
   /** ISO times, UTC. */
   readonly createdAt: string;
@@ -90,6 +96,7 @@ function parseOrder(raw: unknown): WooOrder {
     number: text(o.number) || String(o.id),
     status: text(o.status),
     createdVia: text(o.created_via),
+    paymentMethod: text(o.payment_method),
     currency: text(o.currency).toUpperCase(),
     createdAt,
     modifiedAt,
@@ -138,9 +145,12 @@ export async function ordersChangedSince(access: WooAccess, since: Date | null, 
   return { orders, more: res.totalPages !== null ? page < res.totalPages : orders.length === WOO_ORDERS_PER_PAGE };
 }
 
+/** An order SoftdigitIMS made in the store, by either mark. */
+export const isOwnOrder = (order: Pick<WooOrder, 'createdVia' | 'paymentMethod'>) => order.createdVia === WOO_CREATED_VIA || order.paymentMethod === WOO_PAYMENT_METHOD;
+
 /** Why an order is not imported at all, or null when it should be. */
 export function skipReason(order: WooOrder): string | null {
-  if (order.createdVia === WOO_CREATED_VIA) return 'made by SoftdigitIMS';
+  if (isOwnOrder(order)) return 'made by SoftdigitIMS';
   if (!(WOO_SALE_STATUSES as readonly string[]).includes(order.status)) return `status ${order.status || 'unknown'}`;
   if (!order.lines.some((l) => l.sku && l.quantity > 0)) return 'no line with a SKU';
   return null;

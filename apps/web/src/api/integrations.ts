@@ -73,6 +73,7 @@ export const SYNC_ENTITIES: Record<ConnectionKind, { value: SyncEntity; label: s
     { value: 'product', label: 'Products out' },
     { value: 'stock', label: 'Stock levels out' },
     { value: 'order', label: 'Orders in, as sales orders' },
+    { value: 'invoice', label: 'Invoices out, as orders' },
   ],
 };
 

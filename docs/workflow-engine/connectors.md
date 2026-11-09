@@ -114,6 +114,7 @@ A sync pushes the company's changed records to a connection on a schedule. It us
   | WOOCOMMERCE | `product` | the company's changed products | `woocommerce.product.sync` |
   | WOOCOMMERCE | `stock` | changed stock in `options.shopId` | `woocommerce.inventory.sync` |
   | WOOCOMMERCE | `order` | the store's new orders (inbound) | `woocommerce.orders.import` into `options.shopId` |
+  | WOOCOMMERCE | `invoice` | changed invoices | `woocommerce.invoice.sync`, as WooCommerce orders |
 
   A Shopify stock sync takes `options { shopId, locationId }`; a WooCommerce stock sync and an order sync take `options { shopId }`; no other sync takes options. A WooCommerce store keeps one stock count per product, so it takes one stock sync (a second is 400 `BAD_SYNC`). A Shopify or WooCommerce sync takes no `path` or `body` (400 `BAD_SYNC`).
 - `PATCH /integrations/syncs/:name` changes one; `DELETE /integrations/syncs/:name` removes it.
@@ -261,7 +262,7 @@ A connection of `kind: "WOOCOMMERCE"` is one store's REST API, v3 (`/wp-json/wc/
   - `BAD_CONNECTION`: an address with an API path, a query or a user; a test path or a header; no key; or a change of `kind`;
   - `PLAINTEXT_CREDENTIAL`: a consumer key or secret that is not a vault reference;
   - `BAD_AUTH`: the wrong auth type for the kind.
-- **Only the WooCommerce adapter uses it.** A webhook node naming a WooCommerce connection is refused when the workflow is saved (422 `CONNECTION_KIND`) and when it runs. A sync to it sends products and stock levels, or imports the store's orders (below).
+- **Only the WooCommerce adapter uses it.** A webhook node naming a WooCommerce connection is refused when the workflow is saved (422 `CONNECTION_KIND`) and when it runs. A sync to it sends products, stock levels or invoices, or imports the store's orders (below).
 
 ### WooCommerce syncs: products and stock levels out
 
@@ -302,11 +303,35 @@ An order sync makes each new WooCommerce sale a **sales order** in its shop (`op
   - WooCommerce gives no tax rate per line, so the rate is the line's tax over its total, as a fraction, to the nearest whole percent when it is within 0.05 points. It is under the sales order rules (GST must be a valid slab).
   - Lines without a SKU are left out and named in the remarks. Shipping and fees are not imported, nor are refunds made in WooCommerce later.
 - **Stops, never skips, on what needs a person.** An order with an SKU that isn't a product of the shop stops the run there, with the cursor before it, as does one refused by the sales order rules. The next run imports it once fixed, or reset the sync past it.
-- **Skipped:** orders SoftdigitIMS made itself (`created_via: softdigit-ims`) and orders with no line with a SKU.
+- **Skipped:** orders SoftdigitIMS made itself and orders with no line with a SKU. SoftdigitIMS's own orders (an invoice's) carry `payment_method: softdigit-ims`, and `created_via: softdigit-ims` from WooCommerce 9.9, which is the first version to take `created_via` on a new order. Before 9.9 every REST order says `rest-api`.
 - **The customer** is the shop's customer with the order's billing email. Otherwise a new one is made: `WOO-{CONNECTION}-{account id}`, or `WOO-{CONNECTION}-O{order id}` for a guest. An order with neither email nor phone goes to `WOO-{CONNECTION}-ONLINE`.
 - **Who it acts as.** The sales order is made as the user who created the sync, with that user's permissions and the company's plan. If that user can no longer act for the company, the import stops: create the sync again.
 - **Stock.** Where the connection's stock sync sends this shop's stock, the imported order's products are set again at once (above).
 - **The key** needs Read access to orders. A new sync starts from now; `startFrom: 'all'` imports every sale the key can read.
+
+### WooCommerce syncs: invoices out
+
+An invoice sync makes each issued SoftdigitIMS invoice a **WooCommerce order**, once. The order then follows the invoice: **completed** when it is paid in full, **cancelled** when it is voided. `woocommerce.invoice.sync`, for each changed invoice:
+
+- **Not sent:** drafts, invoices voided before they were sent, and invoices for a sales order imported from this store (the order is already there).
+- **Status.** On hold until the invoice is paid (WooCommerce's "awaiting payment"), completed when it is. A partly paid invoice stays on hold.
+- **Lines.** When the invoice covers its whole sales order, each line goes at its price after discount and before tax:
+  - a product of the store, linked or found by SKU, as a product line, a variation under its parent;
+  - anything else as a fee: a product the store doesn't have, or a fractional quantity (WooCommerce counts whole units).
+
+  Otherwise one fee for the invoice's amount.
+- **The total is the invoice's.**
+  - WooCommerce works an order's taxes out itself and takes none from the API, so the invoice's tax goes as a fee, "Tax".
+  - Where the store calculates taxes (Settings → General → Enable taxes), the product lines go under its **Zero rate** class, so the tax isn't added twice. If that class has been deleted, WooCommerce refuses the order with `Invalid tax class`: add it back.
+  - When WooCommerce's total still differs from the invoice's, the run says so.
+- **No email to the customer.** The order has no billing email, and WooCommerce writes to a customer only at that address. The goods left through SoftdigitIMS, which gave its own invoice. The store's admin still gets WooCommerce's New order email if it is on (WooCommerce → Settings → Emails).
+- **How it's marked.** `payment_method: softdigit-ims` ("SoftdigitIMS invoice") and the invoice number as `transaction_id`. The meta holds `softdigit_ims_invoice` (the invoice's id) and its number and date. `created_via: softdigit-ims` is set too, from WooCommerce 9.9. The order import never brings such an order back.
+- **Exactly once.**
+  - Before the order is made, the invoice is claimed: a link with no order yet (`integration_links`, entity `invoice`).
+  - A run that finds a claim older than a minute takes it over. It first looks for the order the earlier run made: an order made since the claim, less 15 minutes for the store's clock, with the invoice's id and the payment method. It reads up to 500 such orders.
+  - A newer claim is another run in flight: the run is retried.
+  - The order's id replaces the claim once it is made.
+- **Stock.** WooCommerce takes stock for an order on hold or completed, for products that manage it, and gives it back when the order is cancelled. So after making or cancelling the order, its products are set again to what the store may sell, where the connection's stock sync sends the invoice's shop.
 
 ## Rules every connector follows
 
@@ -357,5 +382,6 @@ An order sync makes each new WooCommerce sale a **sales order** in its shop (`op
 | `woocommerce.product.sync` (v1) | Creates or updates the product's WooCommerce product or variation: SKU and regular price (a product sync) | `connection` |
 | `woocommerce.inventory.sync` (v1) | Sets the stock the store may sell of the product (a stock sync) | `connection` |
 | `woocommerce.orders.import` (v1) | Imports the store's new sales as sales orders in a shop (an order sync) | `connection`, `shopId` |
+| `woocommerce.invoice.sync` (v1) | Sends an invoice to WooCommerce as an order, then completes or cancels it (an invoice sync) | `connection` |
 
 SMTP email and WhatsApp messages are sent by the customer dispatch pipeline (`notify.customer`), not as connectors. Razorpay is the platform's own billing provider and is not a tenant connector. Adapters for tenant-owned SMTP, WhatsApp or payment accounts are future connectors under these same rules.
