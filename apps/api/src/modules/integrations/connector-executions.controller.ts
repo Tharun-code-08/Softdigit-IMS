@@ -8,6 +8,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { ConnectorExecutionsService } from './connector-executions.service';
+import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 
 class ListExecutionsQueryDto {
   @IsOptional()
@@ -44,6 +45,8 @@ class ListExecutionsQueryDto {
 /** What the company's connector actions did (#195): its own history only, newest first. */
 @ApiTags('integrations')
 @ApiBearerAuth()
+// Writes need a plan with integrations (#240); reads stay open, so a company that downgrades can still see what it set up.
+@RequiresPlanFeature('integrations')
 @Controller('integrations/executions')
 @Throttle({ global: { ttl: 60_000, limit: 60 } })
 export class ConnectorExecutionsController {

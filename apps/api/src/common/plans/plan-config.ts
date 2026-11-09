@@ -23,10 +23,15 @@ export function getTrialNurtureDays(): number {
 /** @deprecated Use getTrialDays() for env-aware trial length. */
 export const TRIAL_DAYS = getTrialDays();
 
+/**
+ * Per-plan quotas; null is unlimited. maxIntegrations counts integration
+ * connections (#240): Trial has none, Pro two, Plus unlimited (still under
+ * MAX_CONNECTIONS_PER_COMPANY, the abuse guard).
+ */
 export const PLAN_LIMITS = {
-  TRIAL: { maxUsers: 2, maxWarehouses: 1, maxSkus: 100 },
-  PRO: { maxUsers: 10, maxWarehouses: 3, maxSkus: null as number | null },
-  PLUS: { maxUsers: null as number | null, maxWarehouses: null as number | null, maxSkus: null as number | null },
+  TRIAL: { maxUsers: 2, maxWarehouses: 1, maxSkus: 100, maxIntegrations: 0 as number | null },
+  PRO: { maxUsers: 10, maxWarehouses: 3, maxSkus: null as number | null, maxIntegrations: 2 as number | null },
+  PLUS: { maxUsers: null as number | null, maxWarehouses: null as number | null, maxSkus: null as number | null, maxIntegrations: null as number | null },
 } as const;
 
 export const PLAN_PRICING = {
@@ -97,12 +102,24 @@ export type PlanFeature =
   | 'supplier_portal'
   | 'backups';
 
+/**
+ * Plus-only features, as the pricing says (#240). supplier_portal and
+ * vendor_portal are one feature: the portal suppliers quote through. api is
+ * reserved for API keys, which do not exist yet, so nothing checks it.
+ */
+const PLUS_ONLY: ReadonlySet<PlanFeature> = new Set(['api', 'vendor_portal', 'supplier_portal', 'audit_rbac']);
+
 export function planAllowsFeature(plan: SubscriptionPlan, feature: PlanFeature): boolean {
   if (plan === SubscriptionPlan.PLUS) return true;
   if (plan === SubscriptionPlan.PRO) {
-    // Pro blocks: API, vendor portal, audit RBAC; allows the rest.
-    return feature !== 'api' && feature !== 'vendor_portal' && feature !== 'audit_rbac';
+    // Pro blocks: API, the vendor (supplier) portal, audit logs and RBAC; allows the rest (#240).
+    return !PLUS_ONLY.has(feature);
   }
   // Trial: only allowed features are those enforced elsewhere (core stock flows), everything here is gated.
   return false;
+}
+
+/** What a refusal of `feature` asks for: any paid plan, or Plus when Pro does not have it either. */
+export function planNeededFor(feature: PlanFeature): 'a paid plan' | 'the Plus plan' {
+  return planAllowsFeature(SubscriptionPlan.PRO, feature) ? 'a paid plan' : 'the Plus plan';
 }

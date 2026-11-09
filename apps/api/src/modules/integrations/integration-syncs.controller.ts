@@ -6,6 +6,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { IntegrationSyncsService } from './integration-syncs.service';
+import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 
 class SyncDto {
   @IsOptional()
@@ -51,6 +52,8 @@ class ResetDto {
 /** Scheduled syncs from this company to its connections (#195). */
 @ApiTags('integrations')
 @ApiBearerAuth()
+// Writes need a plan with integrations (#240); reads stay open, so a company that downgrades can still see what it set up.
+@RequiresPlanFeature('integrations')
 @Controller('integrations/syncs')
 @Throttle({ global: { ttl: 60_000, limit: 30 } })
 export class IntegrationSyncsController {

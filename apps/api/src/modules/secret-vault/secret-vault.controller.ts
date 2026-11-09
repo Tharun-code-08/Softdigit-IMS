@@ -6,6 +6,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { SecretVaultService } from './secret-vault.service';
+import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 
 class PutSecretDto {
   @IsString()
@@ -20,6 +21,8 @@ class PutSecretDto {
  */
 @ApiTags('integrations')
 @ApiBearerAuth()
+// Writes need a plan with integrations (#240); reads stay open, so a company that downgrades can still see what it set up.
+@RequiresPlanFeature('integrations')
 @Controller('integrations/secrets')
 @Throttle({ global: { ttl: 60_000, limit: 30 } })
 export class SecretVaultController {

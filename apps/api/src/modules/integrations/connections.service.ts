@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, HttpException, HttpStatus, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, Prisma } from '@prisma/client';
 import type { Redis } from 'ioredis';
 import type { ConnectionBearer } from '../../common/workflow-engine/plugins/action-registry';
@@ -7,6 +7,7 @@ import { performance } from 'perf_hooks';
 import { REDIS_CLIENT } from '../../common/cache/redis.provider';
 import { requireTenantCompanyId } from '../../common/config/config-resolver.service';
 import { assertIntegrationLimit, connectionLimit } from '../../common/integrations/integration-limits';
+import { PLAN_LIMITS } from '../../common/plans/plan-config';
 import { assertAllowedUrl, EgressBlockedError, egressPolicyFromEnv, safeRequest, type SafePostDeps } from '../../common/net/safe-egress';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -158,6 +159,12 @@ export class ConnectionsService {
     try {
       const row = await this.prisma.$transaction(async (tx) => {
         await assertIntegrationLimit(tx, 'connections', companyId, connectionLimit(), () => tx.integrationConnection.count({ where: { companyId } }));
+        // The plan's quota (#240): Pro has two integrations, Plus unlimited. Counted under the same lock.
+        const plan = (await tx.company.findUnique({ where: { id: companyId }, select: { subscriptionPlan: true } }))?.subscriptionPlan;
+        const quota = plan ? PLAN_LIMITS[plan].maxIntegrations : null;
+        if (quota !== null && (await tx.integrationConnection.count({ where: { companyId } })) >= quota) {
+          throw new ForbiddenException({ code: 'PLAN_LIMIT_REACHED', message: `Your plan allows up to ${quota} integration(s). Upgrade to add more.`, limit: quota });
+        }
         return tx.integrationConnection.create({
           data: {
             companyId,
