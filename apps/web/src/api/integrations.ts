@@ -6,7 +6,7 @@ import { api } from '@/api/client';
  * a plan with integrations.
  */
 
-export type ConnectionKind = 'REST' | 'SHOPIFY';
+export type ConnectionKind = 'REST' | 'SHOPIFY' | 'WOOCOMMERCE';
 
 export type Connection = {
   id: string;
@@ -15,7 +15,7 @@ export type Connection = {
   baseUrl: string;
   testPath: string | null;
   headers: Record<string, string>;
-  auth: { type: string; clientId?: string; clientSecret?: string; tokenUrl?: string } | null;
+  auth: { type: string; clientId?: string; clientSecret?: string; tokenUrl?: string; consumerKey?: string; consumerSecret?: string } | null;
   lastTestedAt: string | null;
   lastTestOk: boolean | null;
   lastTestDetail: string | null;
@@ -69,7 +69,11 @@ export const SYNC_ENTITIES: Record<ConnectionKind, { value: SyncEntity; label: s
     { value: 'order', label: 'Orders in, as sales orders' },
     { value: 'invoice', label: 'Invoices out, as orders' },
   ],
+  WOOCOMMERCE: [],
 };
+
+/** What the hub calls each kind of connection. */
+export const CONNECTION_KIND_LABELS: Record<ConnectionKind, string> = { REST: 'REST', SHOPIFY: 'Shopify', WOOCOMMERCE: 'WooCommerce' };
 
 /** An execution a person can run again once its cause is fixed. */
 export const isRetryable = (e: Pick<Execution, 'status' | 'retry'>) =>

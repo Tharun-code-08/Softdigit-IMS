@@ -6,6 +6,7 @@ import {
   isBlockedAddress,
   pinnedLookup,
   resolvePublic,
+  safeJsonRequest,
   safePostJson,
   safePostJsonForResponse,
   sanitizeHeaders,
@@ -203,5 +204,32 @@ describe('safePostJsonForResponse', () => {
       safePostJsonForResponse('https://hooks.example.com/graphql', {}, {}, policy, deps(new Response(null, { status: 307, headers: { location: 'https://hooks.example.com/b' } }))),
     ).rejects.toThrow(/not followed/);
     await expect(safePostJsonForResponse('https://hooks.example.com/graphql', {}, {}, policy, deps(new Response('x'.repeat(2000))), 1000)).rejects.toThrow(/exceeds 1000 bytes/);
+  });
+});
+
+describe('safeJsonRequest', () => {
+  const deps = (res: Response) => ({ resolve: publicIp, fetch: jest.fn().mockResolvedValue(res) as never });
+
+  it('sends a GET without a body and reads the answer and its headers', async () => {
+    const d = deps(new Response('[{"id":1}]', { status: 200, headers: { 'x-wp-total': '7' } }));
+    const res = await safeJsonRequest('GET', 'https://hooks.example.com/wp-json/wc/v3/products?per_page=1', undefined, { Authorization: 'Basic x' }, policy, d);
+    expect(res).toMatchObject({ status: 200, body: '[{"id":1}]' });
+    expect(res.headers.get('x-wp-total')).toBe('7');
+    const init = (d.fetch as unknown as jest.Mock).mock.calls[0][1];
+    expect(init).toMatchObject({ method: 'GET', redirect: 'manual', headers: { Authorization: 'Basic x', accept: 'application/json' } });
+    expect(init.body).toBeUndefined();
+    expect(init.headers['content-type']).toBeUndefined();
+  });
+
+  it('POSTs JSON, follows no redirect and bounds the request and the answer', async () => {
+    const d = deps(new Response('{"id":9}', { status: 201 }));
+    await expect(safeJsonRequest('POST', 'https://hooks.example.com/wp-json/wc/v3/orders', { status: 'completed' }, {}, policy, d)).resolves.toMatchObject({ status: 201 });
+    expect((d.fetch as unknown as jest.Mock).mock.calls[0][1]).toMatchObject({ method: 'POST', body: '{"status":"completed"}', headers: { 'content-type': 'application/json' } });
+    await expect(
+      safeJsonRequest('GET', 'https://hooks.example.com/x', undefined, {}, policy, deps(new Response(null, { status: 301, headers: { location: 'https://www.hooks.example.com/x' } }))),
+    ).rejects.toThrow(/not followed/);
+    await expect(safeJsonRequest('POST', 'https://hooks.example.com/x', { big: 'x'.repeat(policy.maxBodyBytes) }, {}, policy, deps(new Response('{}')))).rejects.toThrow(/Request body exceeds/);
+    await expect(safeJsonRequest('GET', 'https://hooks.example.com/x', undefined, {}, policy, deps(new Response('x'.repeat(2000))), 1000)).rejects.toThrow(/exceeds 1000 bytes/);
+    await expect(safeJsonRequest('GET', 'https://evil.example.org/x', undefined, {}, policy, deps(new Response('{}')))).rejects.toBeInstanceOf(EgressBlockedError);
   });
 });

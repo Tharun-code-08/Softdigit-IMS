@@ -312,6 +312,96 @@ describe('Integration connections (e2e)', () => {
     expect(sync.body.error).toMatchObject({ code: 'BAD_SYNC', message: 'entity must be one of product, stock, order, invoice for a SHOPIFY connection' });
   });
 
+  it('connects a WooCommerce store with its REST API key from the vault, tests it, and keeps webhooks and syncs off it', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const t = await seedWorkflowMasterData(app);
+    const api = authed(app, t.token);
+    await api.put('/api/v1/integrations/secrets/WOO_KEY').send({ value: 'ck_live_0a1b2c3d4e' }).expect(200);
+    await api.put('/api/v1/integrations/secrets/WOO_SECRET').send({ value: 'cs_live_5f6a7b8c9d' }).expect(200);
+    const key = { type: 'woocommerce_api_key', consumerKey: '{{secret:WOO_KEY}}', consumerSecret: '{{secret:WOO_SECRET}}' };
+    const put = (name: string, body: Record<string, unknown>) =>
+      api.put(`/api/v1/integrations/connections/${name}`).send({ kind: 'WOOCOMMERCE', baseUrl: 'https://shop.acme-e2e.com', auth: key, ...body });
+    const code = async (name: string, body: Record<string, unknown>) => {
+      const res = await put(name, body);
+      expect(res.status).toBe(400);
+      return (res.body.error?.code ?? res.body.error?.message) as string;
+    };
+
+    // The store's address only (the adapter adds the API path), and the key from the vault.
+    expect(await code('w1', { baseUrl: 'https://shop.acme-e2e.com/wp-json/wc/v3' })).toBe('BAD_CONNECTION');
+    expect(await code('w2', { baseUrl: 'https://shop.acme-e2e.com/?rest_route=/wc/v3' })).toBe('BAD_CONNECTION');
+    expect(await code('w3', { auth: null })).toBe('BAD_CONNECTION');
+    expect(await code('w4', { auth: { ...key, consumerSecret: 'cs_live_5f6a7b8c9d' } })).toBe('PLAINTEXT_CREDENTIAL');
+    expect(await code('w5', { headers: { 'X-Extra': 'a' } })).toBe('BAD_CONNECTION');
+    expect(await code('w6', { testPath: '/ping' })).toBe('BAD_CONNECTION');
+    expect(await code('w7', { auth: { type: 'shopify_client_credentials', clientId: 'x', clientSecret: '{{secret:WOO_SECRET}}' } })).toBe('BAD_AUTH');
+    const wooKeyOnRest = await api.put('/api/v1/integrations/connections/w8').send({ baseUrl: 'https://erp.example.com', auth: key });
+    expect(wooKeyOnRest.status).toBe(400);
+    expect(wooKeyOnRest.body.error.code).toBe('BAD_AUTH');
+
+    // WordPress may live under a path: kept, without a trailing slash at use.
+    const store = unwrap<Record<string, unknown>>((await put('woo', { baseUrl: 'https://shop.acme-e2e.com/' }).expect(200)).body);
+    expect(store).toMatchObject({ kind: 'WOOCOMMERCE', headers: {}, auth: key, testPath: null });
+
+    // Off the allowlist: blocked before the key is revealed.
+    const blocked = unwrap<Test>((await api.post('/api/v1/integrations/connections/woo/test').expect(200)).body);
+    expect(blocked).toMatchObject({ ok: false, status: null, detail: expect.stringMatching(/^blocked: .*allowlist/) });
+    expect((await audits(t.companyId)).map((a) => a.action)).not.toContain('SECRET_ACCESSED');
+
+    // Allowlisted, against a fake store: the key as HTTP Basic credentials, never in a URL.
+    process.env.WEBHOOK_EGRESS_ALLOWED_HOSTS = 'erp.example.com,shop.acme-e2e.com';
+    const basic = `Basic ${Buffer.from('ck_live_0a1b2c3d4e:cs_live_5f6a7b8c9d').toString('base64')}`;
+    const fetch = jest.fn(async (url: URL, init: { headers: Record<string, string> }) => {
+      if (init.headers.Authorization !== basic) {
+        return new Response(JSON.stringify({ code: 'woocommerce_rest_authentication_error', message: 'Consumer key is invalid.', data: { status: 401 } }), { status: 401 });
+      }
+      const path = new URL(String(url)).pathname;
+      if (path === '/wp-json/wc/v3/products') return new Response('[{"id":1}]', { status: 200, headers: { 'X-WP-Total': '12', 'X-WP-TotalPages': '12' } });
+      if (path === '/wp-json/wc/v3/orders') return new Response('[{"id":1}]', { status: 200, headers: { 'X-WP-Total': '3', 'X-WP-TotalPages': '3' } });
+      if (path === '/wp-json/wc/v3/data/currencies/current') return new Response(JSON.stringify({ code: 'INR', name: 'Indian rupee', symbol: '&#8377;' }), { status: 200 });
+      return new Response('{"code":"rest_no_route"}', { status: 404 });
+    });
+    const svc = app.get(ConnectionsService);
+    svc.deps = { resolve: async () => [{ address: '93.184.216.34', family: 4 }], fetch: fetch as never };
+    try {
+      const tested = unwrap<Test>((await api.post('/api/v1/integrations/connections/woo/test').expect(200)).body);
+      expect(tested).toMatchObject({ ok: true, status: 200, detail: 'WooCommerce shop.acme-e2e.com: 12 products, 3 orders; currency INR' });
+      expect(fetch.mock.calls.map((c) => String(c[0]))).toEqual([
+        'https://shop.acme-e2e.com/wp-json/wc/v3/products?per_page=1',
+        'https://shop.acme-e2e.com/wp-json/wc/v3/orders?per_page=1',
+        'https://shop.acme-e2e.com/wp-json/wc/v3/data/currencies/current',
+      ]);
+
+      // A key the store refuses: its reason, and nothing of the key.
+      await api.put('/api/v1/integrations/secrets/WOO_SECRET').send({ value: 'cs_live_revoked_000' }).expect(200);
+      const refused = unwrap<Test>((await api.post('/api/v1/integrations/connections/woo/test').expect(200)).body);
+      expect(refused).toMatchObject({ ok: false, status: 401, detail: 'woocommerce: woocommerce_rest_authentication_error: Consumer key is invalid.' });
+
+      const listed = unwrap<unknown[]>((await api.get('/api/v1/integrations/connections').expect(200)).body);
+      expect(JSON.stringify([listed, await audits(t.companyId)])).not.toMatch(new RegExp(`ck_live|cs_live|${Buffer.from('ck_live_0a1b2c3d4e:').toString('base64').slice(0, 16)}`));
+    } finally {
+      svc.deps = {};
+      process.env.WEBHOOK_EGRESS_ALLOWED_HOSTS = 'erp.example.com';
+    }
+
+    // A WooCommerce connection is the store's REST API: no webhook may post to it, and it takes no sync.
+    const graph = {
+      name: 'Tell the store',
+      nodes: [
+        { key: 'start', kind: 'ENTRY' },
+        { key: 'tell', kind: 'ACTION', action: { type: 'webhook', params: { connection: 'woo', path: '/orders' } } },
+        { key: 'end', kind: 'TERMINAL', terminalReason: 'told' },
+      ],
+      edges: [{ from: 'start', to: 'tell' }, { from: 'tell', to: 'end' }],
+    };
+    const published = await api.post(`/api/v1/workflow-engine/workflows/e2e-woo-${Date.now()}/publish`).send(graph);
+    expect(published.status).toBe(422);
+    expect(JSON.stringify(published.body)).toContain('CONNECTION_KIND');
+    const sync = await api.put('/api/v1/integrations/syncs/to-woo').send({ connection: 'woo', entity: 'invoice', intervalMinutes: 15 });
+    expect(sync.status).toBe(400);
+    expect(sync.body.error).toMatchObject({ code: 'BAD_SYNC', message: 'A WOOCOMMERCE connection takes no syncs' });
+  });
+
   it('holds a company to its connection limit, even for creates sent together', async () => {
     if (!E2E_DB_ENABLED) return;
     const t = await seedWorkflowMasterData(app);

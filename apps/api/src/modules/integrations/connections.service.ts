@@ -10,6 +10,7 @@ import { assertIntegrationLimit, connectionLimit } from '../../common/integratio
 import { PLAN_LIMITS } from '../../common/plans/plan-config';
 import { SHOPIFY_API_VERSION, SHOPIFY_STORE_URL, SHOPIFY_TOKEN_HEADER, ShopifyError, shopifyGraphql, type ShopifyAccess } from '../../common/integrations/shopify/shopify-admin';
 import { listLocations } from '../../common/integrations/shopify/shopify-catalog';
+import { WOO_API_PATH, WooError, wooStoreSummary, type WooAccess } from '../../common/integrations/woocommerce/woocommerce-rest';
 import { assertAllowedUrl, EgressBlockedError, egressPolicyFromEnv, safeRequest, type SafePostDeps } from '../../common/net/safe-egress';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -27,9 +28,10 @@ export function connectionTestLimit(env: NodeJS.ProcessEnv = process.env): numbe
 /**
  * What a connection talks to. REST: any HTTPS API, reached by webhooks and syncs.
  * SHOPIFY: one Shopify store's GraphQL Admin API (#195), reached only by the
- * Shopify adapter.
+ * Shopify adapter. WOOCOMMERCE: one WooCommerce store's REST API (#195), reached
+ * only by the WooCommerce adapter.
  */
-export const CONNECTION_KINDS = ['REST', 'SHOPIFY'] as const;
+export const CONNECTION_KINDS = ['REST', 'SHOPIFY', 'WOOCOMMERCE'] as const;
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 
 export type ConnectionInput = { kind?: string; baseUrl?: string; testPath?: string | null; headers?: Record<string, string>; auth?: unknown };
@@ -44,6 +46,8 @@ export type ConnectionTarget = {
   readonly oauth?: ConnectionBearer;
   /** The store, when the connection is a Shopify one. */
   readonly shopify?: ShopifyAccess;
+  /** The store, when the connection is a WooCommerce one. */
+  readonly woocommerce?: WooAccess;
 };
 
 const hasAuthorizationHeader = (headers: Record<string, string> | undefined) => Object.keys(headers ?? {}).some((h) => h.toLowerCase() === 'authorization');
@@ -157,6 +161,48 @@ export class ConnectionsService {
     };
   }
 
+  /**
+   * How the WooCommerce adapter reaches a WooCommerce connection's store: with its REST API
+   * key, both parts revealed from the vault once per use of the access.
+   */
+  private wooAccessFor(row: { baseUrl: string; auth: Prisma.JsonValue | null }, used?: string[]): WooAccess {
+    const auth = row.auth ? validateConnectionAuth(row.auth) : null;
+    let revealed: Promise<{ key: string; secret: string }> | undefined;
+    return {
+      storeUrl: row.baseUrl.replace(/\/+$/, ''),
+      credentials: (purpose) => {
+        if (auth?.type !== 'woocommerce_api_key') return Promise.reject(new Error('the connection has no API key'));
+        revealed ??= (async () => {
+          const reveal = (secret: string) => this.vault.reveal(secret, purpose);
+          const key = await resolveSecretRefs(auth.consumerKey, reveal);
+          const secret = await resolveSecretRefs(auth.consumerSecret, reveal);
+          used?.push(key, secret, Buffer.from(`${key}:${secret}`).toString('base64'));
+          return { key, secret };
+        })();
+        return revealed;
+      },
+    };
+  }
+
+  /**
+   * A WooCommerce connection: the store's address (WordPress may live under a path), and its
+   * REST API key as two vault references. The adapter adds the API path itself.
+   */
+  private validateWooCommerce(input: { baseUrl?: string; testPath?: string | null; headers?: Record<string, string>; auth?: unknown }) {
+    const shape = "A WooCommerce connection's baseUrl is the store's address, e.g. https://shop.example.com";
+    const url = new URL(String(input.baseUrl));
+    if (url.search || url.hash || url.username || url.password) throw badConnection(`${shape}, with no query, fragment or user`);
+    if (/\/(wp-json|wp-admin)(\/|$)/i.test(url.pathname)) throw badConnection(`${shape}, without ${WOO_API_PATH} or /wp-admin: the adapter adds the API path`);
+    if (input.testPath != null) throw badConnection("A WooCommerce connection has no testPath: its test reads the store's products, orders and currency");
+    const headers = Object.keys(input.headers ?? {});
+    if (headers.length) throw badConnection(`A WooCommerce connection takes no headers: remove ${headers.join(', ')}`);
+    const auth = input.auth as ConnectionAuth | null | undefined;
+    if (!auth) {
+      throw badConnection('Give the REST API key: auth { type: "woocommerce_api_key", consumerKey: "{{secret:NAME}}", consumerSecret: "{{secret:NAME}}" }');
+    }
+    if (auth.type !== 'woocommerce_api_key') throw new BadRequestException({ code: 'BAD_AUTH', message: 'A WooCommerce connection\'s auth.type is "woocommerce_api_key"' });
+  }
+
   /** A Shopify connection: the store's admin domain, and one way to get its token, from the vault only. */
   private validateShopify(input: { baseUrl?: string; testPath?: string | null; headers?: Record<string, string>; auth?: unknown }) {
     if (!SHOPIFY_STORE_URL.test(String(input.baseUrl ?? ''))) {
@@ -202,9 +248,13 @@ export class ConnectionsService {
     if (input.auth && hasAuthorizationHeader(input.headers)) {
       throw new BadRequestException({ code: 'BAD_AUTH', message: 'A connection with auth sends its own Authorization header; remove the header' });
     }
+    const authType = (input.auth as ConnectionAuth | null | undefined)?.type;
     if (input.kind === 'SHOPIFY') this.validateShopify(input);
-    else if ((input.auth as ConnectionAuth | null | undefined)?.type === 'shopify_client_credentials') {
+    else if (input.kind === 'WOOCOMMERCE') this.validateWooCommerce(input);
+    else if (authType === 'shopify_client_credentials') {
       throw new BadRequestException({ code: 'BAD_AUTH', message: 'shopify_client_credentials is for a Shopify connection (kind "SHOPIFY")' });
+    } else if (authType === 'woocommerce_api_key') {
+      throw new BadRequestException({ code: 'BAD_AUTH', message: 'woocommerce_api_key is for a WooCommerce connection (kind "WOOCOMMERCE")' });
     }
     const found = plaintextCredentialFindings({ url: input.baseUrl, headers: input.headers });
     if (found.length) {
@@ -240,6 +290,7 @@ export class ConnectionsService {
     if (!row) return null;
     const headers = (row.headers ?? {}) as Record<string, string>;
     if (row.kind === 'SHOPIFY') return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, shopify: this.shopifyAccessFor(row) };
+    if (row.kind === 'WOOCOMMERCE') return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, woocommerce: this.wooAccessFor(row) };
     const oauth = this.bearerFor(row);
     return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, ...(oauth ? { oauth } : {}) };
   }
@@ -335,7 +386,8 @@ export class ConnectionsService {
 
   /**
    * Reach the connection once and record what happened: a GET of the base URL and test path,
-   * or for a Shopify connection a GraphQL query for the store's name and the token's scopes.
+   * for a Shopify connection a GraphQL query for the store's name and the token's scopes, and
+   * for a WooCommerce one reads of its products, orders and currency.
    */
   async test(user: RequestUser, name: string): Promise<TestResult> {
     const row = await this.find(name);
@@ -345,6 +397,7 @@ export class ConnectionsService {
     const used: string[] = [];
     const started = performance.now();
     if (row.kind === 'SHOPIFY') return this.recordTest(user, row, name, await this.testShopify(row, used, name), used, started);
+    if (row.kind === 'WOOCOMMERCE') return this.recordTest(user, row, name, await this.testWooCommerce(row, used, name), used, started);
     // Base path is kept: https://api.example.com/v2 + /ping is https://api.example.com/v2/ping.
     const url = row.testPath ? `${row.baseUrl.replace(/\/+$/, '')}${row.testPath}` : row.baseUrl;
     const policy = egressPolicyFromEnv();
@@ -392,6 +445,24 @@ export class ConnectionsService {
     } catch (err) {
       if (err instanceof EgressBlockedError) return { ok: false, status: null, detail: `blocked: ${err.message}` };
       if (err instanceof ShopifyError) return { ok: false, status: err.code && /^\d{3}$/.test(err.code) ? Number(err.code) : null, detail: `shopify: ${err.message}` };
+      throw err;
+    }
+  }
+
+  /** How many products and orders the key can read, and the store's currency, through the egress guard. */
+  private async testWooCommerce(row: { baseUrl: string; auth: Prisma.JsonValue | null }, used: string[], name: string): Promise<Omit<TestResult, 'latencyMs' | 'testedAt'>> {
+    const access = this.wooAccessFor(row, used);
+    try {
+      const store = await wooStoreSummary(access, { policy: egressPolicyFromEnv(), deps: this.deps, purpose: `connection test ${name}` });
+      const count = (n: number | null, noun: string) => (n === null ? `${noun}s readable` : `${n} ${noun}${n === 1 ? '' : 's'}`);
+      return {
+        ok: true,
+        status: 200,
+        detail: `WooCommerce ${new URL(access.storeUrl).host}: ${count(store.products, 'product')}, ${count(store.orders, 'order')}; currency ${store.currency ?? 'not readable by this key'}`,
+      };
+    } catch (err) {
+      if (err instanceof EgressBlockedError) return { ok: false, status: null, detail: `blocked: ${err.message}` };
+      if (err instanceof WooError) return { ok: false, status: err.status ?? null, detail: `woocommerce: ${err.message}` };
       throw err;
     }
   }

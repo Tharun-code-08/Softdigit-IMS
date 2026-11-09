@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { integrationKeys, integrationsApi, type Connection, type ConnectionKind } from '@/api/integrations';
+import { CONNECTION_KIND_LABELS, integrationKeys, integrationsApi, type Connection, type ConnectionKind } from '@/api/integrations';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -36,15 +36,27 @@ type Draft = {
   headers: string;
   shopifyAuth: 'client_credentials' | 'token';
   clientId: string;
+  /** The vault secret holding the client secret, the access token, or a WooCommerce consumer secret. */
   secret: string;
+  /** The vault secret holding a WooCommerce consumer key. */
+  keySecret: string;
 };
 
-const EMPTY: Draft = { kind: 'SHOPIFY', name: '', baseUrl: '', testPath: '', headers: '', shopifyAuth: 'client_credentials', clientId: '', secret: '' };
+const EMPTY: Draft = { kind: 'SHOPIFY', name: '', baseUrl: '', testPath: '', headers: '', shopifyAuth: 'client_credentials', clientId: '', secret: '', keySecret: '' };
+
+const URL_PLACEHOLDER: Record<ConnectionKind, string> = { SHOPIFY: 'https://your-store.myshopify.com', WOOCOMMERCE: 'https://shop.example.com', REST: 'https://api.example.com/v1' };
 
 /** The body PUT /integrations/connections/:name takes for the draft. */
 export function connectionBody(d: Draft): Record<string, unknown> {
   if (d.kind === 'REST') {
     return { kind: 'REST', baseUrl: d.baseUrl.trim(), ...(d.testPath.trim() ? { testPath: d.testPath.trim() } : {}), headers: parseHeaders(d.headers) };
+  }
+  if (d.kind === 'WOOCOMMERCE') {
+    return {
+      kind: 'WOOCOMMERCE',
+      baseUrl: d.baseUrl.trim().replace(/\/+$/, ''),
+      auth: { type: 'woocommerce_api_key', consumerKey: secretRef(d.keySecret), consumerSecret: secretRef(d.secret) },
+    };
   }
   const base = { kind: 'SHOPIFY', baseUrl: d.baseUrl.trim().replace(/\/+$/, '') };
   return d.shopifyAuth === 'client_credentials'
@@ -67,6 +79,22 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
     onError: (err) => toast.error(getApiErrorMessage(err, 'The connection could not be added')),
   });
   const shopify = draft.kind === 'SHOPIFY';
+  const woocommerce = draft.kind === 'WOOCOMMERCE';
+  const secretSelect = (id: string, value: string, onChange: (name: string) => void) => (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger id={id}>
+        <SelectValue placeholder={secrets.length ? 'Choose a secret' : 'Add the secret below first'} />
+      </SelectTrigger>
+      <SelectContent>
+        {secrets.map((s) => (
+          <SelectItem key={s} value={s}>
+            {s}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+  const credentialsGiven = shopify ? Boolean(draft.secret) : woocommerce ? Boolean(draft.secret && draft.keySecret) : true;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
@@ -78,26 +106,44 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="connection-kind">Connects to</Label>
-              <Select value={draft.kind} onValueChange={(kind) => set({ kind: kind as ConnectionKind, baseUrl: '' })}>
+              <Select value={draft.kind} onValueChange={(kind) => set({ kind: kind as ConnectionKind, baseUrl: '', secret: '', keySecret: '' })}>
                 <SelectTrigger id="connection-kind">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="SHOPIFY">A Shopify store</SelectItem>
+                  <SelectItem value="WOOCOMMERCE">A WooCommerce store</SelectItem>
                   <SelectItem value="REST">Another system's API (webhooks)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="connection-name">Name</Label>
-              <Input id="connection-name" value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder={shopify ? 'shop' : 'erp'} />
+              <Input id="connection-name" value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder={shopify || woocommerce ? 'shop' : 'erp'} />
             </div>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="connection-url">{shopify ? 'Store address' : 'Base URL'}</Label>
-            <Input id="connection-url" value={draft.baseUrl} onChange={(e) => set({ baseUrl: e.target.value })} placeholder={shopify ? 'https://your-store.myshopify.com' : 'https://api.example.com/v1'} />
+            <Label htmlFor="connection-url">{shopify || woocommerce ? 'Store address' : 'Base URL'}</Label>
+            <Input id="connection-url" value={draft.baseUrl} onChange={(e) => set({ baseUrl: e.target.value })} placeholder={URL_PLACEHOLDER[draft.kind]} />
           </div>
-          {shopify ? (
+          {woocommerce ? (
+            <>
+              <p className="text-xs text-muted-foreground">
+                Make a REST API key with Read/Write access in WooCommerce → Settings → Advanced → REST API, and store its consumer key and consumer secret as two vault
+                secrets.
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="woo-key">Consumer key (a vault secret)</Label>
+                  {secretSelect('woo-key', draft.keySecret, (keySecret) => set({ keySecret }))}
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="woo-secret">Consumer secret (a vault secret)</Label>
+                  {secretSelect('woo-secret', draft.secret, (secret) => set({ secret }))}
+                </div>
+              </div>
+            </>
+          ) : shopify ? (
             <>
               <div className="space-y-1.5">
                 <Label htmlFor="shopify-auth">The store's app</Label>
@@ -119,18 +165,7 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
               )}
               <div className="space-y-1.5">
                 <Label htmlFor="shopify-secret">{draft.shopifyAuth === 'client_credentials' ? 'Client secret' : 'Access token'} (a vault secret)</Label>
-                <Select value={draft.secret} onValueChange={(secret) => set({ secret })}>
-                  <SelectTrigger id="shopify-secret">
-                    <SelectValue placeholder={secrets.length ? 'Choose a secret' : 'Add the secret below first'} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {secrets.map((s) => (
-                      <SelectItem key={s} value={s}>
-                        {s}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {secretSelect('shopify-secret', draft.secret, (secret) => set({ secret }))}
               </div>
             </>
           ) : (
@@ -151,7 +186,7 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={() => create.mutate()} disabled={create.isPending || !draft.name.trim() || !draft.baseUrl.trim() || (shopify && !draft.secret)}>
+          <Button onClick={() => create.mutate()} disabled={create.isPending || !draft.name.trim() || !draft.baseUrl.trim() || !credentialsGiven}>
             {create.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
             Add connection
           </Button>
@@ -203,7 +238,7 @@ export function ConnectionsCard({ canChange, secrets }: { canChange: boolean; se
         {connections.isLoading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No connections yet. Add your Shopify store, or another system's API.</p>
+          <p className="text-sm text-muted-foreground">No connections yet. Add your Shopify or WooCommerce store, or another system's API.</p>
         ) : (
           <Table>
             <TableHeader>
@@ -220,7 +255,7 @@ export function ConnectionsCard({ canChange, secrets }: { canChange: boolean; se
                 <TableRow key={c.id}>
                   <TableCell>
                     <div className="font-medium">{c.name}</div>
-                    <Badge variant="outline">{c.kind === 'SHOPIFY' ? 'Shopify' : 'REST'}</Badge>
+                    <Badge variant="outline">{CONNECTION_KIND_LABELS[c.kind] ?? c.kind}</Badge>
                   </TableCell>
                   <TableCell className="max-w-[16rem] truncate text-sm">{c.baseUrl}</TableCell>
                   <TableCell className="max-w-[18rem] text-sm">

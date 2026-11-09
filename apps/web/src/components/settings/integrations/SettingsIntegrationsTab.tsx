@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { integrationKeys, integrationsApi } from '@/api/integrations';
+import { integrationKeys, integrationsApi, SYNC_ENTITIES } from '@/api/integrations';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useSubscription } from '@/hooks/use-subscription';
@@ -33,7 +33,7 @@ export function SettingsIntegrationsTab() {
         </Card>
       )}
       <ConnectionsCard canChange={canChange} secrets={(secrets.data ?? []).map((s) => s.name)} />
-      <SyncsCard canChange={canChange} connections={connections.data ?? []} />
+      <SyncsCard canChange={canChange} connections={(connections.data ?? []).filter((c) => SYNC_ENTITIES[c.kind]?.length)} />
       <SecretsCard canChange={canChange} secrets={secrets} />
       <ExecutionsCard canChange={canChange} />
     </div>
