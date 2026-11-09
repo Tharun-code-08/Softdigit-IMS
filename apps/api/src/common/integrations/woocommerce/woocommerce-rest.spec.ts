@@ -7,7 +7,7 @@ const reply = (status: number, body: unknown, headers: Record<string, string> = 
   new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 
 function setup(replies: Response[], opts: { storeUrl?: string; credentialsError?: Error } = {}) {
-  const fetch = jest.fn(async () => replies.shift() ?? reply(500, {}));
+  const fetch = jest.fn(async (_url: unknown, _init?: unknown) => replies.shift() ?? reply(500, {}));
   const credentials = jest.fn(async () => {
     if (opts.credentialsError) throw opts.credentialsError;
     return { key: 'ck_live_1', secret: 'cs_live_2' };
