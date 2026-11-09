@@ -39,6 +39,11 @@ class SyncDto {
   @IsOptional()
   @IsIn(['now', 'all'])
   startFrom?: 'now' | 'all';
+
+  /** A stock sync's { shopId, locationId }: the shop whose stock it sends, and the Shopify location it sets. */
+  @IsOptional()
+  @IsObject()
+  options?: Record<string, unknown> | null;
 }
 
 class ResetDto {

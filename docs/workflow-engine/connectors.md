@@ -101,23 +101,34 @@ A webhook node may give `params.body`, a JSON object to send instead of the work
 ## Scheduled syncs (#195)
 
 A sync pushes the company's changed records to a connection on a schedule. It uses `api:manage`.
-- `PUT /integrations/syncs/:name` creates one with `{ connection, path?, body?, entity: 'invoice', intervalMinutes (5–1440), enabled?, startFrom? }`.
+- `PUT /integrations/syncs/:name` creates one with `{ connection, entity?, path?, body?, options?, intervalMinutes (5–1440), enabled?, startFrom? }`.
+- What it sends depends on the connection's kind, and the first entity is the default:
+
+  | Connection | `entity` | Records | Sent as |
+  |---|---|---|---|
+  | REST | `invoice` | changed invoices | webhooks, with `path` and `body` |
+  | SHOPIFY | `product` | the company's changed products | `shopify.product.sync` |
+  | SHOPIFY | `stock` | changed stock in `options.shopId` | `shopify.inventory.sync` at `options.locationId` |
+
+  Only a stock sync takes `options`, and it needs both; a Shopify sync takes no `path` or `body` (400 `BAD_SYNC`).
 - `PATCH /integrations/syncs/:name` changes one; `DELETE /integrations/syncs/:name` removes it.
 - `POST /integrations/syncs/:name/reset { from: 'all' | 'now' | <ISO time> }` moves where the next run starts.
 - `POST /integrations/syncs/:name/run` makes it due now.
 
 How a run works:
-- **One-minute dispatch.** A scheduled job finds due syncs and claims each `FOR UPDATE SKIP LOCKED`, so two API instances never queue the same changes. It then reads, for the sync's company only, up to 100 invoices changed after its cursor: `updated_at`, then `id`.
-- **Queuing.** It queues one `workflow.action-requested` webhook per invoice through the outbox, with:
-  - `params: { connection, path, body }`;
+- **One-minute dispatch.** A scheduled job finds due syncs and claims each `FOR UPDATE SKIP LOCKED`, so two API instances never queue the same changes. It then reads, for the sync's company only, up to 100 records changed after its cursor: `updated_at`, then `id`.
+- **Settled changes only.** A record is sent once its change is a minute old (`SYNC_SETTLE_MS`). A row's change time is set when its transaction starts, so a cursor that moved on at once could pass a row whose transaction commits later.
+- **Queuing.** It queues one `workflow.action-requested` event per record through the outbox, with:
+  - the action and its `params`: `{ connection, path, body }` for a webhook, `{ connection }` for products, `{ connection, locationId }` for stock;
+  - the record: `invoiceId`, `productId`, or `productId` and `shopId`;
   - `workflowKey: sync:<name>`, `workflowVersion` the sync's version, and `threadId` the sync's id.
 
   It moves the cursor in the same transaction, so each change is queued once.
 - **Batches and scheduling.** A full batch makes the sync due again on the next tick; otherwise the next run is `intervalMinutes` later.
-- **Delivery.** It goes through the connector runner as for any webhook: entitlement, rate limit, egress, OAuth, the body template, retries, the execution history (`?workflowKey=sync:<name>`) and manual retry.
+- **Delivery.** It goes through the connector runner as for any connector: entitlement, rate limit, egress, credentials, retries, the execution history (`?workflowKey=sync:<name>`) and manual retry.
 - **Without the `connectors` entitlement** nothing is queued and the cursor stays. Once connectors are enabled, the changes go.
-- **Starting point.** A new sync starts from now (`startFrom: 'now'`); `startFrom: 'all'` sends every invoice first.
-- **What raises its version.** Changing what it sends (connection, path, body or entity) raises its version. A connection a sync uses cannot be deleted (`CONNECTION_IN_USE`).
+- **Starting point.** A new sync starts from now (`startFrom: 'now'`); `startFrom: 'all'` sends every record first.
+- **What raises its version.** Changing what it sends (connection, entity, path, body or options) raises its version. A connection a sync uses cannot be deleted (`CONNECTION_IN_USE`).
 - **Delivery is at least once.** A receiver should treat the invoice number as its key.
 - **Limit.** A company may have `MAX_SYNCS_PER_COMPANY` syncs, 20 by default.
 
@@ -146,7 +157,33 @@ The token comes from the vault in one of two ways, never both:
   - `BAD_CONNECTION`: a URL that is not a store's admin domain, a test path, a header other than the token, the token given twice or not at all, or a change of `kind`;
   - `PLAINTEXT_CREDENTIAL`: a token or client secret that is not a vault reference;
   - `BAD_AUTH`: the wrong auth type for the kind.
-- **Only the Shopify adapter uses it.** A webhook node naming a Shopify connection is refused when the workflow is saved (422 `CONNECTION_KIND`) and when it runs. So is a sync (400 `CONNECTION_KIND`).
+- **Only the Shopify adapter uses it.** A webhook node naming a Shopify connection is refused when the workflow is saved (422 `CONNECTION_KIND`) and when it runs. A sync to it sends products or stock levels (below), not webhooks.
+
+### Shopify syncs: products and stock levels out
+
+Each SoftdigitIMS product is one Shopify variant, matched by SKU (the product code) and remembered as a link (`integration_links`). **SoftdigitIMS owns the variant's SKU and price, and its on-hand stock. The merchant owns the rest in Shopify:** title, description, images, options and publishing.
+
+`shopify.product.sync`, for each changed product:
+1. **Linked:** the variant's price and SKU are updated. A variant deleted in Shopify is linked again.
+2. **Not linked:** a variant whose SKU is the product code is linked to. An SKU on several variants is refused: make it unique in Shopify.
+3. **Neither:** the product is created as a **draft**, for the merchant to review and publish. It has one variant with the SKU, the price, tracked stock and no overselling. Its handle is `ims-{code}`, so a retry finds it instead of making another.
+- A newly linked product gets its stock at once, wherever the connection's stock syncs set stock.
+- An inactive product is left alone. Prices go as they are, in the store's currency.
+
+`shopify.inventory.sync`, for each changed stock row of the sync's shop:
+- **What is set.** The shop's stock becomes the variant's **on-hand** count at the location (`inventorySetQuantities`, name `on_hand`, reason `correction`).
+  - On hand is the physical count. Shopify works out what is available from it, net of unfulfilled orders, so a push never hands back units an online order took.
+  - SoftdigitIMS is the source of truth for the count, so there is no compare-and-swap (`changeFromQuantity: null`).
+  - Each request has a fresh idempotency key: an absolute count set twice changes nothing.
+  - Counts are whole units, rounded down, never below zero.
+- **Activation.** The item is activated at the location the first time (`inventoryActivate`): since 2026-04, a quantity set where an item is not stocked waits on an inactive level. A refused activation is reported, and tried again on the next push.
+- **A product not linked yet** is linked by SKU. With no such variant it fails until the product sync adds it, and the product sync then sets its stock.
+- **Finding the location.** `GET /integrations/connections/:name/locations` lists the store's active locations, for `options.locationId`. It is rate limited like tests.
+
+**Setting up a store:**
+1. Give the app the scopes `read_products`, `write_products`, `read_inventory`, `write_inventory` and `read_locations`. The connection test lists the scopes the token carries.
+2. Create a product sync with `startFrom: 'all'`.
+3. Then create a stock sync with `startFrom: 'all'` and `options: { shopId, locationId }`.
 
 ## Rules every connector follows
 
@@ -190,5 +227,7 @@ The token comes from the vault in one of two ways, never both:
 | `crm.update` (v1) | Adds a customer activity entry | `note`, `type` |
 | `pdf.generate` (v1) | Renders the invoice PDF | none |
 | `ai.summary` (v1) | Proposes an AI summary, pending approval | none |
+| `shopify.product.sync` (v1) | Creates or updates the product's Shopify variant: SKU and price (a product sync) | `connection` |
+| `shopify.inventory.sync` (v1) | Sets the product's on-hand stock at a Shopify location (a stock sync) | `connection`, `locationId` |
 
 SMTP email and WhatsApp messages are sent by the customer dispatch pipeline (`notify.customer`), not as connectors. Razorpay is the platform's own billing provider and is not a tenant connector. Adapters for tenant-owned SMTP, WhatsApp or payment accounts are future connectors under these same rules.

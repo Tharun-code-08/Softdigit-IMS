@@ -37,7 +37,9 @@ describe('Integration syncs (e2e)', () => {
 
   const asTenant = <T>(companyId: string, fn: () => Promise<T>) =>
     TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await fn());
-  const dispatch = () => app.get(IntegrationSyncDispatcher).dispatchDue();
+  // As if a day had passed: changes have settled (SYNC_SETTLE_MS), and a background tick that took the due slot first
+  // (finding nothing settled yet) only moved the next run some minutes on.
+  const dispatch = () => app.get(IntegrationSyncDispatcher).dispatchDue(new Date(Date.now() + 24 * 3600_000));
   const invoice = async (t: WorkflowContext) =>
     unwrap<{ id: string; invoiceNumber: string }>(
       (await authed(app, t.token).post('/api/v1/invoices').send({ shopId: t.shopId, customerId: t.customerId, totalValue: 100, dueDate: '2026-12-01' }).expect(201)).body,
