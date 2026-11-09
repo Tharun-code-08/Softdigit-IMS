@@ -163,7 +163,7 @@ export class ConnectionsService {
         const plan = (await tx.company.findUnique({ where: { id: companyId }, select: { subscriptionPlan: true } }))?.subscriptionPlan;
         const quota = plan ? PLAN_LIMITS[plan].maxIntegrations : null;
         if (quota !== null && (await tx.integrationConnection.count({ where: { companyId } })) >= quota) {
-          throw new ForbiddenException({ code: 'PLAN_LIMIT_REACHED', message: `Your plan allows up to ${quota} integration(s). Upgrade to add more.`, limit: quota });
+          throw new ForbiddenException({ code: 'PLAN_LIMIT_REACHED', message: `Your plan allows up to ${quota} integration(s). Upgrade to add more.`, details: { limit: quota, plan } });
         }
         return tx.integrationConnection.create({
           data: {

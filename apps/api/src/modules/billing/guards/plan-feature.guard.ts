@@ -58,8 +58,8 @@ export class PlanFeatureGuard implements CanActivate {
       throw new ForbiddenException({
         code: 'PLAN_FEATURE_REQUIRED',
         message: `${label} requires ${planNeededFor(feature)}. Upgrade from Settings → Upgrade.`,
-        feature,
-        ...(key ? { module: key } : {}),
+        // In details, which the exception filter passes to the client.
+        details: { feature, ...(key ? { module: key } : {}) },
       });
     }
     return true;

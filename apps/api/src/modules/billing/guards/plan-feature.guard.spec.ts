@@ -48,8 +48,9 @@ describe('PlanFeatureGuard', () => {
       expect(error).toBeInstanceOf(ForbiddenException);
       expect((error as ForbiddenException).getResponse()).toMatchObject({
         code: 'PLAN_FEATURE_REQUIRED',
-        feature: 'purchase_orders',
-        module: 'purchase-orders',
+        // Unchanged for a feature Pro has: any paid plan will do.
+        message: 'Purchase Orders requires a paid plan. Upgrade from Settings → Upgrade.',
+        details: { feature: 'purchase_orders', module: 'purchase-orders' },
       });
     }
   });
@@ -69,7 +70,7 @@ describe('PlanFeatureGuard', () => {
     expect((error as ForbiddenException).getResponse()).toEqual({
       code: 'PLAN_FEATURE_REQUIRED',
       message: 'Integrations requires a paid plan. Upgrade from Settings → Upgrade.',
-      feature: 'integrations',
+      details: { feature: 'integrations' },
     });
     await expect(trial.guard.canActivate(ctx(ConnectionsLikeController, 'GET'))).resolves.toBe(true);
     await expect(setup(SubscriptionPlan.PRO).guard.canActivate(ctx(ConnectionsLikeController, 'PUT'))).resolves.toBe(true);
@@ -81,7 +82,7 @@ describe('PlanFeatureGuard', () => {
       expect((refused as ForbiddenException).getResponse()).toMatchObject({
         code: 'PLAN_FEATURE_REQUIRED',
         message: 'Audit logging requires the Plus plan. Upgrade from Settings → Upgrade.',
-        feature: 'audit_rbac',
+        details: { feature: 'audit_rbac' },
       });
     }
     await expect(setup(SubscriptionPlan.PLUS).guard.canActivate(ctx(AuditLikeController, 'GET'))).resolves.toBe(true);
