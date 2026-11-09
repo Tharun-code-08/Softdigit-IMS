@@ -13,6 +13,8 @@ const positiveInt = (value: string | undefined, fallback: number) => {
  */
 export const connectionLimit = (env: NodeJS.ProcessEnv = process.env) => positiveInt(env.MAX_CONNECTIONS_PER_COMPANY, 50);
 export const secretLimit = (env: NodeJS.ProcessEnv = process.env) => positiveInt(env.MAX_SECRETS_PER_COMPANY, 100);
+/** Scheduled syncs one company may have (MAX_SYNCS_PER_COMPANY, default 20). */
+export const syncLimit = (env: NodeJS.ProcessEnv = process.env) => positiveInt(env.MAX_SYNCS_PER_COMPANY, 20);
 
 /**
  * Call inside the transaction that creates the row. It serialises the company's
@@ -21,7 +23,7 @@ export const secretLimit = (env: NodeJS.ProcessEnv = process.env) => positiveInt
  */
 export async function assertIntegrationLimit(
   tx: Prisma.TransactionClient,
-  kind: 'connections' | 'secrets',
+  kind: 'connections' | 'secrets' | 'syncs',
   companyId: string,
   max: number,
   count: () => Promise<number>,

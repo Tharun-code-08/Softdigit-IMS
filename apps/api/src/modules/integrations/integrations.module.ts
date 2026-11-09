@@ -5,11 +5,13 @@ import { ConnectionsController } from './connections.controller';
 import { ConnectionsService } from './connections.service';
 import { ConnectorExecutionsController } from './connector-executions.controller';
 import { ConnectorExecutionsService } from './connector-executions.service';
+import { IntegrationSyncsController } from './integration-syncs.controller';
+import { IntegrationSyncsService } from './integration-syncs.service';
 
 @Module({
   imports: [CacheModule, SecretVaultModule],
-  controllers: [ConnectionsController, ConnectorExecutionsController],
-  providers: [ConnectionsService, ConnectorExecutionsService],
+  controllers: [ConnectionsController, ConnectorExecutionsController, IntegrationSyncsController],
+  providers: [ConnectionsService, ConnectorExecutionsService, IntegrationSyncsService],
   exports: [ConnectionsService],
 })
 export class IntegrationsModule {}

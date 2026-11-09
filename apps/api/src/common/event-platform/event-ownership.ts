@@ -246,7 +246,7 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     eventType: 'workflow.action-requested',
     eventVersion: 1,
     ownerModule: 'workflow-engine',
-    producer: 'GraphDunningExecutor.sweep',
+    producer: 'GraphDunningExecutor.sweep, IntegrationSyncDispatcher',
     consumers: ['connector-runner'],
     classification: EventClassification.OPERATIONAL,
     payloadSchema: {
