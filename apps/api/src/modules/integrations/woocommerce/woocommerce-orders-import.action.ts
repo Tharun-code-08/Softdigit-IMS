@@ -10,7 +10,7 @@ import {
   type WooOrder,
 } from '@/common/integrations/woocommerce/woocommerce-orders';
 import type { RequestUser } from '@/common/types/request-user';
-import { wooCall, wooFailure, wooFinal, wooStore, type WooActionDeps } from '@/common/workflow-engine/connectors/woocommerce-actions';
+import { restockAfterOrders, wooCall, wooFailure, wooFinal, wooStore, type WooActionDeps, type WooStore } from '@/common/workflow-engine/connectors/woocommerce-actions';
 import type { Contract } from '@/common/workflow-engine/plugins/contract';
 import type { ActionContext, ActionResult, WorkflowAction } from '@/common/workflow-engine/plugins/action-registry';
 import type { SalesOrdersService } from '../../sales-orders/sales-orders.service';
@@ -43,6 +43,9 @@ export const wooOnlineCustomerCode = (connection: string) => `WOO-${connection.t
  *   online customer.
  * - The sales order is made as the user who created the sync, with that
  *   user's permissions and the company's plan.
+ * - Its products' stock is set again where the connection's stock sync sends
+ *   this shop's stock: the open sales order now holds what WooCommerce took
+ *   when the order was paid (see availableToSell).
  *
  * The sync's cursor is the last order's modification time. A run reads one
  * page; a full page makes the sync due again at once, to catch up. A page whose
@@ -78,8 +81,13 @@ export class WooOrdersImportAction implements WorkflowAction {
 
     const imported: string[] = [];
     const skipped: string[] = [];
+    const restocked: string[] = [];
     const summary = () =>
-      [imported.length ? `imported ${imported.length} order(s): ${imported.join(', ')}` : 'no new orders', skipped.length ? `skipped ${skipped.join(', ')}` : '']
+      [
+        imported.length ? `imported ${imported.length} order(s): ${imported.join(', ')}` : 'no new orders',
+        skipped.length ? `skipped ${skipped.join(', ')}` : '',
+        restocked.length ? `set ${restocked.join(', ')}` : '',
+      ]
         .filter(Boolean)
         .join('; ');
     const call = wooCall(this.deps, this.type, ctx);
@@ -100,6 +108,7 @@ export class WooOrdersImportAction implements WorkflowAction {
               // Stop here, the cursor before this order: it is imported once the problem is fixed.
               if ('problem' in made) return { performed: false, detail: `woocommerce: ${summary()}; stopped at #${order.number}: ${made.problem}`, retryable: false };
               imported.push(`#${order.number} → ${made.soNumber}`);
+              restocked.push(...(await this.restock(ctx, store, shopId, made.products, call)));
             }
           }
           await prisma.integrationSync.update({ where: { id: sync.id }, data: { cursorAt: new Date(order.modifiedAt), cursorId: null } });
@@ -122,6 +131,15 @@ export class WooOrdersImportAction implements WorkflowAction {
     }
   }
 
+  /** Sets the imported order's products' stock again; never fails the import, which is done (the next stock change sets it anyway). */
+  private async restock(ctx: ActionContext, store: WooStore, shopId: string, products: { id: string; productCode: string }[], call: ReturnType<typeof wooCall>): Promise<string[]> {
+    try {
+      return await restockAfterOrders(this.deps, ctx, store, shopId, products, call);
+    } catch (err) {
+      return [`stock not set (${wooFailure(err).detail.replace(/^woocommerce: /, '')})`];
+    }
+  }
+
   /** The sales order for one WooCommerce order, linked to it; or why it cannot be made yet. */
   private async importOrder(
     ctx: ActionContext,
@@ -129,7 +147,7 @@ export class WooOrdersImportAction implements WorkflowAction {
     store: { id: string; name: string },
     shopId: string,
     order: WooOrder,
-  ): Promise<{ soNumber: string } | { problem: string }> {
+  ): Promise<{ soNumber: string; products: { id: string; productCode: string }[] } | { problem: string }> {
     const lines = order.lines.filter((l) => l.sku && l.quantity > 0);
     const left = order.lines.filter((l) => !l.sku && l.quantity > 0);
     const codes = [...new Set(lines.map((l) => l.sku!))];
@@ -174,7 +192,7 @@ export class WooOrdersImportAction implements WorkflowAction {
         },
         update: {},
       });
-      return { soNumber: salesOrder.soNumber };
+      return { soNumber: salesOrder.soNumber, products: products.map((p) => ({ id: p.id, productCode: p.productCode })) };
     } catch (err) {
       // Refused by the sales order rules (the plan, a validation): needs a person.
       return { problem: refusalMessage(err) };

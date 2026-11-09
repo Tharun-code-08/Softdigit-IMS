@@ -101,6 +101,20 @@ describe('IntegrationSyncDispatcher', () => {
     });
     expect(stock.updates[0].data).toMatchObject({ lastDetail: 'queued 1 stock level(s)', cursorId: 'ss-1' });
 
+    // A WooCommerce store: its own actions, and a stock sync that names only its shop.
+    const wooConnection = { name: 'woo', kind: 'WOOCOMMERCE' };
+    const wooProducts = setup({ claimed: [sync({ entity: 'product', path: null, body: null })], connection: wooConnection });
+    await wooProducts.dispatcher.dispatchDue(NOW);
+    expect((wooProducts.outbox.emit.mock.calls[0] as unknown[])[1]).toMatchObject({ payload: { actionType: 'woocommerce.product.sync', params: { connection: 'woo' } } });
+    const wooStock = setup({ claimed: [sync({ entity: 'stock', path: null, body: null, options: { shopId: options.shopId } })], connection: wooConnection });
+    await wooStock.dispatcher.dispatchDue(NOW);
+    expect((wooStock.outbox.emit.mock.calls[0] as unknown[])[1]).toMatchObject({
+      payload: { actionType: 'woocommerce.inventory.sync', params: { connection: 'woo' }, productId: '44444444-4444-4444-8444-444444444441', shopId: options.shopId },
+    });
+    const wooUnset = setup({ claimed: [sync({ entity: 'stock', options: null })], connection: wooConnection });
+    await wooUnset.dispatcher.dispatchDue(NOW);
+    expect(wooUnset.updates[0].data.lastDetail).toBe('its shop is not set; nothing queued');
+
     // Without its shop and location, or an entity this release does not have: nothing, and the cursor stays.
     const unset = setup({ claimed: [sync({ entity: 'stock', options: null })] });
     await unset.dispatcher.dispatchDue(NOW);
