@@ -13,6 +13,12 @@ describe('executionTarget', () => {
     expect(executionTarget('webhook', { connection: 'erp' })).toEqual({ connection: 'erp', target: null });
   });
 
+  it("records an adapter sync's connection, and for Shopify stock its location, never a tax map", () => {
+    expect(executionTarget('shopify.inventory.sync', { connection: 'shop', locationId: 'gid://shopify/Location/7' })).toEqual({ connection: 'shop', target: 'gid://shopify/Location/7' });
+    expect(executionTarget('woocommerce.invoice.sync', { connection: 'woo' })).toEqual({ connection: 'woo', target: null });
+    expect(executionTarget('zoho.invoice.sync', { connection: 'books', taxes: { 'intra:18': '9001' } })).toEqual({ connection: 'books', target: null });
+  });
+
   it('records nothing for other actions, or for a webhook with no usable destination', () => {
     expect(executionTarget('crm.update', { url: 'https://crm.example.com' })).toEqual({ connection: null, target: null });
     expect(executionTarget('webhook', undefined)).toEqual({ connection: null, target: null });

@@ -115,8 +115,9 @@ A sync pushes the company's changed records to a connection on a schedule. It us
   | WOOCOMMERCE | `stock` | changed stock in `options.shopId` | `woocommerce.inventory.sync` |
   | WOOCOMMERCE | `order` | the store's new orders (inbound) | `woocommerce.orders.import` into `options.shopId` |
   | WOOCOMMERCE | `invoice` | changed invoices | `woocommerce.invoice.sync`, as WooCommerce orders |
+  | ZOHO_BOOKS | `invoice` | changed invoices | `zoho.invoice.sync`, as Zoho Books invoices, with `options.taxes` |
 
-  A Shopify stock sync takes `options { shopId, locationId }`; a WooCommerce stock sync and an order sync take `options { shopId }`; no other sync takes options. A WooCommerce store keeps one stock count per product, so it takes one stock sync (a second is 400 `BAD_SYNC`). A Shopify or WooCommerce sync takes no `path` or `body` (400 `BAD_SYNC`).
+  A Shopify stock sync takes `options { shopId, locationId }`; a WooCommerce stock sync and an order sync take `options { shopId }`; a Zoho Books invoice sync takes `options { taxes }`, its tax map; no other sync takes options. A WooCommerce store keeps one stock count per product, so it takes one stock sync (a second is 400 `BAD_SYNC`). A Shopify or WooCommerce sync takes no `path` or `body` (400 `BAD_SYNC`).
 - `PATCH /integrations/syncs/:name` changes one; `DELETE /integrations/syncs/:name` removes it.
 - `POST /integrations/syncs/:name/reset { from: 'all' | 'now' | <ISO time> }` moves where the next run starts.
 - `POST /integrations/syncs/:name/run` makes it due now.
@@ -125,7 +126,7 @@ How a run works:
 - **One-minute dispatch.** A scheduled job finds due syncs and claims each `FOR UPDATE SKIP LOCKED`, so two API instances never queue the same changes. It then reads, for the sync's company only, up to 100 records changed after its cursor: `updated_at`, then `id`.
 - **Settled changes only.** A record is sent once its change is a minute old (`SYNC_SETTLE_MS`). A row's change time is set when its transaction starts, so a cursor that moved on at once could pass a row whose transaction commits later.
 - **Queuing.** It queues one `workflow.action-requested` event per record through the outbox, with:
-  - the action and its `params`: `{ connection, path, body }` for a webhook, `{ connection }` for products, `{ connection, locationId }` for stock;
+  - the action and its `params`: `{ connection, path, body }` for a webhook, `{ connection }` for products, `{ connection, locationId }` for stock, `{ connection, taxes }` and the sync's id for Zoho Books invoices;
   - the record: `invoiceId`, `productId`, or `productId` and `shopId`;
   - `workflowKey: sync:<name>`, `workflowVersion` the sync's version, and `threadId` the sync's id.
 
@@ -144,7 +145,7 @@ Anyone with `api:manage` has an **Integrations** tab in Settings. It covers:
 - the connections, with their last test and last run;
 - adding a REST, Shopify, WooCommerce or Zoho Books connection, whose credentials are chosen from the vault, and giving a Zoho Books connection its grant code;
 - the vault's secrets, by name only, which can be added, replaced or deleted;
-- the syncs, which can be added (a Shopify stock sync picks its location from the store), switched on or off, run now, sent again from the start, or deleted;
+- the syncs, which can be added (a Shopify stock sync picks its location from the store; a Zoho Books invoice sync maps each GST rate to one of the organization's taxes, filled in from them), switched on or off, run now, sent again from the start, or deleted;
 - the history of runs, with retry for those that failed.
 
 On a plan without integrations the tab shows what is set up and offers an upgrade instead of changes.
@@ -346,7 +347,11 @@ A connection of `kind: "ZOHO_BOOKS"` is one Zoho Books organization's API, v3.
 **Setting it up**
 1. In Zoho's API console, make a **Self Client**. Store its client secret in the vault.
 2. Add the connection. Its `refreshToken` names the vault secret the refresh token will be kept in, which need not exist yet.
-3. In the Self Client, **Generate Code** with the scopes the syncs need. The test needs `ZohoBooks.settings.READ`.
+3. In the Self Client, **Generate Code** with the scopes the syncs need. The test needs `ZohoBooks.settings.READ`; the invoice sync needs these, which the Grant dialog shows to copy:
+
+   `ZohoBooks.settings.READ,ZohoBooks.settings.CREATE,ZohoBooks.contacts.READ,ZohoBooks.contacts.CREATE,ZohoBooks.invoices.READ,ZohoBooks.invoices.CREATE,ZohoBooks.customerpayments.CREATE`
+
+   Taxes and items are under `settings`; marking an invoice sent and voiding it are `invoices.CREATE`.
 4. Give the code to `POST /integrations/connections/:name/zoho-grant { code }`, or use Grant on the connection's row in Settings → Integrations.
    - The code works once and lasts only minutes.
    - It is exchanged at the Accounts server (`grant_type=authorization_code`). The refresh token Zoho answers with goes into the named vault secret, as a new version when it exists.
@@ -369,7 +374,33 @@ A connection of `kind: "ZOHO_BOOKS"` is one Zoho Books organization's API, v3.
   - `BAD_CONNECTION`: a URL that isn't a data centre's API root, a test path, a header, or no OAuth settings;
   - `PLAINTEXT_CREDENTIAL`: a secret that isn't a vault reference;
   - `BAD_AUTH`: the wrong auth type for the kind, or an organization ID that isn't digits.
-- **Only the Zoho Books adapter uses it.** A webhook naming it is refused (`CONNECTION_KIND`). It takes no sync yet.
+- **Only the Zoho Books adapter uses it.** A webhook naming it is refused (`CONNECTION_KIND`). It takes an invoice sync, below.
+
+### Zoho Books syncs: invoices out
+
+An invoice sync makes each issued SoftdigitIMS invoice a **Zoho Books invoice** under its own number, once. The invoice then follows it: **sent** at once, **paid** as it is paid, **voided** when it is. `zoho.invoice.sync`, for each changed invoice:
+
+- **The tax map.** Zoho Books keeps GST as the organization's own taxes, so the sync names one for each rate it invoices, intra- and inter-state: `options: { taxes: { "intra:18": "<tax id>", "inter:18": "<tax id>", ... } }`.
+  - `GET /integrations/connections/:name/zoho-taxes` lists the organization's taxes (rate limited with the connection tests). Within a state the tax is usually a group (CGST + SGST, `GST18`); to another state, an IGST tax (`IGST18`). Settings → Integrations fills the map in from them, for a person to check.
+  - The supply is the sales order's own (intra- or inter-state) when the invoice is all of it, else as the shop's and the customer's GSTINs say.
+  - **No guessed tax.** A line at a rate the map lacks stops the invoice before anything is made in Zoho: the run fails with `no Zoho Books tax is mapped for inter-state 18%: add it to the sync's tax map`. Add the rate and retry the run: it reads the sync's map as it is then (while the sync still sends to that connection). A 0% line the map has no tax for goes with no tax.
+  - Keys are `intra:` or `inter:` and the rate, up to 40 of them; a tax id is Zoho's, digits only. A sync moved to another connection needs a new map (400 `BAD_SYNC` without one), since another organization's taxes have other ids.
+- **The customer** is a Zoho contact: linked, else found by its name, `Name (CODE)` (contact names are unique in Zoho), else made.
+  - A made contact is `business_gst` with its GSTIN when the customer has a valid one, else a `consumer`, with its billing address.
+  - It has **no email or phone**, so Zoho writes nothing to the customer: the goods left through SoftdigitIMS, which gave its own invoice.
+- **Lines.** Zoho needs an item on every line.
+  - When the invoice covers its whole sales order, each line is its product's item at the line's price before tax, its discount and its unit. The item is linked, else found by name (`CODE Description`), else made with the SKU and HSN code.
+  - Otherwise one line, "Invoice INV-…", of a `SoftdigitIMS invoice` service item, for the amount before tax at the rate its tax makes.
+  - When Zoho's total differs from the invoice's, the run says so.
+- **Place of supply.** The contact's own, as Zoho keeps it. For an inter-state invoice to a contact Zoho has none for, the state of the customer's GSTIN, as the GST portal's state codes map to Zoho's two-letter ones. Zoho's reference lists only a few of those codes, so check one invoice against a live organization before relying on it.
+- **Not sent:** drafts, and invoices voided before they were sent.
+- **Sent to no one.** The invoice is made with `send=false` and then marked sent: an open invoice that takes payments, with no email.
+- **Payments.** What is paid in SoftdigitIMS and Zoho does not have yet is recorded against the invoice (`payment_mode: others`, the invoice's reference). It is worked out from Zoho's own figure each run, never more than Zoho's balance, so a retry never records it twice.
+- **Exactly once.**
+  - The invoice number is unique in a Zoho organization and the invoice's id is its reference (`SoftdigitIMS:<id>`). An invoice under the number with that reference, made by an earlier run, is taken; one made otherwise is refused (`invoice number INV-… is taken in Zoho Books by another invoice`).
+  - When Zoho refuses the number because another run made it a moment ago, that invoice is taken.
+  - The link (`integration_links`, entity `invoice`) keeps Zoho's invoice id. Contacts and items are linked too (entities `customer`, `product`, `zoho-invoice-item`), so each is found or made once.
+- **Calls.** A new invoice takes three Zoho Books calls (a search for its number, the invoice, marking it sent), two more for a new contact and two for each new item. A linked one takes one read, and one more to record a payment. Mind the plan's daily limit before sending every invoice again.
 
 ## Rules every connector follows
 
@@ -421,5 +452,6 @@ A connection of `kind: "ZOHO_BOOKS"` is one Zoho Books organization's API, v3.
 | `woocommerce.inventory.sync` (v1) | Sets the stock the store may sell of the product (a stock sync) | `connection` |
 | `woocommerce.orders.import` (v1) | Imports the store's new sales as sales orders in a shop (an order sync) | `connection`, `shopId` |
 | `woocommerce.invoice.sync` (v1) | Sends an invoice to WooCommerce as an order, then completes or cancels it (an invoice sync) | `connection` |
+| `zoho.invoice.sync` (v1) | Sends an invoice to Zoho Books under its number, with its contact, items and GST, then records its payments or voids it (an invoice sync) | `connection`, `taxes` |
 
 SMTP email and WhatsApp messages are sent by the customer dispatch pipeline (`notify.customer`), not as connectors. Razorpay is the platform's own billing provider and is not a tenant connector. Adapters for tenant-owned SMTP, WhatsApp or payment accounts are future connectors under these same rules.

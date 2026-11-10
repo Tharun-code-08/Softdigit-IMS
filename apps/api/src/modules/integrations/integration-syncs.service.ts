@@ -20,6 +20,7 @@ export const SYNC_ENTITIES: Readonly<Record<string, readonly SyncEntity[]>> = {
   REST: ['invoice'],
   SHOPIFY: ['product', 'stock', 'order', 'invoice'],
   WOOCOMMERCE: ['product', 'stock', 'order', 'invoice'],
+  ZOHO_BOOKS: ['invoice'],
 };
 export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order';
 
@@ -30,6 +31,8 @@ export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order';
  */
 export type StockSyncOptions = { shopId: string; locationId: string };
 export type ShopSyncOptions = { shopId: string };
+/** A Zoho Books invoice sync's tax map: "intra:18" or "inter:18" (the supply and the GST rate) to a Zoho tax id. */
+export type ZohoInvoiceSyncOptions = { taxes: Record<string, string> };
 export type OrderSyncOptions = ShopSyncOptions;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -53,6 +56,30 @@ export type SyncInput = {
 export type SyncResetInput = { from?: string };
 
 const invalid = (code: string, message: string) => new BadRequestException({ code, message });
+
+/**
+ * A Zoho Books invoice sync's tax map, checked and keyed as the sync reads it ("intra:18", never
+ * "intra:18.0"). Every GST rate the company invoices needs its Zoho tax, for intra- and for
+ * inter-state supply: the sync never guesses one.
+ */
+export function zohoInvoiceOptions(options: unknown): ZohoInvoiceSyncOptions {
+  const shape =
+    'A Zoho Books invoice sync needs options { taxes }: for each GST rate, "intra:18" and "inter:18" to the Zoho tax to use (GET /integrations/connections/:name/zoho-taxes)';
+  if (!options || typeof options !== 'object' || Array.isArray(options)) throw invalid('BAD_SYNC', shape);
+  const { taxes, ...rest } = options as Record<string, unknown>;
+  if (Object.keys(rest).length) throw invalid('BAD_SYNC', `options has no setting ${Object.keys(rest).join(', ')}`);
+  if (!taxes || typeof taxes !== 'object' || Array.isArray(taxes)) throw invalid('BAD_SYNC', shape);
+  const entries = Object.entries(taxes as Record<string, unknown>);
+  if (entries.length > 40) throw invalid('BAD_SYNC', 'options.taxes takes at most 40 rates');
+  const map: Record<string, string> = {};
+  for (const [key, value] of entries) {
+    const m = /^(intra|inter):(\d{1,2}(?:\.\d{1,4})?)$/.exec(key);
+    if (!m) throw invalid('BAD_SYNC', `options.taxes key ${key} is not "intra:<rate>" or "inter:<rate>"`);
+    if (typeof value !== 'string' || !/^\d{1,32}$/.test(value)) throw invalid('BAD_SYNC', `options.taxes["${key}"] must be a Zoho tax id`);
+    map[`${m[1]}:${Number(Number(m[2]).toFixed(4))}`] = value;
+  }
+  return { taxes: map };
+}
 
 /**
  * A company's scheduled syncs (E17, #195): every intervalMinutes, each invoice
@@ -102,7 +129,7 @@ export class IntegrationSyncsService {
       const issues = templateIssues(input.body);
       if (issues.length) throw new BadRequestException({ code: issues[0].code, message: issues.map((i) => i.message).join('; ') });
     }
-    let options: StockSyncOptions | ShopSyncOptions | null = null;
+    let options: StockSyncOptions | ShopSyncOptions | ZohoInvoiceSyncOptions | null = null;
     if (entity === 'stock' && connection.kind === 'WOOCOMMERCE') {
       options = await this.shopOption(companyId, input.options, 'A WooCommerce stock sync needs options { shopId }: the shop whose stock it sends');
       // One count per product in the store: two stock syncs would overwrite each other.
@@ -110,7 +137,8 @@ export class IntegrationSyncsService {
       if (other) throw invalid('BAD_SYNC', `A WooCommerce store keeps one stock count per product, and sync ${other.name} already sends this store's stock`);
     } else if (entity === 'stock') options = await this.stockOptions(companyId, input.options);
     else if (entity === 'order') options = await this.shopOption(companyId, input.options, 'An order sync needs options { shopId }: the shop its sales orders are made in');
-    else if (input.options != null) throw invalid('BAD_SYNC', 'options are for a stock or order sync only');
+    else if (entity === 'invoice' && connection.kind === 'ZOHO_BOOKS') options = zohoInvoiceOptions(input.options);
+    else if (input.options != null) throw invalid('BAD_SYNC', 'options are for a stock or order sync, or a Zoho Books invoice sync, only');
     return { entity, connection: { id: connection.id, name: connection.name }, options };
   }
 
@@ -181,7 +209,9 @@ export class IntegrationSyncsService {
   async update(user: RequestUser, name: string, input: SyncInput) {
     const before = await this.find(name);
     const entityAfter = input.entity ?? before.entity;
-    // Checked as it will be stored: changed fields, else the current ones. Options go with a stock sync only.
+    // A Zoho tax map names one organization's taxes: it stays only with the same invoice sync and connection.
+    const keepsTaxes = entityAfter === 'invoice' && before.entity === 'invoice' && (input.connection === undefined || input.connection === before.connection.name);
+    // Checked as it will be stored: changed fields, else the current ones. Options go with a stock, order or Zoho Books invoice sync.
     const { entity, connection, options } = await this.validate(
       before.companyId,
       {
@@ -191,7 +221,12 @@ export class IntegrationSyncsService {
       entity: entityAfter,
       path: input.path !== undefined ? input.path : before.path,
       body: input.body !== undefined ? input.body : (before.body as Record<string, unknown> | null),
-        options: input.options !== undefined ? input.options : entityAfter === 'stock' || entityAfter === 'order' ? (before.options as Record<string, unknown> | null) : null,
+        options:
+          input.options !== undefined
+            ? input.options
+            : entityAfter === 'stock' || entityAfter === 'order' || keepsTaxes
+              ? (before.options as Record<string, unknown> | null)
+              : null,
       },
       before.id,
     );

@@ -480,10 +480,14 @@ describe('Integration connections (e2e)', () => {
       process.env.WEBHOOK_EGRESS_ALLOWED_HOSTS = 'erp.example.com';
     }
 
-    // Only the Zoho Books adapter uses it: no webhook, and no sync yet.
-    const sync = await api.put('/api/v1/integrations/syncs/to-books').send({ connection: 'books', entity: 'invoice', intervalMinutes: 15 });
+    // Only the Zoho Books adapter uses it: an invoice sync with its tax map, and no webhook.
+    const sync = await api.put('/api/v1/integrations/syncs/to-books').send({ connection: 'books', entity: 'product', intervalMinutes: 15 });
     expect(sync.status).toBe(400);
-    expect(sync.body.error).toMatchObject({ code: 'BAD_SYNC', message: 'A ZOHO_BOOKS connection takes no syncs' });
+    expect(sync.body.error).toMatchObject({ code: 'BAD_SYNC', message: 'entity must be one of invoice for a ZOHO_BOOKS connection' });
+    const untaxed = await api.put('/api/v1/integrations/syncs/to-books').send({ connection: 'books', entity: 'invoice', intervalMinutes: 15 });
+    expect(untaxed.body.error).toMatchObject({ code: 'BAD_SYNC', message: expect.stringMatching(/^A Zoho Books invoice sync needs options \{ taxes \}/) });
+    const webhook = await api.put('/api/v1/integrations/syncs/to-books').send({ connection: 'books', intervalMinutes: 15, path: '/invoices', options: { taxes: {} } });
+    expect(webhook.body.error).toMatchObject({ code: 'BAD_SYNC', message: 'A ZOHO_BOOKS sync takes no path or body' });
   });
 
   it('holds a company to its connection limit, even for creates sent together', async () => {

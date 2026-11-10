@@ -72,6 +72,12 @@ describe('IntegrationSyncDispatcher', () => {
     const woo = setup({ claimed: [sync({ path: null, body: null })], connection: { name: 'woo', kind: 'WOOCOMMERCE' } });
     await woo.dispatcher.dispatchDue(NOW);
     expect((woo.outbox.emit.mock.calls[0] as unknown[])[1]).toMatchObject({ payload: { actionType: 'woocommerce.invoice.sync', params: { connection: 'woo' }, invoiceId: 'inv-0' } });
+
+    // To Zoho Books: its invoice action, carrying the sync's tax map.
+    const taxes = { 'intra:18': '9001', 'inter:18': '9002' };
+    const zoho = setup({ claimed: [sync({ path: null, body: null, options: { taxes } })], connection: { name: 'books', kind: 'ZOHO_BOOKS' } });
+    await zoho.dispatcher.dispatchDue(NOW);
+    expect((zoho.outbox.emit.mock.calls[0] as unknown[])[1]).toMatchObject({ payload: { actionType: 'zoho.invoice.sync', params: { connection: 'books', taxes }, syncId: sync().id, invoiceId: 'inv-0' } });
   });
 
   it('runs again on the next tick when a batch was full, to catch up', async () => {

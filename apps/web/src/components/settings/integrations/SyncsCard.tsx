@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { integrationKeys, integrationsApi, SYNC_ENTITIES, type Connection, type Sync, type SyncEntity } from '@/api/integrations';
+import { integrationKeys, integrationsApi, SYNC_ENTITIES, type Connection, type Sync, type SyncEntity, type ZohoTax } from '@/api/integrations';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -16,8 +16,43 @@ import { useShops } from '@/hooks/use-shops';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatWhen } from './integration-format';
 
-type Draft = { name: string; connection: string; entity: SyncEntity | ''; intervalMinutes: string; startFrom: 'now' | 'all'; shopId: string; locationId: string; path: string };
-const EMPTY: Draft = { name: '', connection: '', entity: '', intervalMinutes: '15', startFrom: 'now', shopId: '', locationId: '', path: '' };
+type Draft = {
+  name: string;
+  connection: string;
+  entity: SyncEntity | '';
+  intervalMinutes: string;
+  startFrom: 'now' | 'all';
+  shopId: string;
+  locationId: string;
+  path: string;
+  /** A Zoho Books invoice sync's tax map: "intra:18" or "inter:18" to a Zoho tax id. */
+  taxes: Record<string, string>;
+};
+const EMPTY: Draft = { name: '', connection: '', entity: '', intervalMinutes: '15', startFrom: 'now', shopId: '', locationId: '', path: '', taxes: {} };
+
+/** GST's rates: those since September 2025 (5, 18, 40), and those before (12, 28), so older invoices map too. */
+const GST_RATES = [0, 5, 12, 18, 28, 40];
+
+/** The rates a tax map offers: GST's, and any other rate the organization has a GST tax for. */
+export function taxRates(taxes: readonly ZohoTax[]): number[] {
+  const own = taxes.filter((t) => t.type === 'tax_group' || t.specificType === 'igst').map((t) => t.percentage);
+  return [...new Set([...GST_RATES, ...own])].sort((a, b) => a - b);
+}
+
+/**
+ * A first tax map for the organization: within the state, the one tax group at each rate (its CGST and
+ * SGST); to another state, the one IGST tax. A rate with none, or more than one, is left to pick.
+ */
+export function suggestTaxMap(taxes: readonly ZohoTax[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const rate of taxRates(taxes)) {
+    const intra = taxes.filter((t) => t.percentage === rate && t.type === 'tax_group');
+    const inter = taxes.filter((t) => t.percentage === rate && t.specificType === 'igst');
+    if (intra.length === 1) map[`intra:${rate}`] = intra[0].taxId;
+    if (inter.length === 1) map[`inter:${rate}`] = inter[0].taxId;
+  }
+  return map;
+}
 
 /** The body PUT /integrations/syncs/:name takes for the draft: options only where the entity takes them. */
 export function syncBody(d: Draft, kind: Connection['kind']): Record<string, unknown> {
@@ -31,7 +66,57 @@ export function syncBody(d: Draft, kind: Connection['kind']): Record<string, unk
     // A Shopify stock sync names its location; a WooCommerce store keeps one count per product.
     ...(entity === 'stock' ? { options: kind === 'SHOPIFY' ? { shopId: d.shopId, locationId: d.locationId } : { shopId: d.shopId } } : {}),
     ...(entity === 'order' ? { options: { shopId: d.shopId } } : {}),
+    // A Zoho Books invoice sync names the Zoho tax for each GST rate.
+    ...(kind === 'ZOHO_BOOKS' && entity === 'invoice' ? { options: { taxes: d.taxes } } : {}),
   };
+}
+
+const NOT_SET = 'not-set';
+
+/** The tax map: for each GST rate, the Zoho tax within the state and the one to another state. */
+function ZohoTaxMap({ taxes, value, onChange }: { taxes: readonly ZohoTax[]; value: Record<string, string>; onChange: (key: string, taxId: string | null) => void }) {
+  // A CGST or SGST part does not go on a line alone: its group does.
+  const options = taxes.filter((t) => t.specificType !== 'cgst' && t.specificType !== 'sgst');
+  return (
+    <div className="max-h-64 overflow-y-auto rounded-md border">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>GST rate</TableHead>
+            <TableHead>Within the state</TableHead>
+            <TableHead>To another state</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {taxRates(taxes).map((rate) => (
+            <TableRow key={rate}>
+              <TableCell className="font-medium">{rate}%</TableCell>
+              {(['intra', 'inter'] as const).map((supply) => {
+                const key = `${supply}:${rate}`;
+                return (
+                  <TableCell key={supply} className="py-1.5">
+                    <Select value={value[key] ?? NOT_SET} onValueChange={(v) => onChange(key, v === NOT_SET ? null : v)}>
+                      <SelectTrigger aria-label={`${rate}% ${supply === 'intra' ? 'within the state' : 'to another state'}`} className="h-8">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NOT_SET}>Not set</SelectItem>
+                        {options.map((t) => (
+                          <SelectItem key={t.taxId} value={t.taxId}>
+                            {t.name} ({t.percentage}%)
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </TableCell>
+                );
+              })}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
 }
 
 function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onOpenChange: (open: boolean) => void; connections: Connection[] }) {
@@ -49,6 +134,24 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
     enabled: open && kind === 'SHOPIFY' && entity === 'stock' && Boolean(draft.connection),
     retry: false,
   });
+  const zohoTaxes = useQuery({
+    queryKey: integrationKeys.zohoTaxes(draft.connection),
+    queryFn: () => integrationsApi.zohoTaxes(draft.connection),
+    enabled: open && kind === 'ZOHO_BOOKS' && Boolean(draft.connection),
+    retry: false,
+    // Rate limited with the connection tests: read once a minute at most.
+    staleTime: 60_000,
+  });
+  // Start the tax map from the organization's own taxes; a person checks it.
+  useEffect(() => {
+    const taxes = zohoTaxes.data;
+    if (taxes) setDraft((d) => (Object.keys(d.taxes).length ? d : { ...d, taxes: suggestTaxMap(taxes) }));
+  }, [zohoTaxes.data]);
+  const setTax = (key: string, taxId: string | null) =>
+    setDraft((d) => {
+      const { [key]: _old, ...rest } = d.taxes;
+      return { ...d, taxes: taxId ? { ...rest, [key]: taxId } : rest };
+    });
   const create = useMutation({
     mutationFn: () => integrationsApi.createSync(draft.name.trim(), syncBody(draft, kind)),
     onSuccess: () => {
@@ -61,10 +164,17 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
   });
   const needsShop = entity === 'stock' || entity === 'order';
   const needsLocation = entity === 'stock' && kind === 'SHOPIFY';
-  const ready = draft.name.trim() && connection && Number(draft.intervalMinutes) >= 5 && (!needsShop || draft.shopId) && (!needsLocation || draft.locationId);
+  const needsTaxes = kind === 'ZOHO_BOOKS' && entity === 'invoice';
+  const ready =
+    draft.name.trim() &&
+    connection &&
+    Number(draft.intervalMinutes) >= 5 &&
+    (!needsShop || draft.shopId) &&
+    (!needsLocation || draft.locationId) &&
+    (!needsTaxes || Object.keys(draft.taxes).length > 0);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className={needsTaxes ? 'max-w-2xl' : 'max-w-lg'}>
         <DialogHeader>
           <DialogTitle>Add a sync</DialogTitle>
           <DialogDescription>Runs on a schedule; each change goes once, and every run is in the history below.</DialogDescription>
@@ -77,7 +187,7 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="sync-connection">Connection</Label>
-              <Select value={draft.connection} onValueChange={(name) => set({ connection: name, entity: '', locationId: '' })}>
+              <Select value={draft.connection} onValueChange={(name) => set({ connection: name, entity: '', locationId: '', taxes: {} })}>
                 <SelectTrigger id="sync-connection">
                   <SelectValue placeholder="Choose" />
                 </SelectTrigger>
@@ -138,6 +248,21 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+          )}
+          {needsTaxes && (
+            <div className="space-y-1.5">
+              <Label>GST in Zoho Books</Label>
+              <p className="text-xs text-muted-foreground">
+                The Zoho tax each rate goes under, filled in from the organization's taxes: check it. An invoice with a rate left unset is not sent; a 0% line without one goes with no tax.
+              </p>
+              {zohoTaxes.isFetching && !zohoTaxes.data ? (
+                <p className="text-sm text-muted-foreground">Loading the organization's taxes…</p>
+              ) : zohoTaxes.isError ? (
+                <p className="text-sm text-destructive">{getApiErrorMessage(zohoTaxes.error, "The organization's taxes could not be read: test the connection")}</p>
+              ) : (
+                <ZohoTaxMap taxes={zohoTaxes.data ?? []} value={draft.taxes} onChange={setTax} />
+              )}
             </div>
           )}
           {kind === 'REST' && (
@@ -218,7 +343,7 @@ export function SyncsCard({ canChange, connections }: { canChange: boolean; conn
       </CardHeader>
       <CardContent>
         {rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No syncs yet. A sync sends changes to a connection on a schedule, or brings Shopify orders in.</p>
+          <p className="text-sm text-muted-foreground">No syncs yet. A sync sends changes to a connection on a schedule, or brings store orders in.</p>
         ) : (
           <Table>
             <TableHeader>

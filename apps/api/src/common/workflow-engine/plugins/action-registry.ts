@@ -13,6 +13,8 @@ import { SHOPIFY_INVENTORY_ACTION, SHOPIFY_PRODUCT_ACTION, ShopifyInventorySyncA
 import { ShopifyInvoiceSyncAction } from '../connectors/shopify-invoice-action';
 import { WOO_INVENTORY_ACTION, WOO_PRODUCT_ACTION, WooInventorySyncAction, WooProductSyncAction } from '../connectors/woocommerce-actions';
 import { WooInvoiceSyncAction } from '../connectors/woocommerce-invoice-action';
+import { ZohoInvoiceSyncAction } from '../connectors/zoho-invoice-action';
+import { ZOHO_INVOICE_ACTION } from '@/common/integrations/zoho/zoho-invoices';
 import { WOO_INVOICE_ACTION } from '@/common/integrations/woocommerce/woocommerce-invoice-orders';
 import { SHOPIFY_INVOICE_ACTION } from '@/common/integrations/shopify/shopify-invoice-orders';
 
@@ -67,7 +69,7 @@ export interface ActionContext {
   /** The product and shop a sync's connector acts on (#195). */
   readonly productId?: string;
   readonly shopId?: string;
-  /** The sync an inbound import runs for, whose cursor it moves (#195). */
+  /** The sync a run is for (#195): an inbound import moves its cursor; a Zoho Books invoice sync reads its tax map. */
   readonly syncId?: string;
   readonly balanceDue?: number;
   readonly tone?: string;
@@ -378,6 +380,10 @@ export class ActionRegistry {
       ...(prisma && connections
         ? [WooProductSyncAction, WooInventorySyncAction, WooInvoiceSyncAction].map((A) => new A({ prisma, connections: (name) => connections.lookup(name), http: () => connections.deps }))
         : [new DeferredAction(WOO_PRODUCT_ACTION), new DeferredAction(WOO_INVENTORY_ACTION), new DeferredAction(WOO_INVOICE_ACTION)]),
+      // The Zoho Books invoice sync (#195), the same way.
+      prisma && connections
+        ? new ZohoInvoiceSyncAction({ prisma, connections: (name) => connections.lookup(name), http: () => connections.deps })
+        : new DeferredAction(ZOHO_INVOICE_ACTION),
     ]) {
       this.register(a);
     }

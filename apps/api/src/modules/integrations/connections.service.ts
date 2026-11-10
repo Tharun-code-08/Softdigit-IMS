@@ -12,6 +12,7 @@ import { SHOPIFY_API_VERSION, SHOPIFY_STORE_URL, SHOPIFY_TOKEN_HEADER, ShopifyEr
 import { listLocations } from '../../common/integrations/shopify/shopify-catalog';
 import { WOO_API_PATH, WooError, wooStoreSummary, type WooAccess } from '../../common/integrations/woocommerce/woocommerce-rest';
 import { ZOHO_BOOKS_URL, zohoAccountsUrl, ZohoError, zohoOrganizations, type ZohoAccess } from '../../common/integrations/zoho/zoho-books';
+import { zohoTaxes, type ZohoTax } from '../../common/integrations/zoho/zoho-invoices';
 import { assertAllowedUrl, EgressBlockedError, egressPolicyFromEnv, safeRequest, type SafePostDeps } from '../../common/net/safe-egress';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -644,6 +645,23 @@ export class ConnectionsService {
     } catch (err) {
       if (err instanceof EgressBlockedError) throw badConnection(`blocked: ${err.message}`);
       if (err instanceof ShopifyError) throw new HttpException({ code: 'SHOPIFY_ERROR', message: redact(`shopify: ${err.message}`, used) }, HttpStatus.BAD_GATEWAY);
+      throw err;
+    }
+  }
+
+  /** The Zoho Books organization's taxes, so an invoice sync can map each GST rate to one. Rate limited with the tests. */
+  async zohoTaxes(name: string): Promise<ZohoTax[]> {
+    const row = await this.find(name);
+    if (row.kind !== 'ZOHO_BOOKS') throw badConnection(`${name} is a ${row.kind} connection; only a Zoho Books connection has Zoho taxes`);
+    if (!(await this.withinTestLimit(row.companyId))) {
+      throw new HttpException(`At most ${connectionTestLimit()} connection tests per minute`, HttpStatus.TOO_MANY_REQUESTS);
+    }
+    const used: string[] = [];
+    try {
+      return await zohoTaxes(this.zohoAccessFor(row, used), { policy: egressPolicyFromEnv(), deps: this.deps, purpose: `taxes of ${name}` });
+    } catch (err) {
+      if (err instanceof EgressBlockedError) throw badConnection(`blocked: ${err.message}`);
+      if (err instanceof ZohoError) throw new HttpException({ code: 'ZOHO_ERROR', message: redact(`zoho: ${err.message}`, used) }, HttpStatus.BAD_GATEWAY);
       throw err;
     }
   }
