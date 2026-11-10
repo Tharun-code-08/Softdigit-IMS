@@ -115,9 +115,9 @@ A sync pushes the company's changed records to a connection on a schedule. It us
   | WOOCOMMERCE | `stock` | changed stock in `options.shopId` | `woocommerce.inventory.sync` |
   | WOOCOMMERCE | `order` | the store's new orders (inbound) | `woocommerce.orders.import` into `options.shopId` |
   | WOOCOMMERCE | `invoice` | changed invoices | `woocommerce.invoice.sync`, as WooCommerce orders |
-  | ZOHO_BOOKS | `invoice` | changed invoices | `zoho.invoice.sync`, as Zoho Books invoices, with `options.taxes` |
+  | ZOHO_BOOKS | `invoice` | changed invoices, of `options.shopIds` when given | `zoho.invoice.sync`, as Zoho Books invoices, with `options.taxes` |
 
-  A Shopify stock sync takes `options { shopId, locationId }`; a WooCommerce stock sync and an order sync take `options { shopId }`; a Zoho Books invoice sync takes `options { taxes }`, its tax map; no other sync takes options. A WooCommerce store keeps one stock count per product, so it takes one stock sync (a second is 400 `BAD_SYNC`). A Shopify or WooCommerce sync takes no `path` or `body` (400 `BAD_SYNC`).
+  A Shopify stock sync takes `options { shopId, locationId }`; a WooCommerce stock sync and an order sync take `options { shopId }`; a Zoho Books invoice sync takes `options { taxes, shopIds? }`, its tax map and its shops; no other sync takes options. A WooCommerce store keeps one stock count per product, so it takes one stock sync (a second is 400 `BAD_SYNC`). A Shopify or WooCommerce sync takes no `path` or `body` (400 `BAD_SYNC`).
 - `PATCH /integrations/syncs/:name` changes one; `DELETE /integrations/syncs/:name` removes it.
 - `POST /integrations/syncs/:name/reset { from: 'all' | 'now' | <ISO time> }` moves where the next run starts.
 - `POST /integrations/syncs/:name/run` makes it due now.
@@ -395,7 +395,11 @@ An invoice sync makes each issued SoftdigitIMS invoice a **Zoho Books invoice** 
 - **Place of supply.** The shop's state for an intra-state supply, the customer's for an inter-state one, as their GSTINs say; else the contact's place, as Zoho keeps it. A counter sale to a business from another state, intra-state as its sales order says, goes under the shop's state.
   - A GSTIN's first two digits become Zoho's two-letter code as Zoho Books India lists them ([valid state codes](https://www.zoho.com/in/books/kb/gst/valid-state-codes-list.html)). Zoho's codes differ from common ones in places: Andhra Pradesh is `AD`, Odisha `OD`, Telangana `TS`.
   - Before relying on it, send one invoice of each kind (intra- and inter-state) to the organization and check its GST in Zoho.
-- **Which invoices.** Every changed invoice of the company, from every shop. A Zoho organization keeps one GST registration's books, so connect a company whose shops are all under one GSTIN.
+- **Which invoices.** A Zoho organization keeps one GST registration's books, so a sync sends one GSTIN's invoices.
+  - `options.shopIds` names the shops whose invoices it sends (at most 50). Without it, every shop's invoices go.
+  - Saving refuses (400 `BAD_SYNC`) shops of another company, and shops under more than one GSTIN. Without `shopIds`, it refuses a company whose shops are under more than one: `This company's shops are under more than one GSTIN (…): name the shops of one in options.shopIds`. A shop with no GSTIN adds none.
+  - When a run would make a new Zoho invoice, it checks again. It does not send an invoice of a shop the sync no longer names. If the sync names no shops and the company's shops are now under more than one GSTIN (a shop added since), the run fails until shops are named. An invoice already in Zoho is still followed.
+  - In Settings → Integrations, the sync's dialog lists the shops with their GSTINs, and waits for the shops of one.
 - **Not sent:** drafts, and invoices voided before they were sent.
 - **Sent to no one.** The invoice is made with `send=false` and then marked sent: an open invoice that takes payments, with no email.
 - **Payments.** What is paid in SoftdigitIMS and Zoho does not have yet is recorded against the invoice (`payment_mode: others`, the invoice's reference). It is worked out from Zoho's own figure each run, never more than Zoho's balance, so a retry never records it twice.

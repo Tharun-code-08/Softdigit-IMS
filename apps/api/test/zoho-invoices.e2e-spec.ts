@@ -12,6 +12,7 @@ import { seedWorkflowMasterData } from './helpers/workflow-fixture';
 
 const ORG = '60012345';
 const TN_SHOP = '33AAAPL1234C1ZV';
+const KA_SHOP = '29AAAPL1234C1ZX';
 const KA_CUSTOMER = '29ABCDE1234F1Z5';
 const TAX_PERCENT: Record<string, number> = { '9001': 18, '9002': 18 };
 type Execution = { id: string; status: string; actionType: string; detail: string };
@@ -123,8 +124,8 @@ describe('Zoho Books invoices out (e2e)', () => {
 
   const dispatch = () => app.get(IntegrationSyncDispatcher).dispatchDue(new Date(Date.now() + 24 * 3600_000));
 
-  it("sends a taxed invoice once with its customer's GSTIN and the mapped taxes, waits for a missing rate, and records its payments", async () => {
-    if (!E2E_DB_ENABLED) return;
+  /** A company with connectors on, its Zoho Books connection "books", and its Tamil Nadu shop's GSTIN. */
+  async function connected() {
     const t = await seedWorkflowMasterData(app);
     await TenantContext.run({ companyId: t.companyId, inRLSTx: false, systemAccess: false }, () => app.get(FeatureFlagsService).setEnabled(t.companyId, 'connectors', true));
     const api = authed(app, t.token);
@@ -138,8 +139,14 @@ describe('Zoho Books invoices out (e2e)', () => {
         auth: { type: 'zoho_oauth', organizationId: ORG, clientId: '1000.CLIENTE2E', clientSecret: '{{secret:ZOHO_SECRET}}', refreshToken: '{{secret:ZOHO_REFRESH}}' },
       })
       .expect(200);
-    // A Tamil Nadu shop selling to a Karnataka business: an inter-state supply.
     await TenantContext.runWithSystemAccess(() => prisma.shop.update({ where: { id: t.shopId }, data: { taxId: TN_SHOP } }));
+    return { t, api };
+  }
+
+  it("sends a taxed invoice once with its customer's GSTIN and the mapped taxes, waits for a missing rate, and records its payments", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { t, api } = await connected();
+    // A Tamil Nadu shop selling to a Karnataka business: an inter-state supply.
     await api.patch(`/api/v1/customers/${t.customerId}`).send({ taxId: KA_CUSTOMER }).expect(200);
 
     const zoho = fakeZoho();
@@ -220,6 +227,62 @@ describe('Zoho Books invoices out (e2e)', () => {
       // Nothing returned or recorded holds the client secret, the refresh token or an access token.
       const listed = unwrap<unknown[]>((await api.get('/api/v1/integrations/connections').expect(200)).body);
       expect(JSON.stringify([listed, await runs()])).not.toMatch(/zoho_client_s3cr3t|1000\.refresh\.e2e|1000\.access\./);
+    } finally {
+      svc.deps = {};
+    }
+  });
+  it("sends only the shops' invoices it names, and never one organization two GSTINs' invoices", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { t, api } = await connected();
+    const taxes = { 'intra:18': '9001', 'inter:18': '9002' };
+    // While every shop is under the Tamil Nadu GSTIN, a sync for every shop is fine.
+    await api.put('/api/v1/integrations/syncs/books-all').send({ connection: 'books', entity: 'invoice', intervalMinutes: 15, startFrom: 'all', options: { taxes } }).expect(200);
+
+    // A second shop opens in Karnataka: another GST registration, with its own customer.
+    const tag = randomBytes(4).toString('hex').toUpperCase();
+    const ka = await TenantContext.runWithSystemAccess(() =>
+      prisma.shop.create({
+        data: { companyId: t.companyId, shopNumber: `KA-${tag}`, shopName: `Bengaluru ${tag}`, address: '1 MG Road', contactPerson: 'n/a', mobile: '0000000000', email: `ka-${tag.toLowerCase()}@e2e.local`, isActive: true, taxId: KA_SHOP },
+      }),
+    );
+    const kaCustomer = unwrap<{ id: string }>((await api.post('/api/v1/customers').send({ customerCode: `KAC-${tag}`, customerName: `Karnataka buyer ${tag}`, shopId: ka.id }).expect(201)).body);
+
+    // The sync can still be switched off and on; its definition cannot be saved again without naming one GSTIN's shops.
+    await api.patch('/api/v1/integrations/syncs/books-all').send({ enabled: false }).expect(200);
+    await api.patch('/api/v1/integrations/syncs/books-all').send({ enabled: true }).expect(200);
+    const mixed = `This company's shops are under more than one GSTIN (${KA_SHOP}, ${TN_SHOP}): name the shops of one in options.shopIds, as a Zoho Books organization keeps one GSTIN's books`;
+    expect((await api.patch('/api/v1/integrations/syncs/books-all').send({ options: { taxes } })).body.error).toMatchObject({ code: 'BAD_SYNC', message: mixed });
+    const another = (options: Record<string, unknown>) => api.put('/api/v1/integrations/syncs/books-other').send({ connection: 'books', entity: 'invoice', intervalMinutes: 15, options });
+    expect((await another({ taxes })).body.error.message).toBe(mixed);
+    expect((await another({ taxes, shopIds: [t.shopId, ka.id] })).body.error.message).toMatch(/^options.shopIds names shops under more than one GSTIN/);
+    expect((await another({ taxes, shopIds: ['00000000-0000-4000-8000-000000000000'] })).body.error.message).toMatch(/not one of this company's shops$/);
+
+    // An invoice in each shop. The sync names no shops: nothing new goes, and each run says why.
+    const tn = unwrap<{ invoiceNumber: string }>((await api.post('/api/v1/invoices').send({ shopId: t.shopId, customerId: t.customerId, totalValue: 100, invoiceNumber: `TN-${tag}` }).expect(201)).body);
+    const kaInvoice = unwrap<{ invoiceNumber: string }>((await api.post('/api/v1/invoices').send({ shopId: ka.id, customerId: kaCustomer.id, totalValue: 100, invoiceNumber: `KA-${tag}` }).expect(201)).body);
+    const zoho = fakeZoho();
+    const svc = app.get(ConnectionsService);
+    svc.deps = { resolve: async () => [{ address: '136.143.190.10', family: 4 }], fetch: zoho.fetch as never };
+    try {
+      await dispatch();
+      await settleRelay(app, t.companyId);
+      const runs = async () => unwrap<{ items: Execution[] }>((await api.get('/api/v1/integrations/executions?workflowKey=sync:books-all&take=10').expect(200)).body).items;
+      const failed = await runs();
+      expect(failed.map((r) => r.status)).toEqual(['FAILED', 'FAILED']);
+      expect(failed.map((r) => r.detail).sort()).toEqual(
+        [kaInvoice.invoiceNumber, tn.invoiceNumber].sort().map((n) => `zoho: ${n}: this company's shops are under more than one GSTIN (${KA_SHOP}, ${TN_SHOP}): name the shops of one in the sync, as a Zoho Books organization keeps one GSTIN's books`),
+      );
+      expect(zoho.requests.filter((r) => r.startsWith('POST'))).toEqual([]);
+
+      // The sync names the Tamil Nadu shop, and both runs are retried: its invoice goes, the other is not sent.
+      await api.patch('/api/v1/integrations/syncs/books-all').send({ options: { taxes, shopIds: [t.shopId] } }).expect(200);
+      for (const run of failed) await api.post(`/api/v1/integrations/executions/${run.id}/retry`).expect(200);
+      await settleRelay(app, t.companyId);
+      expect((await runs()).map((r) => [r.status, r.detail]).sort()).toEqual([
+        ['SUCCEEDED', `zoho: ${kaInvoice.invoiceNumber} is of a shop this sync does not send; not sent`],
+        ['SUCCEEDED', `zoho: created ${tn.invoiceNumber}, marked it sent`],
+      ]);
+      expect(zoho.invoices.map((i) => [i.invoice_number, i.place_of_supply])).toEqual([[tn.invoiceNumber, 'TN']]);
     } finally {
       svc.deps = {};
     }

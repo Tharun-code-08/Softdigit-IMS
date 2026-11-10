@@ -3,10 +3,18 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { integrationsApi, type Connection, type ZohoTax } from '@/api/integrations';
-import { suggestTaxMap, SyncsCard, taxRates } from './SyncsCard';
+import { suggestTaxMap, SyncsCard, taxRates, zohoShopsProblem } from './SyncsCard';
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
-vi.mock('@/hooks/use-shops', () => ({ useShops: () => ({ data: [{ id: 's1', shopName: 'Main store' }] }) }));
+// A shop in Tamil Nadu and one in Karnataka: two GST registrations.
+vi.mock('@/hooks/use-shops', () => ({
+  useShops: () => ({
+    data: [
+      { id: 's1', shopName: 'Chennai', taxId: '33AAAPL1234C1ZV' },
+      { id: 's2', shopName: 'Bengaluru', taxId: '29AAAPL1234C1ZX' },
+    ],
+  }),
+}));
 // A native select for each Select, labelled as its trigger is: the test drives the form, not the popover.
 vi.mock('@/components/ui/select', async () => {
   const React = await import('react');
@@ -78,6 +86,19 @@ describe("a Zoho Books invoice sync's tax map", () => {
     expect(suggestTaxMap([...TAXES, { taxId: '9100', name: 'GST18 (old)', percentage: 18, type: 'tax_group', specificType: null }])).not.toHaveProperty('intra:18');
   });
 
+  it("sends one GSTIN's shops: every shop only when they share one", () => {
+    const shops = [
+      { id: 's1', taxId: '33AAAPL1234C1ZV' },
+      { id: 's2', taxId: ' 29aaapl1234c1zx ' },
+      { id: 's3', taxId: null },
+      { id: 's4', taxId: '33AAAPL1234C1ZV' },
+    ];
+    expect(zohoShopsProblem(shops, [])).toBe("This company's shops are under more than one GSTIN (29AAAPL1234C1ZX, 33AAAPL1234C1ZV): choose the shops of one.");
+    expect(zohoShopsProblem(shops, ['s1', 's2'])).toMatch(/^These shops are under more than one GSTIN/);
+    expect(zohoShopsProblem(shops, ['s1', 's3', 's4'])).toBeNull();
+    expect(zohoShopsProblem([shops[0], shops[2]], [])).toBeNull();
+  });
+
   it("starts from the organization's taxes, takes a person's changes, and sends the map with the sync", async () => {
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -100,14 +121,21 @@ describe("a Zoho Books invoice sync's tax map", () => {
 
     await userEvent.selectOptions(within(dialog).getByLabelText('3% within the state'), 'not-set');
     await userEvent.selectOptions(within(dialog).getByLabelText('0% to another state'), '9006');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Add sync' }));
+
+    // The company's shops are under two GSTINs: it waits for the shops of one.
+    const add = within(dialog).getByRole('button', { name: 'Add sync' });
+    expect(within(dialog).getByText(/This company's shops are under more than one GSTIN \(29AAAPL1234C1ZX, 33AAAPL1234C1ZV\)/)).toBeInTheDocument();
+    expect(add).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: /Chennai/ }));
+    expect(within(dialog).queryByText(/more than one GSTIN/)).toBeNull();
+    await userEvent.click(add);
     await waitFor(() =>
       expect(integrationsApi.createSync).toHaveBeenCalledWith('books-invoices', {
         connection: 'books',
         entity: 'invoice',
         intervalMinutes: 15,
         startFrom: 'now',
-        options: { taxes: { 'intra:5': '9005', 'inter:5': '9006', 'intra:18': '9001', 'inter:18': '9002', 'inter:0': '9006' } },
+        options: { taxes: { 'intra:5': '9005', 'inter:5': '9006', 'intra:18': '9001', 'inter:18': '9002', 'inter:0': '9006' }, shopIds: ['s1'] },
       }),
     );
   });

@@ -23,7 +23,7 @@ import {
   type ZohoItemInput,
 } from '@/common/integrations/zoho/zoho-invoices';
 import type { ZohoCall } from '@/common/integrations/zoho/zoho-books';
-import { resolveGstSupplyType } from '@/common/utils/gst-supply-type';
+import { resolveGstSupplyType, shopGstins } from '@/common/utils/gst-supply-type';
 import type { Contract } from '../plugins/contract';
 import type { ActionContext, ActionResult, WorkflowAction } from '../plugins/action-registry';
 import { PRODUCT_LINK } from './shopify-actions';
@@ -55,6 +55,9 @@ export const GENERIC_ITEM = 'SoftdigitIMS invoice';
  *   which is never sent with a guessed tax; a 0% line without one goes without a tax.
  * - The place of supply is the shop's state for an intra-state supply and the customer's for an
  *   inter-state one, as their GSTINs say (in Zoho's state codes); else the contact's own place.
+ * - Its shop is one the sync sends (every shop when it names none), and a Zoho organization keeps one
+ *   GSTIN's books: a sync naming no shops sends nothing new while the company's shops are under more
+ *   than one. An invoice already in Zoho is followed whatever its shop.
  * - Exactly once: the invoice number is unique in a Zoho organization, and the invoice's id is its
  *   reference, so an invoice made for it earlier is found and taken, and one under its number made
  *   otherwise is refused.
@@ -85,6 +88,7 @@ export class ZohoInvoiceSyncAction implements WorkflowAction {
       where: { id: ctx.invoiceId, shop: { companyId: ctx.companyId } },
       select: {
         id: true,
+        shopId: true,
         invoiceNumber: true,
         invoiceDate: true,
         dueDate: true,
@@ -143,8 +147,17 @@ export class ZohoInvoiceSyncAction implements WorkflowAction {
           customerId = earlier.customerId;
           notes.push(`found ${number}, made for it earlier`);
         } else {
-          // Every line's tax first: nothing is made in Zoho for an invoice that cannot go.
-          const plan = this.plan(invoice, await this.taxMap(ctx, org, params));
+          // Its shop first: one this sync sends, and of the organization's GSTIN.
+          const settings = await this.settings(ctx, org, params);
+          if (settings.shopIds && !settings.shopIds.includes(invoice.shopId)) return { performed: true, detail: `zoho: ${number} is of a shop this sync does not send; not sent` };
+          if (!settings.shopIds) {
+            const gstins = shopGstins(await prisma.shop.findMany({ where: { companyId: ctx.companyId }, select: { taxId: true } }));
+            if (gstins.length > 1) {
+              return zohoFinal(`${number}: this company's shops are under more than one GSTIN (${gstins.join(', ')}): name the shops of one in the sync, as a Zoho Books organization keeps one GSTIN's books`);
+            }
+          }
+          // Every line's tax next: nothing is made in Zoho for an invoice that cannot go.
+          const plan = this.plan(invoice, settings.taxes);
           if ('problem' in plan) return zohoFinal(`${number}: ${plan.problem}`);
           const contact = await this.contact(ctx, org, invoice, call);
           const lines: ZohoInvoiceLine[] = [];
@@ -203,15 +216,17 @@ export class ZohoInvoiceSyncAction implements WorkflowAction {
   }
 
   /**
-   * The tax map: the sync's as it is now, while it still sends to this connection, so a run retried
-   * after a missing rate is added uses it; else the one the run was queued with.
+   * The sync's settings as they are now, while it still sends to this connection, so a run retried
+   * after a missing rate is added uses it: its tax map and its shops. Else the tax map the run was
+   * queued with, for every shop.
    */
-  private async taxMap(ctx: ActionContext, org: ZohoOrg, params?: Readonly<Record<string, unknown>>): Promise<Readonly<Record<string, unknown>>> {
-    const queued = (params?.taxes ?? {}) as Record<string, unknown>;
+  private async settings(ctx: ActionContext, org: ZohoOrg, params?: Readonly<Record<string, unknown>>): Promise<{ taxes: Readonly<Record<string, unknown>>; shopIds: readonly string[] | null }> {
+    const queued = { taxes: (params?.taxes ?? {}) as Record<string, unknown>, shopIds: null };
     if (!ctx.syncId) return queued;
     const sync = await this.deps.prisma.integrationSync.findFirst({ where: { id: ctx.syncId, companyId: ctx.companyId }, select: { connectionId: true, entity: true, options: true } });
-    const taxes = (sync?.options as { taxes?: unknown } | null)?.taxes;
-    return sync && sync.connectionId === org.id && sync.entity === 'invoice' && taxes && typeof taxes === 'object' && !Array.isArray(taxes) ? (taxes as Record<string, unknown>) : queued;
+    const { taxes, shopIds } = (sync?.options ?? {}) as { taxes?: unknown; shopIds?: unknown };
+    if (!sync || sync.connectionId !== org.id || sync.entity !== 'invoice' || !taxes || typeof taxes !== 'object' || Array.isArray(taxes)) return queued;
+    return { taxes: taxes as Record<string, unknown>, shopIds: Array.isArray(shopIds) && shopIds.length ? (shopIds as string[]) : null };
   }
 
   /** The customer's Zoho contact: linked, found by its name, or made. */

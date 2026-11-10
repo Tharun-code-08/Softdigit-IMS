@@ -43,7 +43,7 @@ export type Sync = {
   connection: string;
   entity: SyncEntity;
   path: string | null;
-  options: { shopId?: string; locationId?: string; taxes?: Record<string, string> } | null;
+  options: { shopId?: string; locationId?: string; taxes?: Record<string, string>; shopIds?: string[] } | null;
   intervalMinutes: number;
   enabled: boolean;
   version: number;
