@@ -167,7 +167,7 @@ describe('what the forms send', () => {
   });
 
   it("a sync takes options only where its entity does, and a path only to a REST connection", () => {
-    const draft = { name: 's', connection: 'shop', intervalMinutes: '30', startFrom: 'all' as const, shopId: 's1', locationId: 'gid://shopify/Location/7', path: '/x' };
+    const draft = { name: 's', connection: 'shop', intervalMinutes: '30', startFrom: 'all' as const, shopId: 's1', locationId: 'gid://shopify/Location/7', path: '/x', taxes: { 'intra:18': '9001' } };
     expect(syncBody({ ...draft, entity: 'stock' }, 'SHOPIFY')).toEqual({
       connection: 'shop',
       entity: 'stock',
@@ -183,6 +183,8 @@ describe('what the forms send', () => {
     expect(syncBody({ ...draft, connection: 'woo', entity: 'stock' }, 'WOOCOMMERCE')).toEqual({ connection: 'woo', entity: 'stock', intervalMinutes: 30, startFrom: 'all', options: { shopId: 's1' } });
     expect(syncBody({ ...draft, connection: 'woo', entity: 'order' }, 'WOOCOMMERCE')).toMatchObject({ entity: 'order', options: { shopId: 's1' } });
     expect(syncBody({ ...draft, connection: 'woo', entity: 'invoice' }, 'WOOCOMMERCE')).toEqual({ connection: 'woo', entity: 'invoice', intervalMinutes: 30, startFrom: 'all' });
+    // A Zoho Books invoice sync names the Zoho tax for each GST rate.
+    expect(syncBody({ ...draft, connection: 'books', entity: '' }, 'ZOHO_BOOKS')).toEqual({ connection: 'books', entity: 'invoice', intervalMinutes: 30, startFrom: 'all', options: { taxes: { 'intra:18': '9001' } } });
   });
 
   it('only a run that failed or gave up can run again', () => {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { CONNECTION_KIND_LABELS, integrationKeys, integrationsApi, ZOHO_DATA_CENTRES, type Connection, type ConnectionKind } from '@/api/integrations';
+import { CONNECTION_KIND_LABELS, integrationKeys, integrationsApi, ZOHO_DATA_CENTRES, ZOHO_SCOPES, type Connection, type ConnectionKind } from '@/api/integrations';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -300,9 +300,13 @@ function ZohoGrantDialog({ connection, onOpenChange }: { connection: Connection 
         <DialogHeader>
           <DialogTitle>Grant {connection?.name}</DialogTitle>
           <DialogDescription>
-            In Zoho's API console, open the Self Client, Generate Code with the scopes the syncs need, and paste the code here within its few minutes. It works once.
+            In Zoho's API console, open the Self Client, Generate Code with the scopes below, and paste the code here within its few minutes. It works once.
           </DialogDescription>
         </DialogHeader>
+        <div className="space-y-1.5">
+          <Label htmlFor="zoho-grant-scopes">Scopes (for the test and the invoice sync)</Label>
+          <Input id="zoho-grant-scopes" readOnly value={ZOHO_SCOPES} onFocus={(e) => e.target.select()} className="font-mono text-xs" />
+        </div>
         <div className="space-y-1.5">
           <Label htmlFor="zoho-grant-code">Grant code</Label>
           <Input id="zoho-grant-code" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} placeholder="1000.xxxxxxxx.xxxxxxxx" />

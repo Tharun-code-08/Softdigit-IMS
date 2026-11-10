@@ -43,7 +43,7 @@ export type Sync = {
   connection: string;
   entity: SyncEntity;
   path: string | null;
-  options: { shopId?: string; locationId?: string } | null;
+  options: { shopId?: string; locationId?: string; taxes?: Record<string, string> } | null;
   intervalMinutes: number;
   enabled: boolean;
   version: number;
@@ -53,6 +53,9 @@ export type Sync = {
   lastQueued: number | null;
   lastDetail: string | null;
 };
+
+/** One of a Zoho Books organization's taxes: a tax, or a group of them (CGST + SGST). */
+export type ZohoTax = { taxId: string; name: string; percentage: number; type: string; specificType: string | null };
 
 export type ExecutionStatus = 'PENDING' | 'SUCCEEDED' | 'RETRYING' | 'FAILED' | 'BLOCKED' | 'NOT_ENTITLED';
 
@@ -84,8 +87,12 @@ export const SYNC_ENTITIES: Record<ConnectionKind, { value: SyncEntity; label: s
     { value: 'order', label: 'Orders in, as sales orders' },
     { value: 'invoice', label: 'Invoices out, as orders' },
   ],
-  ZOHO_BOOKS: [],
+  ZOHO_BOOKS: [{ value: 'invoice', label: 'Invoices out, as invoices' }],
 };
+
+/** The scopes a Zoho Books Self Client's grant code needs for the test and the invoice sync. */
+export const ZOHO_SCOPES =
+  'ZohoBooks.settings.READ,ZohoBooks.settings.CREATE,ZohoBooks.contacts.READ,ZohoBooks.contacts.CREATE,ZohoBooks.invoices.READ,ZohoBooks.invoices.CREATE,ZohoBooks.customerpayments.CREATE';
 
 /** What the hub calls each kind of connection. */
 export const CONNECTION_KIND_LABELS: Record<ConnectionKind, string> = { REST: 'REST', SHOPIFY: 'Shopify', WOOCOMMERCE: 'WooCommerce', ZOHO_BOOKS: 'Zoho Books' };
@@ -113,6 +120,7 @@ export const integrationKeys = {
   syncs: ['integrations', 'syncs'] as const,
   executions: ['integrations', 'executions'] as const,
   locations: (connection: string) => ['integrations', 'locations', connection] as const,
+  zohoTaxes: (connection: string) => ['integrations', 'zoho-taxes', connection] as const,
 };
 
 const data = <T>(res: { data?: { data?: T } & T }) => (res.data?.data ?? res.data) as T;
@@ -126,6 +134,7 @@ export const integrationsApi = {
     await api.delete(`/integrations/connections/${name(connectionName)}`);
   },
   locations: async (connectionName: string) => data<{ id: string; name: string }[]>(await api.get(`/integrations/connections/${name(connectionName)}/locations`)),
+  zohoTaxes: async (connectionName: string) => data<ZohoTax[]>(await api.get(`/integrations/connections/${name(connectionName)}/zoho-taxes`)),
   zohoGrant: async (connectionName: string, code: string) => data<{ secret: string; version: number }>(await api.post(`/integrations/connections/${name(connectionName)}/zoho-grant`, { code })),
 
   secrets: async () => data<Secret[]>(await api.get('/integrations/secrets')),

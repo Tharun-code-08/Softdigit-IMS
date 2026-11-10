@@ -9,6 +9,7 @@ import { CONNECTOR_EVENT } from './connector-runner.consumer';
 import { SHOPIFY_INVOICE_ACTION } from '@/common/integrations/shopify/shopify-invoice-orders';
 import { SHOPIFY_ORDERS_ACTION } from '@/common/integrations/shopify/shopify-orders';
 import { WOO_INVOICE_ACTION } from '@/common/integrations/woocommerce/woocommerce-invoice-orders';
+import { ZOHO_INVOICE_ACTION } from '@/common/integrations/zoho/zoho-invoices';
 import { WOO_ORDERS_ACTION } from '@/common/integrations/woocommerce/woocommerce-orders';
 import { SHOPIFY_INVENTORY_ACTION, SHOPIFY_PRODUCT_ACTION } from './shopify-actions';
 import { WOO_INVENTORY_ACTION, WOO_PRODUCT_ACTION } from './woocommerce-actions';
@@ -54,7 +55,8 @@ type Source = {
    * import, which moves the sync's cursor itself as it goes.
    */
   readonly inbound?: boolean;
-  action(sync: DueSync, connection: string, kind: string): { actionType: string; params: Record<string, unknown> } | { problem: string };
+  /** The action each record is queued to; a syncId, when given, lets the action read the sync as it is when it runs. */
+  action(sync: DueSync, connection: string, kind: string): { actionType: string; params: Record<string, unknown>; syncId?: string } | { problem: string };
   read(tx: Tx, sync: DueSync, after: After, settled: Date): Promise<Changed[]>;
 };
 
@@ -62,11 +64,14 @@ const stockOptions = (sync: DueSync) => (sync.options ?? {}) as { shopId?: strin
 const NOTHING_CHANGED: Changed[] = [];
 
 const SOURCES: Record<string, Source> = {
-  // Invoices: to a REST connection as webhooks with the sync's path and body template; to Shopify or WooCommerce as orders.
+  // Invoices: to a REST connection as webhooks with the sync's path and body template; to Shopify or WooCommerce as orders;
+  // to Zoho Books as invoices, with the sync's tax map (read again when it runs, so a retry after a fix uses the fix).
   invoice: {
     noun: 'invoice(s)',
     action: (sync, connection, kind) =>
-      kind === 'SHOPIFY' || kind === 'WOOCOMMERCE'
+      kind === 'ZOHO_BOOKS'
+        ? { actionType: ZOHO_INVOICE_ACTION, params: { connection, taxes: ((sync.options ?? {}) as { taxes?: Record<string, string> }).taxes ?? {} }, syncId: sync.id }
+        : kind === 'SHOPIFY' || kind === 'WOOCOMMERCE'
         ? { actionType: kind === 'SHOPIFY' ? SHOPIFY_INVOICE_ACTION : WOO_INVOICE_ACTION, params: { connection } }
         : {
             actionType: 'webhook',

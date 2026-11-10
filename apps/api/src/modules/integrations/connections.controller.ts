@@ -96,6 +96,13 @@ export class ConnectionsController {
     return this.connections.shopifyLocations(name);
   }
 
+  @Get(':name/zoho-taxes')
+  @RequirePermission('api:manage')
+  @ApiOperation({ summary: "A Zoho Books connection's taxes, for an invoice sync's tax map (rate limited like tests)" })
+  zohoTaxes(@Param('name') name: string) {
+    return this.connections.zohoTaxes(name);
+  }
+
   @Post(':name/zoho-grant')
   @HttpCode(200)
   @RequirePermission('api:manage')
