@@ -61,11 +61,17 @@ type Source = {
 };
 
 const stockOptions = (sync: DueSync) => (sync.options ?? {}) as { shopId?: string; locationId?: string };
+/** A Zoho Books invoice sync's shops, when it names some: only their invoices go. */
+const invoiceShops = (sync: DueSync) => {
+  const ids = ((sync.options ?? {}) as { shopIds?: unknown }).shopIds;
+  return Array.isArray(ids) && ids.length && ids.every((id) => typeof id === 'string') ? (ids as string[]) : null;
+};
 const NOTHING_CHANGED: Changed[] = [];
 
 const SOURCES: Record<string, Source> = {
   // Invoices: to a REST connection as webhooks with the sync's path and body template; to Shopify or WooCommerce as orders;
-  // to Zoho Books as invoices, with the sync's tax map (read again when it runs, so a retry after a fix uses the fix).
+  // to Zoho Books as invoices, with the sync's tax map (read again when it runs, so a retry after a fix uses the fix),
+  // from the shops it names, if it names some.
   invoice: {
     noun: 'invoice(s)',
     action: (sync, connection, kind) =>
@@ -80,7 +86,7 @@ const SOURCES: Record<string, Source> = {
     read: async (tx, sync, after, settled) =>
       (
         await tx.invoiceHeader.findMany({
-          where: { shop: { companyId: sync.company_id }, ...after, updatedAt: { lte: settled } },
+          where: { shop: { companyId: sync.company_id }, ...(invoiceShops(sync) ? { shopId: { in: invoiceShops(sync)! } } : {}), ...after, updatedAt: { lte: settled } },
           orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
           take: SYNC_BATCH,
           select: { id: true, invoiceNumber: true, customerId: true, updatedAt: true },

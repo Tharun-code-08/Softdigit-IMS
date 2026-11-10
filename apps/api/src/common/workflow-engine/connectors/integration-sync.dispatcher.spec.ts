@@ -78,6 +78,12 @@ describe('IntegrationSyncDispatcher', () => {
     const zoho = setup({ claimed: [sync({ path: null, body: null, options: { taxes } })], connection: { name: 'books', kind: 'ZOHO_BOOKS' } });
     await zoho.dispatcher.dispatchDue(NOW);
     expect((zoho.outbox.emit.mock.calls[0] as unknown[])[1]).toMatchObject({ payload: { actionType: 'zoho.invoice.sync', params: { connection: 'books', taxes }, syncId: sync().id, invoiceId: 'inv-0' } });
+    expect(zoho.tx.invoiceHeader.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.not.objectContaining({ shopId: expect.anything() }) }));
+    // Naming shops: only their invoices are read.
+    const shopIds = ['55555555-5555-4555-8555-555555555551'];
+    const shops = setup({ claimed: [sync({ path: null, body: null, options: { taxes, shopIds } })], connection: { name: 'books', kind: 'ZOHO_BOOKS' } });
+    await shops.dispatcher.dispatchDue(NOW);
+    expect(shops.tx.invoiceHeader.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ shop: { companyId: sync().company_id }, shopId: { in: shopIds } }) }));
   });
 
   it('runs again on the next tick when a batch was full, to catch up', async () => {
