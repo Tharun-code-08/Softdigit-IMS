@@ -8,6 +8,9 @@ const COMPANY = '00000000-0000-4000-8000-000000000001';
 const CONNECTION = '00000000-0000-4000-8000-0000000000aa';
 const INVOICE = '00000000-0000-4000-8000-0000000000f1';
 const CUSTOMER = '00000000-0000-4000-8000-0000000000d1';
+const SHOP = '00000000-0000-4000-8000-0000000000c1';
+const OTHER_SHOP = '00000000-0000-4000-8000-0000000000c2';
+const SYNC = '00000000-0000-4000-8000-0000000000e1';
 const P1 = '00000000-0000-4000-8000-0000000000b1';
 const P2 = '00000000-0000-4000-8000-0000000000b2';
 const NOW = new Date('2026-11-10T10:00:00Z');
@@ -40,6 +43,7 @@ function setup(
     links?: Row[];
     busy?: boolean;
     sync?: { connectionId: string; entity: string; options: unknown } | null;
+    shops?: { taxId: string | null }[];
   } = {},
 ) {
   const rows: Row[] = [...(opts.links ?? [])];
@@ -100,6 +104,7 @@ function setup(
     invoiceHeader: {
       findFirst: jest.fn(async () => ({
         id: INVOICE,
+        shopId: SHOP,
         invoiceNumber: 'INV-0042',
         invoiceDate: new Date('2026-11-09T00:00:00Z'),
         dueDate: null,
@@ -139,6 +144,7 @@ function setup(
       }),
     },
     integrationSync: { findFirst: jest.fn(async () => opts.sync ?? null) },
+    shop: { findMany: jest.fn(async () => opts.shops ?? [{ taxId: TN }]) },
   };
   const access: ZohoAccess = { apiRoot: 'https://www.zohoapis.in/books/v3', organizationId: '600', token: async () => '1000.t' };
   const action = new ZohoInvoiceSyncAction(
@@ -216,7 +222,6 @@ describe('ZohoInvoiceSyncAction', () => {
   });
 
   it("uses the sync's tax map as it is when it runs, so a run retried after a missing rate is added goes", async () => {
-    const SYNC = '00000000-0000-4000-8000-0000000000e1';
     const fixed = setup({ taxes: {}, sync: { connectionId: CONNECTION, entity: 'invoice', options: { taxes: { 'intra:18': '9001' } } } });
     expect((await fixed.run({ syncId: SYNC })).detail).toBe('zoho: created INV-0042, marked it sent');
     expect(fixed.made().body).toMatchObject({ line_items: [expect.objectContaining({ tax_id: '9001' }), expect.anything()] });
@@ -224,6 +229,29 @@ describe('ZohoInvoiceSyncAction', () => {
     const moved = setup({ taxes: {}, sync: { connectionId: '00000000-0000-4000-8000-0000000000ab', entity: 'invoice', options: { taxes: { 'intra:18': '7777' } } } });
     expect((await moved.run({ syncId: SYNC })).performed).toBe(false);
     expect(moved.calls()).toEqual(['GET /invoices']);
+  });
+
+  it("sends only the shops the sync names, and nothing new while the company's shops are under more than one GSTIN", async () => {
+    const taxes = { 'intra:18': '9001' };
+    const other = setup({ sync: { connectionId: CONNECTION, entity: 'invoice', options: { taxes, shopIds: [OTHER_SHOP] } } });
+    expect(await other.run({ syncId: SYNC })).toEqual({ performed: true, detail: 'zoho: INV-0042 is of a shop this sync does not send; not sent' });
+    expect(other.calls()).toEqual(['GET /invoices']);
+
+    // A sync naming no shops, for a company with shops in Tamil Nadu and Karnataka: one organization would mix two GSTINs.
+    const twoStates = [{ taxId: TN }, { taxId: ' 29abcde1234f1z5 ' }, { taxId: null }];
+    const mixed = setup({ shops: twoStates });
+    expect(await mixed.run()).toEqual({
+      performed: false,
+      retryable: false,
+      detail: "zoho: INV-0042: this company's shops are under more than one GSTIN (29ABCDE1234F1Z5, 33AAAPL1234C1ZV): name the shops of one in the sync, as a Zoho Books organization keeps one GSTIN's books",
+    });
+    expect(mixed.calls()).toEqual(['GET /invoices']);
+
+    // Naming its shop, it goes; and an invoice already in Zoho is followed whatever the shops.
+    const named = setup({ shops: twoStates, sync: { connectionId: CONNECTION, entity: 'invoice', options: { taxes, shopIds: [SHOP] } } });
+    expect((await named.run({ syncId: SYNC })).detail).toBe('zoho: created INV-0042, marked it sent');
+    const followed = setup({ shops: twoStates, status: 'PARTIALLY_PAID', paid: 50, links: [linked()], zoho: {} });
+    expect((await followed.run()).detail).toBe('zoho: INV-0042 is in Zoho Books, recorded 50.00 paid');
   });
 
   it("sends an inter-state invoice under the inter-state taxes to the customer's state, and an intra-state one to the shop's", async () => {

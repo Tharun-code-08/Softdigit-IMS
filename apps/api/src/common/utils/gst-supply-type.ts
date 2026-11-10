@@ -18,6 +18,11 @@ export function resolveGstSupplyType(args: {
   return shopCode !== customerCode ? GstSupplyType.INTER_STATE : GstSupplyType.INTRA_STATE;
 }
 
+/** The distinct GSTINs of these shops (trimmed, upper case, sorted); a shop without one adds none. */
+export function shopGstins(shops: readonly { taxId?: string | null }[]): string[] {
+  return [...new Set(shops.map((s) => s.taxId?.trim().toUpperCase() ?? '').filter(Boolean))].sort();
+}
+
 export function isInterStateSupply(supplyType: GstSupplyType): boolean {
   return supplyType === GstSupplyType.INTER_STATE;
 }

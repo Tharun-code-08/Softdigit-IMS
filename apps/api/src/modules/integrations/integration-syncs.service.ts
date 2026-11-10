@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, Prisma, type IntegrationSync } from '@prisma/client';
 import { requireTenantCompanyId } from '../../common/config/config-resolver.service';
+import { shopGstins } from '../../common/utils/gst-supply-type';
 import { assertIntegrationLimit, syncLimit } from '../../common/integrations/integration-limits';
 import { SHOPIFY_LOCATION_ID } from '../../common/integrations/shopify/shopify-catalog';
 import type { RequestUser } from '../../common/types/request-user';
@@ -31,8 +32,13 @@ export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order';
  */
 export type StockSyncOptions = { shopId: string; locationId: string };
 export type ShopSyncOptions = { shopId: string };
-/** A Zoho Books invoice sync's tax map: "intra:18" or "inter:18" (the supply and the GST rate) to a Zoho tax id. */
-export type ZohoInvoiceSyncOptions = { taxes: Record<string, string> };
+/**
+ * A Zoho Books invoice sync's settings: its tax map, "intra:18" or "inter:18" (the supply and the GST
+ * rate) to a Zoho tax id; and the shops whose invoices it sends, every shop when none are named.
+ */
+export type ZohoInvoiceSyncOptions = { taxes: Record<string, string>; shopIds?: string[] };
+/** At most this many shops in a Zoho Books invoice sync's filter. */
+export const ZOHO_SYNC_MAX_SHOPS = 50;
 export type OrderSyncOptions = ShopSyncOptions;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -64,9 +70,9 @@ const invalid = (code: string, message: string) => new BadRequestException({ cod
  */
 export function zohoInvoiceOptions(options: unknown): ZohoInvoiceSyncOptions {
   const shape =
-    'A Zoho Books invoice sync needs options { taxes }: for each GST rate, "intra:18" and "inter:18" to the Zoho tax to use (GET /integrations/connections/:name/zoho-taxes)';
+    'A Zoho Books invoice sync needs options { taxes, shopIds? }: for each GST rate, "intra:18" and "inter:18" to the Zoho tax to use (GET /integrations/connections/:name/zoho-taxes)';
   if (!options || typeof options !== 'object' || Array.isArray(options)) throw invalid('BAD_SYNC', shape);
-  const { taxes, ...rest } = options as Record<string, unknown>;
+  const { taxes, shopIds, ...rest } = options as Record<string, unknown>;
   if (Object.keys(rest).length) throw invalid('BAD_SYNC', `options has no setting ${Object.keys(rest).join(', ')}`);
   if (!taxes || typeof taxes !== 'object' || Array.isArray(taxes)) throw invalid('BAD_SYNC', shape);
   const entries = Object.entries(taxes as Record<string, unknown>);
@@ -78,7 +84,13 @@ export function zohoInvoiceOptions(options: unknown): ZohoInvoiceSyncOptions {
     if (typeof value !== 'string' || !/^\d{1,32}$/.test(value)) throw invalid('BAD_SYNC', `options.taxes["${key}"] must be a Zoho tax id`);
     map[`${m[1]}:${Number(Number(m[2]).toFixed(4))}`] = value;
   }
-  return { taxes: map };
+  if (shopIds === undefined || shopIds === null) return { taxes: map };
+  if (!Array.isArray(shopIds) || !shopIds.length || shopIds.some((id) => typeof id !== 'string' || !UUID.test(id))) {
+    throw invalid('BAD_SYNC', "options.shopIds must list this company's shops by id (leave it out for every shop)");
+  }
+  const ids = [...new Set((shopIds as string[]).map((id) => id.toLowerCase()))];
+  if (ids.length > ZOHO_SYNC_MAX_SHOPS) throw invalid('BAD_SYNC', `options.shopIds takes at most ${ZOHO_SYNC_MAX_SHOPS} shops`);
+  return { taxes: map, shopIds: ids };
 }
 
 /**
@@ -106,8 +118,11 @@ export class IntegrationSyncsService {
     return row;
   }
 
-  /** Checks a definition as it will be stored, and resolves its connection. */
-  private async validate(companyId: string, input: Required<Pick<SyncInput, 'connection' | 'intervalMinutes'>> & SyncInput, selfId?: string) {
+  /**
+   * Checks a definition as it will be stored, and resolves its connection. A Zoho Books invoice sync's
+   * shops are checked when its definition is new or changes, so it can always be switched off.
+   */
+  private async validate(companyId: string, input: Required<Pick<SyncInput, 'connection' | 'intervalMinutes'>> & SyncInput, selfId?: string, definitionChanged = true) {
     const connection = await this.prisma.integrationConnection.findUnique({ where: { companyId_name: { companyId, name: input.connection } }, select: { id: true, name: true, kind: true } });
     if (!connection) throw invalid('UNKNOWN_CONNECTION', `No connection named ${input.connection}`);
     const allowed = SYNC_ENTITIES[connection.kind] ?? [];
@@ -137,9 +152,33 @@ export class IntegrationSyncsService {
       if (other) throw invalid('BAD_SYNC', `A WooCommerce store keeps one stock count per product, and sync ${other.name} already sends this store's stock`);
     } else if (entity === 'stock') options = await this.stockOptions(companyId, input.options);
     else if (entity === 'order') options = await this.shopOption(companyId, input.options, 'An order sync needs options { shopId }: the shop its sales orders are made in');
-    else if (entity === 'invoice' && connection.kind === 'ZOHO_BOOKS') options = zohoInvoiceOptions(input.options);
+    else if (entity === 'invoice' && connection.kind === 'ZOHO_BOOKS') {
+      options = zohoInvoiceOptions(input.options);
+      if (definitionChanged) options = await this.zohoShops(companyId, options);
+    }
     else if (input.options != null) throw invalid('BAD_SYNC', 'options are for a stock or order sync, or a Zoho Books invoice sync, only');
     return { entity, connection: { id: connection.id, name: connection.name }, options };
+  }
+
+  /**
+   * A Zoho Books invoice sync's shops: each one of the company's, and all under one GSTIN, since a Zoho
+   * organization keeps one GST registration's books. Without a filter, the company's shops must be.
+   */
+  private async zohoShops(companyId: string, options: ZohoInvoiceSyncOptions): Promise<ZohoInvoiceSyncOptions> {
+    const shops = await this.prisma.shop.findMany({ where: { companyId }, select: { id: true, taxId: true } });
+    const unknown = (options.shopIds ?? []).filter((id) => !shops.some((s) => s.id === id));
+    if (unknown.length) throw invalid('BAD_SYNC', `options.shopIds names ${unknown.join(', ')}, not one of this company's shops`);
+    const chosen = options.shopIds ? shops.filter((s) => options.shopIds!.includes(s.id)) : shops;
+    const gstins = shopGstins(chosen);
+    if (gstins.length > 1) {
+      throw invalid(
+        'BAD_SYNC',
+        options.shopIds
+          ? `options.shopIds names shops under more than one GSTIN (${gstins.join(', ')}), and a Zoho Books organization keeps one GSTIN's books`
+          : `This company's shops are under more than one GSTIN (${gstins.join(', ')}): name the shops of one in options.shopIds, as a Zoho Books organization keeps one GSTIN's books`,
+      );
+    }
+    return options;
   }
 
   /** A sync's shop (one of the company's): where an order sync's sales orders are made, or whose stock a WooCommerce stock sync sends. */
@@ -211,6 +250,7 @@ export class IntegrationSyncsService {
     const entityAfter = input.entity ?? before.entity;
     // A Zoho tax map names one organization's taxes: it stays only with the same invoice sync and connection.
     const keepsTaxes = entityAfter === 'invoice' && before.entity === 'invoice' && (input.connection === undefined || input.connection === before.connection.name);
+    const definitionChanged = ['connection', 'entity', 'path', 'body', 'options'].some((k) => input[k as keyof SyncInput] !== undefined);
     // Checked as it will be stored: changed fields, else the current ones. Options go with a stock, order or Zoho Books invoice sync.
     const { entity, connection, options } = await this.validate(
       before.companyId,
@@ -229,8 +269,8 @@ export class IntegrationSyncsService {
               : null,
       },
       before.id,
+      definitionChanged,
     );
-    const definitionChanged = ['connection', 'entity', 'path', 'body', 'options'].some((k) => input[k as keyof SyncInput] !== undefined);
     const row = await this.prisma.integrationSync.update({
       where: { id: before.id },
       data: {

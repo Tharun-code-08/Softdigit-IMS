@@ -27,8 +27,23 @@ type Draft = {
   path: string;
   /** A Zoho Books invoice sync's tax map: "intra:18" or "inter:18" to a Zoho tax id. */
   taxes: Record<string, string>;
+  /** A Zoho Books invoice sync's shops; none for every shop. */
+  shopIds: string[];
 };
-const EMPTY: Draft = { name: '', connection: '', entity: '', intervalMinutes: '15', startFrom: 'now', shopId: '', locationId: '', path: '', taxes: {} };
+const EMPTY: Draft = { name: '', connection: '', entity: '', intervalMinutes: '15', startFrom: 'now', shopId: '', locationId: '', path: '', taxes: {}, shopIds: [] };
+
+/**
+ * Why a Zoho Books invoice sync's shops cannot all go to one organization, which keeps one GSTIN's
+ * books: their GSTINs, when there is more than one. None chosen means every shop.
+ */
+export function zohoShopsProblem(shops: readonly { id: string; taxId?: string | null }[], chosen: readonly string[]): string | null {
+  const selected = chosen.length ? shops.filter((s) => chosen.includes(s.id)) : shops;
+  const gstins = [...new Set(selected.map((s) => s.taxId?.trim().toUpperCase() ?? '').filter(Boolean))].sort();
+  if (gstins.length < 2) return null;
+  return chosen.length
+    ? `These shops are under more than one GSTIN (${gstins.join(', ')}); a Zoho Books organization keeps one GSTIN's books.`
+    : `This company's shops are under more than one GSTIN (${gstins.join(', ')}): choose the shops of one.`;
+}
 
 /** GST's rates: those since September 2025 (5, 18, 40), and those before (12, 28), so older invoices map too. */
 const GST_RATES = [0, 5, 12, 18, 28, 40];
@@ -66,8 +81,8 @@ export function syncBody(d: Draft, kind: Connection['kind']): Record<string, unk
     // A Shopify stock sync names its location; a WooCommerce store keeps one count per product.
     ...(entity === 'stock' ? { options: kind === 'SHOPIFY' ? { shopId: d.shopId, locationId: d.locationId } : { shopId: d.shopId } } : {}),
     ...(entity === 'order' ? { options: { shopId: d.shopId } } : {}),
-    // A Zoho Books invoice sync names the Zoho tax for each GST rate.
-    ...(kind === 'ZOHO_BOOKS' && entity === 'invoice' ? { options: { taxes: d.taxes } } : {}),
+    // A Zoho Books invoice sync names the Zoho tax for each GST rate, and the shops it sends, if not every shop.
+    ...(kind === 'ZOHO_BOOKS' && entity === 'invoice' ? { options: { taxes: d.taxes, ...(d.shopIds.length ? { shopIds: d.shopIds } : {}) } } : {}),
   };
 }
 
@@ -165,13 +180,15 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
   const needsShop = entity === 'stock' || entity === 'order';
   const needsLocation = entity === 'stock' && kind === 'SHOPIFY';
   const needsTaxes = kind === 'ZOHO_BOOKS' && entity === 'invoice';
+  const shopsProblem = needsTaxes ? zohoShopsProblem(shops.data ?? [], draft.shopIds) : null;
+  const toggleShop = (id: string) => setDraft((d) => ({ ...d, shopIds: d.shopIds.includes(id) ? d.shopIds.filter((x) => x !== id) : [...d.shopIds, id] }));
   const ready =
     draft.name.trim() &&
     connection &&
     Number(draft.intervalMinutes) >= 5 &&
     (!needsShop || draft.shopId) &&
     (!needsLocation || draft.locationId) &&
-    (!needsTaxes || Object.keys(draft.taxes).length > 0);
+    (!needsTaxes || (Object.keys(draft.taxes).length > 0 && !shopsProblem));
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className={needsTaxes ? 'max-w-2xl' : 'max-w-lg'}>
@@ -249,6 +266,22 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
                 </SelectContent>
               </Select>
             </div>
+          )}
+          {needsTaxes && (
+            <fieldset className="space-y-1.5">
+              <legend className="text-sm font-medium">Invoices of</legend>
+              <p className="text-xs text-muted-foreground">The shops whose invoices go to this organization; none chosen sends every shop's. A Zoho Books organization keeps one GSTIN's books.</p>
+              <div className="max-h-32 space-y-1 overflow-y-auto rounded-md border p-2">
+                {(shops.data ?? []).map((s) => (
+                  <label key={s.id} className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={draft.shopIds.includes(s.id)} onChange={() => toggleShop(s.id)} />
+                    <span>{s.shopName}</span>
+                    <span className="text-xs text-muted-foreground">{s.taxId?.trim() || 'no GSTIN'}</span>
+                  </label>
+                ))}
+              </div>
+              {shopsProblem && <p className="text-sm text-destructive">{shopsProblem}</p>}
+            </fieldset>
           )}
           {needsTaxes && (
             <div className="space-y-1.5">
