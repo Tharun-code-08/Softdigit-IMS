@@ -157,6 +157,7 @@ describe('what the forms send', () => {
     expect(syncBody({ ...draft, connection: 'woo', entity: '' }, 'WOOCOMMERCE')).toEqual({ connection: 'woo', entity: 'product', intervalMinutes: 30, startFrom: 'all' });
     expect(syncBody({ ...draft, connection: 'woo', entity: 'stock' }, 'WOOCOMMERCE')).toEqual({ connection: 'woo', entity: 'stock', intervalMinutes: 30, startFrom: 'all', options: { shopId: 's1' } });
     expect(syncBody({ ...draft, connection: 'woo', entity: 'order' }, 'WOOCOMMERCE')).toMatchObject({ entity: 'order', options: { shopId: 's1' } });
+    expect(syncBody({ ...draft, connection: 'woo', entity: 'invoice' }, 'WOOCOMMERCE')).toEqual({ connection: 'woo', entity: 'invoice', intervalMinutes: 30, startFrom: 'all' });
   });
 
   it('only a run that failed or gave up can run again', () => {

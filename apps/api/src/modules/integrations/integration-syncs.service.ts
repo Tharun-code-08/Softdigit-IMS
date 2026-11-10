@@ -19,7 +19,7 @@ import { plaintextCredentialFindings, SECRET_NAME } from '../secret-vault/secret
 export const SYNC_ENTITIES: Readonly<Record<string, readonly SyncEntity[]>> = {
   REST: ['invoice'],
   SHOPIFY: ['product', 'stock', 'order', 'invoice'],
-  WOOCOMMERCE: ['product', 'stock', 'order'],
+  WOOCOMMERCE: ['product', 'stock', 'order', 'invoice'],
 };
 export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order';
 

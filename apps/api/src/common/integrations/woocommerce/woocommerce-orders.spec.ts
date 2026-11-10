@@ -10,6 +10,7 @@ const rawOrder = (id: number, over: Record<string, unknown> = {}) => ({
   number: String(id),
   status: 'processing',
   created_via: 'checkout',
+  payment_method: 'cod',
   currency: 'INR',
   date_created_gmt: '2026-11-09T08:00:00',
   date_modified_gmt: '2026-11-09T08:05:00',
@@ -45,7 +46,7 @@ describe('ordersChangedSince', () => {
       order: 'asc',
       per_page: String(WOO_ORDERS_PER_PAGE),
       page: '1',
-      _fields: 'id,number,status,created_via,currency,date_created_gmt,date_modified_gmt,customer_id,billing,line_items',
+      _fields: 'id,number,status,created_via,payment_method,currency,date_created_gmt,date_modified_gmt,customer_id,billing,line_items',
       modified_after: '2026-11-09T07:59:59',
       dates_are_gmt: 'true',
     });
@@ -57,6 +58,7 @@ describe('ordersChangedSince', () => {
           number: '1001',
           status: 'processing',
           createdVia: 'checkout',
+          paymentMethod: 'cod',
           currency: 'INR',
           createdAt: '2026-11-09T08:00:00.000Z',
           modifiedAt: '2026-11-09T08:05:00.000Z',
@@ -96,6 +98,7 @@ describe('skipReason and lineAmounts', () => {
     number: '1',
     status: 'processing',
     createdVia: 'checkout',
+    paymentMethod: 'cod',
     currency: 'INR',
     createdAt: '2026-11-09T08:00:00.000Z',
     modifiedAt: '2026-11-09T08:00:00.000Z',
@@ -108,6 +111,8 @@ describe('skipReason and lineAmounts', () => {
   it('skips orders SoftdigitIMS made, statuses that are not a sale, and orders with no line with a SKU', () => {
     expect(skipReason(order())).toBeNull();
     expect(skipReason(order({ createdVia: 'softdigit-ims' }))).toBe('made by SoftdigitIMS');
+    // Before WooCommerce 9.9 a REST order's created_via is always "rest-api": the payment method says it.
+    expect(skipReason(order({ createdVia: 'rest-api', paymentMethod: 'softdigit-ims' }))).toBe('made by SoftdigitIMS');
     expect(skipReason(order({ status: 'refunded' }))).toBe('status refunded');
     expect(skipReason(order({ lines: [{ sku: null, name: 'Gift wrap', quantity: 1, total: 20, totalTax: 0 }] }))).toBe('no line with a SKU');
   });

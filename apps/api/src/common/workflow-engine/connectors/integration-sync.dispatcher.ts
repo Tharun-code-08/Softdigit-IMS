@@ -8,6 +8,7 @@ import { FeatureFlagsService } from '../ops/feature-flags.service';
 import { CONNECTOR_EVENT } from './connector-runner.consumer';
 import { SHOPIFY_INVOICE_ACTION } from '@/common/integrations/shopify/shopify-invoice-orders';
 import { SHOPIFY_ORDERS_ACTION } from '@/common/integrations/shopify/shopify-orders';
+import { WOO_INVOICE_ACTION } from '@/common/integrations/woocommerce/woocommerce-invoice-orders';
 import { WOO_ORDERS_ACTION } from '@/common/integrations/woocommerce/woocommerce-orders';
 import { SHOPIFY_INVENTORY_ACTION, SHOPIFY_PRODUCT_ACTION } from './shopify-actions';
 import { WOO_INVENTORY_ACTION, WOO_PRODUCT_ACTION } from './woocommerce-actions';
@@ -61,12 +62,12 @@ const stockOptions = (sync: DueSync) => (sync.options ?? {}) as { shopId?: strin
 const NOTHING_CHANGED: Changed[] = [];
 
 const SOURCES: Record<string, Source> = {
-  // Invoices: to a REST connection as webhooks with the sync's path and body template; to Shopify as orders.
+  // Invoices: to a REST connection as webhooks with the sync's path and body template; to Shopify or WooCommerce as orders.
   invoice: {
     noun: 'invoice(s)',
     action: (sync, connection, kind) =>
-      kind === 'SHOPIFY'
-        ? { actionType: SHOPIFY_INVOICE_ACTION, params: { connection } }
+      kind === 'SHOPIFY' || kind === 'WOOCOMMERCE'
+        ? { actionType: kind === 'SHOPIFY' ? SHOPIFY_INVOICE_ACTION : WOO_INVOICE_ACTION, params: { connection } }
         : {
             actionType: 'webhook',
             params: { connection, ...(sync.path ? { path: sync.path } : {}), ...(sync.body ? { body: sync.body as Record<string, unknown> } : {}) },
