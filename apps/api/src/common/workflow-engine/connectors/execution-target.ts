@@ -1,3 +1,5 @@
+import { isConnectorAction } from '@/common/integrations/integration-versions';
+
 /** Where a connector action was sent, as recorded on its execution row (#195). */
 export interface ExecutionTarget {
   /** The saved integration connection the node names, if it names one. */
@@ -14,8 +16,8 @@ const NONE: ExecutionTarget = { connection: null, target: null };
 
 /** Records only what is safe to show in the execution history: never a query string or a secret. */
 export function executionTarget(actionType: string, params: Readonly<Record<string, unknown>> | undefined): ExecutionTarget {
-  // A Shopify or WooCommerce sync (#195): its connection, and for Shopify stock the location it sets.
-  if ((actionType.startsWith('shopify.') || actionType.startsWith('woocommerce.') || actionType.startsWith('zoho.')) && params && typeof params.connection === 'string') {
+  // An adapter's sync (#195): its connection, and for Shopify stock the location it sets.
+  if (actionType !== 'webhook' && isConnectorAction(actionType) && params && typeof params.connection === 'string') {
     return { connection: params.connection.slice(0, 64), target: typeof params.locationId === 'string' ? params.locationId.slice(0, 100) : null };
   }
   if (actionType !== 'webhook' || !params) return NONE;

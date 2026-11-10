@@ -106,6 +106,19 @@ describe('Integration connections (e2e)', () => {
     process.env.CONNECTION_TEST_LIMIT_PER_MINUTE = saved.limit;
   });
 
+  it('names the versions the hub speaks: its API, the webhook contract, each adapter and each connector action', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const t = await seedWorkflowMasterData(app);
+    const v = unwrap<{ api: unknown; webhook: unknown; adapters: Record<string, { version: string }>; actions: { type: string; version: number; executable: boolean }[] }>(
+      (await authed(app, t.token).get('/api/v1/integrations/versions').expect(200)).body,
+    );
+    expect(v.api).toEqual({ version: 'v1', basePath: '/api/v1/integrations' });
+    expect(v.webhook).toEqual({ version: 1, header: 'X-SoftdigitIMS-Webhook-Version' });
+    expect(v.adapters).toMatchObject({ SHOPIFY: { version: SHOPIFY_API_VERSION }, WOOCOMMERCE: { version: 'v3' }, ZOHO_BOOKS: { version: 'v3' } });
+    expect(v.actions).toEqual(expect.arrayContaining([{ type: 'webhook', version: 1, executable: true }, { type: 'zoho.invoice.sync', version: 1, executable: true }]));
+    expect(v.actions.map((a) => a.type)).not.toContain('crm.update');
+  });
+
   it('lets a workflow webhook target a saved connection, which must exist for that company', async () => {
     if (!E2E_DB_ENABLED) return;
     const a = await seedWorkflowMasterData(app);
@@ -148,6 +161,7 @@ describe('Integration connections (e2e)', () => {
     const staff = authed(app, (await login(app, email, 'E2eStaff@12345')).accessToken);
     await staff.get('/api/v1/integrations/connections').expect(403);
     await staff.post('/api/v1/integrations/connections/shared/test').expect(403);
+    await staff.get('/api/v1/integrations/versions').expect(403);
 
     await authed(app, a.token).patch('/api/v1/integrations/connections/shared').send({ testPath: '/health' }).expect(200);
     await authed(app, a.token).patch('/api/v1/integrations/connections/shared').send({ headers: { Cookie: 'session=abc' } }).expect(400);

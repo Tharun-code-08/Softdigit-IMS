@@ -18,6 +18,9 @@ export const ZOHO_BOOKS_DOMAINS: Readonly<Record<string, string>> = {
   'www.zohoapis.ae': 'https://accounts.zoho.ae',
 };
 
+/** The Zoho Books API version the client speaks, in every API root. */
+export const ZOHO_BOOKS_API_VERSION = 'v3';
+
 /** An organization's API root, the only base URL a Zoho Books connection takes: https://www.zohoapis.{dc}/books/v3. */
 export const ZOHO_BOOKS_URL = /^https:\/\/(www\.zohoapis\.(?:com|eu|in|com\.au|jp|ca|sa|ae))\/books\/v3\/?$/;
 

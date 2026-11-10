@@ -1,4 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { WEBHOOK_PAYLOAD_VERSION, WEBHOOK_VERSION_HEADER } from '@/common/integrations/integration-versions';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ActionSpec } from '../graph/graph-types';
 import { AssistantService } from '../assistant/assistant.service';
@@ -131,7 +132,7 @@ export class WebhookAction implements WorkflowAction {
   /** The body to send: the node's template filled in for this run, else the workflow context. */
   private async payload(params: Readonly<Record<string, unknown>> | undefined, ctx: ActionContext): Promise<unknown> {
     const template = params?.body;
-    if (!template || typeof template !== 'object' || Array.isArray(template)) return { event: 'workflow.action', context: ctx };
+    if (!template || typeof template !== 'object' || Array.isArray(template)) return { version: WEBHOOK_PAYLOAD_VERSION, event: 'workflow.action', context: ctx };
     const roots = templateRoots(template);
     const run: TemplateRun = { ...ctx };
     const values = this.fields ? await this.fields(run, roots) : {};
@@ -186,6 +187,8 @@ export class WebhookAction implements WorkflowAction {
         ...(await this.resolveHeaders(target.headers, ctx)),
         // Attribution: which tenant and run sent this, for the receiver and for support.
         ...(ctx.correlationId ? { 'X-Correlation-Id': ctx.correlationId } : {}),
+        // The delivery contract's version (#195), whatever the body: a receiver can refuse one it does not know.
+        [WEBHOOK_VERSION_HEADER]: String(WEBHOOK_PAYLOAD_VERSION),
       };
     } catch (err) {
       // Never retried: a missing secret or vault needs a person, and the value is never echoed.

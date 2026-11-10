@@ -67,7 +67,9 @@ describe('WebhookAction', () => {
     expect(res.performed).toBe(true);
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toBe('https://hook.test/x');
-    expect(init).toMatchObject({ method: 'POST', redirect: 'manual', headers: expect.objectContaining({ 'X-Correlation-Id': 'corr-1' }) });
+    expect(init).toMatchObject({ method: 'POST', redirect: 'manual', headers: expect.objectContaining({ 'X-Correlation-Id': 'corr-1', 'X-SoftdigitIMS-Webhook-Version': '1' }) });
+    // The default body says which version of the delivery contract it is.
+    expect(JSON.parse((init as { body: string }).body)).toMatchObject({ version: 1, event: 'workflow.action', context: expect.objectContaining({ correlationId: 'corr-1' }) });
   });
 
   it('blocks an unallowlisted or private destination without any request', async () => {
@@ -170,7 +172,9 @@ describe('WebhookAction', () => {
       { url: 'https://hook.test/x', body: { number: '{{invoice.number}}', due: '{{invoice.balance}}', ref: '{{workflow.key}}/{{correlationId}}' } },
     );
     expect(res.performed).toBe(true);
+    // A template's body is the template's alone; the version goes in the header.
     expect(JSON.parse((fetchMock.mock.calls[0][1] as { body: string }).body)).toEqual({ number: 'INV-7', due: 41.5, ref: 'invoice-dunning/c-1' });
+    expect((fetchMock.mock.calls[0][1] as { headers: Record<string, string> }).headers).toMatchObject({ 'X-SoftdigitIMS-Webhook-Version': '1' });
     expect(fields).toHaveBeenCalledWith(expect.objectContaining({ invoiceId: 'inv-1' }), new Set(['invoice']));
 
     // Without a template, the workflow context goes as before.
