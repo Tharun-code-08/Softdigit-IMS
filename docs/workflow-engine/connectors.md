@@ -142,7 +142,7 @@ How a run works:
 
 Anyone with `api:manage` has an **Integrations** tab in Settings. It covers:
 - the connections, with their last test and last run;
-- adding a REST, Shopify or WooCommerce connection, whose credentials are chosen from the vault;
+- adding a REST, Shopify, WooCommerce or Zoho Books connection, whose credentials are chosen from the vault, and giving a Zoho Books connection its grant code;
 - the vault's secrets, by name only, which can be added, replaced or deleted;
 - the syncs, which can be added (a Shopify stock sync picks its location from the store), switched on or off, run now, sent again from the start, or deleted;
 - the history of runs, with retry for those that failed.
@@ -332,6 +332,44 @@ An invoice sync makes each issued SoftdigitIMS invoice a **WooCommerce order**, 
   - A newer claim is another run in flight: the run is retried.
   - The order's id replaces the claim once it is made.
 - **Stock.** WooCommerce takes stock for an order on hold or completed, for products that manage it, and gives it back when the order is cancelled. So after making or cancelling the order, its products are set again to what the store may sell, where the connection's stock sync sends the invoice's shop.
+
+## Zoho Books connections (#195)
+
+A connection of `kind: "ZOHO_BOOKS"` is one Zoho Books organization's API, v3.
+- **Base URL.** It is the organization's data-centre API root: `https://www.zohoapis.{com, eu, in, com.au, jp, ca, sa or ae}/books/v3`.
+  - Each data centre has its own Zoho Accounts server for OAuth, which follows from the root, per Zoho's `/oauth/serverinfo`: `accounts.zoho.in` for `.in`, `accounts.zohocloud.ca` for `.ca`, and so on.
+  - China (`.com.cn`) has no Accounts server in that list, so it isn't offered.
+- **Settings.** `auth: { type: "zoho_oauth", organizationId, clientId, clientSecret: "{{secret:NAME}}", refreshToken: "{{secret:NAME}}" }`.
+  - The organization ID is sent with every call, as Zoho Books requires (Zoho Books → Manage Organizations, or `GET /organizations`).
+  - The client secret and the refresh token are always vault references. The client ID may be plain.
+
+**Setting it up**
+1. In Zoho's API console, make a **Self Client**. Store its client secret in the vault.
+2. Add the connection. Its `refreshToken` names the vault secret the refresh token will be kept in, which need not exist yet.
+3. In the Self Client, **Generate Code** with the scopes the syncs need. The test needs `ZohoBooks.settings.READ`.
+4. Give the code to `POST /integrations/connections/:name/zoho-grant { code }`, or use Grant on the connection's row in Settings → Integrations.
+   - The code works once and lasts only minutes.
+   - It is exchanged at the Accounts server (`grant_type=authorization_code`). The refresh token Zoho answers with goes into the named vault secret, as a new version when it exists.
+   - The code is never stored, and the exchange is audited.
+
+**How it runs**
+- **Tokens.** An access token comes from the refresh token (`grant_type=refresh_token`) and is cached in the process for its hour.
+  - Zoho lets a refresh token make 10 access tokens in 10 minutes and keep 15 alive, so tokens are reused, never fetched per call.
+  - When Zoho refuses one (401), the connector drops it and fetches a fresh one, once.
+- **Credentials in the body, never the URL.** Zoho's pages show the token request's parameters in the query string. Zoho's own SDKs send the client id, secret, refresh token and code in the form body, and so does the connector.
+- **Calls** carry `Authorization: Zoho-oauthtoken {token}`, as Zoho's reference requires, and `organization_id`. No redirect is followed.
+- **Egress.** The API host (`www.zohoapis.in`) and the Accounts server (`accounts.zoho.in`) must both be on `WEBHOOK_EGRESS_ALLOWED_HOSTS`. The check runs before any secret is revealed.
+- **Test.** `POST /integrations/connections/:name/test` finds the organization among those the token's user can reach: `Zoho Books Acme Traders (organization 60012345, PROFESSIONAL plan); currency INR`.
+- **Failures** carry Zoho's `code` and `message` (`1002: Invoice does not exist.`).
+  - Retried: the per-minute and concurrent limits (429, codes 44 and 1070), Zoho's own errors (5xx) and network trouble.
+  - Final: the plan's daily limit (429, code 45, which resets the next day) and anything else.
+  - The token endpoint answers a refusal with HTTP 200 and an `error` (`invalid_client`, `invalid_code`). Only its throttle, `Access Denied`, is retried.
+- **Limits.** Zoho Books allows 100 calls a minute per organization, a daily number by plan (1,000 on Free), and 5 or 10 at once.
+- **Settings checks** (400):
+  - `BAD_CONNECTION`: a URL that isn't a data centre's API root, a test path, a header, or no OAuth settings;
+  - `PLAINTEXT_CREDENTIAL`: a secret that isn't a vault reference;
+  - `BAD_AUTH`: the wrong auth type for the kind, or an organization ID that isn't digits.
+- **Only the Zoho Books adapter uses it.** A webhook naming it is refused (`CONNECTION_KIND`). It takes no sync yet.
 
 ## Rules every connector follows
 

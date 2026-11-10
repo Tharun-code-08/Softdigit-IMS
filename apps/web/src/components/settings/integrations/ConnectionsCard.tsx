@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { CONNECTION_KIND_LABELS, integrationKeys, integrationsApi, type Connection, type ConnectionKind } from '@/api/integrations';
+import { CONNECTION_KIND_LABELS, integrationKeys, integrationsApi, ZOHO_DATA_CENTRES, type Connection, type ConnectionKind } from '@/api/integrations';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -40,16 +40,45 @@ type Draft = {
   secret: string;
   /** The vault secret holding a WooCommerce consumer key. */
   keySecret: string;
+  /** A Zoho Books organization: its data centre, its id, and the vault secret its refresh token is kept in. */
+  zohoDc: string;
+  organizationId: string;
+  refreshSecret: string;
 };
 
-const EMPTY: Draft = { kind: 'SHOPIFY', name: '', baseUrl: '', testPath: '', headers: '', shopifyAuth: 'client_credentials', clientId: '', secret: '', keySecret: '' };
+const EMPTY: Draft = {
+  kind: 'SHOPIFY',
+  name: '',
+  baseUrl: '',
+  testPath: '',
+  headers: '',
+  shopifyAuth: 'client_credentials',
+  clientId: '',
+  secret: '',
+  keySecret: '',
+  zohoDc: 'in',
+  organizationId: '',
+  refreshSecret: 'ZOHO_REFRESH_TOKEN',
+};
 
-const URL_PLACEHOLDER: Record<ConnectionKind, string> = { SHOPIFY: 'https://your-store.myshopify.com', WOOCOMMERCE: 'https://shop.example.com', REST: 'https://api.example.com/v1' };
+const URL_PLACEHOLDER: Record<ConnectionKind, string> = {
+  SHOPIFY: 'https://your-store.myshopify.com',
+  WOOCOMMERCE: 'https://shop.example.com',
+  REST: 'https://api.example.com/v1',
+  ZOHO_BOOKS: '',
+};
 
 /** The body PUT /integrations/connections/:name takes for the draft. */
 export function connectionBody(d: Draft): Record<string, unknown> {
   if (d.kind === 'REST') {
     return { kind: 'REST', baseUrl: d.baseUrl.trim(), ...(d.testPath.trim() ? { testPath: d.testPath.trim() } : {}), headers: parseHeaders(d.headers) };
+  }
+  if (d.kind === 'ZOHO_BOOKS') {
+    return {
+      kind: 'ZOHO_BOOKS',
+      baseUrl: `https://www.zohoapis.${d.zohoDc}/books/v3`,
+      auth: { type: 'zoho_oauth', organizationId: d.organizationId.trim(), clientId: d.clientId.trim(), clientSecret: secretRef(d.secret), refreshToken: secretRef(d.refreshSecret) },
+    };
   }
   if (d.kind === 'WOOCOMMERCE') {
     return {
@@ -80,6 +109,7 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
   });
   const shopify = draft.kind === 'SHOPIFY';
   const woocommerce = draft.kind === 'WOOCOMMERCE';
+  const zoho = draft.kind === 'ZOHO_BOOKS';
   const secretSelect = (id: string, value: string, onChange: (name: string) => void) => (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger id={id}>
@@ -94,7 +124,13 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
       </SelectContent>
     </Select>
   );
-  const credentialsGiven = shopify ? Boolean(draft.secret) : woocommerce ? Boolean(draft.secret && draft.keySecret) : true;
+  const credentialsGiven = shopify
+    ? Boolean(draft.secret)
+    : woocommerce
+      ? Boolean(draft.secret && draft.keySecret)
+      : zoho
+        ? Boolean(draft.secret && draft.clientId.trim() && /^\d+$/.test(draft.organizationId.trim()) && draft.refreshSecret.trim())
+        : true;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
@@ -113,6 +149,7 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
                 <SelectContent>
                   <SelectItem value="SHOPIFY">A Shopify store</SelectItem>
                   <SelectItem value="WOOCOMMERCE">A WooCommerce store</SelectItem>
+                  <SelectItem value="ZOHO_BOOKS">A Zoho Books organization</SelectItem>
                   <SelectItem value="REST">Another system's API (webhooks)</SelectItem>
                 </SelectContent>
               </Select>
@@ -122,11 +159,55 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
               <Input id="connection-name" value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder={shopify || woocommerce ? 'shop' : 'erp'} />
             </div>
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="connection-url">{shopify || woocommerce ? 'Store address' : 'Base URL'}</Label>
-            <Input id="connection-url" value={draft.baseUrl} onChange={(e) => set({ baseUrl: e.target.value })} placeholder={URL_PLACEHOLDER[draft.kind]} />
-          </div>
-          {woocommerce ? (
+          {zoho ? (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="zoho-dc">Data centre</Label>
+                <Select value={draft.zohoDc} onValueChange={(zohoDc) => set({ zohoDc })}>
+                  <SelectTrigger id="zoho-dc">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ZOHO_DATA_CENTRES.map((dc) => (
+                      <SelectItem key={dc.value} value={dc.value}>
+                        {dc.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="zoho-org">Organization ID</Label>
+                <Input id="zoho-org" inputMode="numeric" value={draft.organizationId} onChange={(e) => set({ organizationId: e.target.value })} placeholder="60012345" />
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <Label htmlFor="connection-url">{shopify || woocommerce ? 'Store address' : 'Base URL'}</Label>
+              <Input id="connection-url" value={draft.baseUrl} onChange={(e) => set({ baseUrl: e.target.value })} placeholder={URL_PLACEHOLDER[draft.kind]} />
+            </div>
+          )}
+          {zoho ? (
+            <>
+              <p className="text-xs text-muted-foreground">
+                Make a Self Client in Zoho's API console, store its client secret as a vault secret, then add the connection and give it a grant code (Grant, on its row).
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="zoho-client-id">Client ID</Label>
+                  <Input id="zoho-client-id" value={draft.clientId} onChange={(e) => set({ clientId: e.target.value })} placeholder="1000.XXXXXXXX" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="zoho-secret">Client secret (a vault secret)</Label>
+                  {secretSelect('zoho-secret', draft.secret, (secret) => set({ secret }))}
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="zoho-refresh">Keep the refresh token in the vault secret</Label>
+                <Input id="zoho-refresh" value={draft.refreshSecret} onChange={(e) => set({ refreshSecret: e.target.value })} />
+              </div>
+            </>
+          ) : woocommerce ? (
             <>
               <p className="text-xs text-muted-foreground">
                 Make a REST API key with Read/Write access in WooCommerce → Settings → Advanced → REST API, and store its consumer key and consumer secret as two vault
@@ -186,9 +267,53 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={() => create.mutate()} disabled={create.isPending || !draft.name.trim() || !draft.baseUrl.trim() || !credentialsGiven}>
+          <Button onClick={() => create.mutate()} disabled={create.isPending || !draft.name.trim() || (!zoho && !draft.baseUrl.trim()) || !credentialsGiven}>
             {create.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
             Add connection
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Gives a Zoho Books connection a Self Client's grant code, exchanged once for the refresh token the vault keeps. */
+function ZohoGrantDialog({ connection, onOpenChange }: { connection: Connection | null; onOpenChange: (open: boolean) => void }) {
+  const queryClient = useQueryClient();
+  const [code, setCode] = useState('');
+  const close = () => {
+    setCode('');
+    onOpenChange(false);
+  };
+  const grant = useMutation({
+    mutationFn: () => integrationsApi.zohoGrant(connection!.name, code.trim()),
+    onSuccess: (saved) => {
+      toast.success(`Refresh token kept in ${saved.secret} (version ${saved.version}). Test the connection.`);
+      close();
+      void queryClient.invalidateQueries({ queryKey: integrationKeys.secrets });
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'The grant code could not be exchanged')),
+  });
+  return (
+    <Dialog open={connection !== null} onOpenChange={(open) => (open ? undefined : close())}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Grant {connection?.name}</DialogTitle>
+          <DialogDescription>
+            In Zoho's API console, open the Self Client, Generate Code with the scopes the syncs need, and paste the code here within its few minutes. It works once.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-1.5">
+          <Label htmlFor="zoho-grant-code">Grant code</Label>
+          <Input id="zoho-grant-code" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} placeholder="1000.xxxxxxxx.xxxxxxxx" />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={close}>
+            Cancel
+          </Button>
+          <Button onClick={() => grant.mutate()} disabled={grant.isPending || code.trim().length < 10}>
+            {grant.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+            Exchange
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -200,6 +325,7 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
 export function ConnectionsCard({ canChange, secrets }: { canChange: boolean; secrets: string[] }) {
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
+  const [granting, setGranting] = useState<Connection | null>(null);
   const connections = useQuery({ queryKey: integrationKeys.connections, queryFn: integrationsApi.connections });
   const refresh = () => void queryClient.invalidateQueries({ queryKey: integrationKeys.connections });
   const test = useMutation({
@@ -238,7 +364,7 @@ export function ConnectionsCard({ canChange, secrets }: { canChange: boolean; se
         {connections.isLoading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No connections yet. Add your Shopify or WooCommerce store, or another system's API.</p>
+          <p className="text-sm text-muted-foreground">No connections yet. Add your Shopify or WooCommerce store, your Zoho Books organization, or another system's API.</p>
         ) : (
           <Table>
             <TableHeader>
@@ -270,6 +396,11 @@ export function ConnectionsCard({ canChange, secrets }: { canChange: boolean; se
                   <TableCell className="text-sm">{c.lastRun ? `${c.lastRun.status} · ${formatWhen(c.lastRun.at)}` : <span className="text-muted-foreground">Never</span>}</TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1.5">
+                      {canChange && c.kind === 'ZOHO_BOOKS' && (
+                        <Button size="sm" variant="outline" onClick={() => setGranting(c)}>
+                          Grant
+                        </Button>
+                      )}
                       <Button size="sm" variant="outline" disabled={test.isPending} onClick={() => test.mutate(c)}>
                         Test
                       </Button>
@@ -295,6 +426,7 @@ export function ConnectionsCard({ canChange, secrets }: { canChange: boolean; se
         )}
       </CardContent>
       <AddConnectionDialog open={adding} onOpenChange={setAdding} secrets={secrets} />
+      <ZohoGrantDialog connection={granting} onOpenChange={(open) => !open && setGranting(null)} />
     </Card>
   );
 }

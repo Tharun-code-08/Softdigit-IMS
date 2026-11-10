@@ -402,6 +402,90 @@ describe('Integration connections (e2e)', () => {
     expect(sync.body.error).toMatchObject({ code: 'BAD_SYNC', message: 'entity must be one of product, stock, order, invoice for a WOOCOMMERCE connection' });
   });
 
+  it('connects a Zoho Books organization: a grant code becomes the refresh token in the vault, and the test reads the organization', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const t = await seedWorkflowMasterData(app);
+    const api = authed(app, t.token);
+    await api.put('/api/v1/integrations/secrets/ZOHO_SECRET').send({ value: 'zoho_client_s3cr3t' }).expect(200);
+    const auth = { type: 'zoho_oauth', organizationId: '60012345', clientId: '1000.CLIENTE2E', clientSecret: '{{secret:ZOHO_SECRET}}', refreshToken: '{{secret:ZOHO_REFRESH}}' };
+    const put = (name: string, body: Record<string, unknown>) => api.put(`/api/v1/integrations/connections/${name}`).send({ kind: 'ZOHO_BOOKS', baseUrl: 'https://www.zohoapis.in/books/v3', auth, ...body });
+    const code = async (name: string, body: Record<string, unknown>) => {
+      const res = await put(name, body);
+      expect(res.status).toBe(400);
+      return (res.body.error?.code ?? res.body.error?.message) as string;
+    };
+
+    // A data centre's API root only, and the OAuth secrets from the vault.
+    expect(await code('z1', { baseUrl: 'https://books.zoho.in' })).toBe('BAD_CONNECTION');
+    expect(await code('z2', { baseUrl: 'https://www.zohoapis.com.cn/books/v3' })).toBe('BAD_CONNECTION');
+    expect(await code('z3', { auth: { ...auth, refreshToken: '1000.plain.refresh' } })).toBe('PLAINTEXT_CREDENTIAL');
+    expect(await code('z4', { auth: { ...auth, organizationId: 'acme' } })).toBe('BAD_AUTH');
+    expect(await code('z5', { auth: null })).toBe('BAD_CONNECTION');
+    expect(await code('z6', { headers: { 'X-Extra': 'a' } })).toBe('BAD_CONNECTION');
+    const zohoOnRest = await api.put('/api/v1/integrations/connections/z7').send({ baseUrl: 'https://erp.example.com', auth });
+    expect(zohoOnRest.status).toBe(400);
+    expect(zohoOnRest.body.error.code).toBe('BAD_AUTH');
+    await put('books', {}).expect(200);
+
+    // Against a fake Zoho: the grant code is exchanged once, in the form body, and its refresh token kept in the vault.
+    process.env.WEBHOOK_EGRESS_ALLOWED_HOSTS = 'erp.example.com,accounts.zoho.in,www.zohoapis.in';
+    const fetch = jest.fn(async (url: URL, init: { method: string; headers: Record<string, string>; body?: string }) => {
+      const u = new URL(String(url));
+      if (u.host === 'accounts.zoho.in') {
+        const form = Object.fromEntries(new URLSearchParams(init.body ?? ''));
+        if (form.client_id !== '1000.CLIENTE2E' || form.client_secret !== 'zoho_client_s3cr3t') return new Response(JSON.stringify({ error: 'invalid_client' }), { status: 200 });
+        if (form.grant_type === 'authorization_code') {
+          return form.code === '1000.grant.e2e'
+            ? new Response(JSON.stringify({ access_token: '1000.access.first', refresh_token: '1000.refresh.e2e', api_domain: 'https://www.zohoapis.in', token_type: 'Bearer', expires_in: 3600 }), { status: 200 })
+            : new Response(JSON.stringify({ error: 'invalid_code' }), { status: 200 });
+        }
+        if (form.grant_type === 'refresh_token' && form.refresh_token === '1000.refresh.e2e') {
+          return new Response(JSON.stringify({ access_token: '1000.access.refreshed', api_domain: 'https://www.zohoapis.in', token_type: 'Bearer', expires_in: 3600 }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ error: 'invalid_code' }), { status: 200 });
+      }
+      if (!/^Zoho-oauthtoken 1000\.access\./.test(init.headers.Authorization ?? '')) return new Response(JSON.stringify({ code: 57, message: 'You are not authorized to perform this operation' }), { status: 401 });
+      if (u.pathname === '/books/v3/organizations' && u.searchParams.get('organization_id') === '60012345') {
+        return new Response(JSON.stringify({ code: 0, message: 'success', organizations: [{ organization_id: '60012345', name: 'Acme Traders', currency_code: 'INR', plan_name: 'PROFESSIONAL', is_org_active: true }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ code: 5, message: 'Invalid URL Passed' }), { status: 404 });
+    });
+    const svc = app.get(ConnectionsService);
+    svc.deps = { resolve: async () => [{ address: '136.143.190.10', family: 4 }], fetch: fetch as never };
+    try {
+      // Before the grant: no refresh token in the vault yet.
+      const early = unwrap<Test>((await api.post('/api/v1/integrations/connections/books/test').expect(200)).body);
+      expect(early).toMatchObject({ ok: false, detail: expect.stringMatching(/^zoho: access token: .*ZOHO_REFRESH/) });
+
+      const wrong = await api.post('/api/v1/integrations/connections/books/zoho-grant').send({ code: '1000.stale.code' });
+      expect(wrong.status).toBe(502);
+      expect(wrong.body.error).toMatchObject({ code: 'ZOHO_GRANT_FAILED', message: 'zoho: token endpoint refused the request (invalid_code)' });
+      const granted = unwrap<{ secret: string; version: number }>((await api.post('/api/v1/integrations/connections/books/zoho-grant').send({ code: '1000.grant.e2e' }).expect(200)).body);
+      expect(granted).toEqual({ secret: 'ZOHO_REFRESH', version: 1 });
+      const [tokenUrl, tokenInit] = fetch.mock.calls.filter((c) => String(c[0]).includes('accounts.zoho.in') && String(c[1].body).includes('authorization_code')).at(-1)! as unknown as [URL, { body: string }];
+      expect(String(tokenUrl)).toBe('https://accounts.zoho.in/oauth/v2/token');
+      expect(Object.fromEntries(new URLSearchParams(tokenInit.body))).toEqual({ grant_type: 'authorization_code', client_id: '1000.CLIENTE2E', client_secret: 'zoho_client_s3cr3t', code: '1000.grant.e2e' });
+
+      const tested = unwrap<Test>((await api.post('/api/v1/integrations/connections/books/test').expect(200)).body);
+      expect(tested).toMatchObject({ ok: true, status: 200, detail: 'Zoho Books Acme Traders (organization 60012345, PROFESSIONAL plan); currency INR' });
+
+      // Nothing returned or audited holds the secret, the grant code or a token.
+      const listed = unwrap<unknown[]>((await api.get('/api/v1/integrations/connections').expect(200)).body);
+      expect(JSON.stringify([listed, await audits(t.companyId)])).not.toMatch(/zoho_client_s3cr3t|1000\.grant\.e2e|1000\.refresh\.e2e|1000\.access\./);
+      // Only a Zoho Books connection takes a grant code.
+      await api.put('/api/v1/integrations/connections/erp-z').send({ baseUrl: 'https://erp.example.com' }).expect(200);
+      expect((await api.post('/api/v1/integrations/connections/erp-z/zoho-grant').send({ code: '1000.grant.e2e' })).status).toBe(400);
+    } finally {
+      svc.deps = {};
+      process.env.WEBHOOK_EGRESS_ALLOWED_HOSTS = 'erp.example.com';
+    }
+
+    // Only the Zoho Books adapter uses it: no webhook, and no sync yet.
+    const sync = await api.put('/api/v1/integrations/syncs/to-books').send({ connection: 'books', entity: 'invoice', intervalMinutes: 15 });
+    expect(sync.status).toBe(400);
+    expect(sync.body.error).toMatchObject({ code: 'BAD_SYNC', message: 'A ZOHO_BOOKS connection takes no syncs' });
+  });
+
   it('holds a company to its connection limit, even for creates sent together', async () => {
     if (!E2E_DB_ENABLED) return;
     const t = await seedWorkflowMasterData(app);

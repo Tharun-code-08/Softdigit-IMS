@@ -11,12 +11,25 @@ import { PLAN_LIMITS } from '../../common/plans/plan-config';
 import { SHOPIFY_API_VERSION, SHOPIFY_STORE_URL, SHOPIFY_TOKEN_HEADER, ShopifyError, shopifyGraphql, type ShopifyAccess } from '../../common/integrations/shopify/shopify-admin';
 import { listLocations } from '../../common/integrations/shopify/shopify-catalog';
 import { WOO_API_PATH, WooError, wooStoreSummary, type WooAccess } from '../../common/integrations/woocommerce/woocommerce-rest';
+import { ZOHO_BOOKS_URL, zohoAccountsUrl, ZohoError, zohoOrganizations, type ZohoAccess } from '../../common/integrations/zoho/zoho-books';
 import { assertAllowedUrl, EgressBlockedError, egressPolicyFromEnv, safeRequest, type SafePostDeps } from '../../common/net/safe-egress';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { plaintextCredentialFindings, resolveSecretRefs, SECRET_NAME, SecretVaultService } from '../secret-vault/secret-vault.service';
-import { bearerToken, ConnectionAuthError, OAuthTokenCache, OAuthTokenError, SECRET_REF_ONLY, shopifyAccessToken, validateConnectionAuth, type ConnectionAuth } from './connection-auth';
+import {
+  bearerToken,
+  ConnectionAuthError,
+  OAuthTokenCache,
+  OAuthTokenError,
+  SECRET_REF_ONLY,
+  shopifyAccessToken,
+  validateConnectionAuth,
+  zohoAccessToken,
+  zohoExchangeGrant,
+  type ConnectionAuth,
+  type ZohoOAuth,
+} from './connection-auth';
 import { ConnectorExecutionsService } from './connector-executions.service';
 
 /** Connection tests a company may run per minute (env CONNECTION_TEST_LIMIT_PER_MINUTE, default 5). */
@@ -29,9 +42,10 @@ export function connectionTestLimit(env: NodeJS.ProcessEnv = process.env): numbe
  * What a connection talks to. REST: any HTTPS API, reached by webhooks and syncs.
  * SHOPIFY: one Shopify store's GraphQL Admin API (#195), reached only by the
  * Shopify adapter. WOOCOMMERCE: one WooCommerce store's REST API (#195), reached
- * only by the WooCommerce adapter.
+ * only by the WooCommerce adapter. ZOHO_BOOKS: one Zoho Books organization's API
+ * (#195), reached only by the Zoho Books adapter.
  */
-export const CONNECTION_KINDS = ['REST', 'SHOPIFY', 'WOOCOMMERCE'] as const;
+export const CONNECTION_KINDS = ['REST', 'SHOPIFY', 'WOOCOMMERCE', 'ZOHO_BOOKS'] as const;
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 
 export type ConnectionInput = { kind?: string; baseUrl?: string; testPath?: string | null; headers?: Record<string, string>; auth?: unknown };
@@ -48,6 +62,8 @@ export type ConnectionTarget = {
   readonly shopify?: ShopifyAccess;
   /** The store, when the connection is a WooCommerce one. */
   readonly woocommerce?: WooAccess;
+  /** The organization, when the connection is a Zoho Books one. */
+  readonly zohoBooks?: ZohoAccess;
 };
 
 const hasAuthorizationHeader = (headers: Record<string, string> | undefined) => Object.keys(headers ?? {}).some((h) => h.toLowerCase() === 'authorization');
@@ -185,6 +201,62 @@ export class ConnectionsService {
   }
 
   /**
+   * How the Zoho Books adapter reaches a Zoho Books connection's organization: with an access token
+   * from its refresh token, cached per connection and auth settings like an OAuth token.
+   */
+  private zohoAccessFor(row: { id: string; companyId: string; baseUrl: string; auth: Prisma.JsonValue | null }, used?: string[]): ZohoAccess {
+    const apiRoot = row.baseUrl.replace(/\/+$/, '');
+    const auth = row.auth ? validateConnectionAuth(row.auth) : null;
+    const zoho = auth?.type === 'zoho_oauth' ? auth : null;
+    const accountsUrl = zohoAccountsUrl(apiRoot);
+    const cacheKey = zoho ? this.zohoCacheKey(row, apiRoot, zoho) : '';
+    return {
+      apiRoot,
+      organizationId: zoho?.organizationId ?? '',
+      token: (purpose) => {
+        if (!zoho || !accountsUrl) return Promise.reject(new Error('the connection has no Zoho OAuth settings'));
+        return zohoAccessToken(this.tokens, {
+          cacheKey,
+          auth: zoho,
+          accountsUrl,
+          reveal: (secret) => this.vault.reveal(secret, `${purpose} (zoho token)`),
+          policy: egressPolicyFromEnv(),
+          deps: this.deps,
+          used,
+        });
+      },
+      dropToken: () => this.tokens.delete(cacheKey),
+    };
+  }
+
+  /** The token cache key of a Zoho connection: it changes whenever the settings its token depends on do. */
+  private zohoCacheKey(row: { id: string; companyId: string }, apiRoot: string, auth: ZohoOAuth) {
+    return `${row.companyId}:${row.id}:${settingsKey(apiRoot, auth.organizationId, auth.clientId, auth.clientSecret, auth.refreshToken)}`;
+  }
+
+  /**
+   * A Zoho Books connection: its organization's API root in one data centre, and its OAuth settings,
+   * the secrets in the vault. The organization id goes in auth with them.
+   */
+  private validateZohoBooks(input: { baseUrl?: string; testPath?: string | null; headers?: Record<string, string>; auth?: unknown }) {
+    if (!ZOHO_BOOKS_URL.test(String(input.baseUrl ?? ''))) {
+      throw badConnection(
+        "A Zoho Books connection's baseUrl is its data centre's API root, https://www.zohoapis.{com, eu, in, com.au, jp, ca, sa or ae}/books/v3",
+      );
+    }
+    if (input.testPath != null) throw badConnection('A Zoho Books connection has no testPath: its test reads the organization');
+    const headers = Object.keys(input.headers ?? {});
+    if (headers.length) throw badConnection(`A Zoho Books connection takes no headers: remove ${headers.join(', ')}`);
+    const auth = input.auth as ConnectionAuth | null | undefined;
+    if (!auth) {
+      throw badConnection(
+        'Give the OAuth settings: auth { type: "zoho_oauth", organizationId, clientId, clientSecret: "{{secret:NAME}}", refreshToken: "{{secret:NAME}}" }',
+      );
+    }
+    if (auth.type !== 'zoho_oauth') throw new BadRequestException({ code: 'BAD_AUTH', message: 'A Zoho Books connection\'s auth.type is "zoho_oauth"' });
+  }
+
+  /**
    * A WooCommerce connection: the store's address (WordPress may live under a path), and its
    * REST API key as two vault references. The adapter adds the API path itself.
    */
@@ -251,10 +323,13 @@ export class ConnectionsService {
     const authType = (input.auth as ConnectionAuth | null | undefined)?.type;
     if (input.kind === 'SHOPIFY') this.validateShopify(input);
     else if (input.kind === 'WOOCOMMERCE') this.validateWooCommerce(input);
+    else if (input.kind === 'ZOHO_BOOKS') this.validateZohoBooks(input);
     else if (authType === 'shopify_client_credentials') {
       throw new BadRequestException({ code: 'BAD_AUTH', message: 'shopify_client_credentials is for a Shopify connection (kind "SHOPIFY")' });
     } else if (authType === 'woocommerce_api_key') {
       throw new BadRequestException({ code: 'BAD_AUTH', message: 'woocommerce_api_key is for a WooCommerce connection (kind "WOOCOMMERCE")' });
+    } else if (authType === 'zoho_oauth') {
+      throw new BadRequestException({ code: 'BAD_AUTH', message: 'zoho_oauth is for a Zoho Books connection (kind "ZOHO_BOOKS")' });
     }
     const found = plaintextCredentialFindings({ url: input.baseUrl, headers: input.headers });
     if (found.length) {
@@ -291,6 +366,7 @@ export class ConnectionsService {
     const headers = (row.headers ?? {}) as Record<string, string>;
     if (row.kind === 'SHOPIFY') return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, shopify: this.shopifyAccessFor(row) };
     if (row.kind === 'WOOCOMMERCE') return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, woocommerce: this.wooAccessFor(row) };
+    if (row.kind === 'ZOHO_BOOKS') return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, zohoBooks: this.zohoAccessFor(row) };
     const oauth = this.bearerFor(row);
     return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, ...(oauth ? { oauth } : {}) };
   }
@@ -386,8 +462,9 @@ export class ConnectionsService {
 
   /**
    * Reach the connection once and record what happened: a GET of the base URL and test path,
-   * for a Shopify connection a GraphQL query for the store's name and the token's scopes, and
-   * for a WooCommerce one reads of its products, orders and currency.
+   * for a Shopify connection a GraphQL query for the store's name and the token's scopes, for a
+   * WooCommerce one reads of its products, orders and currency, and for a Zoho Books one a read of
+   * its organization.
    */
   async test(user: RequestUser, name: string): Promise<TestResult> {
     const row = await this.find(name);
@@ -398,6 +475,7 @@ export class ConnectionsService {
     const started = performance.now();
     if (row.kind === 'SHOPIFY') return this.recordTest(user, row, name, await this.testShopify(row, used, name), used, started);
     if (row.kind === 'WOOCOMMERCE') return this.recordTest(user, row, name, await this.testWooCommerce(row, used, name), used, started);
+    if (row.kind === 'ZOHO_BOOKS') return this.recordTest(user, row, name, await this.testZohoBooks(row, used, name), used, started);
     // Base path is kept: https://api.example.com/v2 + /ping is https://api.example.com/v2/ping.
     const url = row.testPath ? `${row.baseUrl.replace(/\/+$/, '')}${row.testPath}` : row.baseUrl;
     const policy = egressPolicyFromEnv();
@@ -465,6 +543,67 @@ export class ConnectionsService {
       if (err instanceof WooError) return { ok: false, status: err.status ?? null, detail: `woocommerce: ${err.message}` };
       throw err;
     }
+  }
+
+  /** The organization, among those the token's user may reach, through the egress guard. */
+  private async testZohoBooks(
+    row: { id: string; companyId: string; baseUrl: string; auth: Prisma.JsonValue | null },
+    used: string[],
+    name: string,
+  ): Promise<Omit<TestResult, 'latencyMs' | 'testedAt'>> {
+    const access = this.zohoAccessFor(row, used);
+    try {
+      const organizations = await zohoOrganizations(access, { policy: egressPolicyFromEnv(), deps: this.deps, purpose: `connection test ${name}` });
+      const org = organizations.find((o) => o.organizationId === access.organizationId);
+      if (!org) {
+        return { ok: false, status: 200, detail: `zoho: organization ${access.organizationId} is not one this user can reach (${organizations.map((o) => o.organizationId).join(', ') || 'none'})` };
+      }
+      if (!org.active) return { ok: false, status: 200, detail: `zoho: organization ${org.name} (${org.organizationId}) is not active` };
+      return { ok: true, status: 200, detail: `Zoho Books ${org.name} (organization ${org.organizationId}${org.planName ? `, ${org.planName} plan` : ''}); currency ${org.currencyCode ?? 'unknown'}` };
+    } catch (err) {
+      if (err instanceof EgressBlockedError) return { ok: false, status: null, detail: `blocked: ${err.message}` };
+      if (err instanceof ZohoError) return { ok: false, status: err.status ?? null, detail: `zoho: ${err.message}` };
+      throw err;
+    }
+  }
+
+  /**
+   * Exchanges a Self Client's grant code for the organization's refresh token and keeps it in the
+   * vault, in the secret auth.refreshToken names (a new version when it exists). The code works once
+   * and for minutes; it is never stored. Rate limited with the tests, and audited.
+   */
+  async zohoGrant(user: RequestUser, name: string, code: string): Promise<{ secret: string; version: number }> {
+    const row = await this.find(name);
+    if (row.kind !== 'ZOHO_BOOKS') throw badConnection(`${name} is a ${row.kind} connection; only a Zoho Books connection takes a grant code`);
+    if (typeof code !== 'string' || !/^[A-Za-z0-9._-]{10,500}$/.test(code.trim())) throw badConnection("A grant code is the Self Client's code, as Zoho's API console shows it");
+    if (!(await this.withinTestLimit(row.companyId))) {
+      throw new HttpException(`At most ${connectionTestLimit()} connection tests per minute`, HttpStatus.TOO_MANY_REQUESTS);
+    }
+    const auth = validateConnectionAuth(row.auth) as ZohoOAuth;
+    const apiRoot = row.baseUrl.replace(/\/+$/, '');
+    const accountsUrl = zohoAccountsUrl(apiRoot)!;
+    const secret = /^\{\{secret:(.+)\}\}$/.exec(auth.refreshToken)![1];
+    const used: string[] = [];
+    let refreshToken: string;
+    try {
+      ({ refreshToken } = await zohoExchangeGrant(this.tokens, {
+        cacheKey: this.zohoCacheKey(row, apiRoot, auth),
+        auth,
+        accountsUrl,
+        code: code.trim(),
+        reveal: (s) => this.vault.reveal(s, `zoho grant ${name}`),
+        policy: egressPolicyFromEnv(),
+        deps: this.deps,
+        used,
+      }));
+    } catch (err) {
+      if (err instanceof EgressBlockedError) throw badConnection(`blocked: ${err.message}`);
+      if (err instanceof OAuthTokenError) throw new HttpException({ code: 'ZOHO_GRANT_FAILED', message: redact(`zoho: ${err.message}`, used) }, HttpStatus.BAD_GATEWAY);
+      throw err;
+    }
+    const saved = await this.vault.put(user, secret, refreshToken);
+    await this.audit.logTenant(user, { action: AuditAction.CONNECTION_UPDATED, entityType: 'IntegrationConnection', entityId: row.id, newValues: { name, change: 'zoho grant', secret, version: saved.version } });
+    return { secret, version: saved.version };
   }
 
   private async recordTest(

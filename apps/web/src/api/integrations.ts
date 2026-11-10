@@ -6,7 +6,7 @@ import { api } from '@/api/client';
  * a plan with integrations.
  */
 
-export type ConnectionKind = 'REST' | 'SHOPIFY' | 'WOOCOMMERCE';
+export type ConnectionKind = 'REST' | 'SHOPIFY' | 'WOOCOMMERCE' | 'ZOHO_BOOKS';
 
 export type Connection = {
   id: string;
@@ -15,7 +15,16 @@ export type Connection = {
   baseUrl: string;
   testPath: string | null;
   headers: Record<string, string>;
-  auth: { type: string; clientId?: string; clientSecret?: string; tokenUrl?: string; consumerKey?: string; consumerSecret?: string } | null;
+  auth: {
+    type: string;
+    clientId?: string;
+    clientSecret?: string;
+    tokenUrl?: string;
+    consumerKey?: string;
+    consumerSecret?: string;
+    organizationId?: string;
+    refreshToken?: string;
+  } | null;
   lastTestedAt: string | null;
   lastTestOk: boolean | null;
   lastTestDetail: string | null;
@@ -75,10 +84,23 @@ export const SYNC_ENTITIES: Record<ConnectionKind, { value: SyncEntity; label: s
     { value: 'order', label: 'Orders in, as sales orders' },
     { value: 'invoice', label: 'Invoices out, as orders' },
   ],
+  ZOHO_BOOKS: [],
 };
 
 /** What the hub calls each kind of connection. */
-export const CONNECTION_KIND_LABELS: Record<ConnectionKind, string> = { REST: 'REST', SHOPIFY: 'Shopify', WOOCOMMERCE: 'WooCommerce' };
+export const CONNECTION_KIND_LABELS: Record<ConnectionKind, string> = { REST: 'REST', SHOPIFY: 'Shopify', WOOCOMMERCE: 'WooCommerce', ZOHO_BOOKS: 'Zoho Books' };
+
+/** Zoho Books' data centres with an Accounts server, by the domain of their API: what the hub offers. */
+export const ZOHO_DATA_CENTRES: { value: string; label: string }[] = [
+  { value: 'in', label: 'India (zoho.in)' },
+  { value: 'com', label: 'United States (zoho.com)' },
+  { value: 'eu', label: 'Europe (zoho.eu)' },
+  { value: 'com.au', label: 'Australia (zoho.com.au)' },
+  { value: 'jp', label: 'Japan (zoho.jp)' },
+  { value: 'ca', label: 'Canada (zohocloud.ca)' },
+  { value: 'sa', label: 'Saudi Arabia (zoho.sa)' },
+  { value: 'ae', label: 'United Arab Emirates (zoho.ae)' },
+];
 
 /** An execution a person can run again once its cause is fixed. */
 export const isRetryable = (e: Pick<Execution, 'status' | 'retry'>) =>
@@ -104,6 +126,7 @@ export const integrationsApi = {
     await api.delete(`/integrations/connections/${name(connectionName)}`);
   },
   locations: async (connectionName: string) => data<{ id: string; name: string }[]>(await api.get(`/integrations/connections/${name(connectionName)}/locations`)),
+  zohoGrant: async (connectionName: string, code: string) => data<{ secret: string; version: number }>(await api.post(`/integrations/connections/${name(connectionName)}/zoho-grant`, { code })),
 
   secrets: async () => data<Secret[]>(await api.get('/integrations/secrets')),
   putSecret: async (secretName: string, value: string) => data<Secret>(await api.put(`/integrations/secrets/${name(secretName)}`, { value })),

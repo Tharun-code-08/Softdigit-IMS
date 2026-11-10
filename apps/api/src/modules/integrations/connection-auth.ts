@@ -47,7 +47,25 @@ export type WooCommerceApiKey = {
   readonly consumerSecret: string;
 };
 
-export type ConnectionAuth = OAuthClientCredentials | ShopifyClientCredentials | WooCommerceApiKey;
+/**
+ * Zoho's OAuth for a Zoho Books organization (#195): a Self Client's id and
+ * secret and the refresh token its grant gave, both secrets in the vault. The
+ * connector gets an hour's access token from the organization's Zoho Accounts
+ * server with the refresh token, and sends it as `Zoho-oauthtoken`. The
+ * organization id goes with every call, as Zoho Books requires.
+ */
+export type ZohoOAuth = {
+  readonly type: 'zoho_oauth';
+  readonly organizationId: string;
+  /** Plain, or a {{secret:NAME}} reference. */
+  readonly clientId: string;
+  /** Always a {{secret:NAME}} reference. */
+  readonly clientSecret: string;
+  /** Always a {{secret:NAME}} reference: the vault secret the grant's refresh token is kept in. */
+  readonly refreshToken: string;
+};
+
+export type ConnectionAuth = OAuthClientCredentials | ShopifyClientCredentials | WooCommerceApiKey | ZohoOAuth;
 
 /** A problem with a connection's auth settings, as the API reports it (400). */
 export class ConnectionAuthError extends Error {
@@ -73,6 +91,7 @@ export const SECRET_REF_ONLY = /^\{\{secret:[A-Za-z][A-Za-z0-9._-]{0,63}\}\}$/;
 const KEYS = new Set(['type', 'tokenUrl', 'clientId', 'clientSecret', 'scope', 'audience']);
 const SHOPIFY_KEYS = new Set(['type', 'clientId', 'clientSecret']);
 const WOOCOMMERCE_KEYS = new Set(['type', 'consumerKey', 'consumerSecret']);
+const ZOHO_KEYS = new Set(['type', 'organizationId', 'clientId', 'clientSecret', 'refreshToken']);
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown, max: number) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
 
@@ -89,6 +108,16 @@ function clientCredentials(auth: Record<string, unknown>): { clientId: string; c
 export function validateConnectionAuth(auth: unknown): ConnectionAuth | null {
   if (auth === null || auth === undefined) return null;
   if (!isObject(auth)) throw new ConnectionAuthError('BAD_AUTH', 'auth must be an object');
+  if (auth.type === 'zoho_oauth') {
+    const unknownKeys = Object.keys(auth).filter((k) => !ZOHO_KEYS.has(k));
+    if (unknownKeys.length) throw new ConnectionAuthError('BAD_AUTH', `auth has no setting ${unknownKeys.join(', ')}`);
+    const organizationId = typeof auth.organizationId === 'string' || typeof auth.organizationId === 'number' ? String(auth.organizationId).trim() : '';
+    if (!/^\d{1,32}$/.test(organizationId)) throw new ConnectionAuthError('BAD_AUTH', 'auth.organizationId is the Zoho Books organization ID, digits only');
+    if (typeof auth.refreshToken !== 'string' || !SECRET_REF_ONLY.test(auth.refreshToken.trim())) {
+      throw new ConnectionAuthError('PLAINTEXT_CREDENTIAL', 'auth.refreshToken must be a vault reference, {{secret:NAME}}');
+    }
+    return { type: 'zoho_oauth', organizationId, ...clientCredentials(auth), refreshToken: auth.refreshToken.trim() };
+  }
   if (auth.type === 'woocommerce_api_key') {
     const unknownKeys = Object.keys(auth).filter((k) => !WOOCOMMERCE_KEYS.has(k));
     if (unknownKeys.length) throw new ConnectionAuthError('BAD_AUTH', `auth has no setting ${unknownKeys.join(', ')}`);
@@ -106,7 +135,7 @@ export function validateConnectionAuth(auth: unknown): ConnectionAuth | null {
   }
   const unknown = Object.keys(auth).filter((k) => !KEYS.has(k));
   if (unknown.length) throw new ConnectionAuthError('BAD_AUTH', `auth has no setting ${unknown.join(', ')}`);
-  if (auth.type !== 'oauth2_client_credentials') throw new ConnectionAuthError('BAD_AUTH', 'auth.type must be "oauth2_client_credentials", "shopify_client_credentials" or "woocommerce_api_key"');
+  if (auth.type !== 'oauth2_client_credentials') throw new ConnectionAuthError('BAD_AUTH', 'auth.type must be "oauth2_client_credentials", "shopify_client_credentials", "woocommerce_api_key" or "zoho_oauth"');
   if (!text(auth.tokenUrl, 2000)) throw new ConnectionAuthError('BAD_AUTH', 'auth.tokenUrl is required');
   let url: URL;
   try {
@@ -222,6 +251,51 @@ export async function shopifyAccessToken(cache: OAuthTokenCache, req: ShopifyTok
   return requestToken(cache, req, tokenUrl, { grant_type: 'client_credentials', client_id: clientId, client_secret: clientSecret }, {}, false);
 }
 
+export type ZohoTokenRequest = Omit<TokenRequest, 'auth'> & {
+  readonly auth: ZohoOAuth;
+  /** The organization's Zoho Accounts server, https://accounts.zoho.{dc}. */
+  readonly accountsUrl: string;
+};
+
+/**
+ * A Zoho access token from the refresh token, cached until a minute before it expires (Zoho's last an
+ * hour). Zoho lets a refresh token make 10 access tokens in 10 minutes and keep 15 alive, so tokens
+ * are reused, never fetched per call. As Zoho's own SDKs send them, the client id and secret and the
+ * refresh token go in the form body, never the URL.
+ */
+export async function zohoAccessToken(cache: OAuthTokenCache, req: ZohoTokenRequest): Promise<string> {
+  const cached = cache.get(req.cacheKey);
+  if (cached) return cached;
+  const tokenUrl = `${req.accountsUrl}/oauth/v2/token`;
+  assertAllowedUrl(tokenUrl, req.policy);
+  const reveal = revealer(req);
+  const clientId = await resolveSecretRefs(req.auth.clientId, reveal);
+  const clientSecret = await resolveSecretRefs(req.auth.clientSecret, reveal);
+  const refreshToken = await resolveSecretRefs(req.auth.refreshToken, reveal);
+  return requestToken(cache, req, tokenUrl, { grant_type: 'refresh_token', client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken }, {}, true);
+}
+
+/**
+ * Exchanges a Self Client's grant code (Zoho API console → Self Client → Generate Code; it lasts
+ * minutes and works once) for the organization's refresh token, which the caller keeps in the vault.
+ * The access token that comes with it is cached as a refreshed one would be.
+ */
+export async function zohoExchangeGrant(cache: OAuthTokenCache, req: ZohoTokenRequest & { readonly code: string }): Promise<{ refreshToken: string }> {
+  const tokenUrl = `${req.accountsUrl}/oauth/v2/token`;
+  assertAllowedUrl(tokenUrl, req.policy);
+  const reveal = revealer(req);
+  const clientId = await resolveSecretRefs(req.auth.clientId, reveal);
+  const clientSecret = await resolveSecretRefs(req.auth.clientSecret, reveal);
+  req.used?.push(req.code);
+  let refreshToken: string | undefined;
+  await requestToken(cache, req, tokenUrl, { grant_type: 'authorization_code', client_id: clientId, client_secret: clientSecret, code: req.code }, {}, true, (answer) => {
+    refreshToken = typeof answer.refresh_token === 'string' && answer.refresh_token ? answer.refresh_token : undefined;
+  });
+  if (!refreshToken) throw new OAuthTokenError('Zoho gave no refresh token: generate the code again, for the Self Client', false);
+  req.used?.push(refreshToken);
+  return { refreshToken };
+}
+
 /** Reveals a vault secret and remembers its value, so diagnostics can be redacted. */
 const revealer = (req: Pick<TokenRequest, 'reveal' | 'used'>) => async (name: string) => {
   const value = await req.reveal(name);
@@ -229,11 +303,14 @@ const revealer = (req: Pick<TokenRequest, 'reveal' | 'used'>) => async (name: st
   return value;
 };
 
-/** An OAuth error code from a token endpoint's answer (RFC 6749 §5.2), when it is one. */
+/**
+ * An OAuth error code from a token endpoint's answer (RFC 6749 §5.2), when it is one. Zoho also
+ * answers a refused request with HTTP 200 and an error, some in words ("Access Denied").
+ */
 function errorCode(body: string): string | null {
   try {
     const code = (JSON.parse(body) as { error?: unknown }).error;
-    return typeof code === 'string' && /^[a-z_]{1,64}$/.test(code) ? code : null;
+    return typeof code === 'string' && /^[A-Za-z_][A-Za-z_ ]{0,63}$/.test(code) ? code : null;
   } catch {
     return null;
   }
@@ -247,6 +324,8 @@ async function requestToken(
   fields: Record<string, string>,
   headers: Record<string, string>,
   requireBearer: boolean,
+  /** Sees the whole answer, for what else it carries (a refresh token). */
+  onAnswer?: (answer: Record<string, unknown>) => void,
 ): Promise<string> {
   let res: { status: number; body: string };
   try {
@@ -266,7 +345,13 @@ async function requestToken(
   } catch {
     throw new OAuthTokenError('token endpoint did not answer JSON', false);
   }
-  if (typeof parsed.access_token !== 'string' || !parsed.access_token) throw new OAuthTokenError('token endpoint gave no access_token', false);
+  if (typeof parsed.access_token !== 'string' || !parsed.access_token) {
+    // Zoho refuses with HTTP 200 and an error. "Access Denied" is its throttle: 10 tokens in 10 minutes.
+    const code = errorCode(res.body);
+    if (code) throw new OAuthTokenError(`token endpoint refused the request (${code})`, /access denied/i.test(code));
+    throw new OAuthTokenError('token endpoint gave no access_token', false);
+  }
+  onAnswer?.(parsed as Record<string, unknown>);
   if (requireBearer && (typeof parsed.token_type !== 'string' || parsed.token_type.toLowerCase() !== 'bearer')) {
     throw new OAuthTokenError(`token endpoint gave a ${String(parsed.token_type ?? 'missing')} token, not a Bearer token`, false);
   }

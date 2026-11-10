@@ -6,8 +6,11 @@ import {
   OAuthTokenError,
   shopifyAccessToken,
   validateConnectionAuth,
+  zohoAccessToken,
+  zohoExchangeGrant,
   type OAuthClientCredentials,
   type ShopifyClientCredentials,
+  type ZohoOAuth,
 } from './connection-auth';
 
 const AUTH: OAuthClientCredentials = {
@@ -202,5 +205,74 @@ describe('bearerToken', () => {
     cache.delete('co:conn:1');
     expect(await get()).toBe('tok-2');
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Zoho OAuth', () => {
+  const ZOHO: ZohoOAuth = { type: 'zoho_oauth', organizationId: '60012345', clientId: '1000.CLIENT', clientSecret: '{{secret:ZOHO_SECRET}}', refreshToken: '{{secret:ZOHO_REFRESH}}' };
+  const zohoPolicy: EgressPolicy = { ...policy, allowedHosts: ['accounts.zoho.in'] };
+  function zohoSetup(responses: Response[], now = { t: 1_000_000 }) {
+    const fetch = jest.fn(async (_url: unknown, _init?: unknown) => responses.shift() ?? json(500, {}));
+    const reveal = jest.fn(async (name: string) => (name === 'ZOHO_SECRET' ? 'zs3cr3t' : '1000.refresh.r3fr3sh'));
+    const cache = new OAuthTokenCache(() => now.t);
+    const used: string[] = [];
+    const req = { cacheKey: 'co:zoho:1', auth: ZOHO, accountsUrl: 'https://accounts.zoho.in', reveal, policy: zohoPolicy, deps: { resolve, fetch: fetch as never }, used };
+    return { fetch, reveal, used, cache, now, req, get: () => zohoAccessToken(cache, req) };
+  }
+  const sent = (fetch: jest.Mock, n = 0) => {
+    const [url, init] = fetch.mock.calls[n] as unknown as [URL, { method: string; body: string }];
+    return { url: String(url), method: init.method, form: Object.fromEntries(new URLSearchParams(init.body)) };
+  };
+  const code = (auth: unknown) => {
+    try {
+      validateConnectionAuth(auth);
+      return 'ok';
+    } catch (err) {
+      return (err as ConnectionAuthError).code;
+    }
+  };
+
+  it('takes the organization id, a client id, and the secret and refresh token as vault references only', () => {
+    expect(validateConnectionAuth({ ...ZOHO, organizationId: 60012345 })).toEqual(ZOHO);
+    expect(code({ ...ZOHO, refreshToken: '1000.plain.token' })).toBe('PLAINTEXT_CREDENTIAL');
+    expect(code({ ...ZOHO, clientSecret: 'zs3cr3t' })).toBe('PLAINTEXT_CREDENTIAL');
+    expect(code({ ...ZOHO, organizationId: 'acme' })).toBe('BAD_AUTH');
+    expect(code({ ...ZOHO, scope: 'ZohoBooks.invoices.ALL' })).toBe('BAD_AUTH');
+  });
+
+  it("refreshes at the organization's Accounts server with everything in the form body, then reuses the token for its hour", async () => {
+    const t = zohoSetup([json(200, { access_token: '1000.access.one', api_domain: 'https://www.zohoapis.in', token_type: 'Bearer', expires_in: 3600 }), json(200, { access_token: '1000.access.two', token_type: 'Bearer', expires_in: 3600 })]);
+    expect(await t.get()).toBe('1000.access.one');
+    // Never in the URL: Zoho's own SDKs send these in the body.
+    expect(sent(t.fetch)).toEqual({ url: 'https://accounts.zoho.in/oauth/v2/token', method: 'POST', form: { grant_type: 'refresh_token', client_id: '1000.CLIENT', client_secret: 'zs3cr3t', refresh_token: '1000.refresh.r3fr3sh' } });
+    expect(t.used).toEqual(expect.arrayContaining(['zs3cr3t', '1000.refresh.r3fr3sh', '1000.access.one']));
+    t.now.t += 58 * 60 * 1000;
+    expect(await t.get()).toBe('1000.access.one');
+    t.now.t += 60 * 1000;
+    expect(await t.get()).toBe('1000.access.two');
+    expect(t.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads Zoho's refusals, which come with HTTP 200, and retries only its throttle", async () => {
+    const refused = zohoSetup([json(200, { error: 'invalid_client' })]);
+    await expect(refused.get()).rejects.toMatchObject({ message: 'token endpoint refused the request (invalid_client)', retryable: false });
+    const throttled = zohoSetup([json(200, { error: 'Access Denied', error_description: 'You have made too many requests continuously.' })]);
+    await expect(throttled.get()).rejects.toMatchObject({ message: 'token endpoint refused the request (Access Denied)', retryable: true });
+    const blocked = zohoSetup([]);
+    await expect(zohoAccessToken(blocked.cache, { ...blocked.req, policy: { ...zohoPolicy, allowedHosts: ['hooks.example.com'] } })).rejects.toBeInstanceOf(EgressBlockedError);
+    expect(blocked.reveal).not.toHaveBeenCalled();
+  });
+
+  it('exchanges a grant code for the refresh token, caching the access token that comes with it', async () => {
+    const t = zohoSetup([json(200, { access_token: '1000.access.g', refresh_token: '1000.new.refresh', api_domain: 'https://www.zohoapis.in', token_type: 'Bearer', expires_in: 3600 })]);
+    await expect(zohoExchangeGrant(t.cache, { ...t.req, code: '1000.grant.code' })).resolves.toEqual({ refreshToken: '1000.new.refresh' });
+    expect(sent(t.fetch).form).toEqual({ grant_type: 'authorization_code', client_id: '1000.CLIENT', client_secret: 'zs3cr3t', code: '1000.grant.code' });
+    expect(t.used).toEqual(expect.arrayContaining(['1000.grant.code', '1000.new.refresh']));
+    expect(await t.get()).toBe('1000.access.g');
+
+    const used = zohoSetup([json(200, { error: 'invalid_code' })]);
+    await expect(zohoExchangeGrant(used.cache, { ...used.req, code: '1000.old.code' })).rejects.toMatchObject({ message: 'token endpoint refused the request (invalid_code)' });
+    const noRefresh = zohoSetup([json(200, { access_token: '1000.access.x', token_type: 'Bearer', expires_in: 3600 })]);
+    await expect(zohoExchangeGrant(noRefresh.cache, { ...noRefresh.req, code: '1000.a.b' })).rejects.toThrow(/no refresh token/);
   });
 });
