@@ -324,7 +324,7 @@ An invoice sync makes each issued SoftdigitIMS invoice a **WooCommerce order**, 
   - WooCommerce works an order's taxes out itself and takes none from the API, so the invoice's tax goes as a fee, "Tax".
   - Where the store calculates taxes (Settings → General → Enable taxes), the product lines go under its **Zero rate** class, so the tax isn't added twice. If that class has been deleted, WooCommerce refuses the order with `Invalid tax class`: add it back.
   - When WooCommerce's total still differs from the invoice's, the run says so.
-- **No email to the customer.** The order has no billing email, and WooCommerce writes to a customer only at that address. The goods left through SoftdigitIMS, which gave its own invoice. The store's admin still gets WooCommerce's New order email if it is on (WooCommerce → Settings → Emails).
+- **No email to the customer.** The order has no billing email, and WooCommerce writes to a customer only at that address. The goods left through SoftdigitIMS, which gave its own invoice. The store's admin still gets WooCommerce's New order email, and its Cancelled order email when an order on hold is cancelled, if they are on (WooCommerce → Settings → Emails).
 - **How it's marked.** `payment_method: softdigit-ims` ("SoftdigitIMS invoice") and the invoice number as `transaction_id`. The meta holds `softdigit_ims_invoice` (the invoice's id) and its number and date. `created_via: softdigit-ims` is set too, from WooCommerce 9.9. The order import never brings such an order back.
 - **Exactly once.**
   - Before the order is made, the invoice is claimed: a link with no order yet (`integration_links`, entity `invoice`).
