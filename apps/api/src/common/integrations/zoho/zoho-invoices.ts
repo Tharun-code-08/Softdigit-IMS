@@ -16,6 +16,12 @@ export const zohoInvoiceReference = (invoiceId: string) => `SoftdigitIMS:${invoi
 /** A GSTIN: two digits of state, ten of PAN, an entity number, Z, a check character. */
 export const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
+/** The Zoho Books code of the state a GSTIN is registered in, if it is a GSTIN of a state Zoho has. */
+export function gstinState(gstin: string | null | undefined): string | null {
+  const g = gstin?.trim().toUpperCase() ?? '';
+  return GSTIN.test(g) ? (GST_STATE_CODES[g.slice(0, 2)] ?? null) : null;
+}
+
 /** The scopes the invoice sync needs of the Self Client's grant. */
 export const ZOHO_INVOICE_SCOPES = [
   'ZohoBooks.settings.READ',
@@ -83,9 +89,9 @@ export type ZohoContactInput = {
 };
 
 /**
- * Makes the customer's contact: GST registered with its GSTIN, or a consumer. No email or phone, so
- * Zoho writes nothing to the customer (its payment reminders go to a contact's email). Zoho keeps
- * where the contact is (place_of_contact), which the caller uses as the invoice's place of supply.
+ * Makes the customer's contact: GST registered with its GSTIN and the state the GSTIN names
+ * (place_of_contact), or a consumer, whose place Zoho decides. No email or phone, so Zoho writes
+ * nothing to the customer (its payment reminders go to a contact's email).
  */
 export async function createContact(access: ZohoAccess, input: ZohoContactInput, call: ZohoCall): Promise<ZohoContactRef> {
   const a = input.address;
@@ -101,6 +107,7 @@ export async function createContact(access: ZohoAccess, input: ZohoContactInput,
         contact_name: input.name,
         contact_type: 'customer',
         ...(input.gstin ? { gst_treatment: 'business_gst', gst_no: input.gstin } : { gst_treatment: 'consumer' }),
+        ...(gstinState(input.gstin) ? { place_of_contact: gstinState(input.gstin) } : {}),
         ...(Object.keys(billing).length ? { billing_address: billing } : {}),
       },
     },
@@ -294,10 +301,11 @@ export async function recordPayment(
 }
 
 /**
- * GSTIN state codes to the two-letter state codes Zoho Books takes for a place of supply, for an
- * inter-state invoice to a contact Zoho has no place for. Zoho's reference names only AP and TN as
- * examples; these follow the GST portal's abbreviations, and need a check against a live
- * organization before they are relied on.
+ * GSTIN state codes (a GSTIN's first two digits) to the two-letter codes Zoho Books takes for a
+ * contact's place and an invoice's place of supply, as Zoho Books India lists them ("What are the
+ * valid codes for states and union territories?", zoho.com/in/books/kb/gst/valid-state-codes-list).
+ * Zoho's own codes differ from common ones in places: Andhra Pradesh is AD, Odisha OD, Telangana TS.
+ * 25 (Daman and Diu) and 28 (undivided Andhra Pradesh) are no longer issued, and Zoho has neither.
  */
 export const GST_STATE_CODES: Readonly<Record<string, string>> = {
   '01': 'JK',
@@ -320,7 +328,7 @@ export const GST_STATE_CODES: Readonly<Record<string, string>> = {
   '18': 'AS',
   '19': 'WB',
   '20': 'JH',
-  '21': 'OR',
+  '21': 'OD',
   '22': 'CG',
   '23': 'MP',
   '24': 'GJ',
@@ -334,7 +342,7 @@ export const GST_STATE_CODES: Readonly<Record<string, string>> = {
   '34': 'PY',
   '35': 'AN',
   '36': 'TS',
-  '37': 'AP',
+  '37': 'AD',
   '38': 'LA',
   '97': 'OT',
 };

@@ -20,7 +20,7 @@ type Execution = { id: string; status: string; actionType: string; detail: strin
  * A fake Zoho Books organization in the India data centre: its Accounts server hands out access
  * tokens for the refresh token, and its API keeps contacts, items, invoices and payments as Zoho
  * does: one invoice per number, a total worked out from the lines and their taxes, a contact's place
- * from its GSTIN.
+ * as given, else the organization's state.
  */
 function fakeZoho() {
   const contacts: Record<string, any>[] = [];
@@ -53,7 +53,8 @@ function fakeZoho() {
     }
     if (path === '/contacts' && init.method === 'GET') return json(200, { code: 0, contacts: contacts.filter((c) => c.contact_name === u.searchParams.get('contact_name')) });
     if (path === '/contacts' && init.method === 'POST') {
-      const contact = { contact_id: `46000000000${contacts.length + 1}`, ...body, place_of_contact: body.gst_no?.startsWith('29') ? 'KA' : 'TN' };
+      // A contact's place is what it is given, else the organization's own state, as Zoho decides.
+      const contact = { contact_id: `46000000000${contacts.length + 1}`, place_of_contact: 'TN', ...body };
       contacts.push(contact);
       return json(201, { code: 0, message: 'The contact has been added.', contact });
     }
@@ -175,7 +176,7 @@ describe('Zoho Books invoices out (e2e)', () => {
       expect((await runs()).find((r) => r.id === failed.id)).toMatchObject({ status: 'SUCCEEDED', detail: `zoho: created ${invoice.invoiceNumber}, marked it sent` });
 
       // One contact with the GSTIN and no email to write to; one item; one invoice under the number, sent to no one.
-      expect(zoho.contacts).toEqual([expect.objectContaining({ contact_type: 'customer', gst_treatment: 'business_gst', gst_no: KA_CUSTOMER })]);
+      expect(zoho.contacts).toEqual([expect.objectContaining({ contact_type: 'customer', gst_treatment: 'business_gst', gst_no: KA_CUSTOMER, place_of_contact: 'KA' })]);
       expect(zoho.contacts[0]).not.toHaveProperty('email');
       expect(zoho.items).toEqual([expect.objectContaining({ rate: 19.99, product_type: 'goods' })]);
       expect(zoho.invoices).toHaveLength(1);

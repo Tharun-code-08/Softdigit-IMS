@@ -386,13 +386,16 @@ An invoice sync makes each issued SoftdigitIMS invoice a **Zoho Books invoice** 
   - **No guessed tax.** A line at a rate the map lacks stops the invoice before anything is made in Zoho: the run fails with `no Zoho Books tax is mapped for inter-state 18%: add it to the sync's tax map`. Add the rate and retry the run: it reads the sync's map as it is then (while the sync still sends to that connection). A 0% line the map has no tax for goes with no tax.
   - Keys are `intra:` or `inter:` and the rate, up to 40 of them; a tax id is Zoho's, digits only. A sync moved to another connection needs a new map (400 `BAD_SYNC` without one), since another organization's taxes have other ids.
 - **The customer** is a Zoho contact: linked, else found by its name, `Name (CODE)` (contact names are unique in Zoho), else made.
-  - A made contact is `business_gst` with its GSTIN when the customer has a valid one, else a `consumer`, with its billing address.
+  - A made contact is `business_gst` with its GSTIN and the state the GSTIN names (`place_of_contact`) when the customer has a valid one, else a `consumer`, with its billing address.
   - It has **no email or phone**, so Zoho writes nothing to the customer: the goods left through SoftdigitIMS, which gave its own invoice.
 - **Lines.** Zoho needs an item on every line.
   - When the invoice covers its whole sales order, each line is its product's item at the line's price before tax, its discount and its unit. The item is linked, else found by name (`CODE Description`), else made with the SKU and HSN code.
   - Otherwise one line, "Invoice INV-…", of a `SoftdigitIMS invoice` service item, for the amount before tax at the rate its tax makes.
   - When Zoho's total differs from the invoice's, the run says so.
-- **Place of supply.** The contact's own, as Zoho keeps it. For an inter-state invoice to a contact Zoho has none for, the state of the customer's GSTIN, as the GST portal's state codes map to Zoho's two-letter ones. Zoho's reference lists only a few of those codes, so check one invoice against a live organization before relying on it.
+- **Place of supply.** The shop's state for an intra-state supply, the customer's for an inter-state one, as their GSTINs say; else the contact's place, as Zoho keeps it. A counter sale to a business from another state, intra-state as its sales order says, goes under the shop's state.
+  - A GSTIN's first two digits become Zoho's two-letter code as Zoho Books India lists them ([valid state codes](https://www.zoho.com/in/books/kb/gst/valid-state-codes-list.html)). Zoho's codes differ from common ones in places: Andhra Pradesh is `AD`, Odisha `OD`, Telangana `TS`.
+  - Before relying on it, send one invoice of each kind (intra- and inter-state) to the organization and check its GST in Zoho.
+- **Which invoices.** Every changed invoice of the company, from every shop. A Zoho organization keeps one GST registration's books, so connect a company whose shops are all under one GSTIN.
 - **Not sent:** drafts, and invoices voided before they were sent.
 - **Sent to no one.** The invoice is made with `send=false` and then marked sent: an open invoice that takes payments, with no email.
 - **Payments.** What is paid in SoftdigitIMS and Zoho does not have yet is recorded against the invoice (`payment_mode: others`, the invoice's reference). It is worked out from Zoho's own figure each run, never more than Zoho's balance, so a retry never records it twice.

@@ -10,6 +10,7 @@ import {
   getInvoice,
   GST_STATE_CODES,
   GSTIN,
+  gstinState,
   markInvoiceSent,
   recordPayment,
   voidInvoice,
@@ -60,6 +61,7 @@ describe('Zoho Books invoice calls', () => {
       contact_type: 'customer',
       gst_treatment: 'business_gst',
       gst_no: '33AAAPL1234C1ZV',
+      place_of_contact: 'TN',
       billing_address: { address: '1 Main St', city: 'Chennai', state: 'Tamil Nadu', country: 'India' },
     });
     const consumer = setup([{ code: 0, contact: { contact_id: '8' } }]);
@@ -126,9 +128,12 @@ describe('Zoho Books invoice calls', () => {
     });
   });
 
-  it('reads a GSTIN and the state its first two digits name', () => {
+  it("reads a GSTIN and the state its first two digits name, in Zoho's codes", () => {
     expect(GSTIN.test('33AAAPL1234C1ZV')).toBe(true);
     expect(GSTIN.test('33AAAPL1234C1Z')).toBe(false);
-    expect([GST_STATE_CODES['33'], GST_STATE_CODES['29'], GST_STATE_CODES['37'], GST_STATE_CODES['07']]).toEqual(['TN', 'KA', 'AP', 'DL']);
+    // Zoho Books India's list: its codes differ from common ones for Andhra Pradesh, Odisha and Telangana.
+    expect([GST_STATE_CODES['33'], GST_STATE_CODES['29'], GST_STATE_CODES['37'], GST_STATE_CODES['21'], GST_STATE_CODES['36'], GST_STATE_CODES['05']]).toEqual(['TN', 'KA', 'AD', 'OD', 'TS', 'UK']);
+    expect(Object.keys(GST_STATE_CODES)).toHaveLength(37);
+    expect([gstinState(' 37abcde1234f1z5 '), gstinState('25ABCDE1234F1Z5'), gstinState('37ABCDE1234F1Z'), gstinState(null)]).toEqual(['AD', null, null, null]);
   });
 });

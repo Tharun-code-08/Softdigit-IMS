@@ -180,6 +180,7 @@ describe('ZohoInvoiceSyncAction', () => {
       contact_type: 'customer',
       gst_treatment: 'business_gst',
       gst_no: TN_CUSTOMER,
+      place_of_contact: 'TN',
       billing_address: { address: '1 Main St', city: 'Chennai', state: 'Tamil Nadu', country: 'India' },
     });
     expect(t.requests[4].body).toEqual({ name: 'ELEC-0001 LED Bulb', rate: 45, product_type: 'goods', sku: 'ELEC-0001', hsn_or_sac: '8539' });
@@ -225,13 +226,24 @@ describe('ZohoInvoiceSyncAction', () => {
     expect(moved.calls()).toEqual(['GET /invoices']);
   });
 
-  it("sends an inter-state invoice under the inter-state taxes, to the state of the customer's GSTIN when Zoho has no place for the contact", async () => {
+  it("sends an inter-state invoice under the inter-state taxes to the customer's state, and an intra-state one to the shop's", async () => {
     const t = setup({ salesOrder: 'inter', customerGstin: KA_CUSTOMER, placeOfContact: null, taxes: { 'inter:18': '9002', 'inter:0': '9100' } });
     expect((await t.run()).performed).toBe(true);
+    expect(t.requests.find((r) => r.method === 'POST' && r.path === '/contacts')!.body).toMatchObject({ gst_no: KA_CUSTOMER, place_of_contact: 'KA' });
     expect(t.made().body).toMatchObject({
       place_of_supply: 'KA',
       line_items: [expect.objectContaining({ tax_id: '9002' }), expect.objectContaining({ item_id: '32', tax_id: '9100' })],
     });
+
+    // Sold over the counter to a Karnataka business, intra-state as the sales order says: the shop's state, whatever the contact's.
+    const counter = setup({ customerGstin: KA_CUSTOMER, contacts: [{ contact_id: '9', contact_name: 'Asha Rao (C1)', place_of_contact: 'KA' }] });
+    expect((await counter.run()).performed).toBe(true);
+    expect(counter.made().body).toMatchObject({ customer_id: '9', place_of_supply: 'TN', line_items: [expect.objectContaining({ tax_id: '9001' }), expect.anything()] });
+
+    // Inter-state to a customer with no GSTIN: the place Zoho keeps for the contact.
+    const shipped = setup({ salesOrder: 'inter', customerGstin: null, contacts: [{ contact_id: '9', contact_name: 'Asha Rao (C1)', place_of_contact: 'MH' }], taxes: { 'inter:18': '9002' } });
+    expect((await shipped.run()).performed).toBe(true);
+    expect(shipped.made().body).toMatchObject({ place_of_supply: 'MH' });
   });
 
   it('sends an invoice that is not all of a sales order as one line of the SoftdigitIMS item, at the rate its tax makes', async () => {

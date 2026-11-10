@@ -8,8 +8,8 @@ import {
   findInvoice,
   findItem,
   getInvoice,
-  GST_STATE_CODES,
   GSTIN,
+  gstinState,
   markInvoiceSent,
   recordPayment,
   voidInvoice,
@@ -46,15 +46,15 @@ export const GENERIC_ITEM = 'SoftdigitIMS invoice';
  * its own number, once, and follows the invoice after that: sent, paid as it is paid, voided when it is.
  *
  * - The customer is its Zoho contact: linked, found by name ("Name (CODE)", contact names being
- *   unique in Zoho), or made, with its GSTIN when it has one.
+ *   unique in Zoho), or made, with its GSTIN and the state it names when it has one.
  * - Each line names an item, as Zoho requires: the product's (linked, found by name, or made with
  *   its SKU and HSN code); an invoice that is not its sales order's whole goes as one line of a
  *   SoftdigitIMS item for its amount.
  * - Each line's GST is the sync's tax map: the Zoho tax picked for the supply (intra- or inter-state,
  *   as the sales order or the two GSTINs say) and the rate. A rate the map lacks stops the invoice,
  *   which is never sent with a guessed tax; a 0% line without one goes without a tax.
- * - The place of supply is the contact's own (as Zoho keeps it); for an inter-state invoice to a
- *   contact Zoho has none for, the state of the customer's GSTIN.
+ * - The place of supply is the shop's state for an intra-state supply and the customer's for an
+ *   inter-state one, as their GSTINs say (in Zoho's state codes); else the contact's own place.
  * - Exactly once: the invoice number is unique in a Zoho organization, and the invoice's id is its
  *   reference, so an invoice made for it earlier is found and taken, and one under its number made
  *   otherwise is refused.
@@ -149,9 +149,9 @@ export class ZohoInvoiceSyncAction implements WorkflowAction {
           const contact = await this.contact(ctx, org, invoice, call);
           const lines: ZohoInvoiceLine[] = [];
           for (const p of plan.lines) lines.push({ ...p.line, itemId: await this.item(ctx, org, p.item.localId ?? org.id, p.item.entity, p.item.make, call) });
-          const gstin = invoice.customer.taxId?.trim().toUpperCase() ?? '';
-          // Where Zoho has the contact, else, for an inter-state invoice, the state of the customer's GSTIN.
-          const placeOfSupply = contact.placeOfContact ?? (plan.supply === 'inter' && GSTIN.test(gstin) ? (GST_STATE_CODES[gstin.slice(0, 2)] ?? null) : null);
+          // The shop's state for an intra-state supply, the customer's for an inter-state one, as their GSTINs
+          // say; else the contact's place, as Zoho keeps it (which Zoho also takes when none is given).
+          const placeOfSupply = gstinState(plan.supply === 'intra' ? invoice.shop.taxId : invoice.customer.taxId) ?? contact.placeOfContact;
           const input = { customerId: contact.contactId, number, reference, date: ymd(invoice.invoiceDate), dueDate: invoice.dueDate ? ymd(invoice.dueDate) : null, placeOfSupply, lines };
           try {
             ref = await createInvoice(org.access, input, call);
@@ -221,7 +221,8 @@ export class ZohoInvoiceSyncAction implements WorkflowAction {
     const where = { connectionId_entity_localId: { connectionId: org.id, entity: ZOHO_CONTACT_LINK, localId: c.id } };
     const linked = await prisma.integrationLink.findUnique({ where, select: { externalId: true, detail: true } });
     if (linked) return { contactId: linked.externalId, placeOfContact: (linked.detail as { placeOfContact?: string | null } | null)?.placeOfContact ?? null };
-    const name = `${c.customerName} (${c.customerCode})`.slice(0, 200);
+    // Zoho searches contact names of up to 100 characters.
+    const name = `${c.customerName} (${c.customerCode})`.slice(0, 100);
     const gstin = c.taxId && GSTIN.test(c.taxId.trim().toUpperCase()) ? c.taxId.trim().toUpperCase() : null;
     const found =
       (await findContact(org.access, name, call)) ??
