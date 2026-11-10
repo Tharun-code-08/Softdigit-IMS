@@ -15,6 +15,7 @@ import { WorkflowRegistryService } from './graph/workflow-registry.service';
 import { GraphDunningExecutor } from './graph/graph-dunning-executor.service';
 import { ConditionRegistry } from './plugins/condition-registry';
 import { ActionRegistry } from './plugins/action-registry';
+import { IntegrationVersionsController } from './integration-versions.controller';
 import { TriggerRegistry } from './plugins/trigger-registry';
 import { PolicyService } from './policy/policy.service';
 import { AiAdvisorService } from './ai/ai-advisor.service';
@@ -70,7 +71,7 @@ import { TenantContext } from '../tenant/tenant-context';
     BullModule.registerQueue({ name: NOTIFICATION_DISPATCH_QUEUE }),
     BullModule.registerQueue({ name: INTEGRATION_SYNC_QUEUE }),
   ],
-  controllers: [WorkflowEngineController, DispatchWebhookController],
+  controllers: [WorkflowEngineController, DispatchWebhookController, IntegrationVersionsController],
   providers: [
     WorkflowEngineConsumer,
     ConnectorRunnerConsumer,

@@ -21,6 +21,25 @@ A **connector** is a workflow action that reaches outside the system (`webhook`)
 
    The row is the audit trail. It records tenant, workflow key and version, thread, node, action, the connection and destination, correlation id, attempts and the last detail.
 
+## Versions (#195)
+
+`GET /integrations/versions` (`api:manage`) says what the hub speaks, so an integrator knows what it builds against:
+
+```json
+{
+  "api": { "version": "v1", "basePath": "/api/v1/integrations" },
+  "webhook": { "version": 1, "header": "X-SoftdigitIMS-Webhook-Version" },
+  "adapters": { "SHOPIFY": { "api": "Shopify Admin GraphQL API", "version": "2026-10" }, "WOOCOMMERCE": { "api": "WooCommerce REST API", "version": "v3" }, "ZOHO_BOOKS": { "api": "Zoho Books API", "version": "v3" } },
+  "actions": [{ "type": "webhook", "version": 1, "executable": true }, "…"]
+}
+```
+
+- **The hub API is v1**, under `/api/v1/integrations`. Within a version, changes only add: new fields, routes and values may appear, and none is removed, renamed or given another meaning. So a client should ignore fields it does not know.
+- **A change that would break gets a new version**, offered beside the old one. The old one's responses then carry `Deprecation` and `Sunset` headers (RFC 9745, RFC 8594) for at least six months before it goes.
+- **Webhooks.** Every delivery carries `X-SoftdigitIMS-Webhook-Version: 1`, the version of its contract: its headers, its retries, and the default body `{ version: 1, event: "workflow.action", context }`. A node's `body` template is sent as written, with the version in the header only. A receiver that sees a version it does not know should refuse the delivery rather than guess. A new version will be offered per connection, so a receiver moves when it is ready.
+- **Adapters** each pin the version of their system's API in their client: Shopify's dated Admin API version (`SHOPIFY_API_VERSION`), WooCommerce's `wc/v3`, Zoho Books' `v3`. Moving to a newer one is a release of its own, tested against that version.
+- **Connector actions** keep their contract `version`, as for any action ("The contract", below).
+
 ## Execution history (#195)
 
 A company reads its own rows, newest first. Both routes need `api:manage`, and RLS scopes them to the caller's company:
@@ -447,7 +466,7 @@ An invoice sync makes each issued SoftdigitIMS invoice a **Zoho Books invoice** 
 
 | Type | What it does | Parameters |
 |---|---|---|
-| `webhook` (v1) | POSTs `{ event: 'workflow.action', context }` as JSON, or the node's `body` template filled in | `url`, or `connection` + `path`; `headers`; `body` |
+| `webhook` (v1) | POSTs `{ version: 1, event: 'workflow.action', context }` as JSON, or the node's `body` template filled in, with `X-SoftdigitIMS-Webhook-Version` | `url`, or `connection` + `path`; `headers`; `body` |
 | `crm.update` (v1) | Adds a customer activity entry | `note`, `type` |
 | `pdf.generate` (v1) | Renders the invoice PDF | none |
 | `ai.summary` (v1) | Proposes an AI summary, pending approval | none |
