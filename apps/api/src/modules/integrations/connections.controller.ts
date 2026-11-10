@@ -9,7 +9,10 @@ import { CONNECTION_KINDS, ConnectionsService } from './connections.service';
 import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 
 class ConnectionDto {
-  /** REST (default) for any HTTPS API; SHOPIFY for a Shopify store's Admin API; WOOCOMMERCE for a WooCommerce store's REST API. Set on create only. */
+  /**
+   * REST (default) for any HTTPS API; SHOPIFY for a Shopify store's Admin API; WOOCOMMERCE for a WooCommerce store's REST API;
+   * ZOHO_BOOKS for a Zoho Books organization's API. Set on create only.
+   */
   @IsOptional()
   @IsIn([...CONNECTION_KINDS])
   kind?: string;
@@ -31,12 +34,20 @@ class ConnectionDto {
   /**
    * OAuth 2.0 client credentials: { type: 'oauth2_client_credentials', tokenUrl, clientId, clientSecret: '{{secret:NAME}}', scope?, audience? };
    * for a Shopify connection, { type: 'shopify_client_credentials', clientId, clientSecret: '{{secret:NAME}}' };
-   * for a WooCommerce connection, { type: 'woocommerce_api_key', consumerKey: '{{secret:NAME}}', consumerSecret: '{{secret:NAME}}' }.
+   * for a WooCommerce connection, { type: 'woocommerce_api_key', consumerKey: '{{secret:NAME}}', consumerSecret: '{{secret:NAME}}' };
+   * for a Zoho Books connection, { type: 'zoho_oauth', organizationId, clientId, clientSecret: '{{secret:NAME}}', refreshToken: '{{secret:NAME}}' }.
    * null removes it. Checked by the service.
    */
   @IsOptional()
   @IsObject()
   auth?: Record<string, unknown> | null;
+}
+
+/** A Zoho Self Client's grant code, exchanged once for the refresh token. */
+class ZohoGrantDto {
+  @IsString()
+  @MaxLength(500)
+  code!: string;
 }
 
 /** The company's connections to external systems (#195). Credentials live in the secret vault. */
@@ -83,6 +94,14 @@ export class ConnectionsController {
   @ApiOperation({ summary: "A Shopify connection's store locations, for a stock sync's locationId (rate limited like tests)" })
   locations(@Param('name') name: string) {
     return this.connections.shopifyLocations(name);
+  }
+
+  @Post(':name/zoho-grant')
+  @HttpCode(200)
+  @RequirePermission('api:manage')
+  @ApiOperation({ summary: "Exchange a Zoho Self Client's grant code for the refresh token, kept in the vault secret auth.refreshToken names" })
+  zohoGrant(@CurrentUser() user: RequestUser, @Param('name') name: string, @Body() dto: ZohoGrantDto) {
+    return this.connections.zohoGrant(user, name, dto.code);
   }
 
   @Post(':name/test')

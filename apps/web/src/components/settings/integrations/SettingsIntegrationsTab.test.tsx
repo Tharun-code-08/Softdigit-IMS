@@ -118,8 +118,10 @@ describe('Settings → Integrations', () => {
 });
 
 describe('what the forms send', () => {
+  const zohoFields = { zohoDc: 'in', organizationId: '', refreshSecret: '' };
+
   it('a Shopify connection names its credentials in the vault, one way', () => {
-    const base = { kind: 'SHOPIFY' as const, name: 'shop', baseUrl: 'https://acme.myshopify.com/', testPath: '', headers: '', clientId: ' cid ', secret: 'SHOPIFY_SECRET', keySecret: '' };
+    const base = { kind: 'SHOPIFY' as const, name: 'shop', baseUrl: 'https://acme.myshopify.com/', testPath: '', headers: '', clientId: ' cid ', secret: 'SHOPIFY_SECRET', keySecret: '', ...zohoFields };
     expect(connectionBody({ ...base, shopifyAuth: 'client_credentials' })).toEqual({
       kind: 'SHOPIFY',
       baseUrl: 'https://acme.myshopify.com',
@@ -130,14 +132,37 @@ describe('what the forms send', () => {
 
   it('a WooCommerce connection names both parts of its REST API key in the vault', () => {
     expect(
-      connectionBody({ kind: 'WOOCOMMERCE', name: 'woo', baseUrl: ' https://shop.example.com/ ', testPath: '', headers: '', shopifyAuth: 'token', clientId: '', secret: 'WOO_SECRET', keySecret: 'WOO_KEY' }),
+      connectionBody({ kind: 'WOOCOMMERCE', name: 'woo', baseUrl: ' https://shop.example.com/ ', testPath: '', headers: '', shopifyAuth: 'token', clientId: '', secret: 'WOO_SECRET', keySecret: 'WOO_KEY', ...zohoFields }),
     ).toEqual({ kind: 'WOOCOMMERCE', baseUrl: 'https://shop.example.com', auth: { type: 'woocommerce_api_key', consumerKey: '{{secret:WOO_KEY}}', consumerSecret: '{{secret:WOO_SECRET}}' } });
+  });
+
+  it("a Zoho Books connection is its data centre's API root, with the OAuth secrets named in the vault", () => {
+    expect(
+      connectionBody({
+        kind: 'ZOHO_BOOKS',
+        name: 'books',
+        baseUrl: '',
+        testPath: '',
+        headers: '',
+        shopifyAuth: 'token',
+        clientId: ' 1000.CID ',
+        secret: 'ZOHO_SECRET',
+        keySecret: '',
+        zohoDc: 'com.au',
+        organizationId: ' 60012345 ',
+        refreshSecret: 'ZOHO_REFRESH_TOKEN',
+      }),
+    ).toEqual({
+      kind: 'ZOHO_BOOKS',
+      baseUrl: 'https://www.zohoapis.com.au/books/v3',
+      auth: { type: 'zoho_oauth', organizationId: '60012345', clientId: '1000.CID', clientSecret: '{{secret:ZOHO_SECRET}}', refreshToken: '{{secret:ZOHO_REFRESH_TOKEN}}' },
+    });
   });
 
   it('a REST connection takes its headers one per line', () => {
     expect(parseHeaders('Authorization: Bearer {{secret:ERP}}\n\nX-Tenant:  acme \nbroken line')).toEqual({ Authorization: 'Bearer {{secret:ERP}}', 'X-Tenant': 'acme' });
     expect(
-      connectionBody({ kind: 'REST', name: 'erp', baseUrl: ' https://erp.example.com/v2 ', testPath: '/ping', headers: 'X-Key: {{secret:K}}', shopifyAuth: 'token', clientId: '', secret: '', keySecret: '' }),
+      connectionBody({ kind: 'REST', name: 'erp', baseUrl: ' https://erp.example.com/v2 ', testPath: '/ping', headers: 'X-Key: {{secret:K}}', shopifyAuth: 'token', clientId: '', secret: '', keySecret: '', ...zohoFields }),
     ).toEqual({ kind: 'REST', baseUrl: 'https://erp.example.com/v2', testPath: '/ping', headers: { 'X-Key': '{{secret:K}}' } });
   });
 
