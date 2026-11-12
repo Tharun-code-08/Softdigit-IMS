@@ -27,6 +27,9 @@ export REDIS_HOST="${REDIS_HOST:-127.0.0.1}"
 export REDIS_PORT="${REDIS_PORT:-6379}"
 export EXPORT_STORAGE_DIR="${EXPORT_STORAGE_DIR:-./storage/exports}"
 export MAIL_TRANSPORT="${MAIL_TRANSPORT:-json}"
+# Throwaway backup key ring, as in integration-tests.yml. Not a real secret.
+export BACKUP_ENCRYPTION_KEYS="${BACKUP_ENCRYPTION_KEYS:-{\"ci\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\"}}"
+export BACKUP_ENCRYPTION_ACTIVE_KEY="${BACKUP_ENCRYPTION_ACTIVE_KEY:-ci}"
 
 : "${DATABASE_URL:?set DATABASE_URL to the non-superuser app role}"
 : "${ADMIN_DATABASE_URL:?set ADMIN_DATABASE_URL to a role that can migrate and seed}"

@@ -59,6 +59,10 @@ jobs:
       REDIS_PORT: 6379
       EXPORT_STORAGE_DIR: ./storage/exports
       MAIL_TRANSPORT: json
+      # Throwaway key ring for the backup e2e: backups fail closed without one (#348).
+      # Not a real secret.
+      BACKUP_ENCRYPTION_KEYS: '{"ci":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="}'
+      BACKUP_ENCRYPTION_ACTIVE_KEY: ci
       # Every spec boots the whole app in one --runInBand process, so the heap grows about
       # 65 MB per spec. Node's default limit (about 2 GB) was reached at 31 specs.
       NODE_OPTIONS: --max-old-space-size=6144
