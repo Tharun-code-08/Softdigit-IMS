@@ -25,9 +25,13 @@ type ReportType = (typeof types)[number];
 
 const PAGINATED: ReportType[] = ['daily-sales', 'customer-outstanding', 'supplier-outstanding', 'cash-closing', 'product-sales', 'category-sales', 'product-performance'];
 const PAGE_SIZE = 50;
-const currencyLabel = (value: number | string): string =>
-  Number.isFinite(Number(value)) ? Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 }) : String(value);
+// Takes unknown because chart tooltips pass recharts' ValueType, which may be undefined.
+const currencyLabel = (value: unknown): string => {
+  if (value === undefined || value === null) return '';
+  return Number.isFinite(Number(value)) ? Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 }) : String(value);
+};
 const round = (value: number): number => Math.round(value * 100) / 100;
+type ChartPoint = { name: string; net: number; returns?: number };
 
 export function EnterpriseReportsPage() {
   const [type, setType] = useState<ReportType>('consolidated-dashboard');
@@ -89,6 +93,10 @@ export function EnterpriseReportsPage() {
     ?? [];
   const pagination = data.pagination as { page: number; totalCount: number } | undefined;
   const hasMore = pagination ? page * PAGE_SIZE < pagination.totalCount : (PAGINATED.includes(type) && rows.length >= PAGE_SIZE);
+  const reconciliation = data.reconciliation;
+  const reconciliationNote = reconciliation && typeof reconciliation === 'object' && 'note' in reconciliation
+    ? String((reconciliation as Record<string, unknown>).note)
+    : null;
   const summary = data && rows.length === 0 && objectArrays.length === 0
     ? Object.entries(data).filter(([, value]) => ['string', 'number'].includes(typeof value))
     : [];
@@ -118,7 +126,7 @@ export function EnterpriseReportsPage() {
     } catch { setError('Could not export this report. Please retry.'); }
   };
 
-  const chartData = useMemo(() => {
+  const chartData = useMemo((): ChartPoint[] => {
     if (type === 'store-comparison' && objectArrays[0]?.rows.length) {
       return objectArrays[0].rows.slice(0, 12).map((row) => ({
         name: `${String(row.shop_name ?? row.shop_id).slice(0, 18)} (${String(row.currency ?? '')})`,
@@ -254,7 +262,7 @@ export function EnterpriseReportsPage() {
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="name" fontSize={11} />
                   <YAxis fontSize={11} />
-                  <ChartTooltip formatter={(value: number | string) => currencyLabel(value)} />
+                  <ChartTooltip formatter={(value) => currencyLabel(value)} />
                   <Line type="monotone" dataKey="net" name="Net sales" stroke="#2563eb" dot={false} />
                   <Line type="monotone" dataKey="returns" name="Returns" stroke="#dc2626" dot={false} />
                 </LineChart>
@@ -265,7 +273,7 @@ export function EnterpriseReportsPage() {
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis type="number" fontSize={11} />
                   <YAxis type="category" dataKey="name" fontSize={11} width={140} />
-                  <ChartTooltip formatter={(value: number | string) => currencyLabel(value)} />
+                  <ChartTooltip formatter={(value) => currencyLabel(value)} />
                   <Bar dataKey="net" name="Value" fill="#2563eb" />
                   {chartData.some((point) => point.returns) && <Bar dataKey="returns" name="Returns" fill="#dc2626" />}
                 </BarChart>
@@ -303,8 +311,8 @@ export function EnterpriseReportsPage() {
               </tbody>
             </table>
           </div>
-          {section.name === 'items' && data.reconciliation && typeof data.reconciliation === 'object' && 'note' in data.reconciliation && (
-            <p className="mt-3 text-xs text-muted-foreground">{String((data.reconciliation as Record<string, unknown>).note)}</p>
+          {section.name === 'items' && reconciliationNote !== null && (
+            <p className="mt-3 text-xs text-muted-foreground">{reconciliationNote}</p>
           )}
         </CardContent>
       </Card>
