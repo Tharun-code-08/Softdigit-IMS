@@ -36,6 +36,7 @@ dump.rdb
 *.log
 
 # Local tooling state
+.turbo/
 .expo/
 .deploy/
 .claude/worktrees/

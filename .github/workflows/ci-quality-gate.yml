@@ -54,6 +54,8 @@ jobs:
       - name: Web smoke tests
         # vitest — jest's --runInBand is not a valid flag here
         run: npm run test --workspace=web
+      - name: Admin auth and tenant navigation tests
+        run: npm run test --workspace=admin
       - name: Typecheck (spec files)
         # nest build uses tsconfig.build.json which excludes **/*spec.ts.
         # This separate tsc pass catches type errors in test files that the

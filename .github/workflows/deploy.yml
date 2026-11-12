@@ -54,6 +54,25 @@ jobs:
           # Check out the exact commit that passed CI, not whatever HEAD is now.
           ref: ${{ github.event.workflow_run.head_sha }}
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Build and validate admin
+        run: |
+          npm ci
+          npm run build --workspace=admin
+          npm run test --workspace=admin
+          npm run lint --workspace=admin
+
+      - name: Preserve admin build artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: platform-admin
+          path: apps/admin/dist
+          if-no-files-found: error
+
       - name: Deploy to VPS
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
@@ -145,6 +164,39 @@ jobs:
       - name: Deployment Status
         if: success()
         run: echo "✅ Deployment verified - ${{ github.event.workflow_run.head_sha }}"
+
+      - name: Publish admin subdomain
+        env:
+          ADMIN_HOSTNAME: ${{ vars.ADMIN_HOSTNAME }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$ADMIN_HOSTNAME" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || [[ "$ADMIN_HOSTNAME" != *.* ]]; then
+            echo "Set production variable ADMIN_HOSTNAME to the provisioned admin subdomain"
+            exit 1
+          fi
+          HOST="$(printf '%s' "$DEPLOY_HOST" | tr -d '[:space:]')"
+          USER="$(printf '%s' "$DEPLOY_USER" | tr -d '[:space:]')"
+          sed "s/__ADMIN_HOSTNAME__/$ADMIN_HOSTNAME/g" deploy/admin/nginx.conf.template > /tmp/softdigit-admin.conf
+          tar -czf /tmp/softdigit-admin.tar.gz -C apps/admin/dist .
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes /tmp/softdigit-admin.conf /tmp/softdigit-admin.tar.gz "$USER@$HOST:/tmp/"
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$USER@$HOST" 'bash -s' <<'ADMIN'
+          set -euo pipefail
+          release=$(mktemp -d /tmp/softdigit-admin-release.XXXXXX)
+          certificate=$(sed -n 's/^[[:space:]]*ssl_certificate \([^;]*\);/\1/p' /tmp/softdigit-admin.conf)
+          sudo test -s "$certificate"
+          tar -xzf /tmp/softdigit-admin.tar.gz -C "$release"
+          test -s "$release/index.html"
+          sudo mkdir -p /var/www/softdigit-admin/releases
+          sudo cp -r "$release" /var/www/softdigit-admin/releases/
+          sudo chmod -R a+rX "/var/www/softdigit-admin/releases/$(basename "$release")"
+          sudo ln -sfn "/var/www/softdigit-admin/releases/$(basename "$release")" /var/www/softdigit-admin/current
+          sudo install -m 644 /tmp/softdigit-admin.conf /etc/nginx/conf.d/softdigit-admin.conf
+          sudo nginx -t
+          sudo systemctl reload nginx
+          ADMIN
+          curl --fail --retry 5 "https://$ADMIN_HOSTNAME/"
 
       - name: Notify on failure
         if: failure()

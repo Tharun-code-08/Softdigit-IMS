@@ -13,12 +13,18 @@ export default defineConfig({
   server: { host, port, strictPort: true, proxy: apiProxy },
   preview: { host, port, strictPort: true, proxy: apiProxy },
   resolve: {
-    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+      'react-dom': fileURLToPath(new URL('./node_modules/react-dom', import.meta.url)),
+      'react': fileURLToPath(new URL('./node_modules/react', import.meta.url)),
+    },
+    dedupe: ['react', 'react-dom'],
   },
   build: { outDir: 'dist', emptyOutDir: true, sourcemap: true },
   test: {
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
+    server: { deps: { inline: [/@testing-library/, /react-router/, /@tanstack/, /zustand/] } },
   },
 });
