@@ -54,8 +54,13 @@ for (const name of pinToMobile) {
 }
 
 // Never bundle root's @react-native/virtualized-lists@0.76 (breaks FlatList with RN 0.81).
+// Only when mobile has its own copy: if npm hoists react-native 0.81 to the
+// root, the root copy is the right (and only) one and must stay bundlable.
 const rootVirtualizedLists = path.join(rootModules, '@react-native', 'virtualized-lists');
-if (fs.existsSync(rootVirtualizedLists)) {
+const mobileHasOwnVirtualizedLists =
+  fs.existsSync(mobileVirtualizedLists) &&
+  fs.realpathSync(mobileVirtualizedLists) !== fs.realpathSync(rootVirtualizedLists);
+if (fs.existsSync(rootVirtualizedLists) && mobileHasOwnVirtualizedLists) {
   const escaped = rootVirtualizedLists.replace(/[\\]/g, '\\\\');
   config.resolver.blockList = [
     ...(config.resolver.blockList ?? []),
@@ -71,6 +76,14 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     return {
       type: 'sourceFile',
       filePath: path.join(projectRoot, 'src', 'lib', 'rn-buffer-shim.js'),
+    };
+  }
+
+  // react-zlib-js's React Native bundle crashes Hermes at load — see the shim.
+  if (moduleName === 'react-zlib-js') {
+    return {
+      type: 'sourceFile',
+      filePath: path.join(projectRoot, 'src', 'lib', 'rn-zlib-shim.js'),
     };
   }
 
