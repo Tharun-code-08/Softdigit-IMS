@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "com.softdigitconsulting.ims",
   "build": {
-    "beforeDevCommand": { "script": "npm run dev", "cwd": "../web", "wait": false },
+    "beforeDevCommand": { "script": "npm run dev", "cwd": "../../web", "wait": false },
     "devUrl": "http://127.0.0.1:5200",
-    "beforeBuildCommand": { "script": "npm run build:desktop", "cwd": "../web" },
+    "beforeBuildCommand": { "script": "npm run build:desktop", "cwd": "../../web" },
     "frontendDist": "../../web/dist-desktop"
   },
   "app": {
@@ -23,6 +23,7 @@
       }
     ],
     "security": {
+      "dangerousDisableAssetCspModification": ["style-src"],
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; connect-src 'self' ipc: http://ipc.localhost https:; frame-src 'self' blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'"
     }
   },

@@ -36,6 +36,17 @@ in CORS (`apps/api/src/main.ts`).
    - **macOS:** Xcode Command Line Tools (`xcode-select --install`).
    - **Linux:** see <https://v2.tauri.app/start/prerequisites/#linux>.
 
+## Debugging the packaged app
+
+WebView2 accepts Chromium flags through an environment variable, so a release
+build can be inspected with DevTools or driven over CDP:
+
+```powershell
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333'
+& "$env:LOCALAPPDATA\Softdigit IMSetail-ims-desktop.exe"
+# then open http://127.0.0.1:9333/json
+```
+
 ## Run and build
 
 From the repo root:
@@ -59,7 +70,7 @@ App icons are generated from the web favicon with `npm run icons --workspace=des
   session only (those routes still issue cookies). The user signs in again
   once it expires. Native variants of those routes would fix this.
 - "Remember this device" for MFA is not offered on desktop.
-- Google sign-in and Google Analytics are not available in the desktop window.
+- Google sign-in, Google Analytics and the cookie banner are not shown in the desktop window.
 - File downloads (CSV/PDF exports) save to the Downloads folder on Windows;
   check them on macOS before shipping there.
 - Installers are unsigned. Code signing (Windows Authenticode, Apple notarization)
