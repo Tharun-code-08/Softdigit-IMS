@@ -30,8 +30,10 @@ export class BrandingProfileService {
       if (!profile) throw new NotFoundException('Branding profile not found');
       return profile;
     }
+    // The profile records its company (#238): RLS scopes branding profiles to it.
     const profile = await client.brandingProfile.create({
       data: {
+        companyId,
         createdById: userId,
         updatedById: userId,
       },
@@ -52,8 +54,11 @@ export class BrandingProfileService {
       if (!profile) throw new NotFoundException('Branding profile not found');
       return profile;
     }
+    if (!shop.companyId) throw new NotFoundException('Shop is not linked to a company');
+    // A shop's profile belongs to the shop's company (#238), for RLS.
     const profile = await client.brandingProfile.create({
       data: {
+        companyId: shop.companyId,
         createdById: userId,
         updatedById: userId,
       },

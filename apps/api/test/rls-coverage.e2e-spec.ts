@@ -1,6 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
 import { AuditAction, BillingCycle, PlatformNotificationCategory, PlatformNotificationSeverity, SubscriptionPlan } from '@prisma/client';
 import { TenantContext } from '../src/common/tenant/tenant-context';
+import { BrandingProfileService } from '../src/common/branding/branding-profile.service';
+import type { RequestUser } from '../src/common/types/request-user';
 import { AuditService } from '../src/modules/audit/audit.service';
 import { SubscriptionService } from '../src/modules/billing/subscription.service';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -37,7 +39,6 @@ const WITHOUT_RLS: Record<string, string> = {
   idempotency_keys: 'owned by a user, checked before the tenant context is set',
   // No tenant key to write a policy on yet.
   email_delivery_log: 'refers to its document only by entity type and id',
-  branding_profiles: 'reached from its company, which holds the reference',
 };
 
 describe('Row-level security coverage (e2e)', () => {
@@ -360,5 +361,39 @@ describe('Row-level security coverage (e2e)', () => {
       ),
     ).rejects.toThrow();
     expect((await prisma.barcodePrintJob.findUniqueOrThrow({ where: { id: job.id } })).status).toBe(tag);
+  });
+
+  it('branding profiles belong to their company: created under RLS, invisible to other companies', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    const branding = app.get(BrandingProfileService);
+    const owner = (t: typeof a) => ({ ...t.user, companyId: t.companyId, shopId: t.shopId }) as unknown as RequestUser;
+    const tag = `RLS-BRAND-${Date.now()}`;
+
+    // The real create paths, inside each tenant's context as a request runs them:
+    // the profile is inserted, then the company or shop is pointed at it.
+    await asTenant(b.companyId, () => branding.updateCompanyBranding(owner(b), b.companyId, { footerText: tag }));
+    await asTenant(b.companyId, () => branding.updateShopBranding(owner(b), b.shopId, { footerText: `${tag}-shop` }));
+
+    const bCompany = await prisma.company.findUniqueOrThrow({ where: { id: b.companyId }, select: { brandingProfileId: true } });
+    const bShop = await prisma.shop.findUniqueOrThrow({ where: { id: b.shopId }, select: { brandingProfileId: true } });
+    const ids = [bCompany.brandingProfileId!, bShop.brandingProfileId!];
+    const rows = await prisma.brandingProfile.findMany({ where: { id: { in: ids } }, select: { companyId: true, footerText: true } });
+    expect(rows.map((r) => r.companyId)).toEqual([b.companyId, b.companyId]);
+
+    // B sees both; A sees neither, can't change them, and can't create one for B.
+    expect(await asTenant(b.companyId, () => prisma.brandingProfile.count({ where: { id: { in: ids } } }))).toBe(2);
+    expect(await asTenant(a.companyId, () => prisma.brandingProfile.count({ where: { id: { in: ids } } }))).toBe(0);
+    expect(await asTenant(a.companyId, () => prisma.brandingProfile.count({ where: { footerText: { startsWith: tag } } }))).toBe(0);
+    await expect(
+      asTenant(a.companyId, () => prisma.brandingProfile.updateMany({ where: { id: { in: ids } }, data: { footerText: 'hijacked' } })),
+    ).resolves.toEqual({ count: 0 });
+    await expect(
+      asTenant(a.companyId, () => prisma.brandingProfile.create({ data: { companyId: b.companyId, footerText: 'forged' } })),
+    ).rejects.toThrow();
+    // A profile no company points at, with no owner, is system-only.
+    const orphan = await prisma.brandingProfile.create({ data: { footerText: `${tag}-orphan` } });
+    expect(await asTenant(b.companyId, () => prisma.brandingProfile.count({ where: { id: orphan.id } }))).toBe(0);
   });
 });

@@ -405,6 +405,7 @@ model Company {
   updatedById             String?            @map("updated_by") @db.Uuid
 
   brandingProfile           BrandingProfile?              @relation("CompanyBrandingProfile", fields: [brandingProfileId], references: [id])
+  ownedBrandingProfiles     BrandingProfile[]             @relation("BrandingProfileCompany")
   shops                     Shop[]
   suppliers                 Supplier[]
   products                  Product[]
@@ -493,7 +494,11 @@ model BrandingProfile {
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById       String?  @map("created_by") @db.Uuid
   updatedById       String?  @map("updated_by") @db.Uuid
+  /// Owning company (#238): RLS scopes profiles to it. Set on create; NULL only for a
+  /// profile no company or shop points at, which only system access sees.
+  companyId         String?  @map("company_id") @db.Uuid
 
+  company         Company?     @relation("BrandingProfileCompany", fields: [companyId], references: [id], onDelete: SetNull)
   companyOwners   Company[]    @relation("CompanyBrandingProfile")
   shopOwners      Shop[]       @relation("ShopBrandingProfile")
   logoAsset       MediaAsset?  @relation("LogoAsset", fields: [logoAssetId], references: [id])
@@ -503,6 +508,7 @@ model BrandingProfile {
   letterheadAsset MediaAsset?  @relation("LetterheadAsset", fields: [letterheadAssetId], references: [id])
   mediaAssets     MediaAsset[] @relation("ProfileMediaAssets")
 
+  @@index([companyId])
   @@map("branding_profiles")
 }
 
