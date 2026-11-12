@@ -4,6 +4,7 @@ import { unwrapData } from '@/lib/envelope';
 import { grKeys, poKeys, productKeys, dashboardKeys, alertKeys } from '@/lib/query-keys';
 import { PAGE_SIZE, QUERY_STALE_TIME } from '@/lib/constants';
 import type { CursorPageMeta } from '@/types/documents';
+import { createWarehouseIntent } from '@/lib/warehouse-queue';
 
 export type GoodsReceiptItem = {
   id: string;
@@ -174,10 +175,8 @@ export function useCreateGoodsReceipt() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ idempotencyKey, ...payload }: CreateGRPayload & { idempotencyKey?: string }) => {
-      const res = await api.post('/goods-receipts', payload, {
-        headers: idempotencyKey ? { 'x-idempotency-key': idempotencyKey } : undefined,
-      });
-      return normalizeGR(unwrapData(res.data));
+      const data = await createWarehouseIntent('/goods-receipts', payload, idempotencyKey);
+      return normalizeGR(unwrapData(data));
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: grKeys.lists() });
