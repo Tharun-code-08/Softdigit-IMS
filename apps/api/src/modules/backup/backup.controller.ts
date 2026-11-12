@@ -67,9 +67,8 @@ export class BackupController {
     try {
       await this.backup.completeGoogleConnect(code, state);
       return res.redirect(this.backup.googleRedirectSuccessUrl());
-    } catch (err) {
-      const reason =
-        err instanceof Error && err.message ? encodeURIComponent(err.message) : 'google_oauth_error';
+    } catch {
+      const reason = 'google_oauth_error';
       return res.redirect(`${this.backup.googleRedirectErrorUrl()}?reason=${reason}`);
     }
   }
@@ -108,7 +107,8 @@ export class BackupController {
       }
     });
     stream.once('open', () => {
-      res.setHeader('Content-Type', 'application/gzip');
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Disposition', `attachment; filename="${artifact.fileName}"`);
       stream.pipe(res);
     });

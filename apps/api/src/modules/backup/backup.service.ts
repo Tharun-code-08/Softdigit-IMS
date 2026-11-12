@@ -20,7 +20,7 @@ import {
 import { Queue } from 'bullmq';
 import * as fs from 'fs/promises';
 import * as path from 'path';
-import { randomBytes } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import type { RequestUser } from '../../common/types/request-user';
 import { sha256Hex } from '../../common/utils/secret-crypto';
 import { SubscriptionService } from '../billing/subscription.service';
@@ -30,6 +30,7 @@ import { BACKUP_QUEUE, BACKUP_SCHEMA_VERSION } from './backup.constants';
 import { GoogleDriveService } from './google-drive.service';
 import { TenantBackupService } from './tenant-backup.service';
 import { MailService } from '../../common/mail/mail.service';
+import { isEncryptedBackup } from './backup-crypto';
 
 @Injectable()
 export class BackupService {
@@ -71,6 +72,7 @@ export class BackupService {
     if (user.role !== RoleName.OWNER && user.role !== RoleName.ADMIN) {
       throw new ForbiddenException('Only organisation admins can manage backups');
     }
+    if (user.supportSessionId) throw new ForbiddenException('Support sessions cannot access tenant backup data');
     const companyId = await this.subscriptions.resolveCompanyIdForUser(user);
     if (!companyId) throw new ForbiddenException('Organisation context is required');
     await this.subscriptions.assertFeature(companyId, 'backups');
@@ -95,7 +97,10 @@ export class BackupService {
     ]);
     const missingKeys = this.googleDrive.missingConfigKeys();
     const totalStorageBytes = aggregates._sum.fileSize ?? BigInt(0);
+    let encryptionReady = false;
+    try { this.tenantBackup.assertEncryptionReady(); encryptionReady = true; } catch { /* status only; no key material is exposed */ }
     return {
+      encryptionReady,
       googleDriveConfigured: this.googleDrive.isConfigured(),
       googleDriveConnected: Boolean(credential),
       googleDriveEmail: credential?.accountEmail ?? null,
@@ -108,7 +113,8 @@ export class BackupService {
     };
   }
 
-  buildGoogleConnectUrl(user: RequestUser) {
+  async buildGoogleConnectUrl(user: RequestUser) {
+    await this.assertBackupAccess(user);
     if (!this.googleDrive.isConfigured()) {
       throw new BadRequestException('Google Drive OAuth is not configured on the server');
     }
@@ -197,6 +203,7 @@ export class BackupService {
 
   async createBackupJob(user: RequestUser, provider: BackupProvider = BackupProvider.MANUAL) {
     const companyId = await this.assertBackupAccess(user);
+    try { this.tenantBackup.assertEncryptionReady(); } catch { throw new BadRequestException('Backup encryption keys are not configured correctly'); }
     if (provider === BackupProvider.GOOGLE_DRIVE) {
       if (!this.googleDrive.isConfigured()) {
         const missing = this.googleDrive.missingConfigKeys();
@@ -226,7 +233,13 @@ export class BackupService {
         createdById: user.id,
       },
     });
-    await this.backupQueue.add('tenant-backup', { backupJobId: job.id }, { jobId: job.id });
+    try {
+      await this.audit.logRequired({ companyId, userId: user.id, action: AuditAction.CREATE, entityType: 'TENANT_BACKUP_REQUEST', entityId: job.id, newValues: { provider } });
+      await this.backupQueue.add('tenant-backup', { backupJobId: job.id }, { jobId: job.id, attempts: 3, backoff: { type: 'exponential', delay: 5000 } });
+    } catch {
+      await this.prisma.backupJob.update({ where: { id: job.id }, data: { status: BackupJobStatus.FAILED, errorMessage: 'Backup queue unavailable' } });
+      throw new BadRequestException('Backup queue unavailable; job was not started');
+    }
     return { jobId: job.id };
   }
 
@@ -234,12 +247,13 @@ export class BackupService {
     const companyId = await this.assertBackupAccess(user);
     if (!file?.buffer?.length) throw new BadRequestException('Backup file is required');
     const payload = this.tenantBackup.parseBackupBuffer(file.buffer);
+    if (payload.company?.id !== companyId) throw new ForbiddenException('Backup source does not match your organisation');
     const dir = this.backupDir();
     await fs.mkdir(dir, { recursive: true });
-    const fileName = `manual-${companyId.slice(0, 8)}-${Date.now()}.json.gz`;
+    const fileName = `manual-${companyId.slice(0, 8)}-${randomUUID()}.imsbackup`;
     const storagePath = path.join(dir, fileName);
     const buffer = this.tenantBackup.serializeBackup(payload);
-    await fs.writeFile(storagePath, buffer);
+    await fs.writeFile(storagePath, buffer, { mode: 0o600, flag: 'wx' });
     const artifact = await this.prisma.backupArtifact.create({
       data: {
         companyId,
@@ -251,6 +265,7 @@ export class BackupService {
         schemaVersion: payload.backupSchemaVersion,
       },
     });
+    await this.audit.logRequired({ companyId, userId: user.id, action: AuditAction.CREATE, entityType: 'TENANT_BACKUP_UPLOAD', entityId: artifact.id });
     return { artifactId: artifact.id, fileName: artifact.fileName };
   }
 
@@ -260,6 +275,8 @@ export class BackupService {
       where: { id: artifactId, companyId },
     });
     if (!artifact) throw new NotFoundException('Backup artifact not found');
+    await this.verifyArtifact(artifact);
+    await this.audit.logRequired({ companyId, userId: user.id, action: AuditAction.EXPORT, entityType: 'TENANT_BACKUP_DOWNLOAD', entityId: artifact.id });
     return artifact;
   }
 
@@ -269,10 +286,13 @@ export class BackupService {
       where: { id: artifactId, companyId },
     });
     if (!artifact) throw new NotFoundException('Backup artifact not found');
-    const buffer = await fs.readFile(artifact.storagePath);
+    const buffer = await this.verifyArtifact(artifact);
     const payload = this.tenantBackup.parseBackupBuffer(buffer);
+    if (payload.company?.id !== companyId) throw new ForbiddenException('Backup source does not match your organisation');
     const company = await this.prisma.company.findUniqueOrThrow({ where: { id: companyId } });
     const report = this.tenantBackup.buildDryRunReport(payload, company);
+    report.canApply = false;
+    report.warnings.push('Active tenant replacement is prohibited. An isolated recovery workflow is required.');
     const confirmationToken = randomBytes(24).toString('hex');
     const restoreJob = await this.prisma.restoreJob.create({
       data: {
@@ -295,6 +315,7 @@ export class BackupService {
       include: { artifact: true },
     });
     if (!restoreJob) throw new NotFoundException('Restore job not found');
+    if (restoreJob.mode === RestoreMode.TENANT_REPLACE) throw new ConflictException('Active tenant replacement is prohibited; use a verified isolated recovery target');
     if (restoreJob.status !== RestoreJobStatus.DRY_RUN_COMPLETED) {
       throw new BadRequestException('Restore must be dry-run first');
     }
@@ -386,7 +407,8 @@ export class BackupService {
     const dir = this.backupDir();
     await fs.mkdir(dir, { recursive: true });
     const storagePath = path.join(dir, args.fileName);
-    await fs.writeFile(storagePath, args.buffer);
+    if (path.basename(args.fileName) !== args.fileName || !isEncryptedBackup(args.buffer)) throw new BadRequestException('Backup artifacts must use safe filenames and authenticated encryption');
+    await fs.writeFile(storagePath, args.buffer, { mode: 0o600, flag: 'wx' });
     return this.prisma.backupArtifact.create({
       data: {
         companyId: args.companyId,
@@ -419,10 +441,30 @@ export class BackupService {
     return job;
   }
 
+  private async verifyArtifact(artifact: { storagePath: string; sha256: string }) {
+    const root = await fs.realpath(this.backupDir());
+    const resolved = await fs.realpath(artifact.storagePath);
+    const relative = path.relative(root, resolved);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) throw new ForbiddenException('Backup artifact is outside approved storage');
+    const stat = await fs.stat(resolved);
+    if (!stat.isFile() || stat.size > 100 * 1024 * 1024) throw new BadRequestException('Backup artifact is invalid or exceeds the limit');
+    const buffer = await fs.readFile(resolved);
+    if (sha256Hex(buffer) !== artifact.sha256) throw new BadRequestException('Backup checksum verification failed');
+    // Legacy plaintext artifacts are never exposed as secure backups. Import
+    // through upload converts a validated tenant-owned legacy file to encryption.
+    if (!isEncryptedBackup(buffer)) throw new BadRequestException('Legacy backup requires secure re-import before use');
+    this.tenantBackup.parseBackupBuffer(buffer); // GCM authentication before use
+    return buffer;
+  }
+
   googleRedirectSuccessUrl() {
     const web = this.config.get<string>('PUBLIC_WEB_URL') ?? this.config.get<string>('WEB_ORIGIN') ?? '';
     const base = web.split(',')[0]?.trim() || 'http://localhost:5173';
     return `${base.replace(/\/$/, '')}/settings?tab=backups&drive=connected`;
+  }
+
+  async recordBackupOutcome(companyId: string, userId: string | null, jobId: string, outcome: 'completed' | 'failed') {
+    await this.audit.logRequired({ companyId, userId, action: AuditAction.CREATE, entityType: 'TENANT_BACKUP_OUTCOME', entityId: jobId, newValues: { outcome } });
   }
 
   googleRedirectErrorUrl() {
