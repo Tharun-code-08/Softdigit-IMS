@@ -131,11 +131,18 @@ export default function NewGoodsReceiptScreen() {
   const poReceivable =
     !po || po.lifecycleStatus === 'CONFIRMED' || po.lifecycleStatus === 'PARTIALLY_RECEIVED';
 
-  function addLine(product: Pick<Product, 'id' | 'productCode' | 'description' | 'uom' | 'purchasePrice'>) {
-    if (po && !lines.some((l) => l.productId === product.id)) {
+  /** Reports what actually happened so callers never claim a line was added when it was not. */
+  function addLine(
+    product: Pick<Product, 'id' | 'productCode' | 'description' | 'uom' | 'purchasePrice'>,
+  ): 'added' | 'incremented' | 'at-limit' | 'not-on-po' {
+    const current = lines.find((l) => l.productId === product.id);
+    if (po && !current) {
       setScanError(`${product.productCode} is not on purchase order ${po.poNumber}.`);
-      return;
+      return 'not-on-po';
     }
+    const atLimit =
+      current?.remainingQty != null && (Number(current.quantity) || 0) >= current.remainingQty;
+    const outcome = !current ? 'added' : atLimit ? 'at-limit' : 'incremented';
     setScanError(null);
     setLines((prev) => {
       const existing = prev.find((l) => l.productId === product.id);
@@ -162,6 +169,7 @@ export default function NewGoodsReceiptScreen() {
       ];
     });
     setProductSearch('');
+    return outcome;
   }
 
   function flashScannerStatus(message: string, tone: 'success' | 'error' | 'info') {
@@ -188,8 +196,20 @@ export default function NewGoodsReceiptScreen() {
         setUnknownBarcodePolicy(result.policy ?? 'ASK');
         return;
       }
-      addLine(result.product);
-      flashScannerStatus(`✓ ${result.product.productCode} added`, 'success');
+      const productCode = result.product.productCode;
+      switch (addLine(result.product)) {
+        case 'not-on-po':
+          flashScannerStatus(`Not on PO: ${productCode}`, 'error');
+          break;
+        case 'at-limit':
+          flashScannerStatus(`${productCode}: full PO quantity already entered`, 'info');
+          break;
+        case 'incremented':
+          flashScannerStatus(`✓ ${productCode} quantity +1`, 'success');
+          break;
+        default:
+          flashScannerStatus(`✓ ${productCode} added`, 'success');
+      }
     } catch (e) {
       // Close scanner so error is visible in the form.
       setScannerOpen(false);

@@ -25,7 +25,18 @@ const config = {
   },
   plugins: [
     'expo-router',
-    'expo-secure-store',
+    [
+      'expo-secure-store',
+      {
+        faceIDPermission: 'Allow SoftdigitIMS to use Face ID to sign you in.',
+      },
+    ],
+    [
+      'expo-local-authentication',
+      {
+        faceIDPermission: 'Allow SoftdigitIMS to use Face ID to sign you in.',
+      },
+    ],
     'expo-asset',
     'expo-font',
     'expo-file-system',

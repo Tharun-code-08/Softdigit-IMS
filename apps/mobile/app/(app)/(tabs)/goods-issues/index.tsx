@@ -3,6 +3,8 @@ import { FlatList, Pressable, RefreshControl, View, StyleSheet } from 'react-nat
 import { Link, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { PermissionGate } from '@/components/PermissionGate';
+import { ListSkeleton } from '@/components/ListSkeleton';
+import { ErrorState } from '@/components/ErrorState';
 import { useGoodsIssues } from '@/hooks/use-goods-issues';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
@@ -27,7 +29,13 @@ export default function GoodsIssuesScreen() {
             <RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />
           }
           ListEmptyComponent={
-            <EmptyState message={query.isLoading ? 'Loading…' : 'No goods issues.'} />
+            query.isLoading ? (
+              <ListSkeleton />
+            ) : query.isError ? (
+              <ErrorState message="Could not load goods issues." onRetry={() => query.refetch()} />
+            ) : (
+              <EmptyState message="No goods issues." />
+            )
           }
           renderItem={({ item }) => (
             <Link href={`/goods-issues/${item.id}`} asChild>

@@ -1,5 +1,7 @@
 import { Alert, FlatList, RefreshControl } from 'react-native';
 import { PermissionGate } from '@/components/PermissionGate';
+import { ListSkeleton } from '@/components/ListSkeleton';
+import { ErrorState } from '@/components/ErrorState';
 import { useAlerts, useMarkAlertRead, useRunAlertChecks } from '@/hooks/use-alerts';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
@@ -46,7 +48,13 @@ export default function AlertsScreen() {
             <RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />
           }
           ListEmptyComponent={
-            <EmptyState message={query.isLoading ? 'Loading…' : 'No alerts.'} />
+            query.isLoading ? (
+              <ListSkeleton />
+            ) : query.isError ? (
+              <ErrorState message="Could not load alerts." onRetry={() => query.refetch()} />
+            ) : (
+              <EmptyState message="No alerts." />
+            )
           }
           renderItem={({ item }) => (
             <ListRow

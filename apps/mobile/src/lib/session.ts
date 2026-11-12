@@ -1,8 +1,8 @@
 import { applyAccessToken, extractMobileAuthPayload, api } from '@/api/client';
 import { clearSession, loadSession, saveSession } from '@/lib/secure-storage';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
-import { useNotificationStore } from '@/store/notificationStore';
-import { clearQueryCache } from '@/lib/query-client';
+import { clearLocalSession } from '@/lib/session-cleanup';
+import { disableBiometric } from '@/lib/biometric';
 import { unregisterCurrentDevice } from '@/lib/device-info';
 
 export async function bootstrapSession(): Promise<void> {
@@ -39,10 +39,7 @@ export async function bootstrapSession(): Promise<void> {
     const status = (err as { response?: { status?: number } }).response?.status;
     if (status === 401 || status === 403) {
       applyAccessToken(null);
-      useAuthStore.getState().clear();
-      useNotificationStore.getState().clearNotifications();
-      await clearQueryCache();
-      await clearSession();
+      await clearLocalSession();
     }
   }
   useAuthStore.getState().setInitialized(true);
@@ -72,9 +69,9 @@ export async function logoutSession(): Promise<void> {
     // ignore revoke errors
   }
   applyAccessToken(null);
-  useAuthStore.getState().clear();
   // Cached company data and notifications belong to the user signing out.
-  useNotificationStore.getState().clearNotifications();
-  await clearQueryCache();
-  await clearSession();
+  await clearLocalSession();
+  // A deliberate sign-out also forgets the biometric sign-in, so the next
+  // person on a shared handset cannot use it to get back into this account.
+  await disableBiometric();
 }

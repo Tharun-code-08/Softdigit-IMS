@@ -13,6 +13,8 @@ export const features = {
   // Disabled until the stock-count API module exists on the backend.
   mobileStockCount: false,
   mobilePdfExport: true,
-  mobileGlobalSearch: true,
+  // The search screen is still a placeholder; keep it unreachable until built.
+  mobileGlobalSearch: false,
+  mobileApprovals: true,
   mobileOfflineCache: true,
 } as const;

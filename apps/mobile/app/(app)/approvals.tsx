@@ -1,178 +1,210 @@
-import { useState, useMemo } from 'react';
-import { FlatList, RefreshControl, View, Pressable, Alert, StyleSheet } from 'react-native';
-import { Link, router, type Href } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { Screen, Card, Muted, Title, Badge, Button, ListRow, EmptyState } from '@/components/ui';
+import { useState } from 'react';
+import {
+  Alert,
+  FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  RefreshControl,
+  StyleSheet,
+  View,
+} from 'react-native';
+import { router, type Href } from 'expo-router';
+import { Screen, Card, Muted, Subtitle, Title, Badge, Button, EmptyState, Input } from '@/components/ui';
+import { ListSkeleton } from '@/components/ListSkeleton';
+import { ErrorState } from '@/components/ErrorState';
+import {
+  useApproveApproval,
+  usePendingApprovals,
+  useRejectApproval,
+  type ApprovalRequest,
+  type ApprovalType,
+} from '@/hooks/use-approvals';
+import { getApiErrorMessage } from '@/lib/api-error';
 import { colors, spacing, typography } from '@/theme';
-import { formatDate, formatCurrency } from '@/lib/format';
+import { formatCurrency } from '@/lib/format';
 
-type ApprovalItem = {
-  id: string;
-  type: 'GR' | 'PO' | 'RFQ' | 'QUOTATION' | 'TRANSFER';
-  number: string;
-  description: string;
-  amount?: number;
-  requestor: string;
-  pendingFor: number; // milliseconds
-  priority: 'low' | 'normal' | 'high' | 'critical';
-  status: 'pending' | 'escalated';
+const TYPE_LABELS: Record<ApprovalType, string> = {
+  GOODS_RECEIPT: 'Goods receipt',
+  PURCHASE_ORDER: 'Purchase order',
+  RFQ: 'RFQ',
+  SALES_QUOTATION: 'Sales quotation',
+  WAREHOUSE_TRANSFER: 'Transfer',
+  INVENTORY_ADJUSTMENT: 'Stock adjustment',
 };
 
-const MOCK_APPROVALS: ApprovalItem[] = [
-  {
-    id: '1',
-    type: 'GR',
-    number: 'GR-2024-001',
-    description: 'Goods Receipt from Supplier ABC',
-    amount: 5000,
-    requestor: 'John Warehouse',
-    pendingFor: 2 * 24 * 60 * 60 * 1000, // 2 days
-    priority: 'high',
-    status: 'pending',
-  },
-  {
-    id: '2',
-    type: 'PO',
-    number: 'PO-2024-042',
-    description: 'Purchase Order for Office Supplies',
-    amount: 1200,
-    requestor: 'Jane Procurement',
-    pendingFor: 6 * 60 * 60 * 1000, // 6 hours
-    priority: 'normal',
-    status: 'pending',
-  },
-];
+/** Only document types that have a mobile detail screen get a Details button. */
+function detailRoute(approval: ApprovalRequest): Href | null {
+  if (approval.approvalType === 'GOODS_RECEIPT') return `/goods-receipts/${approval.referenceId}`;
+  if (approval.approvalType === 'PURCHASE_ORDER') return `/purchase-orders/${approval.referenceId}`;
+  return null;
+}
+
+function isOverdue(approval: ApprovalRequest): boolean {
+  return !!approval.requiredAt && new Date(approval.requiredAt).getTime() < Date.now();
+}
 
 export default function ApprovalsScreen() {
-  const [approvals, setApprovals] = useState<ApprovalItem[]>(MOCK_APPROVALS);
-  const [refreshing, setRefreshing] = useState(false);
+  const query = usePendingApprovals();
+  const approve = useApproveApproval();
+  const reject = useRejectApproval();
+  const [rejecting, setRejecting] = useState<ApprovalRequest | null>(null);
+  const [reason, setReason] = useState('');
 
-  const pendingCount = useMemo(() => {
-    return approvals.filter((a) => a.status === 'pending').length;
-  }, [approvals]);
+  const approvals = query.data ?? [];
+  const overdueCount = approvals.filter(isOverdue).length;
+  const busyId = approve.isPending
+    ? approve.variables
+    : reject.isPending
+      ? reject.variables?.id
+      : undefined;
 
-  const escalatedCount = useMemo(() => {
-    return approvals.filter((a) => a.status === 'escalated').length;
-  }, [approvals]);
-
-  function onRefresh() {
-    setRefreshing(true);
-    // TODO: Fetch from API
-    setTimeout(() => setRefreshing(false), 1000);
+  function nameOf(approval: ApprovalRequest) {
+    return approval.documentNumber ?? TYPE_LABELS[approval.approvalType] ?? 'request';
   }
 
-  function onApprove(approval: ApprovalItem) {
-    Alert.alert('Approve', `Approve ${approval.number}?`, [
+  function onApprove(approval: ApprovalRequest) {
+    Alert.alert('Approve', `Approve ${nameOf(approval)}?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Approve',
         onPress: async () => {
-          // TODO: Call API to approve
-          setApprovals((prev) => prev.filter((a) => a.id !== approval.id));
-          Alert.alert('Success', `${approval.number} approved`);
+          try {
+            await approve.mutateAsync(approval.id);
+          } catch (err) {
+            Alert.alert('Not approved', getApiErrorMessage(err, 'Could not approve this request.'));
+          }
         },
       },
     ]);
   }
 
-  function onReject(approval: ApprovalItem) {
-    Alert.alert('Reject', `Reject ${approval.number}?`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Reject',
-        style: 'destructive',
-        onPress: async () => {
-          // TODO: Call API to reject
-          setApprovals((prev) => prev.filter((a) => a.id !== approval.id));
-          Alert.alert('Success', `${approval.number} rejected`);
-        },
-      },
-    ]);
+  function openReject(approval: ApprovalRequest) {
+    setReason('');
+    setRejecting(approval);
   }
 
-  function onViewDetails(approval: ApprovalItem) {
-    const routes: Record<string, Href> = {
-      GR: `/goods-receipts/${approval.id}`,
-      PO: `/purchase-orders/${approval.id}`,
-      RFQ: `/purchase-orders/${approval.id}`, // TODO: Create RFQ screen
-      QUOTATION: `/purchase-orders/${approval.id}`, // TODO: Create quotation screen
-      TRANSFER: `/purchase-orders/${approval.id}`, // TODO: Create transfer screen
-    };
-    router.push(routes[approval.type]);
+  async function confirmReject() {
+    if (!rejecting) return;
+    const rejectionReason = reason.trim();
+    if (!rejectionReason) {
+      Alert.alert('Reason required', 'Say why this request is being rejected.');
+      return;
+    }
+    try {
+      await reject.mutateAsync({ id: rejecting.id, rejectionReason });
+      setRejecting(null);
+    } catch (err) {
+      Alert.alert('Not rejected', getApiErrorMessage(err, 'Could not reject this request.'));
+    }
   }
 
   return (
     <Screen style={styles.screen}>
       <View style={styles.header}>
         <Title>Approvals</Title>
-        {pendingCount > 0 && <Badge label={String(pendingCount)} tone="danger" />}
+        {approvals.length > 0 && <Badge label={String(approvals.length)} tone="danger" />}
       </View>
 
       <View style={styles.stats}>
-        <StatCard label="Pending" value={pendingCount} tone="warning" />
-        <StatCard label="Escalated" value={escalatedCount} tone="danger" />
+        <StatCard label="Pending" value={approvals.length} tone="warning" />
+        <StatCard label="Overdue" value={overdueCount} tone="danger" />
       </View>
 
-      {approvals.length === 0 ? (
-        <EmptyState message="No pending approvals" icon="checkmark-circle-outline" />
-      ) : (
-        <FlatList
-          data={approvals}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <Card style={item.status === 'escalated' ? styles.escalatedCard : undefined}>
+      <FlatList
+        data={approvals}
+        keyExtractor={(item) => item.id}
+        refreshControl={
+          <RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />
+        }
+        ListEmptyComponent={
+          query.isLoading ? (
+            <ListSkeleton />
+          ) : query.isError ? (
+            <ErrorState message="Could not load approvals." onRetry={() => query.refetch()} />
+          ) : (
+            <EmptyState message="No pending approvals" icon="checkmark-circle-outline" />
+          )
+        }
+        renderItem={({ item }) => {
+          const route = detailRoute(item);
+          const overdue = isOverdue(item);
+          return (
+            <Card style={overdue ? styles.overdueCard : undefined}>
               <View style={styles.approvalHeader}>
                 <View style={styles.approvalInfo}>
-                  <Badge label={item.type} tone={item.status === 'escalated' ? 'danger' : 'primary'} />
+                  <Badge
+                    label={TYPE_LABELS[item.approvalType] ?? item.approvalType}
+                    tone={overdue ? 'danger' : 'primary'}
+                  />
                   <View style={styles.numberAndDesc}>
-                    <Muted style={styles.number}>{item.number}</Muted>
-                    <Muted style={styles.desc}>{item.description}</Muted>
+                    {item.documentNumber ? <Muted style={styles.number}>{item.documentNumber}</Muted> : null}
+                    {item.description ? <Muted style={styles.desc}>{item.description}</Muted> : null}
                   </View>
                 </View>
               </View>
 
               <View style={styles.approvalDetails}>
-                <DetailRow label="Requestor" value={item.requestor} />
-                {item.amount && (
-                  <DetailRow label="Amount" value={formatCurrency(item.amount)} />
-                )}
+                {item.amount != null ? (
+                  <DetailRow label="Amount" value={formatCurrency(Number(item.amount))} />
+                ) : null}
                 <DetailRow
                   label="Pending for"
-                  value={formatPendingTime(item.pendingFor)}
+                  value={formatPendingTime(Date.now() - new Date(item.createdAt).getTime())}
                 />
               </View>
 
-              {item.status === 'escalated' && (
-                <Muted style={styles.escalatedLabel}>
-                  ⚠ Escalated to manager
-                </Muted>
-              )}
+              {overdue ? <Muted style={styles.overdueLabel}>⚠ Past its required-by time</Muted> : null}
 
               <View style={styles.actions}>
-                <Button
-                  label="Details"
-                  variant="secondary"
-                  size="sm"
-                  onPress={() => onViewDetails(item)}
-                />
-                <Button
-                  label="Reject"
-                  variant="secondary"
-                  size="sm"
-                  onPress={() => onReject(item)}
-                />
+                {route ? (
+                  <Button label="Details" variant="secondary" size="sm" onPress={() => router.push(route)} />
+                ) : null}
+                <Button label="Reject" variant="secondary" size="sm" onPress={() => openReject(item)} />
                 <Button
                   label="Approve"
                   size="sm"
+                  loading={busyId === item.id}
                   onPress={() => onApprove(item)}
                 />
               </View>
             </Card>
-          )}
-          scrollEnabled={false}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-        />
-      )}
+          );
+        }}
+      />
+
+      <Modal
+        visible={rejecting !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRejecting(null)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalBackdrop}
+        >
+          <View style={styles.modalCard}>
+            <Subtitle>Reject {rejecting ? nameOf(rejecting) : ''}</Subtitle>
+            <Input
+              placeholder="Reason for rejection"
+              value={reason}
+              onChangeText={setReason}
+              autoFocus
+              multiline
+            />
+            <View style={styles.actions}>
+              <Button label="Cancel" variant="secondary" size="sm" onPress={() => setRejecting(null)} />
+              <Button
+                label="Reject"
+                variant="danger"
+                size="sm"
+                loading={reject.isPending}
+                onPress={confirmReject}
+              />
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </Screen>
   );
 }
@@ -283,12 +315,12 @@ const styles = StyleSheet.create({
   detailValue: {
     fontWeight: '600' as const,
   },
-  escalatedLabel: {
+  overdueLabel: {
     color: colors.danger,
     marginBottom: spacing.md,
     fontSize: typography.size.sm,
   },
-  escalatedCard: {
+  overdueCard: {
     borderColor: colors.danger,
     borderWidth: 1,
   },
@@ -296,10 +328,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.sm,
   },
-  warning: {
-    color: colors.warning,
+  modalBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: spacing.lg,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
   },
-  danger: {
-    color: colors.danger,
+  modalCard: {
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    padding: spacing.lg,
+    gap: spacing.md,
   },
 });

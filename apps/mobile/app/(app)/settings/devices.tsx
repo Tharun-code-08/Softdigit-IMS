@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '@/store/authStore';
 import { Screen, Title, Card, Muted, Button, Badge } from '@/components/ui';
 import { DetailField } from '@/components/DetailField';
+import { ErrorState } from '@/components/ErrorState';
 import { colors, spacing } from '@/theme';
 import { getActiveDevices, revokeDevice, logoutAllDevices, type RegisteredDevice } from '@/lib/device-info';
 
@@ -13,6 +14,7 @@ export default function ActiveDevicesScreen() {
   const [devices, setDevices] = useState<RegisteredDevice[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     loadDevices();
@@ -22,8 +24,9 @@ export default function ActiveDevicesScreen() {
     try {
       const devs = await getActiveDevices();
       setDevices(devs);
+      setLoadFailed(false);
     } catch (err) {
-      Alert.alert('Error', 'Could not load active devices');
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -98,6 +101,8 @@ export default function ActiveDevicesScreen() {
           <Card>
             <Muted>Loading devices…</Muted>
           </Card>
+        ) : loadFailed ? (
+          <ErrorState message="Could not load active devices." onRetry={loadDevices} />
         ) : devices.length === 0 ? (
           <Card>
             <Muted>No active devices</Muted>

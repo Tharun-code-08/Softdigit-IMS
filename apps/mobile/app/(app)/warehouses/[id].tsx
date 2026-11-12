@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
+import { ListSkeleton } from '@/components/ListSkeleton';
+import { ErrorState } from '@/components/ErrorState';
 import { useShops } from '@/hooks/use-shops';
 import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { useStockLedger } from '@/hooks/use-stock-ledger';
@@ -86,6 +88,7 @@ export default function WarehouseDetailScreen() {
         return {
           data: stock,
           loading: inventoryQuery.isLoading,
+          failed: inventoryQuery.isError,
           refetch: () => inventoryQuery.refetch(),
           fetching: inventoryQuery.isFetching,
           empty: 'No stock assignments at this warehouse.',
@@ -111,6 +114,7 @@ export default function WarehouseDetailScreen() {
         return {
           data: bins,
           loading: binsQuery.isLoading,
+          failed: binsQuery.isError,
           refetch: () => binsQuery.refetch(),
           fetching: binsQuery.isFetching,
           empty: 'No bin locations configured.',
@@ -128,6 +132,7 @@ export default function WarehouseDetailScreen() {
         return {
           data: transfers,
           loading: transfersQuery.isLoading,
+          failed: transfersQuery.isError,
           refetch: () => transfersQuery.refetch(),
           fetching: transfersQuery.isFetching,
           empty: 'No transfers touching this warehouse.',
@@ -144,6 +149,7 @@ export default function WarehouseDetailScreen() {
         return {
           data: movements,
           loading: ledgerQuery.isLoading,
+          failed: ledgerQuery.isError,
           refetch: () => ledgerQuery.refetch(),
           fetching: ledgerQuery.isFetching,
           empty: 'No movements in the report window.',
@@ -176,7 +182,13 @@ export default function WarehouseDetailScreen() {
           }
           ListHeaderComponent={header}
           ListEmptyComponent={
-            <EmptyState message={body.loading ? 'Loading…' : body.empty} />
+            body.loading ? (
+              <ListSkeleton />
+            ) : body.failed ? (
+              <ErrorState message={`Could not load ${tab.toLowerCase()}.`} onRetry={body.refetch} />
+            ) : (
+              <EmptyState message={body.empty} />
+            )
           }
           renderItem={({ item }) => (body.render as (i: unknown) => React.ReactElement)(item)}
         />

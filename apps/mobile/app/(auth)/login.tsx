@@ -10,7 +10,12 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { spacing } from '@/theme';
 import * as SecureStore from 'expo-secure-store';
 import { Ionicons } from '@expo/vector-icons';
-import { authenticateWithBiometric, isBiometricAvailable } from '@/lib/biometric';
+import {
+  authenticateWithBiometric,
+  disableBiometric,
+  isBiometricAvailable,
+  isBiometricEnabled,
+} from '@/lib/biometric';
 import { checkLoginLocked, recordFailedLogin, recordSuccessfulLogin } from '@/lib/login-protection';
 
 export default function LoginScreen() {
@@ -41,9 +46,14 @@ export default function LoginScreen() {
             await loginWithCredentials(creds.email, creds.password, creds.companyCode);
             router.replace('/(app)/(tabs)');
             return;
-          } catch {
-            // Stored biometric credentials are stale/invalid — silently fall
-            // through to the manual login form (expected, not an error).
+          } catch (err) {
+            // A rejected sign-in means the stored password is out of date:
+            // forget it so it is not replayed on every visit. Network errors
+            // keep it for the next attempt. Either way, show the manual form.
+            const status = (err as { response?: { status?: number } }).response?.status;
+            if (status === 400 || status === 401 || status === 403) {
+              await disableBiometric();
+            }
           }
         }
         setAttemptingBiometric(false);
@@ -124,7 +134,7 @@ export default function LoginScreen() {
       await recordSuccessfulLogin(companyCode.trim(), email.trim());
 
       // Show biometric setup if available and not yet enabled
-      if (biometricAvailable) {
+      if (biometricAvailable && !(await isBiometricEnabled())) {
         setShowBiometricSetup(true);
       } else {
         router.replace('/(app)/(tabs)');
