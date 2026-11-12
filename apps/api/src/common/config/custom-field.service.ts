@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { ConfigValidationException } from './config-snapshot';
 import {
   CUSTOM_FIELD_TABLES,
+  MAX_CUSTOM_FIELDS_PER_MODULE,
   createCustomFieldSchema,
   customFieldIssues,
   removedOptionValues,
@@ -57,6 +58,7 @@ export class CustomFieldService {
   async create(companyId: string, body: unknown): Promise<CustomFieldDefinition> {
     const input = parsed(createCustomFieldSchema.safeParse(body));
     this.assertValid(input);
+    await this.assertRoomInModule(companyId, input.moduleKey);
     try {
       return await this.prisma.customFieldDefinition.create({
         data: {
@@ -156,10 +158,24 @@ export class CustomFieldService {
   async setArchived(companyId: string, id: string, archived: boolean): Promise<CustomFieldDefinition> {
     const existing = await this.findOwned(companyId, id);
     if (Boolean(existing.archivedAt) === archived) return existing;
+    if (!archived) await this.assertRoomInModule(companyId, existing.moduleKey);
     return this.prisma.customFieldDefinition.update({
       where: { id },
       data: { archivedAt: archived ? new Date() : null },
     });
+  }
+
+  /** Early feedback for the cap; publish and import enforce it again in compileSnapshot. */
+  private async assertRoomInModule(companyId: string, moduleKey: string): Promise<void> {
+    const active = await this.prisma.customFieldDefinition.count({ where: { companyId, moduleKey, archivedAt: null } });
+    if (active >= MAX_CUSTOM_FIELDS_PER_MODULE) {
+      throw new ConfigValidationException([
+        {
+          path: 'moduleKey',
+          message: `This module already has ${active} active custom fields; the limit is ${MAX_CUSTOM_FIELDS_PER_MODULE}. Archive one first`,
+        },
+      ]);
+    }
   }
 
   private assertValid(field: Parameters<typeof customFieldIssues>[0]): void {

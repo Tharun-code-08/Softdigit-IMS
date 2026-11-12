@@ -1,6 +1,6 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { isDeepStrictEqual } from 'util';
-import { CustomFieldSnapshot, customFieldIssues, toCustomFieldSnapshot } from './custom-fields';
+import { CustomFieldSnapshot, MAX_CUSTOM_FIELDS_PER_MODULE, customFieldIssues, toCustomFieldSnapshot } from './custom-fields';
 import { MODULE_KEYS, MODULE_REGISTRY, ModuleKey, ModuleSettings, isModuleKey } from './module-registry';
 
 export const CONFIG_SNAPSHOT_SCHEMA_VERSION = 1;
@@ -176,6 +176,14 @@ export function compileSnapshot(
       continue;
     }
     (customFields[field.moduleKey as ModuleKey] ??= []).push(toCustomFieldSnapshot(field));
+  }
+  for (const [moduleKey, fields] of Object.entries(customFields)) {
+    if (fields.length > MAX_CUSTOM_FIELDS_PER_MODULE) {
+      issues.push({
+        path: `customFields.${moduleKey}`,
+        message: `${fields.length} custom fields; a module can have at most ${MAX_CUSTOM_FIELDS_PER_MODULE}`,
+      });
+    }
   }
 
   return {
