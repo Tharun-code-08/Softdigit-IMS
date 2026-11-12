@@ -40,10 +40,6 @@ const WITHOUT_RLS: Record<string, string> = {
   // No tenant key to write a policy on yet.
   email_delivery_log: 'refers to its document only by entity type and id',
   branding_profiles: 'reached from its company, which holds the reference',
-  // #241: company_id added in the expand step; RLS comes with the contract step, once the backfill is verified.
-  products: '#241',
-  product_barcodes: 'nullable company_id (moves with products, #241)',
-  product_specifications: 'follows products (#241)',
 };
 
 describe('Row-level security coverage (e2e)', () => {

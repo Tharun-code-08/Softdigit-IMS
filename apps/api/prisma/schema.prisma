@@ -1054,7 +1054,7 @@ model Product {
   id               String         @id @default(uuid()) @db.Uuid
   /// Values of published custom fields (spec §4.5). Null until a field is set.
   customFields     Json?          @map("custom_fields")
-  productCode      String         @unique @map("product_code")
+  productCode      String         @map("product_code")
   description      String
   uom              String
   category         String
@@ -1075,11 +1075,11 @@ model Product {
   updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById      String?        @map("created_by") @db.Uuid
   updatedById      String?        @map("updated_by") @db.Uuid
-  /// Owning tenant (#241). Nullable until the backfill is verified; then required
-  /// and product codes become unique per company.
-  companyId        String?        @map("company_id") @db.Uuid
+  /// Owning tenant (#241). Product codes are unique per company, and RLS scopes
+  /// products to it.
+  companyId        String         @map("company_id") @db.Uuid
 
-  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  company Company  @relation(fields: [companyId], references: [id])
 
   plants                 ProductPlant[]
   specifications         ProductSpecification[]
@@ -1106,7 +1106,7 @@ model Product {
   stockCountItems StockCountItem[] @relation("ProductStockCountItems")
   lowStockAlerts  LowStockAlert[]
 
-  @@index([companyId])
+  @@unique([companyId, productCode])
   @@index([customFields(ops: JsonbPathOps)], map: "products_custom_fields_idx", type: Gin)
   @@map("products")
 }

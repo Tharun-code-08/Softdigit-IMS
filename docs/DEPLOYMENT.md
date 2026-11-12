@@ -104,6 +104,43 @@ It lists each product that blocks the contract step, and exits 1 while there is 
 
 Apply the contract step only once it prints `Ready`.
 
+The contract step is migration `20261112120000_products_tenant_contract`. It checks the same conditions itself and refuses to apply (`#241 contract step refused: N product(s) have no company, M are stocked by a company other than their owner`) while any remain, so a deploy that reaches it too early fails at the migration, before the restart, and `deploy.sh` rolls the code back. Nothing is applied, but Prisma records the attempt as failed and refuses later deploys (`P3009`) until it is cleared: fix the products, then run `npx prisma migrate resolve --rolled-back 20261112120000_products_tenant_contract` in `apps/api` and deploy again. It also drops `products_backfill_company_id()`, so fix unowned products before it runs.
+
+What changes once it is applied:
+- `products.company_id` is `NOT NULL`, with an `ON DELETE RESTRICT` foreign key: a company that still has products can't be deleted.
+- Product codes are unique per company (`products_company_id_product_code_key`) instead of across all tenants.
+- `products`, `product_barcodes` and `product_specifications` have forced RLS. Queries outside a tenant context need explicit system access, as for the other tenant tables.
+
+### Rolling back the products tenant-key contract step
+
+Code that expects per-company codes still works on the old schema, so a rollback is database-only. Run it as the migration owner, then revert the commit:
+
+```sql
+BEGIN;
+-- Re-adding the foreign key validates rows against companies, which has forced RLS.
+SELECT set_config('app.allow_unscoped_access', 'true', true);
+-- Row-level security off again.
+DROP POLICY IF EXISTS rls_product_specifications_company ON product_specifications;
+DROP POLICY IF EXISTS rls_product_barcodes_company ON product_barcodes;
+DROP POLICY IF EXISTS rls_products_company ON products;
+ALTER TABLE product_specifications NO FORCE ROW LEVEL SECURITY, DISABLE ROW LEVEL SECURITY;
+ALTER TABLE product_barcodes NO FORCE ROW LEVEL SECURITY, DISABLE ROW LEVEL SECURITY;
+ALTER TABLE products NO FORCE ROW LEVEL SECURITY, DISABLE ROW LEVEL SECURITY;
+-- Global codes again. Fails if two companies now share a code: rename one first.
+DROP INDEX products_company_id_product_code_key;
+CREATE UNIQUE INDEX products_product_code_key ON products (product_code);
+CREATE INDEX products_company_id_idx ON products (company_id);
+-- Nullable owner, ON DELETE SET NULL, as after the expand step.
+ALTER TABLE products DROP CONSTRAINT products_company_id_fkey;
+ALTER TABLE products ALTER COLUMN company_id DROP NOT NULL;
+ALTER TABLE products ADD CONSTRAINT products_company_id_fkey
+  FOREIGN KEY (company_id) REFERENCES companies (id) ON DELETE SET NULL ON UPDATE CASCADE;
+DELETE FROM _prisma_migrations WHERE migration_name = '20261112120000_products_tenant_contract';
+COMMIT;
+```
+
+`products_backfill_company_id()` isn't restored. Every product already has an owner, and new products get one on create. To bring it back anyway, re-run its `CREATE FUNCTION` from `20261104220000_product_company_id`.
+
 ## Rotating the secret vault master key
 
 Tenant secrets (#195) are sealed under a master key from `SECRET_VAULT_KEYS`, and new ones under `SECRET_VAULT_ACTIVE_KEY`. Each secret records which key sealed it, so old and new keys can be configured side by side.

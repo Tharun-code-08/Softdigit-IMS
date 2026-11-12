@@ -1,18 +1,21 @@
+import { randomUUID } from 'crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { uniqueCode } from './helpers/e2e-http';
-import { seedWorkflowMasterData } from './helpers/workflow-fixture';
+import { authed, unwrap } from './helpers/e2e-http';
+import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
-type BackfillResult = { assigned: bigint; multi_company: bigint; unplaced: bigint };
-
-/** products.company_id (#241, expand step): set on create, backfilled for existing rows. */
+/**
+ * products.company_id (#241). Expand step: set on every create. Contract step:
+ * required, product codes unique per company, and products (with their barcodes
+ * and specifications) under RLS.
+ */
 describe('Product owning company (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
-  jest.setTimeout(60_000);
+  jest.setTimeout(90_000);
 
   beforeAll(async () => {
     if (!E2E_DB_ENABLED) return;
@@ -24,18 +27,18 @@ describe('Product owning company (e2e)', () => {
     if (app) await app.close();
   });
 
-  const product = (code: string, createdById?: string) =>
-    prisma.product.create({
-      data: {
-        productCode: code,
-        description: code,
-        uom: 'PCS',
-        category: 'e2e',
-        purchasePrice: new Prisma.Decimal(1),
-        sellingPrice: new Prisma.Decimal(2),
-        createdById: createdById ?? null,
-      },
-      select: { id: true },
+  const asTenant = <T>(companyId: string, fn: () => Promise<T>) =>
+    TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await fn());
+
+  const createViaApi = (t: WorkflowContext, productCode: string) =>
+    authed(app, t.token).post('/api/v1/products').send({
+      productCode,
+      description: `Shared code ${productCode}`,
+      uom: 'PCS',
+      category: 'e2e',
+      purchasePrice: 10,
+      sellingPrice: 20,
+      plants: [{ shopId: t.shopId, openingStock: 0, minStockLevel: 0 }],
     });
 
   it('products created through the API belong to the creating company', async () => {
@@ -45,46 +48,82 @@ describe('Product owning company (e2e)', () => {
     expect(row.companyId).toBe(a.companyId);
   });
 
-  it('the backfill assigns single-company products, leaves multi-company ones for a decision, and uses the creator otherwise', async () => {
+  it('two companies can each create the same product code; one company cannot use it twice', async () => {
     if (!E2E_DB_ENABLED) return;
     const a = await seedWorkflowMasterData(app);
     const b = await seedWorkflowMasterData(app);
-    const oneCompany = await product(uniqueCode('BF1'));
-    const twoCompanies = await product(uniqueCode('BF2'));
-    const noPlant = await product(uniqueCode('BF3'), b.user.id);
-    await prisma.productPlant.createMany({
-      data: [
-        { productId: oneCompany.id, shopId: a.shopId },
-        { productId: twoCompanies.id, shopId: a.shopId },
-        { productId: twoCompanies.id, shopId: b.shopId },
-      ],
-    });
+    const code = `SHARED-${randomUUID().slice(0, 8).toUpperCase()}`;
 
-    const [result] = await prisma.$queryRaw<BackfillResult[]>`SELECT * FROM products_backfill_company_id()`;
-    expect(Number(result.assigned)).toBeGreaterThanOrEqual(2);
-    expect(Number(result.multi_company)).toBeGreaterThanOrEqual(1);
+    const inA = unwrap<{ id: string }>((await createViaApi(a, code).expect(201)).body);
+    const inB = unwrap<{ id: string }>((await createViaApi(b, code).expect(201)).body);
+    expect(inA.id).not.toBe(inB.id);
 
-    const owner = async (id: string) =>
-      (await prisma.product.findUniqueOrThrow({ where: { id }, select: { companyId: true } })).companyId;
-    expect(await owner(oneCompany.id)).toBe(a.companyId);
-    expect(await owner(twoCompanies.id)).toBeNull();
-    expect(await owner(noPlant.id)).toBe(b.companyId);
-
-    // Re-running changes nothing that is already set.
-    await prisma.$queryRaw`SELECT * FROM products_backfill_company_id()`;
-    expect(await owner(oneCompany.id)).toBe(a.companyId);
+    // Within one company the code is still unique.
+    const again = await createViaApi(a, code);
+    expect(again.status).toBe(409);
   });
 
-  it('never leaves the caller unscoped: inside a tenant transaction RLS still applies afterwards', async () => {
+  it('company_id is required: a product without an owner cannot be stored', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await expect(
+      prisma.$executeRaw`
+        INSERT INTO products (id, product_code, description, uom, category, purchase_price, selling_price, updated_at)
+        VALUES (gen_random_uuid(), ${`ORPHAN-${randomUUID().slice(0, 8)}`}, 'orphan', 'PCS', 'e2e', 1, 2, now())`,
+    ).rejects.toThrow(/company_id|null value/i);
+  });
+
+  it("RLS hides another company's products, barcodes and specifications, and refuses writes into them", async () => {
     if (!E2E_DB_ENABLED) return;
     const a = await seedWorkflowMasterData(app);
-    await seedWorkflowMasterData(app);
-    const visible = await TenantContext.run({ companyId: a.companyId, inRLSTx: false, systemAccess: false }, async () =>
-      await prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT * FROM products_backfill_company_id()`;
-        return tx.company.count();
-      }),
+    const b = await seedWorkflowMasterData(app);
+    const barcode = `BC${Date.now()}`;
+    // In B: a barcode and a specification on its product (system access, as test setup).
+    await prisma.productBarcode.create({ data: { productId: b.productId, barcode, companyId: b.companyId } });
+    await prisma.productSpecification.create({ data: { productId: b.productId, label: 'Colour', value: 'Blue' } });
+
+    // B sees its own rows.
+    expect(await asTenant(b.companyId, () => prisma.product.count({ where: { id: b.productId } }))).toBe(1);
+    expect(await asTenant(b.companyId, () => prisma.productBarcode.count({ where: { productId: b.productId } }))).toBe(1);
+    expect(await asTenant(b.companyId, () => prisma.productSpecification.count({ where: { productId: b.productId } }))).toBe(1);
+
+    // A sees none of them, even by id or by code.
+    const bProduct = await prisma.product.findUniqueOrThrow({ where: { id: b.productId }, select: { productCode: true } });
+    expect(await asTenant(a.companyId, () => prisma.product.count({ where: { id: b.productId } }))).toBe(0);
+    expect(await asTenant(a.companyId, () => prisma.product.count({ where: { productCode: bProduct.productCode } }))).toBe(0);
+    expect(await asTenant(a.companyId, () => prisma.productBarcode.count({ where: { barcode } }))).toBe(0);
+    expect(await asTenant(a.companyId, () => prisma.productSpecification.count({ where: { productId: b.productId } }))).toBe(0);
+
+    // A cannot change B's product or attach rows to it.
+    const updated = await asTenant(a.companyId, () =>
+      prisma.product.updateMany({ where: { id: b.productId }, data: { description: 'hijacked' } }),
     );
-    expect(visible).toBe(1);
+    expect(updated.count).toBe(0);
+    await expect(
+      asTenant(a.companyId, () => prisma.productSpecification.create({ data: { productId: b.productId, label: 'x', value: 'y' } })),
+    ).rejects.toThrow();
+    // Nor create a product owned by B.
+    await expect(
+      asTenant(a.companyId, () =>
+        prisma.product.create({
+          data: {
+            companyId: b.companyId,
+            productCode: `FORGED-${randomUUID().slice(0, 8)}`,
+            description: 'forged',
+            uom: 'PCS',
+            category: 'e2e',
+            purchasePrice: new Prisma.Decimal(1),
+            sellingPrice: new Prisma.Decimal(2),
+          },
+        }),
+      ),
+    ).rejects.toThrow();
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: b.productId } })).description).not.toBe('hijacked');
+  });
+
+  it('the products_backfill_company_id() helper is gone with the contract step', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const [row] = await prisma.$queryRaw<{ exists: boolean }[]>`
+      SELECT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'products_backfill_company_id') AS exists`;
+    expect(row.exists).toBe(false);
   });
 });

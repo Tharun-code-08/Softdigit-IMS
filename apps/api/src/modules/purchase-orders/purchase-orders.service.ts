@@ -197,12 +197,16 @@ export class PurchaseOrdersService {
       where: { id: shopId },
       select: { shopNumber: true, companyId: true },
     });
-    const serviceCode = this.shopScopedServiceCode(shop?.shopNumber ?? 'GEN');
-    let product = await tx.product.findUnique({ where: { productCode: serviceCode } });
+    if (!shop?.companyId) {
+      throw new BadRequestException('The shop is not linked to a company');
+    }
+    const companyId = shop.companyId;
+    const serviceCode = this.shopScopedServiceCode(shop.shopNumber);
+    let product = await tx.product.findUnique({ where: { companyId_productCode: { companyId, productCode: serviceCode } } });
     if (!product) {
       product = await tx.product.create({
         data: {
-          companyId: shop?.companyId ?? null,
+          companyId,
           productCode: serviceCode,
           description: 'Service line (PO)',
           uom: 'EA',
