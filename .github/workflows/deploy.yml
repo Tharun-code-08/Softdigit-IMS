@@ -1,12 +1,12 @@
 name: Deploy to Production
 
-# Gate: only deploy after CI Quality Gate passes on main.
+# Gate: only deploy after CI Quality Gate passes on deploy.
 # This prevents racing against CI and deploying broken commits.
 on:
   workflow_run:
     workflows: ["CI Quality Gate"]
     types: [completed]
-    branches: [main]
+    branches: [deploy]
 
 # Least-privilege: checkout only needs read; SSH deploy uses its own key.
 permissions:
@@ -24,9 +24,9 @@ jobs:
     runs-on: ubuntu-latest
     name: Check deployment conditions
     # Only proceed when the upstream Quality Gate actually succeeded on a push
-    # to main in this repository. CI Quality Gate also runs on pull requests,
-    # and `branches: [main]` matches the head branch *name*: without the event
-    # and repository checks, a fork's PR from its own `main` branch would
+    # to deploy in this repository. CI Quality Gate also runs on pull requests,
+    # and `branches: [deploy]` matches the head branch *name*: without the event
+    # and repository checks, a fork's PR from its own `deploy` branch would
     # trigger this job, check out the fork's commit and run its
     # scripts/verify-deployment.sh with DEPLOY_KEY in the environment.
     if: >-
@@ -130,11 +130,11 @@ jobs:
             git stash push -m "deploy-autostash $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "   Saved as $(git stash list -1 --format=%gd). Inspect: git -C $PWD stash show -p stash@{0}"
           fi
-          # Move to the exact commit that passed CI (not whatever main is now)
+          # Move to the exact commit that passed CI (not whatever deploy is now)
           # before running deploy.sh, so the script on disk is the release's own
           # and is not rewritten while bash is reading it.
-          git fetch origin main --quiet
-          git merge-base --is-ancestor "$DEPLOY_SHA" origin/main
+          git fetch origin deploy --quiet
+          git merge-base --is-ancestor "$DEPLOY_SHA" origin/deploy
           # Uploaded files (logos, avatars) were once committed by mistake and
           # are no longer tracked. Untrack them here first so the reset below
           # leaves the live files on disk instead of deleting them.
