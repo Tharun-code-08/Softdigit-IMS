@@ -2,6 +2,7 @@ import { AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } fro
 import axios from 'axios';
 import { readBrowserCookie } from '@/lib/browser-cookies';
 import { CSRF_COOKIE_NAME } from '@/lib/cookie-consent';
+import { installDesktopAuth, isDesktopApp } from '@/platform/desktop';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { activeSupportSessionId } from '@/lib/support-session';
 
@@ -28,7 +29,15 @@ function requestHadAuthorization(config: InternalAxiosRequestConfig | undefined)
 
 function isPublicAuthEndpoint(config: InternalAxiosRequestConfig | undefined): boolean {
   const path = `${config?.baseURL ?? ''}${config?.url ?? ''}`;
-  return path.includes('/auth/login') || path.includes('/auth/refresh') || path.includes('/auth/onboarding/');
+  return (
+    path.includes('/auth/login') ||
+    path.includes('/auth/refresh') ||
+    path.includes('/auth/onboarding/') ||
+    // Desktop app: the same routes after installDesktopAuth rewrites them.
+    path.includes('/auth/mobile/login') ||
+    path.includes('/auth/mobile/refresh') ||
+    path.includes('/auth/mobile/mfa/login/verify')
+  );
 }
 
 type AuthEnvelope = {
@@ -44,6 +53,10 @@ export const api = axios.create({
   baseURL: apiBaseUrl(),
   withCredentials: true,
 });
+
+if (isDesktopApp()) {
+  installDesktopAuth(api);
+}
 
 api.interceptors.request.use((config) => {
   const requestId =

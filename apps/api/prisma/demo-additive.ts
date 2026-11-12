@@ -191,7 +191,7 @@ async function ensurePostedGoodsReceipt(data: {
   createdById: string;
 }) {
   const existing = await prisma.goodsReceiptHeader.findUnique({
-    where: { grNumber: data.grNumber },
+    where: { shopId_grNumber: { shopId: data.shopId, grNumber: data.grNumber } },
   });
   if (existing) return existing;
 
@@ -256,7 +256,7 @@ async function ensureDraftGoodsReceipt(data: {
   createdById: string;
 }) {
   const existing = await prisma.goodsReceiptHeader.findUnique({
-    where: { grNumber: data.grNumber },
+    where: { shopId_grNumber: { shopId: data.shopId, grNumber: data.grNumber } },
   });
   if (existing) return existing;
 
@@ -298,7 +298,7 @@ async function ensureGoodsIssue(data: {
   createdById: string;
 }) {
   const existing = await prisma.goodsIssueHeader.findUnique({
-    where: { giNumber: data.giNumber },
+    where: { shopId_giNumber: { shopId: data.shopId, giNumber: data.giNumber } },
   });
   if (existing) return existing;
 
@@ -307,6 +307,8 @@ async function ensureGoodsIssue(data: {
       giNumber: data.giNumber,
       giDate: new Date(data.giDate),
       shopId: data.shopId,
+      // As GoodsIssuesService.create: the type defaults to the reason.
+      issueType: data.issueReason,
       issueReason: data.issueReason,
       status: data.status,
       postedAt: data.status === DocumentStatus.POSTED ? new Date(data.giDate) : null,
@@ -357,7 +359,7 @@ async function ensureDamagedStock(data: {
   createdById: string;
 }) {
   const existing = await prisma.damagedStock.findUnique({
-    where: { damageNumber: data.damageNumber },
+    where: { shopId_damageNumber: { shopId: data.shopId, damageNumber: data.damageNumber } },
   });
   if (existing) return existing;
 
@@ -405,7 +407,7 @@ async function ensurePurchaseOrder(data: {
   createdById: string;
 }) {
   const existing = await prisma.purchaseOrderHeader.findUnique({
-    where: { poNumber: data.poNumber },
+    where: { shopId_poNumber: { shopId: data.shopId, poNumber: data.poNumber } },
   });
   if (existing) return existing;
 

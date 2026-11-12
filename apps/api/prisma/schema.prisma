@@ -1276,10 +1276,10 @@ model StoreClosingSession {
   rejectionReason String? @map("rejection_reason")
   completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  shop Shop @relation(fields: [shopId], references: [id])
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: NoAction)
 
   @@unique([shopId, closingDate])
   @@index([companyId, status, closingDate])
@@ -1315,6 +1315,7 @@ model StockCountSession {
   /// Numbers come from a per-shop document series (STC), so they repeat across shops.
   @@unique([shopId, sessionNumber])
   @@index([shopId])
+  @@index([shopId, status])
   @@map("stock_count_sessions")
 }
 
@@ -3561,7 +3562,7 @@ model NotificationSubscription {
 /// separate from authentication sessions: it can only narrow an operator's
 /// permissions and it always expires or is revoked.
 model SupportSession {
-  id                   String               @id @default(uuid()) @db.Uuid
+  id                   String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   companyId            String               @map("company_id") @db.Uuid
   operatorId           String               @map("operator_id") @db.Uuid
   status               SupportSessionStatus @default(PENDING_APPROVAL)
@@ -3597,7 +3598,7 @@ model SupportSession {
 /// Append-only evidence for the lifecycle and diagnostic actions performed
 /// through a support session. Request metadata is captured before redaction.
 model SupportSessionAction {
-  id               String   @id @default(uuid()) @db.Uuid
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   supportSessionId String   @map("support_session_id") @db.Uuid
   companyId        String   @map("company_id") @db.Uuid
   actorId          String?  @map("actor_id") @db.Uuid
@@ -3608,7 +3609,7 @@ model SupportSessionAction {
   metadata         Json?
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  session SupportSession @relation(fields: [supportSessionId], references: [id], onDelete: Restrict)
+  session SupportSession @relation(fields: [supportSessionId], references: [id], onDelete: Restrict, map: "support_session_actions_session_id_fkey")
   company Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
   actor   User?          @relation(fields: [actorId], references: [id], onDelete: Restrict)
 
@@ -4906,7 +4907,7 @@ model IntegrationLink {
   externalId   String   @map("external_id")
   detail       Json     @default("{}")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   company    Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
   connection IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)

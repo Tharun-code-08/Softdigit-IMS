@@ -54,7 +54,9 @@ describe('platform config rate limits (#172)', () => {
         .useValue({ canActivate: () => true })
         .compile();
       app = moduleRef.createNestApplication();
-      await app.init();
+      // Listen once: on a server that isn't listening, supertest opens a new
+      // ephemeral listener for every request, which is slow for 61 of them.
+      await app.listen(0, '127.0.0.1');
     });
     afterAll(async () => {
       await app?.close();
@@ -70,6 +72,6 @@ describe('platform config rate limits (#172)', () => {
       expect(limited.status).toBe(429);
       expect(limited.headers['retry-after-global'] ?? limited.headers['retry-after']).toBeDefined();
       expect(list).toHaveBeenCalledTimes(PLATFORM_CONFIG_RATE_LIMIT);
-    });
+    }, 30_000); // 61 sequential requests; jest's 5 s default is too tight when the suite runs in parallel
   });
 });
