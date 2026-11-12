@@ -35,8 +35,6 @@ const WITHOUT_RLS: Record<string, string> = {
   user_backup_codes: 'owned by a user, read while signing in',
   user_consents: 'owned by a user, read while signing in',
   idempotency_keys: 'owned by a user, checked before the tenant context is set',
-  report_saved_filters: "owned by a user (follows users in a later step)",
-  barcode_print_jobs: 'owned by a user, no foreign key (follows users in a later step)',
   // No tenant key to write a policy on yet.
   email_delivery_log: 'refers to its document only by entity type and id',
   branding_profiles: 'reached from its company, which holds the reference',
@@ -321,5 +319,46 @@ describe('Row-level security coverage (e2e)', () => {
     expect(await asTenant(a.companyId, () => subscriptions.isOnboardingOrder(`${tag}-order`))).toBe(true);
     expect(await asTenant(a.companyId, () => subscriptions.isOnboardingOrder(`${tag}-other`))).toBe(false);
     expect(await asTenant(a.companyId, () => subscriptions.applyBoundPayment(`${tag}-order`, 'pay_x'))).toBeNull();
+  });
+
+  it("follows a row's user: saved report filters and barcode print jobs stay in the user's company", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    const tag = `RLS-USER-${Date.now()}`;
+    // In B: a saved filter and a print job of B's owner (system access, as test setup).
+    const filter = await prisma.reportSavedFilter.create({
+      data: { userId: b.user.id, reportType: 'sales', name: tag, filterJson: { from: '2026-01-01' } },
+    });
+    const job = await prisma.barcodePrintJob.create({
+      data: { userId: b.user.id, templateId: '00000000-0000-4000-8000-000000000000', status: tag },
+    });
+
+    // B sees its own rows.
+    expect(await asTenant(b.companyId, () => prisma.reportSavedFilter.count({ where: { id: filter.id } }))).toBe(1);
+    expect(await asTenant(b.companyId, () => prisma.barcodePrintJob.count({ where: { id: job.id } }))).toBe(1);
+
+    // A sees neither, and can't change or delete them.
+    expect(await asTenant(a.companyId, () => prisma.reportSavedFilter.count({ where: { name: tag } }))).toBe(0);
+    expect(await asTenant(a.companyId, () => prisma.barcodePrintJob.count({ where: { status: tag } }))).toBe(0);
+    await expect(
+      asTenant(a.companyId, () => prisma.reportSavedFilter.deleteMany({ where: { id: filter.id } })),
+    ).resolves.toEqual({ count: 0 });
+    await expect(
+      asTenant(a.companyId, () => prisma.barcodePrintJob.updateMany({ where: { id: job.id }, data: { status: 'hijacked' } })),
+    ).resolves.toEqual({ count: 0 });
+
+    // Nor create rows for B's user.
+    await expect(
+      asTenant(a.companyId, () =>
+        prisma.reportSavedFilter.create({ data: { userId: b.user.id, reportType: 'sales', name: 'forged', filterJson: {} } }),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      asTenant(a.companyId, () =>
+        prisma.barcodePrintJob.create({ data: { userId: b.user.id, templateId: '00000000-0000-4000-8000-000000000000' } }),
+      ),
+    ).rejects.toThrow();
+    expect((await prisma.barcodePrintJob.findUniqueOrThrow({ where: { id: job.id } })).status).toBe(tag);
   });
 });
