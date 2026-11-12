@@ -20,6 +20,7 @@ const PUBLIC_ROUTES: Record<string, 'system' | 'none'> = {
   'AuthController.mfaEnrollVerify': 'system',
   'AuthController.mfaLoginVerify': 'system',
   'AuthController.mobileLogin': 'system',
+  'AuthController.mobileMfaLoginVerify': 'system',
   'AuthController.mobileRefresh': 'system',
   'AuthController.passwordResetLinkComplete': 'system',
   'AuthController.passwordResetLinkPreview': 'system',

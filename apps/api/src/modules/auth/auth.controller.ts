@@ -467,6 +467,20 @@ export class AuthController {
     return this.mobileAuthResponse(result);
   }
 
+  @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @Post('mobile/mfa/login/verify')
+  @ApiOperation({
+    summary: 'Mobile/desktop: complete a login MFA challenge',
+    description:
+      'Same as mfa/login/verify but returns the refresh token in the JSON body instead of cookies. Remember-device is not offered to native clients.',
+  })
+  async mobileMfaLoginVerify(@Req() req: Request, @Body() dto: MfaLoginVerifyDto) {
+    const result = await this.mfa.verifyLogin({ ...dto, rememberDevice: false }, this.loginCtx(req));
+    return this.mobileAuthResponse(result);
+  }
+
   @Post('mobile/logout')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Mobile: revoke refresh session' })
