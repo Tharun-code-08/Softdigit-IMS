@@ -13,6 +13,9 @@ import { TriggerRegistry } from '../../common/workflow-engine/plugins/trigger-re
 import { PrismaService } from '../../prisma/prisma.service';
 import { PlatformAuditService } from '../platform/platform-audit.service';
 
+/** What an audit row records as a workflow's state before a change. */
+type WorkflowAuditState = { version: number; enabled: boolean };
+
 /** The only action type that sweep carries out; others are logged and skipped. */
 const EXECUTED_ACTIONS = new Set(['notify.customer', 'approval']);
 const KEY = /^[a-z0-9][a-z0-9-]{1,79}$/;
@@ -76,7 +79,7 @@ export class PlatformWorkflowsService {
     const input = parsed(createBody.safeParse(body));
     return this.inTenant(companyId, async () => {
       await this.assertKeyFree(companyId, input.key);
-      return this.save(companyId, input as unknown as WorkflowGraphDef, actor, 'created');
+      return this.save(companyId, input as unknown as WorkflowGraphDef, actor, 'created', null);
     });
   }
 
@@ -87,7 +90,10 @@ export class PlatformWorkflowsService {
       if (!this.isEnabled(graph)) {
         throw new ConflictException({ code: 'WORKFLOW_DISABLED', message: 'Enable this workflow before changing it: saving would put it live' });
       }
-      return this.save(companyId, { ...input, key: graph.key } as unknown as WorkflowGraphDef, actor, 'updated');
+      return this.save(companyId, { ...input, key: graph.key } as unknown as WorkflowGraphDef, actor, 'updated', {
+        version: graph.latestVersion,
+        enabled: true,
+      });
     });
   }
 
@@ -105,7 +111,10 @@ export class PlatformWorkflowsService {
           ? this.prisma.workflowVersion.update({ where: { id: graph.versions[0].id }, data: { status: 'PUBLISHED' } })
           : this.prisma.workflowVersion.updateMany({ where: { graphId: graph.id, status: 'PUBLISHED' }, data: { status: 'ARCHIVED' } }));
         this.registry.invalidateCache();
-        await this.audit(actor, companyId, graph.id, graph.key, enabled ? 'enabled' : 'disabled', graph.latestVersion);
+        await this.audit(actor, companyId, graph.id, graph.key, enabled ? 'enabled' : 'disabled', graph.latestVersion, {
+          version: graph.latestVersion,
+          enabled: !enabled,
+        });
       }
       return this.view(await this.findGraph(graph.id));
     });
@@ -131,14 +140,14 @@ export class PlatformWorkflowsService {
       // A trigger tied to the source's key (invoice.due runs "invoice-dunning") cannot start a copy under another key.
       const tiedTo = typeof trigger?.type === 'string' ? this.triggers.get(trigger.type)?.workflowKey : undefined;
       const def: WorkflowGraphDef = tiedTo && tiedTo !== key ? rest : { ...rest, ...(trigger ? { trigger } : {}) };
-      return this.save(targetId, def, actor, `cloned from ${source.key}`);
+      return this.save(targetId, def, actor, `cloned from ${source.key}`, null);
     });
   }
 
-  private async save(companyId: string, def: WorkflowGraphDef, actor: RequestUser, change: string) {
+  private async save(companyId: string, def: WorkflowGraphDef, actor: RequestUser, change: string, before: WorkflowAuditState | null) {
     // The registry checks the graph, its actions and conditions, and its connections, as on every publish path.
     const published = await this.registry.publish(companyId, def);
-    await this.audit(actor, companyId, published.graphId, def.key, change, published.version);
+    await this.audit(actor, companyId, published.graphId, def.key, change, published.version, before);
     return { ...this.view(await this.findGraph(published.graphId)), warnings: this.warnings(def) };
   }
 
@@ -223,7 +232,16 @@ export class PlatformWorkflowsService {
     }
   }
 
-  private audit(actor: RequestUser, companyId: string, graphId: string, key: string, change: string, version: number) {
+  /** `before` is null for a new graph (create, clone); versions are immutable, so a number identifies the document. */
+  private audit(
+    actor: RequestUser,
+    companyId: string,
+    graphId: string,
+    key: string,
+    change: string,
+    version: number,
+    before: WorkflowAuditState | null,
+  ) {
     return this.platformAudit.logPlatformAction({
       userId: actor.id,
       adminEmail: actor.email,
@@ -232,7 +250,8 @@ export class PlatformWorkflowsService {
       entityType: 'WorkflowGraph',
       entityId: graphId,
       recordCode: key,
-      extra: { change, version },
+      oldValues: { value: before },
+      extra: { change, version, enabled: change !== 'disabled' },
     });
   }
 

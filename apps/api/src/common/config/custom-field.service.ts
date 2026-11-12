@@ -160,14 +160,19 @@ export class CustomFieldService {
   }
 
   /** Fields are archived, never deleted: values stay stored and the field can be restored. */
-  async setArchived(companyId: string, id: string, archived: boolean): Promise<CustomFieldDefinition> {
+  async setArchived(
+    companyId: string,
+    id: string,
+    archived: boolean,
+  ): Promise<{ before: CustomFieldDefinition; after: CustomFieldDefinition }> {
     const existing = await this.findOwned(companyId, id);
-    if (Boolean(existing.archivedAt) === archived) return existing;
+    if (Boolean(existing.archivedAt) === archived) return { before: existing, after: existing };
     if (!archived) await this.assertRoomInModule(companyId, existing.moduleKey);
-    return this.prisma.customFieldDefinition.update({
+    const after = await this.prisma.customFieldDefinition.update({
       where: { id },
       data: { archivedAt: archived ? new Date() : null },
     });
+    return { before: existing, after };
   }
 
   /** Early feedback for the cap; publish and import enforce it again in compileSnapshot. */

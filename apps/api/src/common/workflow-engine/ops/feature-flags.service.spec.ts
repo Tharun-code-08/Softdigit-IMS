@@ -77,7 +77,8 @@ describe('FeatureFlagsService', () => {
     expect(t.store.size).toBe(1);
 
     const result = await t.service.setEnabled(COMPANY, 'optimizer', true);
-    expect(result).toEqual({ feature: 'optimizer', enabled: true, previous: null });
+    // No override before: the default (off) was in effect.
+    expect(result).toEqual({ feature: 'optimizer', enabled: true, previous: null, previousEffective: false, previousSource: 'default' });
     expect(t.executeRaw).toHaveBeenCalledTimes(1);
     const sql = (t.executeRaw.mock.calls[0] as unknown[])[0] as { sql: string; values: unknown[] };
     expect(sql.sql).toContain(`ON CONFLICT (company_id, name) WHERE scope = '${FEATURE_FLAG_SCOPE}'`);
@@ -92,6 +93,8 @@ describe('FeatureFlagsService', () => {
       feature: 'optimizer',
       enabled: false,
       previous: true,
+      previousEffective: true,
+      previousSource: 'tenant',
     });
   });
 

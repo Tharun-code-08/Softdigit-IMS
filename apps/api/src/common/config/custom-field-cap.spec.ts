@@ -70,7 +70,7 @@ describe('custom field cap per module', () => {
     it('still lets a field be archived in a full module', async () => {
       const { db, service } = build(MAX_CUSTOM_FIELDS_PER_MODULE);
       db.customFieldDefinition.findFirst.mockResolvedValue({ id: 'old', companyId: 'co-1', moduleKey: 'products', archivedAt: null });
-      await expect(service.setArchived('co-1', 'old', true)).resolves.toEqual({ id: 'old' });
+      await expect(service.setArchived('co-1', 'old', true)).resolves.toMatchObject({ after: { id: 'old' } });
       expect(db.customFieldDefinition.count).not.toHaveBeenCalled();
     });
   });
