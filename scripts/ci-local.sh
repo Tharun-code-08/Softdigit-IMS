@@ -66,6 +66,11 @@ migrate_and_seed() {
   NODE_ENV='test' DATABASE_URL="$ADMIN_DATABASE_URL" npx prisma migrate deploy --schema apps/api/prisma/schema.prisma &&
     NODE_ENV='test' DATABASE_URL="$ADMIN_DATABASE_URL" npx prisma db seed --schema apps/api/prisma/schema.prisma
 }
+# The migrations must build exactly what schema.prisma describes (exit 2 = drift).
+schema_matches_migrations() {
+  (cd apps/api && DATABASE_URL="$ADMIN_DATABASE_URL" npx prisma migrate diff \
+    --from-config-datasource --to-schema prisma/schema.prisma --script --exit-code)
+}
 rls_enforced() {
   local visible
   visible=$(psql "$DATABASE_URL" -tAc "SELECT count(*) FROM companies")
@@ -121,6 +126,7 @@ step "Admin unit tests" npm run test --workspace=admin
 step "Mobile typecheck" npm run typecheck --workspace=mobile
 # integration-tests.yml
 step "Migrate and seed" migrate_and_seed
+step "Schema matches migrations" schema_matches_migrations
 step "RLS enforced for the app role" rls_enforced
 step "Config compatibility preflight" env DATABASE_URL="$ADMIN_DATABASE_URL" npm run -s config:preflight --workspace=api
 step "API e2e" env NODE_ENV='test' npm run test:e2e --workspace=api -- --forceExit
