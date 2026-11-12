@@ -11,10 +11,10 @@ Thank you for contributing to SoftdigitIMS.
 
 ## Branches
 
-`main` is the only long-lived branch. It is always deployable: every merge to `main`
-that passes CI is deployed to production automatically.
+`deploy` is the only long-lived branch (it was called `main` until November 2026). It is
+always deployable: every merge to `deploy` that passes CI is deployed to production automatically.
 
-Work happens on short-lived branches cut from `main`, named by the kind of change:
+Work happens on short-lived branches cut from `deploy`, named by the kind of change:
 
 | Prefix | Use for |
 | --- | --- |
@@ -29,7 +29,7 @@ open work.
 
 ## Development workflow
 
-1. Create a branch from `main` (see above).
+1. Create a branch from `deploy` (see above).
 2. Make the smallest focused change that solves the problem.
 3. Add or update tests for behavior changes.
 4. Run the relevant lint, typecheck, build, and test commands locally.

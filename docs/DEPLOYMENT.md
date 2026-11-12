@@ -19,7 +19,7 @@ staging commands into production procedures.
 ## Automated deployment
 
 The `Deploy to Production` workflow runs only after the CI Quality Gate succeeds
-for a push to this repository's `main` branch. It deploys that exact commit,
+for a push to this repository's `deploy` branch. It deploys that exact commit,
 runs `scripts/deploy.sh prod`, applies Prisma migrations, restarts PM2, and
 verifies local health, readiness, deployed commit identity, and (when
 configured) the public HTTPS endpoint.

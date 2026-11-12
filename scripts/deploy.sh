@@ -10,7 +10,7 @@
 #   branch:      overrides the per-environment default branch
 #
 # Post-split layout (2026-06-17):
-#   prod    -> /opt/Inventory-control-prod    pm2 retail-ims-prod    :3001  (main)
+#   prod    -> /opt/Inventory-control-prod    pm2 retail-ims-prod    :3001  (deploy)
 #   staging -> /opt/Inventory-control-staging pm2 retail-ims-staging :3000  (develop)
 
 set -Eeuo pipefail
@@ -27,14 +27,14 @@ case "$ENVIRONMENT" in
     APP_DIR="/opt/Inventory-control-prod"
     PM2_APP="retail-ims-prod"
     HEALTH_PORT="3001"
-    DEPLOY_BRANCH="${2:-main}"
+    DEPLOY_BRANCH="${2:-deploy}"
     ;;
   staging)
     APP_DIR="/opt/Inventory-control-staging"
     PM2_APP="retail-ims-staging"
     HEALTH_PORT="3000"
-    # Verified from the staging tree: it tracks origin/main (not develop).
-    DEPLOY_BRANCH="${2:-main}"
+    # Staging follows the default branch, deploy (called main before the rename), not develop.
+    DEPLOY_BRANCH="${2:-deploy}"
     ;;
   *)
     echo -e "${RED}Unknown environment '$ENVIRONMENT' (expected: prod | staging)${NC}"
