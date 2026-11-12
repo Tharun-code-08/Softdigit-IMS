@@ -160,6 +160,7 @@ export class ProductsService {
 
   private async nextGeneratedProductCode(
     tx: Prisma.TransactionClient | PrismaService,
+    companyId: string,
     category: string,
     reservedCodes: Set<string>,
   ) {
@@ -169,7 +170,8 @@ export class ProductsService {
     const [{ max }] = await tx.$queryRaw<Array<{ max: bigint | null }>>`
       SELECT MAX(CAST(substring(product_code FROM ${prefix.length + 1}) AS bigint)) AS max
       FROM products
-      WHERE left(product_code, ${prefix.length}) = ${prefix}
+      WHERE company_id = ${companyId}::uuid
+        AND left(product_code, ${prefix.length}) = ${prefix}
         AND substring(product_code FROM ${prefix.length + 1}) ~ '^[0-9]{1,15}$'
     `;
     const known = new Set(
@@ -205,7 +207,7 @@ export class ProductsService {
   ) {
     const config = await this.series.resolveEffectiveConfigInTx(tx, companyId, shopId, 'PRD');
     if (config.useCategoryPrefix) {
-      return this.nextGeneratedProductCode(tx, category, reservedCodes);
+      return this.nextGeneratedProductCode(tx, companyId, category, reservedCodes);
     }
     return this.numbers.nextConfiguredShopScopedNumber(tx, {
       shopId,
@@ -939,8 +941,9 @@ export class ProductsService {
     const codes = [...new Set(dto.rows.map((row) => row.productCode.toUpperCase()))];
     const shopNumbers = [...new Set(dto.rows.map((row) => row.shopNumber))];
     const [products, shops] = await Promise.all([
+      // Codes repeat across companies (#241): resolve them in the caller's company only.
       this.prisma.product.findMany({
-        where: { productCode: { in: codes } },
+        where: { companyId: requireCompanyId(user), productCode: { in: codes } },
         select: { id: true, productCode: true },
       }),
       this.prisma.shop.findMany({
@@ -1039,7 +1042,7 @@ export class ProductsService {
       const [existingProducts, locations] = await Promise.all([
         explicitCodes.length
           ? tx.product.findMany({
-              where: { productCode: { in: explicitCodes } },
+              where: { companyId: requireCompanyId(user), productCode: { in: explicitCodes } },
               include: PRODUCT_INCLUDE,
             })
           : Promise.resolve([] as ProductRow[]),
@@ -1166,9 +1169,8 @@ export class ProductsService {
       incomingCode ??
       (await this.resolveGeneratedProductCode(tx, companyId, shop.id, row.category, reservedCodes));
     const existing = incomingCode ? productByCode.get(incomingCode) : undefined;
-    // Product codes are globally unique, so a code may belong to another tenant.
-    // Only products already stocked in one of the caller's shops can be updated;
-    // the message is the same whether or not the code exists elsewhere.
+    // Codes are unique per company (#241), so `existing` is the caller's company's
+    // product. Only one already stocked in a shop the caller can access is updated.
     if (existing && !existing.plants.some((plant) => shops.some((s) => s.id === plant.shopId))) {
       throw new Error(`Product code ${incomingCode} is not available`);
     }

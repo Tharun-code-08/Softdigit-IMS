@@ -228,9 +228,9 @@ export class TenantBackupService {
   ) {
     const shops = await tx.shop.findMany({ where: { companyId }, select: { id: true } });
     const shopIds = shops.map((s) => s.id);
-    // Product codes are unique across all tenants. Note which products this
-    // company owns before its plant links are cleared, so the restore can
-    // only overwrite those.
+    // Product codes are unique per company (#241). Note which products this
+    // company owns before its plant links are cleared, so the restore only
+    // overwrites those.
     const ownedProducts = await tx.product.findMany({ where: { companyId }, select: { id: true } });
     const ownedProductIds = new Set(ownedProducts.map((p) => p.id));
     if (shopIds.length) {
@@ -304,7 +304,7 @@ export class TenantBackupService {
     const productIdMap = new Map<string, string>();
     for (const row of payload.products ?? []) {
       const productCode = String(row.productCode ?? '');
-      const existing = await tx.product.findUnique({ where: { productCode } });
+      const existing = await tx.product.findUnique({ where: { companyId_productCode: { companyId, productCode } } });
       if (existing && !ownedProductIds.has(existing.id)) {
         throw new BadRequestException(`Product code ${productCode} is not available`);
       }
