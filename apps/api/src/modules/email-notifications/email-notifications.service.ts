@@ -363,6 +363,8 @@ export class EmailNotificationsService {
     entityType: string;
     entityId: string;
     recipient: string;
+    /** Company the mail was sent for (RLS scopes the log to it, #238); null for platform mail. */
+    companyId: string | null;
   }) {
     // Resends hit the same unique key; the mail has already gone out by now,
     // so a duplicate row must not turn the send into a failure and a retry.
@@ -373,6 +375,7 @@ export class EmailNotificationsService {
           entityType: args.entityType,
           entityId: args.entityId,
           recipient: args.recipient.toLowerCase(),
+          companyId: args.companyId,
         },
       ],
       skipDuplicates: true,
@@ -491,6 +494,7 @@ export class EmailNotificationsService {
         await this.logDelivery({
           ...args.dedupe,
           recipient: to,
+          companyId,
         });
       }
       sent += 1;
