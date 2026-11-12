@@ -92,6 +92,13 @@ rollback() {
       npm ci --quiet || echo -e "${YELLOW}⚠ npm ci failed during rollback${NC}"
     fi
 
+    # The generated Prisma client lives in node_modules: npm ci above deletes it,
+    # and the failed build regenerated it from the failed release's schema. The
+    # restored dist needs the client for the live schema, or the API dies on
+    # startup ("Class extends value undefined", 2026-11-12). Always regenerate.
+    echo -e "${RED}Regenerating the Prisma client for $PREVIOUS...${NC}"
+    (cd apps/api && npx prisma generate) || echo -e "${YELLOW}⚠ prisma generate failed during rollback${NC}"
+
     # Restore the live builds so the executable and the web app match the rolled-back source.
     if [ -d "$STATE_DIR/dist_prev" ]; then
       echo -e "${RED}Restoring previous API dist...${NC}"
@@ -112,8 +119,13 @@ rollback() {
     APP_VERSION="$(node -p "require('./apps/api/package.json').version" 2>/dev/null || echo unknown)"; export APP_VERSION
 
     if restart_app; then
-      sleep 5
-      if health_ok; then
+      # Give the API up to 60s to come up before calling the rollback failed.
+      rollback_healthy=false
+      for _ in $(seq 1 20); do
+        sleep 3
+        if health_ok; then rollback_healthy=true; break; fi
+      done
+      if [ "$rollback_healthy" = true ]; then
         echo -e "${GREEN}✓ Rollback successful (running $PREVIOUS)${NC}"
       else
         echo -e "${RED}✗ WARNING: rollback restarted but health check failed — manual intervention required${NC}"
