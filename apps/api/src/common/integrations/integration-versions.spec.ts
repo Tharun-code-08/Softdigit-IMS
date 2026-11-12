@@ -25,7 +25,7 @@ describe('Integration Hub versions', () => {
   });
 
   it('knows a connector action by its type', () => {
-    expect(['webhook', 'shopify.orders.import', 'woocommerce.invoice.sync', 'zoho.invoice.sync'].every(isConnectorAction)).toBe(true);
+    expect(['webhook', 'shopify.orders.import', 'woocommerce.invoice.sync', 'zoho.invoice.sync', 'smtp.send'].every(isConnectorAction)).toBe(true);
     expect(['crm.update', 'pdf.generate', 'webhooks', 'zoho'].some(isConnectorAction)).toBe(false);
   });
 });

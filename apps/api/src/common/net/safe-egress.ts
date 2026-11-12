@@ -101,6 +101,23 @@ function hostAllowed(host: string, allowedHosts: readonly string[]): boolean {
   );
 }
 
+/**
+ * Check a destination host against the policy, before any network access: a name, not an address,
+ * never a local one, and on the allowlist. For a destination that is not an HTTPS URL (a mail
+ * server, #195); `what` names it in the refusal. Returns the host as it is compared.
+ */
+export function assertAllowedHost(rawHost: string, policy: EgressPolicy, what = 'Webhook'): string {
+  const host = rawHost.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (isIP(host)) throw new EgressBlockedError(`${what} URL must name a host, not an IP address`);
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
+    throw new EgressBlockedError(`${what} host ${host} is not allowed`);
+  }
+  if (!hostAllowed(host, policy.allowedHosts)) {
+    throw new EgressBlockedError(`${what} host ${host} is not on the egress allowlist`);
+  }
+  return host;
+}
+
 /** Parse and check a destination URL against the policy, before any network access. */
 export function assertAllowedUrl(raw: string, policy: EgressPolicy): URL {
   let url: URL;
@@ -112,31 +129,27 @@ export function assertAllowedUrl(raw: string, policy: EgressPolicy): URL {
   if (url.protocol !== 'https:') throw new EgressBlockedError('Webhook URL must use https');
   if (url.username || url.password) throw new EgressBlockedError('Webhook URL must not contain credentials');
   if (url.port && url.port !== '443') throw new EgressBlockedError('Webhook URL must use the default https port');
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
-  if (isIP(host)) throw new EgressBlockedError('Webhook URL must name a host, not an IP address');
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
-    throw new EgressBlockedError(`Webhook host ${host} is not allowed`);
-  }
-  if (!hostAllowed(host, policy.allowedHosts)) {
-    throw new EgressBlockedError(`Webhook host ${host} is not on the egress allowlist`);
-  }
+  assertAllowedHost(url.hostname, policy);
   return url;
 }
 
 export type Resolver = (hostname: string) => Promise<LookupAddress[]>;
 const systemResolver: Resolver = (hostname) => dns.lookup(hostname, { all: true, verbatim: true });
 
-/** Resolve a host and refuse it if any of its addresses is not public (no mixing a private address into round-robin). */
-export async function resolvePublic(hostname: string, resolve: Resolver = systemResolver): Promise<LookupAddress[]> {
+/**
+ * Resolve a host and refuse it if any of its addresses is not public (no mixing a private address into round-robin).
+ * `what` names the destination in the refusal, as in assertAllowedHost.
+ */
+export async function resolvePublic(hostname: string, resolve: Resolver = systemResolver, what = 'Webhook'): Promise<LookupAddress[]> {
   let addresses: LookupAddress[];
   try {
     addresses = await resolve(hostname);
   } catch (err) {
-    throw new EgressBlockedError(`Webhook host ${hostname} did not resolve: ${(err as Error).message}`);
+    throw new EgressBlockedError(`${what} host ${hostname} did not resolve: ${(err as Error).message}`);
   }
-  if (addresses.length === 0) throw new EgressBlockedError(`Webhook host ${hostname} did not resolve`);
+  if (addresses.length === 0) throw new EgressBlockedError(`${what} host ${hostname} did not resolve`);
   const bad = addresses.find((a) => isBlockedAddress(a.address));
-  if (bad) throw new EgressBlockedError(`Webhook host ${hostname} resolves to a non-public address`);
+  if (bad) throw new EgressBlockedError(`${what} host ${hostname} resolves to a non-public address`);
   return addresses;
 }
 

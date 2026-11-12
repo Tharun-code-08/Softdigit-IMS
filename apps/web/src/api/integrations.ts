@@ -6,7 +6,7 @@ import { api } from '@/api/client';
  * a plan with integrations.
  */
 
-export type ConnectionKind = 'REST' | 'SHOPIFY' | 'WOOCOMMERCE' | 'ZOHO_BOOKS';
+export type ConnectionKind = 'REST' | 'SHOPIFY' | 'WOOCOMMERCE' | 'ZOHO_BOOKS' | 'SMTP';
 
 export type Connection = {
   id: string;
@@ -24,6 +24,8 @@ export type Connection = {
     consumerSecret?: string;
     organizationId?: string;
     refreshToken?: string;
+    username?: string;
+    password?: string;
   } | null;
   lastTestedAt: string | null;
   lastTestOk: boolean | null;
@@ -88,14 +90,27 @@ export const SYNC_ENTITIES: Record<ConnectionKind, { value: SyncEntity; label: s
     { value: 'invoice', label: 'Invoices out, as orders' },
   ],
   ZOHO_BOOKS: [{ value: 'invoice', label: 'Invoices out, as invoices' }],
+  // A mail server takes no syncs: a workflow's email step uses it.
+  SMTP: [],
 };
+
+/** Whether a connection of this kind can take a sync. */
+export const takesSyncs = (kind: string) => (SYNC_ENTITIES[kind as ConnectionKind] ?? []).length > 0;
 
 /** The scopes a Zoho Books Self Client's grant code needs for the test and the invoice sync. */
 export const ZOHO_SCOPES =
   'ZohoBooks.settings.READ,ZohoBooks.settings.CREATE,ZohoBooks.contacts.READ,ZohoBooks.contacts.CREATE,ZohoBooks.invoices.READ,ZohoBooks.invoices.CREATE,ZohoBooks.customerpayments.CREATE';
 
 /** What the hub calls each kind of connection. */
-export const CONNECTION_KIND_LABELS: Record<ConnectionKind, string> = { REST: 'REST', SHOPIFY: 'Shopify', WOOCOMMERCE: 'WooCommerce', ZOHO_BOOKS: 'Zoho Books' };
+export const CONNECTION_KIND_LABELS: Record<ConnectionKind, string> = { REST: 'REST', SHOPIFY: 'Shopify', WOOCOMMERCE: 'WooCommerce', ZOHO_BOOKS: 'Zoho Books', SMTP: 'Mail server' };
+
+/** The ports a mail server connection may use, with how each is secured. */
+export const SMTP_PORTS: { value: string; label: string; secure: boolean }[] = [
+  { value: '587', label: '587, STARTTLS', secure: false },
+  { value: '465', label: '465, TLS', secure: true },
+  { value: '2525', label: '2525, STARTTLS', secure: false },
+  { value: '25', label: '25, STARTTLS', secure: false },
+];
 
 /** Zoho Books' data centres with an Accounts server, by the domain of their API: what the hub offers. */
 export const ZOHO_DATA_CENTRES: { value: string; label: string }[] = [

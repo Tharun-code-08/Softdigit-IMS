@@ -118,7 +118,8 @@ describe('Settings → Integrations', () => {
 });
 
 describe('what the forms send', () => {
-  const zohoFields = { zohoDc: 'in', organizationId: '', refreshSecret: '' };
+  const smtpFields = { smtpHost: '', smtpPort: '587', smtpUser: '', smtpFrom: '' };
+  const zohoFields = { zohoDc: 'in', organizationId: '', refreshSecret: '', ...smtpFields };
 
   it('a Shopify connection names its credentials in the vault, one way', () => {
     const base = { kind: 'SHOPIFY' as const, name: 'shop', baseUrl: 'https://acme.myshopify.com/', testPath: '', headers: '', clientId: ' cid ', secret: 'SHOPIFY_SECRET', keySecret: '', ...zohoFields };
@@ -151,12 +152,30 @@ describe('what the forms send', () => {
         zohoDc: 'com.au',
         organizationId: ' 60012345 ',
         refreshSecret: 'ZOHO_REFRESH_TOKEN',
+        ...smtpFields,
       }),
     ).toEqual({
       kind: 'ZOHO_BOOKS',
       baseUrl: 'https://www.zohoapis.com.au/books/v3',
       auth: { type: 'zoho_oauth', organizationId: '60012345', clientId: '1000.CID', clientSecret: '{{secret:ZOHO_SECRET}}', refreshToken: '{{secret:ZOHO_REFRESH_TOKEN}}' },
     });
+  });
+
+  it("a mail server connection is its host and port, which says how it is secured, with the password named in the vault", () => {
+    const base = { kind: 'SMTP' as const, name: 'mail', baseUrl: '', testPath: '', headers: '', shopifyAuth: 'token' as const, clientId: '', secret: 'SMTP_PASSWORD', keySecret: '', ...zohoFields, smtpHost: ' SMTP.Example.com ', smtpUser: ' billing@example.com ' };
+    expect(connectionBody(base)).toEqual({
+      kind: 'SMTP',
+      baseUrl: 'smtp://smtp.example.com:587',
+      auth: { type: 'smtp_login', username: 'billing@example.com', password: '{{secret:SMTP_PASSWORD}}' },
+    });
+    // Port 465 is TLS from the start; a From header only when one is given.
+    expect(connectionBody({ ...base, smtpPort: '465', smtpFrom: ' Acme Billing <billing@example.com> ' })).toEqual({
+      kind: 'SMTP',
+      baseUrl: 'smtps://smtp.example.com:465',
+      headers: { From: 'Acme Billing <billing@example.com>' },
+      auth: { type: 'smtp_login', username: 'billing@example.com', password: '{{secret:SMTP_PASSWORD}}' },
+    });
+    expect(connectionBody({ ...base, smtpPort: '2525' })).toMatchObject({ baseUrl: 'smtp://smtp.example.com:2525' });
   });
 
   it('a REST connection takes its headers one per line', () => {

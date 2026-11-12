@@ -1,3 +1,4 @@
+import { aKind } from '../../common/integrations/connection-kinds';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, Prisma } from '@prisma/client';
 import type { Redis } from 'ioredis';
@@ -10,6 +11,7 @@ import { assertIntegrationLimit, connectionLimit } from '../../common/integratio
 import { PLAN_LIMITS } from '../../common/plans/plan-config';
 import { SHOPIFY_API_VERSION, SHOPIFY_STORE_URL, SHOPIFY_TOKEN_HEADER, ShopifyError, shopifyGraphql, type ShopifyAccess } from '../../common/integrations/shopify/shopify-admin';
 import { listLocations } from '../../common/integrations/shopify/shopify-catalog';
+import { parseMailAddress, parseSmtpUrl, SmtpError, smtpUrl, smtpVerify, type SmtpAccess, type SmtpDeps } from '../../common/integrations/smtp/smtp-client';
 import { WOO_API_PATH, WooError, wooStoreSummary, type WooAccess } from '../../common/integrations/woocommerce/woocommerce-rest';
 import { ZOHO_BOOKS_URL, zohoAccountsUrl, ZohoError, zohoOrganizations, type ZohoAccess } from '../../common/integrations/zoho/zoho-books';
 import { zohoTaxes, type ZohoTax } from '../../common/integrations/zoho/zoho-invoices';
@@ -29,6 +31,7 @@ import {
   zohoAccessToken,
   zohoExchangeGrant,
   type ConnectionAuth,
+  type SmtpLogin,
   type ZohoOAuth,
 } from './connection-auth';
 import { ConnectorExecutionsService } from './connector-executions.service';
@@ -44,9 +47,10 @@ export function connectionTestLimit(env: NodeJS.ProcessEnv = process.env): numbe
  * SHOPIFY: one Shopify store's GraphQL Admin API (#195), reached only by the
  * Shopify adapter. WOOCOMMERCE: one WooCommerce store's REST API (#195), reached
  * only by the WooCommerce adapter. ZOHO_BOOKS: one Zoho Books organization's API
- * (#195), reached only by the Zoho Books adapter.
+ * (#195), reached only by the Zoho Books adapter. SMTP: the company's own mail server (#195),
+ * reached only by the mail adapter (smtp.send).
  */
-export const CONNECTION_KINDS = ['REST', 'SHOPIFY', 'WOOCOMMERCE', 'ZOHO_BOOKS'] as const;
+export const CONNECTION_KINDS = ['REST', 'SHOPIFY', 'WOOCOMMERCE', 'ZOHO_BOOKS', 'SMTP'] as const;
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 
 export type ConnectionInput = { kind?: string; baseUrl?: string; testPath?: string | null; headers?: Record<string, string>; auth?: unknown };
@@ -65,6 +69,8 @@ export type ConnectionTarget = {
   readonly woocommerce?: WooAccess;
   /** The organization, when the connection is a Zoho Books one. */
   readonly zohoBooks?: ZohoAccess;
+  /** The mailbox, when the connection is a mail server. */
+  readonly smtp?: SmtpAccess;
 };
 
 const hasAuthorizationHeader = (headers: Record<string, string> | undefined) => Object.keys(headers ?? {}).some((h) => h.toLowerCase() === 'authorization');
@@ -73,6 +79,10 @@ const tokenHeaderOf = (headers: Record<string, string> | undefined) => Object.ke
 const authSummary = (auth: Prisma.JsonValue | null | undefined) =>
   auth && typeof auth === 'object' && !Array.isArray(auth) ? { type: auth.type ?? null, tokenUrl: auth.tokenUrl ?? null } : null;
 const badConnection = (message: string) => new BadRequestException({ code: 'BAD_CONNECTION', message });
+/** The mail headers an SMTP connection may set, by their lower-case name. */
+const SMTP_HEADERS: Readonly<Record<string, string>> = { from: 'From', 'reply-to': 'Reply-To' };
+/** A stored SMTP connection's From and Reply-To, whatever case their names were given in. */
+const mailHeader = (headers: Record<string, string>, name: string) => Object.entries(headers).find(([k]) => k.toLowerCase() === name)?.[1];
 /** A cache key part that changes whenever the settings a token depends on do. */
 const settingsKey = (...parts: unknown[]) => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
 
@@ -83,7 +93,8 @@ export type TestResult = { ok: boolean; status: number | null; latencyMs: number
 /** Remove anything a diagnostic must not show: the secret values used, and any query string. */
 export function redact(message: string, secrets: readonly string[]): string {
   let out = message;
-  for (const secret of secrets) if (secret.length >= 4) out = out.split(secret).join('[REDACTED]');
+  // The longest first: a value that holds another is removed whole, not cut in two.
+  for (const secret of [...secrets].sort((a, b) => b.length - a.length)) if (secret.length >= 4) out = out.split(secret).join('[REDACTED]');
   return out.replace(/(https?:\/\/[^\s?#]+)\?[^\s#]*/g, '$1?[REDACTED]').slice(0, 500);
 }
 
@@ -106,6 +117,9 @@ export class ConnectionsService {
 
   /** Exposed for tests: the HTTP client and DNS the test and token requests use. */
   deps: SafePostDeps = {};
+
+  /** Exposed for tests: the DNS and the mail transport an SMTP connection uses. */
+  smtpDeps: SmtpDeps = {};
 
   /** OAuth access tokens, in this process only (see OAuthTokenCache). */
   readonly tokens = new OAuthTokenCache();
@@ -230,6 +244,64 @@ export class ConnectionsService {
     };
   }
 
+  /**
+   * How the mail adapter reaches an SMTP connection's mailbox: its server, who its mail is from, and
+   * its sign-in, the password revealed from the vault once per use of the access.
+   */
+  private smtpAccessFor(row: { baseUrl: string; headers: Prisma.JsonValue; auth: Prisma.JsonValue | null }, used?: string[]): SmtpAccess {
+    const auth = row.auth ? validateConnectionAuth(row.auth) : null;
+    const login = auth?.type === 'smtp_login' ? auth : null;
+    const headers = (row.headers ?? {}) as Record<string, string>;
+    const replyTo = parseMailAddress(mailHeader(headers, 'reply-to'));
+    let revealed: Promise<{ user: string; pass: string }> | undefined;
+    return {
+      server: parseSmtpUrl(row.baseUrl),
+      // Checked when the connection was saved: its From header, else its user name, an address.
+      from: parseMailAddress(mailHeader(headers, 'from')) ?? { address: login?.username ?? '' },
+      ...(replyTo ? { replyTo } : {}),
+      credentials: (purpose) => {
+        if (!login) return Promise.reject(new Error('the connection has no sign-in'));
+        revealed ??= (async () => {
+          const pass = await resolveSecretRefs(login.password, (secret) => this.vault.reveal(secret, purpose));
+          // As the session carries it: in base64 for AUTH PLAIN and AUTH LOGIN, and plain. The longest
+          // first, so one form is not cut out of another and its rest left showing.
+          used?.push(Buffer.from(`\0${login.username}\0${pass}`).toString('base64'), Buffer.from(pass).toString('base64'), pass);
+          return { user: login.username, pass };
+        })();
+        return revealed;
+      },
+    };
+  }
+
+  /**
+   * A mail server connection: its address, smtp://host:587 or smtps://host:465, its sign-in with the
+   * password in the vault, and who its mail is from. Returns the settings as they are stored.
+   */
+  private validateSmtp(input: { baseUrl?: string; testPath?: string | null; headers?: Record<string, string>; auth?: unknown }): { baseUrl: string; headers: Record<string, string> } {
+    let baseUrl: string;
+    try {
+      baseUrl = smtpUrl(parseSmtpUrl(input.baseUrl));
+    } catch (err) {
+      throw badConnection((err as Error).message);
+    }
+    if (input.testPath != null) throw badConnection('A mail server connection has no testPath: its test signs in and sends nothing');
+    const auth = input.auth as ConnectionAuth | null | undefined;
+    if (!auth) throw badConnection('Give the sign-in: auth { type: "smtp_login", username, password: "{{secret:NAME}}" }');
+    if (auth.type !== 'smtp_login') throw new BadRequestException({ code: 'BAD_AUTH', message: 'A mail server connection\'s auth.type is "smtp_login"' });
+    const headers: Record<string, string> = {};
+    for (const [name, value] of Object.entries(input.headers ?? {})) {
+      const header = SMTP_HEADERS[name.toLowerCase()];
+      if (!header) throw badConnection(`A mail server connection takes no header but From and Reply-To: remove ${name}`);
+      if (header in headers) throw badConnection(`Give ${header} once`);
+      if (!parseMailAddress(value)) throw badConnection(`${header} is an address, or a name and an address: Acme Billing <billing@example.com>`);
+      headers[header] = value.trim();
+    }
+    if (!headers.From && !parseMailAddress((auth as SmtpLogin).username)) {
+      throw badConnection('Say who the mail is from: headers { "From": "Acme Billing <billing@example.com>" } (the user name is not an address)');
+    }
+    return { baseUrl, headers };
+  }
+
   /** The token cache key of a Zoho connection: it changes whenever the settings its token depends on do. */
   private zohoCacheKey(row: { id: string; companyId: string }, apiRoot: string, auth: ZohoOAuth) {
     return `${row.companyId}:${row.id}:${settingsKey(apiRoot, auth.organizationId, auth.clientId, auth.clientSecret, auth.refreshToken)}`;
@@ -300,8 +372,10 @@ export class ConnectionsService {
     }
   }
 
-  private validate(input: ConnectionInput, partial: boolean) {
-    if (!partial || input.baseUrl !== undefined) {
+  /** Checks a connection's settings as they will be stored, and returns its address and headers as they are stored. */
+  private validate(input: ConnectionInput, partial: boolean): { baseUrl: string; headers: Record<string, string> } {
+    // A mail server's address is not an HTTPS URL: its own check reads it.
+    if (input.kind !== 'SMTP' && (!partial || input.baseUrl !== undefined)) {
       let url: URL;
       try {
         url = new URL(String(input.baseUrl));
@@ -322,6 +396,7 @@ export class ConnectionsService {
       throw new BadRequestException({ code: 'BAD_AUTH', message: 'A connection with auth sends its own Authorization header; remove the header' });
     }
     const authType = (input.auth as ConnectionAuth | null | undefined)?.type;
+    if (input.kind === 'SMTP') return this.validateSmtp(input);
     if (input.kind === 'SHOPIFY') this.validateShopify(input);
     else if (input.kind === 'WOOCOMMERCE') this.validateWooCommerce(input);
     else if (input.kind === 'ZOHO_BOOKS') this.validateZohoBooks(input);
@@ -331,6 +406,8 @@ export class ConnectionsService {
       throw new BadRequestException({ code: 'BAD_AUTH', message: 'woocommerce_api_key is for a WooCommerce connection (kind "WOOCOMMERCE")' });
     } else if (authType === 'zoho_oauth') {
       throw new BadRequestException({ code: 'BAD_AUTH', message: 'zoho_oauth is for a Zoho Books connection (kind "ZOHO_BOOKS")' });
+    } else if (authType === 'smtp_login') {
+      throw new BadRequestException({ code: 'BAD_AUTH', message: 'smtp_login is for a mail server connection (kind "SMTP")' });
     }
     const found = plaintextCredentialFindings({ url: input.baseUrl, headers: input.headers });
     if (found.length) {
@@ -339,6 +416,7 @@ export class ConnectionsService {
         message: `Store credentials in the secret vault and refer to them as {{secret:NAME}}: ${found.join(', ')}`,
       });
     }
+    return { baseUrl: input.baseUrl!, headers: input.headers ?? {} };
   }
 
   private view<T extends { headers: Prisma.JsonValue }>(row: T) {
@@ -368,6 +446,7 @@ export class ConnectionsService {
     if (row.kind === 'SHOPIFY') return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, shopify: this.shopifyAccessFor(row) };
     if (row.kind === 'WOOCOMMERCE') return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, woocommerce: this.wooAccessFor(row) };
     if (row.kind === 'ZOHO_BOOKS') return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, zohoBooks: this.zohoAccessFor(row) };
+    if (row.kind === 'SMTP') return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, smtp: this.smtpAccessFor(row) };
     const oauth = this.bearerFor(row);
     return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, ...(oauth ? { oauth } : {}) };
   }
@@ -385,7 +464,7 @@ export class ConnectionsService {
     const kind = input.kind ?? 'REST';
     if (!(CONNECTION_KINDS as readonly string[]).includes(kind)) throw badConnection(`kind must be one of ${CONNECTION_KINDS.join(', ')}`);
     const auth = this.parseAuth(input.auth);
-    this.validate({ ...input, kind, auth }, false);
+    const stored = this.validate({ ...input, kind, auth }, false);
     try {
       const row = await this.prisma.$transaction(async (tx) => {
         await assertIntegrationLimit(tx, 'connections', companyId, connectionLimit(), () => tx.integrationConnection.count({ where: { companyId } }));
@@ -400,9 +479,9 @@ export class ConnectionsService {
             companyId,
             name,
             kind,
-            baseUrl: input.baseUrl!,
+            baseUrl: stored.baseUrl,
             testPath: input.testPath ?? null,
-            headers: input.headers ?? {},
+            headers: stored.headers,
             ...(auth ? { auth: auth as unknown as Prisma.InputJsonValue } : {}),
             createdById: user.id,
             updatedById: user.id,
@@ -429,13 +508,13 @@ export class ConnectionsService {
     const headers = input.headers ?? ((before.headers ?? {}) as Record<string, string>);
     const auth = input.auth !== undefined ? this.parseAuth(input.auth) : before.auth;
     const testPath = input.testPath !== undefined ? input.testPath : before.testPath;
-    this.validate({ kind: before.kind, baseUrl: input.baseUrl ?? before.baseUrl, testPath, headers, auth }, false);
+    const stored = this.validate({ kind: before.kind, baseUrl: input.baseUrl ?? before.baseUrl, testPath, headers, auth }, false);
     const row = await this.prisma.integrationConnection.update({
       where: { id: before.id },
       data: {
-        ...(input.baseUrl !== undefined ? { baseUrl: input.baseUrl } : {}),
+        ...(input.baseUrl !== undefined ? { baseUrl: stored.baseUrl } : {}),
         ...(input.testPath !== undefined ? { testPath: input.testPath } : {}),
-        ...(input.headers !== undefined ? { headers: input.headers } : {}),
+        ...(input.headers !== undefined ? { headers: stored.headers } : {}),
         // null removes it.
         ...(input.auth !== undefined ? { auth: auth ? (auth as unknown as Prisma.InputJsonValue) : Prisma.DbNull } : {}),
         updatedById: user.id,
@@ -464,8 +543,8 @@ export class ConnectionsService {
   /**
    * Reach the connection once and record what happened: a GET of the base URL and test path,
    * for a Shopify connection a GraphQL query for the store's name and the token's scopes, for a
-   * WooCommerce one reads of its products, orders and currency, and for a Zoho Books one a read of
-   * its organization.
+   * WooCommerce one reads of its products, orders and currency, for a Zoho Books one a read of
+   * its organization, and for a mail server a sign-in that sends nothing.
    */
   async test(user: RequestUser, name: string): Promise<TestResult> {
     const row = await this.find(name);
@@ -477,6 +556,7 @@ export class ConnectionsService {
     if (row.kind === 'SHOPIFY') return this.recordTest(user, row, name, await this.testShopify(row, used, name), used, started);
     if (row.kind === 'WOOCOMMERCE') return this.recordTest(user, row, name, await this.testWooCommerce(row, used, name), used, started);
     if (row.kind === 'ZOHO_BOOKS') return this.recordTest(user, row, name, await this.testZohoBooks(row, used, name), used, started);
+    if (row.kind === 'SMTP') return this.recordTest(user, row, name, await this.testSmtp(row, used, name), used, started);
     // Base path is kept: https://api.example.com/v2 + /ping is https://api.example.com/v2/ping.
     const url = row.testPath ? `${row.baseUrl.replace(/\/+$/, '')}${row.testPath}` : row.baseUrl;
     const policy = egressPolicyFromEnv();
@@ -568,6 +648,20 @@ export class ConnectionsService {
     }
   }
 
+  /** Connects to the mail server, upgrades to TLS and signs in, through the egress guard; no mail is sent. */
+  private async testSmtp(row: { baseUrl: string; headers: Prisma.JsonValue; auth: Prisma.JsonValue | null }, used: string[], name: string): Promise<Omit<TestResult, 'latencyMs' | 'testedAt'>> {
+    const access = this.smtpAccessFor(row, used);
+    const { host, port, secure } = access.server;
+    try {
+      await smtpVerify(access, { policy: egressPolicyFromEnv(), deps: this.smtpDeps, purpose: `connection test ${name}` });
+      return { ok: true, status: 250, detail: `SMTP ${host}:${port} (${secure ? 'TLS' : 'STARTTLS'}): signed in; mail goes from ${access.from.address}` };
+    } catch (err) {
+      if (err instanceof EgressBlockedError) return { ok: false, status: null, detail: `blocked: ${err.message}` };
+      if (err instanceof SmtpError) return { ok: false, status: err.responseCode ?? null, detail: `smtp: ${err.message}` };
+      throw err;
+    }
+  }
+
   /**
    * Exchanges a Self Client's grant code for the organization's refresh token and keeps it in the
    * vault, in the secret auth.refreshToken names (a new version when it exists). The code works once
@@ -575,7 +669,7 @@ export class ConnectionsService {
    */
   async zohoGrant(user: RequestUser, name: string, code: string): Promise<{ secret: string; version: number }> {
     const row = await this.find(name);
-    if (row.kind !== 'ZOHO_BOOKS') throw badConnection(`${name} is a ${row.kind} connection; only a Zoho Books connection takes a grant code`);
+    if (row.kind !== 'ZOHO_BOOKS') throw badConnection(`${name} is ${aKind(row.kind)} connection; only a Zoho Books connection takes a grant code`);
     if (typeof code !== 'string' || !/^[A-Za-z0-9._-]{10,500}$/.test(code.trim())) throw badConnection("A grant code is the Self Client's code, as Zoho's API console shows it");
     if (!(await this.withinTestLimit(row.companyId))) {
       throw new HttpException(`At most ${connectionTestLimit()} connection tests per minute`, HttpStatus.TOO_MANY_REQUESTS);
@@ -635,7 +729,7 @@ export class ConnectionsService {
    */
   async shopifyLocations(name: string): Promise<{ id: string; name: string }[]> {
     const row = await this.find(name);
-    if (row.kind !== 'SHOPIFY') throw badConnection(`${name} is a ${row.kind} connection; only a Shopify connection has locations`);
+    if (row.kind !== 'SHOPIFY') throw badConnection(`${name} is ${aKind(row.kind)} connection; only a Shopify connection has locations`);
     if (!(await this.withinTestLimit(row.companyId))) {
       throw new HttpException(`At most ${connectionTestLimit()} connection tests per minute`, HttpStatus.TOO_MANY_REQUESTS);
     }
@@ -652,7 +746,7 @@ export class ConnectionsService {
   /** The Zoho Books organization's taxes, so an invoice sync can map each GST rate to one. Rate limited with the tests. */
   async zohoTaxes(name: string): Promise<ZohoTax[]> {
     const row = await this.find(name);
-    if (row.kind !== 'ZOHO_BOOKS') throw badConnection(`${name} is a ${row.kind} connection; only a Zoho Books connection has Zoho taxes`);
+    if (row.kind !== 'ZOHO_BOOKS') throw badConnection(`${name} is ${aKind(row.kind)} connection; only a Zoho Books connection has Zoho taxes`);
     if (!(await this.withinTestLimit(row.companyId))) {
       throw new HttpException(`At most ${connectionTestLimit()} connection tests per minute`, HttpStatus.TOO_MANY_REQUESTS);
     }

@@ -2,6 +2,8 @@ import { Prisma } from '@prisma/client';
 import type { Contract } from '../workflow-engine/plugins/contract';
 import { validateParams } from '../workflow-engine/plugins/contract';
 import { templateIssues } from '../workflow-engine/plugins/payload-template';
+import { mailParamIssues } from '../integrations/smtp/mail-params';
+import { SMTP_SEND_ACTION } from '../integrations/smtp/smtp-client';
 import { ConfigIssue, PublishedSnapshot, ShopModuleOverride, dependencyIssues } from './config-snapshot';
 import { customFieldIssues } from './custom-fields';
 import { MODULE_KEYS, MODULE_REGISTRY, ModuleKey, ModuleSettings, isModuleKey } from './module-registry';
@@ -305,6 +307,10 @@ export function checkWorkflowDocument(doc: unknown, catalog: PluginCatalog): Com
         // A body template naming a field this release does not have sends null for it.
         if (action.type === 'webhook' && params?.body !== undefined) {
           issues.push(...templateIssues(params.body).map((i) => ({ path: `${path}.params.body`, message: i.message })));
+        }
+        // An email whose subject or text names a field this release does not have sends it empty.
+        if (action.type === SMTP_SEND_ACTION) {
+          issues.push(...mailParamIssues(params).map((i) => ({ path: `${path}.params`, message: i.message })));
         }
       }
     }

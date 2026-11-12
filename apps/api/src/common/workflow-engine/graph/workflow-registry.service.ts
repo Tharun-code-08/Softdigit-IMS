@@ -1,3 +1,4 @@
+import { aKind } from '@/common/integrations/connection-kinds';
 import { ConflictException, Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -7,7 +8,7 @@ import { TriggerRegistry } from '../plugins/trigger-registry';
 import { approvalGateErrors, compileWorkflow } from './workflow-compiler';
 import { CompileError, CompiledWorkflow, WorkflowGraphDef } from './graph-types';
 import { SYSTEM_WORKFLOWS } from './default-workflows';
-import { connectionNames, workflowNodeErrors, workflowTriggerErrors } from './workflow-validation';
+import { ACTION_CONNECTION_KIND, connectionUses, workflowNodeErrors, workflowTriggerErrors } from './workflow-validation';
 
 function isUniqueViolation(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
@@ -77,7 +78,7 @@ export class WorkflowRegistryService {
    * A graph that does not compile, has an approval with no gate, names a
    * trigger, action or condition this release does not have (or parameters or a
    * version outside its contract), carries a plaintext credential, or names a
-   * connection its company does not have, is refused with 422 WORKFLOW_INVALID
+   * connection its company does not have or one of the wrong kind, is refused with 422 WORKFLOW_INVALID
    * and every error found. Concurrent publishes of one graph are serialised by the row lock the
    * version increment takes; a unique-key race that still slips through (two
    * first publishes both creating the graph row) is retried once, then reported
@@ -117,12 +118,14 @@ export class WorkflowRegistryService {
   }
 
   /**
-   * Every connection a webhook node names must exist for this company, looked up
-   * under the caller's tenant context. Connections belong to a company, so a
-   * system default, which runs for every tenant, cannot name one.
+   * Every connection a webhook or email node names must exist for this company, looked up
+   * under the caller's tenant context, and be of the kind the node's action reaches.
+   * Connections belong to a company, so a system default, which runs for every tenant,
+   * cannot name one.
    */
   private async assertConnectionsExist(companyId: string | null, def: WorkflowGraphDef): Promise<void> {
-    const names = connectionNames(def);
+    const uses = connectionUses(def);
+    const names = [...new Set(uses.map((u) => u.name))];
     if (!names.length) return;
     if (companyId === null) {
       throw invalid(
@@ -140,13 +143,17 @@ export class WorkflowRegistryService {
         `unknown connection(s) ${missing.join(', ')}`,
       );
     }
-    // A webhook posts to a REST API; a Shopify connection is only for the Shopify adapter.
-    const wrongKind = found.filter((row) => row.kind !== 'REST');
+    // A webhook posts to a REST API and an email leaves through a mail server; a Shopify connection is only for the Shopify adapter.
+    const wrongKind = uses.flatMap((use) => {
+      const row = found.find((r) => r.name === use.name)!;
+      const wanted = ACTION_CONNECTION_KIND[use.action];
+      return row.kind === wanted.kind ? [] : [{ ...row, needs: wanted.needs }];
+    });
     if (wrongKind.length) {
       throw invalid(
         def,
-        wrongKind.map((row) => ({ code: 'CONNECTION_KIND', message: `Connection ${row.name} is a ${row.kind} connection; a webhook needs a REST connection` })),
-        `webhook to a non-REST connection ${wrongKind.map((r) => r.name).join(', ')}`,
+        wrongKind.map((row) => ({ code: 'CONNECTION_KIND', message: `Connection ${row.name} is ${aKind(row.kind)} connection; ${row.needs}` })),
+        `connection(s) of the wrong kind: ${[...new Set(wrongKind.map((r) => r.name))].join(', ')}`,
       );
     }
   }

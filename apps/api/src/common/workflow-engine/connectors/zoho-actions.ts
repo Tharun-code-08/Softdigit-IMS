@@ -1,3 +1,4 @@
+import { aKind } from '@/common/integrations/connection-kinds';
 import { ZohoError, type ZohoAccess, type ZohoCall } from '@/common/integrations/zoho/zoho-books';
 import { EgressBlockedError, egressPolicyFromEnv } from '@/common/net/safe-egress';
 import type { ActionContext, ActionResult } from '../plugins/action-registry';
@@ -24,7 +25,7 @@ export async function zohoOrg(connections: ZohoActionDeps['connections'], name: 
   if (typeof name !== 'string') return { failed: zohoFinal('no connection named') };
   const connection = await connections(name);
   if (!connection) return { failed: zohoFinal(`no connection named ${name}`) };
-  if (connection.kind !== 'ZOHO_BOOKS' || !connection.zohoBooks) return { failed: zohoFinal(`${name} is a ${connection.kind} connection, not a Zoho Books one`) };
+  if (connection.kind !== 'ZOHO_BOOKS' || !connection.zohoBooks) return { failed: zohoFinal(`${name} is ${aKind(connection.kind)} connection, not a Zoho Books one`) };
   return { id: connection.id, name, access: connection.zohoBooks };
 }
 

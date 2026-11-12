@@ -11,7 +11,8 @@ import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature
 class ConnectionDto {
   /**
    * REST (default) for any HTTPS API; SHOPIFY for a Shopify store's Admin API; WOOCOMMERCE for a WooCommerce store's REST API;
-   * ZOHO_BOOKS for a Zoho Books organization's API. Set on create only.
+   * ZOHO_BOOKS for a Zoho Books organization's API; SMTP for the company's own mail server, whose baseUrl is
+   * smtp://host:587 (STARTTLS) or smtps://host:465 (TLS). Set on create only.
    */
   @IsOptional()
   @IsIn([...CONNECTION_KINDS])
@@ -35,7 +36,8 @@ class ConnectionDto {
    * OAuth 2.0 client credentials: { type: 'oauth2_client_credentials', tokenUrl, clientId, clientSecret: '{{secret:NAME}}', scope?, audience? };
    * for a Shopify connection, { type: 'shopify_client_credentials', clientId, clientSecret: '{{secret:NAME}}' };
    * for a WooCommerce connection, { type: 'woocommerce_api_key', consumerKey: '{{secret:NAME}}', consumerSecret: '{{secret:NAME}}' };
-   * for a Zoho Books connection, { type: 'zoho_oauth', organizationId, clientId, clientSecret: '{{secret:NAME}}', refreshToken: '{{secret:NAME}}' }.
+   * for a Zoho Books connection, { type: 'zoho_oauth', organizationId, clientId, clientSecret: '{{secret:NAME}}', refreshToken: '{{secret:NAME}}' };
+   * for a mail server, { type: 'smtp_login', username, password: '{{secret:NAME}}' }.
    * null removes it. Checked by the service.
    */
   @IsOptional()

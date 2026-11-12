@@ -200,6 +200,15 @@ describe('workflow versions against this release', () => {
     expect(checkWorkflowDocument(doc({ type: 'webhook', params: { url: 'https://h.example.com', body: { n: '{{invoice.number}}' } } }), catalog).status).toBe('compatible');
   });
 
+  it('flags an email whose subject or text names a field this release does not have as degraded', () => {
+    const mail = (text: string) => doc({ type: 'smtp.send', params: { connection: 'mail', to: 'accounts@example.com', subject: 'Invoice {{invoice.number}}', text } });
+    expect(checkWorkflowDocument(mail('Balance {{invoice.balance}}'), catalog).status).toBe('compatible');
+    expect(checkWorkflowDocument(mail('Balance {{invoice.retired}}'), catalog)).toMatchObject({
+      status: 'degraded',
+      issues: [expect.objectContaining({ path: 'nodes.act.action.params', message: expect.stringContaining('text: no field "invoice.retired"') })],
+    });
+  });
+
   it('checks the trigger a stored workflow names, when the catalog has triggers', () => {
     const withTriggers = { ...catalog, triggers: new TriggerRegistry() };
     const ok = doc({ type: 'notify.customer' });

@@ -1,3 +1,4 @@
+import { aKind } from '../../common/integrations/connection-kinds';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, Prisma, type IntegrationSync } from '@prisma/client';
 import { requireTenantCompanyId } from '../../common/config/config-resolver.service';
@@ -126,7 +127,7 @@ export class IntegrationSyncsService {
     const connection = await this.prisma.integrationConnection.findUnique({ where: { companyId_name: { companyId, name: input.connection } }, select: { id: true, name: true, kind: true } });
     if (!connection) throw invalid('UNKNOWN_CONNECTION', `No connection named ${input.connection}`);
     const allowed = SYNC_ENTITIES[connection.kind] ?? [];
-    if (!allowed.length) throw invalid('BAD_SYNC', `A ${connection.kind} connection takes no syncs`);
+    if (!allowed.length) throw invalid('BAD_SYNC', `${aKind(connection.kind).replace(/^a/, 'A')} connection takes no syncs`);
     const entity = (input.entity ?? allowed[0]) as SyncEntity;
     if (!allowed.includes(entity)) throw invalid('BAD_SYNC', `entity must be one of ${allowed.join(', ')} for a ${connection.kind} connection`);
     const { min, max } = SYNC_INTERVAL_MINUTES;
