@@ -29,7 +29,8 @@ export class PlatformFeatureFlagsService {
         entityType: 'FeatureFlag',
         entityId: companyId,
         recordCode: feature,
-        oldValues: { enabled: result.previous },
+        // previous is null when the tenant had no override; say what was in effect then.
+        oldValues: { enabled: result.previous, effective: result.previousEffective, source: result.previousSource },
         extra: { feature, enabled },
       });
       return result;

@@ -37,9 +37,9 @@ export class PlatformCustomFieldsService {
 
   setArchived(companyId: string, id: string, archived: boolean, actor: RequestUser) {
     return this.inTenant(companyId, async () => {
-      const row = await this.fields.setArchived(companyId, id, archived);
-      await this.audit(actor, companyId, row, null);
-      return row;
+      const { before, after } = await this.fields.setArchived(companyId, id, archived);
+      await this.audit(actor, companyId, after, before);
+      return after;
     });
   }
 
