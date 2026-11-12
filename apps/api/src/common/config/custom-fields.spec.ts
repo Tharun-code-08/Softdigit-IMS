@@ -92,6 +92,16 @@ describe('customFieldIssues', () => {
     expect(messages({ ...base, fieldType: 'select', options, defaultValue: 'old' })).toEqual(['defaultValue']);
     expect(messages({ ...base, fieldType: 'multiselect', options, defaultValue: ['a', 'zzz'] })).toEqual(['defaultValue']);
   });
+
+  it.each([
+    { fieldType: 'number', validation: { min: 1 }, defaultValue: 0 },
+    { fieldType: 'number', validation: { max: 5 }, defaultValue: 6 },
+    { fieldType: 'text', validation: { maxLength: 2 }, defaultValue: 'long' },
+    { fieldType: 'text', validation: { pattern: '^[A-Z]+$' }, defaultValue: 'lowercase' },
+    { fieldType: 'multiselect', options: [{ value: 'a', label: 'A' }], defaultValue: ['a', 'a'] },
+  ])('rejects defaults that would fail record validation: %j', (overrides) => {
+    expect(messages({ ...base, ...overrides })).toContain('defaultValue');
+  });
 });
 
 describe('removedOptionValues', () => {
