@@ -43,7 +43,7 @@ build can be inspected with DevTools or driven over CDP:
 
 ```powershell
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333'
-& "$env:LOCALAPPDATASoftdigit IMSetail-ims-desktop.exe"
+& "$env:LOCALAPPDATA\Softdigit IMS\retail-ims-desktop.exe"
 # then open http://127.0.0.1:9333/json
 ```
 
