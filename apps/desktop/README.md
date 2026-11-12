@@ -85,6 +85,52 @@ To build against another API, set `DESKTOP_API_URL` first.
 
 App icons are generated from the web favicon with `npm run icons --workspace=desktop`.
 
+## Microsoft Store (MSIX)
+
+Installers downloaded from a website show "Windows protected your PC / Unknown
+publisher" unless they are code-signed. Apps published in the Microsoft Store
+are signed by Microsoft, at no cost, so Store installs show no warning. Tauri
+does not output MSIX, so `msix/build-msix.ps1` packages the release exe with
+`makeappx` from the Windows SDK (installed with the VS C++ Build Tools).
+
+| File | Purpose |
+| --- | --- |
+| `msix/AppxManifest.template.xml` | Package manifest (full-trust desktop app, Windows 10 1809+) |
+| `msix/store-identity.json` | Identity Name / Publisher / display names; holds TEST values until you paste Partner Center's |
+| `msix/build-msix.ps1` | Builds the exe, stages logos, renders the manifest, packs the `.msix` into `src-tauri/target/msix/` |
+| `msix/test-install.ps1` / `test-uninstall.ps1` | Local try-out: self-signed test cert, install, Windows App Certification Kit (run as Administrator) |
+
+The package version is `tauri.conf.json` `version` plus `.0` (the Store requires
+the fourth part to be 0). Raise the version for every Store submission.
+
+### Try the package on this PC
+
+```powershell
+npm run msix --workspace=desktop                              # builds SoftdigitIMS_<ver>_x64_test.msix
+# then, in an Administrator PowerShell, from apps/desktop:
+powershell -ExecutionPolicy Bypass -File msix/test-install.ps1   # sign with a test cert, install, run WACK
+powershell -ExecutionPolicy Bypass -File msix/test-uninstall.ps1 # remove the app and the test cert
+```
+
+### Publish to the Store (one-time setup, then per release)
+
+1. Create a Microsoft Store developer account at <https://storedeveloper.microsoft.com>
+   (individual accounts are free; company accounts need business verification).
+2. In Partner Center, **reserve the app name** (for example "Softdigit IMS").
+3. Open the app > **Product management > Product identity**, and copy
+   `Package/Identity/Name`, `Package/Identity/Publisher` and
+   `Package/Properties/PublisherDisplayName` into `msix/store-identity.json`.
+4. Build the Store package: `npm run msix --workspace=desktop -- -Store`
+   (refuses to run while the TEST identity is still in the file).
+5. Create a submission: upload `SoftdigitIMS_<ver>_x64_store.msix` under
+   **Packages**, and fill in the listing (description, screenshots, category
+   *Business*, privacy policy URL `https://softdigitconsulting.com/privacy`, age
+   rating). The `runFullTrust` capability needs a short justification, for example:
+   "Desktop app built with Tauri (Win32); it runs as a regular desktop program."
+6. Submit. Certification usually takes from a few hours to a few days.
+
+Upload the package **unsigned**: Microsoft signs it when it is published.
+
 ## Known limits (v1)
 
 - Sign-up, invite acceptance and password reset finish with a short-lived
@@ -94,5 +140,6 @@ App icons are generated from the web favicon with `npm run icons --workspace=des
 - Google sign-in, Google Analytics and the cookie banner are not shown in the desktop window.
 - Downloads, links and printing are verified on Windows only; check them on
   macOS before shipping there.
-- Installers are unsigned. Code signing (Windows Authenticode, Apple notarization)
-  and auto-update are not set up yet.
+- The NSIS/MSI installers are unsigned (SmartScreen warns); the Store MSIX is
+  signed by Microsoft on publish. Apple notarization and auto-update outside the
+  Store are not set up yet.
