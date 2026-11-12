@@ -67,6 +67,7 @@ export class BackupProcessor extends WorkerHost {
   private async handle(job: Job<BackupJobPayload>) {
     const backupJob = await this.prisma.backupJob.findUnique({ where: { id: job.data.backupJobId } });
     if (!backupJob) throw new Error('Backup job not found');
+    if (backupJob.status === BackupJobStatus.COMPLETED) return { ok: true, alreadyCompleted: true };
 
     await this.prisma.backupJob.update({
       where: { id: backupJob.id },
@@ -76,7 +77,7 @@ export class BackupProcessor extends WorkerHost {
     try {
       const payload = await this.tenantBackup.exportCompany(backupJob.companyId);
       const buffer = this.tenantBackup.serializeBackup(payload);
-      const fileName = `tenant-${backupJob.companyId.slice(0, 8)}-${Date.now()}.json.gz`;
+      const fileName = `tenant-${backupJob.companyId.slice(0, 8)}-${backupJob.id}.imsbackup`;
       let driveFileId: string | undefined;
 
       if (backupJob.provider === BackupProvider.GOOGLE_DRIVE) {
@@ -86,12 +87,13 @@ export class BackupProcessor extends WorkerHost {
             companyId_provider: { companyId: backupJob.companyId, provider: BackupProvider.GOOGLE_DRIVE },
           },
         });
+        if (!accessToken || !credential?.driveFolderId) throw new Error('Google Drive credentials unavailable; backup delivery was not completed');
         if (accessToken && credential?.driveFolderId) {
           const uploaded = await this.googleDrive.uploadFile({
             accessToken,
             folderId: credential.driveFolderId,
             fileName,
-            mimeType: 'application/gzip',
+            mimeType: 'application/octet-stream',
             buffer,
           });
           driveFileId = uploaded.id;
@@ -150,10 +152,11 @@ export class BackupProcessor extends WorkerHost {
             approxSizeKb,
           }),
           fromName: 'SoftdigitIMS Backups',
-          attachments: [{ filename: fileName, content: buffer, contentType: 'application/gzip' }],
+          attachments: [{ filename: fileName, content: buffer, contentType: 'application/octet-stream' }],
         });
       }
 
+      await this.backupService.recordBackupOutcome(backupJob.companyId, backupJob.createdById, backupJob.id, 'completed');
       await this.prisma.backupJob.update({
         where: { id: backupJob.id },
         data: { status: BackupJobStatus.COMPLETED, completedAt: new Date() },
@@ -168,6 +171,7 @@ export class BackupProcessor extends WorkerHost {
           errorMessage: err instanceof Error ? err.message : 'Backup failed',
         },
       });
+      await this.backupService.recordBackupOutcome(backupJob.companyId, backupJob.createdById, backupJob.id, 'failed');
       throw err;
     }
   }
