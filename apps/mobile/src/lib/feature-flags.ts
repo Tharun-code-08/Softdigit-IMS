@@ -4,9 +4,9 @@ export const features = {
   mobileSalesOrders: true,
   // Hidden from mobile navigation per module restructuring — routes, APIs,
   // permissions, and relations all stay intact (used by PO/RFQ/quotations).
-  mobileInvoices: false,
-  mobileSuppliers: false,
-  mobileCustomers: false,
+  mobileInvoices: true,
+  mobileSuppliers: true,
+  mobileCustomers: true,
   mobileReports: true,
   mobileWarehouses: true,
   mobileBarcodePrint: true,

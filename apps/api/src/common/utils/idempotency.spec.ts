@@ -1,6 +1,8 @@
 import type { Prisma } from '@prisma/client';
 import {
   getIdempotentResult,
+  assertIdempotentPayload,
+  idempotencyFingerprint,
   setIdempotentResult,
   tryGetIdempotentResult,
   trySetIdempotentResult,
@@ -16,6 +18,11 @@ function makeTx(impl: { findUnique?: jest.Mock; upsert?: jest.Mock }) {
 }
 
 describe('idempotency helpers', () => {
+  it('binds the key to a canonical payload and rejects changed quantities', () => {
+    const fingerprint = idempotencyFingerprint({ shopId: 'shop', items: [{ quantity: 2 }] });
+    expect(idempotencyFingerprint({ items: [{ quantity: 2 }], shopId: 'shop' })).toBe(fingerprint);
+    expect(() => assertIdempotentPayload({ fingerprint }, idempotencyFingerprint({ shopId: 'shop', items: [{ quantity: 3 }] }))).toThrow('different operation payload');
+  });
   describe('getIdempotentResult', () => {
     it('returns null when key is undefined (no-op)', async () => {
       const findUnique = jest.fn();

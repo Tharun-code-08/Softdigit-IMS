@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { productKeys, dashboardKeys } from '@/lib/query-keys';
+import { createWarehouseIntent } from '@/lib/warehouse-queue';
 
 export type GoodsIssueStatus = 'DRAFT' | 'POSTED';
 
@@ -91,10 +92,7 @@ export function useCreateGoodsIssue() {
       idempotencyKey,
       ...payload
     }: CreateGoodsIssuePayload & { idempotencyKey?: string }) => {
-      const res = await api.post('/goods-issues', payload, {
-        headers: idempotencyKey ? { 'x-idempotency-key': idempotencyKey } : undefined,
-      });
-      return unwrapData<GoodsIssue>(res.data);
+      return unwrapData<GoodsIssue>(await createWarehouseIntent('/goods-issues', payload, idempotencyKey));
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: giKeys.lists() });

@@ -17,7 +17,7 @@ import { CostingService } from '../stock/costing.service';
 import { DocumentAlreadyPostedException } from '../../common/exceptions/domain.exceptions';
 import { AuditService } from '../audit/audit.service';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
-import { tryGetIdempotentResult, trySetIdempotentResult } from '../../common/utils/idempotency';
+import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, setIdempotentResult } from '../../common/utils/idempotency';
 import { CreateGoodsReceiptDto } from './dto/create-goods-receipt.dto';
 import { UpdateGoodsReceiptDto } from './dto/update-goods-receipt.dto';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
@@ -264,18 +264,23 @@ export class GoodsReceiptsService {
       ? `gr:create:${dto.idempotencyKey.trim()}`
       : undefined;
 
+    const fingerprint = idempotencyFingerprint(dto);
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
-      const existing = await tryGetIdempotentResult<{ grId: string }>(
+      const existing = await getIdempotentResult<{ grId: string; fingerprint?: string }>(
         tx,
         idempotencyCacheKey,
         idempotencyScope,
       );
+      assertIdempotentPayload(existing, fingerprint);
       if (existing?.grId) {
         const prior = await tx.goodsReceiptHeader.findUnique({
           where: { id: existing.grId },
           include: { items: true, shop: true },
         });
-        if (prior) return prior;
+        if (prior) {
+          assertShopScope(user, prior.shopId);
+          return prior;
+        }
       }
 
         const normalizedItems = dto.items.map((i) => ({
@@ -367,10 +372,10 @@ export class GoodsReceiptsService {
         tx,
       );
 
-      await trySetIdempotentResult(
+      await setIdempotentResult(
         tx,
         idempotencyCacheKey,
-        { grId: header.id },
+        { grId: header.id, fingerprint },
         user.id,
         idempotencyScope,
       );

@@ -7,7 +7,8 @@ import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { assertNotFuture } from '../../common/utils/date-guards';
-import { tryGetIdempotentResult, trySetIdempotentResult } from '../../common/utils/idempotency';
+import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, setIdempotentResult } from '../../common/utils/idempotency';
+import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { InventoryLotService } from '../stock/inventory-lot.service';
@@ -121,9 +122,11 @@ export class GoodsIssuesService {
     // A retried create (timeout on a slow connection) replays the first result.
     const idemKey = idempotencyKey?.trim() ? `goods-issue:create:${idempotencyKey.trim()}` : undefined;
     const idemScope = user.companyId ? `company:${user.companyId}` : `user:${user.id}`;
+    const fingerprint = idempotencyFingerprint(params);
 
-    return this.prisma.$transaction(async (tx) => {
-      const prior = await tryGetIdempotentResult<{ goodsIssueId: string }>(tx, idemKey, idemScope);
+    return runSerializableTxWithRetry(this.prisma, async (tx) => {
+      const prior = await getIdempotentResult<{ goodsIssueId: string; fingerprint?: string }>(tx, idemKey, idemScope);
+      assertIdempotentPayload(prior, fingerprint);
       if (prior?.goodsIssueId) {
         const existing = await tx.goodsIssueHeader.findUnique({
           where: { id: prior.goodsIssueId },
@@ -180,7 +183,7 @@ export class GoodsIssuesService {
         },
         include: { items: { include: { product: true } }, shop: true },
       });
-      await trySetIdempotentResult(tx, idemKey, { goodsIssueId: created.id }, user.id, idemScope);
+      await setIdempotentResult(tx, idemKey, { goodsIssueId: created.id, fingerprint }, user.id, idemScope);
       return created;
     });
   }

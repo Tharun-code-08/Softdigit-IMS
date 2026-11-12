@@ -6,6 +6,7 @@ import { DrawerContent } from '@/components/DrawerContent';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { useNotificationSetup, useNotificationListener } from '@/hooks/use-notifications';
 import { colors } from '@/theme';
+import { MobileConfigGate } from '@/components/MobileConfigGate';
 
 function NotificationInitializer() {
   useNotificationSetup();
@@ -23,6 +24,7 @@ export default function AppLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ErrorBoundary>
+        <MobileConfigGate>
         <NotificationInitializer />
         <Drawer
           drawerContent={(props) => (
@@ -45,6 +47,7 @@ export default function AppLayout() {
           <Drawer.Screen name="barcode-print" options={{ title: 'Print Labels' }} />
           <Drawer.Screen name="search" options={{ drawerItemStyle: { display: 'none' } }} />
         </Drawer>
+        </MobileConfigGate>
       </ErrorBoundary>
     </GestureHandlerRootView>
   );

@@ -54,6 +54,22 @@ function makeService(tx: ReturnType<typeof buildTx>) {
 }
 
 describe('GoodsIssuesService', () => {
+  it('uses a serializable transaction and fails closed if the replay store is unavailable', async () => {
+    const tx = buildTx({ idempotencyKey: { findUnique: jest.fn().mockRejectedValue(new Error('Replay store unavailable')) } });
+    const { service, prisma } = makeService(tx);
+    await expect(service.create(orgAdmin, { giDate: '2026-05-26', shopId: 'shop-1', issueReason: 'Sales Order', items: [{ productId: 'prod-1', quantity: 2, uom: 'pcs' }] }, 'offline-operation')).rejects.toThrow('Replay store unavailable');
+    expect(tx.goodsIssueHeader.create).not.toHaveBeenCalled();
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), expect.objectContaining({ isolationLevel: 'Serializable' }));
+  });
+
+  it('replays an existing document without creating or posting stock', async () => {
+    const tx = buildTx({ idempotencyKey: { findUnique: jest.fn().mockResolvedValue({ result: { goodsIssueId: 'gi-existing' }, expiresAt: null }) } });
+    tx.goodsIssueHeader.findUnique.mockResolvedValue({ id: 'gi-existing', shopId: 'shop-1' });
+    const { service, stock } = makeService(tx);
+    await expect(service.create(orgAdmin, { giDate: '2026-05-26', shopId: 'shop-1', issueReason: 'Sales Order', items: [{ productId: 'prod-1', quantity: 2, uom: 'pcs' }] }, 'offline-operation')).resolves.toMatchObject({ id: 'gi-existing' });
+    expect(tx.goodsIssueHeader.create).not.toHaveBeenCalled();
+    expect(stock.postMovementOnce).not.toHaveBeenCalled();
+  });
   it('lists goods issues newest first with serialized item counts', async () => {
     const tx = buildTx();
     const { service, prisma } = makeService(tx);

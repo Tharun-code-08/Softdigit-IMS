@@ -31,15 +31,15 @@ export function getDeepLinkFromNotification(data: Record<string, string>): DeepL
     CRITICAL_STOCK: `/products/${entityId}`,
 
     // Transfer notifications
-    TRANSFER_COMPLETED: `/purchase-orders/${entityId}`, // TODO: Create transfer screen
+    TRANSFER_COMPLETED: '/warehouses',
 
     // RFQ notifications
-    RFQ_CREATED: `/purchase-orders/${entityId}`, // TODO: Create RFQ screen
-    RFQ_RESPONSE: `/purchase-orders/${entityId}`,
+    RFQ_CREATED: '/(app)/(tabs)/notifications',
+    RFQ_RESPONSE: '/(app)/(tabs)/notifications',
 
     // Quotation notifications
-    QUOTATION_APPROVED: `/purchase-orders/${entityId}`, // TODO: Create quotation screen
-    QUOTATION_REJECTED: `/purchase-orders/${entityId}`,
+    QUOTATION_APPROVED: '/(app)/(tabs)/notifications',
+    QUOTATION_REJECTED: '/(app)/(tabs)/notifications',
 
     // Inventory notifications
     INVENTORY_ADJUSTED: `/products/${entityId}`,

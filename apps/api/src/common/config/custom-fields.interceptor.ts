@@ -1,4 +1,4 @@
-import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
+import { CallHandler, ConflictException, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Observable, map } from 'rxjs';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -57,7 +57,7 @@ export class CustomFieldsInterceptor implements NestInterceptor {
     if (this.reflector.getAllAndOverride<boolean>(CUSTOM_FIELDS_PASSTHROUGH_KEY, targets)) return next.handle();
 
     const moduleKey = this.reflector.getAllAndOverride<ModuleKey | undefined>(REQUIRES_MODULE_KEY, targets);
-    const req = context.switchToHttp().getRequest<{ user?: RequestUser; body?: unknown; params?: { id?: string }; query?: { cf?: unknown } }>();
+    const req = context.switchToHttp().getRequest<{ user?: RequestUser; body?: unknown; params?: { id?: string }; query?: { cf?: unknown }; headers?: Record<string, unknown> }>();
     const user = req.user;
     const holdsValues = moduleKey !== undefined && CUSTOM_FIELD_TABLES[moduleKey] !== undefined;
 
@@ -70,6 +70,10 @@ export class CustomFieldsInterceptor implements NestInterceptor {
     const fields: CustomFieldSnapshot[] = config.customFields[moduleKey] ?? [];
 
     const mode = this.reflector.get<'create' | 'update' | undefined>(CUSTOM_FIELDS_WRITE_KEY, context.getHandler());
+    const mobileVersion = req.headers?.['x-mobile-config-version'];
+    if (mode && mobileVersion !== undefined && String(config.version) !== mobileVersion) {
+      throw new ConflictException({ code: 'MOBILE_CONFIG_CHANGED', message: 'Published configuration changed; review the pending operation before retrying' });
+    }
     if (mode && typeof req.body === 'object' && req.body !== null && !Array.isArray(req.body)) {
       const body = req.body as Record<string, unknown>;
       const stored = mode === 'update' ? await this.storedValues(moduleKey, req.params?.id, user.companyId) : null;

@@ -30,7 +30,7 @@ describe('custom fields HTTP enforcement', () => {
       controllers: [RecordsController],
       providers: [Reflector, CustomFieldsInterceptor,
         { provide: PrismaService, useValue: {} },
-        { provide: ConfigResolverService, useValue: { resolve: async () => ({ customFields: { products: [
+        { provide: ConfigResolverService, useValue: { resolve: async () => ({ version: 7, customFields: { products: [
           { ...common, fieldKey: 'grade', label: 'Grade', fieldType: 'number', validation: { min: 1, max: 5 } },
           { ...common, fieldKey: 'secret', label: 'Secret', fieldType: 'text', readRoles: ['OWNER'], writeRoles: ['OWNER'] },
         ] } }) } },
@@ -52,6 +52,14 @@ describe('custom fields HTTP enforcement', () => {
   it('accepts a valid published value', async () => {
     const response = await request(app.getHttpServer()).post('/records').send({ customFields: { grade: 2 } }).expect(201);
     expect(response.body.customFields).toEqual({ grade: 2 });
+  });
+
+  it.each(['6', '8', 'invalid'])('rejects pending operations from a different configuration version: %s', async (version) => {
+    await request(app.getHttpServer()).post('/records').set('x-mobile-config-version', version).send({ customFields: { grade: 2 } }).expect(409);
+  });
+
+  it('accepts an operation reviewed against the current configuration', async () => {
+    await request(app.getHttpServer()).post('/records').set('x-mobile-config-version', '7').send({ customFields: { grade: 2 } }).expect(201);
   });
 
   it('removes restricted fields from list responses', async () => {
