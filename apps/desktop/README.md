@@ -36,6 +36,27 @@ in CORS (`apps/api/src/main.ts`).
    - **macOS:** Xcode Command Line Tools (`xcode-select --install`).
    - **Linux:** see <https://v2.tauri.app/start/prerequisites/#linux>.
 
+## Links, printing and downloads
+
+The window has no tabs and the WebView drops pop-ups and `mailto:`/`tel:`
+navigations, so `apps/web/src/platform/desktop.ts` (`installDesktopShell`)
+routes them:
+
+| Clicked | Desktop app does |
+| --- | --- |
+| Link to another site (any target) | Opens in the system browser (`tauri-plugin-opener`) |
+| `mailto:` / `tel:` link | Opens the mail app / dialer |
+| App page with `target="_blank"` or `window.open` | Opens in place |
+| `<a download>`, `blob:` / `data:` link | Left to the WebView (downloads save to the Downloads folder) |
+
+Printing (`apps/web/src/lib/print-html.ts`) uses a hidden iframe instead of a
+pop-up, and opens the normal Windows print preview. WebView2 only allows
+`print()` after a real user click.
+
+Links people share outside the app (the supplier portal link) use the hosted
+web app's address (`VITE_APP_URL`, default `https://app.softdigitconsulting.com`),
+not `tauri.localhost`.
+
 ## Debugging the packaged app
 
 WebView2 accepts Chromium flags through an environment variable, so a release
@@ -71,7 +92,7 @@ App icons are generated from the web favicon with `npm run icons --workspace=des
   once it expires. Native variants of those routes would fix this.
 - "Remember this device" for MFA is not offered on desktop.
 - Google sign-in, Google Analytics and the cookie banner are not shown in the desktop window.
-- File downloads (CSV/PDF exports) save to the Downloads folder on Windows;
-  check them on macOS before shipping there.
+- Downloads, links and printing are verified on Windows only; check them on
+  macOS before shipping there.
 - Installers are unsigned. Code signing (Windows Authenticode, Apple notarization)
   and auto-update are not set up yet.

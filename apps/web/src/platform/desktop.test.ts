@@ -3,6 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const keychain: { token: string | null } = { token: null };
 
+const opened: string[] = [];
+vi.mock('@tauri-apps/plugin-opener', () => ({
+  openUrl: vi.fn(async (url: string) => {
+    opened.push(url);
+  }),
+}));
+
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(async (command: string, args?: { token?: string }) => {
     if (command === 'refresh_token_get') return keychain.token;
@@ -18,7 +25,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   }),
 }));
 
-import { installDesktopAuth, isDesktopApp, nativeAuthRoute } from './desktop';
+import { installDesktopAuth, installDesktopShell, isDesktopApp, nativeAuthRoute, publicAppOrigin, routeDesktopLink } from './desktop';
 
 type Reply = { status: number; data: unknown };
 
@@ -112,5 +119,64 @@ describe('desktop auth', () => {
     expect(seen[0].url).toBe('/auth/me');
     // Only the rewritten auth routes may hand the keychain a token.
     expect(keychain.token).toBeNull();
+  });
+});
+
+describe('desktop links', () => {
+  const app = 'http://tauri.localhost';
+  const route = (href: string, newWindow = false, download = false) =>
+    routeDesktopLink(href, { appOrigin: app, newWindow, download });
+
+  it('sends other sites, mail and phone links to the system', () => {
+    expect(route('https://ewaybillgst.gov.in')).toEqual({ kind: 'external', url: 'https://ewaybillgst.gov.in/' });
+    expect(route('mailto:support@example.com')).toEqual({ kind: 'external', url: 'mailto:support@example.com' });
+    expect(route('tel:+911234567890')).toEqual({ kind: 'external', url: 'tel:+911234567890' });
+  });
+
+  it("opens the app's own pages in place, and leaves ordinary navigation alone", () => {
+    expect(route('/terms', true)).toEqual({ kind: 'in-app', url: '/terms' });
+    expect(route('http://tauri.localhost/supplier-portal/submit?rfq=1', true)).toEqual({
+      kind: 'in-app',
+      url: '/supplier-portal/submit?rfq=1',
+    });
+    expect(route('/dashboard')).toEqual({ kind: 'default' });
+  });
+
+  it('leaves downloads, blob/data URLs and empty hrefs to the WebView', () => {
+    expect(route('https://api.example.com/file.pdf', false, true)).toEqual({ kind: 'default' });
+    expect(route('blob:http://tauri.localhost/1234', true)).toEqual({ kind: 'default' });
+    expect(route('data:text/plain,hi', true)).toEqual({ kind: 'default' });
+    expect(route('')).toEqual({ kind: 'default' });
+    expect(route('javascript:void(0)')).toEqual({ kind: 'default' });
+  });
+
+  it('intercepts clicks and window.open once installed', async () => {
+    opened.length = 0;
+    installDesktopShell();
+
+    const external = document.createElement('a');
+    external.href = 'https://services.gst.gov.in/services/searchhsn';
+    external.target = '_blank';
+    document.body.appendChild(external);
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    external.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+
+    const download = document.createElement('a');
+    download.href = 'blob:http://localhost/abc';
+    download.download = 'report.csv';
+    document.body.appendChild(download);
+    const downloadClick = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    download.addEventListener('click', (e) => e.preventDefault()); // keep jsdom from navigating
+    download.dispatchEvent(downloadClick);
+
+    expect(window.open('https://example.com/portal', '_blank')).toBeNull();
+    await vi.waitFor(() => expect(opened).toEqual(['https://services.gst.gov.in/services/searchhsn', 'https://example.com/portal']));
+  });
+
+  it('hands out the hosted app address for shared links only inside the desktop app', () => {
+    expect(publicAppOrigin()).toBe(window.location.origin);
+    (window as { isTauri?: boolean }).isTauri = true;
+    expect(publicAppOrigin()).toBe('https://app.softdigitconsulting.com');
   });
 });

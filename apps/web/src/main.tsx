@@ -11,12 +11,13 @@ import { GoogleAnalyticsManager } from './components/analytics/GoogleAnalyticsMa
 import { DocumentTitleManager } from './components/DocumentTitleManager';
 import { CookieConsentManager } from './components/cookies/CookieConsentManager';
 import { bootstrapSession } from './lib/bootstrap-session';
-import { isDesktopApp } from './platform/desktop';
+import { installDesktopShell, isDesktopApp } from './platform/desktop';
 import { armChunkReloadRecovery } from './lib/chunk-reload';
 import { useAuthStore } from './store/authStore';
 import { initThemeFromStorage } from './store/themeStore';
 
 initThemeFromStorage();
+if (isDesktopApp()) installDesktopShell();
 
 const qc = new QueryClient({
   defaultOptions: {

@@ -33,6 +33,7 @@
     "@radix-ui/react-tooltip": "^1.4.1",
     "@tanstack/react-query": "^5.107.1",
     "@tauri-apps/api": "^2.12.4",
+    "@tauri-apps/plugin-opener": "^2.7.3",
     "@vercel/speed-insights": "^2.1.0",
     "@xyflow/react": "^12.12.1",
     "axios": "^1.21.0",
