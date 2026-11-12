@@ -22,6 +22,7 @@ import { useProducts, useProduct } from '@/hooks/use-products';
 import type { Product } from '@/hooks/use-products';
 import { useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/cn';
+import { printHtmlDocument } from '@/lib/print-html';
 
 // ─── Label size presets (matching mobile/A4 specs) ───────────────────────────
 const LABEL_SIZES = {
@@ -354,9 +355,6 @@ export function BarcodePrintPage() {
   const pagesCount = Math.max(1, Math.ceil(totalLabels / perPage));
 
   const handlePrint = () => {
-    const printWindow = window.open('', '_blank', 'width=900,height=700');
-    if (!printWindow) return;
-
     const cells: string[] = [];
     queue.forEach(({ product, qty }) => {
       const barcodeDataUrl = options.showBarcode ? generateBarcodeDataUrl(product.productCode) : undefined;
@@ -391,7 +389,7 @@ export function BarcodePrintPage() {
     const marginTopBottom = (297 - size.h * size.rows) / 2;
     const marginLeftRight = (210 - size.w * size.cols) / 2;
 
-    printWindow.document.write(`<!DOCTYPE html>
+    printHtmlDocument(`<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8"/>
@@ -425,15 +423,8 @@ export function BarcodePrintPage() {
 </head>
 <body>
   <div class="sheet">${cells.join('')}</div>
-  <script>
-    window.onload = () => { 
-      window.print(); 
-      window.onafterprint = () => window.close(); 
-    }
-  </script>
 </body>
 </html>`);
-    printWindow.document.close();
   };
 
   // Preview only the first page cells

@@ -133,3 +133,93 @@ export function installDesktopAuth(client: AxiosInstance): void {
   client.interceptors.request.use(rewriteRequest);
   client.interceptors.response.use(captureRefreshToken, onAuthError);
 }
+
+/* ------------------------------------------------------------------------ */
+/* Links and new windows                                                    */
+/* ------------------------------------------------------------------------ */
+
+/**
+ * The Tauri window has no tabs, and the WebView drops requests for a new window
+ * and for mailto:/tel: navigations. Inside the desktop app:
+ *   - http(s) links to another site, and mailto:/tel:, open in the system
+ *     browser, mail app or dialer (tauri-plugin-opener);
+ *   - links to the app's own pages that asked for a new tab open in place;
+ *   - downloads (<a download>) and blob:/data: links are left to the WebView.
+ */
+export type LinkRoute = { kind: 'external'; url: string } | { kind: 'in-app'; url: string } | { kind: 'default' };
+
+export function routeDesktopLink(
+  href: string | null | undefined,
+  options: { appOrigin: string; newWindow: boolean; download?: boolean },
+): LinkRoute {
+  if (!href || options.download) return { kind: 'default' };
+  let url: URL;
+  try {
+    url = new URL(href, options.appOrigin);
+  } catch {
+    return { kind: 'default' };
+  }
+  if (url.protocol === 'mailto:' || url.protocol === 'tel:') return { kind: 'external', url: url.href };
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return { kind: 'default' };
+  if (url.origin !== options.appOrigin) return { kind: 'external', url: url.href };
+  return options.newWindow ? { kind: 'in-app', url: url.pathname + url.search + url.hash } : { kind: 'default' };
+}
+
+export async function openExternal(url: string): Promise<void> {
+  const { openUrl } = await import('@tauri-apps/plugin-opener');
+  await openUrl(url);
+}
+
+function followRoute(route: LinkRoute): boolean {
+  if (route.kind === 'external') {
+    void openExternal(route.url).catch((error) => console.error('Could not open link outside the app', error));
+    return true;
+  }
+  if (route.kind === 'in-app') {
+    window.location.assign(route.url);
+    return true;
+  }
+  return false;
+}
+
+let shellInstalled = false;
+
+export function installDesktopShell(): void {
+  if (shellInstalled || typeof window === 'undefined') return;
+  shellInstalled = true;
+
+  document.addEventListener(
+    'click',
+    (event) => {
+      if (event.defaultPrevented || event.button !== 0) return;
+      const anchor = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!anchor) return;
+      const route = routeDesktopLink(anchor.getAttribute('href'), {
+        appOrigin: window.location.origin,
+        newWindow: anchor.target === '_blank' || event.ctrlKey || event.metaKey || event.shiftKey,
+        download: anchor.hasAttribute('download'),
+      });
+      if (route.kind !== 'default') {
+        event.preventDefault();
+        followRoute(route);
+      }
+    },
+    true,
+  );
+
+  const nativeOpen = window.open.bind(window);
+  window.open = ((url?: string | URL, target?: string, features?: string) => {
+    const href = url === undefined ? '' : String(url);
+    if (!href || href === 'about:blank') return nativeOpen(url, target, features);
+    const route = routeDesktopLink(href, { appOrigin: window.location.origin, newWindow: true });
+    return followRoute(route) ? null : nativeOpen(url, target, features);
+  }) as typeof window.open;
+}
+
+/** Origin of the hosted web app, for links people share outside the app. */
+export function publicAppOrigin(): string {
+  if (isDesktopApp()) {
+    return (import.meta.env.VITE_APP_URL?.trim() || 'https://app.softdigitconsulting.com').replace(/\/$/, '');
+  }
+  return window.location.origin.replace(/\/$/, '');
+}
