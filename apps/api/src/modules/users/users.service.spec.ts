@@ -95,3 +95,30 @@ describe('UsersService role permissions', () => {
     await expect(service.updateRolePermissions(owner, 'SALES', ['*'])).rejects.toBeInstanceOf(BadRequestException);
   });
 });
+
+describe('UsersService platform admin emails', () => {
+  // Platform admin status follows the account's email, so a tenant must not be
+  // able to put an allowlisted address on an account it controls.
+  function buildWithAllowlist() {
+    const prisma = { user: { findUnique: jest.fn() } } as any;
+    const config = { get: jest.fn((key: string) => (key === 'PLATFORM_ADMIN_EMAILS' ? 'root@platform.test' : undefined)) } as any;
+    const service = new UsersService(prisma, config, { log: jest.fn() } as any, {} as any, {} as any, {} as any, { del: jest.fn() } as any);
+    return { service, prisma };
+  }
+
+  it('refuses to create a user with an allowlisted email', async () => {
+    const { service, prisma } = buildWithAllowlist();
+    await expect(
+      service.create(owner, { name: 'Mallory', email: 'Root@Platform.test', password: 'long-enough-pass', roleId: 'role-staff', shopId: 'shop-1' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('refuses to invite an allowlisted email', async () => {
+    const { service, prisma } = buildWithAllowlist();
+    await expect(service.invite(owner, { email: 'root@platform.test', roleId: 'role-staff' } as any)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+  });
+});
