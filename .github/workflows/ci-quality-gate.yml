@@ -49,6 +49,10 @@ jobs:
         run: npm run lint
       - name: Build
         run: npm run build
+      - name: Typecheck (web)
+        # The web build is plain `vite build`, which strips types without
+        # checking them, so type errors would otherwise reach main unnoticed.
+        run: npm run typecheck --workspace=web
       - name: Bundle budget
         run: npm run check:bundle-budget
       - name: Web smoke tests
