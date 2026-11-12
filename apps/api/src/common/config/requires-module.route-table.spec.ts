@@ -54,6 +54,7 @@ const EXEMPT: Record<string, string> = {
   ConnectionsController: 'integration connections must stay manageable, like billing',
   ConnectorExecutionsController: 'what integrations did must stay readable, like the connections',
   IntegrationSyncsController: 'integration syncs must stay manageable, like the connections',
+  IntegrationVersionsController: 'what the integration hub speaks must stay readable, like the connections',
   // Public token portals have no tenant user. Their services check the module
   // with ModuleAccessService, using the company the link token belongs to.
   SupplierPortalController: 'public portal; SupplierPortalService checks supplier-portal',

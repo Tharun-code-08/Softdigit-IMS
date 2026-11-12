@@ -1,5 +1,5 @@
 import { readdirSync, statSync } from 'fs';
-import { join, relative } from 'path';
+import { join, relative, sep } from 'path';
 import { PATH_METADATA } from '@nestjs/common/constants';
 import { REQUIRES_PLAN_FEATURE_KEY, type PlanFeatureRequirement } from '../decorators/requires-plan-feature.decorator';
 
@@ -30,16 +30,18 @@ function controllerFiles(dir: string): string[] {
 /** The explicit plan requirement of each controller and of each of its handlers, by "Class" or "Class.method". */
 function requirements(): { file: string; target: string; requirement: PlanFeatureRequirement | undefined }[] {
   const src = join(__dirname, '..', '..', '..');
+  // With "/" on every platform, as INTEGRATION_HUB names its directories: Windows separates with "\".
+  const path = (file: string) => relative(src, file).split(sep).join('/');
   return controllerFiles(src).flatMap((file) =>
     Object.values(require(file) as Record<string, unknown>)
       .filter((value): value is new (...args: never[]) => object => typeof value === 'function')
       .filter((cls) => Reflect.getMetadata(PATH_METADATA, cls) !== undefined)
       .flatMap((cls) => [
-        { file: relative(src, file), target: cls.name, requirement: Reflect.getMetadata(REQUIRES_PLAN_FEATURE_KEY, cls) as PlanFeatureRequirement | undefined },
+        { file: path(file), target: cls.name, requirement: Reflect.getMetadata(REQUIRES_PLAN_FEATURE_KEY, cls) as PlanFeatureRequirement | undefined },
         ...Object.getOwnPropertyNames(cls.prototype)
           .filter((m) => m !== 'constructor')
           .map((m) => ({
-            file: relative(src, file),
+            file: path(file),
             target: `${cls.name}.${m}`,
             requirement: Reflect.getMetadata(REQUIRES_PLAN_FEATURE_KEY, (cls.prototype as Record<string, object>)[m]) as PlanFeatureRequirement | undefined,
           })),
