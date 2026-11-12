@@ -17,12 +17,15 @@ type Raw = Pick<Prisma.TransactionClient, '$queryRawUnsafe'>;
 export async function customFieldHasValues(db: Raw, companyId: string, moduleKey: string, fieldKey: string): Promise<boolean> {
   const table = CUSTOM_FIELD_TABLES[moduleKey as ModuleKey];
   if (!table) return false;
-  // `products` has no RLS yet (#241), so it filters explicitly; the others are scoped by RLS.
-  const tenantFilter = table === 'products' ? 'AND company_id = $2::uuid' : '';
-  const params = table === 'products' ? [fieldKey, companyId] : [fieldKey];
+  // Keep the lifecycle check tenant-scoped even on a privileged database
+  // connection. Another company's values must not lock this company's draft.
+  const companyOwned = ['products', 'suppliers', 'customers'].includes(table);
+  const tenantFilter = companyOwned
+    ? 'AND company_id = $2::uuid'
+    : 'AND shop_id IN (SELECT id FROM shops WHERE company_id = $2::uuid)';
   const rows = await db.$queryRawUnsafe<{ found: boolean }[]>(
     `SELECT EXISTS (SELECT 1 FROM "${table}" WHERE jsonb_exists(custom_fields, $1) ${tenantFilter}) AS found`,
-    ...params,
+    fieldKey, companyId,
   );
   return rows[0]?.found === true;
 }

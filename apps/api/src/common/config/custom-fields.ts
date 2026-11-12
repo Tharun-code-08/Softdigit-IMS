@@ -125,12 +125,26 @@ export function isCalendarDate(value: string): boolean {
 function defaultValueIssue(field: CustomFieldShape, options: CustomFieldOption[]): string | null {
   const value = field.defaultValue;
   if (value === undefined || value === null) return null;
+  const rules = (field.validation ?? {}) as CustomFieldValidation;
   const selectable = new Set(options.filter((o) => !o.archived).map((o) => o.value));
   switch (field.fieldType) {
-    case 'text':
-      return typeof value === 'string' ? null : 'Default must be text';
+    case 'text': {
+      if (typeof value !== 'string') return 'Default must be text';
+      if (value.length > Math.min(rules.maxLength ?? 10_000, 10_000)) return 'Default exceeds the text length limit';
+      // Invalid/unsafe patterns are reported by the definition validator. Do not
+      // execute those patterns when checking a default supplied by the admin.
+      if (rules.pattern && !NESTED_QUANTIFIER.test(rules.pattern)) {
+        try {
+          if (!new RegExp(rules.pattern).test(value)) return 'Default does not match the required format';
+        } catch { /* validation.pattern carries the invalid expression */ }
+      }
+      return null;
+    }
     case 'number':
-      return typeof value === 'number' && Number.isFinite(value) ? null : 'Default must be a number';
+      if (typeof value !== 'number' || !Number.isFinite(value)) return 'Default must be a number';
+      if (rules.min !== undefined && value < rules.min) return 'Default is below the minimum';
+      if (rules.max !== undefined && value > rules.max) return 'Default exceeds the maximum';
+      return null;
     case 'boolean':
       return typeof value === 'boolean' ? null : 'Default must be true or false';
     case 'date':
@@ -138,7 +152,7 @@ function defaultValueIssue(field: CustomFieldShape, options: CustomFieldOption[]
     case 'select':
       return typeof value === 'string' && selectable.has(value) ? null : 'Default must be an active option';
     case 'multiselect':
-      return Array.isArray(value) && value.every((v) => typeof v === 'string' && selectable.has(v))
+      return Array.isArray(value) && new Set(value).size === value.length && value.every((v) => typeof v === 'string' && selectable.has(v))
         ? null
         : 'Default must be a list of active options';
     default:
