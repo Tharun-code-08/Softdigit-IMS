@@ -74,6 +74,23 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     };
   }
 
+  // The root package.json override pins query-string to v9, whose entry file
+  // only has a default export. expo-router and @react-navigation/core (written
+  // for v7) do `import * as queryString` and call queryString.stringify, which
+  // is then undefined and crashes the tab bar. v9's base.js has the named
+  // exports they expect, so send them there.
+  if (moduleName === 'query-string') {
+    try {
+      const entry = require.resolve('query-string', { paths: [context.originModulePath, projectRoot] });
+      const base = path.join(path.dirname(entry), 'base.js');
+      if (fs.existsSync(base)) {
+        return { type: 'sourceFile', filePath: base };
+      }
+    } catch {
+      // fall through to default resolution
+    }
+  }
+
   // The tsconfig `react` paths alias (kept for type resolution) would otherwise
   // leak into Metro and resolve `react` to the types-only @types/react folder,
   // breaking the bundle. Force react + its subpaths to the real runtime package.
