@@ -1,4 +1,6 @@
 import { RoleName } from '@prisma/client';
+import { mailParamIssues } from '@/common/integrations/smtp/mail-params';
+import { SMTP_SEND_ACTION } from '@/common/integrations/smtp/smtp-client';
 import { plaintextCredentialFindings } from '@/modules/secret-vault/secret-vault.service';
 import { validateParams, type Contract } from '../plugins/contract';
 import { templateIssues } from '../plugins/payload-template';
@@ -72,7 +74,8 @@ const ROLES = new Set<unknown>(Object.values(RoleName));
  * run time an unknown condition evaluates to false and an unknown action does nothing, so a typo
  * would fail silently. Every action and condition must exist in this release and its parameters
  * must fit its contract (#190); a webhook names a url or a connection, and keeps credentials in
- * the secret vault (#195); an approval asks a real role. Run it on a graph that compiles.
+ * the secret vault (#195); an email names real addresses and known fields (#195); an approval asks
+ * a real role. Run it on a graph that compiles.
  */
 export function workflowNodeErrors(def: WorkflowGraphDef, catalog: WorkflowCatalog): CompileError[] {
   return def.nodes.flatMap((node): CompileError[] => {
@@ -105,6 +108,11 @@ export function workflowNodeErrors(def: WorkflowGraphDef, catalog: WorkflowCatal
         }];
       }
     }
+    // An email: real addresses, and a subject and text with known fields and no secret (#195).
+    if (action === SMTP_SEND_ACTION) {
+      const issues = mailParamIssues(node.action!.params);
+      if (issues.length) return issues.map((i) => ({ code: i.code, nodeKey: node.key, message: i.message }));
+    }
     const approverRole = action === 'approval' ? node.action!.params?.approverRole : undefined;
     if (approverRole !== undefined && !ROLES.has(approverRole)) {
       return [{ code: 'UNKNOWN_ROLE', nodeKey: node.key, message: `Unknown approver role "${String(approverRole)}"` }];
@@ -120,10 +128,19 @@ export function workflowNodeErrors(def: WorkflowGraphDef, catalog: WorkflowCatal
   });
 }
 
-/** The integration connections the graph's webhook nodes name, each once. */
-export function connectionNames(def: WorkflowGraphDef): string[] {
-  const names = def.nodes
-    .filter((node) => node.action?.type === 'webhook' && typeof node.action.params?.connection === 'string')
-    .map((node) => String(node.action!.params!.connection));
-  return [...new Set(names)];
+/** The kind of connection each action that names one needs: a webhook posts to a REST API, an email leaves through a mail server. */
+export const ACTION_CONNECTION_KIND: Readonly<Record<string, { kind: string; needs: string }>> = {
+  webhook: { kind: 'REST', needs: 'a webhook needs a REST connection' },
+  [SMTP_SEND_ACTION]: { kind: 'SMTP', needs: 'an email needs an SMTP connection' },
+};
+
+/** The integration connections the graph's webhook and email nodes name, each once with the action that names it. */
+export function connectionUses(def: WorkflowGraphDef): { name: string; action: string }[] {
+  const uses = new Map<string, { name: string; action: string }>();
+  for (const node of def.nodes) {
+    const action = node.action?.type;
+    const name = node.action?.params?.connection;
+    if (action && action in ACTION_CONNECTION_KIND && typeof name === 'string') uses.set(JSON.stringify([action, name]), { name, action });
+  }
+  return [...uses.values()];
 }

@@ -16,9 +16,10 @@ const NONE: ExecutionTarget = { connection: null, target: null };
 
 /** Records only what is safe to show in the execution history: never a query string or a secret. */
 export function executionTarget(actionType: string, params: Readonly<Record<string, unknown>> | undefined): ExecutionTarget {
-  // An adapter's sync (#195): its connection, and for Shopify stock the location it sets.
+  // An adapter's run (#195): its connection, and for Shopify stock the location it sets, for an email who it is to.
   if (actionType !== 'webhook' && isConnectorAction(actionType) && params && typeof params.connection === 'string') {
-    return { connection: params.connection.slice(0, 64), target: typeof params.locationId === 'string' ? params.locationId.slice(0, 100) : null };
+    const target = typeof params.locationId === 'string' ? params.locationId.slice(0, 100) : typeof params.to === 'string' ? params.to.slice(0, 500) : null;
+    return { connection: params.connection.slice(0, 64), target };
   }
   if (actionType !== 'webhook' || !params) return NONE;
   if (typeof params.connection === 'string') {

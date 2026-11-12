@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { integrationKeys, integrationsApi, SYNC_ENTITIES, type Connection, type Sync, type SyncEntity, type ZohoTax } from '@/api/integrations';
+import { integrationKeys, integrationsApi, SYNC_ENTITIES, takesSyncs, type Connection, type Sync, type SyncEntity, type ZohoTax } from '@/api/integrations';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -360,6 +360,8 @@ export function SyncsCard({ canChange, connections }: { canChange: boolean; conn
     onError: (err) => toast.error(getApiErrorMessage(err, 'The sync could not be changed')),
   });
   const rows = syncs.data ?? [];
+  // A mail server takes no syncs: a workflow's email step uses it.
+  const syncable = connections.filter((c) => takesSyncs(c.kind));
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0">
@@ -368,7 +370,7 @@ export function SyncsCard({ canChange, connections }: { canChange: boolean; conn
           Syncs
         </CardTitle>
         {canChange && (
-          <Button size="sm" variant="outline" disabled={!connections.length} onClick={() => setAdding(true)}>
+          <Button size="sm" variant="outline" disabled={!syncable.length} onClick={() => setAdding(true)}>
             <Plus className="h-4 w-4" />
             Add sync
           </Button>
@@ -456,7 +458,7 @@ export function SyncsCard({ canChange, connections }: { canChange: boolean; conn
           </Table>
         )}
       </CardContent>
-      <AddSyncDialog open={adding} onOpenChange={setAdding} connections={connections} />
+      <AddSyncDialog open={adding} onOpenChange={setAdding} connections={syncable} />
     </Card>
   );
 }

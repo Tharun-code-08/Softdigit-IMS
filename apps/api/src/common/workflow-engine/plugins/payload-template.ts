@@ -56,6 +56,17 @@ const isField = (name: string): name is TemplateField => Object.prototype.hasOwn
 
 export type TemplateIssue = { code: 'BAD_TEMPLATE' | 'UNKNOWN_FIELD'; message: string };
 
+/**
+ * Every problem with one templated string, such as an email's subject (#195): a secret, or a field
+ * this release does not have. `path` names it in the message.
+ */
+export function textTemplateIssues(value: string, path: string): TemplateIssue[] {
+  if (value.includes('{{secret:')) return [{ code: 'BAD_TEMPLATE', message: `${path}: a secret cannot go in a message` }];
+  return [...value.matchAll(PLACEHOLDER)]
+    .filter(([, name]) => !isField(name))
+    .map(([, name]) => ({ code: 'UNKNOWN_FIELD' as const, message: `${path}: no field "${name}" (fields: ${Object.keys(TEMPLATE_FIELDS).join(', ')})` }));
+}
+
 /** Every problem with a body template, so a workflow is refused at save time rather than sending garbage. */
 export function templateIssues(body: unknown): TemplateIssue[] {
   if (!isObject(body)) return [{ code: 'BAD_TEMPLATE', message: 'body must be a JSON object' }];

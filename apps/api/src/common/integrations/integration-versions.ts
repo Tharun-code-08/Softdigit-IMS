@@ -26,7 +26,7 @@ export const ADAPTER_API_VERSIONS: Readonly<Record<string, { readonly api: strin
 };
 
 /** The action types of the adapters, by prefix: each one reaches a connection of its kind. */
-export const ADAPTER_ACTION_PREFIXES = ['shopify.', 'woocommerce.', 'zoho.'] as const;
+export const ADAPTER_ACTION_PREFIXES = ['shopify.', 'woocommerce.', 'zoho.', 'smtp.'] as const;
 
 /** A connector action: a webhook, or an adapter's. */
 export const isConnectorAction = (type: string) => type === 'webhook' || ADAPTER_ACTION_PREFIXES.some((p) => type.startsWith(p));

@@ -19,6 +19,13 @@ describe('executionTarget', () => {
     expect(executionTarget('zoho.invoice.sync', { connection: 'books', taxes: { 'intra:18': '9001' } })).toEqual({ connection: 'books', target: null });
   });
 
+  it("records an email's mail server and who it is to, never its text", () => {
+    expect(executionTarget('smtp.send', { connection: 'mail', to: 'accounts@example.com, owner@example.com', subject: 'Overdue', text: 'Balance 41.50' })).toEqual({
+      connection: 'mail',
+      target: 'accounts@example.com, owner@example.com',
+    });
+  });
+
   it('records nothing for other actions, or for a webhook with no usable destination', () => {
     expect(executionTarget('crm.update', { url: 'https://crm.example.com' })).toEqual({ connection: null, target: null });
     expect(executionTarget('webhook', undefined)).toEqual({ connection: null, target: null });

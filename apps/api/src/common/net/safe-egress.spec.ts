@@ -1,4 +1,5 @@
 import {
+  assertAllowedHost,
   assertAllowedUrl,
   DEFAULT_EGRESS_LIMITS,
   EgressBlockedError,
@@ -69,6 +70,24 @@ describe('assertAllowedUrl', () => {
       'hooks.example.com',
       '*.partner.example',
     ]);
+  });
+});
+
+describe('assertAllowedHost', () => {
+  it('holds a host that is not an HTTPS URL, such as a mail server, to the same allowlist, and names it in the refusal', () => {
+    expect(assertAllowedHost('Hooks.Example.com.', policy, 'Mail server')).toBe('hooks.example.com');
+    expect(assertAllowedHost('smtp.partner.example', policy, 'Mail server')).toBe('smtp.partner.example');
+    for (const [host, message] of [
+      ['mail.other.test', 'Mail server host mail.other.test is not on the egress allowlist'],
+      ['partner.example', 'Mail server host partner.example is not on the egress allowlist'],
+      ['10.0.0.25', 'Mail server URL must name a host, not an IP address'],
+      ['[::1]', 'Mail server URL must name a host, not an IP address'],
+      ['localhost', 'Mail server host localhost is not allowed'],
+      ['mail.internal', 'Mail server host mail.internal is not allowed'],
+    ] as const) {
+      expect(() => assertAllowedHost(host, policy, 'Mail server')).toThrow(EgressBlockedError);
+      expect(() => assertAllowedHost(host, policy, 'Mail server')).toThrow(message);
+    }
   });
 });
 

@@ -91,6 +91,27 @@ describe('validateConnectionAuth', () => {
     expect(code({ ...woo, consumerSecret: undefined })).toBe('PLAINTEXT_CREDENTIAL');
     expect(code({ ...woo, clientId: 'x' })).toBe('BAD_AUTH');
   });
+
+  it("accepts a mailbox's sign-in: its user name, and the password as a vault reference, and nothing else", () => {
+    const smtp = { type: 'smtp_login', username: ' billing@example.com ', password: ' {{secret:SMTP_PASSWORD}} ' };
+    expect(validateConnectionAuth({ ...smtp })).toEqual({ type: 'smtp_login', username: 'billing@example.com', password: '{{secret:SMTP_PASSWORD}}' });
+    const code = (auth: unknown) => {
+      try {
+        validateConnectionAuth(auth);
+        return 'ok';
+      } catch (err) {
+        return (err as ConnectionAuthError).code;
+      }
+    };
+    expect(code({ ...smtp, password: 'app-pass-1234' })).toBe('PLAINTEXT_CREDENTIAL');
+    expect(code({ ...smtp, password: undefined })).toBe('PLAINTEXT_CREDENTIAL');
+    expect(code({ ...smtp, username: '' })).toBe('BAD_AUTH');
+    // A line break in the user name would add a command to the session.
+    expect(code({ ...smtp, username: `billing@example.com${String.fromCharCode(13, 10)}RCPT TO:<x@evil.test>` })).toBe('BAD_AUTH');
+    expect(code({ ...smtp, host: 'smtp.example.com' })).toBe('BAD_AUTH');
+    // Every type a connection may carry is named when another is given.
+    expect(() => validateConnectionAuth({ type: 'password' })).toThrow('auth.type must be "oauth2_client_credentials", "shopify_client_credentials", "woocommerce_api_key", "zoho_oauth" or "smtp_login"');
+  });
 });
 
 describe('shopifyAccessToken', () => {

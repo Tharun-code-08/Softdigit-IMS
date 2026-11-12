@@ -193,6 +193,26 @@ describe('WorkflowRegistryService.publish', () => {
     expect(prisma.integrationConnection.findMany).not.toHaveBeenCalled();
   });
 
+  it("publishes an email step only with real addresses, known fields and one of the company's mail servers", async () => {
+    const { service, prisma } = setup(['erp', { name: 'mail', kind: 'SMTP' }]);
+    const mail = (params: Record<string, unknown> = {}) =>
+      withAction({ type: 'smtp.send', params: { connection: 'mail', to: 'accounts@example.com', subject: 'Invoice {{invoice.number}} is overdue', text: 'Balance {{invoice.balance}}', ...params } });
+    await expect(service.publish(COMPANY, mail())).resolves.toMatchObject({ version: 1 });
+
+    // Addresses the author chose, never a field: messages to customers go through notify.customer.
+    expect((await refusal(service.publish(COMPANY, mail({ to: '{{customer.email}}' })))).details).toEqual([expect.objectContaining({ code: 'BAD_MAIL', nodeKey: 'a' })]);
+    expect((await refusal(service.publish(COMPANY, mail({ text: 'Amount {{invoice.amount}}' })))).details.map((d) => d.code)).toEqual(['UNKNOWN_FIELD']);
+    expect((await refusal(service.publish(COMPANY, mail({ text: 'Password {{secret:SMTP_PASSWORD}}' })))).details.map((d) => d.code)).toEqual(['BAD_TEMPLATE']);
+
+    // An email leaves through a mail server, and a webhook does not post to one.
+    const rest = await refusal(service.publish(COMPANY, mail({ connection: 'erp' })));
+    expect(rest.details).toEqual([expect.objectContaining({ code: 'CONNECTION_KIND', message: 'Connection erp is a REST connection; an email needs an SMTP connection' })]);
+    const hook = await refusal(service.publish(COMPANY, withAction({ type: 'webhook', params: { connection: 'mail' } })));
+    expect(hook.details).toEqual([expect.objectContaining({ code: 'CONNECTION_KIND', message: 'Connection mail is an SMTP connection; a webhook needs a REST connection' })]);
+    expect((await refusal(service.publish(COMPANY, mail({ connection: 'gone' })))).details.map((d) => d.code)).toEqual(['UNKNOWN_CONNECTION']);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
   it('checks the trigger a graph names against this release', async () => {
     const { service, prisma } = setup();
     const codes = async (def: WorkflowGraphDef) => (await refusal(service.publish(COMPANY, def))).details.map((d) => d.code);

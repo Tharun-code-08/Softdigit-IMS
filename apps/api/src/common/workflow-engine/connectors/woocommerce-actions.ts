@@ -1,3 +1,4 @@
+import { aKind } from '@/common/integrations/connection-kinds';
 import { Prisma, SalesOrderStatus } from '@prisma/client';
 import { createDraftProduct, findBySku, setStock, updateProduct, type WooProductRef } from '@/common/integrations/woocommerce/woocommerce-catalog';
 import { WOO_ORDER_LINK } from '@/common/integrations/woocommerce/woocommerce-orders';
@@ -33,7 +34,7 @@ export async function wooStore(connections: WooActionDeps['connections'], name: 
   if (typeof name !== 'string') return { failed: wooFinal('no connection named') };
   const connection = await connections(name);
   if (!connection) return { failed: wooFinal(`no connection named ${name}`) };
-  if (connection.kind !== 'WOOCOMMERCE' || !connection.woocommerce) return { failed: wooFinal(`${name} is a ${connection.kind} connection, not a WooCommerce one`) };
+  if (connection.kind !== 'WOOCOMMERCE' || !connection.woocommerce) return { failed: wooFinal(`${name} is ${aKind(connection.kind)} connection, not a WooCommerce one`) };
   return { id: connection.id, name, access: connection.woocommerce };
 }
 

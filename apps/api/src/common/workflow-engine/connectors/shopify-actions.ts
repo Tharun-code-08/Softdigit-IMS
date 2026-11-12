@@ -1,3 +1,4 @@
+import { aKind } from '@/common/integrations/connection-kinds';
 import { Prisma } from '@prisma/client';
 import { activateAt, findVariantsBySku, productHandle, setOnHand, updateVariant, upsertDraftProduct, type ShopifyVariantRef } from '@/common/integrations/shopify/shopify-catalog';
 import { ShopifyError, type ShopifyAccess, type ShopifyCall } from '@/common/integrations/shopify/shopify-admin';
@@ -46,7 +47,7 @@ export async function shopifyStore(
   if (typeof name !== 'string') return { failed: final('no connection named') };
   const connection = await connections(name);
   if (!connection) return { failed: final(`no connection named ${name}`) };
-  if (connection.kind !== 'SHOPIFY' || !connection.shopify) return { failed: final(`${name} is a ${connection.kind} connection, not a Shopify one`) };
+  if (connection.kind !== 'SHOPIFY' || !connection.shopify) return { failed: final(`${name} is ${aKind(connection.kind)} connection, not a Shopify one`) };
   return { id: connection.id, access: connection.shopify };
 }
 

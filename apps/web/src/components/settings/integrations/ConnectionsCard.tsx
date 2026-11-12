@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { CONNECTION_KIND_LABELS, integrationKeys, integrationsApi, ZOHO_DATA_CENTRES, ZOHO_SCOPES, type Connection, type ConnectionKind } from '@/api/integrations';
+import { CONNECTION_KIND_LABELS, integrationKeys, integrationsApi, SMTP_PORTS, ZOHO_DATA_CENTRES, ZOHO_SCOPES, type Connection, type ConnectionKind } from '@/api/integrations';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -44,6 +44,11 @@ type Draft = {
   zohoDc: string;
   organizationId: string;
   refreshSecret: string;
+  /** A mail server: its host, its port (which says how it is secured), the mailbox's user name, and who its mail is from. */
+  smtpHost: string;
+  smtpPort: string;
+  smtpUser: string;
+  smtpFrom: string;
 };
 
 const EMPTY: Draft = {
@@ -59,6 +64,10 @@ const EMPTY: Draft = {
   zohoDc: 'in',
   organizationId: '',
   refreshSecret: 'ZOHO_REFRESH_TOKEN',
+  smtpHost: '',
+  smtpPort: '587',
+  smtpUser: '',
+  smtpFrom: '',
 };
 
 const URL_PLACEHOLDER: Record<ConnectionKind, string> = {
@@ -66,12 +75,23 @@ const URL_PLACEHOLDER: Record<ConnectionKind, string> = {
   WOOCOMMERCE: 'https://shop.example.com',
   REST: 'https://api.example.com/v1',
   ZOHO_BOOKS: '',
+  SMTP: '',
 };
 
 /** The body PUT /integrations/connections/:name takes for the draft. */
 export function connectionBody(d: Draft): Record<string, unknown> {
   if (d.kind === 'REST') {
     return { kind: 'REST', baseUrl: d.baseUrl.trim(), ...(d.testPath.trim() ? { testPath: d.testPath.trim() } : {}), headers: parseHeaders(d.headers) };
+  }
+  if (d.kind === 'SMTP') {
+    // The port says how the session is secured: 465 is TLS from the start, the others upgrade with STARTTLS.
+    const secure = SMTP_PORTS.find((p) => p.value === d.smtpPort)?.secure ?? false;
+    return {
+      kind: 'SMTP',
+      baseUrl: `${secure ? 'smtps' : 'smtp'}://${d.smtpHost.trim().toLowerCase()}:${d.smtpPort}`,
+      ...(d.smtpFrom.trim() ? { headers: { From: d.smtpFrom.trim() } } : {}),
+      auth: { type: 'smtp_login', username: d.smtpUser.trim(), password: secretRef(d.secret) },
+    };
   }
   if (d.kind === 'ZOHO_BOOKS') {
     return {
@@ -110,6 +130,7 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
   const shopify = draft.kind === 'SHOPIFY';
   const woocommerce = draft.kind === 'WOOCOMMERCE';
   const zoho = draft.kind === 'ZOHO_BOOKS';
+  const smtp = draft.kind === 'SMTP';
   const secretSelect = (id: string, value: string, onChange: (name: string) => void) => (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger id={id}>
@@ -130,7 +151,9 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
       ? Boolean(draft.secret && draft.keySecret)
       : zoho
         ? Boolean(draft.secret && draft.clientId.trim() && /^\d+$/.test(draft.organizationId.trim()) && draft.refreshSecret.trim())
-        : true;
+        : smtp
+          ? Boolean(draft.secret && draft.smtpHost.trim() && draft.smtpUser.trim())
+          : true;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
@@ -150,16 +173,39 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
                   <SelectItem value="SHOPIFY">A Shopify store</SelectItem>
                   <SelectItem value="WOOCOMMERCE">A WooCommerce store</SelectItem>
                   <SelectItem value="ZOHO_BOOKS">A Zoho Books organization</SelectItem>
+                  <SelectItem value="SMTP">A mail server (SMTP)</SelectItem>
                   <SelectItem value="REST">Another system's API (webhooks)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="connection-name">Name</Label>
-              <Input id="connection-name" value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder={shopify || woocommerce ? 'shop' : 'erp'} />
+              <Input id="connection-name" value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder={shopify || woocommerce ? 'shop' : smtp ? 'mail' : 'erp'} />
             </div>
           </div>
-          {zoho ? (
+          {smtp ? (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="smtp-host">Mail server</Label>
+                <Input id="smtp-host" value={draft.smtpHost} onChange={(e) => set({ smtpHost: e.target.value })} placeholder="smtp.example.com" />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="smtp-port">Port</Label>
+                <Select value={draft.smtpPort} onValueChange={(smtpPort) => set({ smtpPort })}>
+                  <SelectTrigger id="smtp-port">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SMTP_PORTS.map((p) => (
+                      <SelectItem key={p.value} value={p.value}>
+                        {p.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          ) : zoho ? (
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="zoho-dc">Data centre</Label>
@@ -187,7 +233,29 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
               <Input id="connection-url" value={draft.baseUrl} onChange={(e) => set({ baseUrl: e.target.value })} placeholder={URL_PLACEHOLDER[draft.kind]} />
             </div>
           )}
-          {zoho ? (
+          {smtp ? (
+            <>
+              <p className="text-xs text-muted-foreground">
+                Store the mailbox's password as a vault secret. Most providers want an app password here, not the account's own. The connection is always encrypted, and its
+                test signs in without sending anything.
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="smtp-user">User name</Label>
+                  <Input id="smtp-user" autoComplete="off" value={draft.smtpUser} onChange={(e) => set({ smtpUser: e.target.value })} placeholder="billing@example.com" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="smtp-secret">Password (a vault secret)</Label>
+                  {secretSelect('smtp-secret', draft.secret, (secret) => set({ secret }))}
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="smtp-from">From (optional)</Label>
+                <Input id="smtp-from" value={draft.smtpFrom} onChange={(e) => set({ smtpFrom: e.target.value })} placeholder="Acme Billing <billing@example.com>" />
+                <p className="text-xs text-muted-foreground">Left empty, mail is from the user name, which must then be an address.</p>
+              </div>
+            </>
+          ) : zoho ? (
             <>
               <p className="text-xs text-muted-foreground">
                 Make a Self Client in Zoho's API console, store its client secret as a vault secret, then add the connection and give it a grant code (Grant, on its row).
@@ -267,7 +335,7 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={() => create.mutate()} disabled={create.isPending || !draft.name.trim() || (!zoho && !draft.baseUrl.trim()) || !credentialsGiven}>
+          <Button onClick={() => create.mutate()} disabled={create.isPending || !draft.name.trim() || (!zoho && !smtp && !draft.baseUrl.trim()) || !credentialsGiven}>
             {create.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
             Add connection
           </Button>
@@ -368,7 +436,7 @@ export function ConnectionsCard({ canChange, secrets }: { canChange: boolean; se
         {connections.isLoading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No connections yet. Add your Shopify or WooCommerce store, your Zoho Books organization, or another system's API.</p>
+          <p className="text-sm text-muted-foreground">No connections yet. Add your Shopify or WooCommerce store, your Zoho Books organization, your mail server, or another system's API.</p>
         ) : (
           <Table>
             <TableHeader>

@@ -1,6 +1,6 @@
 # Workflow connectors (E12, #190)
 
-A **connector** is a workflow action that reaches outside the system (`webhook`), or writes somewhere other than a customer message (`crm.update`, `pdf.generate`, `ai.summary`). This page covers how connectors run, the contract each one declares, and how to add and test a new one.
+A **connector** is a workflow action that reaches outside the system (`webhook`, `smtp.send`, an adapter's sync), or writes somewhere other than a customer message (`crm.update`, `pdf.generate`, `ai.summary`). This page covers how connectors run, the contract each one declares, and how to add and test a new one.
 
 ## How a connector runs
 
@@ -79,7 +79,7 @@ readonly contract: Contract = {
 };
 ```
 
-- **Save time.** Saving a workflow checks every node's parameters against its contract: `UNKNOWN_PARAM`, `MISSING_PARAM` and `BAD_PARAM` give 422, and every problem is listed. A typo fails at save time, not silently in production. The checks run in `WorkflowRegistryService.publish`, so they apply to every way a workflow is published: the platform admin's routes, a tenant's `POST /workflow-engine/workflows/:key/publish`, and the system defaults. An action or condition this release does not have gives `UNKNOWN_ACTION` or `UNKNOWN_CONDITION`, and a connection the company does not have gives `UNKNOWN_CONNECTION`. A system default cannot name a connection.
+- **Save time.** Saving a workflow checks every node's parameters against its contract: `UNKNOWN_PARAM`, `MISSING_PARAM` and `BAD_PARAM` give 422, and every problem is listed. A typo fails at save time, not silently in production. The checks run in `WorkflowRegistryService.publish`, so they apply to every way a workflow is published: the platform admin's routes, a tenant's `POST /workflow-engine/workflows/:key/publish`, and the system defaults. An action or condition this release does not have gives `UNKNOWN_ACTION` or `UNKNOWN_CONDITION`, a connection the company does not have gives `UNKNOWN_CONNECTION`, and one of the wrong kind for the step (a webhook needs a REST connection, an email an SMTP one) gives `CONNECTION_KIND`. A system default cannot name a connection.
 - **Catalogs.** `GET /platform/tenants/:id/workflows/actions` lists every action with its `kind`, `executable`, `version`, `description` and `params`. `GET …/workflows/conditions` does the same for conditions, and `GET …/workflows/triggers` for triggers, with `workflowKey` for a trigger tied to one key.
 - **Open contracts.** A plugin whose options belong to another subsystem (`notify.*`, owned by the dispatch pipeline) uses `OPEN_CONTRACT`, which accepts any parameters.
 
@@ -162,7 +162,7 @@ How a run works:
 
 Anyone with `api:manage` has an **Integrations** tab in Settings. It covers:
 - the connections, with their last test and last run;
-- adding a REST, Shopify, WooCommerce or Zoho Books connection, whose credentials are chosen from the vault, and giving a Zoho Books connection its grant code;
+- adding a REST, Shopify, WooCommerce, Zoho Books or mail server (SMTP) connection, whose credentials are chosen from the vault, and giving a Zoho Books connection its grant code;
 - the vault's secrets, by name only, which can be added, replaced or deleted;
 - the syncs, which can be added (a Shopify stock sync picks its location from the store; a Zoho Books invoice sync maps each GST rate to one of the organization's taxes, filled in from them), switched on or off, run now, sent again from the start, or deleted;
 - the history of runs, with retry for those that failed.
@@ -428,6 +428,42 @@ An invoice sync makes each issued SoftdigitIMS invoice a **Zoho Books invoice** 
   - The link (`integration_links`, entity `invoice`) keeps Zoho's invoice id. Contacts and items are linked too (entities `customer`, `product`, `zoho-invoice-item`), so each is found or made once.
 - **Calls.** A new invoice takes three Zoho Books calls (a search for its number, the invoice, marking it sent), two more for a new contact and two for each new item. A linked one takes one read, and one more to record a payment. Mind the plan's daily limit before sending every invoice again.
 
+## SMTP connections (#195)
+
+A connection of `kind: "SMTP"` is the company's own mail server: one mailbox that a workflow's email step (`smtp.send`) sends from.
+
+- **Address.** `smtp://host:587` or `smtps://host:465`, on port 25, 465, 587 or 2525. Without a port, `smtp://` means 587 and `smtps://` means 465. It is stored with the host in lower case and the port said.
+- **Always encrypted.** `smtps://` is TLS from the first byte. `smtp://` upgrades with STARTTLS, and stops if the server does not offer it: the password is never sent in the clear. The certificate is checked against the server's name, with TLS 1.2 or later.
+- **Sign-in.** `auth: { type: "smtp_login", username, password: "{{secret:NAME}}" }`. The password is always a vault reference.
+  - Most providers want an app password here, not the account's own: Gmail and Zoho with two-step verification, Microsoft 365 with SMTP AUTH enabled for the mailbox.
+- **Who the mail is from.** `headers: { "From": "Acme Billing <billing@example.com>", "Reply-To": "accounts@example.com" }`. Both are optional and no other header is taken. Without `From`, mail is from the user name, which must then be an address. Most servers only send from the mailbox that signed in.
+- **Egress.** The mail server's host must be on `WEBHOOK_EGRESS_ALLOWED_HOSTS`, every address it resolves to must be public, and the session goes to the address that was checked (an IPv4 one when the server has one). The checks run before the password is revealed.
+- **Test.** `POST /integrations/connections/:name/test` connects, upgrades to TLS and signs in, then leaves. It sends nothing: `SMTP smtp.example.com:587 (STARTTLS): signed in; mail goes from billing@example.com`.
+- **Failures** carry the server's own reply (`535 5.7.8 Username and Password not accepted`), with the password redacted in every form the session carries it.
+  - Retried: a `4yz` reply (the server asks to try again later, RFC 5321) and network trouble.
+  - Final: a `5yz` reply, a refused sign-in, and a TLS failure (no STARTTLS, or a certificate for another name).
+- **Settings checks** (400):
+  - `BAD_CONNECTION`: an address that is not `smtp://` or `smtps://` on a mail port, or has a user, path or query; a test path; a header other than `From` and `Reply-To`, or one that is not an address; no sign-in; no `From` when the user name is not an address; or a change of `kind`;
+  - `PLAINTEXT_CREDENTIAL`: a password that is not a vault reference;
+  - `BAD_AUTH`: the wrong auth type for the kind.
+- **Only the mail step uses it.** A webhook naming an SMTP connection is refused (`CONNECTION_KIND`), and it takes no syncs (400 `BAD_SYNC`).
+
+### Email from a workflow: `smtp.send`
+
+A workflow step that sends a plain-text email through an SMTP connection, to addresses the workflow's author chose: the accounts team, the owner, a shared inbox.
+
+```json
+{ "type": "smtp.send", "params": { "connection": "mail", "to": "accounts@example.com, owner@example.com", "subject": "Invoice {{invoice.number}} is overdue", "text": "{{customer.name}} owes {{invoice.balance}}, due {{invoice.dueDate}}." } }
+```
+
+- **`to`** is one to ten addresses, separated by commas. A field such as `{{customer.email}}` is not filled in here: messages to customers go through `notify.customer`, which checks consent and the send window.
+- **`subject`** (one line, at most 200 characters) **and `text`** (at most 6,000) may name the same fields as a webhook body. A field with no value leaves its place empty, and a field's value never adds a header to the message.
+- **The message** is plain text, from the connection's mailbox. It carries `Auto-Submitted: auto-generated` (RFC 3834), so a vacation responder does not answer it, and the run's `X-Correlation-Id`.
+- **Save-time checks** (422): `BAD_MAIL` for recipients that are not addresses, or an empty or oversized subject or text; `UNKNOWN_FIELD` and `BAD_TEMPLATE` as for a webhook body; `UNKNOWN_CONNECTION` and `CONNECTION_KIND` for a connection that is missing or not a mail server. The config compatibility check reports a stored step with a field this release lacks as `degraded`.
+- **Delivery** goes through the connector runner as for any connector: entitlement, rate limit, egress, retries, and the execution history, which shows the connection and who the message was to, never its text.
+  - It is at least once: a run retried after a timeout may send the message again.
+  - When the server takes some recipients and refuses others, the run fails and says which. It is not retried, since the others have the message.
+
 ## Rules every connector follows
 
 - **Outbound HTTP** goes through `src/common/net/safe-egress.ts` (`safeRequest` / `safePostJson`). It allows HTTPS only, on hosts in `WEBHOOK_EGRESS_ALLOWED_HOSTS`. Every resolved address must be public, and the connection is pinned to it. Redirects are re-checked. A request has a 5 s timeout and size limits. Never call `fetch` directly.
@@ -479,5 +515,6 @@ An invoice sync makes each issued SoftdigitIMS invoice a **Zoho Books invoice** 
 | `woocommerce.orders.import` (v1) | Imports the store's new sales as sales orders in a shop (an order sync) | `connection`, `shopId` |
 | `woocommerce.invoice.sync` (v1) | Sends an invoice to WooCommerce as an order, then completes or cancels it (an invoice sync) | `connection` |
 | `zoho.invoice.sync` (v1) | Sends an invoice to Zoho Books under its number, with its contact, items and GST, then records its payments or voids it (an invoice sync) | `connection`, `taxes` |
+| `smtp.send` (v1) | Sends a plain-text email through the company's own mail server, to addresses the workflow names | `connection`, `to`, `subject`, `text` |
 
-SMTP email and WhatsApp messages are sent by the customer dispatch pipeline (`notify.customer`), not as connectors. Razorpay is the platform's own billing provider and is not a tenant connector. Adapters for tenant-owned SMTP, WhatsApp or payment accounts are future connectors under these same rules.
+Email and WhatsApp messages to customers are sent by the customer dispatch pipeline (`notify.customer`), not as connectors: it checks consent and the send window, and sends from the company's sender email. `smtp.send` is for the company's own people and systems. Razorpay is the platform's own billing provider and is not a tenant connector. Adapters for tenant-owned WhatsApp or payment accounts are future connectors under these same rules.

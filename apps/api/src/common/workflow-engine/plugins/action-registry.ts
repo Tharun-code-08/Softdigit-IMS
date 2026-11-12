@@ -1,3 +1,4 @@
+import { aKind } from '@/common/integrations/connection-kinds';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { WEBHOOK_PAYLOAD_VERSION, WEBHOOK_VERSION_HEADER } from '@/common/integrations/integration-versions';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -18,6 +19,8 @@ import { ZohoInvoiceSyncAction } from '../connectors/zoho-invoice-action';
 import { ZOHO_INVOICE_ACTION } from '@/common/integrations/zoho/zoho-invoices';
 import { WOO_INVOICE_ACTION } from '@/common/integrations/woocommerce/woocommerce-invoice-orders';
 import { SHOPIFY_INVOICE_ACTION } from '@/common/integrations/shopify/shopify-invoice-orders';
+import { SMTP_SEND_ACTION } from '@/common/integrations/smtp/smtp-client';
+import { SmtpSendAction } from '../connectors/smtp-send-action';
 
 /** Looks up a vault secret for an outbound call; audited by the vault. */
 export type SecretResolver = (name: string, purpose: string) => Promise<string>;
@@ -168,7 +171,7 @@ export class WebhookAction implements WorkflowAction {
       if (!connection) return { performed: false, detail: `webhook: no connection named ${params.connection}`, retryable: false };
       // A Shopify connection is the store's Admin API, reached only by the Shopify adapter.
       if (connection.kind && connection.kind !== 'REST') {
-        return { performed: false, detail: `webhook: ${params.connection} is a ${connection.kind} connection; a webhook needs a REST connection`, retryable: false };
+        return { performed: false, detail: `webhook: ${params.connection} is ${aKind(connection.kind)} connection; a webhook needs a REST connection`, retryable: false };
       }
     }
     const target = webhookTarget(params, connection);
@@ -387,6 +390,14 @@ export class ActionRegistry {
       prisma && connections
         ? new ZohoInvoiceSyncAction({ prisma, connections: (name) => connections.lookup(name), http: () => connections.deps })
         : new DeferredAction(ZOHO_INVOICE_ACTION),
+      // Email through the company's own mail server (#195): its transport is the connections', so tests fake one place.
+      connections
+        ? new SmtpSendAction({
+            connections: (name) => connections.lookup(name),
+            smtp: () => connections.smtpDeps,
+            fields: prisma ? (run, roots) => loadTemplateFields(prisma, run, roots) : undefined,
+          })
+        : new DeferredAction(SMTP_SEND_ACTION),
     ]) {
       this.register(a);
     }
