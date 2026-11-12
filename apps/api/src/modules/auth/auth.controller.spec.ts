@@ -94,3 +94,30 @@ describe('AuthController login MFA flow', () => {
     expect((res as { clearCookie: jest.Mock }).clearCookie).toHaveBeenCalled();
   });
 });
+
+describe('AuthController native-client MFA verify', () => {
+  it('returns the refresh token in the body, sets no cookies and never remembers the device', async () => {
+    const auth = {
+      validateCredentials: jest.fn(), issueSessionForUser: jest.fn(), refreshFromToken: jest.fn(), me: jest.fn(), logout: jest.fn(),
+      getSessionIdFromRefreshToken: jest.fn(), listSessions: jest.fn(), revokeSession: jest.fn(),
+      revokeAllForUser: jest.fn(), updateProfile: jest.fn(), updatePassword: jest.fn(),
+    };
+    const signup = { requestSignup: jest.fn(), resendOtp: jest.fn(), verifySignup: jest.fn(), completePaidSignup: jest.fn(), finalizeSignup: jest.fn() };
+    const invite = { preview: jest.fn(), accept: jest.fn() };
+    const mfa = {
+      verifyTrustedDevice: jest.fn(), createLoginChallenge: jest.fn(), startEnrollment: jest.fn(), verifyEnrollment: jest.fn(),
+      verifyLogin: jest.fn().mockResolvedValue({ accessToken: 'access-token', refreshCookieValue: 'refresh-token', user: { id: 'user-1' } }),
+    };
+    const passwordReset = { requestReset: jest.fn(), previewMagicLink: jest.fn(), completeMagicLink: jest.fn(), completeOtp: jest.fn() };
+    const controller = new AuthController(auth as never, signup as never, invite as never, mfa as never, passwordReset as never, makeConfig(), makeLoginLockout() as never);
+    const req = { ip: '127.0.0.1', headers: { 'user-agent': 'tauri' }, cookies: {}, signedCookies: {} } as never;
+
+    const result = await controller.mobileMfaLoginVerify(req, { challengeToken: 'challenge-token', code: '123456', rememberDevice: true } as never);
+
+    expect(result).toEqual({ accessToken: 'access-token', refreshToken: 'refresh-token', user: { id: 'user-1' } });
+    expect(mfa.verifyLogin).toHaveBeenCalledWith(
+      expect.objectContaining({ challengeToken: 'challenge-token', code: '123456', rememberDevice: false }),
+      expect.objectContaining({ ip: '127.0.0.1', userAgent: 'tauri' }),
+    );
+  });
+});

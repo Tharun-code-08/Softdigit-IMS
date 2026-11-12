@@ -41,6 +41,8 @@
     "dev:api": "node scripts/run-api-dev.cjs",
     "dev:web": "npm run dev --workspace=web",
     "dev:mobile": "npm run start --workspace=mobile",
+    "dev:desktop": "npm run dev --workspace=desktop",
+    "build:desktop": "npm run build --workspace=desktop",
     "dev:mobile:clear": "npm run start:clear --workspace=mobile",
     "mobile:link-deps": "node apps/mobile/scripts/link-hoisted-deps.cjs",
     "build": "turbo run build --filter=api --filter=web --filter=admin --filter=@retail-ims/shared-types",
