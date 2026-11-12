@@ -502,6 +502,7 @@ export class DocumentEmailService {
         entityType: row.entityType,
         entityId: row.entityId,
         recipient: row.recipient,
+        companyId: row.companyId,
       });
 
       if (userId) {
