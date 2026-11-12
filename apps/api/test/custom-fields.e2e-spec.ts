@@ -1,5 +1,7 @@
 import { randomUUID } from 'crypto';
 import type { INestApplication } from '@nestjs/common';
+import { customFieldHasValues } from '../src/common/config/custom-field.service';
+import { CUSTOM_FIELD_TABLES } from '../src/common/config/custom-fields';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -143,6 +145,15 @@ describe('Custom field definitions (e2e)', () => {
     await admin().patch(url(a.companyId, customerField.id)).send({ fieldType: 'number' }).expect(200);
     await prisma.customer.update({ where: { id: a.customerId }, data: { customFields: { [fieldKey]: 5 } } });
     await admin().patch(url(a.companyId, customerField.id)).send({ fieldType: 'text' }).expect(409);
+  });
+
+  it('the value lookup behind the type lock runs on every custom-field table', async () => {
+    if (!E2E_DB_ENABLED) return;
+    // Each table must have the tenant column the lookup filters on (#344 assumed
+    // customers.company_id, which does not exist, so the lock answered 503).
+    for (const moduleKey of Object.keys(CUSTOM_FIELD_TABLES)) {
+      await expect(customFieldHasValues(prisma, a.companyId, moduleKey, `missing_${moduleKey.replace(/-/g, '_')}`)).resolves.toBe(false);
+    }
   });
 
   it('takes effect on publish, leaves archived fields out, and rolls back', async () => {

@@ -10,6 +10,17 @@ describe('custom field lifecycle tenant isolation', () => {
     expect(query.mock.calls[0][0]).toContain('company_id = $2::uuid');
   });
 
+  it.each([
+    ['products', 'company_id = $2::uuid'],
+    ['suppliers', 'company_id = $2::uuid'],
+    ['customers', 'shop_id IN (SELECT id FROM shops WHERE company_id = $2::uuid)'],
+    ['invoices', 'shop_id IN (SELECT id FROM shops WHERE company_id = $2::uuid)'],
+  ])('%s filters on the column it actually has', async (moduleKey, filter) => {
+    const query = jest.fn().mockResolvedValue([{ found: false }]);
+    await customFieldHasValues({ $queryRawUnsafe: query }, 'tenant-a', moduleKey, 'grade');
+    expect(query.mock.calls[0][0]).toContain(`AND ${filter}`);
+  });
+
   it('blocks a type change before updating a definition when values exist', async () => {
     const update = jest.fn();
     const db = {

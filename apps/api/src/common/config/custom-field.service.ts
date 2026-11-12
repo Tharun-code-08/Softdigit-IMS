@@ -14,13 +14,18 @@ import type { ModuleKey } from './module-registry';
 
 type Raw = Pick<Prisma.TransactionClient, '$queryRawUnsafe'>;
 
+/** Custom-field tables scoped by a company_id column; every other one is scoped by shop_id. */
+export const COMPANY_OWNED_CUSTOM_FIELD_TABLES: ReadonlySet<string> = new Set(['products', 'suppliers']);
+
 /** Whether any record of the company holds a value for this field. */
 export async function customFieldHasValues(db: Raw, companyId: string, moduleKey: string, fieldKey: string): Promise<boolean> {
   const table = CUSTOM_FIELD_TABLES[moduleKey as ModuleKey];
   if (!table) return false;
   // Keep the lifecycle check tenant-scoped even on a privileged database
   // connection. Another company's values must not lock this company's draft.
-  const companyOwned = ['products', 'suppliers', 'customers'].includes(table);
+  // Only products and suppliers carry company_id. Customers, like the document
+  // headers, belong to a shop (customers.shop_id), so they filter through shops.
+  const companyOwned = COMPANY_OWNED_CUSTOM_FIELD_TABLES.has(table);
   const tenantFilter = companyOwned
     ? 'AND company_id = $2::uuid'
     : 'AND shop_id IN (SELECT id FROM shops WHERE company_id = $2::uuid)';
