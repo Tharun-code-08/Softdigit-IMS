@@ -126,7 +126,7 @@ export function EnterpriseReportsPage() {
     } catch { setError('Could not export this report. Please retry.'); }
   };
 
-  const chartData = useMemo<{ name: string; net: number; returns?: number }[]>(() => {
+  const chartData = useMemo<ChartPoint[]>(() => {
     if (type === 'store-comparison' && objectArrays[0]?.rows.length) {
       return objectArrays[0].rows.slice(0, 12).map((row) => ({
         name: `${String(row.shop_name ?? row.shop_id).slice(0, 18)} (${String(row.currency ?? '')})`,
@@ -311,8 +311,8 @@ export function EnterpriseReportsPage() {
               </tbody>
             </table>
           </div>
-          {section.name === 'items' && data.reconciliation !== null && typeof data.reconciliation === 'object' && 'note' in data.reconciliation && (
-            <p className="mt-3 text-xs text-muted-foreground">{String((data.reconciliation as Record<string, unknown>).note)}</p>
+          {section.name === 'items' && reconciliationNote !== null && (
+            <p className="mt-3 text-xs text-muted-foreground">{reconciliationNote}</p>
           )}
         </CardContent>
       </Card>
