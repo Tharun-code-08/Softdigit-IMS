@@ -1,7 +1,8 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios';
 import Constants from 'expo-constants';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
-import { clearSession, saveSession } from '@/lib/secure-storage';
+import { saveSession } from '@/lib/secure-storage';
+import { clearLocalSession } from '@/lib/session-cleanup';
 
 export function getApiOrigin(): string {
   const configured =
@@ -89,7 +90,11 @@ function requestHadAuthorization(config: InternalAxiosRequestConfig | undefined)
 
 function isPublicAuthEndpoint(config: InternalAxiosRequestConfig | undefined): boolean {
   const path = `${config?.baseURL ?? ''}${config?.url ?? ''}`;
-  return path.includes('/auth/mobile/login') || path.includes('/auth/mobile/refresh');
+  return (
+    path.includes('/auth/mobile/login') ||
+    path.includes('/auth/mobile/refresh') ||
+    path.includes('/auth/mobile/mfa/login/verify')
+  );
 }
 
 function setRequestAuthorization(config: InternalAxiosRequestConfig | undefined, accessToken: string) {
@@ -112,6 +117,27 @@ async function refreshAccessToken(): Promise<string | null> {
     JSON.stringify(refreshed.user),
   );
   return refreshed.accessToken;
+}
+
+/**
+ * The only way to refresh the session. Every caller (the 401 interceptor, app
+ * startup) shares one in-flight request.
+ *
+ * This matters because refresh tokens rotate: the server accepts each one
+ * once, and treats a second use as theft and revokes every session of the
+ * user. Two refreshes racing with the same token therefore sign the user out
+ * on all devices.
+ *
+ * Resolves to the new access token, or null when there is no refresh token or
+ * the server answered without a session. Rejects with the HTTP/network error.
+ */
+export function refreshSessionOnce(): Promise<string | null> {
+  if (!refreshPromise) {
+    refreshPromise = refreshAccessToken().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
 }
 
 api.interceptors.request.use((config) => {
@@ -139,19 +165,23 @@ api.interceptors.response.use(
     ) {
       original.__isRetry = true;
       try {
-        if (!refreshPromise) {
-          refreshPromise = refreshAccessToken().finally(() => {
-            refreshPromise = null;
-          });
+        const newToken = await refreshSessionOnce();
+        if (newToken) {
+          setRequestAuthorization(original, newToken);
+          return api.request(original);
         }
-        const newToken = await refreshPromise;
-        if (!newToken) throw new Error('Refresh failed');
-        setRequestAuthorization(original, newToken);
-        return api.request(original);
-      } catch {
+        // No refresh token, or the server answered without a session.
         applyAccessToken(null);
-        useAuthStore.getState().clear();
-        await clearSession();
+        await clearLocalSession();
+      } catch (refreshError) {
+        // Only a rejected refresh token signs the user out. Offline, a timeout
+        // or a server error keeps the session so work can resume once the
+        // connection is back (same rule as bootstrapSession).
+        const refreshStatus = (refreshError as { response?: { status?: number } }).response?.status;
+        if (refreshStatus === 401 || refreshStatus === 403) {
+          applyAccessToken(null);
+          await clearLocalSession();
+        }
       }
     }
     return Promise.reject(error);

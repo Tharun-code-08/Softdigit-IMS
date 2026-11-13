@@ -1,6 +1,8 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useInfiniteQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
+import { queryClient } from '@/lib/query-client';
+import { isNetworkError, savedProductList } from '@/lib/saved-products';
 
 export type Product = {
   id: string;
@@ -30,6 +32,15 @@ export type ProductFilters = {
 export type ProductListResult = {
   items: Product[];
   meta: { total: number; page: number; limit: number; totalPages: number };
+  /** Built from products saved on the device because the server could not be reached. */
+  fromSaved?: boolean;
+};
+
+/** Saved-product results are refreshed as soon as the server is reachable again. */
+const productListStaleTime = (query: { state: { data?: ProductListResult | { pages?: ProductListResult[] } } }) => {
+  const data = query.state.data;
+  const fromSaved = data && ('pages' in data ? data.pages?.[0]?.fromSaved : (data as ProductListResult).fromSaved);
+  return fromSaved ? 0 : 60_000;
 };
 
 export const productKeys = {
@@ -131,10 +142,43 @@ export function useProducts(filters: ProductFilters = {}) {
       if (filters.search) params.search = filters.search;
       if (filters.shopId) params.shop_id = filters.shopId;
       if (filters.isActive !== undefined) params.is_active = filters.isActive;
-      const res = await api.get('/products', { params });
-      return normalizeProductList(res.data, filters);
+      try {
+        const res = await api.get('/products', { params });
+        return normalizeProductList(res.data, filters);
+      } catch (err) {
+        // Offline: search the products already on the device instead.
+        if (filters.search && isNetworkError(err)) {
+          return savedProductList(queryClient, filters.search, { activeOnly: filters.isActive, limit: filters.limit });
+        }
+        throw err;
+      }
     },
-    staleTime: 60_000,
+    staleTime: productListStaleTime,
+  });
+}
+
+/** Paged product list: each page asks for the next page number until the last one. */
+export function useProductsInfinite(filters: Omit<ProductFilters, 'page'> = {}) {
+  return useInfiniteQuery({
+    queryKey: [...productKeys.list(filters), 'infinite'],
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => {
+      const params: Record<string, string | number | boolean> = { page: pageParam, limit: filters.limit ?? 30 };
+      if (filters.search) params.search = filters.search;
+      if (filters.shopId) params.shop_id = filters.shopId;
+      if (filters.isActive !== undefined) params.is_active = filters.isActive;
+      try {
+        const res = await api.get('/products', { params });
+        return normalizeProductList(res.data, { ...filters, page: pageParam });
+      } catch (err) {
+        if (filters.search && pageParam === 1 && isNetworkError(err)) {
+          return savedProductList(queryClient, filters.search, { activeOnly: filters.isActive, limit: 100 });
+        }
+        throw err;
+      }
+    },
+    getNextPageParam: (last) => (last.meta.page < last.meta.totalPages ? last.meta.page + 1 : undefined),
+    staleTime: productListStaleTime,
   });
 }
 

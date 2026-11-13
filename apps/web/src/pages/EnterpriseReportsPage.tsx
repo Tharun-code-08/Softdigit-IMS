@@ -25,9 +25,13 @@ type ReportType = (typeof types)[number];
 
 const PAGINATED: ReportType[] = ['daily-sales', 'customer-outstanding', 'supplier-outstanding', 'cash-closing', 'product-sales', 'category-sales', 'product-performance'];
 const PAGE_SIZE = 50;
-const currencyLabel = (value: number | string): string =>
-  Number.isFinite(Number(value)) ? Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 }) : String(value);
+// Takes unknown because chart tooltips pass recharts' ValueType, which may be undefined.
+const currencyLabel = (value: unknown): string => {
+  if (value === undefined || value === null) return '';
+  return Number.isFinite(Number(value)) ? Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 }) : String(value);
+};
 const round = (value: number): number => Math.round(value * 100) / 100;
+type ChartPoint = { name: string; net: number; returns?: number };
 
 export function EnterpriseReportsPage() {
   const [type, setType] = useState<ReportType>('consolidated-dashboard');
@@ -89,6 +93,10 @@ export function EnterpriseReportsPage() {
     ?? [];
   const pagination = data.pagination as { page: number; totalCount: number } | undefined;
   const hasMore = pagination ? page * PAGE_SIZE < pagination.totalCount : (PAGINATED.includes(type) && rows.length >= PAGE_SIZE);
+  const reconciliation = data.reconciliation;
+  const reconciliationNote = reconciliation && typeof reconciliation === 'object' && 'note' in reconciliation
+    ? String((reconciliation as Record<string, unknown>).note)
+    : null;
   const summary = data && rows.length === 0 && objectArrays.length === 0
     ? Object.entries(data).filter(([, value]) => ['string', 'number'].includes(typeof value))
     : [];

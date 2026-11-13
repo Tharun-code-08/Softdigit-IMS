@@ -1,104 +1,205 @@
-import { useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useMemo, useRef, useState } from 'react';
+import { Alert, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
-import { QuantityStepper } from '@/components/QuantityStepper';
-import { useAddScannedItem, useStockCountItems } from '@/hooks/use-stock-count';
+import { ListSkeleton } from '@/components/ListSkeleton';
+import { ErrorState } from '@/components/ErrorState';
+import { BarcodeScanner } from '@/components/BarcodeScanner';
+import { SearchBar } from '@/components/SearchBar';
+import { Badge, Button, Card, EmptyState, Input, KeyboardAvoider, Muted, Screen } from '@/components/ui';
+import { countProgress, isCountable, useCountItem, useStocktake, type StocktakeItem } from '@/hooks/use-stock-count';
+import { lookupBarcode } from '@/hooks/use-barcodes';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { Button, EmptyState, Input, ListRow, Muted, Screen, Title } from '@/components/ui';
-import { colors, spacing } from '@/theme';
+import { parseQuantity } from '@/lib/quantity';
+import { colors, spacing, typography } from '@/theme';
 
-export default function SessionScanScreen() {
-  const router = useRouter();
-  const { sessionId } = useLocalSearchParams<{ sessionId: string }>();
-  const [barcode, setBarcode] = useState('');
+type ScanStatus = { message: string; tone: 'success' | 'error' | 'info' } | null;
 
-  const query = useStockCountItems(sessionId ?? '');
-  const addItem = useAddScannedItem(sessionId ?? '');
-  const items = query.data ?? [];
+export default function StockCountScreen() {
+  const params = useLocalSearchParams<{ sessionId: string | string[] }>();
+  const id = (Array.isArray(params.sessionId) ? params.sessionId[0] : params.sessionId) ?? '';
+  const query = useStocktake(id);
+  const countItem = useCountItem();
+  const stocktake = query.data;
+  const [search, setSearch] = useState('');
+  // Typed-but-unsaved quantities, by item id.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scanStatus, setScanStatus] = useState<ScanStatus>(null);
+  const scanTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const handleAdd = () => {
-    const value = barcode.trim();
-    if (!value) return;
-    addItem.mutate(
-      { barcode: value },
-      { onSuccess: () => setBarcode('') },
-    );
-  };
+  const items = useMemo(() => stocktake?.items ?? [], [stocktake]);
+  const progress = countProgress(items);
+  const visible = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const rows = term
+      ? items.filter((i) => i.productCode.toLowerCase().includes(term) || i.description.toLowerCase().includes(term))
+      : items;
+    // Uncounted first, so what is left to do stays at the top.
+    return [...rows].sort((a, b) => Number(a.counted) - Number(b.counted) || a.productCode.localeCompare(b.productCode));
+  }, [items, search]);
 
-  const handleQuantityChange = (itemBarcode: string, qty: number) => {
-    addItem.mutate({ barcode: itemBarcode, qty });
-  };
+  async function save(item: StocktakeItem, quantity: number): Promise<boolean> {
+    setSavingId(item.id);
+    try {
+      await countItem.mutateAsync({ stocktakeId: id, itemId: item.id, countedQty: quantity });
+      setDrafts((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+      return true;
+    } catch (err) {
+      Alert.alert('Not saved', getApiErrorMessage(err, 'Could not save this count.'));
+      return false;
+    } finally {
+      setSavingId(null);
+    }
+  }
 
-  const goToReview = () => {
-    router.push({ pathname: '/stock-count/[sessionId]/review', params: { sessionId: sessionId! } });
-  };
+  function onSaveTyped(item: StocktakeItem) {
+    const text = drafts[item.id];
+    const quantity = parseQuantity(text ?? '');
+    if (!(quantity >= 0)) {
+      Alert.alert('Check quantity', 'Enter the quantity you counted (0 if there is none).');
+      return;
+    }
+    void save(item, quantity);
+  }
 
-  const listHeader = (
-    <>
-      <Title>Scan items</Title>
-      <Muted style={styles.hint}>Scan or type a barcode, then adjust counted quantities.</Muted>
-      <Input
-        placeholder="Barcode"
-        value={barcode}
-        onChangeText={setBarcode}
-        autoCapitalize="characters"
-        autoCorrect={false}
-        onSubmitEditing={handleAdd}
-        returnKeyType="done"
-      />
-      <Button label="Add item" onPress={handleAdd} loading={addItem.isPending} disabled={!barcode.trim()} />
-      {query.isError ? (
-        <Muted style={styles.error}>{getApiErrorMessage(query.error, 'Could not load session items.')}</Muted>
-      ) : null}
-      {addItem.isError ? (
-        <Muted style={styles.error}>{getApiErrorMessage(addItem.error, 'Could not record the scan.')}</Muted>
-      ) : null}
-      <View style={styles.spacer} />
-    </>
-  );
+  function flash(message: string, tone: 'success' | 'error' | 'info') {
+    if (scanTimer.current) clearTimeout(scanTimer.current);
+    setScanStatus({ message, tone });
+    scanTimer.current = setTimeout(() => setScanStatus(null), 2500);
+  }
+
+  /** Each scan adds one to that product's count. */
+  async function onScanned(code: string) {
+    try {
+      const result = await lookupBarcode(code, stocktake?.shopId);
+      if (result.duplicate) return;
+      if (!result.found) {
+        flash(`Unknown barcode: ${code}`, 'error');
+        return;
+      }
+      const item = items.find((i) => i.productId === result.product.id);
+      if (!item) {
+        flash(`${result.product.productCode} is not part of this count`, 'error');
+        return;
+      }
+      const next = (item.counted ? item.countedQty : 0) + 1;
+      if (await save(item, next)) flash(`✓ ${item.productCode}: ${next}`, 'success');
+    } catch (err) {
+      flash(getApiErrorMessage(err, 'Could not look up the barcode.'), 'error');
+    }
+  }
 
   return (
-    <PermissionGate permission="product:read">
-      <Screen>
-        <FlatList
-          data={items}
-          keyExtractor={(item) => item.barcode}
-          refreshControl={
-            <RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />
-          }
-          ListHeaderComponent={listHeader}
-          ListEmptyComponent={
-            <EmptyState
-              icon="barcode-outline"
-              message={query.isLoading ? 'Loading…' : 'No items scanned yet.'}
+    <PermissionGate permission="shop:read">
+      <Screen style={styles.screen}>
+        {query.isLoading ? (
+          <ListSkeleton />
+        ) : query.isError ? (
+          <ErrorState message="Could not load this stock count." onRetry={() => query.refetch()} />
+        ) : !stocktake ? (
+          <EmptyState icon="clipboard-outline" message="This stock count was not found." />
+        ) : !isCountable(stocktake.status) ? (
+          <View>
+            <Muted>This count has been submitted and can no longer be edited.</Muted>
+            <Button label="Open review" onPress={() => router.replace(`/stock-count/${id}/review` as Href)} />
+          </View>
+        ) : (
+          <KeyboardAvoider resetKey={scannerOpen}>
+            <View style={styles.header}>
+              <Text style={styles.title}>{stocktake.sessionNumber}</Text>
+              <Badge
+                label={`${progress.counted}/${progress.total} counted`}
+                tone={progress.uncounted === 0 ? 'success' : 'warning'}
+              />
+            </View>
+            <SearchBar placeholder="Find a product in this count…" onSearch={setSearch} />
+            <Button
+              label="Scan barcode"
+              variant="secondary"
+              onPress={() => {
+                setScanStatus(null);
+                setScannerOpen(true);
+              }}
             />
-          }
-          renderItem={({ item }) => (
-            <ListRow
-              title={item.barcode}
-              right={
-                <QuantityStepper
-                  value={item.countedQty}
-                  onChange={(val) => handleQuantityChange(item.barcode, val)}
-                />
-              }
+            <FlatList
+              style={styles.list}
+              data={visible}
+              keyExtractor={(item) => item.id}
+              keyboardShouldPersistTaps="handled"
+              refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+              ListEmptyComponent={<EmptyState message={search.trim() ? 'No product in this count matches.' : 'This count has no products.'} />}
+              renderItem={({ item }) => {
+                const draft = drafts[item.id];
+                const dirty = draft !== undefined;
+                return (
+                  <Card>
+                    <View style={styles.rowHeader}>
+                      <View style={styles.rowText}>
+                        <Text style={styles.code}>{item.productCode}</Text>
+                        <Muted>{item.description}</Muted>
+                      </View>
+                      <Badge label={item.counted ? `Counted ${item.countedQty}` : 'Not counted'} tone={item.counted ? 'success' : 'warning'} />
+                    </View>
+                    <View style={styles.entry}>
+                      <View style={styles.qty}>
+                        <Input
+                          keyboardType="decimal-pad"
+                          placeholder="Quantity"
+                          value={dirty ? draft : item.counted ? String(item.countedQty) : ''}
+                          onChangeText={(text) => setDrafts((prev) => ({ ...prev, [item.id]: text }))}
+                          accessibilityLabel={`Counted quantity for ${item.productCode}`}
+                        />
+                      </View>
+                      <Button
+                        label="Save"
+                        size="sm"
+                        variant={dirty ? 'primary' : 'secondary'}
+                        loading={savingId === item.id}
+                        onPress={() => onSaveTyped(item)}
+                      />
+                    </View>
+                  </Card>
+                );
+              }}
             />
-          )}
-          contentContainerStyle={styles.list}
+            <View style={styles.footer}>
+              <Button label="Review and submit" onPress={() => router.push(`/stock-count/${id}/review` as Href)} />
+            </View>
+          </KeyboardAvoider>
+        )}
+
+        <BarcodeScanner
+          visible={scannerOpen}
+          continuous
+          title="Scan items to count"
+          statusMessage={scanStatus?.message}
+          statusTone={scanStatus?.tone}
+          onClose={() => setScannerOpen(false)}
+          onScanned={async (code) => {
+            await onScanned(code);
+            return false;
+          }}
         />
-        <View style={styles.footer}>
-          <Button label="Review variance" onPress={goToReview} disabled={items.length === 0} />
-        </View>
       </Screen>
     </PermissionGate>
   );
 }
 
 const styles = StyleSheet.create({
-  hint: { marginBottom: spacing.md },
-  error: { color: colors.danger, marginBottom: spacing.sm },
-  spacer: { height: spacing.md },
-  list: { paddingBottom: 96 },
-  footer: { paddingTop: spacing.sm },
+  screen: { paddingBottom: 0 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.sm },
+  title: { fontSize: typography.size.lg, fontWeight: typography.weight.semibold as '600', color: colors.text },
+  list: { flex: 1, marginTop: spacing.sm },
+  rowHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  rowText: { flex: 1 },
+  code: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
+  entry: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.sm },
+  qty: { flex: 1 },
+  footer: { paddingVertical: spacing.sm },
 });

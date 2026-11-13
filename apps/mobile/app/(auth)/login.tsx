@@ -1,16 +1,22 @@
 import { useRef, useState, useEffect } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View, Alert, Pressable } from 'react-native';
 import { router } from 'expo-router';
-import { Button, Input, Screen, Muted, colors } from '@/components/ui';
+import { Button, Input, Screen, Muted, Title, colors } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
 import { BiometricSetupSheet } from '@/components/BiometricSetupSheet';
 import { getApiOrigin, testApiConnection } from '@/api/client';
-import { loginWithCredentials } from '@/lib/session';
+import { completeMfaLogin, loginWithCredentials, type MfaChallenge } from '@/lib/session';
+import { isChallengeExpired, parseMfaFactor } from '@/lib/mfa';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { spacing } from '@/theme';
 import * as SecureStore from 'expo-secure-store';
 import { Ionicons } from '@expo/vector-icons';
-import { authenticateWithBiometric, isBiometricAvailable } from '@/lib/biometric';
+import {
+  authenticateWithBiometric,
+  disableBiometric,
+  isBiometricAvailable,
+  isBiometricEnabled,
+} from '@/lib/biometric';
 import { checkLoginLocked, recordFailedLogin, recordSuccessfulLogin } from '@/lib/login-protection';
 
 export default function LoginScreen() {
@@ -23,6 +29,11 @@ export default function LoginScreen() {
   const [showBiometricSetup, setShowBiometricSetup] = useState(false);
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [attemptingBiometric, setAttemptingBiometric] = useState(false);
+  // Two-step verification: set after a correct password when the account has MFA on.
+  const [mfa, setMfa] = useState<{ challenge: MfaChallenge; fromBiometric: boolean } | null>(null);
+  const [mfaInput, setMfaInput] = useState('');
+  const [useBackupCode, setUseBackupCode] = useState(false);
+  const [verifying, setVerifying] = useState(false);
   const passwordRef = useRef<TextInput>(null);
 
   // Load remember me data and check for biometric on mount
@@ -38,12 +49,25 @@ export default function LoginScreen() {
         const creds = await authenticateWithBiometric();
         if (creds) {
           try {
-            await loginWithCredentials(creds.email, creds.password, creds.companyCode);
+            const result = await loginWithCredentials(creds.email, creds.password, creds.companyCode);
+            if (result.status === 'mfa-required') {
+              // The stored password was right; the account still needs its second step.
+              setEmail(creds.email);
+              setCompanyCode(creds.companyCode ?? '');
+              startMfa(result.challenge, true);
+              setAttemptingBiometric(false);
+              return;
+            }
             router.replace('/(app)/(tabs)');
             return;
-          } catch {
-            // Stored biometric credentials are stale/invalid — silently fall
-            // through to the manual login form (expected, not an error).
+          } catch (err) {
+            // A rejected sign-in means the stored password is out of date:
+            // forget it so it is not replayed on every visit. Network errors
+            // keep it for the next attempt. Either way, show the manual form.
+            const status = (err as { response?: { status?: number } }).response?.status;
+            if (status === 400 || status === 401 || status === 403) {
+              await disableBiometric();
+            }
           }
         }
         setAttemptingBiometric(false);
@@ -61,7 +85,7 @@ export default function LoginScreen() {
         setEmail(e || '');
         setRememberMe(true);
       }
-    } catch (err) {
+    } catch {
       // Ignore errors loading stored data
     }
   }
@@ -73,13 +97,13 @@ export default function LoginScreen() {
           'rememberMe',
           JSON.stringify({ companyCode, email })
         );
-      } catch (err) {
+      } catch {
         // Silently fail — just don't persist
       }
     } else {
       try {
         await SecureStore.deleteItemAsync('rememberMe');
-      } catch (err) {
+      } catch {
         // Ignore
       }
     }
@@ -118,17 +142,16 @@ export default function LoginScreen() {
     setLoading(true);
     try {
       await saveRememberedCredentials();
-      await loginWithCredentials(email.trim(), password, companyCode.trim());
+      const result = await loginWithCredentials(email.trim(), password, companyCode.trim());
 
-      // Record successful login (clears failed attempts)
+      // The password was right either way: clear the local failed-attempt count.
       await recordSuccessfulLogin(companyCode.trim(), email.trim());
 
-      // Show biometric setup if available and not yet enabled
-      if (biometricAvailable) {
-        setShowBiometricSetup(true);
-      } else {
-        router.replace('/(app)/(tabs)');
+      if (result.status === 'mfa-required') {
+        startMfa(result.challenge, false);
+        return;
       }
+      await finishSignIn(false);
     } catch (err) {
       // Only a rejected login counts towards the local lockout; a network
       // error, timeout, 429 or server error is not a wrong password.
@@ -157,6 +180,63 @@ export default function LoginScreen() {
     }
   }
 
+  function startMfa(challenge: MfaChallenge, fromBiometric: boolean) {
+    setMfa({ challenge, fromBiometric });
+    setMfaInput('');
+    setUseBackupCode(false);
+  }
+
+  function cancelMfa() {
+    setMfa(null);
+    setMfaInput('');
+    setPassword('');
+  }
+
+  /** After a full sign-in: offer biometric sign-in once, then open the app. */
+  async function finishSignIn(fromBiometric: boolean) {
+    if (!fromBiometric && biometricAvailable && !(await isBiometricEnabled())) {
+      setShowBiometricSetup(true);
+    } else {
+      router.replace('/(app)/(tabs)');
+    }
+  }
+
+  async function onVerifyMfa() {
+    if (!mfa || verifying) return;
+    if (isChallengeExpired(mfa.challenge)) {
+      Alert.alert('Code request expired', 'Sign in with your password again to get a new verification step.');
+      cancelMfa();
+      return;
+    }
+    const parsed = parseMfaFactor(mfaInput, useBackupCode);
+    if ('error' in parsed) {
+      Alert.alert('Two-step verification', parsed.error);
+      return;
+    }
+    setVerifying(true);
+    try {
+      await completeMfaLogin(mfa.challenge.challengeToken, parsed.factor);
+      const fromBiometric = mfa.fromBiometric;
+      setMfa(null);
+      await finishSignIn(fromBiometric);
+    } catch (err) {
+      const status = (err as { response?: { status?: number } }).response?.status;
+      const message = getApiErrorMessage(
+        err,
+        status ? 'That code did not work. Try again.' : 'Could not reach the server. Try again.',
+      );
+      Alert.alert('Two-step verification', message);
+      // A locked or expired challenge cannot be retried: go back to the password step.
+      if (/too many|expired|start again|sign in again/i.test(message)) {
+        cancelMfa();
+      } else {
+        setMfaInput('');
+      }
+    } finally {
+      setVerifying(false);
+    }
+  }
+
   function onBiometricSetupComplete() {
     setShowBiometricSetup(false);
     router.replace('/(app)/(tabs)');
@@ -178,6 +258,73 @@ export default function LoginScreen() {
           <Muted style={{ marginTop: spacing.lg }}>Authenticating with biometric…</Muted>
         </View>
       </Screen>
+    );
+  }
+
+  const biometricSheet = (
+    <BiometricSetupSheet
+      visible={showBiometricSetup}
+      companyCode={companyCode}
+      email={email}
+      password={password}
+      onComplete={onBiometricSetupComplete}
+    />
+  );
+
+  if (mfa) {
+    const who = mfa.challenge.email ?? email.trim();
+    return (
+      <>
+        <Screen style={{ justifyContent: 'center' }}>
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+            <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+              <View style={{ alignItems: 'center', marginBottom: spacing.xl }}>
+                <AppLogo height={56} />
+              </View>
+              <Title style={{ textAlign: 'center', marginBottom: spacing.sm }}>Two-step verification</Title>
+              <Muted style={{ textAlign: 'center', marginBottom: spacing.lg }}>
+                {useBackupCode
+                  ? 'Enter one of the backup codes you saved for ' + who + '.'
+                  : 'Enter the 6-digit code from your authenticator app for ' + who + '.'}
+              </Muted>
+              <Input
+                key={useBackupCode ? 'backup' : 'totp'}
+                testID="mfa-code-input"
+                accessibilityLabel={useBackupCode ? 'Backup code' : 'Authenticator code'}
+                placeholder={useBackupCode ? 'Backup code (e.g. ABCD-EFGH)' : '6-digit code'}
+                value={mfaInput}
+                onChangeText={setMfaInput}
+                autoFocus
+                autoCorrect={false}
+                autoCapitalize={useBackupCode ? 'characters' : 'none'}
+                keyboardType={useBackupCode ? 'default' : 'number-pad'}
+                textContentType="oneTimeCode"
+                autoComplete={useBackupCode ? 'off' : 'one-time-code'}
+                maxLength={useBackupCode ? 32 : 7}
+                returnKeyType="done"
+                onSubmitEditing={onVerifyMfa}
+              />
+              <Button label="Verify" onPress={onVerifyMfa} loading={verifying} />
+              <Pressable
+                testID="mfa-toggle-backup"
+                onPress={() => {
+                  setUseBackupCode(!useBackupCode);
+                  setMfaInput('');
+                }}
+                style={{ marginTop: spacing.md }}
+              >
+                <Text style={{ textAlign: 'center', color: colors.primary, fontSize: 14 }}>
+                  {useBackupCode ? 'Use authenticator code instead' : 'Use a backup code instead'}
+                </Text>
+              </Pressable>
+              <Pressable testID="mfa-back" onPress={cancelMfa} style={{ marginTop: spacing.md }}>
+                <Text style={{ textAlign: 'center', color: colors.muted, fontSize: 14 }}>Back to sign in</Text>
+              </Pressable>
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </Screen>
+        {biometricSheet}
+      </>
     );
   }
 
@@ -260,13 +407,7 @@ export default function LoginScreen() {
         </KeyboardAvoidingView>
       </Screen>
 
-      <BiometricSetupSheet
-        visible={showBiometricSetup}
-        companyCode={companyCode}
-        email={email}
-        password={password}
-        onComplete={onBiometricSetupComplete}
-      />
+      {biometricSheet}
     </>
   );
 }

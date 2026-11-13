@@ -176,7 +176,8 @@ export class PlatformPoliciesService {
       entityType: 'NotificationPolicy',
       entityId: row.id,
       recordCode: row.name,
-      ...(before ? { oldValues: { policy: before as unknown as Record<string, unknown> } } : {}),
+      // Always present, null for a new rule, so every audit row has a before and an after.
+      oldValues: { policy: before as unknown as Record<string, unknown> | null },
       extra: { change, policy: change === 'deleted' ? null : row },
     });
   }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, ScrollView, Pressable, Text, View, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
@@ -14,13 +14,23 @@ import { useAuthStore } from '@/store/authStore';
 import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useDebounce } from '@/hooks/use-debounce';
-import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, Title, colors } from '@/components/ui';
+import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, Title, colors, KeyboardAvoider } from '@/components/ui';
 import { localDateString } from '@/lib/local-date';
 import { parseQuantity } from '@/lib/quantity';
+import { draftKey } from '@/lib/form-draft';
+import { useFormDraft } from '@/hooks/use-form-draft';
+import { QueuedOfflineError } from '@/lib/warehouse-queue';
 
 const ISSUE_REASONS = ['Sales Order', 'Production', 'Maintenance', 'Transfer', 'Damage'];
 
 type LineDraft = { productId: string; label: string; quantity: string; uom: string };
+type GoodsIssueDraft = {
+  shopId: string;
+  issueReason: string;
+  remarks: string;
+  lines: LineDraft[];
+  idempotencyKey: string;
+};
 
 function todayISO() {
   return localDateString();
@@ -56,24 +66,59 @@ export default function NewGoodsIssueScreen() {
   });
   const createGi = useCreateGoodsIssue();
   // One key per issue being entered, reused if the save is retried.
-  const idempotencyKey = useRef(newIdempotencyKey()).current;
+  const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
+
+  // Keep the issue on the device while it is being entered, so a killed app
+  // or a back press does not lose the scanned lines.
+  const draft = useFormDraft<GoodsIssueDraft>({
+    key: draftKey('goods-issue', user?.id),
+    value: { shopId, issueReason, remarks, lines, idempotencyKey },
+    isEmpty: (d) => d.lines.length === 0 && !d.remarks.trim(),
+    restore: useCallback((d: GoodsIssueDraft) => {
+      if (d.shopId) setShopId(d.shopId);
+      if (d.issueReason) setIssueReason(d.issueReason);
+      setRemarks(d.remarks ?? '');
+      setLines(Array.isArray(d.lines) ? d.lines : []);
+      if (d.idempotencyKey) setIdempotencyKey(d.idempotencyKey);
+    }, []),
+  });
+
+  async function resetForm() {
+    await draft.clear();
+    setLines([]);
+    setRemarks('');
+    setIdempotencyKey(newIdempotencyKey());
+  }
 
   useEffect(() => {
     if (lockedShopId) setShopId(lockedShopId);
   }, [lockedShopId]);
 
-  function addLine(product: { id: string; productCode: string; description: string; uom: string }) {
-    if (lines.some((l) => l.productId === product.id)) return;
-    setLines((prev) => [
-      ...prev,
-      {
-        productId: product.id,
-        label: `${product.productCode} — ${product.description}`,
-        quantity: '1',
-        uom: product.uom,
-      },
-    ]);
+  /** Adding a product that is already on the issue bumps its quantity (same as goods receipts). */
+  function addLine(
+    product: { id: string; productCode: string; description: string; uom: string },
+  ): 'added' | 'incremented' {
+    const outcome = lines.some((l) => l.productId === product.id) ? 'incremented' : 'added';
+    setLines((prev) => {
+      if (prev.some((l) => l.productId === product.id)) {
+        return prev.map((l) =>
+          l.productId === product.id
+            ? { ...l, quantity: String((parseQuantity(l.quantity) || 0) + 1) }
+            : l,
+        );
+      }
+      return [
+        ...prev,
+        {
+          productId: product.id,
+          label: `${product.productCode} — ${product.description}`,
+          quantity: '1',
+          uom: product.uom,
+        },
+      ];
+    });
     setProductSearch('');
+    return outcome;
   }
 
   function flashScannerStatus(message: string, tone: 'success' | 'error' | 'info') {
@@ -93,8 +138,13 @@ export default function NewGoodsIssueScreen() {
         setUnknownBarcodePolicy(result.policy ?? 'ASK');
         return;
       }
-      addLine(result.product);
-      flashScannerStatus(`✓ ${result.product.productCode} added`, 'success');
+      const outcome = addLine(result.product);
+      flashScannerStatus(
+        outcome === 'incremented'
+          ? `✓ ${result.product.productCode} quantity +1`
+          : `✓ ${result.product.productCode} added`,
+        'success',
+      );
     } catch (e) {
       // Close scanner so the error is visible in the form.
       setScannerOpen(false);
@@ -132,8 +182,16 @@ export default function NewGoodsIssueScreen() {
         items,
         idempotencyKey,
       });
+      await resetForm();
       router.replace(`/goods-issues/${gi.id}`);
     } catch (err) {
+      if (err instanceof QueuedOfflineError) {
+        // Stored in the device queue: the form is done, the document is not lost.
+        await resetForm();
+        Alert.alert('Saved for later', err.message);
+        router.replace('/sync-status');
+        return;
+      }
       Alert.alert('Failed', getApiErrorMessage(err));
     }
   }
@@ -141,8 +199,15 @@ export default function NewGoodsIssueScreen() {
   return (
     <PermissionGate permission="goods_issue:create">
       <Screen>
+        <KeyboardAvoider resetKey={scannerOpen}>
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <Title>New goods issue</Title>
+          {draft.restored ? (
+            <Card>
+              <Muted>Restored the issue you were entering.</Muted>
+              <Button label="Discard and start again" variant="secondary" size="sm" onPress={() => void resetForm()} />
+            </Card>
+          ) : null}
 
           {!isShopOnlyUser(user) ? (
             <Card>
@@ -214,10 +279,26 @@ export default function NewGoodsIssueScreen() {
           />
           {!shopId ? (
             <EmptyState message="Select a shop first." />
+          ) : productSearch.trim().length === 0 ? (
+            // Listing every product here pushed "Save draft" far below the lines.
+            <Muted style={{ marginBottom: 12 }}>Type a product code or name, or scan a barcode.</Muted>
           ) : (productsQuery.data?.items ?? []).length === 0 ? (
-            <EmptyState message={productsQuery.isLoading ? 'Loading…' : 'No products.'} />
+            <EmptyState
+              message={
+                productsQuery.isLoading
+                  ? 'Loading…'
+                  : productsQuery.data?.fromSaved
+                    ? 'Offline — no product saved on this device matches.'
+                    : productsQuery.isError
+                      ? 'Could not search products.'
+                      : 'No products.'
+              }
+            />
           ) : (
             <View>
+              {productsQuery.data?.fromSaved ? (
+                <Muted style={{ marginBottom: 8 }}>Offline — showing products saved on this device.</Muted>
+              ) : null}
               {(productsQuery.data?.items ?? []).map((item) => (
                 <Pressable key={item.id} onPress={() => addLine(item)} style={styles.productPick}>
                   <ProductImage uri={item.thumbnailUrl} category={item.category} size={36} />
@@ -232,6 +313,7 @@ export default function NewGoodsIssueScreen() {
 
           <Button label="Save draft" onPress={onSave} loading={createGi.isPending} />
         </ScrollView>
+        </KeyboardAvoider>
 
         <BarcodeScanner
           visible={scannerOpen}

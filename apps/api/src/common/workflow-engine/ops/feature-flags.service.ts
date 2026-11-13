@@ -147,7 +147,15 @@ export class FeatureFlagsService {
     companyId: string,
     feature: WorkflowFeature,
     enabled: boolean,
-  ): Promise<{ feature: WorkflowFeature; enabled: boolean; previous: boolean | null }> {
+  ): Promise<{
+    feature: WorkflowFeature;
+    enabled: boolean;
+    /** The tenant's override before this call, or null when it had none. */
+    previous: boolean | null;
+    /** What was in effect before this call: the override, else the env/built-in default. */
+    previousEffective: boolean;
+    previousSource: 'tenant' | 'default';
+  }> {
     const previous = await this.prisma.notificationPolicy.findFirst({
       where: { companyId, scope: FEATURE_FLAG_SCOPE, name: feature },
       select: { action: true },
@@ -166,7 +174,14 @@ export class FeatureFlagsService {
     } catch (err) {
       this.logger.warn(`flag cache invalidation failed (${(err as Error).message})`);
     }
-    return { feature, enabled, previous: previous ? this.readEnabled(previous.action) : null };
+    const prior = previous ? this.readEnabled(previous.action) : null;
+    return {
+      feature,
+      enabled,
+      previous: prior,
+      previousEffective: prior ?? this.globalDefault(feature),
+      previousSource: prior === null ? 'default' : 'tenant',
+    };
   }
 
   private async cacheSet(key: string, value: boolean): Promise<void> {

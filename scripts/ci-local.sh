@@ -27,6 +27,9 @@ export REDIS_HOST="${REDIS_HOST:-127.0.0.1}"
 export REDIS_PORT="${REDIS_PORT:-6379}"
 export EXPORT_STORAGE_DIR="${EXPORT_STORAGE_DIR:-./storage/exports}"
 export MAIL_TRANSPORT="${MAIL_TRANSPORT:-json}"
+# Throwaway backup key ring, as in integration-tests.yml. Not a real secret.
+export BACKUP_ENCRYPTION_KEYS="${BACKUP_ENCRYPTION_KEYS:-{\"ci\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\"}}"
+export BACKUP_ENCRYPTION_ACTIVE_KEY="${BACKUP_ENCRYPTION_ACTIVE_KEY:-ci}"
 
 : "${DATABASE_URL:?set DATABASE_URL to the non-superuser app role}"
 : "${ADMIN_DATABASE_URL:?set ADMIN_DATABASE_URL to a role that can migrate and seed}"
@@ -62,6 +65,11 @@ migrate_and_seed() {
   mkdir -p ./storage/exports ./storage/uploads
   NODE_ENV='test' DATABASE_URL="$ADMIN_DATABASE_URL" npx prisma migrate deploy --schema apps/api/prisma/schema.prisma &&
     NODE_ENV='test' DATABASE_URL="$ADMIN_DATABASE_URL" npx prisma db seed --schema apps/api/prisma/schema.prisma
+}
+# The migrations must build exactly what schema.prisma describes (exit 2 = drift).
+schema_matches_migrations() {
+  (cd apps/api && DATABASE_URL="$ADMIN_DATABASE_URL" npx prisma migrate diff \
+    --from-config-datasource --to-schema prisma/schema.prisma --script --exit-code)
 }
 rls_enforced() {
   local visible
@@ -118,6 +126,7 @@ step "Admin unit tests" npm run test --workspace=admin
 step "Mobile typecheck" npm run typecheck --workspace=mobile
 # integration-tests.yml
 step "Migrate and seed" migrate_and_seed
+step "Schema matches migrations" schema_matches_migrations
 step "RLS enforced for the app role" rls_enforced
 step "Config compatibility preflight" env DATABASE_URL="$ADMIN_DATABASE_URL" npm run -s config:preflight --workspace=api
 step "API e2e" env NODE_ENV='test' npm run test:e2e --workspace=api -- --forceExit

@@ -1,0 +1,8 @@
+{
+  "_comment": "Replace these with the values from Partner Center > your app > Product management > Product identity, then build with -Store. The TEST values below only work for a local, self-signed test install.",
+  "identityName": "SoftdigitConsulting.SoftdigitIMS.Test",
+  "publisher": "CN=Softdigit Consulting Test",
+  "publisherDisplayName": "Softdigit Consulting",
+  "displayName": "Softdigit IMS",
+  "description": "Inventory, purchasing and sales for retail businesses."
+}

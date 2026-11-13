@@ -24,6 +24,11 @@ export const alertKeys = {
   list: () => [...alertKeys.all, 'list'] as const,
 };
 
+export const approvalKeys = {
+  all: ['approvals'] as const,
+  pending: () => [...approvalKeys.all, 'pending'] as const,
+};
+
 export const poKeys = {
   all: ['purchase-orders'] as const,
   lists: () => [...poKeys.all, 'list'] as const,

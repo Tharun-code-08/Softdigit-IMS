@@ -85,28 +85,25 @@ export async function registerDevice(pushToken: string): Promise<void> {
   }
 }
 
+/** Throws when the list cannot be loaded, so callers can tell a failure from "no devices". */
 export async function getActiveDevices(): Promise<RegisteredDevice[]> {
-  try {
-    const currentDeviceId = await getDeviceId();
-    const res = await api.get('/devices');
-    const payload = unwrapData<{ devices?: unknown[] } | unknown[]>(res.data);
-    const rows = Array.isArray(payload)
-      ? payload
-      : Array.isArray((payload as { devices?: unknown[] })?.devices)
-        ? (payload as { devices: unknown[] }).devices
-        : [];
-    return (rows as Record<string, unknown>[]).map((d) => ({
-      id: String(d.id ?? d.deviceId ?? ''),
-      deviceId: String(d.deviceId ?? ''),
-      deviceName: String(d.deviceName ?? 'Unknown Device'),
-      platform: String(d.platform ?? 'Unknown'),
-      osVersion: String(d.osVersion ?? ''),
-      lastLoginAt: String(d.lastActiveAt ?? d.updatedAt ?? d.createdAt ?? ''),
-      isCurrent: d.deviceId === currentDeviceId,
-    }));
-  } catch {
-    return [];
-  }
+  const currentDeviceId = await getDeviceId();
+  const res = await api.get('/devices');
+  const payload = unwrapData<{ devices?: unknown[] } | unknown[]>(res.data);
+  const rows = Array.isArray(payload)
+    ? payload
+    : Array.isArray((payload as { devices?: unknown[] })?.devices)
+      ? (payload as { devices: unknown[] }).devices
+      : [];
+  return (rows as Record<string, unknown>[]).map((d) => ({
+    id: String(d.id ?? d.deviceId ?? ''),
+    deviceId: String(d.deviceId ?? ''),
+    deviceName: String(d.deviceName ?? 'Unknown Device'),
+    platform: String(d.platform ?? 'Unknown'),
+    osVersion: String(d.osVersion ?? ''),
+    lastLoginAt: String(d.lastActiveAt ?? d.updatedAt ?? d.createdAt ?? ''),
+    isCurrent: d.deviceId === currentDeviceId,
+  }));
 }
 
 export async function revokeDevice(deviceId: string): Promise<void> {

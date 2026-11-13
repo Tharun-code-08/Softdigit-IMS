@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { ConfigValidationException } from './config-snapshot';
 import {
   CUSTOM_FIELD_TABLES,
+  MAX_CUSTOM_FIELDS_PER_MODULE,
   createCustomFieldSchema,
   customFieldIssues,
   removedOptionValues,
@@ -13,13 +14,18 @@ import type { ModuleKey } from './module-registry';
 
 type Raw = Pick<Prisma.TransactionClient, '$queryRawUnsafe'>;
 
+/** Custom-field tables scoped by a company_id column; every other one is scoped by shop_id. */
+export const COMPANY_OWNED_CUSTOM_FIELD_TABLES: ReadonlySet<string> = new Set(['products', 'suppliers']);
+
 /** Whether any record of the company holds a value for this field. */
 export async function customFieldHasValues(db: Raw, companyId: string, moduleKey: string, fieldKey: string): Promise<boolean> {
   const table = CUSTOM_FIELD_TABLES[moduleKey as ModuleKey];
   if (!table) return false;
   // Keep the lifecycle check tenant-scoped even on a privileged database
   // connection. Another company's values must not lock this company's draft.
-  const companyOwned = ['products', 'suppliers', 'customers'].includes(table);
+  // Only products and suppliers carry company_id. Customers, like the document
+  // headers, belong to a shop (customers.shop_id), so they filter through shops.
+  const companyOwned = COMPANY_OWNED_CUSTOM_FIELD_TABLES.has(table);
   const tenantFilter = companyOwned
     ? 'AND company_id = $2::uuid'
     : 'AND shop_id IN (SELECT id FROM shops WHERE company_id = $2::uuid)';
@@ -57,6 +63,7 @@ export class CustomFieldService {
   async create(companyId: string, body: unknown): Promise<CustomFieldDefinition> {
     const input = parsed(createCustomFieldSchema.safeParse(body));
     this.assertValid(input);
+    await this.assertRoomInModule(companyId, input.moduleKey);
     try {
       return await this.prisma.customFieldDefinition.create({
         data: {
@@ -153,13 +160,32 @@ export class CustomFieldService {
   }
 
   /** Fields are archived, never deleted: values stay stored and the field can be restored. */
-  async setArchived(companyId: string, id: string, archived: boolean): Promise<CustomFieldDefinition> {
+  async setArchived(
+    companyId: string,
+    id: string,
+    archived: boolean,
+  ): Promise<{ before: CustomFieldDefinition; after: CustomFieldDefinition }> {
     const existing = await this.findOwned(companyId, id);
-    if (Boolean(existing.archivedAt) === archived) return existing;
-    return this.prisma.customFieldDefinition.update({
+    if (Boolean(existing.archivedAt) === archived) return { before: existing, after: existing };
+    if (!archived) await this.assertRoomInModule(companyId, existing.moduleKey);
+    const after = await this.prisma.customFieldDefinition.update({
       where: { id },
       data: { archivedAt: archived ? new Date() : null },
     });
+    return { before: existing, after };
+  }
+
+  /** Early feedback for the cap; publish and import enforce it again in compileSnapshot. */
+  private async assertRoomInModule(companyId: string, moduleKey: string): Promise<void> {
+    const active = await this.prisma.customFieldDefinition.count({ where: { companyId, moduleKey, archivedAt: null } });
+    if (active >= MAX_CUSTOM_FIELDS_PER_MODULE) {
+      throw new ConfigValidationException([
+        {
+          path: 'moduleKey',
+          message: `This module already has ${active} active custom fields; the limit is ${MAX_CUSTOM_FIELDS_PER_MODULE}. Archive one first`,
+        },
+      ]);
+    }
   }
 
   private assertValid(field: Parameters<typeof customFieldIssues>[0]): void {

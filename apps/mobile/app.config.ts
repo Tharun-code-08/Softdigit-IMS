@@ -1,31 +1,61 @@
 import type { ExpoConfig } from 'expo/config';
 
-// usesCleartextTraffic isn't in the ExpoConfig type but is supported at runtime
-const config = {
+// Default to the production API so shipped/EAS builds work without a .env
+// (EXPO_PUBLIC_API_URL in .env overrides this for local dev against localhost).
+const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'https://softdigitconsulting.com';
+
+// http:// API URLs (LAN IP or 10.0.2.2) are for dev/preview builds only;
+// EAS production builds must talk to the HTTPS API.
+const allowCleartext = apiUrl.startsWith('http://') && process.env.EAS_BUILD_PROFILE !== 'production';
+
+const config: ExpoConfig = {
   name: 'SoftdigitIMS',
   slug: 'retail-ims-mobile',
   owner: 'tharuncode',
   version: '0.0.1',
   orientation: 'portrait',
+  // PNGs are rendered from assets/favicon.svg by scripts/render-icons.mjs.
+  icon: './assets/icon.png',
+  splash: {
+    image: './assets/splash-icon.png',
+    resizeMode: 'contain',
+    backgroundColor: '#ffffff',
+  },
   scheme: 'retailims',
   userInterfaceStyle: 'light',
   newArchEnabled: true,
   ios: {
     supportsTablet: true,
     bundleIdentifier: 'com.softdigit.retailims',
+    buildNumber: '1',
+    infoPlist: {
+      // Only standard HTTPS/TLS is used.
+      ITSAppUsesNonExemptEncryption: false,
+    },
   },
   android: {
     package: 'com.softdigit.retailims',
-    // http:// API URLs (LAN IP or 10.0.2.2) are for dev/preview builds only;
-    // EAS production builds must talk to the HTTPS API.
-    usesCleartextTraffic: process.env.EAS_BUILD_PROFILE !== 'production',
+    // Used by local builds; EAS manages it remotely (eas.json appVersionSource).
+    versionCode: 1,
     adaptiveIcon: {
-      backgroundColor: '#4f46e5',
+      foregroundImage: './assets/adaptive-icon.png',
+      backgroundColor: '#2D2BB8',
     },
   },
   plugins: [
     'expo-router',
-    'expo-secure-store',
+    [
+      'expo-secure-store',
+      {
+        faceIDPermission: 'Allow SoftdigitIMS to use Face ID to sign you in.',
+      },
+    ],
+    [
+      'expo-local-authentication',
+      {
+        faceIDPermission: 'Allow SoftdigitIMS to use Face ID to sign you in.',
+      },
+    ],
     'expo-asset',
     'expo-font',
     'expo-file-system',
@@ -33,8 +63,18 @@ const config = {
       'expo-camera',
       {
         cameraPermission: 'Allow SoftdigitIMS to use the camera to scan product barcodes.',
+        // The camera only scans barcodes; do not ask for the microphone.
+        recordAudioAndroid: false,
       },
     ],
+    [
+      'expo-notifications',
+      {
+        icon: './assets/notification-icon.png',
+        color: '#2D2BB8',
+      },
+    ],
+    ['./plugins/with-cleartext-traffic', { enabled: allowCleartext }],
   ],
   experiments: {
     typedRoutes: true,
@@ -43,13 +83,11 @@ const config = {
     enabled: false,
   },
   extra: {
-    // Default to the production API so shipped/EAS builds work without a .env
-    // (EXPO_PUBLIC_API_URL in .env overrides this for local dev against localhost).
-    apiUrl: process.env.EXPO_PUBLIC_API_URL ?? 'https://softdigitconsulting.com',
+    apiUrl,
     eas: {
       projectId: '4b48c460-018d-41ec-bd1b-29e0a752bbff',
     },
   },
 };
 
-export default config as ExpoConfig;
+export default config;

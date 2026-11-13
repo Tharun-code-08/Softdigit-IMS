@@ -1,6 +1,5 @@
 import { useState, useMemo } from 'react';
-import { FlatList, RefreshControl, View, Pressable, StyleSheet, Alert } from 'react-native';
-import { Link } from 'expo-router';
+import { FlatList, View, Pressable, StyleSheet, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen, Card, Muted, Subtitle, Badge, Button, EmptyState, Title } from '@/components/ui';
 import { useNotifications } from '@/hooks/use-notifications';
@@ -27,7 +26,6 @@ export default function NotificationsScreen() {
     filterNotifications,
   } = useNotifications();
   const [filter, setFilter] = useState<FilterType>('all');
-  const [refreshing, setRefreshing] = useState(false);
 
   const filtered = useMemo(() => {
     switch (filter) {
@@ -43,11 +41,6 @@ export default function NotificationsScreen() {
         return notifications;
     }
   }, [filter, notifications, filterNotifications]);
-
-  function onRefresh() {
-    setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 1000);
-  }
 
   async function onNotificationPress(id: string, isRead: boolean) {
     if (!isRead) {
@@ -162,6 +155,9 @@ export default function NotificationsScreen() {
                   <Pressable
                     style={styles.deleteButton}
                     onPress={() => onDeleteNotification(item.id)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete notification: ${item.title}`}
                   >
                     <Ionicons name="close" size={20} color={colors.muted} />
                   </Pressable>
@@ -169,8 +165,6 @@ export default function NotificationsScreen() {
               </Card>
             </Pressable>
           )}
-          scrollEnabled={false}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         />
       )}
     </Screen>

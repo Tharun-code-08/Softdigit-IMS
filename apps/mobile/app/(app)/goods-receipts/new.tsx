@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ProductImage } from '@/components/ProductImage';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
@@ -17,9 +16,12 @@ import { useAuthStore } from '@/store/authStore';
 import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useDebounce } from '@/hooks/use-debounce';
-import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, Title, colors } from '@/components/ui';
+import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, Title, colors, KeyboardAvoider } from '@/components/ui';
 import { spacing } from '@/theme';
-import { localDateString } from '@/lib/local-date';
+import { isValidDateString, localDateString } from '@/lib/local-date';
+import { draftKey } from '@/lib/form-draft';
+import { useFormDraft } from '@/hooks/use-form-draft';
+import { QueuedOfflineError } from '@/lib/warehouse-queue';
 import { parseQuantity } from '@/lib/quantity';
 
 type LineDraft = {
@@ -29,8 +31,20 @@ type LineDraft = {
   uom: string;
   purchaseRate: string;
   storageLocationId: string;
+  /** YYYY-MM-DD. The API refuses to post a receipt whose lines have no expiry date. */
+  expiryDate: string;
+  batchNumber: string;
   /** PO mode: how much is still receivable. Receiving more is blocked. */
   remainingQty?: number;
+};
+
+type GoodsReceiptDraft = {
+  shopId: string;
+  supplierName: string;
+  supplierRef: string;
+  remarks: string;
+  lines: LineDraft[];
+  idempotencyKey: string;
 };
 
 function todayISO() {
@@ -78,7 +92,32 @@ export default function NewGoodsReceiptScreen() {
   });
   const createGr = useCreateGoodsReceipt();
   // One key per receipt being entered, reused if the save is retried.
-  const idempotencyKey = useRef(newIdempotencyKey()).current;
+  const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
+
+  // Standalone receipts are kept on the device while being entered. Receipts
+  // against a purchase order are rebuilt from the order's open lines instead.
+  const draft = useFormDraft<GoodsReceiptDraft>({
+    key: poId ? null : draftKey('goods-receipt', user?.id),
+    value: { shopId, supplierName, supplierRef, remarks, lines, idempotencyKey },
+    isEmpty: (d) => d.lines.length === 0 && !d.supplierName.trim() && !d.remarks.trim() && !d.supplierRef.trim(),
+    restore: useCallback((d: GoodsReceiptDraft) => {
+      if (d.shopId) setShopId(d.shopId);
+      setSupplierName(d.supplierName ?? '');
+      setSupplierRef(d.supplierRef ?? '');
+      setRemarks(d.remarks ?? '');
+      setLines(Array.isArray(d.lines) ? d.lines : []);
+      if (d.idempotencyKey) setIdempotencyKey(d.idempotencyKey);
+    }, []),
+  });
+
+  async function resetForm() {
+    await draft.clear();
+    setLines([]);
+    setSupplierName('');
+    setSupplierRef('');
+    setRemarks('');
+    setIdempotencyKey(newIdempotencyKey());
+  }
 
   // Eligible POs for "receive against a purchase order" (blank mode only).
   const eligiblePosQuery = usePurchaseOrders(
@@ -120,6 +159,8 @@ export default function NewGoodsReceiptScreen() {
             uom: (item.product as { uom?: string } | undefined)?.uom ?? 'UNIT',
             purchaseRate: String(item.rate ?? 0),
             storageLocationId: '',
+            expiryDate: todayISO(),
+            batchNumber: '',
             remainingQty: remaining,
           };
         })
@@ -131,11 +172,18 @@ export default function NewGoodsReceiptScreen() {
   const poReceivable =
     !po || po.lifecycleStatus === 'CONFIRMED' || po.lifecycleStatus === 'PARTIALLY_RECEIVED';
 
-  function addLine(product: Pick<Product, 'id' | 'productCode' | 'description' | 'uom' | 'purchasePrice'>) {
-    if (po && !lines.some((l) => l.productId === product.id)) {
+  /** Reports what actually happened so callers never claim a line was added when it was not. */
+  function addLine(
+    product: Pick<Product, 'id' | 'productCode' | 'description' | 'uom' | 'purchasePrice'>,
+  ): 'added' | 'incremented' | 'at-limit' | 'not-on-po' {
+    const current = lines.find((l) => l.productId === product.id);
+    if (po && !current) {
       setScanError(`${product.productCode} is not on purchase order ${po.poNumber}.`);
-      return;
+      return 'not-on-po';
     }
+    const atLimit =
+      current?.remainingQty != null && (Number(current.quantity) || 0) >= current.remainingQty;
+    const outcome = !current ? 'added' : atLimit ? 'at-limit' : 'incremented';
     setScanError(null);
     setLines((prev) => {
       const existing = prev.find((l) => l.productId === product.id);
@@ -158,10 +206,14 @@ export default function NewGoodsReceiptScreen() {
           uom: product.uom,
           purchaseRate: String(product.purchasePrice ?? 0),
           storageLocationId: defaultLocationId,
+          // Same default as the web form; the user corrects it per line.
+          expiryDate: todayISO(),
+          batchNumber: '',
         },
       ];
     });
     setProductSearch('');
+    return outcome;
   }
 
   function flashScannerStatus(message: string, tone: 'success' | 'error' | 'info') {
@@ -188,8 +240,20 @@ export default function NewGoodsReceiptScreen() {
         setUnknownBarcodePolicy(result.policy ?? 'ASK');
         return;
       }
-      addLine(result.product);
-      flashScannerStatus(`✓ ${result.product.productCode} added`, 'success');
+      const productCode = result.product.productCode;
+      switch (addLine(result.product)) {
+        case 'not-on-po':
+          flashScannerStatus(`Not on PO: ${productCode}`, 'error');
+          break;
+        case 'at-limit':
+          flashScannerStatus(`${productCode}: full PO quantity already entered`, 'info');
+          break;
+        case 'incremented':
+          flashScannerStatus(`✓ ${productCode} quantity +1`, 'success');
+          break;
+        default:
+          flashScannerStatus(`✓ ${productCode} added`, 'success');
+      }
     } catch (e) {
       // Close scanner so error is visible in the form.
       setScannerOpen(false);
@@ -236,12 +300,19 @@ export default function NewGoodsReceiptScreen() {
       Alert.alert('Check quantity', `${badLine.label}: enter a quantity greater than 0.`);
       return;
     }
+    const badExpiry = lines.find((l) => !isValidDateString(l.expiryDate));
+    if (badExpiry) {
+      Alert.alert('Check expiry date', `${badExpiry.label}: enter the expiry date as YYYY-MM-DD.`);
+      return;
+    }
     const items = lines.map((l) => ({
       productId: l.productId,
       quantity: parseQuantity(String(l.quantity)),
       uom: l.uom,
       purchaseRate: Number(l.purchaseRate),
       storageLocationId: l.storageLocationId || defaultLocationId,
+      expiryDate: l.expiryDate.trim(),
+      batchNumber: l.batchNumber.trim() || undefined,
     }));
     if (items.length === 0) {
       Alert.alert('Lines required', 'Add at least one product line.');
@@ -270,8 +341,16 @@ export default function NewGoodsReceiptScreen() {
         items,
         idempotencyKey,
       });
+      await resetForm();
       router.replace(`/goods-receipts/${gr.id}`);
     } catch (err) {
+      if (err instanceof QueuedOfflineError) {
+        // Stored in the device queue: the form is done, the document is not lost.
+        await resetForm();
+        Alert.alert('Saved for later', err.message);
+        router.replace('/sync-status');
+        return;
+      }
       Alert.alert('Failed', getApiErrorMessage(err));
     }
   }
@@ -279,8 +358,15 @@ export default function NewGoodsReceiptScreen() {
   return (
     <PermissionGate permission="goods_receipt:create">
       <Screen>
+        <KeyboardAvoider resetKey={scannerOpen}>
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <Title>{po ? `Receive against ${po.poNumber}` : 'New goods receipt'}</Title>
+          {draft.restored ? (
+            <Card>
+              <Muted>Restored the receipt you were entering.</Muted>
+              <Button label="Discard and start again" variant="secondary" size="sm" onPress={() => void resetForm()} />
+            </Card>
+          ) : null}
 
           {poId && poQuery.isLoading ? <Muted>Loading purchase order…</Muted> : null}
           {poId && poQuery.isError ? (
@@ -365,6 +451,27 @@ export default function NewGoodsReceiptScreen() {
                   />
                 </View>
               </View>
+              <View style={styles.lineRow}>
+                <View style={styles.lineField}>
+                  <Muted>Expiry date</Muted>
+                  <Input
+                    placeholder="YYYY-MM-DD"
+                    keyboardType="numbers-and-punctuation"
+                    autoCapitalize="none"
+                    maxLength={10}
+                    value={line.expiryDate}
+                    onChangeText={(d) => updateLine(line.productId, { expiryDate: d })}
+                  />
+                </View>
+                <View style={styles.lineField}>
+                  <Muted>Batch (optional)</Muted>
+                  <Input
+                    autoCapitalize="characters"
+                    value={line.batchNumber}
+                    onChangeText={(b) => updateLine(line.productId, { batchNumber: b })}
+                  />
+                </View>
+              </View>
               {locations.length > 1 ? (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.locationsRow}>
                   {locations.map((loc) => (
@@ -412,9 +519,22 @@ export default function NewGoodsReceiptScreen() {
               {!shopId ? (
                 <EmptyState message="Select a shop first." />
               ) : productSearch.trim().length === 0 ? null : (productsQuery.data?.items ?? []).length === 0 ? (
-                <EmptyState message={productsQuery.isLoading ? 'Loading…' : 'No products.'} />
+                <EmptyState
+                  message={
+                    productsQuery.isLoading
+                      ? 'Loading…'
+                      : productsQuery.data?.fromSaved
+                        ? 'Offline — no product saved on this device matches.'
+                        : productsQuery.isError
+                          ? 'Could not search products.'
+                          : 'No products.'
+                  }
+                />
               ) : (
                 <View>
+                  {productsQuery.data?.fromSaved ? (
+                    <Muted style={{ marginBottom: 8 }}>Offline — showing products saved on this device.</Muted>
+                  ) : null}
                   {(productsQuery.data?.items ?? []).map((item) => (
                     <Pressable key={item.id} onPress={() => addLine(item)} style={styles.productPick}>
                       <ProductImage uri={item.thumbnailUrl} category={item.category} size={36} />
@@ -436,6 +556,7 @@ export default function NewGoodsReceiptScreen() {
             disabled={!poReceivable}
           />
         </ScrollView>
+        </KeyboardAvoider>
 
         <BarcodeScanner
           visible={scannerOpen}

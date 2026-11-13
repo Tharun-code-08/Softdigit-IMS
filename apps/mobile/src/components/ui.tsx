@@ -2,6 +2,7 @@ import * as React from 'react';
 import { forwardRef } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   Pressable,
   SafeAreaView,
   StyleSheet,
@@ -24,6 +25,36 @@ export function Screen({ children, style }: { children: React.ReactNode; style?:
       <View style={[styles.screen, style]}>{children}</View>
     </SafeAreaView>
   );
+}
+
+/**
+ * Wrap a form's ScrollView in this so the focused field stays above the
+ * on-screen keyboard. Android draws edge-to-edge here, so the system no
+ * longer resizes the window for the keyboard.
+ *
+ * React Native's KeyboardAvoidingView is not used: after a Modal (the barcode
+ * scanner) opens and closes the keyboard in its own window, the view under it
+ * never receives the hide event and stays padded. This version takes the
+ * keyboard height from the same events but re-checks the real keyboard state
+ * whenever `resetKey` changes, so callers pass their modal's open flag.
+ */
+export function KeyboardAvoider({ children, resetKey }: { children: React.ReactNode; resetKey?: unknown }) {
+  const [padding, setPadding] = React.useState(0);
+
+  React.useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', (event) => setPadding(event.endCoordinates.height));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setPadding(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (!Keyboard.isVisible()) setPadding(0);
+  }, [resetKey]);
+
+  return <View style={{ flex: 1, paddingBottom: padding }}>{children}</View>;
 }
 
 export function Card({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {

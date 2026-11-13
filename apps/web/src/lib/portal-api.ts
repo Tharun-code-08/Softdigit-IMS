@@ -1,3 +1,5 @@
+import { publicAppOrigin } from '@/platform/desktop';
+
 type ApiEnvelope<T> = {
   success?: boolean;
   data?: T;
@@ -66,7 +68,9 @@ export function portalPost<T>(path: string, body?: unknown): Promise<T> {
  * personal (signed) quote link; this URL itself grants no access.
  */
 export function supplierPortalSubmitUrl(rfqId?: string): string {
-  const origin = window.location.origin.replace(/\/$/, '');
+  // Suppliers open this in their own browser, so the desktop app must hand out
+  // the hosted web app's address, not its local tauri.localhost one.
+  const origin = publicAppOrigin();
   if (!rfqId) return `${origin}/supplier-portal/submit`;
   return `${origin}/supplier-portal/submit?rfq=${encodeURIComponent(rfqId)}`;
 }

@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { useEffect } from 'react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { authApi, platformApi, type TenantDetail, type TenantPage } from './lib/platform-api';
@@ -35,12 +36,22 @@ const tenantDetail: TenantDetail = {
   draftCount: 2,
 };
 
-function renderAt(path: string) {
+/** Records every pathname the router visits, in order. */
+function LocationProbe({ visited }: { visited: string[] }) {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    visited.push(pathname);
+  }, [pathname, visited]);
+  return null;
+}
+
+function renderAt(entry: string | { pathname: string; state?: unknown }, visited: string[] = []) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={[entry]}>
         <App />
+        <LocationProbe visited={visited} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -55,6 +66,43 @@ describe('admin app', () => {
   it('sends signed-out visitors to the login page', () => {
     renderAt('/tenants');
     expect(screen.getByRole('heading', { name: 'Platform Admin' })).toBeInTheDocument();
+  });
+
+  it.each(['/\\evil.example', '//evil.example'])(
+    'never follows an off-site return path after sign-in (open redirect): %s',
+    async (hostile) => {
+      vi.spyOn(authApi, 'login').mockResolvedValue({ kind: 'session', accessToken: 'tok', user: admin });
+      vi.spyOn(platformApi, 'listTenants').mockResolvedValue(tenantPage);
+      const user = userEvent.setup();
+      const visited: string[] = [];
+      // The login page's return path, as RequirePlatformAdmin passes it. Today's routes
+      // send an unmatched crafted URL to /tenants before it can get here; this checks the
+      // login page itself refuses one if any route ever passes it through.
+      renderAt({ pathname: '/login', state: { from: hostile } }, visited);
+
+      await user.type(screen.getByLabelText('Email'), 'admin@example.com');
+      await user.type(screen.getByLabelText('Password'), 'secret');
+      await user.click(screen.getByRole('button', { name: 'Sign in' }));
+      expect(await screen.findByRole('link', { name: 'Acme Retail' })).toBeInTheDocument();
+
+      // From the login page it went straight to the default, never to the hostile path.
+      const afterLogin = visited.slice(visited.lastIndexOf('/login') + 1);
+      expect(afterLogin[0]).toBe('/tenants');
+      expect(afterLogin.some((path) => path.includes('evil'))).toBe(false);
+    },
+  );
+
+  it('still returns a signed-in admin to the page they asked for', async () => {
+    vi.spyOn(authApi, 'login').mockResolvedValue({ kind: 'session', accessToken: 'tok', user: admin });
+    vi.spyOn(platformApi, 'getTenant').mockResolvedValue(tenantDetail);
+    const user = userEvent.setup();
+    const visited: string[] = [];
+    renderAt('/tenants/c1', visited);
+
+    await user.type(screen.getByLabelText('Email'), 'admin@example.com');
+    await user.type(screen.getByLabelText('Password'), 'secret');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(visited.slice(visited.lastIndexOf('/login') + 1)[0]).toBe('/tenants/c1'));
   });
 
   it('shows access denied to a signed-in non-admin', () => {

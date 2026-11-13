@@ -10,9 +10,10 @@ export const features = {
   mobileReports: true,
   mobileWarehouses: true,
   mobileBarcodePrint: true,
-  // Disabled until the stock-count API module exists on the backend.
-  mobileStockCount: false,
+  // Runs on the API's stocktake workflow (count, submit, approve, post).
+  mobileStockCount: true,
   mobilePdfExport: true,
   mobileGlobalSearch: true,
+  mobileApprovals: true,
   mobileOfflineCache: true,
 } as const;

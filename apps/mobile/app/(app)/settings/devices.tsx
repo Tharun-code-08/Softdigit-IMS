@@ -1,18 +1,17 @@
 import { useState, useEffect } from 'react';
 import { ScrollView, View, Alert, RefreshControl, StyleSheet } from 'react-native';
-import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useAuthStore } from '@/store/authStore';
 import { Screen, Title, Card, Muted, Button, Badge } from '@/components/ui';
 import { DetailField } from '@/components/DetailField';
+import { ErrorState } from '@/components/ErrorState';
 import { colors, spacing } from '@/theme';
 import { getActiveDevices, revokeDevice, logoutAllDevices, type RegisteredDevice } from '@/lib/device-info';
 
 export default function ActiveDevicesScreen() {
-  const user = useAuthStore((s) => s.user);
   const [devices, setDevices] = useState<RegisteredDevice[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     loadDevices();
@@ -22,8 +21,9 @@ export default function ActiveDevicesScreen() {
     try {
       const devs = await getActiveDevices();
       setDevices(devs);
-    } catch (err) {
-      Alert.alert('Error', 'Could not load active devices');
+      setLoadFailed(false);
+    } catch {
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -54,7 +54,7 @@ export default function ActiveDevicesScreen() {
               await revokeDevice(device.deviceId);
               await loadDevices();
               Alert.alert('Success', 'Device revoked');
-            } catch (err) {
+            } catch {
               Alert.alert('Error', 'Could not revoke device');
             }
           },
@@ -77,7 +77,7 @@ export default function ActiveDevicesScreen() {
               await logoutAllDevices();
               await loadDevices();
               Alert.alert('Success', 'Logged out from all other devices');
-            } catch (err) {
+            } catch {
               Alert.alert('Error', 'Could not logout from all devices');
             }
           },
@@ -98,9 +98,14 @@ export default function ActiveDevicesScreen() {
           <Card>
             <Muted>Loading devices…</Muted>
           </Card>
+        ) : loadFailed ? (
+          <ErrorState message="Could not load active devices." onRetry={loadDevices} />
         ) : devices.length === 0 ? (
           <Card>
-            <Muted>No active devices</Muted>
+            <Muted>
+              No devices are registered for notifications. A device appears here once notifications
+              are allowed on it; this phone may have them turned off or unavailable.
+            </Muted>
           </Card>
         ) : (
           <>

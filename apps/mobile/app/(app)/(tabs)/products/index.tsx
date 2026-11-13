@@ -2,7 +2,10 @@ import { useMemo, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet } from 'react-native';
 import { Link } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
-import { useProducts } from '@/hooks/use-products';
+import { useProductsInfinite } from '@/hooks/use-products';
+import { ListFooterLoader } from '@/components/ListFooterLoader';
+import { ListSkeleton } from '@/components/ListSkeleton';
+import { ErrorState } from '@/components/ErrorState';
 import { useAuthStore } from '@/store/authStore';
 import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -20,13 +23,13 @@ export default function ProductsScreen() {
       search: debouncedSearch.trim() || undefined,
       shopId: shopId || undefined,
       isActive: true,
-      limit: 50,
-      page: 1,
+      limit: 30,
     }),
     [debouncedSearch, shopId],
   );
-  const query = useProducts(filters);
-  const items = query.data?.items ?? [];
+  const query = useProductsInfinite(filters);
+  const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
+  const total = query.data?.pages[0]?.meta.total;
 
   const listHeader = (
     <>
@@ -39,8 +42,8 @@ export default function ProductsScreen() {
         value={search}
         onChangeText={setSearch}
       />
-      {query.isError ? (
-        <Muted style={styles.error}>{getApiErrorMessage(query.error, 'Could not load products.')}</Muted>
+      {total != null && items.length > 0 ? (
+        <Muted style={styles.count}>{`Showing ${items.length} of ${total}`}</Muted>
       ) : null}
     </>
   );
@@ -53,19 +56,28 @@ export default function ProductsScreen() {
           data={items}
           keyExtractor={(item) => item.id}
           refreshControl={
-            <RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />
+            <RefreshControl
+              refreshing={query.isRefetching && !query.isFetchingNextPage}
+              onRefresh={() => query.refetch()}
+            />
           }
+          onEndReached={() => {
+            if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
+          }}
+          onEndReachedThreshold={0.5}
+          ListFooterComponent={<ListFooterLoader loading={query.isFetchingNextPage} />}
           ListHeaderComponent={listHeader}
           ListEmptyComponent={
-            <EmptyState
-              message={
-                query.isLoading
-                  ? 'Loading…'
-                  : query.isError
-                    ? 'Products could not be loaded.'
-                    : 'No products found.'
-              }
-            />
+            query.isLoading ? (
+              <ListSkeleton />
+            ) : query.isError ? (
+              <ErrorState
+                message={getApiErrorMessage(query.error, 'Could not load products.')}
+                onRetry={() => query.refetch()}
+              />
+            ) : (
+              <EmptyState message="No products found." />
+            )
           }
           renderItem={({ item }) => (
             <Link href={`/products/${item.id}`} asChild>
@@ -85,5 +97,5 @@ export default function ProductsScreen() {
 const styles = StyleSheet.create({
   screen: { paddingBottom: 0 },
   list: { flex: 1 },
-  error: { color: '#dc2626', marginBottom: 8 },
+  count: { marginBottom: 8 },
 });

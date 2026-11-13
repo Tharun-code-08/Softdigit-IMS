@@ -156,6 +156,7 @@ export class PlatformLifecycleMailService {
       entityType: 'company',
       entityId: dedupeEntityId,
       recipient: args.recipient,
+      companyId: args.companyId,
     });
 
     await this.markEnrollment(args.companyId, args.campaignKey, LifecycleCampaignStatus.SENT);
@@ -213,6 +214,7 @@ export class PlatformLifecycleMailService {
       entityType: 'company',
       entityId: args.companyId,
       recipient: args.recipient,
+      companyId: args.companyId,
     });
 
     await this.markEnrollment(args.companyId, 'platform_subscription_welcome', LifecycleCampaignStatus.SENT);

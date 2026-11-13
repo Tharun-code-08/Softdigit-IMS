@@ -2,10 +2,10 @@
 name: Integration Tests
 
 on:
-  # Pushes to main only: PR branches are covered by pull_request, so building
+  # Pushes to deploy only: PR branches are covered by pull_request, so building
   # them on push as well ran every job twice per commit.
   push:
-    branches: [main]
+    branches: [deploy]
   pull_request:
 
 # Least-privilege: this workflow only reads the repository.
@@ -59,6 +59,10 @@ jobs:
       REDIS_PORT: 6379
       EXPORT_STORAGE_DIR: ./storage/exports
       MAIL_TRANSPORT: json
+      # Throwaway key ring for the backup e2e: backups fail closed without one (#348).
+      # Not a real secret.
+      BACKUP_ENCRYPTION_KEYS: '{"ci":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="}'
+      BACKUP_ENCRYPTION_ACTIVE_KEY: ci
       # Every spec boots the whole app in one --runInBand process, so the heap grows about
       # 65 MB per spec. Node's default limit (about 2 GB) was reached at 31 specs.
       NODE_OPTIONS: --max-old-space-size=6144
@@ -98,6 +102,12 @@ jobs:
         run: mkdir -p ./storage/exports ./storage/uploads
       - run: npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
       - run: npx prisma db seed --schema apps/api/prisma/schema.prisma
+      # The migrations must build exactly what schema.prisma describes: otherwise a
+      # new environment differs from the app's model, and `migrate dev` proposes
+      # changes. Exit code 2 = drift; the SQL that would fix it is printed.
+      - name: Schema matches migrations
+        working-directory: apps/api
+        run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script --exit-code
       # Fails if DATABASE_URL is ever pointed at a role that bypasses RLS again.
       - name: Check RLS is enforced for the test connection
         run: |

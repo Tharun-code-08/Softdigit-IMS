@@ -116,16 +116,21 @@ export class PlatformNotificationService {
     let sent = 0;
     for (const to of recipients) {
       if (args.dedupe) {
-        const existing = await this.prisma.emailDeliveryLog.findUnique({
-          where: {
-            templateId_entityType_entityId_recipient: {
-              templateId: args.dedupe.templateId,
-              entityType: args.dedupe.entityType,
-              entityId: args.dedupe.entityId,
-              recipient: to,
+        // Platform rows (no company): visible and writable only with system access,
+        // whichever tenant's request dispatched the notification (#238).
+        const dedupe = args.dedupe;
+        const existing = await TenantContext.runWithSystemAccess(() =>
+          this.prisma.emailDeliveryLog.findUnique({
+            where: {
+              templateId_entityType_entityId_recipient: {
+                templateId: dedupe.templateId,
+                entityType: dedupe.entityType,
+                entityId: dedupe.entityId,
+                recipient: to,
+              },
             },
-          },
-        });
+          }),
+        );
         if (existing) continue;
       }
 
@@ -138,14 +143,18 @@ export class PlatformNotificationService {
       });
 
       if (args.dedupe) {
-        await this.prisma.emailDeliveryLog.create({
-          data: {
-            templateId: args.dedupe.templateId,
-            entityType: args.dedupe.entityType,
-            entityId: args.dedupe.entityId,
-            recipient: to,
-          },
-        });
+        const dedupe = args.dedupe;
+        await TenantContext.runWithSystemAccess(() =>
+          this.prisma.emailDeliveryLog.create({
+            data: {
+              templateId: dedupe.templateId,
+              entityType: dedupe.entityType,
+              entityId: dedupe.entityId,
+              recipient: to,
+              companyId: null,
+            },
+          }),
+        );
       }
       sent += 1;
     }

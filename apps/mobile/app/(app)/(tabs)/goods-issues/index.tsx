@@ -1,9 +1,12 @@
 import { useMemo } from 'react';
-import { FlatList, Pressable, RefreshControl, View, StyleSheet } from 'react-native';
+import { FlatList, Pressable, RefreshControl, StyleSheet } from 'react-native';
 import { Link, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { PermissionGate } from '@/components/PermissionGate';
-import { useGoodsIssues } from '@/hooks/use-goods-issues';
+import { ListSkeleton } from '@/components/ListSkeleton';
+import { ErrorState } from '@/components/ErrorState';
+import { useGoodsIssuesInfinite } from '@/hooks/use-goods-issues';
+import { ListFooterLoader } from '@/components/ListFooterLoader';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { defaultShopId } from '@/lib/shop-scope';
@@ -13,7 +16,8 @@ export default function GoodsIssuesScreen() {
   const user = useAuthStore((s) => s.user);
   const shopId = defaultShopId(user);
   const filters = useMemo(() => ({ shopId: shopId || undefined }), [shopId]);
-  const query = useGoodsIssues(filters);
+  const query = useGoodsIssuesInfinite(filters);
+  const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
   const canCreate = hasPermission(user, 'goods_issue:create');
 
   return (
@@ -21,13 +25,27 @@ export default function GoodsIssuesScreen() {
       <Screen style={{ paddingBottom: 0 }}>
         <Title>Goods issues</Title>
         <FlatList
-          data={query.data ?? []}
+          data={items}
           keyExtractor={(item) => item.id}
           refreshControl={
-            <RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />
+            <RefreshControl
+              refreshing={query.isRefetching && !query.isFetchingNextPage}
+              onRefresh={() => query.refetch()}
+            />
           }
+          onEndReached={() => {
+            if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
+          }}
+          onEndReachedThreshold={0.5}
+          ListFooterComponent={<ListFooterLoader loading={query.isFetchingNextPage} />}
           ListEmptyComponent={
-            <EmptyState message={query.isLoading ? 'Loading…' : 'No goods issues.'} />
+            query.isLoading ? (
+              <ListSkeleton />
+            ) : query.isError ? (
+              <ErrorState message="Could not load goods issues." onRetry={() => query.refetch()} />
+            ) : (
+              <EmptyState message="No goods issues." />
+            )
           }
           renderItem={({ item }) => (
             <Link href={`/goods-issues/${item.id}`} asChild>
@@ -45,7 +63,12 @@ export default function GoodsIssuesScreen() {
           )}
         />
         {canCreate ? (
-          <Pressable style={styles.fab} onPress={() => router.push('/goods-issues/new')}>
+          <Pressable
+            style={styles.fab}
+            onPress={() => router.push('/goods-issues/new')}
+            accessibilityRole="button"
+            accessibilityLabel="New goods issue"
+          >
             <Ionicons name="add" size={28} color="#fff" />
           </Pressable>
         ) : null}

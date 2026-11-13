@@ -24,11 +24,25 @@ export const QuantityStepper: React.FC<QuantityStepperProps> = ({
   };
   return (
     <View style={styles.container}>
-      <TouchableOpacity onPress={decrement} style={styles.button}>
+      <TouchableOpacity
+        onPress={decrement}
+        style={styles.button}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="Decrease quantity"
+        accessibilityState={{ disabled: value <= min }}
+      >
         <Text style={styles.buttonText}>-</Text>
       </TouchableOpacity>
       <Text style={styles.value}>{value}</Text>
-      <TouchableOpacity onPress={increment} style={styles.button}>
+      <TouchableOpacity
+        onPress={increment}
+        style={styles.button}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="Increase quantity"
+        accessibilityState={{ disabled: value >= max }}
+      >
         <Text style={styles.buttonText}>+</Text>
       </TouchableOpacity>
     </View>
@@ -46,9 +60,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
+  // 44pt minimum touch target.
   button: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   buttonText: {
     fontSize: 18,

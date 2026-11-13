@@ -64,7 +64,7 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
-        {!hasPermission(user, 'report:view') ? null : query.isError ? (
+        {!hasPermission(user, 'report:view') ? null : query.isError && !query.data ? (
           <EmptyState message="Could not load dashboard. Pull down to retry." icon="cloud-offline-outline" />
         ) : query.isLoading ? (
           <EmptyState message="Loading dashboard…" />

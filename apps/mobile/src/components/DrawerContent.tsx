@@ -25,8 +25,7 @@ const SECTIONS: { title: string; items: DrawerItem[] }[] = [
     title: 'Overview',
     items: [
       { label: 'Dashboard', icon: 'home-outline', route: '/(app)/(tabs)' },
-      // The Approval Inbox screen still shows sample data; it is hidden until it
-      // is wired to /approvals.
+      { label: 'Approvals', icon: 'checkmark-done-outline', route: '/approvals', feature: 'mobileApprovals' },
     ],
   },
   {
@@ -40,6 +39,7 @@ const SECTIONS: { title: string; items: DrawerItem[] }[] = [
     title: 'Sales',
     items: [
       { label: 'Sales Orders', icon: 'cart-outline', route: '/sales-orders', permission: 'shop:read', feature: 'mobileSalesOrders' },
+      { label: 'Customer Returns', icon: 'return-down-back-outline', route: '/returns' as Href, permission: 'shop:read' },
       { label: 'Invoices', icon: 'receipt-outline', route: '/invoices', permission: 'shop:read', feature: 'mobileInvoices' },
     ],
   },
@@ -56,7 +56,9 @@ const SECTIONS: { title: string; items: DrawerItem[] }[] = [
       { label: 'Warehouses', icon: 'business-outline', route: '/warehouses' as Href, permission: 'shop:read', feature: 'mobileWarehouses' },
       { label: 'Reports', icon: 'bar-chart-outline', route: '/reports', permission: 'report:view', feature: 'mobileReports' },
       { label: 'Print Labels', icon: 'barcode-outline', route: '/barcode-print', permission: 'product:read', feature: 'mobileBarcodePrint' },
-      { label: 'Stock Count', icon: 'clipboard-outline', route: '/stock-count', permission: 'product:read', feature: 'mobileStockCount' },
+      { label: 'Stock Transfers', icon: 'swap-horizontal-outline', route: '/stock-transfers' as Href, permission: 'stock_transfer:read' },
+      { label: 'Damaged Stock', icon: 'warning-outline', route: '/damaged-stock' as Href, permission: 'damage:read' },
+      { label: 'Stock Count', icon: 'clipboard-outline', route: '/stock-count', permission: 'shop:read', feature: 'mobileStockCount' },
       { label: 'Settings', icon: 'settings-outline', route: '/settings' },
       { label: 'Sync status', icon: 'sync-outline', route: '/sync-status' as Href },
     ],

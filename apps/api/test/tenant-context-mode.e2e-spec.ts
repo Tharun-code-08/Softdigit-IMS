@@ -1,6 +1,7 @@
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
+import { restoreExplicitEnv } from './helpers/e2e-env';
 
 /** A Prisma query outside any TenantContext: RLS bypassed in log mode, no access in strict mode (#239). */
 describe('TENANT_CONTEXT_MODE (e2e)', () => {
@@ -10,6 +11,9 @@ describe('TENANT_CONTEXT_MODE (e2e)', () => {
   const client = async (mode: string | undefined) => {
     if (mode === undefined) delete process.env.TENANT_CONTEXT_MODE;
     else process.env.TENANT_CONTEXT_MODE = mode;
+    // load-env (imported by the bootstrap) overrides env from .env files; put the
+    // explicit test DATABASE_URL back so this client never reaches a .env database.
+    restoreExplicitEnv();
     const prisma = new PrismaService();
     await prisma.$connect();
     clients.push(prisma);

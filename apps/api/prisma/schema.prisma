@@ -415,6 +415,8 @@ model Company {
   updatedById             String?            @map("updated_by") @db.Uuid
 
   brandingProfile           BrandingProfile?              @relation("CompanyBrandingProfile", fields: [brandingProfileId], references: [id])
+  ownedBrandingProfiles     BrandingProfile[]             @relation("BrandingProfileCompany")
+  emailDeliveryLogs         EmailDeliveryLog[]
   shops                     Shop[]
   suppliers                 Supplier[]
   products                  Product[]
@@ -689,7 +691,11 @@ model BrandingProfile {
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById       String?  @map("created_by") @db.Uuid
   updatedById       String?  @map("updated_by") @db.Uuid
+  /// Owning company (#238): RLS scopes profiles to it. Set on create; NULL only for a
+  /// profile no company or shop points at, which only system access sees.
+  companyId         String?  @map("company_id") @db.Uuid
 
+  company         Company?     @relation("BrandingProfileCompany", fields: [companyId], references: [id], onDelete: SetNull)
   companyOwners   Company[]    @relation("CompanyBrandingProfile")
   shopOwners      Shop[]       @relation("ShopBrandingProfile")
   logoAsset       MediaAsset?  @relation("LogoAsset", fields: [logoAssetId], references: [id])
@@ -699,6 +705,7 @@ model BrandingProfile {
   letterheadAsset MediaAsset?  @relation("LetterheadAsset", fields: [letterheadAssetId], references: [id])
   mediaAssets     MediaAsset[] @relation("ProfileMediaAssets")
 
+  @@index([companyId])
   @@map("branding_profiles")
 }
 
@@ -1250,7 +1257,7 @@ model Product {
   id               String         @id @default(uuid()) @db.Uuid
   /// Values of published custom fields (spec §4.5). Null until a field is set.
   customFields     Json?          @map("custom_fields")
-  productCode      String         @unique @map("product_code")
+  productCode      String         @map("product_code")
   description      String
   uom              String
   category         String
@@ -1271,11 +1278,11 @@ model Product {
   updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById      String?        @map("created_by") @db.Uuid
   updatedById      String?        @map("updated_by") @db.Uuid
-  /// Owning tenant (#241). Nullable until the backfill is verified; then required
-  /// and product codes become unique per company.
-  companyId        String?        @map("company_id") @db.Uuid
+  /// Owning tenant (#241). Product codes are unique per company, and RLS scopes
+  /// products to it.
+  companyId        String         @map("company_id") @db.Uuid
 
-  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  company Company  @relation(fields: [companyId], references: [id])
 
   plants                 ProductPlant[]
   specifications         ProductSpecification[]
@@ -1302,7 +1309,7 @@ model Product {
   stockCountItems StockCountItem[] @relation("ProductStockCountItems")
   lowStockAlerts  LowStockAlert[]
 
-  @@index([companyId])
+  @@unique([companyId, productCode])
   @@index([customFields(ops: JsonbPathOps)], map: "products_custom_fields_idx", type: Gin)
   @@map("products")
 }
@@ -1472,10 +1479,10 @@ model StoreClosingSession {
   rejectionReason String? @map("rejection_reason")
   completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  shop Shop @relation(fields: [shopId], references: [id])
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: NoAction)
 
   @@unique([shopId, closingDate])
   @@index([companyId, status, closingDate])
@@ -1511,6 +1518,7 @@ model StockCountSession {
   /// Numbers come from a per-shop document series (STC), so they repeat across shops.
   @@unique([shopId, sessionNumber])
   @@index([shopId])
+  @@index([shopId, status])
   @@map("stock_count_sessions")
 }
 
@@ -2194,8 +2202,14 @@ model EmailDeliveryLog {
   sentAt     DateTime @default(now()) @map("sent_at") @db.Timestamptz(6)
   clickCount Int      @default(0) @map("click_count")
   openCount  Int      @default(0) @map("open_count")
+  /// Company the mail was sent for (#238): RLS scopes the log to it. NULL for platform
+  /// mail (admin alerts), which only system access sees.
+  companyId  String?  @map("company_id") @db.Uuid
+
+  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
 
   @@unique([templateId, entityType, entityId, recipient], map: "email_delivery_log_template_entity_recipient_key")
+  @@index([companyId])
   @@map("email_delivery_log")
 }
 
@@ -3758,7 +3772,7 @@ model NotificationSubscription {
 /// separate from authentication sessions: it can only narrow an operator's
 /// permissions and it always expires or is revoked.
 model SupportSession {
-  id                   String               @id @default(uuid()) @db.Uuid
+  id                   String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   companyId            String               @map("company_id") @db.Uuid
   operatorId           String               @map("operator_id") @db.Uuid
   status               SupportSessionStatus @default(PENDING_APPROVAL)
@@ -3794,7 +3808,7 @@ model SupportSession {
 /// Append-only evidence for the lifecycle and diagnostic actions performed
 /// through a support session. Request metadata is captured before redaction.
 model SupportSessionAction {
-  id               String   @id @default(uuid()) @db.Uuid
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   supportSessionId String   @map("support_session_id") @db.Uuid
   companyId        String   @map("company_id") @db.Uuid
   actorId          String?  @map("actor_id") @db.Uuid
@@ -3805,7 +3819,7 @@ model SupportSessionAction {
   metadata         Json?
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  session SupportSession @relation(fields: [supportSessionId], references: [id], onDelete: Restrict)
+  session SupportSession @relation(fields: [supportSessionId], references: [id], onDelete: Restrict, map: "support_session_actions_session_id_fkey")
   company Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
   actor   User?          @relation(fields: [actorId], references: [id], onDelete: Restrict)
 
@@ -5103,7 +5117,7 @@ model IntegrationLink {
   externalId   String   @map("external_id")
   detail       Json     @default("{}")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   company    Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
   connection IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)

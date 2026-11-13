@@ -11,6 +11,7 @@ export function getApiErrorMessage(error: unknown, fallback = 'Something went wr
   const ax = error as AxiosError<ApiErrorBody>;
 
   if (!ax.response && (ax.code === 'ERR_NETWORK' || ax.message === 'Network Error')) {
+    if (!__DEV__) return 'Cannot reach the server. Check your internet connection and try again.';
     const origin = getApiOrigin();
     const hint =
       origin.includes('localhost') || origin.includes('127.0.0.1')

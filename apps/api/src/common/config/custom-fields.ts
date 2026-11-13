@@ -20,6 +20,12 @@ export const CUSTOM_FIELD_TYPES = ['text', 'number', 'date', 'boolean', 'select'
 export type CustomFieldType = (typeof CUSTOM_FIELD_TYPES)[number];
 
 const FIELD_KEY = /^[a-z][a-z0-9_]{1,39}$/;
+/**
+ * Active custom fields allowed per module. Every tenant request resolves the published
+ * snapshot, and every record write validates against these definitions, so the
+ * count must stay bounded however the fields arrive (create, restore, import).
+ */
+export const MAX_CUSTOM_FIELDS_PER_MODULE = 100;
 const OPTION_TYPES: readonly CustomFieldType[] = ['select', 'multiselect'];
 const MAX_PATTERN_LENGTH = 200;
 /** A repeated group that itself repeats, such as (a+)+: the shape behind catastrophic backtracking. */

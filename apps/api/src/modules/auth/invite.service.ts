@@ -13,6 +13,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { SubscriptionService } from '../billing/subscription.service';
 import { AuthService, type LoginContext } from './auth.service';
 import { InviteAcceptDto } from './dto/invite-accept.dto';
+import { assertNotPlatformAdminEmail } from '../platform/platform-admin.util';
 
 @Injectable()
 export class InviteService {
@@ -112,6 +113,9 @@ export class InviteService {
 
   async accept(dto: InviteAcceptDto, ctx: LoginContext) {
     const invite = await this.findValidInvite(dto.token);
+    // Also covers invitations issued before this check existed, or before the
+    // address was added to PLATFORM_ADMIN_EMAILS.
+    assertNotPlatformAdminEmail(invite.email, this.config);
 
     const existing = await this.prisma.user.findUnique({
       where: { email: invite.email },

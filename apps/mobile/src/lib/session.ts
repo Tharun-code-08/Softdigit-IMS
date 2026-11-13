@@ -1,11 +1,30 @@
-import { applyAccessToken, extractMobileAuthPayload, api } from '@/api/client';
+import { applyAccessToken, extractMobileAuthPayload, api, refreshSessionOnce } from '@/api/client';
 import { clearSession, loadSession, saveSession } from '@/lib/secure-storage';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
-import { useNotificationStore } from '@/store/notificationStore';
-import { clearQueryCache } from '@/lib/query-client';
+import { clearLocalSession } from '@/lib/session-cleanup';
+import { disableBiometric } from '@/lib/biometric';
 import { unregisterCurrentDevice } from '@/lib/device-info';
+import { extractMfaChallenge, type MfaChallenge, type MfaFactor } from '@/lib/mfa';
 
-export async function bootstrapSession(): Promise<void> {
+export type { MfaChallenge } from '@/lib/mfa';
+
+let bootstrapPromise: Promise<void> | null = null;
+
+/**
+ * Restores the stored session at app start. Safe to call more than once: a
+ * remount of the root layout joins the run already in progress instead of
+ * starting a second refresh with the same (single-use) refresh token.
+ */
+export function bootstrapSession(): Promise<void> {
+  if (!bootstrapPromise) {
+    bootstrapPromise = runBootstrap().finally(() => {
+      bootstrapPromise = null;
+    });
+  }
+  return bootstrapPromise;
+}
+
+async function runBootstrap(): Promise<void> {
   const { accessToken, refreshToken, userJson } = await loadSession();
   if (!accessToken || !refreshToken || !userJson) {
     useAuthStore.getState().setInitialized(true);
@@ -22,41 +41,54 @@ export async function bootstrapSession(): Promise<void> {
   useAuthStore.getState().setSession(accessToken, refreshToken, user);
   applyAccessToken(accessToken);
   try {
-    const res = await api.post('/auth/mobile/refresh', { refreshToken });
-    const refreshed = extractMobileAuthPayload(res.data);
-    if (refreshed) {
-      useAuthStore.getState().setSession(refreshed.accessToken, refreshed.refreshToken, refreshed.user);
-      applyAccessToken(refreshed.accessToken);
-      await saveSession(
-        refreshed.accessToken,
-        refreshed.refreshToken,
-        JSON.stringify(refreshed.user),
-      );
-    }
+    // Stores and persists the rotated tokens itself.
+    await refreshSessionOnce();
   } catch (err) {
     // Offline or a server error keeps the stored session; only a rejected
     // refresh token signs the user out.
     const status = (err as { response?: { status?: number } }).response?.status;
     if (status === 401 || status === 403) {
       applyAccessToken(null);
-      useAuthStore.getState().clear();
-      useNotificationStore.getState().clearNotifications();
-      await clearQueryCache();
-      await clearSession();
+      await clearLocalSession();
     }
   }
   useAuthStore.getState().setInitialized(true);
 }
 
-export async function loginWithCredentials(email: string, password: string, companyCode?: string): Promise<void> {
-  const res = await api.post('/auth/mobile/login', { email, password, companyCode });
-  const auth = extractMobileAuthPayload(res.data);
+export type LoginResult = { status: 'signed-in' } | { status: 'mfa-required'; challenge: MfaChallenge };
+
+async function storeSignedInSession(payload: unknown): Promise<void> {
+  const auth = extractMobileAuthPayload(payload);
   if (!auth) throw new Error('Unexpected login response');
   useAuthStore.getState().setSession(auth.accessToken, auth.refreshToken, auth.user);
   applyAccessToken(auth.accessToken);
   await saveSession(auth.accessToken, auth.refreshToken, JSON.stringify(auth.user));
   // Device + push registration runs from useNotificationSetup once the
   // authenticated app shell mounts (it needs a push token).
+}
+
+export async function loginWithCredentials(
+  email: string,
+  password: string,
+  companyCode?: string,
+): Promise<LoginResult> {
+  const res = await api.post('/auth/mobile/login', { email, password, companyCode });
+  const challenge = extractMfaChallenge(res.data);
+  if (challenge) return { status: 'mfa-required', challenge };
+  await storeSignedInSession(res.data);
+  return { status: 'signed-in' };
+}
+
+/**
+ * Finish a two-step sign-in with a 6-digit authenticator code or a backup code.
+ * The native route returns the refresh token in the body (no cookies).
+ */
+export async function completeMfaLogin(
+  challengeToken: string,
+  factor: MfaFactor,
+): Promise<void> {
+  const res = await api.post('/auth/mobile/mfa/login/verify', { challengeToken, ...factor });
+  await storeSignedInSession(res.data);
 }
 
 export async function logoutSession(): Promise<void> {
@@ -72,9 +104,9 @@ export async function logoutSession(): Promise<void> {
     // ignore revoke errors
   }
   applyAccessToken(null);
-  useAuthStore.getState().clear();
   // Cached company data and notifications belong to the user signing out.
-  useNotificationStore.getState().clearNotifications();
-  await clearQueryCache();
-  await clearSession();
+  await clearLocalSession();
+  // A deliberate sign-out also forgets the biometric sign-in, so the next
+  // person on a shared handset cannot use it to get back into this account.
+  await disableBiometric();
 }

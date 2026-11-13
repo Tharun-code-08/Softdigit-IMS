@@ -170,6 +170,7 @@ export class PaymentReminderProcessor extends WorkerHost {
           entityType: 'invoice',
           entityId: invoice.id,
           recipient,
+          companyId: invoice.shop.companyId,
         });
         sent += 1;
       }

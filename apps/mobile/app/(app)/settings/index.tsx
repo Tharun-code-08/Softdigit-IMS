@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import { ScrollView, View, StyleSheet, Alert } from 'react-native';
+import { disableBiometric, isBiometricEnabled } from '@/lib/biometric';
 import { router, type Href } from 'expo-router';
 import Constants from 'expo-constants';
 import { useAuthStore } from '@/store/authStore';
@@ -6,10 +8,20 @@ import { logoutSession } from '@/lib/session';
 import { hasPermission } from '@/lib/permissions';
 import { Screen, Title, Subtitle, Card, Muted, Button } from '@/components/ui';
 import { DetailField } from '@/components/DetailField';
-import { colors, spacing } from '@/theme';
+import { spacing } from '@/theme';
 
 export default function SettingsScreen() {
   const user = useAuthStore((s) => s.user);
+  const [biometricOn, setBiometricOn] = useState(false);
+
+  useEffect(() => {
+    void isBiometricEnabled().then(setBiometricOn);
+  }, []);
+
+  async function handleDisableBiometric() {
+    await disableBiometric();
+    setBiometricOn(false);
+  }
 
   async function handleSignOut() {
     Alert.alert('Sign out', 'Leave this session?', [
@@ -64,6 +76,11 @@ export default function SettingsScreen() {
             variant="secondary"
             onPress={() => router.push('/settings/devices' as Href)}
           />
+          {biometricOn ? (
+            <Button label="Turn off biometric login" variant="secondary" onPress={handleDisableBiometric} />
+          ) : (
+            <Muted>Biometric login is off. You can turn it on the next time you sign in.</Muted>
+          )}
         </Card>
 
         {hasPermission(user, 'product:read') ? (

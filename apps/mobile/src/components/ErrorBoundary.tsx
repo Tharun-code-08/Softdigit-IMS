@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { QueryErrorResetBoundary } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, spacing, typography } from '@/theme';
+import { reportError } from '@/lib/error-reporting';
 
 interface Props {
   children: ReactNode;
@@ -21,6 +22,10 @@ class ErrorBoundaryInner extends Component<Props & { onReset: () => void }, Stat
     return { hasError: true, error };
   }
 
+  componentDidCatch(error: Error, info: { componentStack?: string | null }) {
+    reportError(error, { source: 'boundary', context: { componentStack: info.componentStack ?? undefined } });
+  }
+
   reset = () => {
     this.props.onReset();
     this.setState({ hasError: false, error: null });
@@ -33,7 +38,10 @@ class ErrorBoundaryInner extends Component<Props & { onReset: () => void }, Stat
           <Ionicons name="warning-outline" size={48} color={colors.danger} />
           <Text style={styles.title}>Something went wrong</Text>
           <Text style={styles.message}>
-            {this.props.fallbackMessage ?? this.state.error?.message ?? 'An unexpected error occurred.'}
+            {this.props.fallbackMessage ??
+              // Raw error text helps while developing; users get a plain sentence.
+              (__DEV__ ? this.state.error?.message : undefined) ??
+              'An unexpected error occurred. Try again, and restart the app if it keeps happening.'}
           </Text>
           <Pressable style={styles.button} onPress={this.reset}>
             <Text style={styles.buttonText}>Try again</Text>
