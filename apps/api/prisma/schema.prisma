@@ -460,6 +460,9 @@ model Company {
   userPreferences        UserPreference[]
   regionalSettings       TenantRegionalSettings?
   configVersions         ConfigVersion[]
+  templateInstallations  TemplateInstallation[]
+  templateUpdateHistory  TemplateUpdateHistory[]
+  ownedIndustryTemplates IndustryTemplate[] @relation("IndustryTemplateOwner")
 
   // Declarative tenant extensions (#196)
   tenantExtensions          TenantExtension[]
@@ -4930,6 +4933,76 @@ model ConfigVersion {
 
   @@unique([companyId, version])
   @@map("config_versions")
+}
+
+model IndustryTemplate {
+  id              String                 @id @default(uuid()) @db.Uuid
+  ownerCompanyId  String?                @map("owner_company_id") @db.Uuid
+  templateKey     String                 @map("template_key")
+  label           String
+  industry        String
+  visibility      String                 @default("GLOBAL")
+  duplicatedFromId String?               @map("duplicated_from_id") @db.Uuid
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  ownerCompany    Company?               @relation("IndustryTemplateOwner", fields: [ownerCompanyId], references: [id], onDelete: Cascade)
+  duplicatedFrom  IndustryTemplate?      @relation("IndustryTemplateDuplicate", fields: [duplicatedFromId], references: [id], onDelete: SetNull)
+  duplicates      IndustryTemplate[]     @relation("IndustryTemplateDuplicate")
+  versions        TemplateVersion[]
+  installations   TemplateInstallation[]
+
+  @@unique([ownerCompanyId, templateKey])
+  @@index([visibility, templateKey])
+  @@map("industry_templates")
+}
+
+model TemplateVersion {
+  id          String          @id @default(uuid()) @db.Uuid
+  templateId  String          @map("template_id") @db.Uuid
+  version     Int
+  package     Json
+  status      String          @default("PUBLISHED")
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  publishedAt DateTime?       @map("published_at") @db.Timestamptz(6)
+  template    IndustryTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  installations TemplateInstallation[]
+
+  @@unique([templateId, version])
+  @@index([templateId, status, version])
+  @@map("template_versions")
+}
+
+model TemplateInstallation {
+  id             String             @id @default(uuid()) @db.Uuid
+  companyId      String             @map("company_id") @db.Uuid
+  templateId     String             @map("template_id") @db.Uuid
+  versionId      String             @map("version_id") @db.Uuid
+  installedAt    DateTime           @default(now()) @map("installed_at") @db.Timestamptz(6)
+  installedBy    String             @map("installed_by") @db.Uuid
+  status         String             @default("DRAFT_APPLIED") @map("status")
+  company        Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  template       IndustryTemplate   @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  version        TemplateVersion    @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  history        TemplateUpdateHistory[]
+
+  @@unique([companyId, templateId])
+  @@index([companyId, installedAt])
+  @@map("template_installations")
+}
+
+model TemplateUpdateHistory {
+  id             String             @id @default(uuid()) @db.Uuid
+  companyId      String             @map("company_id") @db.Uuid
+  installationId String             @map("installation_id") @db.Uuid
+  fromVersionId  String?            @map("from_version_id") @db.Uuid
+  toVersionId    String             @map("to_version_id") @db.Uuid
+  acceptedPaths  Json               @map("accepted_paths")
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  company        Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  installation   TemplateInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt])
+  @@map("template_update_history")
 }
 
 model UserPreference {
