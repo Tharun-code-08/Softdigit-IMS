@@ -3,7 +3,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 
-const INTERNAL_PREFIXES = ['tenant-quota-', 'tenant-rate-', 'tenant-operational-alerts-', 'tenant-usage-', 'storage-ledger-'];
+const INTERNAL_PREFIXES = ['dashboard-layout-', 'tenant-quota-', 'tenant-rate-', 'tenant-operational-alerts-', 'tenant-usage-', 'storage-ledger-'];
 
 @Injectable()
 export class CompanySettingsService {
