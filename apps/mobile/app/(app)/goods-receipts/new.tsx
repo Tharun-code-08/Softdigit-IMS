@@ -16,7 +16,7 @@ import { useAuthStore } from '@/store/authStore';
 import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useDebounce } from '@/hooks/use-debounce';
-import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, Title, colors } from '@/components/ui';
+import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, Title, colors, KeyboardAvoider } from '@/components/ui';
 import { spacing } from '@/theme';
 import { isValidDateString, localDateString } from '@/lib/local-date';
 import { draftKey } from '@/lib/form-draft';
@@ -358,6 +358,7 @@ export default function NewGoodsReceiptScreen() {
   return (
     <PermissionGate permission="goods_receipt:create">
       <Screen>
+        <KeyboardAvoider resetKey={scannerOpen}>
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <Title>{po ? `Receive against ${po.poNumber}` : 'New goods receipt'}</Title>
           {draft.restored ? (
@@ -542,6 +543,7 @@ export default function NewGoodsReceiptScreen() {
             disabled={!poReceivable}
           />
         </ScrollView>
+        </KeyboardAvoider>
 
         <BarcodeScanner
           visible={scannerOpen}
