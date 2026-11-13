@@ -1,74 +1,197 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  addScannedItem,
-  calculateVariance,
-  createSession,
-  fetchSessions,
-  getSessionDetails,
-  postAdjustment,
-  type CountLineItem,
-} from '@/api/stockCount';
+import { api } from '@/api/client';
+import { unwrapData } from '@/lib/envelope';
+import { dashboardKeys, productKeys } from '@/lib/query-keys';
+
+/**
+ * Stock counts use the API's stocktake workflow:
+ * DRAFT -> COUNTING (after the first saved count) -> PENDING_APPROVAL
+ * (submitted) -> APPROVED -> POSTED, or REJECTED by the approver. A rejected
+ * count can be submitted again but not recounted.
+ */
+export type StocktakeStatus = 'DRAFT' | 'COUNTING' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'POSTED' | string;
+/** Quantities can still be entered. */
+export function isCountable(status: StocktakeStatus): boolean {
+  return status === 'DRAFT' || status === 'COUNTING';
+}
+
+/** Can be sent (or sent again) for approval. */
+export function isSubmittable(status: StocktakeStatus): boolean {
+  return isCountable(status) || status === 'REJECTED';
+}
+
+export type CountType = 'FULL' | 'CYCLE' | 'CATEGORY' | 'PRODUCT';
+
+export type StocktakeItem = {
+  id: string;
+  productId: string;
+  productCode: string;
+  description: string;
+  countedQty: number;
+  expectedQty: number;
+  /** False until someone saves a count for the line. The API stores 0 for uncounted lines. */
+  counted: boolean;
+  varianceReason?: string | null;
+};
+
+export type Stocktake = {
+  id: string;
+  sessionNumber: string;
+  status: StocktakeStatus;
+  countType: CountType;
+  categoryFilter?: string | null;
+  shopId: string;
+  remarks?: string | null;
+  approvalAssigneeId?: string | null;
+  assignedCounterIds: string[];
+  startedById?: string | null;
+  rejectionReason?: string | null;
+  createdAt: string;
+  submittedAt?: string | null;
+  postedAt?: string | null;
+  items: StocktakeItem[];
+};
 
 export const stockCountKeys = {
   all: ['stock-count'] as const,
-  sessions: () => [...stockCountKeys.all, 'sessions'] as const,
-  items: (sessionId: string) => [...stockCountKeys.all, 'items', sessionId] as const,
-  variance: (sessionId: string) => [...stockCountKeys.all, 'variance', sessionId] as const,
+  list: () => [...stockCountKeys.all, 'list'] as const,
+  approvers: () => [...stockCountKeys.all, 'approvers'] as const,
 };
 
-export function useStockCountSessions() {
+const num = (value: unknown): number => {
+  const n = Number(value ?? 0);
+  return Number.isFinite(n) ? n : 0;
+};
+
+function toStocktake(r: Record<string, unknown>): Stocktake {
+  return {
+    id: String(r.id ?? ''),
+    sessionNumber: String(r.sessionNumber ?? ''),
+    status: String(r.status ?? 'DRAFT'),
+    countType: (r.countType as CountType) ?? 'FULL',
+    categoryFilter: (r.categoryFilter as string) ?? null,
+    shopId: String(r.shopId ?? ''),
+    remarks: (r.remarks as string) ?? null,
+    approvalAssigneeId: (r.approvalAssigneeId as string) ?? null,
+    assignedCounterIds: Array.isArray(r.assignedCounterIds) ? (r.assignedCounterIds as string[]) : [],
+    startedById: (r.startedById as string) ?? null,
+    rejectionReason: (r.rejectionReason as string) ?? null,
+    createdAt: String(r.createdAt ?? ''),
+    submittedAt: (r.submittedAt as string) ?? null,
+    postedAt: (r.postedAt as string) ?? null,
+    items: Array.isArray(r.items)
+      ? (r.items as Record<string, unknown>[]).map((item) => {
+          const product = (item.product ?? {}) as { productCode?: string; description?: string };
+          return {
+            id: String(item.id ?? ''),
+            productId: String(item.productId ?? ''),
+            productCode: String(product.productCode ?? ''),
+            description: String(product.description ?? ''),
+            countedQty: num(item.countedQty),
+            expectedQty: num(item.expectedQty),
+            counted: item.countedById != null,
+            varianceReason: (item.varianceReason as string) ?? null,
+          };
+        })
+      : [],
+  };
+}
+
+/** Counted and uncounted line totals, and how many counted lines differ from the system quantity. */
+export function countProgress(items: StocktakeItem[]): { total: number; counted: number; uncounted: number; variances: number } {
+  const counted = items.filter((item) => item.counted).length;
+  return {
+    total: items.length,
+    counted,
+    uncounted: items.length - counted,
+    variances: items.filter((item) => item.counted && item.countedQty !== item.expectedQty).length,
+  };
+}
+
+export function useStocktakes(shopId?: string) {
   return useQuery({
-    queryKey: stockCountKeys.sessions(),
-    queryFn: fetchSessions,
+    queryKey: [...stockCountKeys.list(), shopId ?? 'all'],
+    queryFn: async () => {
+      const rows = unwrapData<unknown>((await api.get('/stocktakes', { params: shopId ? { shop_id: shopId } : {} })).data);
+      return Array.isArray(rows) ? rows.map((row) => toStocktake(row as Record<string, unknown>)) : [];
+    },
+    staleTime: 10_000,
   });
 }
 
-export function useCreateStockCountSession() {
-  const queryClient = useQueryClient();
+/** One stocktake, taken from the list (the API has no single-stocktake endpoint). */
+export function useStocktake(id: string) {
+  const list = useStocktakes();
+  return { ...list, data: list.data?.find((s) => s.id === id) };
+}
+
+export type CreateStocktakePayload = {
+  countType: CountType;
+  categoryFilter?: string;
+  approvalAssigneeId: string;
+  remarks?: string;
+};
+
+function useStocktakeMutation<TArgs>(run: (args: TArgs) => Promise<unknown>, touchesStock = false) {
+  const qc = useQueryClient();
   return useMutation({
-    mutationFn: createSession,
+    mutationFn: run,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: stockCountKeys.sessions() });
+      void qc.invalidateQueries({ queryKey: stockCountKeys.list() });
+      if (touchesStock) {
+        void qc.invalidateQueries({ queryKey: productKeys.all });
+        void qc.invalidateQueries({ queryKey: dashboardKeys.all });
+      }
     },
   });
 }
 
-export function useStockCountItems(sessionId: string) {
+export function useCreateStocktake() {
+  return useStocktakeMutation(async (payload: CreateStocktakePayload & { counterId: string }) => {
+    const { counterId, ...rest } = payload;
+    const res = await api.post('/stocktakes', { ...rest, assignedCounterIds: [counterId] });
+    return toStocktake(unwrapData<Record<string, unknown>>(res.data));
+  }) as ReturnType<typeof useMutation<Stocktake, unknown, CreateStocktakePayload & { counterId: string }>>;
+}
+
+export function useCountItem() {
+  return useStocktakeMutation(
+    async ({ stocktakeId, itemId, countedQty }: { stocktakeId: string; itemId: string; countedQty: number }) =>
+      api.patch(`/stocktakes/${stocktakeId}/items/${itemId}`, { countedQty }),
+  );
+}
+
+export function useSubmitStocktake() {
+  return useStocktakeMutation(async (id: string) => api.post(`/stocktakes/${id}/submit`));
+}
+
+export function useApproveStocktake() {
+  return useStocktakeMutation(async (id: string) => api.post(`/stocktakes/${id}/approve`));
+}
+
+export function useRejectStocktake() {
+  return useStocktakeMutation(async ({ id, reason }: { id: string; reason: string }) =>
+    api.post(`/stocktakes/${id}/reject`, { reason }),
+  );
+}
+
+export function usePostStocktake() {
+  return useStocktakeMutation(async (id: string) => api.post(`/stocktakes/${id}/post`), true);
+}
+
+export type Approver = { id: string; name: string; email: string };
+
+/** Active users who could approve a count. Needs the user-management permission on the API. */
+export function useApprovers(enabled: boolean) {
   return useQuery({
-    queryKey: stockCountKeys.items(sessionId),
-    queryFn: () => getSessionDetails(sessionId),
-    enabled: !!sessionId,
-  });
-}
-
-export function useAddScannedItem(sessionId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ barcode, qty }: { barcode: string; qty?: number }) =>
-      addScannedItem(sessionId, barcode, qty),
-    onSuccess: (item: CountLineItem) => {
-      queryClient.setQueryData<CountLineItem[]>(stockCountKeys.items(sessionId), (prev) => {
-        const rest = (prev ?? []).filter((it) => it.barcode !== item.barcode);
-        return [...rest, item];
-      });
-    },
-  });
-}
-
-export function useStockCountVariance(sessionId: string) {
-  return useQuery({
-    queryKey: stockCountKeys.variance(sessionId),
-    queryFn: () => calculateVariance(sessionId),
-    enabled: !!sessionId,
-  });
-}
-
-export function usePostAdjustment(sessionId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => postAdjustment(sessionId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: stockCountKeys.all });
+    queryKey: stockCountKeys.approvers(),
+    enabled,
+    queryFn: async () => {
+      const payload = unwrapData<unknown>((await api.get('/users')).data);
+      const rows = Array.isArray(payload) ? payload : ((payload as { items?: unknown[] })?.items ?? []);
+      return (rows as Record<string, unknown>[])
+        .filter((u) => u.isActive !== false && !u.deletedAt)
+        .map((u): Approver => ({ id: String(u.id), name: String(u.name ?? ''), email: String(u.email ?? '') }));
     },
   });
 }

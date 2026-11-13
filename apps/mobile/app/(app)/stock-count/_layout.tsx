@@ -1,7 +1,10 @@
-import { Stack } from 'expo-router';
+import { Redirect, Stack } from 'expo-router';
+import { features } from '@/lib/feature-flags';
 import { colors } from '@/theme';
 
 export default function StockCountLayout() {
+  if (!features.mobileStockCount) return <Redirect href="/(app)/(tabs)" />;
+
   return (
     <Stack
       screenOptions={{
@@ -10,9 +13,9 @@ export default function StockCountLayout() {
       }}
     >
       <Stack.Screen name="index" options={{ title: 'Stock Count' }} />
-      <Stack.Screen name="[sessionId]/index" options={{ title: 'Count Session' }} />
-      <Stack.Screen name="[sessionId]/review" options={{ title: 'Variance Review' }} />
-      <Stack.Screen name="[sessionId]/result" options={{ title: 'Adjustment Posted' }} />
+      <Stack.Screen name="new" options={{ title: 'New Count' }} />
+      <Stack.Screen name="[sessionId]/index" options={{ title: 'Count' }} />
+      <Stack.Screen name="[sessionId]/review" options={{ title: 'Review' }} />
     </Stack>
   );
 }
