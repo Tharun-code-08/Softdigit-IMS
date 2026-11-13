@@ -8,7 +8,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
-import { assertShopScope, requireCompanyId, shopIdsForUser, shopListWhere } from '../../common/utils/shop-scope';
+import { assertShopScope, requireCompanyId, isShopScopedRole, shopIdsForUser, shopListWhere } from '../../common/utils/shop-scope';
 import { SubscriptionService } from '../billing/subscription.service';
 import { StockService } from '../stock/stock.service';
 import { effectiveCurrentStockExpr } from '../stock/effective-current-stock';
@@ -50,6 +50,12 @@ export class ReportsService {
   }
 
   private async resolveShopIds(user: RequestUser, shopId?: string): Promise<string[]> {
+    requireCompanyId(user);
+    if (isShopScopedRole(user.role)) {
+      if (!user.shopId) throw new ForbiddenException('Store assignment is required');
+      if (shopId) assertShopScope(user, shopId);
+      return [user.shopId];
+    }
     if (shopId) {
       assertShopScope(user, shopId);
       return [shopId];
@@ -66,7 +72,462 @@ export class ReportsService {
     if (shopId) {
       return { ...shopListWhere(user), id: shopId };
     }
+    if (user.tenantShopIds?.length && !isShopScopedRole(user.role)) {
+      return { AND: [shopListWhere(user), { id: { in: user.tenantShopIds } }] };
+    }
     return shopListWhere(user);
+  }
+
+  /**
+   * Per-store, per-currency comparison. Currencies are never mixed: sales,
+   * returns and purchasing rows are keyed by (store, currency). Inventory
+   * valuation holds no currency and is therefore reported separately from the
+   * currency-carrying facts. Credits without an invoice link stay unknown in
+   * currency and are shown as UNLINKED rather than guessed.
+   */
+  async storeComparison(user: RequestUser, filters: { date_from?: string; date_to?: string }) {
+    await this.assertReportsAllowed(user);
+    const ids = await this.resolveShopIds(user);
+    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const scope = Prisma.sql`ARRAY[${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
+    const stockQty = Prisma.raw(`(${effectiveCurrentStockExpr('ss')})`);
+
+    const [rows, valuation] = await Promise.all([
+      this.prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
+        WITH invoices AS (
+          SELECT shop_id, currency, COUNT(*)::int transactions, SUM(total_value) sales,
+            SUM(discount_amount) discounts, SUM(tax_amount) tax
+          FROM invoice_header WHERE shop_id=ANY(${scope}) AND status NOT IN ('DRAFT','VOID')
+            AND invoice_date BETWEEN ${from} AND ${to}
+          GROUP BY shop_id,currency
+        ), credits AS (
+          SELECT c.shop_id,COALESCE(i.currency,'UNLINKED') currency,SUM(c.amount) returns
+          FROM credit_notes c LEFT JOIN invoice_header i ON i.id=c.invoice_id
+          WHERE c.shop_id=ANY(${scope}) AND c.status IN ('ISSUED','APPLIED')
+            AND c.credit_date BETWEEN ${from} AND ${to} GROUP BY c.shop_id,COALESCE(i.currency,'UNLINKED')
+        ), purchasing AS (
+          SELECT shop_id,currency,COUNT(*)::int purchase_orders,SUM(total_value) purchasing
+          FROM purchase_order_header WHERE shop_id=ANY(${scope}) AND status NOT IN ('DRAFT','CANCELLED')
+            AND po_date BETWEEN ${from} AND ${to} GROUP BY shop_id,currency
+        ), keys AS (
+          SELECT shop_id,currency FROM invoices
+          UNION SELECT shop_id,currency FROM credits
+          UNION SELECT shop_id,currency FROM purchasing
+        )
+        SELECT k.shop_id, sh.shop_name, k.currency,
+          COALESCE(i.transactions,0) transactions,
+          COALESCE(i.sales,0) gross_sales,
+          COALESCE(i.sales,0)-COALESCE(c.returns,0) net_sales,
+          COALESCE(i.discounts,0) discounts, COALESCE(i.tax,0) tax,
+          COALESCE(c.returns,0) returns,
+          CASE WHEN COALESCE(i.transactions,0)>0 THEN COALESCE(i.sales,0)/i.transactions ELSE 0 END average_bill,
+          COALESCE(p.purchasing,0) purchasing, COALESCE(p.purchase_orders,0) purchase_orders
+        FROM keys k
+        JOIN shops sh ON sh.id=k.shop_id
+        LEFT JOIN invoices i ON i.shop_id=k.shop_id AND i.currency=k.currency
+        LEFT JOIN credits c ON c.shop_id=k.shop_id AND c.currency=k.currency
+        LEFT JOIN purchasing p ON p.shop_id=k.shop_id AND p.currency=k.currency
+        ORDER BY net_sales DESC, sh.shop_name, k.currency
+      `),
+      this.prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
+        SELECT pp.shop_id, sh.shop_name,
+          COALESCE(SUM(${stockQty}*COALESCE(NULLIF(ss.avg_cost,0),NULLIF(p.purchase_price,0),0)),0) valuation,
+          COALESCE(SUM(CASE WHEN pp.min_stock_level>0 AND ${stockQty}<=pp.min_stock_level THEN 1 ELSE 0 END),0)::int low_stock_count
+        FROM product_plants pp
+        JOIN products p ON p.id=pp.product_id AND p.is_active
+        LEFT JOIN stock_summary ss ON ss.shop_id=pp.shop_id AND ss.product_id=pp.product_id
+        JOIN shops sh ON sh.id=pp.shop_id
+        WHERE pp.is_active AND pp.shop_id=ANY(${scope})
+        GROUP BY pp.shop_id, sh.shop_name ORDER BY valuation DESC
+      `),
+    ]);
+    return { rows, valuation };
+  }
+
+  async returnsReport(user: RequestUser, kind: 'sales' | 'purchase', filters: { shop_id?: string; date_from?: string; date_to?: string; page?: number; limit?: number }) {
+    await this.assertReportsAllowed(user);
+    const ids = await this.resolveShopIds(user, filters.shop_id);
+    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const page = filters.page ?? 1; const limit = filters.limit ?? 50;
+    if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 500) throw new BadRequestException('Invalid pagination');
+    const scope = Prisma.sql`ARRAY[${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
+    if (kind === 'sales') return this.prisma.$queryRaw(Prisma.sql`
+      SELECT r.shop_id,r.return_number,r.return_date,r.reason,p.product_code,p.description,p.category,
+        ri.quantity,ri.taxable_value,ri.cgst_amount,ri.sgst_amount,ri.igst_amount,ri.line_value AS credited_value,
+        i.currency, c.credit_number
+      FROM customer_returns r JOIN customer_return_items ri ON ri.return_id=r.id
+      JOIN products p ON p.id=ri.product_id
+      LEFT JOIN invoice_header i ON i.id=r.invoice_id AND i.shop_id=r.shop_id
+      LEFT JOIN credit_notes c ON c.return_id=r.id AND c.status IN ('ISSUED','APPLIED')
+      WHERE r.shop_id=ANY(${scope}) AND r.status IN ('POSTED','DONE') AND r.return_date BETWEEN ${from} AND ${to}
+      ORDER BY r.return_date DESC,r.id,ri.id LIMIT ${limit} OFFSET ${(page-1)*limit}
+    `);
+    return this.prisma.$queryRaw(Prisma.sql`
+      SELECT r.shop_id,r.return_number,r.return_date,r.reason,r.supplier_name,
+        p.product_code,p.description,p.category,ri.quantity,ri.line_value,ri.reason_code
+      FROM supplier_returns r JOIN supplier_return_items ri ON ri.return_id=r.id
+      JOIN products p ON p.id=ri.product_id
+      WHERE r.shop_id=ANY(${scope}) AND r.status IN ('POSTED','DONE') AND r.return_date BETWEEN ${from} AND ${to}
+      ORDER BY r.return_date DESC,r.id,ri.id LIMIT ${limit} OFFSET ${(page-1)*limit}
+    `);
+  }
+
+  /** Posted invoice facts only; currencies remain separate and credits count once. */
+  async outstanding(user: RequestUser, party: 'customer' | 'supplier', shopId?: string, page = 1, limit = 50) {
+    await this.assertReportsAllowed(user);
+    if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 500) throw new BadRequestException('Invalid pagination');
+    const ids = await this.resolveShopIds(user, shopId);
+    const scope = Prisma.sql`ARRAY[${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
+    if (party === 'customer') {
+      return this.prisma.$queryRaw(Prisma.sql`
+        SELECT i.shop_id, c.id AS customer_id, c.customer_code, c.customer_name, i.currency,
+          SUM(i.total_value) AS invoiced, SUM(i.paid_value) AS paid,
+          SUM(i.credited_value) AS credits,
+          SUM(i.total_value-i.paid_value-i.credited_value) AS outstanding,
+          COUNT(*)::int AS invoice_count
+        FROM invoice_header i JOIN customers c ON c.id=i.customer_id AND c.shop_id=i.shop_id
+        WHERE i.shop_id=ANY(${scope}) AND i.status NOT IN ('DRAFT','VOID')
+        GROUP BY i.shop_id,c.id,i.currency ORDER BY c.customer_name,c.id,i.shop_id,i.currency
+        LIMIT ${limit} OFFSET ${(page-1)*limit}
+      `);
+    }
+    return this.prisma.$queryRaw(Prisma.sql`
+      SELECT b.shop_id, s.id AS supplier_id, s.supplier_code, s.supplier_name,
+        SUM(b.total_value) AS billed, SUM(b.paid_value) AS paid,
+        SUM(b.debited_value) AS debit_notes,
+        SUM(b.total_value-b.paid_value-b.debited_value) AS outstanding,
+        COUNT(*)::int AS bill_count
+      FROM supplier_bill_header b JOIN suppliers s ON s.id=b.supplier_id
+      WHERE b.shop_id=ANY(${scope}) AND b.status NOT IN ('DRAFT','VOID')
+      GROUP BY b.shop_id,s.id ORDER BY s.supplier_name,s.id,b.shop_id
+      LIMIT ${limit} OFFSET ${(page-1)*limit}
+    `);
+  }
+
+  async closingHistory(user: RequestUser, filters: { shop_id?: string; date_from?: string; date_to?: string; page?: number; limit?: number }) {
+    await this.assertReportsAllowed(user);
+    const ids = await this.resolveShopIds(user, filters.shop_id);
+    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const page = filters.page ?? 1; const limit = filters.limit ?? 50;
+    if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 500) throw new BadRequestException('Invalid pagination');
+    return this.prisma.storeClosingSession.findMany({
+      where: { shopId: { in: ids }, closingDate: { gte: from, lte: to } },
+      orderBy: [{ closingDate: 'desc' }, { id: 'asc' }], skip: (page-1)*limit, take: limit,
+      select: { id: true, shopId: true, closingDate: true, status: true, openingCash: true, cashSales: true, cashRefunds: true, cashExpenses: true, cashDeposits: true, cashWithdrawals: true, expectedCash: true, actualCash: true, variance: true, paymentTotals: true },
+    });
+  }
+
+  async dailySales(user: RequestUser, filters: { shop_id?: string; date_from?: string; date_to?: string; page?: number; limit?: number }) {
+    await this.assertReportsAllowed(user);
+    const page = filters.page ?? 1;
+    const limit = filters.limit ?? 50;
+    if (!Number.isInteger(page) || page < 1 || page > 100000 || !Number.isInteger(limit) || limit < 1 || limit > 500) {
+      throw new BadRequestException('Page must be positive and limit must be between 1 and 500');
+    }
+    for (const date of [filters.date_from, filters.date_to]) {
+      if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date)) {
+        throw new BadRequestException('Report dates must be valid YYYY-MM-DD dates');
+      }
+    }
+    if (filters.date_from && filters.date_to && filters.date_from > filters.date_to) throw new BadRequestException('Start date must precede end date');
+    const ids = await this.resolveShopIds(user, filters.shop_id);
+    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const scope = Prisma.sql`ARRAY[${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
+    return this.prisma.$queryRaw(Prisma.sql`
+      WITH sales AS (
+        SELECT shop_id, invoice_date AS day, currency,
+          COUNT(*)::int AS transactions,
+          SUM(total_value - tax_amount + discount_amount) AS gross_sales,
+          SUM(discount_amount) AS discounts, SUM(tax_amount) AS tax,
+          SUM(total_value) AS invoice_total
+        FROM invoice_header
+        WHERE shop_id = ANY(${scope}) AND status NOT IN ('DRAFT', 'VOID')
+          AND invoice_date BETWEEN ${from} AND ${to}
+        GROUP BY shop_id, invoice_date, currency
+      ), credits AS (
+        SELECT c.shop_id, c.credit_date AS day, i.currency,
+          SUM(c.amount) AS returns
+        FROM credit_notes c JOIN invoice_header i ON i.id = c.invoice_id
+        WHERE c.shop_id = ANY(${scope}) AND c.status IN ('ISSUED', 'APPLIED')
+          AND c.credit_date BETWEEN ${from} AND ${to}
+        GROUP BY c.shop_id, c.credit_date, i.currency
+      ), payments AS (
+        SELECT p.shop_id, p.receipt_date AS day, p.currency,
+          SUM(p.amount) FILTER (WHERE UPPER(TRIM(COALESCE(p.method,'')))='CASH') AS cash,
+          SUM(p.amount) FILTER (WHERE UPPER(TRIM(COALESCE(p.method,'')))='UPI') AS upi,
+          SUM(p.amount) FILTER (WHERE UPPER(TRIM(COALESCE(p.method,'')))='CARD') AS card,
+          SUM(p.amount) FILTER (WHERE UPPER(TRIM(COALESCE(p.method,''))) NOT IN ('CASH','UPI','CARD')) AS other
+        FROM payment_receipts p JOIN invoice_header i ON i.id=p.invoice_id AND i.shop_id=p.shop_id
+        WHERE p.shop_id=ANY(${scope}) AND i.status NOT IN ('DRAFT','VOID')
+          AND p.receipt_date BETWEEN ${from} AND ${to}
+        GROUP BY p.shop_id,p.receipt_date,p.currency
+      ), keys AS (
+        SELECT shop_id,day,currency FROM sales UNION SELECT shop_id,day,currency FROM credits
+        UNION SELECT shop_id,day,currency FROM payments
+      )
+      SELECT k.shop_id, k.day, k.currency,
+        COALESCE(s.transactions,0) AS transactions,
+        COALESCE(s.gross_sales,0) AS gross_sales,
+        COALESCE(s.discounts,0) AS discounts, COALESCE(s.tax,0) AS tax,
+        COALESCE(c.returns,0) AS returns,
+        COALESCE(p.cash,0) AS cash_received, COALESCE(p.upi,0) AS upi_received,
+        COALESCE(p.card,0) AS card_received, COALESCE(p.other,0) AS other_received,
+        COALESCE(s.invoice_total,0)-COALESCE(c.returns,0) AS net_sales,
+        CASE WHEN s.transactions > 0 THEN s.invoice_total/s.transactions ELSE 0 END AS average_bill
+      FROM keys k LEFT JOIN sales s USING(shop_id,day,currency)
+      LEFT JOIN credits c USING(shop_id,day,currency)
+      LEFT JOIN payments p USING(shop_id,day,currency)
+      ORDER BY day DESC, shop_id, currency LIMIT ${limit} OFFSET ${(page - 1) * limit}
+    `);
+  }
+
+  /**
+   * Invoice-based product and category sales (RET-12). Invoice facts, not order
+   * intent: one non-void invoice is created per sales order, so the order's lines
+   * are the invoice's lines and cannot be double counted. Manual invoices carry a
+   * header total only and no lines, so they are reported as unattributed rather
+   * than estimated. Sales returns subtract the stored line values of posted/done
+   * returns instead of inventing a refund. Currencies stay separate.
+   */
+  async invoiceProductSales(
+    user: RequestUser,
+    filters: { group_by?: 'product' | 'category'; shop_id?: string; date_from?: string; date_to?: string; page?: number; limit?: number },
+  ) {
+    await this.assertReportsAllowed(user);
+    const groupBy = filters.group_by === 'category' ? 'category' : 'product';
+    const page = filters.page ?? 1;
+    const limit = filters.limit ?? 50;
+    if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 500) {
+      throw new BadRequestException('Page must be positive and limit must be between 1 and 500');
+    }
+    for (const date of [filters.date_from, filters.date_to]) {
+      if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date)) {
+        throw new BadRequestException('Report dates must be valid YYYY-MM-DD dates');
+      }
+    }
+    if (filters.date_from && filters.date_to && filters.date_from > filters.date_to) throw new BadRequestException('Start date must precede end date');
+    const ids = await this.resolveShopIds(user, filters.shop_id);
+    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const scope = Prisma.sql`ARRAY[${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
+
+    const [countRows, rows, unattributedRows] = await Promise.all([
+      this.prisma.$queryRaw<[{ count: bigint }]>(Prisma.sql`
+        WITH sold AS (
+          SELECT i.shop_id, p.id product_id, p.product_code, p.description, p.category, i.currency
+          FROM invoice_header i
+          JOIN sales_order_header soh ON soh.id=i.sales_order_id AND soh.shop_id=i.shop_id
+          JOIN sales_order_items soi ON soi.so_header_id=soh.id
+          JOIN products p ON p.id=soi.product_id
+          WHERE i.shop_id=ANY(${scope}) AND i.status NOT IN ('DRAFT','VOID')
+            AND i.invoice_date BETWEEN ${from} AND ${to}
+        ), returned AS (
+          SELECT r.shop_id, p.id product_id, p.product_code, p.description, p.category, i.currency
+          FROM customer_returns r
+          JOIN customer_return_items ri ON ri.return_id=r.id
+          JOIN products p ON p.id=ri.product_id
+          JOIN invoice_header i ON i.id=r.invoice_id AND i.shop_id=r.shop_id
+          WHERE r.shop_id=ANY(${scope}) AND r.status IN ('POSTED','DONE')
+            AND r.return_date BETWEEN ${from} AND ${to}
+        ), combined AS (
+          ${groupBy === 'category'
+            ? Prisma.sql`SELECT DISTINCT category, ''::text product_code, ''::text description, shop_id, currency FROM sold
+              UNION SELECT DISTINCT category, ''::text product_code, ''::text description, shop_id, currency FROM returned`
+            : Prisma.sql`SELECT DISTINCT product_id, product_code, description, category, shop_id, currency FROM sold
+              UNION SELECT DISTINCT product_id, product_code, description, category, shop_id, currency FROM returned`}
+        ) SELECT COUNT(*)::bigint AS count FROM combined
+      `),
+      this.prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
+        WITH sold AS (
+          SELECT i.shop_id, p.id product_id, p.product_code, p.description, p.category, i.currency,
+            SUM(soi.quantity) units, SUM(soi.quantity*soi.unit_price) gross,
+            SUM(soi.discount_amount) discounts, SUM(soi.tax_amount) tax, SUM(soi.line_value) value
+          FROM invoice_header i
+          JOIN sales_order_header soh ON soh.id=i.sales_order_id AND soh.shop_id=i.shop_id
+          JOIN sales_order_items soi ON soi.so_header_id=soh.id
+          JOIN products p ON p.id=soi.product_id
+          WHERE i.shop_id=ANY(${scope}) AND i.status NOT IN ('DRAFT','VOID')
+            AND i.invoice_date BETWEEN ${from} AND ${to}
+          GROUP BY i.shop_id,p.id,p.product_code,p.description,p.category,i.currency
+        ), returned AS (
+          SELECT r.shop_id, p.id product_id, i.currency,
+            SUM(ri.quantity) units, SUM(ri.line_value) value
+          FROM customer_returns r
+          JOIN customer_return_items ri ON ri.return_id=r.id
+          JOIN products p ON p.id=ri.product_id
+          JOIN invoice_header i ON i.id=r.invoice_id AND i.shop_id=r.shop_id
+          WHERE r.shop_id=ANY(${scope}) AND r.status IN ('POSTED','DONE')
+            AND r.return_date BETWEEN ${from} AND ${to}
+          GROUP BY r.shop_id,p.id,i.currency
+        ), keys AS (
+          SELECT shop_id,product_id,currency FROM sold
+          UNION
+          SELECT shop_id,product_id,currency FROM returned
+        )
+        SELECT k.shop_id, sh.shop_name,
+          ${groupBy === 'category' ? Prisma.sql`p.category` : Prisma.sql`p.product_code || ' - ' || p.description`} AS dimension,
+          k.currency,
+          (COALESCE(s.units,0)-COALESCE(r.units,0))::text AS units_sold,
+          COALESCE(s.gross,0) AS gross_sales,
+          COALESCE(s.discounts,0) AS discounts,
+          COALESCE(s.value,0)-COALESCE(s.tax,0) AS taxable_value,
+          COALESCE(s.tax,0) AS tax,
+          COALESCE(s.value,0) AS sales_value,
+          COALESCE(r.value,0) AS returns_value,
+          COALESCE(s.value,0)-COALESCE(r.value,0) AS net_sales
+        FROM keys k
+        JOIN products p ON p.id=k.product_id
+        LEFT JOIN shops sh ON sh.id=k.shop_id
+        LEFT JOIN sold s ON s.shop_id=k.shop_id AND s.product_id=k.product_id AND s.currency=k.currency
+        LEFT JOIN returned r ON r.shop_id=k.shop_id AND r.product_id=k.product_id AND r.currency=k.currency
+        ${groupBy === 'category' ? Prisma.sql`ORDER BY p.category, k.currency, k.shop_id` : Prisma.sql`ORDER BY sales_value DESC, p.product_code, k.currency, k.shop_id`}
+        LIMIT ${limit} OFFSET ${(page - 1) * limit}
+      `),
+      this.prisma.$queryRaw<[{ count: bigint; total: Prisma.Decimal | null }]>(Prisma.sql`
+        SELECT COUNT(*)::bigint AS count, COALESCE(SUM(total_value),0) AS total
+        FROM invoice_header
+        WHERE shop_id=ANY(${scope}) AND status NOT IN ('DRAFT','VOID')
+          AND invoice_date BETWEEN ${from} AND ${to}
+          AND (sales_order_id IS NULL OR NOT EXISTS (
+            SELECT 1 FROM sales_order_header soh WHERE soh.id=invoice_header.sales_order_id AND soh.shop_id=invoice_header.shop_id
+          ))
+      `),
+    ]);
+
+    const unattributed = unattributedRows[0];
+    return {
+      groupBy,
+      items: rows.map((row) => ({ ...row })),
+      reconciliation: {
+        manualInvoiceCount: Number(unattributed?.count ?? 0),
+        manualInvoiceTotal: Number(unattributed?.total ?? 0),
+        note: 'Manual invoices without sales-order lines are shown here instead of being spread across products.',
+      },
+      pagination: { page, limit, totalCount: Number(countRows[0]?.count ?? 0) },
+    };
+  }
+
+  /**
+   * Consolidated owner dashboard: store KPIs, comparison ranking, daily trend,
+   * top products, returns analysis, purchasing, outstanding, inventory, and
+   * cash summaries in one authorized aggregate. Every section goes through the
+   * same store scoping and currency separation used by its dedicated report.
+   */
+  async consolidatedDashboard(user: RequestUser, filters: { shop_id?: string; date_from?: string; date_to?: string }) {
+    await this.assertReportsAllowed(user);
+    const ids = await this.resolveShopIds(user, filters.shop_id);
+    const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
+    const scope = Prisma.sql`ARRAY[${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
+    const stockQty = Prisma.raw(`(${effectiveCurrentStockExpr('ss')})`);
+
+    const [comparison, trend, productRows, customerOutstanding, supplierOutstanding, cashRows, returnRows, inventoryByCategory] = await Promise.all([
+      this.storeComparison(user, { date_from: filters.date_from, date_to: filters.date_to }),
+      this.prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
+        WITH sales AS (
+          SELECT invoice_date AS day,currency,SUM(total_value) sales,COUNT(*)::int transactions
+          FROM invoice_header WHERE shop_id=ANY(${scope}) AND status NOT IN ('DRAFT','VOID')
+            AND invoice_date BETWEEN ${from} AND ${to}
+          GROUP BY invoice_date,currency
+        ), credits AS (
+          SELECT c.credit_date AS day,COALESCE(i.currency,'UNLINKED') currency,SUM(c.amount) returns
+          FROM credit_notes c LEFT JOIN invoice_header i ON i.id=c.invoice_id
+          WHERE c.shop_id=ANY(${scope}) AND c.status IN ('ISSUED','APPLIED')
+            AND c.credit_date BETWEEN ${from} AND ${to} GROUP BY c.credit_date,COALESCE(i.currency,'UNLINKED')
+        ), keys AS (
+          SELECT day,currency FROM sales UNION SELECT day,currency FROM credits
+        )
+        SELECT k.day,k.currency,COALESCE(s.transactions,0)::int transactions,
+          COALESCE(s.sales,0)-COALESCE(c.returns,0) net_sales,
+          COALESCE(c.returns,0) returns_value
+        FROM keys k LEFT JOIN sales s USING(day,currency) LEFT JOIN credits c USING(day,currency)
+        ORDER BY k.day,k.currency
+      `),
+      this.prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
+        SELECT p.id product_id,p.product_code,p.description,p.category,i.currency,
+          SUM(soi.quantity)::text units_sold,SUM(soi.quantity*soi.unit_price) gross_sales,
+          SUM(soi.line_value) sales_value,SUM(soi.tax_amount) tax_value
+        FROM invoice_header i
+        JOIN sales_order_header soh ON soh.id=i.sales_order_id AND soh.shop_id=i.shop_id
+        JOIN sales_order_items soi ON soi.so_header_id=soh.id
+        JOIN products p ON p.id=soi.product_id
+        WHERE i.shop_id=ANY(${scope}) AND i.status NOT IN ('DRAFT','VOID')
+          AND i.invoice_date BETWEEN ${from} AND ${to}
+        GROUP BY p.id,p.product_code,p.description,p.category,i.currency
+        ORDER BY sales_value DESC LIMIT 10
+      `),
+      this.prismOutstandingSafely(user, 'customer', filters.shop_id),
+      this.prismOutstandingSafely(user, 'supplier', filters.shop_id),
+      this.prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
+        SELECT shop_id, status, COUNT(*)::int sessions,
+          SUM(opening_cash) opening_cash, SUM(cash_sales) cash_sales, SUM(cash_refunds) cash_refunds,
+          SUM(cash_expenses) cash_expenses, SUM(expected_cash) expected_cash, SUM(actual_cash) actual_cash,
+          SUM(variance) variance
+        FROM store_closing_sessions
+        WHERE shop_id=ANY(${scope}) AND closing_date BETWEEN ${from} AND ${to}
+        GROUP BY shop_id,status ORDER BY shop_id,status
+      `),
+      this.prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
+        SELECT c.shop_id, sh.shop_name, COALESCE(i.currency,'UNLINKED') currency,
+          COUNT(c.id)::int credit_count, COALESCE(SUM(c.amount),0) returns_value,
+          COALESCE(SUM(c.taxable_value),0) taxable_value,
+          COALESCE(SUM(c.cgst_amount),0) cgst, COALESCE(SUM(c.sgst_amount),0) sgst, COALESCE(SUM(c.igst_amount),0) igst
+        FROM credit_notes c
+        LEFT JOIN invoice_header i ON i.id=c.invoice_id
+        JOIN shops sh ON sh.id=c.shop_id
+        WHERE c.shop_id=ANY(${scope}) AND c.status IN ('ISSUED','APPLIED')
+          AND c.credit_date BETWEEN ${from} AND ${to}
+        GROUP BY c.shop_id,sh.shop_name,COALESCE(i.currency,'UNLINKED')
+        ORDER BY returns_value DESC
+      `),
+      this.prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
+        SELECT p.category,
+          SUM(${stockQty}*COALESCE(NULLIF(ss.avg_cost,0),NULLIF(p.purchase_price,0),0)) valuation,
+          SUM(ABS(${stockQty}))::text units_on_hand,
+          COUNT(*) FILTER (WHERE pp.min_stock_level>0 AND ${stockQty}<=pp.min_stock_level)::int low_stock
+        FROM product_plants pp
+        JOIN products p ON p.id=pp.product_id AND p.is_active
+        LEFT JOIN stock_summary ss ON ss.shop_id=pp.shop_id AND ss.product_id=pp.product_id
+        WHERE pp.is_active AND pp.shop_id=ANY(${scope})
+        GROUP BY p.category ORDER BY valuation DESC
+      `),
+    ]);
+
+    // KPI totals aggregate per currency only, so different currencies are never added together.
+    const currencyTotals: Record<string, { currency: string; transactions: number; gross_sales: number; returns: number; net_sales: number; purchasing: number }> = {};
+    for (const row of comparison.rows as Record<string, unknown>[]) {
+      const currency = String(row.currency ?? 'UNKNOWN');
+      const entry = (currencyTotals[currency] ??= { currency, transactions: 0, gross_sales: 0, returns: 0, net_sales: 0, purchasing: 0 });
+      entry.transactions += Number(row.transactions ?? 0);
+      entry.gross_sales += Number(row.gross_sales ?? 0);
+      entry.returns += Number(row.returns ?? 0);
+      entry.net_sales += Number(row.net_sales ?? 0);
+      entry.purchasing += Number(row.purchasing ?? 0);
+    }
+
+    return {
+      range: { from: filters.date_from ?? from.toISOString().slice(0, 10), to: filters.date_to ?? to.toISOString().slice(0, 10) },
+      currencyTotals: Object.values(currencyTotals),
+      stores: comparison.rows,
+      inventoryValuation: comparison.valuation,
+      trend,
+      topProducts: productRows,
+      customerOutstanding,
+      supplierOutstanding,
+      cashSummary: cashRows,
+      returnsByStore: returnRows,
+      inventoryByCategory,
+      storeIds: ids,
+    };
+  }
+
+  private async prismOutstandingSafely(user: RequestUser, party: 'customer' | 'supplier', shopId?: string) {
+    try {
+      return await this.outstanding(user, party, shopId, 1, 100);
+    } catch (error) {
+      // Outstanding is per-party and point-in-time; a missing party table or
+      // variant must not block the whole dashboard.
+      if (error instanceof ForbiddenException || error instanceof BadRequestException) throw error;
+      return [];
+    }
   }
 
   async inventory(user: RequestUser, filters: { shop_id?: string; category?: string; low_stock_only?: boolean }) {
@@ -1513,7 +1974,7 @@ COALESCE(
           WHERE c.is_active = true
           ${filters.customer_name ? Prisma.sql`AND c.customer_name ILIKE ${'%' + filters.customer_name + '%'}` : Prisma.empty}
           GROUP BY c.id
-          HAVING SUM(ih.total_value - COALESCE(ih.paid_value, 0)) > 0
+          HAVING SUM(ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) > 0
         ) x
       `),
       this.prisma.$queryRaw<
@@ -1536,20 +1997,20 @@ COALESCE(
             c.id as customer_id,
             c.customer_name,
             MAX(ih.invoice_date) as last_transaction_date,
-            SUM(CASE WHEN EXTRACT(DAY FROM NOW() - ih.invoice_date) <= 30 THEN (ih.total_value - COALESCE(ih.paid_value, 0)) ELSE 0 END) as current_0_30,
-            SUM(CASE WHEN EXTRACT(DAY FROM NOW() - ih.invoice_date) BETWEEN 31 AND 60 THEN (ih.total_value - COALESCE(ih.paid_value, 0)) ELSE 0 END) as watch_31_60,
-            SUM(CASE WHEN EXTRACT(DAY FROM NOW() - ih.invoice_date) BETWEEN 61 AND 90 THEN (ih.total_value - COALESCE(ih.paid_value, 0)) ELSE 0 END) as high_risk_61_90,
-            SUM(CASE WHEN EXTRACT(DAY FROM NOW() - ih.invoice_date) > 90 THEN (ih.total_value - COALESCE(ih.paid_value, 0)) ELSE 0 END) as critical_90plus,
-            SUM(ih.total_value - COALESCE(ih.paid_value, 0)) as total_outstanding,
-            SUM(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < NOW() THEN (ih.total_value - COALESCE(ih.paid_value, 0)) ELSE 0 END) as overdue_amount,
-            COUNT(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < NOW() AND (ih.total_value - COALESCE(ih.paid_value, 0)) > 0 THEN 1 END)::int as overdue_invoice_count,
+            SUM(CASE WHEN EXTRACT(DAY FROM NOW() - ih.invoice_date) <= 30 THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as current_0_30,
+            SUM(CASE WHEN EXTRACT(DAY FROM NOW() - ih.invoice_date) BETWEEN 31 AND 60 THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as watch_31_60,
+            SUM(CASE WHEN EXTRACT(DAY FROM NOW() - ih.invoice_date) BETWEEN 61 AND 90 THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as high_risk_61_90,
+            SUM(CASE WHEN EXTRACT(DAY FROM NOW() - ih.invoice_date) > 90 THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as critical_90plus,
+            SUM(ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) as total_outstanding,
+            SUM(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < NOW() THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as overdue_amount,
+            COUNT(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < NOW() AND (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) > 0 THEN 1 END)::int as overdue_invoice_count,
             COALESCE(AVG(EXTRACT(DAY FROM NOW() - ih.invoice_date)), 0)::int as avg_payment_days
           FROM customers c
           JOIN invoice_header ih ON ih.customer_id = c.id AND ih.shop_id = ANY(${shopArray}) AND ih.status::text <> 'CANCELLED'
           WHERE c.is_active = true
           ${filters.customer_name ? Prisma.sql`AND c.customer_name ILIKE ${'%' + filters.customer_name + '%'}` : Prisma.empty}
           GROUP BY c.id, c.customer_name
-          HAVING SUM(ih.total_value - COALESCE(ih.paid_value, 0)) > 0
+          HAVING SUM(ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) > 0
         )
         SELECT *
         FROM customer_invoices
@@ -1576,14 +2037,14 @@ COALESCE(
         WITH customer_invoices AS (
           SELECT
             c.id as customer_id,
-            SUM(ih.total_value - COALESCE(ih.paid_value, 0)) as total_outstanding,
-            SUM(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < NOW() THEN (ih.total_value - COALESCE(ih.paid_value, 0)) ELSE 0 END) as overdue_amount,
+            SUM(ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) as total_outstanding,
+            SUM(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < NOW() THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as overdue_amount,
             COALESCE(AVG(EXTRACT(DAY FROM NOW() - ih.invoice_date)), 0)::int as avg_payment_days
           FROM customers c
           JOIN invoice_header ih ON ih.customer_id = c.id AND ih.shop_id = ANY(${shopArray}) AND ih.status::text <> 'CANCELLED'
           WHERE c.is_active = true
           GROUP BY c.id
-          HAVING SUM(ih.total_value - COALESCE(ih.paid_value, 0)) > 0
+          HAVING SUM(ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) > 0
         )
         SELECT
           COUNT(*)::int as total_customers,

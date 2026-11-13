@@ -2,6 +2,7 @@ import { SubscriptionPlan } from '@prisma/client';
 import { planAllowsFeature } from '../../common/plans/plan-config';
 import { TenantBackupService } from '../../modules/backup/tenant-backup.service';
 import { BACKUP_SCHEMA_VERSION } from '../../modules/backup/backup.constants';
+import { ConfigService } from '@nestjs/config';
 
 describe('planAllowsFeature backups', () => {
   it('allows backups on Pro and Plus', () => {
@@ -48,8 +49,8 @@ describe('TenantBackupService', () => {
     expect(report.canApply).toBe(true);
   });
 
-  it('parses gzip tenant backup buffers', () => {
-    const service = new TenantBackupService({} as never);
+  it('round-trips authenticated encrypted tenant backup buffers', () => {
+    const service = new TenantBackupService({} as never, new ConfigService({ BACKUP_ENCRYPTION_KEYS: JSON.stringify({ v1: Buffer.alloc(32, 7).toString('base64') }), BACKUP_ENCRYPTION_ACTIVE_KEY: 'v1' }));
     const payload = {
       backupSchemaVersion: BACKUP_SCHEMA_VERSION,
       exportedAt: '2026-05-26T00:00:00.000Z',

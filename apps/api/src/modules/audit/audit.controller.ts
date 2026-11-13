@@ -18,6 +18,7 @@ import { RequirePermission } from '@/common/decorators/require-permission.decora
 import { requireCompanyId } from '@/common/utils/shop-scope';
 import type { RequestUser } from '@/common/types/request-user';
 import { AuditService } from './audit.service';
+import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 import {
   AuditFilterDto,
   AuditListQueryDto,
@@ -27,6 +28,8 @@ import {
 } from './dto';
 
 @ApiTags('Audit Logs')
+// Audit logs are a Plus feature (#240): reading them is the feature, so reads are gated too.
+@RequiresPlanFeature('audit_rbac', { reads: true })
 @Controller('audit')
 @UseGuards(JwtAuthGuard)
 @RequirePermission('audit_log:read')

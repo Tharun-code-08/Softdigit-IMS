@@ -149,6 +149,44 @@ enum AuditAction {
   DEVICE_LINKED
   DEVICE_REVOKED
   DEVICE_REJECTED
+
+  // Time-limited, tenant-approved support access
+  SUPPORT_SESSION_REQUESTED
+  SUPPORT_SESSION_APPROVED
+  SUPPORT_SESSION_ACTIVATED
+  SUPPORT_SESSION_REVOKED
+  SUPPORT_SESSION_EXPIRED
+  SUPPORT_SESSION_REJECTED
+  SUPPORT_ACTION
+
+  // Tenant secret vault (#195)
+  SECRET_CREATED
+  SECRET_ROTATED
+  SECRET_DELETED
+  SECRET_ACCESSED
+  SECRET_REWRAPPED
+
+  // Integration connections (#195)
+  CONNECTION_CREATED
+  CONNECTION_UPDATED
+  CONNECTION_DELETED
+  CONNECTION_TESTED
+  CONNECTOR_RETRIED
+
+  // Scheduled syncs to connections (#195)
+  SYNC_CREATED
+  SYNC_UPDATED
+  SYNC_DELETED
+}
+
+enum SupportSessionStatus {
+  REQUESTED
+  PENDING_APPROVAL
+  APPROVED
+  ACTIVE
+  EXPIRED
+  REVOKED
+  REJECTED
 }
 
 enum AuditSeverity {
@@ -345,6 +383,7 @@ enum ResolutionType {
 }
 
 model Company {
+  signupIntents           SignupIntent[]
   id                      String             @id @default(uuid()) @db.Uuid
   companyCode             String             @unique @map("company_code")
   companyName             String             @map("company_name")
@@ -366,8 +405,10 @@ model Company {
   updatedById             String?            @map("updated_by") @db.Uuid
 
   brandingProfile           BrandingProfile?              @relation("CompanyBrandingProfile", fields: [brandingProfileId], references: [id])
+  ownedBrandingProfiles     BrandingProfile[]             @relation("BrandingProfileCompany")
   shops                     Shop[]
   suppliers                 Supplier[]
+  products                  Product[]
   subscriptionPayments      SubscriptionPayment[]
   subscriptionInvoices      SubscriptionInvoice[]
   engagementSnapshots       CompanyEngagementSnapshot[]
@@ -403,9 +444,11 @@ model Company {
   pdfJobs          PdfJob[]
 
   // Enterprise Configuration
-  tenantModuleConfigs TenantModuleConfig[]
-  userPreferences     UserPreference[]
-  configVersions      ConfigVersion[]
+  tenantModuleConfigs    TenantModuleConfig[]
+  customFieldDefinitions CustomFieldDefinition[]
+  userPreferences        UserPreference[]
+  regionalSettings       TenantRegionalSettings?
+  configVersions         ConfigVersion[]
 
   // Agent Platform (WhatsApp assistant)
   channelAccounts    ChannelAccount[]
@@ -417,6 +460,14 @@ model Company {
   aiPromptHistory    AiPromptHistory[]
   aiUsageLogs        AiUsageLog[]
   agentTasks         AgentTask[]
+  storeClosingSessions StoreClosingSession[]
+  supportSessions      SupportSession[]
+  connectorExecutions  ConnectorExecution[]
+  tenantSecrets        TenantSecret[]
+  integrationConnections IntegrationConnection[]
+  integrationSyncs     IntegrationSync[]
+  integrationLinks     IntegrationLink[]
+  supportSessionActions SupportSessionAction[]
 
   @@map("companies")
 }
@@ -443,7 +494,11 @@ model BrandingProfile {
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById       String?  @map("created_by") @db.Uuid
   updatedById       String?  @map("updated_by") @db.Uuid
+  /// Owning company (#238): RLS scopes profiles to it. Set on create; NULL only for a
+  /// profile no company or shop points at, which only system access sees.
+  companyId         String?  @map("company_id") @db.Uuid
 
+  company         Company?     @relation("BrandingProfileCompany", fields: [companyId], references: [id], onDelete: SetNull)
   companyOwners   Company[]    @relation("CompanyBrandingProfile")
   shopOwners      Shop[]       @relation("ShopBrandingProfile")
   logoAsset       MediaAsset?  @relation("LogoAsset", fields: [logoAssetId], references: [id])
@@ -453,6 +508,7 @@ model BrandingProfile {
   letterheadAsset MediaAsset?  @relation("LetterheadAsset", fields: [letterheadAssetId], references: [id])
   mediaAssets     MediaAsset[] @relation("ProfileMediaAssets")
 
+  @@index([companyId])
   @@map("branding_profiles")
 }
 
@@ -571,6 +627,7 @@ model Shop {
   lowStockAlerts        LowStockAlert[]
   ewayBills             EwayBill[]
   inventoryLots         InventoryLot[]
+  storeClosingSessions  StoreClosingSession[]
 
   // Enterprise Configuration
   tenantModuleConfigs TenantModuleConfig[]
@@ -814,6 +871,9 @@ model TrustedMfaDevice {
 }
 
 model User {
+  onboardingRequired Boolean    @default(false) @map("onboarding_required")
+  oauthAccounts      OAuthAccount[]
+  signupIntents      SignupIntent[]
   id                 String     @id @default(uuid()) @db.Uuid
   name               String
   email              String     @unique
@@ -877,9 +937,74 @@ model User {
 
   // Enterprise Configuration
   preferences UserPreference[]
+  supportSessionsRequested SupportSession[] @relation("SupportSessionOperator")
+  supportSessionsApproved SupportSession[] @relation("SupportSessionApprover")
+  supportSessionsRevoked SupportSession[] @relation("SupportSessionRevoker")
+  supportSessionActions SupportSessionAction[]
 
   @@index([deletedAt])
   @@map("users")
+}
+
+enum SignupIntentStatus {
+  OAUTH_PENDING
+  GOOGLE_AUTHENTICATED
+  ACCOUNT_CREATED
+  WORKSPACE_SETUP_PENDING
+  CHECKOUT_PENDING
+  PAYMENT_PENDING
+  PAYMENT_VERIFIED
+  SUBSCRIPTION_ACTIVE
+  CANCELLED
+  EXPIRED
+  FAILED
+}
+
+model OAuthAccount {
+  id              String   @id @default(uuid()) @db.Uuid
+  provider        String
+  providerSubject String   @map("provider_subject")
+  userId          String   @map("user_id") @db.Uuid
+  verifiedEmail   String   @map("verified_email")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerSubject])
+  @@unique([userId, provider])
+  @@map("oauth_accounts")
+}
+
+model SignupIntent {
+  loginOnly         Boolean            @default(false) @map("login_only")
+  id                String             @id @default(uuid()) @db.Uuid
+  plan              SubscriptionPlan
+  billingCycle      BillingCycle       @map("billing_cycle")
+  amountPaise       Int                @map("amount_paise")
+  pricingVersion    String             @map("pricing_version")
+  status            SignupIntentStatus @default(OAUTH_PENDING)
+  sessionHash       String             @unique @map("session_hash")
+  stateHash         String             @unique @map("state_hash")
+  nonceHash         String             @map("nonce_hash")
+  pkceVerifier      String?            @map("pkce_verifier")
+  oauthExpiresAt    DateTime           @map("oauth_expires_at") @db.Timestamptz(6)
+  expiresAt         DateTime           @map("expires_at") @db.Timestamptz(6)
+  userId            String?            @map("user_id") @db.Uuid
+  companyId         String?            @map("company_id") @db.Uuid
+  googleSubject     String?            @map("google_subject")
+  verifiedEmail     String?            @map("verified_email")
+  profileName       String?            @map("profile_name")
+  profilePicture    String?            @map("profile_picture")
+  securityVerifiedAt DateTime?         @map("security_verified_at") @db.Timestamptz(6)
+  linkAttempts      Int                @default(0) @map("link_attempts")
+  orderId           String?            @unique @map("order_id")
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user              User?              @relation(fields: [userId], references: [id])
+  company           Company?           @relation(fields: [companyId], references: [id])
+
+  @@index([expiresAt])
+  @@index([userId])
+  @@map("signup_intents")
 }
 
 /// Record of a user accepting the Terms of Service and Privacy Policy at signup.
@@ -933,7 +1058,9 @@ model ReportSavedFilter {
 
 model Product {
   id               String         @id @default(uuid()) @db.Uuid
-  productCode      String         @unique @map("product_code")
+  /// Values of published custom fields (spec §4.5). Null until a field is set.
+  customFields     Json?          @map("custom_fields")
+  productCode      String         @map("product_code")
   description      String
   uom              String
   category         String
@@ -954,6 +1081,11 @@ model Product {
   updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById      String?        @map("created_by") @db.Uuid
   updatedById      String?        @map("updated_by") @db.Uuid
+  /// Owning tenant (#241). Product codes are unique per company, and RLS scopes
+  /// products to it.
+  companyId        String         @map("company_id") @db.Uuid
+
+  company Company  @relation(fields: [companyId], references: [id])
 
   plants                 ProductPlant[]
   specifications         ProductSpecification[]
@@ -980,6 +1112,8 @@ model Product {
   stockCountItems StockCountItem[] @relation("ProductStockCountItems")
   lowStockAlerts  LowStockAlert[]
 
+  @@unique([companyId, productCode])
+  @@index([customFields(ops: JsonbPathOps)], map: "products_custom_fields_idx", type: Gin)
   @@map("products")
 }
 
@@ -1103,29 +1237,91 @@ model ScanLog {
 }
 
 enum StockCountStatus {
+  DRAFT
+  COUNTING
+  SUBMITTED
+  PENDING_APPROVAL
+  REJECTED
+  POSTED
   OPEN
   REVIEW
   APPROVED
   CANCELLED
 }
 
+enum StoreClosingStatus {
+  DRAFT
+  SUBMITTED
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  COMPLETED
+}
+
+model StoreClosingSession {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @map("company_id") @db.Uuid
+  shopId String @map("shop_id") @db.Uuid
+  closingDate DateTime @map("closing_date") @db.Date
+  status StoreClosingStatus @default(DRAFT)
+  openingCash Decimal @default(0) @map("opening_cash") @db.Decimal(14, 2)
+  cashSales Decimal @default(0) @map("cash_sales") @db.Decimal(14, 2)
+  cashRefunds Decimal @default(0) @map("cash_refunds") @db.Decimal(14, 2)
+  cashExpenses Decimal @default(0) @map("cash_expenses") @db.Decimal(14, 2)
+  cashDeposits Decimal @default(0) @map("cash_deposits") @db.Decimal(14, 2)
+  cashWithdrawals Decimal @default(0) @map("cash_withdrawals") @db.Decimal(14, 2)
+  expectedCash Decimal @default(0) @map("expected_cash") @db.Decimal(14, 2)
+  actualCash Decimal? @map("actual_cash") @db.Decimal(14, 2)
+  variance Decimal @default(0) @db.Decimal(14, 2)
+  paymentTotals Json? @map("payment_totals")
+  varianceReason String? @map("variance_reason")
+  submittedById String? @map("submitted_by") @db.Uuid
+  approvedById String? @map("approved_by") @db.Uuid
+  approvedAt DateTime? @map("approved_at") @db.Timestamptz(6)
+  rejectedAt DateTime? @map("rejected_at") @db.Timestamptz(6)
+  rejectionReason String? @map("rejection_reason")
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: NoAction)
+
+  @@unique([shopId, closingDate])
+  @@index([companyId, status, closingDate])
+  @@map("store_closing_sessions")
+}
+
 model StockCountSession {
   id            String           @id @default(uuid()) @db.Uuid
-  sessionNumber String           @unique @map("session_number")
+  sessionNumber String           @map("session_number")
   companyId     String           @map("company_id") @db.Uuid
   shopId        String           @map("shop_id") @db.Uuid
   status        StockCountStatus @default(OPEN)
+  countType     String           @default("FULL") @map("count_type")
+  categoryFilter String?         @map("category_filter")
+  assignedCounterIds Json?       @map("assigned_counter_ids")
+  approvalAssigneeId String?      @map("approval_assignee_id") @db.Uuid
+  approvalId    String?           @unique @map("approval_id") @db.Uuid
   remarks       String?
   startedById   String           @map("started_by") @db.Uuid
   approvedById  String?          @map("approved_by") @db.Uuid
   approvedAt    DateTime?        @map("approved_at") @db.Timestamptz(6)
+  submittedAt   DateTime?        @map("submitted_at") @db.Timestamptz(6)
+  rejectedAt    DateTime?        @map("rejected_at") @db.Timestamptz(6)
+  rejectedById  String?          @map("rejected_by") @db.Uuid
+  rejectionReason String?        @map("rejection_reason")
+  postedAt      DateTime?        @map("posted_at") @db.Timestamptz(6)
   createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   items StockCountItem[]
 
   @@index([companyId, status])
+  /// Numbers come from a per-shop document series (STC), so they repeat across shops.
+  @@unique([shopId, sessionNumber])
   @@index([shopId])
+  @@index([shopId, status])
   @@map("stock_count_sessions")
 }
 
@@ -1138,6 +1334,9 @@ model StockCountItem {
    * On-hand snapshot taken when the session moves to review.
    */
   expectedQty Decimal? @map("expected_qty") @db.Decimal(12, 3)
+  varianceReason String? @map("variance_reason")
+  notes       String?
+  countedById String? @map("counted_by") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -1193,6 +1392,8 @@ model ProductSpecification {
 
 model Supplier {
   id            String   @id @default(uuid()) @db.Uuid
+  /// Values of published custom fields (spec §4.5). Null until a field is set.
+  customFields  Json?    @map("custom_fields")
   supplierCode  String   @map("supplier_code")
   supplierName  String   @map("supplier_name")
   companyId     String?  @map("company_id") @db.Uuid
@@ -1235,6 +1436,7 @@ model Supplier {
   @@index([companyId])
   @@index([supplierName])
   @@index([deletedAt])
+  @@index([customFields(ops: JsonbPathOps)], map: "suppliers_custom_fields_idx", type: Gin)
   @@map("suppliers")
 }
 
@@ -1454,6 +1656,8 @@ model SupplierQuotationItem {
 
 model GoodsReceiptHeader {
   id               String         @id @default(uuid()) @db.Uuid
+  /// Values of published custom fields (spec §4.5). Null until a field is set.
+  customFields     Json?          @map("custom_fields")
   grNumber         String         @map("gr_number")
   grDate           DateTime       @map("gr_date") @db.Date
   shopId           String         @map("shop_id") @db.Uuid
@@ -1485,6 +1689,7 @@ model GoodsReceiptHeader {
   @@index([shopId, grDate])
   @@index([shopId, status, grDate])
   @@index([purchaseOrderId])
+  @@index([customFields(ops: JsonbPathOps)], map: "goods_receipt_header_custom_fields_idx", type: Gin)
   @@map("goods_receipt_header")
 }
 
@@ -1519,6 +1724,8 @@ model GoodsReceiptItem {
 
 model GoodsIssueHeader {
   id               String         @id @default(uuid()) @db.Uuid
+  /// Values of published custom fields (spec §4.5). Null until a field is set.
+  customFields     Json?          @map("custom_fields")
   giNumber         String         @map("gi_number")
   giDate           DateTime       @map("gi_date") @db.Date
   shopId           String         @map("shop_id") @db.Uuid
@@ -1542,6 +1749,7 @@ model GoodsIssueHeader {
   @@unique([shopId, giNumber])
   @@index([shopId, giDate])
   @@index([shopId, status, giDate])
+  @@index([customFields(ops: JsonbPathOps)], map: "goods_issue_header_custom_fields_idx", type: Gin)
   @@map("goods_issue_header")
 }
 
@@ -1594,6 +1802,8 @@ model DamagedStock {
 
 model PurchaseOrderHeader {
   id               String              @id @default(uuid()) @db.Uuid
+  /// Values of published custom fields (spec §4.5). Null until a field is set.
+  customFields     Json?               @map("custom_fields")
   poNumber         String              @map("po_number")
   poDate           DateTime            @map("po_date") @db.Date
   shopId           String              @map("shop_id") @db.Uuid
@@ -1629,6 +1839,7 @@ model PurchaseOrderHeader {
   @@index([shopId, status])
   @@index([rfqId])
   @@index([contractId])
+  @@index([customFields(ops: JsonbPathOps)], map: "purchase_order_header_custom_fields_idx", type: Gin)
   @@map("purchase_order_header")
 }
 
@@ -2023,6 +2234,11 @@ enum EwayVehicleType {
   EXEMPTED
 }
 
+enum ReturnCondition {
+  SELLABLE
+  DAMAGED
+}
+
 enum SupplierBillStatus {
   DRAFT
   ISSUED
@@ -2081,6 +2297,8 @@ enum AlertType {
 
 model Customer {
   id           String   @id @default(uuid()) @db.Uuid
+  /// Values of published custom fields (spec §4.5). Null until a field is set.
+  customFields Json?    @map("custom_fields")
   customerCode String   @map("customer_code")
   customerName String   @map("customer_name")
   email        String?
@@ -2108,6 +2326,7 @@ model Customer {
 
   @@unique([shopId, customerCode])
   @@index([shopId, customerName])
+  @@index([customFields(ops: JsonbPathOps)], map: "customers_custom_fields_idx", type: Gin)
   @@map("customers")
 }
 
@@ -2170,6 +2389,8 @@ model SalesQuotationItem {
 
 model SalesOrderHeader {
   id                String            @id @default(uuid()) @db.Uuid
+  /// Values of published custom fields (spec §4.5). Null until a field is set.
+  customFields      Json?             @map("custom_fields")
   soNumber          String            @map("so_number")
   orderDate         DateTime          @map("order_date") @db.Date
   expectedDate      DateTime?         @map("expected_date") @db.Date
@@ -2209,6 +2430,7 @@ model SalesOrderHeader {
   @@index([shopId, orderDate])
   @@index([customerId])
   @@index([shopId, fulfillmentStatus])
+  @@index([customFields(ops: JsonbPathOps)], map: "sales_order_header_custom_fields_idx", type: Gin)
   @@map("sales_order_header")
 }
 
@@ -2241,6 +2463,8 @@ model SalesOrderItem {
 
 model InvoiceHeader {
   id               String        @id @default(uuid()) @db.Uuid
+  /// Values of published custom fields (spec §4.5). Null until a field is set.
+  customFields     Json?         @map("custom_fields")
   invoiceNumber    String        @map("invoice_number")
   invoiceDate      DateTime      @map("invoice_date") @db.Date
   salesOrderId     String?       @map("sales_order_id") @db.Uuid
@@ -2258,6 +2482,8 @@ model InvoiceHeader {
   taxAmount        Decimal       @default(0) @map("tax_amount") @db.Decimal(14, 2)
   totalValue       Decimal       @map("total_value") @db.Decimal(14, 2)
   paidValue        Decimal       @default(0) @map("paid_value") @db.Decimal(14, 2)
+  /// Settled by credit notes (returns) rather than payments. Open balance = totalValue - paidValue - creditedValue.
+  creditedValue    Decimal       @default(0) @map("credited_value") @db.Decimal(14, 2)
   dueDate          DateTime?     @map("due_date") @db.Date
   remarks          String?
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -2278,6 +2504,7 @@ model InvoiceHeader {
   @@index([shopId, status, invoiceDate])
   @@index([customerId])
   @@index([salesOrderId])
+  @@index([customFields(ops: JsonbPathOps)], map: "invoice_header_custom_fields_idx", type: Gin)
   @@map("invoice_header")
 }
 
@@ -2531,8 +2758,20 @@ model CustomerReturnItem {
   productId String  @map("product_id") @db.Uuid
   quantity  Decimal @db.Decimal(12, 3)
   uom       String
+  /// Pre-tax price per unit (at most the net price the unit was sold at).
   unitPrice Decimal @map("unit_price") @db.Decimal(12, 2)
+  /// GST rates copied from the sale line being returned (0 for a return with no sale).
+  cgstRate  Decimal @default(0) @map("cgst_rate") @db.Decimal(7, 4)
+  sgstRate  Decimal @default(0) @map("sgst_rate") @db.Decimal(7, 4)
+  igstRate  Decimal @default(0) @map("igst_rate") @db.Decimal(7, 4)
+  taxableValue Decimal @default(0) @map("taxable_value") @db.Decimal(14, 2)
+  cgstAmount   Decimal @default(0) @map("cgst_amount") @db.Decimal(14, 2)
+  sgstAmount   Decimal @default(0) @map("sgst_amount") @db.Decimal(14, 2)
+  igstAmount   Decimal @default(0) @map("igst_amount") @db.Decimal(14, 2)
+  /// Taxable value plus GST: what the customer is credited for this line.
   lineValue Decimal @map("line_value") @db.Decimal(14, 2)
+  /// SELLABLE goes back into stock; DAMAGED is received and written off to the damaged register (RET-06).
+  condition ReturnCondition @default(SELLABLE)
 
   header  CustomerReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
   product Product        @relation(fields: [productId], references: [id])
@@ -2559,6 +2798,9 @@ model SupplierReturn {
   templateVersion  Int          @default(1) @map("template_version")
   status           ReturnStatus @default(DRAFT)
   totalValue       Decimal      @default(0) @map("total_value") @db.Decimal(14, 2)
+  /// Debit note: how much of totalValue was set against supplierBillId when stock left (RET-06).
+  debitedAmount    Decimal      @default(0) @map("debited_amount") @db.Decimal(14, 2)
+  supplierBillId   String?      @map("supplier_bill_id") @db.Uuid
   postedAt         DateTime?    @map("posted_at") @db.Timestamptz(6)
   submittedAt      DateTime?    @map("submitted_at") @db.Timestamptz(6)
   acknowledgedAt   DateTime?    @map("acknowledged_at") @db.Timestamptz(6)
@@ -2572,6 +2814,7 @@ model SupplierReturn {
 
   shop          Shop                  @relation(fields: [shopId], references: [id])
   supplier      Supplier?             @relation(fields: [supplierId], references: [id])
+  supplierBill  SupplierBillHeader?   @relation(fields: [supplierBillId], references: [id])
   purchaseOrder PurchaseOrderHeader?  @relation(fields: [purchaseOrderId], references: [id])
   goodsReceipt  GoodsReceiptHeader?   @relation(fields: [goodsReceiptId], references: [id])
   items         SupplierReturnItem[]
@@ -2582,6 +2825,7 @@ model SupplierReturn {
   @@index([supplierId])
   @@index([purchaseOrderId])
   @@index([goodsReceiptId])
+  @@index([supplierBillId])
   @@map("supplier_returns")
 }
 
@@ -2636,7 +2880,13 @@ model CreditNote {
   invoiceId    String?          @map("invoice_id") @db.Uuid
   returnId     String?          @unique @map("return_id") @db.Uuid
   status       CreditNoteStatus @default(DRAFT)
+  /// Total credited, GST included (taxableValue + cgst + sgst + igst).
   amount       Decimal          @db.Decimal(14, 2)
+  /// GST reversed by this credit note, for GST returns (GSTR-1 credit notes).
+  taxableValue Decimal          @default(0) @map("taxable_value") @db.Decimal(14, 2)
+  cgstAmount   Decimal          @default(0) @map("cgst_amount") @db.Decimal(14, 2)
+  sgstAmount   Decimal          @default(0) @map("sgst_amount") @db.Decimal(14, 2)
+  igstAmount   Decimal          @default(0) @map("igst_amount") @db.Decimal(14, 2)
   appliedAmt   Decimal          @default(0) @map("applied_amount") @db.Decimal(14, 2)
   remarks      String?
   createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -2688,6 +2938,8 @@ model SupplierBillHeader {
   templateVersion  Int                @default(1) @map("template_version")
   totalValue       Decimal            @map("total_value") @db.Decimal(14, 2)
   paidValue        Decimal            @default(0) @map("paid_value") @db.Decimal(14, 2)
+  /// Supplier returns (debit notes) applied to this bill (RET-06).
+  debitedValue     Decimal            @default(0) @map("debited_value") @db.Decimal(14, 2)
   remarks          String?
   createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -2700,6 +2952,7 @@ model SupplierBillHeader {
   goodsReceipt  GoodsReceiptHeader?  @relation(fields: [goodsReceiptId], references: [id])
   items         SupplierBillItem[]
   payments      SupplierPayment[]
+  debitReturns  SupplierReturn[]
 
   @@unique([shopId, billNumber])
   @@index([shopId, billDate])
@@ -3082,6 +3335,8 @@ enum ApprovalStatus {
 }
 
 enum ApprovalType {
+  /// A workflow waiting on a person; referenceId is the invoice.
+  INVOICE_DUNNING
   GOODS_RECEIPT
   PURCHASE_ORDER
   RFQ
@@ -3308,6 +3563,66 @@ model NotificationSubscription {
 // ============================================
 // COMPREHENSIVE AUDIT LOGGING
 // ============================================
+
+/// A tenant-approved, purpose-bound diagnostic window. This is deliberately
+/// separate from authentication sessions: it can only narrow an operator's
+/// permissions and it always expires or is revoked.
+model SupportSession {
+  id                   String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId            String               @map("company_id") @db.Uuid
+  operatorId           String               @map("operator_id") @db.Uuid
+  status               SupportSessionStatus @default(PENDING_APPROVAL)
+  justification        String               @db.Text
+  purpose              String               @db.Text
+  requestedPermissions Json                 @map("requested_permissions")
+  requestedResources   Json                 @map("requested_resources")
+  grantedPermissions   Json?                @map("granted_permissions")
+  startsAt             DateTime             @map("starts_at") @db.Timestamptz(6)
+  expiresAt            DateTime             @map("expires_at") @db.Timestamptz(6)
+  approvedAt           DateTime?            @map("approved_at") @db.Timestamptz(6)
+  approvedById         String?              @map("approved_by_id") @db.Uuid
+  activatedAt          DateTime?            @map("activated_at") @db.Timestamptz(6)
+  revokedAt            DateTime?            @map("revoked_at") @db.Timestamptz(6)
+  revokedById          String?              @map("revoked_by_id") @db.Uuid
+  revocationReason     String?              @map("revocation_reason") @db.Text
+  rejectedAt           DateTime?            @map("rejected_at") @db.Timestamptz(6)
+  rejectionReason      String?              @map("rejection_reason") @db.Text
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company    Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  operator   User    @relation("SupportSessionOperator", fields: [operatorId], references: [id], onDelete: Restrict)
+  approvedBy User?   @relation("SupportSessionApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  revokedBy  User?   @relation("SupportSessionRevoker", fields: [revokedById], references: [id], onDelete: Restrict)
+  actions    SupportSessionAction[]
+
+  @@index([companyId, status, expiresAt])
+  @@index([operatorId, status, expiresAt])
+  @@map("support_sessions")
+}
+
+/// Append-only evidence for the lifecycle and diagnostic actions performed
+/// through a support session. Request metadata is captured before redaction.
+model SupportSessionAction {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  supportSessionId String   @map("support_session_id") @db.Uuid
+  companyId        String   @map("company_id") @db.Uuid
+  actorId          String?  @map("actor_id") @db.Uuid
+  action           String
+  resourceType     String?  @map("resource_type")
+  resourceId       String?  @map("resource_id")
+  sourceIp         String?  @map("source_ip")
+  metadata         Json?
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  session SupportSession @relation(fields: [supportSessionId], references: [id], onDelete: Restrict, map: "support_session_actions_session_id_fkey")
+  company Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  actor   User?          @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([supportSessionId, createdAt])
+  @@index([companyId, createdAt])
+  @@map("support_session_actions")
+}
 
 model AuditLog {
   id         String         @id @default(uuid()) @db.Uuid
@@ -4136,6 +4451,8 @@ model NotificationPolicy {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@index([companyId, scope, enabled, priority])
+  /// Also: partial unique index notification_policies_feature_flag_key on
+  /// (company_id, name) WHERE scope = 'feature-flag' (raw SQL; Prisma can't express it).
   @@map("notification_policies")
 }
 
@@ -4330,6 +4647,38 @@ model InventoryException {
   @@map("inventory_exceptions")
 }
 
+/// A tenant's custom field (spec §4.5). A draft: it takes effect when the config is published.
+model CustomFieldDefinition {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @map("company_id") @db.Uuid
+  moduleKey    String    @map("module_key")
+  /// Immutable after creation.
+  fieldKey     String    @map("field_key")
+  label        String
+  /// text | number | date | boolean | select | multiselect
+  fieldType    String    @map("field_type")
+  /// select/multiselect: [{ value, label, archived? }]
+  options      Json?
+  /// { min?, max?, maxLength?, pattern? }
+  validation   Json?
+  required     Boolean   @default(false)
+  defaultValue Json?     @map("default_value")
+  searchable   Boolean   @default(false)
+  /// Empty = everyone with module read permission.
+  readRoles    String[]  @map("read_roles")
+  /// Empty = everyone with module write permission.
+  writeRoles   String[]  @map("write_roles")
+  sortOrder    Int       @default(0) @map("sort_order")
+  archivedAt   DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, moduleKey, fieldKey])
+  @@map("custom_field_definitions")
+}
+
 model TenantModuleConfig {
   id        String   @id @default(uuid()) @db.Uuid
   companyId String   @map("company_id") @db.Uuid
@@ -4359,6 +4708,8 @@ model ConfigVersion {
   version       Int
   schemaVersion Int      @map("schema_version")
   snapshot      Json
+  /// The application release that published this version (APP_VERSION), for compatibility reports (#202).
+  appVersion    String?  @map("app_version")
   sourceVersion Int?     @map("source_version")
   changeNote    String?  @map("change_note")
   publishedBy   String   @map("published_by") @db.Uuid
@@ -4385,6 +4736,24 @@ model UserPreference {
   @@map("user_preferences")
 }
 
+/// Tenant-owned regional policy. Monetary values and timestamps remain stored
+/// canonically; these fields govern presentation and the currency used for new
+/// tenant documents, never parsing of submitted accounting values.
+model TenantRegionalSettings {
+  companyId          String   @id @map("company_id") @db.Uuid
+  locale             String   @default("en-IN")
+  timeZone           String   @default("Asia/Kolkata") @map("time_zone")
+  accountingCurrency String   @default("INR") @map("accounting_currency")
+  dateStyle          String   @default("medium") @map("date_style")
+  numberStyle        String   @default("decimal") @map("number_style")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("tenant_regional_settings")
+}
+
 model CompanyHealthScoreConfig {
   id        String @id @default(uuid()) @db.Uuid
   companyId String @unique @map("company_id") @db.Uuid
@@ -4396,4 +4765,161 @@ model CompanyHealthScoreConfig {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("company_health_score_configs")
+}
+
+/// Outcome of running one connector action (webhook, ...) for a workflow (E12, #190).
+enum ConnectorExecutionStatus {
+  RETRYING
+  SUCCEEDED
+  FAILED
+  BLOCKED
+  NOT_ENTITLED
+}
+
+/// One row per requested connector action: the audit trail, and the dedup key
+/// that keeps an at-least-once event from running the action twice.
+model ConnectorExecution {
+  id              String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Outbox eventId of the workflow.action-requested event.
+  eventId         String                   @unique @map("event_id") @db.Uuid
+  companyId       String                   @map("company_id") @db.Uuid
+  correlationId   String                   @map("correlation_id") @db.Uuid
+  workflowKey     String                   @map("workflow_key")
+  workflowVersion Int                      @map("workflow_version")
+  threadId        String?                  @map("thread_id") @db.Uuid
+  nodeKey         String                   @map("node_key")
+  actionType      String                   @map("action_type")
+  /// The integration connection a webhook node names, if any (#195).
+  connection      String?
+  /// Where it was sent, without query string or credentials (see executionTarget).
+  target          String?
+  status          ConnectorExecutionStatus @default(RETRYING)
+  attempts        Int                      @default(0)
+  detail          String?
+  createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt])
+  @@index([companyId, connection, createdAt])
+  @@index([correlationId])
+  @@map("connector_executions")
+}
+
+/// A tenant's integration credential (#195). Envelope-encrypted: the value is
+/// sealed with its own data key, which is wrapped by a vault master key
+/// (`kekId`). Both are bound to the company and name, so a row copied to
+/// another tenant does not open. The value is never returned by any API.
+model TenantSecret {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId   String    @map("company_id") @db.Uuid
+  name        String
+  kekId       String    @map("kek_id")
+  wrappedKey  String    @map("wrapped_key")
+  ciphertext  String
+  version     Int       @default(1)
+  lastUsedAt  DateTime? @map("last_used_at") @db.Timestamptz(6)
+  createdById String?   @map("created_by") @db.Uuid
+  updatedById String?   @map("updated_by") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, name])
+  @@map("tenant_secrets")
+}
+
+/// A tenant's connection to an external system (#195). Holds no credentials:
+/// headers may only refer to vault secrets as {{secret:NAME}}.
+model IntegrationConnection {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId      String    @map("company_id") @db.Uuid
+  name           String
+  kind           String    @default("REST")
+  baseUrl        String    @map("base_url")
+  testPath       String?   @map("test_path")
+  headers        Json      @default("{}")
+  /// OAuth 2.0 client credentials (#195): token URL, client id, and the client secret as a vault reference only.
+  auth           Json?
+  lastTestedAt   DateTime? @map("last_tested_at") @db.Timestamptz(6)
+  lastTestOk     Boolean?  @map("last_test_ok")
+  lastTestDetail String?   @map("last_test_detail")
+  createdById    String?   @map("created_by") @db.Uuid
+  updatedById    String?   @map("updated_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  syncs   IntegrationSync[]
+  links   IntegrationLink[]
+
+  @@unique([companyId, name])
+  @@map("integration_connections")
+}
+
+/// A scheduled push of changed records to a connection (#195). Every
+/// intervalMinutes the dispatcher queues each invoice changed since the cursor
+/// as a connector webhook through the outbox, so delivery, retries, rate
+/// limits and history are the connector runner's. At least once: a receiver
+/// should treat the invoice number as its key.
+model IntegrationSync {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId       String    @map("company_id") @db.Uuid
+  connectionId    String    @map("connection_id") @db.Uuid
+  name            String
+  entity          String    @default("invoice")
+  /// Appended to the connection's base URL, starting with "/".
+  path            String?
+  /// Body template (see payload-template.ts); null sends the workflow context.
+  body            Json?
+  /// What the entity needs beyond the connection: a stock sync's shopId and Shopify locationId.
+  options         Json?
+  intervalMinutes Int       @map("interval_minutes")
+  enabled         Boolean   @default(true)
+  /// Bumped when the definition changes; sent as the workflow version.
+  version         Int       @default(1)
+  /// The last record queued: changes after (cursorAt, cursorId) are next. Null cursorAt means from the start.
+  cursorAt        DateTime? @map("cursor_at") @db.Timestamptz(6)
+  cursorId        String?   @map("cursor_id") @db.Uuid
+  nextRunAt       DateTime  @default(now()) @map("next_run_at") @db.Timestamptz(6)
+  lastRunAt       DateTime? @map("last_run_at") @db.Timestamptz(6)
+  lastQueued      Int?      @map("last_queued")
+  lastDetail      String?   @map("last_detail")
+  createdById     String?   @map("created_by") @db.Uuid
+  updatedById     String?   @map("updated_by") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company    Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  connection IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, name])
+  @@index([enabled, nextRunAt])
+  @@map("integration_syncs")
+}
+
+/// Which record of an external system a record of ours is (#195). For a
+/// product on a Shopify connection: externalId is the Shopify variant, and
+/// detail holds its productId, inventoryItemId and the locations it was
+/// activated at.
+model IntegrationLink {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  connectionId String   @map("connection_id") @db.Uuid
+  entity       String
+  localId      String   @map("local_id") @db.Uuid
+  externalId   String   @map("external_id")
+  detail       Json     @default("{}")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company    Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  connection IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, entity, localId])
+  @@unique([connectionId, entity, externalId])
+  @@index([companyId])
+  @@map("integration_links")
 }

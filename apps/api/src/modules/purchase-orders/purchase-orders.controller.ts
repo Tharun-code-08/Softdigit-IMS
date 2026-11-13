@@ -14,9 +14,15 @@ import { ListPurchaseOrdersDto } from './dto/list-purchase-orders.dto';
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { PoCancelService } from './po-cancel.service';
 import { RequestPoCancelDto, ConfirmPoCancelDto } from './dto/cancel-purchase-order.dto';
+import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { ModuleFields, ModuleFieldsWrite } from '../../common/config/module-fields.interceptor';
+import { CustomFieldsWrite } from '../../common/config/custom-field-values';
+import { CustomFieldsFilter } from '../../common/config/custom-field-values';
 
 @ApiTags('purchase-orders')
 @ApiBearerAuth()
+@RequiresModule('purchase-orders')
+@ModuleFields('purchase-orders')
 @Controller('purchase-orders')
 export class PurchaseOrdersController {
   constructor(
@@ -26,6 +32,7 @@ export class PurchaseOrdersController {
   ) {}
 
   @RequirePermission('purchase_order:read')
+  @CustomFieldsFilter()
   @Get()
   list(
     @CurrentUser() user: RequestUser,
@@ -35,6 +42,8 @@ export class PurchaseOrdersController {
   }
 
   @RequirePermission('purchase_order:create')
+  @ModuleFieldsWrite('create')
+  @CustomFieldsWrite('create')
   @Post()
   async create(
     @CurrentUser() user: RequestUser,
@@ -62,6 +71,8 @@ export class PurchaseOrdersController {
   }
 
   @RequirePermission('purchase_order:create')
+  @ModuleFieldsWrite('update')
+  @CustomFieldsWrite('update')
   @Patch(':id')
   update(
     @CurrentUser() user: RequestUser,

@@ -16,7 +16,8 @@ export type WorkflowContext = {
   storageLocationId: string;
 };
 
-const WORKFLOW_OWNER_PASSWORD = 'E2eOwner@123';
+/** Password of every fixture owner, for tests that must log in again (e.g. long load runs). */
+export const WORKFLOW_OWNER_PASSWORD = 'E2eOwner@123';
 
 /**
  * Creates an isolated master-data slice for one workflow test run:

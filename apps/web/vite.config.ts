@@ -40,9 +40,20 @@ const apiProxy: Record<string, ProxyOptions> = {
   },
 };
 
-export default defineConfig({
+// `vite build --mode desktop` produces the bundle the Tauri shell (apps/desktop)
+// ships. It has no dev proxy, so it talks to the API by absolute URL.
+const DEFAULT_DESKTOP_API_URL = 'https://api.softdigitconsulting.com';
+
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   define: {
+    ...(mode === 'desktop'
+      ? {
+          'import.meta.env.VITE_API_URL': JSON.stringify(
+            process.env.DESKTOP_API_URL?.trim() || process.env.VITE_API_URL?.trim() || DEFAULT_DESKTOP_API_URL,
+          ),
+        }
+      : {}),
     // Speed Insights fetches its script from /_vercel/, which only Vercel serves.
     // On the nginx VPS deploy that path falls back to index.html and breaks.
     'import.meta.env.VITE_ON_VERCEL': JSON.stringify(process.env.VERCEL === '1'),
@@ -69,7 +80,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: 'dist',
+    outDir: mode === 'desktop' ? 'dist-desktop' : 'dist',
     emptyOutDir: true,
     sourcemap: true,
     rolldownOptions: {
@@ -98,6 +109,6 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/test/setup.ts',
-    exclude: ['**/node_modules/**', '**/dist/**', 'e2e/**'],
+    exclude: ['**/node_modules/**', '**/dist/**', '**/dist-desktop/**', 'e2e/**'],
   },
-});
+}));

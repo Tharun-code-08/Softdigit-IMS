@@ -1,0 +1,2308 @@
+{
+  "recordedAt": "18ff407",
+  "steps": {
+    "auth me": {
+      "status": 200,
+      "body": {
+        "data": {
+          "avatarUrl": null,
+          "companyId": "<uuid>",
+          "email": "owner-E2E-RUN@e2e.local",
+          "id": "<uuid>",
+          "isPlatformAdmin": false,
+          "name": "E2E Owner E2E-RUN",
+          "permissions": [
+            "user:manage",
+            "shop:read",
+            "shop:write",
+            "company:read",
+            "company:write",
+            "contract:read",
+            "contract:write",
+            "product:read",
+            "product:write",
+            "storage_location:read",
+            "storage_location:write",
+            "supplier:read",
+            "supplier:write",
+            "rfq:read",
+            "rfq:write",
+            "quote:read",
+            "quote:write",
+            "purchase_order:read",
+            "purchase_order:create",
+            "purchase_order:approve",
+            "goods_receipt:read",
+            "goods_receipt:create",
+            "goods_issue:read",
+            "goods_issue:create",
+            "stock_transfer:read",
+            "stock_transfer:create",
+            "damage:read",
+            "damage:create",
+            "inventory_lot:manage",
+            "report:view",
+            "report:export",
+            "audit_log:read",
+            "api:manage",
+            "billing:manage",
+            "vendor_portal:access"
+          ],
+          "role": "OWNER",
+          "shop": {
+            "companyId": "<uuid>",
+            "id": "<uuid>",
+            "isActive": true,
+            "shopName": "E2E Plant E2E-RUN",
+            "shopNumber": "PL-E2E-RUN"
+          },
+          "shopId": "<uuid>"
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "product detail": {
+      "status": 200,
+      "body": {
+        "data": {
+          "brand": null,
+          "category": "e2e",
+          "createdAt": "<date>",
+          "createdById": "<uuid>",
+          "currentStock": 0,
+          "description": "E2E Widget E2E-RUN",
+          "drawingReference": null,
+          "expiryTracking": "OPTIONAL",
+          "gstRate": 0,
+          "hsnCode": null,
+          "id": "<uuid>",
+          "imageUrl": null,
+          "isActive": true,
+          "materialGroup": null,
+          "plants": [
+            {
+              "batchNumber": null,
+              "createdAt": "<date>",
+              "createdById": "<uuid>",
+              "expiryDate": null,
+              "id": "<uuid>",
+              "isActive": true,
+              "maxStockLevel": null,
+              "minStockLevel": 5,
+              "openingStock": 0,
+              "productId": "<uuid>",
+              "reorderQty": null,
+              "shopId": "<uuid>",
+              "storageLocation": null,
+              "storageLocationId": null,
+              "updatedAt": "<date>",
+              "updatedById": null
+            }
+          ],
+          "productCode": "SKU-E2E-RUN",
+          "purchasePrice": 10,
+          "sellingPrice": 19.99,
+          "shelfLifeDays": null,
+          "specifications": [],
+          "stockByShop": {},
+          "taxPreference": "TAXABLE",
+          "thumbnailUrl": null,
+          "totalStock": 0,
+          "uom": "PCS",
+          "updatedAt": "<date>",
+          "updatedById": null
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "supplier detail": {
+      "status": 200,
+      "body": {
+        "data": {
+          "accountNumber": null,
+          "bankName": null,
+          "categories": [],
+          "city": null,
+          "company": {
+            "address": "1 Test Lane",
+            "billingCycle": "YEARLY",
+            "brandingProfileId": null,
+            "companyCode": "CO-E2E-RUN",
+            "companyName": "E2E Company E2E-RUN",
+            "createdAt": "<date>",
+            "createdById": null,
+            "id": "<uuid>",
+            "isActive": true,
+            "paidActivatedAt": null,
+            "platformMarketingOptOut": false,
+            "razorpaySubscriptionId": null,
+            "subscriptionEndsAt": "<date>",
+            "subscriptionPlan": "PLUS",
+            "subscriptionStatus": "ACTIVE",
+            "trialEndsAt": null,
+            "trialStartsAt": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "companyId": "<uuid>",
+          "contactPerson": null,
+          "country": null,
+          "createdAt": "<date>",
+          "createdById": "<uuid>",
+          "deletedAt": null,
+          "email": "supplier-E2E-RUN@e2e.local",
+          "iban": null,
+          "id": "<uuid>",
+          "isActive": true,
+          "paymentTerms": null,
+          "phone": "+94771234568",
+          "postalCode": null,
+          "rating": 3,
+          "routingNumber": null,
+          "state": null,
+          "street": null,
+          "supplierCode": "SUP-E2E-RUN",
+          "supplierName": "E2E Supplier E2E-RUN",
+          "taxId": null,
+          "updatedAt": "<date>",
+          "updatedById": null,
+          "vatNumber": null
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "customer detail": {
+      "status": 200,
+      "body": {
+        "data": {
+          "city": null,
+          "country": null,
+          "createdAt": "<date>",
+          "createdById": "<uuid>",
+          "customerCode": "CUS-E2E-RUN",
+          "customerName": "E2E Customer E2E-RUN",
+          "email": "customer-E2E-RUN@e2e.local",
+          "id": "<uuid>",
+          "isActive": true,
+          "pan": null,
+          "phone": "+94771234569",
+          "postalCode": null,
+          "shop": {
+            "address": "2 Warehouse Road",
+            "brandingProfileId": null,
+            "companyId": "<uuid>",
+            "contactPerson": "Ops Lead",
+            "costingMethod": "AVERAGE",
+            "createdAt": "<date>",
+            "createdById": null,
+            "email": "plant-E2E-RUN@e2e.local",
+            "functionalCurrency": "USD",
+            "id": "<uuid>",
+            "isActive": true,
+            "mobile": "+94771234567",
+            "shopName": "E2E Plant E2E-RUN",
+            "shopNumber": "PL-E2E-RUN",
+            "taxId": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "shopId": "<uuid>",
+          "state": null,
+          "street": null,
+          "taxId": null,
+          "updatedAt": "<date>",
+          "updatedById": null
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "product list": {
+      "status": 200,
+      "body": {
+        "data": [
+          {
+            "brand": null,
+            "category": "e2e",
+            "createdAt": "<date>",
+            "createdById": "<uuid>",
+            "currentStock": 0,
+            "description": "E2E Widget E2E-RUN",
+            "drawingReference": null,
+            "expiryTracking": "OPTIONAL",
+            "gstRate": 0,
+            "hsnCode": null,
+            "id": "<uuid>",
+            "imageUrl": null,
+            "isActive": true,
+            "materialGroup": null,
+            "plants": [
+              {
+                "batchNumber": null,
+                "createdAt": "<date>",
+                "createdById": "<uuid>",
+                "expiryDate": null,
+                "id": "<uuid>",
+                "isActive": true,
+                "maxStockLevel": null,
+                "minStockLevel": 5,
+                "openingStock": 0,
+                "productId": "<uuid>",
+                "reorderQty": null,
+                "shopId": "<uuid>",
+                "storageLocation": null,
+                "storageLocationId": null,
+                "updatedAt": "<date>",
+                "updatedById": null
+              }
+            ],
+            "productCode": "SKU-E2E-RUN",
+            "purchasePrice": 10,
+            "sellingPrice": 19.99,
+            "shelfLifeDays": null,
+            "specifications": [],
+            "stockByShop": {},
+            "taxPreference": "TAXABLE",
+            "thumbnailUrl": null,
+            "totalStock": 0,
+            "uom": "PCS",
+            "updatedAt": "<date>",
+            "updatedById": null
+          }
+        ],
+        "meta": {
+          "limit": 20,
+          "page": 1,
+          "requestId": "<uuid>",
+          "total": 1,
+          "totalPages": 1,
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "supplier list": {
+      "status": 200,
+      "body": {
+        "data": [
+          {
+            "accountNumber": null,
+            "bankName": null,
+            "categories": [],
+            "city": null,
+            "companyId": "<uuid>",
+            "contactPerson": null,
+            "country": null,
+            "email": "supplier-E2E-RUN@e2e.local",
+            "iban": null,
+            "id": "<uuid>",
+            "isActive": true,
+            "paymentTerms": null,
+            "phone": "+94771234568",
+            "postalCode": null,
+            "rating": 3,
+            "routingNumber": null,
+            "state": null,
+            "street": null,
+            "supplierCode": "SUP-E2E-RUN",
+            "supplierName": "E2E Supplier E2E-RUN",
+            "taxId": null,
+            "vatNumber": null
+          }
+        ],
+        "meta": {
+          "hasMore": false,
+          "limit": 20,
+          "nextCursor": null,
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "customer list": {
+      "status": 200,
+      "body": {
+        "data": [
+          {
+            "city": null,
+            "country": null,
+            "customerCode": "CUS-E2E-RUN",
+            "customerName": "E2E Customer E2E-RUN",
+            "email": "customer-E2E-RUN@e2e.local",
+            "id": "<uuid>",
+            "isActive": true,
+            "pan": null,
+            "phone": "+94771234569",
+            "postalCode": null,
+            "shopId": "<uuid>",
+            "state": null,
+            "street": null,
+            "taxId": null
+          }
+        ],
+        "meta": {
+          "hasMore": false,
+          "limit": 20,
+          "nextCursor": null,
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "empty form products": {
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "BAD_REQUEST",
+          "message": "productCode must match /^[A-Z0-9_-]{1,40}$/ regular expression, productCode must be a string, description must be shorter than or equal to 200 characters, description must be longer than or equal to 2 characters, description must be a string, uom must be a string, category must be a string, purchasePrice must not be less than 0, sellingPrice must not be less than 0, plants must contain at least 1 elements, plants must be an array",
+          "requestId": "<uuid>"
+        },
+        "success": false
+      }
+    },
+    "empty form suppliers": {
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "BAD_REQUEST",
+          "message": "supplierName must be shorter than or equal to 150 characters, supplierName must be a string",
+          "requestId": "<uuid>"
+        },
+        "success": false
+      }
+    },
+    "empty form customers": {
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "BAD_REQUEST",
+          "message": "customerName must be shorter than or equal to 150 characters, customerName must be a string",
+          "requestId": "<uuid>"
+        },
+        "success": false
+      }
+    },
+    "empty form purchase-orders": {
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "BAD_REQUEST",
+          "message": "poDate must be a valid ISO 8601 date string, shopId must be a UUID, supplier must be a string, items must contain at least 1 elements, items must be an array",
+          "requestId": "<uuid>"
+        },
+        "success": false
+      }
+    },
+    "empty form goods-receipts": {
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "BAD_REQUEST",
+          "message": "grDate must be a valid ISO 8601 date string, shopId must be a UUID, supplierName must be a string, items must contain at least 1 elements, items must be an array",
+          "requestId": "<uuid>"
+        },
+        "success": false
+      }
+    },
+    "empty form sales-orders": {
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "BAD_REQUEST",
+          "message": "customerId must be a UUID, items must contain at least 1 elements, items must be an array",
+          "requestId": "<uuid>"
+        },
+        "success": false
+      }
+    },
+    "empty form goods-issues": {
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "BAD_REQUEST",
+          "message": "giDate must be a valid ISO 8601 date string, shopId must be a UUID, items must contain at least 1 elements, items must be an array",
+          "requestId": "<uuid>"
+        },
+        "success": false
+      }
+    },
+    "empty form invoices": {
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "BAD_REQUEST",
+          "message": "customerId must be a UUID, totalValue must not be less than 0",
+          "requestId": "<uuid>"
+        },
+        "success": false
+      }
+    },
+    "empty form payments": {
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "BAD_REQUEST",
+          "message": "invoiceId must be a UUID, amount must not be less than 0.01",
+          "requestId": "<uuid>"
+        },
+        "success": false
+      }
+    },
+    "empty form stock-transfers": {
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "BAD_REQUEST",
+          "message": "fromShopId must be a UUID, toShopId must be a UUID, transferDate must be a valid ISO 8601 date string, items must contain at least 1 elements, items must be an array",
+          "requestId": "<uuid>"
+        },
+        "success": false
+      }
+    },
+    "po create": {
+      "status": 201,
+      "body": {
+        "data": {
+          "contractId": null,
+          "createdAt": "<date>",
+          "currency": "USD",
+          "id": "<uuid>",
+          "items": [
+            {
+              "currentStock": 0,
+              "id": "<uuid>",
+              "lineCategory": null,
+              "lineDescription": null,
+              "lineValue": 80,
+              "minStock": 5,
+              "orderQty": 20,
+              "product": {
+                "description": "E2E Widget E2E-RUN",
+                "id": "<uuid>",
+                "productCode": "SKU-E2E-RUN"
+              },
+              "productId": "<uuid>",
+              "rate": 4,
+              "rfqItemId": null,
+              "suggestedQty": 10
+            }
+          ],
+          "lifecycleStatus": "DRAFT",
+          "poDate": "<date>",
+          "poNumber": "PO-00001",
+          "receiptProgress": [],
+          "remarks": null,
+          "rfqId": null,
+          "shop": {
+            "id": "<uuid>",
+            "shopName": "E2E Plant E2E-RUN",
+            "shopNumber": "PL-E2E-RUN"
+          },
+          "shopId": "<uuid>",
+          "status": "DRAFT",
+          "supplier": "Baseline Supplier",
+          "totalValue": 80,
+          "updatedAt": "<date>"
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "po confirm": {
+      "status": 201,
+      "body": {
+        "data": {
+          "contractId": null,
+          "createdAt": "<date>",
+          "currency": "USD",
+          "id": "<uuid>",
+          "items": [
+            {
+              "currentStock": 0,
+              "id": "<uuid>",
+              "lineCategory": null,
+              "lineDescription": null,
+              "lineValue": 80,
+              "minStock": 5,
+              "orderQty": 20,
+              "product": {
+                "description": "E2E Widget E2E-RUN",
+                "id": "<uuid>",
+                "productCode": "SKU-E2E-RUN"
+              },
+              "productId": "<uuid>",
+              "rate": 4,
+              "rfqItemId": null,
+              "suggestedQty": 10
+            }
+          ],
+          "lifecycleStatus": "CONFIRMED",
+          "poDate": "<date>",
+          "poNumber": "PO-00001",
+          "receiptProgress": [
+            {
+              "orderedQty": 20,
+              "productCode": "SKU-E2E-RUN",
+              "productId": "<uuid>",
+              "receivedQty": 0,
+              "remainingQty": 20
+            }
+          ],
+          "remarks": null,
+          "rfqId": null,
+          "shopId": "<uuid>",
+          "status": "CONFIRMED",
+          "supplier": "Baseline Supplier",
+          "totalValue": 80,
+          "updatedAt": "<date>"
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "gr create": {
+      "status": 201,
+      "body": {
+        "data": {
+          "brandingMode": "SNAPSHOT",
+          "brandingSnapshot": null,
+          "createdAt": "<date>",
+          "createdById": "<uuid>",
+          "grDate": "<date>",
+          "grNumber": "GR-00001",
+          "id": "<uuid>",
+          "inwardShift": null,
+          "items": [
+            {
+              "batchNumber": null,
+              "createdAt": "<date>",
+              "createdById": "<uuid>",
+              "expiryDate": "<date>",
+              "grHeaderId": "<uuid>",
+              "id": "<uuid>",
+              "lineValue": "80",
+              "productId": "<uuid>",
+              "purchaseRate": "4",
+              "quantity": "20",
+              "serialNumber": null,
+              "storageLocationId": "<uuid>",
+              "uom": "PCS",
+              "updatedAt": "<date>",
+              "updatedById": null
+            }
+          ],
+          "postedAt": null,
+          "purchaseOrderId": "<uuid>",
+          "receiptSource": "PURCHASE_ORDER",
+          "receiptType": "FULL",
+          "remarks": null,
+          "shop": {
+            "address": "2 Warehouse Road",
+            "brandingProfileId": null,
+            "companyId": "<uuid>",
+            "contactPerson": "Ops Lead",
+            "costingMethod": "AVERAGE",
+            "createdAt": "<date>",
+            "createdById": null,
+            "email": "plant-E2E-RUN@e2e.local",
+            "functionalCurrency": "USD",
+            "id": "<uuid>",
+            "isActive": true,
+            "mobile": "+94771234567",
+            "shopName": "E2E Plant E2E-RUN",
+            "shopNumber": "PL-E2E-RUN",
+            "taxId": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "shopId": "<uuid>",
+          "status": "DRAFT",
+          "supplierName": "Baseline Supplier",
+          "supplierRef": null,
+          "templateVersion": 1,
+          "totalValue": null,
+          "updatedAt": "<date>",
+          "updatedById": null
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "gr post": {
+      "status": 201,
+      "body": {
+        "data": {
+          "brandingMode": "SNAPSHOT",
+          "brandingSnapshot": null,
+          "createdAt": "<date>",
+          "createdById": "<uuid>",
+          "grDate": "<date>",
+          "grNumber": "GR-00001",
+          "id": "<uuid>",
+          "inwardShift": null,
+          "items": [
+            {
+              "batchNumber": null,
+              "createdAt": "<date>",
+              "createdById": "<uuid>",
+              "expiryDate": "<date>",
+              "grHeaderId": "<uuid>",
+              "id": "<uuid>",
+              "lineValue": "80",
+              "product": {
+                "brand": null,
+                "category": "e2e",
+                "createdAt": "<date>",
+                "createdById": "<uuid>",
+                "description": "E2E Widget E2E-RUN",
+                "drawingReference": null,
+                "expiryTracking": "OPTIONAL",
+                "gstRate": "0",
+                "hsnCode": null,
+                "id": "<uuid>",
+                "imageUrl": null,
+                "isActive": true,
+                "materialGroup": null,
+                "productCode": "SKU-E2E-RUN",
+                "purchasePrice": "10",
+                "sellingPrice": "19.99",
+                "shelfLifeDays": null,
+                "taxPreference": "TAXABLE",
+                "thumbnailUrl": null,
+                "uom": "PCS",
+                "updatedAt": "<date>",
+                "updatedById": null
+              },
+              "productId": "<uuid>",
+              "purchaseRate": "4",
+              "quantity": "20",
+              "serialNumber": null,
+              "storageLocation": {
+                "code": "MAIN",
+                "createdAt": "<date>",
+                "createdById": "<uuid>",
+                "description": null,
+                "id": "<uuid>",
+                "isActive": true,
+                "name": "Main Store",
+                "shopId": "<uuid>",
+                "updatedAt": "<date>",
+                "updatedById": null
+              },
+              "storageLocationId": "<uuid>",
+              "uom": "PCS",
+              "updatedAt": "<date>",
+              "updatedById": null
+            }
+          ],
+          "postedAt": "<date>",
+          "purchaseOrder": {
+            "poNumber": "PO-00001"
+          },
+          "purchaseOrderId": "<uuid>",
+          "receiptSource": "PURCHASE_ORDER",
+          "receiptType": "FULL",
+          "remarks": null,
+          "shop": {
+            "address": "2 Warehouse Road",
+            "brandingProfileId": null,
+            "companyId": "<uuid>",
+            "contactPerson": "Ops Lead",
+            "costingMethod": "AVERAGE",
+            "createdAt": "<date>",
+            "createdById": null,
+            "email": "plant-E2E-RUN@e2e.local",
+            "functionalCurrency": "USD",
+            "id": "<uuid>",
+            "isActive": true,
+            "mobile": "+94771234567",
+            "shopName": "E2E Plant E2E-RUN",
+            "shopNumber": "PL-E2E-RUN",
+            "taxId": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "shopId": "<uuid>",
+          "status": "POSTED",
+          "supplierName": "Baseline Supplier",
+          "supplierRef": null,
+          "templateVersion": 1,
+          "totalValue": "80",
+          "updatedAt": "<date>",
+          "updatedById": "<uuid>"
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "gr detail": {
+      "status": 200,
+      "body": {
+        "data": {
+          "brandingMode": "SNAPSHOT",
+          "brandingSnapshot": {
+            "brandingVersion": null,
+            "companyName": "E2E Company E2E-RUN",
+            "generatedAt": "<date>",
+            "logoVersion": null,
+            "shopName": "E2E Plant E2E-RUN",
+            "templateVersion": 1
+          },
+          "createdAt": "<date>",
+          "createdById": "<uuid>",
+          "grDate": "<date>",
+          "grNumber": "GR-00001",
+          "id": "<uuid>",
+          "inwardShift": null,
+          "items": [
+            {
+              "batchNumber": null,
+              "createdAt": "<date>",
+              "createdById": "<uuid>",
+              "expiryDate": "<date>",
+              "grHeaderId": "<uuid>",
+              "id": "<uuid>",
+              "lineValue": "80",
+              "product": {
+                "brand": null,
+                "category": "e2e",
+                "createdAt": "<date>",
+                "createdById": "<uuid>",
+                "description": "E2E Widget E2E-RUN",
+                "drawingReference": null,
+                "expiryTracking": "OPTIONAL",
+                "gstRate": "0",
+                "hsnCode": null,
+                "id": "<uuid>",
+                "imageUrl": null,
+                "isActive": true,
+                "materialGroup": null,
+                "productCode": "SKU-E2E-RUN",
+                "purchasePrice": "10",
+                "sellingPrice": "19.99",
+                "shelfLifeDays": null,
+                "taxPreference": "TAXABLE",
+                "thumbnailUrl": null,
+                "uom": "PCS",
+                "updatedAt": "<date>",
+                "updatedById": null
+              },
+              "productId": "<uuid>",
+              "purchaseRate": "4",
+              "quantity": "20",
+              "serialNumber": null,
+              "storageLocation": {
+                "code": "MAIN",
+                "createdAt": "<date>",
+                "createdById": "<uuid>",
+                "description": null,
+                "id": "<uuid>",
+                "isActive": true,
+                "name": "Main Store",
+                "shopId": "<uuid>",
+                "updatedAt": "<date>",
+                "updatedById": null
+              },
+              "storageLocationId": "<uuid>",
+              "uom": "PCS",
+              "updatedAt": "<date>",
+              "updatedById": null
+            }
+          ],
+          "postedAt": "<date>",
+          "purchaseOrderId": "<uuid>",
+          "receiptSource": "PURCHASE_ORDER",
+          "receiptType": "FULL",
+          "remarks": null,
+          "shop": {
+            "address": "2 Warehouse Road",
+            "brandingProfileId": null,
+            "companyId": "<uuid>",
+            "contactPerson": "Ops Lead",
+            "costingMethod": "AVERAGE",
+            "createdAt": "<date>",
+            "createdById": null,
+            "email": "plant-E2E-RUN@e2e.local",
+            "functionalCurrency": "USD",
+            "id": "<uuid>",
+            "isActive": true,
+            "mobile": "+94771234567",
+            "shopName": "E2E Plant E2E-RUN",
+            "shopNumber": "PL-E2E-RUN",
+            "taxId": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "shopId": "<uuid>",
+          "status": "POSTED",
+          "supplierName": "Baseline Supplier",
+          "supplierRef": null,
+          "templateVersion": 1,
+          "totalValue": "80",
+          "updatedAt": "<date>",
+          "updatedById": "<uuid>"
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "po detail": {
+      "status": 200,
+      "body": {
+        "data": {
+          "contractId": null,
+          "createdAt": "<date>",
+          "currency": "USD",
+          "id": "<uuid>",
+          "items": [
+            {
+              "currentStock": 0,
+              "id": "<uuid>",
+              "lineCategory": null,
+              "lineDescription": null,
+              "lineValue": 80,
+              "minStock": 5,
+              "orderQty": 20,
+              "product": {
+                "description": "E2E Widget E2E-RUN",
+                "id": "<uuid>",
+                "productCode": "SKU-E2E-RUN"
+              },
+              "productId": "<uuid>",
+              "rate": 4,
+              "rfqItemId": null,
+              "suggestedQty": 10
+            }
+          ],
+          "lifecycleStatus": "FULLY_RECEIVED",
+          "poDate": "<date>",
+          "poNumber": "PO-00001",
+          "receiptProgress": [
+            {
+              "orderedQty": 20,
+              "productCode": "SKU-E2E-RUN",
+              "productId": "<uuid>",
+              "receivedQty": 20,
+              "remainingQty": 0
+            }
+          ],
+          "remarks": null,
+          "rfqId": null,
+          "shop": {
+            "id": "<uuid>",
+            "shopName": "E2E Plant E2E-RUN",
+            "shopNumber": "PL-E2E-RUN"
+          },
+          "shopId": "<uuid>",
+          "status": "CONFIRMED",
+          "supplier": "Baseline Supplier",
+          "totalValue": 80,
+          "updatedAt": "<date>"
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "po list": {
+      "status": 200,
+      "body": {
+        "data": [
+          {
+            "contractId": null,
+            "createdAt": "<date>",
+            "currency": "USD",
+            "id": "<uuid>",
+            "items": [
+              {
+                "currentStock": 0,
+                "id": "<uuid>",
+                "lineCategory": null,
+                "lineDescription": null,
+                "lineValue": 80,
+                "minStock": 5,
+                "orderQty": 20,
+                "product": {
+                  "description": "E2E Widget E2E-RUN",
+                  "id": "<uuid>",
+                  "productCode": "SKU-E2E-RUN"
+                },
+                "productId": "<uuid>",
+                "rate": 4,
+                "rfqItemId": null,
+                "suggestedQty": 10
+              }
+            ],
+            "lifecycleStatus": "FULLY_RECEIVED",
+            "poDate": "<date>",
+            "poNumber": "PO-00001",
+            "receiptProgress": [
+              {
+                "orderedQty": 20,
+                "productCode": "SKU-E2E-RUN",
+                "productId": "<uuid>",
+                "receivedQty": 20,
+                "remainingQty": 0
+              }
+            ],
+            "remarks": null,
+            "rfqId": null,
+            "shopId": "<uuid>",
+            "status": "CONFIRMED",
+            "supplier": "Baseline Supplier",
+            "totalValue": 80,
+            "updatedAt": "<date>"
+          }
+        ],
+        "meta": {
+          "hasMore": false,
+          "limit": 20,
+          "nextCursor": null,
+          "page": 1,
+          "requestId": "<uuid>",
+          "total": 1,
+          "totalPages": 1,
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "inventory after receipt": {
+      "status": 200,
+      "body": {
+        "data": [
+          {
+            "category": "e2e",
+            "current_stock": "20",
+            "description": "E2E Widget E2E-RUN",
+            "min_stock_level": "5",
+            "product_code": "SKU-E2E-RUN",
+            "product_id": "<uuid>",
+            "shop_id": "<uuid>"
+          }
+        ],
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "so create": {
+      "status": 201,
+      "body": {
+        "data": {
+          "brandingMode": "SNAPSHOT",
+          "brandingSnapshot": null,
+          "brandingVersion": null,
+          "createdAt": "<date>",
+          "createdById": "<uuid>",
+          "currency": "USD",
+          "customer": {
+            "city": null,
+            "country": null,
+            "createdAt": "<date>",
+            "createdById": "<uuid>",
+            "customerCode": "CUS-E2E-RUN",
+            "customerName": "E2E Customer E2E-RUN",
+            "email": "customer-E2E-RUN@e2e.local",
+            "id": "<uuid>",
+            "isActive": true,
+            "pan": null,
+            "phone": "+94771234569",
+            "postalCode": null,
+            "shopId": "<uuid>",
+            "state": null,
+            "street": null,
+            "taxId": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "customerId": "<uuid>",
+          "discountAmount": "1",
+          "expectedDate": null,
+          "fulfillmentStatus": "NONE",
+          "fxRateUsed": null,
+          "gstSupplyType": "INTRA_STATE",
+          "id": "<uuid>",
+          "items": [
+            {
+              "cgstRate": "9",
+              "createdAt": "<date>",
+              "createdById": "<uuid>",
+              "discountAmount": "1",
+              "id": "<uuid>",
+              "igstRate": "0",
+              "lineValue": "69.62",
+              "product": {
+                "brand": null,
+                "category": "e2e",
+                "createdAt": "<date>",
+                "createdById": "<uuid>",
+                "description": "E2E Widget E2E-RUN",
+                "drawingReference": null,
+                "expiryTracking": "OPTIONAL",
+                "gstRate": "0",
+                "hsnCode": null,
+                "id": "<uuid>",
+                "imageUrl": null,
+                "isActive": true,
+                "materialGroup": null,
+                "productCode": "SKU-E2E-RUN",
+                "purchasePrice": "10",
+                "sellingPrice": "19.99",
+                "shelfLifeDays": null,
+                "taxPreference": "TAXABLE",
+                "thumbnailUrl": null,
+                "uom": "PCS",
+                "updatedAt": "<date>",
+                "updatedById": null
+              },
+              "productId": "<uuid>",
+              "quantity": "3",
+              "sgstRate": "9",
+              "shippedQty": "0",
+              "soHeaderId": "<uuid>",
+              "taxAmount": "10.62",
+              "taxRate": "0.18",
+              "unitPrice": "20",
+              "uom": "PCS",
+              "updatedAt": "<date>",
+              "updatedById": null
+            }
+          ],
+          "orderDate": "<date>",
+          "remarks": null,
+          "shopId": "<uuid>",
+          "soNumber": "SO-00001",
+          "status": "DRAFT",
+          "subtotalBeforeTax": "59",
+          "taxAmount": "10.62",
+          "templateVersion": 1,
+          "totalCgst": "5.31",
+          "totalIgst": "0",
+          "totalSgst": "5.31",
+          "totalValue": "69.62",
+          "updatedAt": "<date>",
+          "updatedById": null
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "so confirm": {
+      "status": 201,
+      "body": {
+        "data": {
+          "brandingMode": "SNAPSHOT",
+          "brandingSnapshot": null,
+          "brandingVersion": null,
+          "createdAt": "<date>",
+          "createdById": "<uuid>",
+          "currency": "USD",
+          "customer": {
+            "city": null,
+            "country": null,
+            "createdAt": "<date>",
+            "createdById": "<uuid>",
+            "customerCode": "CUS-E2E-RUN",
+            "customerName": "E2E Customer E2E-RUN",
+            "email": "customer-E2E-RUN@e2e.local",
+            "id": "<uuid>",
+            "isActive": true,
+            "pan": null,
+            "phone": "+94771234569",
+            "postalCode": null,
+            "shopId": "<uuid>",
+            "state": null,
+            "street": null,
+            "taxId": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "customerId": "<uuid>",
+          "discountAmount": "1",
+          "expectedDate": null,
+          "fulfillmentStatus": "NONE",
+          "fxRateUsed": null,
+          "gstSupplyType": "INTRA_STATE",
+          "id": "<uuid>",
+          "items": [
+            {
+              "cgstRate": "9",
+              "createdAt": "<date>",
+              "createdById": "<uuid>",
+              "discountAmount": "1",
+              "id": "<uuid>",
+              "igstRate": "0",
+              "lineValue": "69.62",
+              "product": {
+                "brand": null,
+                "category": "e2e",
+                "createdAt": "<date>",
+                "createdById": "<uuid>",
+                "description": "E2E Widget E2E-RUN",
+                "drawingReference": null,
+                "expiryTracking": "OPTIONAL",
+                "gstRate": "0",
+                "hsnCode": null,
+                "id": "<uuid>",
+                "imageUrl": null,
+                "isActive": true,
+                "materialGroup": null,
+                "productCode": "SKU-E2E-RUN",
+                "purchasePrice": "10",
+                "sellingPrice": "19.99",
+                "shelfLifeDays": null,
+                "taxPreference": "TAXABLE",
+                "thumbnailUrl": null,
+                "uom": "PCS",
+                "updatedAt": "<date>",
+                "updatedById": null
+              },
+              "productId": "<uuid>",
+              "quantity": "3",
+              "sgstRate": "9",
+              "shippedQty": "0",
+              "soHeaderId": "<uuid>",
+              "taxAmount": "10.62",
+              "taxRate": "0.18",
+              "unitPrice": "20",
+              "uom": "PCS",
+              "updatedAt": "<date>",
+              "updatedById": null
+            }
+          ],
+          "orderDate": "<date>",
+          "remarks": null,
+          "shop": {
+            "shopName": "E2E Plant E2E-RUN"
+          },
+          "shopId": "<uuid>",
+          "soNumber": "SO-00001",
+          "status": "CONFIRMED",
+          "subtotalBeforeTax": "59",
+          "taxAmount": "10.62",
+          "templateVersion": 1,
+          "totalCgst": "5.31",
+          "totalIgst": "0",
+          "totalSgst": "5.31",
+          "totalValue": "69.62",
+          "updatedAt": "<date>",
+          "updatedById": "<uuid>"
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "gi create": {
+      "status": 201,
+      "body": {
+        "data": {
+          "brandingMode": "SNAPSHOT",
+          "brandingSnapshot": null,
+          "createdAt": "<date>",
+          "createdById": "<uuid>",
+          "giDate": "<date>",
+          "giNumber": "GI-00001",
+          "id": "<uuid>",
+          "issueReason": "Baseline sale",
+          "issueType": "Baseline sale",
+          "items": [
+            {
+              "availableStockSnapshot": "20",
+              "createdAt": "<date>",
+              "createdById": "<uuid>",
+              "giHeaderId": "<uuid>",
+              "id": "<uuid>",
+              "product": {
+                "brand": null,
+                "category": "e2e",
+                "createdAt": "<date>",
+                "createdById": "<uuid>",
+                "description": "E2E Widget E2E-RUN",
+                "drawingReference": null,
+                "expiryTracking": "OPTIONAL",
+                "gstRate": "0",
+                "hsnCode": null,
+                "id": "<uuid>",
+                "imageUrl": null,
+                "isActive": true,
+                "materialGroup": null,
+                "productCode": "SKU-E2E-RUN",
+                "purchasePrice": "10",
+                "sellingPrice": "19.99",
+                "shelfLifeDays": null,
+                "taxPreference": "TAXABLE",
+                "thumbnailUrl": null,
+                "uom": "PCS",
+                "updatedAt": "<date>",
+                "updatedById": null
+              },
+              "productId": "<uuid>",
+              "quantity": "3",
+              "uom": "PCS",
+              "updatedAt": "<date>",
+              "updatedById": null
+            }
+          ],
+          "otherReason": null,
+          "postedAt": null,
+          "remarks": null,
+          "shop": {
+            "address": "2 Warehouse Road",
+            "brandingProfileId": null,
+            "companyId": "<uuid>",
+            "contactPerson": "Ops Lead",
+            "costingMethod": "AVERAGE",
+            "createdAt": "<date>",
+            "createdById": null,
+            "email": "plant-E2E-RUN@e2e.local",
+            "functionalCurrency": "USD",
+            "id": "<uuid>",
+            "isActive": true,
+            "mobile": "+94771234567",
+            "shopName": "E2E Plant E2E-RUN",
+            "shopNumber": "PL-E2E-RUN",
+            "taxId": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "shopId": "<uuid>",
+          "status": "DRAFT",
+          "templateVersion": 1,
+          "updatedAt": "<date>",
+          "updatedById": null
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "gi post": {
+      "status": 201,
+      "body": {
+        "data": {
+          "brandingMode": "SNAPSHOT",
+          "brandingSnapshot": null,
+          "createdAt": "<date>",
+          "createdById": "<uuid>",
+          "giDate": "<date>",
+          "giNumber": "GI-00001",
+          "id": "<uuid>",
+          "issueReason": "Baseline sale",
+          "issueType": "Baseline sale",
+          "items": [
+            {
+              "availableStockSnapshot": "20",
+              "createdAt": "<date>",
+              "createdById": "<uuid>",
+              "giHeaderId": "<uuid>",
+              "id": "<uuid>",
+              "product": {
+                "brand": null,
+                "category": "e2e",
+                "createdAt": "<date>",
+                "createdById": "<uuid>",
+                "description": "E2E Widget E2E-RUN",
+                "drawingReference": null,
+                "expiryTracking": "OPTIONAL",
+                "gstRate": "0",
+                "hsnCode": null,
+                "id": "<uuid>",
+                "imageUrl": null,
+                "isActive": true,
+                "materialGroup": null,
+                "productCode": "SKU-E2E-RUN",
+                "purchasePrice": "10",
+                "sellingPrice": "19.99",
+                "shelfLifeDays": null,
+                "taxPreference": "TAXABLE",
+                "thumbnailUrl": null,
+                "uom": "PCS",
+                "updatedAt": "<date>",
+                "updatedById": null
+              },
+              "productId": "<uuid>",
+              "quantity": "3",
+              "uom": "PCS",
+              "updatedAt": "<date>",
+              "updatedById": null
+            }
+          ],
+          "otherReason": null,
+          "postedAt": "<date>",
+          "remarks": null,
+          "shop": {
+            "address": "2 Warehouse Road",
+            "brandingProfileId": null,
+            "companyId": "<uuid>",
+            "contactPerson": "Ops Lead",
+            "costingMethod": "AVERAGE",
+            "createdAt": "<date>",
+            "createdById": null,
+            "email": "plant-E2E-RUN@e2e.local",
+            "functionalCurrency": "USD",
+            "id": "<uuid>",
+            "isActive": true,
+            "mobile": "+94771234567",
+            "shopName": "E2E Plant E2E-RUN",
+            "shopNumber": "PL-E2E-RUN",
+            "taxId": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "shopId": "<uuid>",
+          "status": "POSTED",
+          "templateVersion": 1,
+          "updatedAt": "<date>",
+          "updatedById": "<uuid>"
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "invoice create": {
+      "status": 201,
+      "body": {
+        "data": {
+          "brandingMode": "SNAPSHOT",
+          "brandingSnapshot": null,
+          "brandingVersion": null,
+          "createdAt": "<date>",
+          "createdById": "<uuid>",
+          "currency": "USD",
+          "customer": {
+            "city": null,
+            "country": null,
+            "createdAt": "<date>",
+            "createdById": "<uuid>",
+            "customerCode": "CUS-E2E-RUN",
+            "customerName": "E2E Customer E2E-RUN",
+            "email": "customer-E2E-RUN@e2e.local",
+            "id": "<uuid>",
+            "isActive": true,
+            "pan": null,
+            "phone": "+94771234569",
+            "postalCode": null,
+            "shopId": "<uuid>",
+            "state": null,
+            "street": null,
+            "taxId": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "customerId": "<uuid>",
+          "discountAmount": "1",
+          "dueDate": "<date>",
+          "fxRateUsed": null,
+          "id": "<uuid>",
+          "invoiceDate": "<date>",
+          "invoiceNumber": "INV-00001",
+          "paidValue": "0",
+          "payments": [],
+          "remarks": null,
+          "salesOrder": {
+            "brandingMode": "SNAPSHOT",
+            "brandingSnapshot": {
+              "brandingVersion": null,
+              "companyName": "E2E Company E2E-RUN",
+              "generatedAt": "<date>",
+              "logoVersion": null,
+              "shopName": "E2E Plant E2E-RUN",
+              "templateVersion": 1
+            },
+            "brandingVersion": null,
+            "createdAt": "<date>",
+            "createdById": "<uuid>",
+            "currency": "USD",
+            "customerId": "<uuid>",
+            "discountAmount": "1",
+            "expectedDate": null,
+            "fulfillmentStatus": "NONE",
+            "fxRateUsed": null,
+            "gstSupplyType": "INTRA_STATE",
+            "id": "<uuid>",
+            "orderDate": "<date>",
+            "remarks": null,
+            "shopId": "<uuid>",
+            "soNumber": "SO-00001",
+            "status": "CONFIRMED",
+            "subtotalBeforeTax": "59",
+            "taxAmount": "10.62",
+            "templateVersion": 1,
+            "totalCgst": "5.31",
+            "totalIgst": "0",
+            "totalSgst": "5.31",
+            "totalValue": "69.62",
+            "updatedAt": "<date>",
+            "updatedById": "<uuid>"
+          },
+          "salesOrderId": "<uuid>",
+          "shopId": "<uuid>",
+          "status": "ISSUED",
+          "taxAmount": "10.62",
+          "templateVersion": 1,
+          "totalValue": "69.62",
+          "updatedAt": "<date>",
+          "updatedById": null
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "payment create": {
+      "status": 201,
+      "body": {
+        "data": {
+          "amount": "69.62",
+          "brandingMode": "SNAPSHOT",
+          "brandingSnapshot": null,
+          "brandingVersion": null,
+          "createdAt": "<date>",
+          "createdById": "<uuid>",
+          "currency": "USD",
+          "fxRateUsed": null,
+          "id": "<uuid>",
+          "invoice": {
+            "brandingMode": "SNAPSHOT",
+            "brandingSnapshot": {
+              "brandingVersion": null,
+              "companyName": "E2E Company E2E-RUN",
+              "generatedAt": "<date>",
+              "logoVersion": null,
+              "shopName": "E2E Plant E2E-RUN",
+              "templateVersion": 1
+            },
+            "brandingVersion": null,
+            "createdAt": "<date>",
+            "createdById": "<uuid>",
+            "currency": "USD",
+            "customer": {
+              "city": null,
+              "country": null,
+              "createdAt": "<date>",
+              "createdById": "<uuid>",
+              "customerCode": "CUS-E2E-RUN",
+              "customerName": "E2E Customer E2E-RUN",
+              "email": "customer-E2E-RUN@e2e.local",
+              "id": "<uuid>",
+              "isActive": true,
+              "pan": null,
+              "phone": "+94771234569",
+              "postalCode": null,
+              "shopId": "<uuid>",
+              "state": null,
+              "street": null,
+              "taxId": null,
+              "updatedAt": "<date>",
+              "updatedById": null
+            },
+            "customerId": "<uuid>",
+            "discountAmount": "1",
+            "dueDate": "<date>",
+            "fxRateUsed": null,
+            "id": "<uuid>",
+            "invoiceDate": "<date>",
+            "invoiceNumber": "INV-00001",
+            "paidValue": "69.62",
+            "remarks": null,
+            "salesOrderId": "<uuid>",
+            "shopId": "<uuid>",
+            "status": "PAID",
+            "taxAmount": "10.62",
+            "templateVersion": 1,
+            "totalValue": "69.62",
+            "updatedAt": "<date>",
+            "updatedById": "<uuid>"
+          },
+          "invoiceId": "<uuid>",
+          "method": "CASH",
+          "receiptDate": "<date>",
+          "receiptNumber": "RCPT-00001",
+          "reference": null,
+          "remarks": null,
+          "shop": {
+            "address": "2 Warehouse Road",
+            "brandingProfileId": null,
+            "companyId": "<uuid>",
+            "contactPerson": "Ops Lead",
+            "costingMethod": "AVERAGE",
+            "createdAt": "<date>",
+            "createdById": null,
+            "email": "plant-E2E-RUN@e2e.local",
+            "functionalCurrency": "USD",
+            "id": "<uuid>",
+            "isActive": true,
+            "mobile": "+94771234567",
+            "shopName": "E2E Plant E2E-RUN",
+            "shopNumber": "PL-E2E-RUN",
+            "taxId": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "shopId": "<uuid>",
+          "templateVersion": 1,
+          "updatedAt": "<date>",
+          "updatedById": null
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "invoice detail": {
+      "status": 200,
+      "body": {
+        "data": {
+          "brandingMode": "SNAPSHOT",
+          "brandingSnapshot": {
+            "brandingVersion": null,
+            "companyName": "E2E Company E2E-RUN",
+            "generatedAt": "<date>",
+            "logoVersion": null,
+            "shopName": "E2E Plant E2E-RUN",
+            "templateVersion": 1
+          },
+          "brandingVersion": null,
+          "createdAt": "<date>",
+          "createdById": "<uuid>",
+          "currency": "USD",
+          "customer": {
+            "city": null,
+            "country": null,
+            "createdAt": "<date>",
+            "createdById": "<uuid>",
+            "customerCode": "CUS-E2E-RUN",
+            "customerName": "E2E Customer E2E-RUN",
+            "email": "customer-E2E-RUN@e2e.local",
+            "id": "<uuid>",
+            "isActive": true,
+            "pan": null,
+            "phone": "+94771234569",
+            "postalCode": null,
+            "shopId": "<uuid>",
+            "state": null,
+            "street": null,
+            "taxId": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "customerId": "<uuid>",
+          "discountAmount": "1",
+          "dueDate": "<date>",
+          "fxRateUsed": null,
+          "id": "<uuid>",
+          "invoiceDate": "<date>",
+          "invoiceNumber": "INV-00001",
+          "paidValue": "69.62",
+          "payments": [
+            {
+              "amount": "69.62",
+              "brandingMode": "SNAPSHOT",
+              "brandingSnapshot": {
+                "brandingVersion": null,
+                "companyName": "E2E Company E2E-RUN",
+                "generatedAt": "<date>",
+                "logoVersion": null,
+                "shopName": "E2E Plant E2E-RUN",
+                "templateVersion": 1
+              },
+              "brandingVersion": null,
+              "createdAt": "<date>",
+              "createdById": "<uuid>",
+              "currency": "USD",
+              "fxRateUsed": null,
+              "id": "<uuid>",
+              "invoiceId": "<uuid>",
+              "method": "CASH",
+              "receiptDate": "<date>",
+              "receiptNumber": "RCPT-00001",
+              "reference": null,
+              "remarks": null,
+              "shopId": "<uuid>",
+              "templateVersion": 1,
+              "updatedAt": "<date>",
+              "updatedById": null
+            }
+          ],
+          "remarks": null,
+          "salesOrder": {
+            "brandingMode": "SNAPSHOT",
+            "brandingSnapshot": {
+              "brandingVersion": null,
+              "companyName": "E2E Company E2E-RUN",
+              "generatedAt": "<date>",
+              "logoVersion": null,
+              "shopName": "E2E Plant E2E-RUN",
+              "templateVersion": 1
+            },
+            "brandingVersion": null,
+            "createdAt": "<date>",
+            "createdById": "<uuid>",
+            "currency": "USD",
+            "customerId": "<uuid>",
+            "discountAmount": "1",
+            "expectedDate": null,
+            "fulfillmentStatus": "NONE",
+            "fxRateUsed": null,
+            "gstSupplyType": "INTRA_STATE",
+            "id": "<uuid>",
+            "orderDate": "<date>",
+            "remarks": null,
+            "shopId": "<uuid>",
+            "soNumber": "SO-00001",
+            "status": "CONFIRMED",
+            "subtotalBeforeTax": "59",
+            "taxAmount": "10.62",
+            "templateVersion": 1,
+            "totalCgst": "5.31",
+            "totalIgst": "0",
+            "totalSgst": "5.31",
+            "totalValue": "69.62",
+            "updatedAt": "<date>",
+            "updatedById": "<uuid>"
+          },
+          "salesOrderId": "<uuid>",
+          "shopId": "<uuid>",
+          "status": "PAID",
+          "taxAmount": "10.62",
+          "templateVersion": 1,
+          "totalValue": "69.62",
+          "updatedAt": "<date>",
+          "updatedById": "<uuid>"
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "so detail": {
+      "status": 200,
+      "body": {
+        "data": {
+          "brandingMode": "SNAPSHOT",
+          "brandingSnapshot": {
+            "brandingVersion": null,
+            "companyName": "E2E Company E2E-RUN",
+            "generatedAt": "<date>",
+            "logoVersion": null,
+            "shopName": "E2E Plant E2E-RUN",
+            "templateVersion": 1
+          },
+          "brandingVersion": null,
+          "createdAt": "<date>",
+          "createdById": "<uuid>",
+          "currency": "USD",
+          "customer": {
+            "city": null,
+            "country": null,
+            "createdAt": "<date>",
+            "createdById": "<uuid>",
+            "customerCode": "CUS-E2E-RUN",
+            "customerName": "E2E Customer E2E-RUN",
+            "email": "customer-E2E-RUN@e2e.local",
+            "id": "<uuid>",
+            "isActive": true,
+            "pan": null,
+            "phone": "+94771234569",
+            "postalCode": null,
+            "shopId": "<uuid>",
+            "state": null,
+            "street": null,
+            "taxId": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "customerId": "<uuid>",
+          "discountAmount": "1",
+          "expectedDate": null,
+          "fulfillmentStatus": "NONE",
+          "fxRateUsed": null,
+          "gstSupplyType": "INTRA_STATE",
+          "id": "<uuid>",
+          "items": [
+            {
+              "cgstRate": "9",
+              "createdAt": "<date>",
+              "createdById": "<uuid>",
+              "discountAmount": "1",
+              "id": "<uuid>",
+              "igstRate": "0",
+              "lineValue": "69.62",
+              "product": {
+                "brand": null,
+                "category": "e2e",
+                "createdAt": "<date>",
+                "createdById": "<uuid>",
+                "description": "E2E Widget E2E-RUN",
+                "drawingReference": null,
+                "expiryTracking": "OPTIONAL",
+                "gstRate": "0",
+                "hsnCode": null,
+                "id": "<uuid>",
+                "imageUrl": null,
+                "isActive": true,
+                "materialGroup": null,
+                "productCode": "SKU-E2E-RUN",
+                "purchasePrice": "10",
+                "sellingPrice": "19.99",
+                "shelfLifeDays": null,
+                "taxPreference": "TAXABLE",
+                "thumbnailUrl": null,
+                "uom": "PCS",
+                "updatedAt": "<date>",
+                "updatedById": null
+              },
+              "productId": "<uuid>",
+              "quantity": "3",
+              "sgstRate": "9",
+              "shippedQty": "0",
+              "soHeaderId": "<uuid>",
+              "taxAmount": "10.62",
+              "taxRate": "0.18",
+              "unitPrice": "20",
+              "uom": "PCS",
+              "updatedAt": "<date>",
+              "updatedById": null
+            }
+          ],
+          "orderDate": "<date>",
+          "remarks": null,
+          "salesQuotation": null,
+          "shop": {
+            "id": "<uuid>",
+            "shopName": "E2E Plant E2E-RUN",
+            "shopNumber": "PL-E2E-RUN"
+          },
+          "shopId": "<uuid>",
+          "soNumber": "SO-00001",
+          "status": "CONFIRMED",
+          "subtotalBeforeTax": "59",
+          "taxAmount": "10.62",
+          "templateVersion": 1,
+          "totalCgst": "5.31",
+          "totalIgst": "0",
+          "totalSgst": "5.31",
+          "totalValue": "69.62",
+          "updatedAt": "<date>",
+          "updatedById": "<uuid>"
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "invoice list": {
+      "status": 200,
+      "body": {
+        "data": [
+          {
+            "customer": {
+              "customerCode": "CUS-E2E-RUN",
+              "customerName": "E2E Customer E2E-RUN",
+              "id": "<uuid>"
+            },
+            "customerId": "<uuid>",
+            "dueDate": "<date>",
+            "id": "<uuid>",
+            "invoiceDate": "<date>",
+            "invoiceNumber": "INV-00001",
+            "paidValue": "69.62",
+            "salesOrderId": "<uuid>",
+            "shopId": "<uuid>",
+            "status": "PAID",
+            "totalValue": "69.62"
+          }
+        ],
+        "meta": {
+          "hasMore": false,
+          "limit": 20,
+          "nextCursor": null,
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "payment list": {
+      "status": 200,
+      "body": {
+        "data": [
+          {
+            "amount": "69.62",
+            "id": "<uuid>",
+            "invoice": {
+              "id": "<uuid>",
+              "invoiceNumber": "INV-00001",
+              "paidValue": "69.62",
+              "totalValue": "69.62"
+            },
+            "invoiceId": "<uuid>",
+            "method": "CASH",
+            "receiptDate": "<date>",
+            "receiptNumber": "RCPT-00001",
+            "reference": null,
+            "shopId": "<uuid>"
+          }
+        ],
+        "meta": {
+          "hasMore": false,
+          "limit": 20,
+          "nextCursor": null,
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "transfer create": {
+      "status": 201,
+      "body": {
+        "data": {
+          "createdAt": "<date>",
+          "createdById": "<uuid>",
+          "createdVia": "MANUAL",
+          "dispatchedAt": null,
+          "dispatchedById": null,
+          "fromShop": {
+            "address": "2 Warehouse Road",
+            "brandingProfileId": null,
+            "companyId": "<uuid>",
+            "contactPerson": "Ops Lead",
+            "costingMethod": "AVERAGE",
+            "createdAt": "<date>",
+            "createdById": null,
+            "email": "plant-E2E-RUN@e2e.local",
+            "functionalCurrency": "USD",
+            "id": "<uuid>",
+            "isActive": true,
+            "mobile": "+94771234567",
+            "shopName": "E2E Plant E2E-RUN",
+            "shopNumber": "PL-E2E-RUN",
+            "taxId": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "fromShopId": "<uuid>",
+          "fromStorageLocation": null,
+          "fromStorageLocationId": null,
+          "id": "<uuid>",
+          "items": [
+            {
+              "id": "<uuid>",
+              "product": {
+                "brand": null,
+                "category": "e2e",
+                "createdAt": "<date>",
+                "createdById": "<uuid>",
+                "description": "E2E Widget E2E-RUN",
+                "drawingReference": null,
+                "expiryTracking": "OPTIONAL",
+                "gstRate": "0",
+                "hsnCode": null,
+                "id": "<uuid>",
+                "imageUrl": null,
+                "isActive": true,
+                "materialGroup": null,
+                "productCode": "SKU-E2E-RUN",
+                "purchasePrice": "10",
+                "sellingPrice": "19.99",
+                "shelfLifeDays": null,
+                "taxPreference": "TAXABLE",
+                "thumbnailUrl": null,
+                "uom": "PCS",
+                "updatedAt": "<date>",
+                "updatedById": null
+              },
+              "productId": "<uuid>",
+              "quantity": "4",
+              "transferId": "<uuid>",
+              "uom": "PCS"
+            }
+          ],
+          "notes": null,
+          "postedAt": null,
+          "receivedAt": null,
+          "receivedById": null,
+          "status": "DRAFT",
+          "toShop": {
+            "address": "n/a",
+            "brandingProfileId": null,
+            "companyId": "<uuid>",
+            "contactPerson": "n/a",
+            "costingMethod": "AVERAGE",
+            "createdAt": "<date>",
+            "createdById": null,
+            "email": "second-E2E-RUN@e2e.local",
+            "functionalCurrency": "USD",
+            "id": "<uuid>",
+            "isActive": true,
+            "mobile": "0000000000",
+            "shopName": "Second plant E2E-RUN",
+            "shopNumber": "PL-E2E-RUN",
+            "taxId": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "toShopId": "<uuid>",
+          "toStorageLocation": null,
+          "toStorageLocationId": null,
+          "transferDate": "<date>",
+          "transferNumber": "ST-PLE2E-RUN-00001",
+          "updatedAt": "<date>",
+          "updatedById": null
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "transfer post": {
+      "status": 201,
+      "body": {
+        "data": {
+          "createdAt": "<date>",
+          "createdById": "<uuid>",
+          "createdVia": "MANUAL",
+          "dispatchedAt": null,
+          "dispatchedById": null,
+          "fromShop": {
+            "address": "2 Warehouse Road",
+            "brandingProfileId": null,
+            "companyId": "<uuid>",
+            "contactPerson": "Ops Lead",
+            "costingMethod": "AVERAGE",
+            "createdAt": "<date>",
+            "createdById": null,
+            "email": "plant-E2E-RUN@e2e.local",
+            "functionalCurrency": "USD",
+            "id": "<uuid>",
+            "isActive": true,
+            "mobile": "+94771234567",
+            "shopName": "E2E Plant E2E-RUN",
+            "shopNumber": "PL-E2E-RUN",
+            "taxId": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "fromShopId": "<uuid>",
+          "fromStorageLocation": null,
+          "fromStorageLocationId": null,
+          "id": "<uuid>",
+          "items": [
+            {
+              "id": "<uuid>",
+              "product": {
+                "brand": null,
+                "category": "e2e",
+                "createdAt": "<date>",
+                "createdById": "<uuid>",
+                "description": "E2E Widget E2E-RUN",
+                "drawingReference": null,
+                "expiryTracking": "OPTIONAL",
+                "gstRate": "0",
+                "hsnCode": null,
+                "id": "<uuid>",
+                "imageUrl": null,
+                "isActive": true,
+                "materialGroup": null,
+                "productCode": "SKU-E2E-RUN",
+                "purchasePrice": "10",
+                "sellingPrice": "19.99",
+                "shelfLifeDays": null,
+                "taxPreference": "TAXABLE",
+                "thumbnailUrl": null,
+                "uom": "PCS",
+                "updatedAt": "<date>",
+                "updatedById": null
+              },
+              "productId": "<uuid>",
+              "quantity": "4",
+              "transferId": "<uuid>",
+              "uom": "PCS"
+            }
+          ],
+          "notes": null,
+          "postedAt": "<date>",
+          "receivedAt": null,
+          "receivedById": null,
+          "status": "POSTED",
+          "toShop": {
+            "address": "n/a",
+            "brandingProfileId": null,
+            "companyId": "<uuid>",
+            "contactPerson": "n/a",
+            "costingMethod": "AVERAGE",
+            "createdAt": "<date>",
+            "createdById": null,
+            "email": "second-E2E-RUN@e2e.local",
+            "functionalCurrency": "USD",
+            "id": "<uuid>",
+            "isActive": true,
+            "mobile": "0000000000",
+            "shopName": "Second plant E2E-RUN",
+            "shopNumber": "PL-E2E-RUN",
+            "taxId": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "toShopId": "<uuid>",
+          "toStorageLocation": null,
+          "toStorageLocationId": null,
+          "transferDate": "<date>",
+          "transferNumber": "ST-PLE2E-RUN-00001",
+          "updatedAt": "<date>",
+          "updatedById": "<uuid>"
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "transfer detail": {
+      "status": 200,
+      "body": {
+        "data": {
+          "createdAt": "<date>",
+          "createdById": "<uuid>",
+          "createdVia": "MANUAL",
+          "dispatchedAt": null,
+          "dispatchedById": null,
+          "fromShop": {
+            "address": "2 Warehouse Road",
+            "brandingProfileId": null,
+            "companyId": "<uuid>",
+            "contactPerson": "Ops Lead",
+            "costingMethod": "AVERAGE",
+            "createdAt": "<date>",
+            "createdById": null,
+            "email": "plant-E2E-RUN@e2e.local",
+            "functionalCurrency": "USD",
+            "id": "<uuid>",
+            "isActive": true,
+            "mobile": "+94771234567",
+            "shopName": "E2E Plant E2E-RUN",
+            "shopNumber": "PL-E2E-RUN",
+            "taxId": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "fromShopId": "<uuid>",
+          "fromStorageLocation": null,
+          "fromStorageLocationId": null,
+          "id": "<uuid>",
+          "items": [
+            {
+              "id": "<uuid>",
+              "product": {
+                "brand": null,
+                "category": "e2e",
+                "createdAt": "<date>",
+                "createdById": "<uuid>",
+                "description": "E2E Widget E2E-RUN",
+                "drawingReference": null,
+                "expiryTracking": "OPTIONAL",
+                "gstRate": "0",
+                "hsnCode": null,
+                "id": "<uuid>",
+                "imageUrl": null,
+                "isActive": true,
+                "materialGroup": null,
+                "productCode": "SKU-E2E-RUN",
+                "purchasePrice": "10",
+                "sellingPrice": "19.99",
+                "shelfLifeDays": null,
+                "taxPreference": "TAXABLE",
+                "thumbnailUrl": null,
+                "uom": "PCS",
+                "updatedAt": "<date>",
+                "updatedById": null
+              },
+              "productId": "<uuid>",
+              "quantity": "4",
+              "transferId": "<uuid>",
+              "uom": "PCS"
+            }
+          ],
+          "notes": null,
+          "postedAt": "<date>",
+          "receivedAt": null,
+          "receivedById": null,
+          "status": "POSTED",
+          "toShop": {
+            "address": "n/a",
+            "brandingProfileId": null,
+            "companyId": "<uuid>",
+            "contactPerson": "n/a",
+            "costingMethod": "AVERAGE",
+            "createdAt": "<date>",
+            "createdById": null,
+            "email": "second-E2E-RUN@e2e.local",
+            "functionalCurrency": "USD",
+            "id": "<uuid>",
+            "isActive": true,
+            "mobile": "0000000000",
+            "shopName": "Second plant E2E-RUN",
+            "shopNumber": "PL-E2E-RUN",
+            "taxId": null,
+            "updatedAt": "<date>",
+            "updatedById": null
+          },
+          "toShopId": "<uuid>",
+          "toStorageLocation": null,
+          "toStorageLocationId": null,
+          "transferDate": "<date>",
+          "transferNumber": "ST-PLE2E-RUN-00001",
+          "updatedAt": "<date>",
+          "updatedById": "<uuid>"
+        },
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "transfer list": {
+      "status": 200,
+      "body": {
+        "data": [
+          {
+            "createdAt": "<date>",
+            "fromShop": {
+              "id": "<uuid>",
+              "shopName": "E2E Plant E2E-RUN",
+              "shopNumber": "PL-E2E-RUN"
+            },
+            "fromShopId": "<uuid>",
+            "fromStorageLocationId": null,
+            "id": "<uuid>",
+            "itemCount": 1,
+            "notes": null,
+            "postedAt": "<date>",
+            "status": "POSTED",
+            "toShop": {
+              "id": "<uuid>",
+              "shopName": "Second plant E2E-RUN",
+              "shopNumber": "PL-E2E-RUN"
+            },
+            "toShopId": "<uuid>",
+            "toStorageLocationId": null,
+            "transferDate": "<date>",
+            "transferNumber": "ST-PLE2E-RUN-00001",
+            "updatedAt": "<date>"
+          }
+        ],
+        "meta": {
+          "hasMore": false,
+          "limit": 20,
+          "nextCursor": null,
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "inventory source plant": {
+      "status": 200,
+      "body": {
+        "data": [
+          {
+            "category": "e2e",
+            "current_stock": "13",
+            "description": "E2E Widget E2E-RUN",
+            "min_stock_level": "5",
+            "product_code": "SKU-E2E-RUN",
+            "product_id": "<uuid>",
+            "shop_id": "<uuid>"
+          }
+        ],
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    },
+    "inventory target plant": {
+      "status": 200,
+      "body": {
+        "data": [
+          {
+            "category": "e2e",
+            "current_stock": "4",
+            "description": "E2E Widget E2E-RUN",
+            "min_stock_level": "0",
+            "product_code": "SKU-E2E-RUN",
+            "product_id": "<uuid>",
+            "shop_id": "<uuid>"
+          }
+        ],
+        "meta": {
+          "requestId": "<uuid>",
+          "ts": "<date>"
+        },
+        "success": true
+      }
+    }
+  }
+}

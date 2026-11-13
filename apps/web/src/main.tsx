@@ -11,11 +11,13 @@ import { GoogleAnalyticsManager } from './components/analytics/GoogleAnalyticsMa
 import { DocumentTitleManager } from './components/DocumentTitleManager';
 import { CookieConsentManager } from './components/cookies/CookieConsentManager';
 import { bootstrapSession } from './lib/bootstrap-session';
+import { installDesktopShell, isDesktopApp } from './platform/desktop';
 import { armChunkReloadRecovery } from './lib/chunk-reload';
 import { useAuthStore } from './store/authStore';
 import { initThemeFromStorage } from './store/themeStore';
 
 initThemeFromStorage();
+if (isDesktopApp()) installDesktopShell();
 
 const qc = new QueryClient({
   defaultOptions: {
@@ -59,8 +61,9 @@ async function init() {
           <BrowserRouter>
             <DocumentTitleManager />
             <AppRoutes />
-            <GoogleAnalyticsManager />
-            <CookieConsentManager />
+            {/* The desktop app sets no cookies and its CSP blocks analytics. */}
+            {!isDesktopApp() && <GoogleAnalyticsManager />}
+            {!isDesktopApp() && <CookieConsentManager />}
             {import.meta.env.VITE_ON_VERCEL && <SpeedInsights />}
           </BrowserRouter>
         </QueryClientProvider>

@@ -1,3 +1,4 @@
+import { supplierBillOpenBalance } from '../../common/utils/invoice-balance';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, DocumentEmailTrigger, Prisma, SupplierBillStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -58,7 +59,7 @@ export class SupplierPaymentsService {
         supplierBillId: true,
         shopId: true,
         supplierBill: {
-          select: { id: true, billNumber: true, totalValue: true, paidValue: true },
+          select: { id: true, billNumber: true, totalValue: true, paidValue: true, debitedValue: true },
         },
       },
     });
@@ -103,7 +104,8 @@ export class SupplierPaymentsService {
       }
       assertSupplierBillAction(bill.status, SupplierBillAction.RECORD_PAYMENT);
 
-      const openBalance = roundMoney(asMoney(bill.totalValue).sub(bill.paidValue));
+      // Supplier returns set against the bill (debit notes) are owed no longer.
+      const openBalance = supplierBillOpenBalance(bill);
       assertNonNegativeMoney(openBalance, 'Supplier bill open balance');
       if (amount.gt(openBalance)) {
         throw new BadRequestException(
@@ -112,7 +114,7 @@ export class SupplierPaymentsService {
       }
 
       const newPaid = roundMoney(asMoney(bill.paidValue).add(amount));
-      const status = newPaid.greaterThanOrEqualTo(bill.totalValue)
+      const status = newPaid.add(bill.debitedValue).greaterThanOrEqualTo(bill.totalValue)
         ? SupplierBillStatus.PAID
         : SupplierBillStatus.PARTIALLY_PAID;
 
@@ -121,7 +123,7 @@ export class SupplierPaymentsService {
       }
 
       const updated = await tx.supplierBillHeader.updateMany({
-        where: { id: bill.id, paidValue: bill.paidValue },
+        where: { id: bill.id, paidValue: bill.paidValue, debitedValue: bill.debitedValue },
         data: {
           paidValue: newPaid,
           status,
@@ -242,9 +244,10 @@ export class SupplierPaymentsService {
         throw new BadRequestException('Payment reversal would make the bill paid value negative');
       }
 
-      const newStatus = newPaid.eq(0)
+      const settledBy = newPaid.add(bill.debitedValue);
+      const newStatus = settledBy.eq(0)
         ? SupplierBillStatus.ISSUED
-        : newPaid.greaterThanOrEqualTo(bill.totalValue)
+        : settledBy.greaterThanOrEqualTo(bill.totalValue)
           ? SupplierBillStatus.PAID
           : SupplierBillStatus.PARTIALLY_PAID;
 
@@ -253,7 +256,7 @@ export class SupplierPaymentsService {
       }
 
       const updatedBill = await tx.supplierBillHeader.updateMany({
-        where: { id: bill.id, paidValue: bill.paidValue },
+        where: { id: bill.id, paidValue: bill.paidValue, debitedValue: bill.debitedValue },
         data: {
           paidValue: newPaid,
           status: newStatus,
@@ -373,13 +376,13 @@ export class SupplierPaymentsService {
         billNumber: string;
         totalValue: Prisma.Decimal;
         paidValue: Prisma.Decimal;
+        debitedValue?: Prisma.Decimal;
         supplier: { supplierName: string };
       };
     },
     companyName: string,
   ): SupplierPaymentRecordedEmailContent {
-    const balance =
-      Number(payment.supplierBill.totalValue) - Number(payment.supplierBill.paidValue);
+    const balance = Number(supplierBillOpenBalance(payment.supplierBill));
     return {
       supplierName: payment.supplierBill.supplier.supplierName,
       billNumber: payment.supplierBill.billNumber,
@@ -402,6 +405,7 @@ export class SupplierPaymentsService {
         billNumber: string;
         totalValue: Prisma.Decimal;
         paidValue: Prisma.Decimal;
+        debitedValue?: Prisma.Decimal;
         supplier: { supplierName: string; email: string | null };
       };
     },

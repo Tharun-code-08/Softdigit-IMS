@@ -17,6 +17,10 @@ import { EmptyState, LoadingSkeleton, SearchInput, CreatePageLayout } from '@/co
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { CustomFieldFilters } from '@/components/shared/custom-field-filters';
+import { useCustomFieldFilters } from '@/hooks/use-custom-fields';
+import { CustomFieldsSection } from '@/components/shared/custom-fields-section';
+import { useCustomFieldForm, withCustomFieldColumns } from '@/hooks/use-custom-fields';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -84,6 +88,11 @@ import {
   type SalesOrder,
 } from '@/hooks/use-sales-orders';
 import { useAuthStore } from '@/store/authStore';
+import { useModuleFields } from '@/hooks/use-module-config';
+import { fieldLabel, missingFieldsMessage, visibleCsvColumns } from '@/lib/module-field-ui';
+import { useTableColumns } from '@/hooks/use-table-columns';
+import { ColumnPicker } from '@/components/shared/column-picker';
+import type { TableColumn } from '@/lib/table-columns';
 import { resolvePreferredOrgId } from '@/lib/cookie-consent';
 import { cn } from '@/lib/cn';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -264,7 +273,8 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
   const { data: shops = [] } = useShops();
   const { data: customers = [] } = useCustomers(undefined, { fetchAll: true });
   const { data: quotations = [] } = useSalesQuotations();
-  const { data: salesOrders = [], isLoading } = useSalesOrders();
+  const customFieldFilters = useCustomFieldFilters('sales');
+  const { data: salesOrders = [], isLoading } = useSalesOrders({ customFieldFilter: customFieldFilters.param });
   const createOrder = useCreateSalesOrder();
   const updateOrder = useUpdateSalesOrder();
   const deleteOrder = useDeleteSalesOrder();
@@ -276,6 +286,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SalesOrder | null>(null);
   const [form, setForm] = useState(emptyForm());
+  const fields = useModuleFields('sales');
   const [useMasterAddress, setUseMasterAddress] = useState(true);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
@@ -337,7 +348,10 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
 
   const isSearchPending = search !== debouncedSearch || (isLoading && search.trim().length > 0);
 
+  const customFieldForm = useCustomFieldForm('sales');
+  const { reset: resetCustomFields } = customFieldForm;
   const resetForm = () => {
+    customFieldForm.reset();
     setForm(emptyForm());
     setUseMasterAddress(true);
     setSelectedCustomer(null);
@@ -400,22 +414,23 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
   useEffect(() => {
     if (editingOrder && editingId) {
       setForm(orderToForm(editingOrder));
+      resetCustomFields(editingOrder);
       if (editingOrder.customer) {
         setSelectedCustomer(editingOrder.customer as Customer);
       }
       setUseMasterAddress(false);
     }
-  }, [editingOrder, editingId]);
+  }, [editingOrder, editingId, resetCustomFields]);
 
   const openView = (order: SalesOrder) => {
     navigate(`/sales/${order.id}`);
   };
 
   const handleExportSalesOrders = () => {
-    const ok = exportModuleCsv('sales-orders.csv', filtered, [
+    const ok = exportModuleCsv('sales-orders.csv', filtered, visibleCsvColumns([
       { header: 'SO Number', value: (order) => order.soNumber },
       { header: 'Order Date', value: (order) => csvDate(order.orderDate) },
-      { header: 'Expected Date', value: (order) => csvDate(order.expectedDate) },
+      { header: 'Expected Date', field: 'expectedDate', value: (order) => csvDate(order.expectedDate) },
       { header: 'Customer', value: (order) => order.customer?.customerName ?? '' },
       { header: 'Plant', value: (order) => order.shop?.shopName ?? '' },
       { header: 'Status', value: (order) => statusLabel(order.status) },
@@ -423,7 +438,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
       { header: 'Items', value: (order) => order.items?.length ?? 0 },
       { header: 'Order Qty', value: (order) => order.items?.reduce((sum, item) => sum + Number(item.quantity ?? 0), 0) ?? 0 },
       { header: 'Total Value', value: (order) => csvMoney(order.totalValue) },
-    ]);
+    ], fields.isHidden));
     if (ok) toast.success('Sales orders exported');
     else toast.error('No sales orders to export');
   };
@@ -512,10 +527,19 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
       toast.error('Add at least one line item');
       return null;
     }
+    const remarks = buildRemarks(form);
+    const missing = missingFieldsMessage(fields.missing({ expectedDate: form.expectedDate, remarks }), {
+      expectedDate: 'Delivery Date',
+      remarks: 'Notes / payment terms',
+    });
+    if (missing) {
+      toast.error(missing);
+      return null;
+    }
     const base = {
       customerId: form.customerId,
-      expectedDate: form.expectedDate || undefined,
-      remarks: buildRemarks(form),
+      expectedDate: fields.isHidden('expectedDate') ? undefined : form.expectedDate || undefined,
+      remarks: fields.isHidden('remarks') ? undefined : remarks,
       gstSupplyType,
       items,
     };
@@ -526,8 +550,9 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
   };
 
   const onSave = async () => {
-    const payload = validateAndBuildPayload(editingId ? 'update' : 'create');
-    if (!payload) return;
+    const built = validateAndBuildPayload(editingId ? 'update' : 'create');
+    if (!built || !customFieldForm.validate()) return;
+    const payload = { ...built, ...customFieldForm.payload() };
 
     try {
       if (editingId) {
@@ -548,6 +573,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
         }
       }
     } catch (err: unknown) {
+      if (customFieldForm.showApiErrors(err)) return;
       toast.error(
         getApiErrorMessage(err, editingId ? 'Failed to update sales order' : 'Failed to create sales order'),
       );
@@ -639,45 +665,52 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-2">
-            <Label>Delivery Date</Label>
-            <Input
-              type="date"
-              className="h-9"
-              value={form.expectedDate}
-              onChange={(e) => setForm((p) => ({ ...p, expectedDate: e.target.value }))}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label>Payment Terms</Label>
-            <Select
-              value={form.paymentTerms}
-              onValueChange={(v) => setForm((p) => ({ ...p, paymentTerms: v }))}
-            >
-              <SelectTrigger className="h-9">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="Net 30">Net 30</SelectItem>
-                <SelectItem value="Net 15">Net 15</SelectItem>
-                <SelectItem value="Due on receipt">Due on receipt</SelectItem>
-                <SelectItem value="COD">COD</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          {!fields.isHidden('expectedDate') && (
+            <div className="space-y-2">
+              <Label>{fieldLabel('Delivery Date', fields.isRequired('expectedDate'))}</Label>
+              <Input
+                required={fields.isRequired('expectedDate')}
+                type="date"
+                className="h-9"
+                value={form.expectedDate}
+                onChange={(e) => setForm((p) => ({ ...p, expectedDate: e.target.value }))}
+              />
+            </div>
+          )}
+          {!fields.isHidden('remarks') && (
+            <div className="space-y-2">
+              <Label>Payment Terms</Label>
+              <Select
+                value={form.paymentTerms}
+                onValueChange={(v) => setForm((p) => ({ ...p, paymentTerms: v }))}
+              >
+                <SelectTrigger className="h-9">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Net 30">Net 30</SelectItem>
+                  <SelectItem value="Net 15">Net 15</SelectItem>
+                  <SelectItem value="Due on receipt">Due on receipt</SelectItem>
+                  <SelectItem value="COD">COD</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
         </div>
       </section>
 
-      <SalesOrderFulfillmentSection
-        deliveryAddress={form.deliveryAddress}
-        notes={form.notes}
-        useMasterAddress={useMasterAddress}
-        customer={activeCustomer}
-        inputClassName="h-9"
-        onDeliveryAddressChange={handleDeliveryAddressChange}
-        onNotesChange={(notes) => setForm((p) => ({ ...p, notes }))}
-        onUseMasterAddressChange={setUseMasterAddress}
-      />
+      {!fields.isHidden('remarks') && (
+        <SalesOrderFulfillmentSection
+          deliveryAddress={form.deliveryAddress}
+          notes={form.notes}
+          useMasterAddress={useMasterAddress}
+          customer={activeCustomer}
+          inputClassName="h-9"
+          onDeliveryAddressChange={handleDeliveryAddressChange}
+          onNotesChange={(notes) => setForm((p) => ({ ...p, notes }))}
+          onUseMasterAddressChange={setUseMasterAddress}
+        />
+      )}
 
       <p className="text-xs font-medium text-muted-foreground">{supplyTypeLabel(gstSupplyType)}</p>
 
@@ -698,6 +731,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
       />
 
       <div className="flex flex-col gap-2 pt-1">
+<CustomFieldsSection form={customFieldForm} />
         <Button
           className="w-full"
           disabled={createOrder.isPending || updateOrder.isPending}
@@ -708,6 +742,61 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
       </div>
     </div>
   );
+
+  const salesColumns: TableColumn<SalesOrder>[] = [
+    {
+      key: 'soNumber',
+      label: 'SO Number',
+      locked: true,
+      cell: (so) => (
+        <button type="button" onClick={() => openView(so)} className="font-semibold text-primary hover:underline">
+          {so.soNumber}
+        </button>
+      ),
+    },
+    { key: 'customer', label: 'Customer', cell: (so) => so.customer?.customerName ?? '—' },
+    { key: 'plant', label: 'Plant', cellClassName: 'text-sm text-muted-foreground', cell: (so) => so.shop?.shopName ?? '—' },
+    {
+      key: 'amount',
+      label: 'Amount',
+      headClassName: 'text-right',
+      cellClassName: 'text-right tabular-nums text-foreground',
+      cell: (so) => formatAmount(so.totalValue),
+    },
+    { key: 'status', label: 'Status', cell: (so) => <StatusPill status={so.status} /> },
+    { key: 'orderDate', label: 'Date', cellClassName: 'text-sm text-muted-foreground', cell: (so) => formatOrderDate(so.orderDate) },
+    {
+      key: 'actions',
+      label: 'Actions',
+      locked: true,
+      headClassName: 'text-right',
+      cellClassName: 'text-right',
+      cell: (so) => (
+        <div className="flex justify-end gap-1">
+          <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground" aria-label="View" onClick={() => openView(so)}>
+            <Eye className="h-4 w-4" />
+          </Button>
+          {so.status === 'DRAFT' && (
+            <>
+              <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground" aria-label="Edit" onClick={() => openEdit(so)}>
+                <Pencil className="h-4 w-4" />
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="h-8 w-8 text-red-600 dark:text-red-400 hover:bg-red-50"
+                aria-label="Delete"
+                onClick={() => setDeleteTarget(so)}
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </>
+          )}
+        </div>
+      ),
+    },
+  ];
+  const columns = useTableColumns('sales', withCustomFieldColumns(salesColumns, customFieldForm.fields));
 
   if (createOnly) {
     return (
@@ -806,6 +895,8 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
                     noResultsMessage="No sales orders match your search."
                     className="w-full min-w-[200px] sm:max-w-xs"
                   />
+                  <ColumnPicker columns={columns} tableLabel="sales order" />
+                  <CustomFieldFilters fields={customFieldFilters.fields} values={customFieldFilters.values} onChange={customFieldFilters.change} />
                   <Select value={customerFilter} onValueChange={setCustomerFilter}>
                     <SelectTrigger className="h-9 w-full sm:w-[180px]">
                       <SelectValue placeholder="Customer" />
@@ -850,91 +941,23 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
                   <Table>
                     <TableHeader>
                       <TableRow className="bg-muted/80">
-                        <TableHead className="text-xs font-semibold uppercase tracking-wide">
-                          SO Number
-                        </TableHead>
-                        <TableHead className="text-xs font-semibold uppercase tracking-wide">
-                          Customer
-                        </TableHead>
-                        <TableHead className="text-xs font-semibold uppercase tracking-wide">
-                          Plant
-                        </TableHead>
-                        <TableHead className="text-right text-xs font-semibold uppercase tracking-wide">
-                          Amount
-                        </TableHead>
-                        <TableHead className="text-xs font-semibold uppercase tracking-wide">
-                          Status
-                        </TableHead>
-                        <TableHead className="text-xs font-semibold uppercase tracking-wide">
-                          Date
-                        </TableHead>
-                        <TableHead className="text-right text-xs font-semibold uppercase tracking-wide">
-                          Actions
-                        </TableHead>
+                        {columns.visible.map((c) => (
+                          <TableHead key={c.key} className={`text-xs font-semibold uppercase tracking-wide ${c.headClassName ?? ''}`}>
+                            {c.label}
+                          </TableHead>
+                        ))}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {filtered.map((so) => (
-                          <TableRow key={so.id} className="hover:bg-muted/50">
-                            <TableCell>
-                              <button
-                                type="button"
-                                onClick={() => openView(so)}
-                                className="font-semibold text-primary hover:underline"
-                              >
-                                {so.soNumber}
-                              </button>
+                        <TableRow key={so.id} className="hover:bg-muted/50">
+                          {columns.visible.map((c) => (
+                            <TableCell key={c.key} className={c.cellClassName}>
+                              {c.cell(so)}
                             </TableCell>
-                            <TableCell>{so.customer?.customerName ?? '—'}</TableCell>
-                            <TableCell className="text-sm text-muted-foreground">
-                              {so.shop?.shopName ?? '—'}
-                            </TableCell>
-                            <TableCell className="text-right tabular-nums text-foreground">
-                              {formatAmount(so.totalValue)}
-                            </TableCell>
-                            <TableCell>
-                              <StatusPill status={so.status} />
-                            </TableCell>
-                            <TableCell className="text-sm text-muted-foreground">
-                              {formatOrderDate(so.orderDate)}
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <div className="flex justify-end gap-1">
-                                <Button
-                                  size="icon"
-                                  variant="ghost"
-                                  className="h-8 w-8 text-muted-foreground"
-                                  aria-label="View"
-                                  onClick={() => openView(so)}
-                                >
-                                  <Eye className="h-4 w-4" />
-                                </Button>
-                                {so.status === 'DRAFT' && (
-                                  <>
-                                    <Button
-                                      size="icon"
-                                      variant="ghost"
-                                      className="h-8 w-8 text-muted-foreground"
-                                      aria-label="Edit"
-                                      onClick={() => openEdit(so)}
-                                    >
-                                      <Pencil className="h-4 w-4" />
-                                    </Button>
-                                    <Button
-                                      size="icon"
-                                      variant="ghost"
-                                      className="h-8 w-8 text-red-600 dark:text-red-400 hover:bg-red-50"
-                                      aria-label="Delete"
-                                      onClick={() => setDeleteTarget(so)}
-                                    >
-                                      <Trash2 className="h-4 w-4" />
-                                    </Button>
-                                  </>
-                                )}
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        ))}
+                          ))}
+                        </TableRow>
+                      ))}
                     </TableBody>
                   </Table>
                   )}
@@ -996,43 +1019,50 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-2">
-                  <Label>Delivery Date</Label>
-                  <Input
-                    type="date"
-                    value={form.expectedDate}
-                    onChange={(e) => setForm((p) => ({ ...p, expectedDate: e.target.value }))}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Payment Terms</Label>
-                  <Select
-                    value={form.paymentTerms}
-                    onValueChange={(v) => setForm((p) => ({ ...p, paymentTerms: v }))}
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Net 30">Net 30</SelectItem>
-                      <SelectItem value="Net 15">Net 15</SelectItem>
-                      <SelectItem value="Due on receipt">Due on receipt</SelectItem>
-                      <SelectItem value="COD">COD</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+                {!fields.isHidden('expectedDate') && (
+                  <div className="space-y-2">
+                    <Label>{fieldLabel('Delivery Date', fields.isRequired('expectedDate'))}</Label>
+                    <Input
+                      required={fields.isRequired('expectedDate')}
+                      type="date"
+                      value={form.expectedDate}
+                      onChange={(e) => setForm((p) => ({ ...p, expectedDate: e.target.value }))}
+                    />
+                  </div>
+                )}
+                {!fields.isHidden('remarks') && (
+                  <div className="space-y-2">
+                    <Label>Payment Terms</Label>
+                    <Select
+                      value={form.paymentTerms}
+                      onValueChange={(v) => setForm((p) => ({ ...p, paymentTerms: v }))}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Net 30">Net 30</SelectItem>
+                        <SelectItem value="Net 15">Net 15</SelectItem>
+                        <SelectItem value="Due on receipt">Due on receipt</SelectItem>
+                        <SelectItem value="COD">COD</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
               </div>
             </section>
 
-            <SalesOrderFulfillmentSection
-              deliveryAddress={form.deliveryAddress}
-              notes={form.notes}
-              useMasterAddress={useMasterAddress}
-              customer={activeCustomer}
-              onDeliveryAddressChange={handleDeliveryAddressChange}
-              onNotesChange={(notes) => setForm((p) => ({ ...p, notes }))}
-              onUseMasterAddressChange={setUseMasterAddress}
-            />
+            {!fields.isHidden('remarks') && (
+              <SalesOrderFulfillmentSection
+                deliveryAddress={form.deliveryAddress}
+                notes={form.notes}
+                useMasterAddress={useMasterAddress}
+                customer={activeCustomer}
+                onDeliveryAddressChange={handleDeliveryAddressChange}
+                onNotesChange={(notes) => setForm((p) => ({ ...p, notes }))}
+                onUseMasterAddressChange={setUseMasterAddress}
+              />
+            )}
 
             <p className="text-xs font-medium text-muted-foreground">{supplyTypeLabel(gstSupplyType)}</p>
 
@@ -1055,6 +1085,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
               <Button variant="outline" className="flex-1" onClick={closeCreateSheet}>
                 Cancel
               </Button>
+<CustomFieldsSection form={customFieldForm} />
               <Button
                 className="flex-1"
                 disabled={createOrder.isPending || updateOrder.isPending}

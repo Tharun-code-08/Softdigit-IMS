@@ -1,8 +1,11 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { ConfigService } from '@nestjs/config';
 import { gunzipSync, gzipSync } from 'zlib';
 import { PrismaService } from '../../prisma/prisma.service';
 import { BACKUP_SCHEMA_VERSION, type DryRunReport, type TenantBackupPayload } from './backup.constants';
+import { decryptBackup, encryptBackup, isEncryptedBackup, type BackupKeyRing } from './backup-crypto';
+import { protectExport } from './export-policy';
 
 /** Largest decompressed backup accepted for upload/restore. */
 const MAX_BACKUP_JSON_BYTES = 256 * 1024 * 1024;
@@ -20,15 +23,27 @@ function jsonSafe<T>(value: T): T {
 
 @Injectable()
 export class TenantBackupService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService = new ConfigService()) {}
+
+  private keyRing(): BackupKeyRing {
+    const keys = JSON.parse(this.config.getOrThrow<string>('BACKUP_ENCRYPTION_KEYS')) as Record<string, string>;
+    return { active: this.config.getOrThrow<string>('BACKUP_ENCRYPTION_ACTIVE_KEY'), keys };
+  }
+
+  assertEncryptionReady(): void {
+    encryptBackup(Buffer.alloc(0), this.keyRing());
+  }
 
   serializeBackup(payload: TenantBackupPayload) {
-    return gzipSync(Buffer.from(JSON.stringify(payload), 'utf8'));
+    const safe = protectExport(jsonSafe(payload));
+    return encryptBackup(gzipSync(Buffer.from(JSON.stringify(safe), 'utf8')), this.keyRing());
   }
 
   parseBackupBuffer(buffer: Buffer): TenantBackupPayload {
     let payload: TenantBackupPayload;
     try {
+      if (buffer.length > MAX_BACKUP_JSON_BYTES) throw new Error('Backup input exceeds limit');
+      if (isEncryptedBackup(buffer)) buffer = decryptBackup(buffer, this.keyRing());
       // Cap the inflated size so a small compressed upload cannot exhaust memory.
       const raw =
         buffer.length >= 2 && buffer[0] === 0x1f && buffer[1] === 0x8b
@@ -38,80 +53,96 @@ export class TenantBackupService {
     } catch {
       throw new BadRequestException('Backup file is invalid or too large');
     }
-    if (!payload?.backupSchemaVersion) {
+    if (!payload?.backupSchemaVersion || typeof payload.company !== 'object' || !payload.company || Array.isArray(payload.company)) {
       throw new BadRequestException('Invalid backup file format');
+    }
+    const entities = ['shops', 'storageLocations', 'suppliers', 'customers', 'products', 'productPlants', 'productSpecifications', 'stockSummaries', 'stockLedgers', 'purchaseOrders', 'purchaseOrderItems', 'goodsReceipts', 'goodsReceiptItems', 'goodsIssues', 'goodsIssueItems', 'salesOrders', 'salesOrderItems', 'invoices', 'paymentReceipts'] as const;
+    if (payload.backupSchemaVersion !== BACKUP_SCHEMA_VERSION || entities.some((key) => !Array.isArray(payload[key]) || payload[key].length > 5000 || payload[key].some((row) => !row || typeof row !== 'object' || Array.isArray(row)))) {
+      throw new BadRequestException('Unsupported backup schema or invalid entity collection');
     }
     return payload;
   }
 
   async exportCompany(companyId: string): Promise<TenantBackupPayload> {
+    return this.prisma.$transaction(async (tx) => {
+      const scoped = new TenantBackupService(tx as unknown as PrismaService, this.config);
+      return scoped.exportCompanyRecords(companyId);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 120000 });
+  }
+
+  private async exportCompanyRecords(companyId: string): Promise<TenantBackupPayload> {
     const company = await this.prisma.company.findUniqueOrThrow({ where: { id: companyId } });
-    const shops = await this.prisma.shop.findMany({ where: { companyId } });
+    const shops = await this.prisma.shop.findMany({ take: 5001, where: { companyId } });
     const shopIds = shops.map((s) => s.id);
 
     const storageLocations = shopIds.length
-      ? await this.prisma.storageLocation.findMany({ where: { shopId: { in: shopIds } } })
+      ? await this.prisma.storageLocation.findMany({ take: 5001, where: { shopId: { in: shopIds } } })
       : [];
-    const suppliers = await this.prisma.supplier.findMany({ where: { companyId } });
+    const suppliers = await this.prisma.supplier.findMany({ take: 5001, where: { companyId } });
     const customers = shopIds.length
-      ? await this.prisma.customer.findMany({ where: { shopId: { in: shopIds } } })
+      ? await this.prisma.customer.findMany({ take: 5001, where: { shopId: { in: shopIds } } })
       : [];
     const productPlants = shopIds.length
-      ? await this.prisma.productPlant.findMany({ where: { shopId: { in: shopIds } } })
+      ? await this.prisma.productPlant.findMany({ take: 5001, where: { shopId: { in: shopIds } } })
       : [];
     const productIds = [...new Set(productPlants.map((p) => p.productId))];
     const products = productIds.length
-      ? await this.prisma.product.findMany({ where: { id: { in: productIds } } })
+      ? await this.prisma.product.findMany({ take: 5001, where: { id: { in: productIds }, companyId } })
       : [];
     const productSpecifications = productIds.length
-      ? await this.prisma.productSpecification.findMany({ where: { productId: { in: productIds } } })
+      ? await this.prisma.productSpecification.findMany({ take: 5001, where: { productId: { in: productIds } } })
       : [];
     const stockSummaries = shopIds.length
-      ? await this.prisma.stockSummary.findMany({ where: { shopId: { in: shopIds } } })
+      ? await this.prisma.stockSummary.findMany({ take: 5001, where: { shopId: { in: shopIds } } })
       : [];
     const stockLedgers = shopIds.length
-      ? await this.prisma.stockLedger.findMany({ where: { shopId: { in: shopIds } } })
+      ? await this.prisma.stockLedger.findMany({ take: 5001, where: { shopId: { in: shopIds } } })
       : [];
     const purchaseOrders = shopIds.length
-      ? await this.prisma.purchaseOrderHeader.findMany({ where: { shopId: { in: shopIds } } })
+      ? await this.prisma.purchaseOrderHeader.findMany({ take: 5001, where: { shopId: { in: shopIds } } })
       : [];
     const purchaseOrderItems = purchaseOrders.length
-      ? await this.prisma.purchaseOrderItem.findMany({
+      ? await this.prisma.purchaseOrderItem.findMany({ take: 5001,
           where: { poHeaderId: { in: purchaseOrders.map((p) => p.id) } },
         })
       : [];
     const goodsReceipts = shopIds.length
-      ? await this.prisma.goodsReceiptHeader.findMany({ where: { shopId: { in: shopIds } } })
+      ? await this.prisma.goodsReceiptHeader.findMany({ take: 5001, where: { shopId: { in: shopIds } } })
       : [];
     const goodsReceiptItems = goodsReceipts.length
-      ? await this.prisma.goodsReceiptItem.findMany({
+      ? await this.prisma.goodsReceiptItem.findMany({ take: 5001,
           where: { grHeaderId: { in: goodsReceipts.map((g) => g.id) } },
         })
       : [];
     const goodsIssues = shopIds.length
-      ? await this.prisma.goodsIssueHeader.findMany({ where: { shopId: { in: shopIds } } })
+      ? await this.prisma.goodsIssueHeader.findMany({ take: 5001, where: { shopId: { in: shopIds } } })
       : [];
     const goodsIssueItems = goodsIssues.length
-      ? await this.prisma.goodsIssueItem.findMany({
+      ? await this.prisma.goodsIssueItem.findMany({ take: 5001,
           where: { giHeaderId: { in: goodsIssues.map((g) => g.id) } },
         })
       : [];
     const salesOrders = shopIds.length
-      ? await this.prisma.salesOrderHeader.findMany({ where: { shopId: { in: shopIds } } })
+      ? await this.prisma.salesOrderHeader.findMany({ take: 5001, where: { shopId: { in: shopIds } } })
       : [];
     const salesOrderItems = salesOrders.length
-      ? await this.prisma.salesOrderItem.findMany({
+      ? await this.prisma.salesOrderItem.findMany({ take: 5001,
           where: { soHeaderId: { in: salesOrders.map((s) => s.id) } },
         })
       : [];
     const invoices = shopIds.length
-      ? await this.prisma.invoiceHeader.findMany({ where: { shopId: { in: shopIds } } })
+      ? await this.prisma.invoiceHeader.findMany({ take: 5001, where: { shopId: { in: shopIds } } })
       : [];
     const paymentReceipts = shopIds.length
-      ? await this.prisma.paymentReceipt.findMany({ where: { shopId: { in: shopIds } } })
+      ? await this.prisma.paymentReceipt.findMany({ take: 5001, where: { shopId: { in: shopIds } } })
       : [];
 
-    return jsonSafe({
+    for (const rows of [shops, storageLocations, suppliers, customers, productPlants, products, productSpecifications,
+      stockSummaries, stockLedgers, purchaseOrders, purchaseOrderItems, goodsReceipts, goodsReceiptItems,
+      goodsIssues, goodsIssueItems, salesOrders, salesOrderItems, invoices, paymentReceipts]) {
+      if (rows.length > 5000) throw new BadRequestException('Tenant backup exceeds the supported 5000-row entity limit; no partial backup was produced');
+    }
+    return protectExport(jsonSafe({
       backupSchemaVersion: BACKUP_SCHEMA_VERSION,
       exportedAt: new Date().toISOString(),
       company,
@@ -134,7 +165,7 @@ export class TenantBackupService {
       salesOrderItems,
       invoices,
       paymentReceipts,
-    });
+    }));
   }
 
   buildDryRunReport(payload: TenantBackupPayload, targetCompany: { companyCode: string }): DryRunReport {
@@ -167,7 +198,7 @@ export class TenantBackupService {
       targetCompanyCode: targetCompany.companyCode,
       counts,
       warnings,
-      canApply: warnings.length === 0 || warnings.every((w) => !w.includes('schema')),
+      canApply: warnings.length === 0,
     };
   }
 
@@ -176,6 +207,12 @@ export class TenantBackupService {
     payload: TenantBackupPayload,
     userId: string,
   ): Promise<{ recordsProcessed: number }> {
+    // This legacy implementation deletes before restoring and cannot prove
+    // statutory retention or legal-hold safety for a populated target.
+    const target = await this.prisma.company.findUniqueOrThrow({ where: { id: companyId } });
+    if (target.isActive || await this.prisma.shop.count({ where: { companyId } }) || await this.prisma.supplier.count({ where: { companyId } }) || await this.prisma.product.count({ where: { companyId } })) {
+      throw new BadRequestException('Restore requires an isolated inactive and empty recovery target; active tenant replacement is prohibited');
+    }
     let processed = 0;
     await this.prisma.$transaction(async (tx) => {
       processed = await this.applyTenantReplaceTx(tx, companyId, payload, userId);
@@ -191,17 +228,11 @@ export class TenantBackupService {
   ) {
     const shops = await tx.shop.findMany({ where: { companyId }, select: { id: true } });
     const shopIds = shops.map((s) => s.id);
-    // Product codes are unique across all tenants. Note which products this
-    // company owns before its plant links are cleared, so the restore can
-    // only overwrite those.
-    const ownedProducts = shopIds.length
-      ? await tx.productPlant.findMany({
-          where: { shopId: { in: shopIds } },
-          select: { productId: true },
-          distinct: ['productId'],
-        })
-      : [];
-    const ownedProductIds = new Set(ownedProducts.map((p) => p.productId));
+    // Product codes are unique per company (#241). Note which products this
+    // company owns before its plant links are cleared, so the restore only
+    // overwrites those.
+    const ownedProducts = await tx.product.findMany({ where: { companyId }, select: { id: true } });
+    const ownedProductIds = new Set(ownedProducts.map((p) => p.id));
     if (shopIds.length) {
       await tx.paymentReceipt.deleteMany({ where: { shopId: { in: shopIds } } });
       await tx.invoiceHeader.deleteMany({ where: { shopId: { in: shopIds } } });
@@ -273,7 +304,7 @@ export class TenantBackupService {
     const productIdMap = new Map<string, string>();
     for (const row of payload.products ?? []) {
       const productCode = String(row.productCode ?? '');
-      const existing = await tx.product.findUnique({ where: { productCode } });
+      const existing = await tx.product.findUnique({ where: { companyId_productCode: { companyId, productCode } } });
       if (existing && !ownedProductIds.has(existing.id)) {
         throw new BadRequestException(`Product code ${productCode} is not available`);
       }
@@ -294,7 +325,7 @@ export class TenantBackupService {
       };
       const saved = existing
         ? await tx.product.update({ where: { id: existing.id }, data })
-        : await tx.product.create({ data: { ...data, createdById: userId } });
+        : await tx.product.create({ data: { ...data, companyId, createdById: userId } });
       productIdMap.set(String(row.id), saved.id);
     }
 

@@ -21,6 +21,14 @@ export const userPreferencesSchema = z.strictObject({
   order: keyList.optional(),
 });
 
+/** Personal display overrides only; currency and statutory formats are tenant policy. */
+export const regionalPresentationPreferencesSchema = z.strictObject({
+  locale: z.string().min(2).max(35).optional(),
+  timeZone: z.string().min(1).max(64).optional(),
+});
+
+export type RegionalPresentationPreferences = z.infer<typeof regionalPresentationPreferencesSchema>;
+
 export type UserPreferences = z.infer<typeof userPreferencesSchema>;
 
 export class InvalidPreferencesException extends HttpException {
@@ -35,6 +43,14 @@ export function parseUserPreferences(input: unknown): UserPreferences {
     throw new InvalidPreferencesException(
       result.error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })),
     );
+  }
+  return result.data;
+}
+
+export function parseRegionalPresentationPreferences(input: unknown): RegionalPresentationPreferences {
+  const result = regionalPresentationPreferencesSchema.safeParse(input);
+  if (!result.success) {
+    throw new InvalidPreferencesException(result.error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })));
   }
   return result.data;
 }

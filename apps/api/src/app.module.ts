@@ -3,6 +3,9 @@ import { ExecutionContext, MiddlewareConsumer, Module, NestModule } from '@nestj
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR, Reflector } from '@nestjs/core';
 import { TenantRlsInterceptor } from './common/tenant/tenant-rls.interceptor';
+import { ModuleEnabledGuard } from './common/config/module-enabled.guard';
+import { CustomFieldsInterceptor } from './common/config/custom-fields.interceptor';
+import { ModuleFieldsInterceptor } from './common/config/module-fields.interceptor';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -30,6 +33,10 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { UsersModule } from './modules/users/users.module';
 import { ExportModule } from './modules/export/export.module';
 import { AuditModule } from './modules/audit/audit.module';
+import { SecretVaultModule } from './modules/secret-vault/secret-vault.module';
+import { IntegrationsModule } from './modules/integrations/integrations.module';
+import { ShopifyOrdersModule } from './modules/integrations/shopify/shopify-orders.module';
+import { WooCommerceOrdersModule } from './modules/integrations/woocommerce/woocommerce-orders.module';
 import { CompaniesModule } from './modules/companies/companies.module';
 import { StorageLocationsModule } from './modules/storage-locations/storage-locations.module';
 import { SuppliersModule } from './modules/suppliers/suppliers.module';
@@ -58,16 +65,28 @@ import { QueuesModule } from './common/queues/queues.module';
 import { QueueModule } from './common/queue/queue.module';
 import { UploadModule } from './common/upload/upload.module';
 import { ObservabilityModule } from './common/observability/observability.module';
+import { TenantConfigModule } from './common/config/config.module';
+import { ConfigAdminModule } from './modules/config-admin/config-admin.module';
+import { MeConfigModule } from './modules/me-config/me-config.module';
 import { FxModule } from './modules/fx/fx.module';
 import { MailModule } from './common/mail/mail.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { SubscriptionWriteGuard } from './modules/billing/guards/subscription-write.guard';
+import { PlanFeatureGuard } from './modules/billing/guards/plan-feature.guard';
 import { PostalCodesModule } from './modules/postal-codes/postal-codes.module';
 import { BackupModule } from './modules/backup/backup.module';
 import { WarehouseModule } from './modules/warehouse/warehouse.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { AgentPlatformModule } from './modules/agent-platform/agent-platform.module';
 import { PlatformModule } from './modules/platform/platform.module';
+import { StatementsModule } from './modules/statements/statements.module';
+import { StoreClosingModule } from './modules/store-closing/store-closing.module';
+import { StocktakeModule } from './modules/stocktake/stocktake.module';
+import { PosModule } from './modules/pos/pos.module';
+import { SupportAccessModule } from './modules/support-access/support-access.module';
+import { RegionalSettingsModule } from './modules/regional-settings/regional-settings.module';
+import { SupportSessionGuard } from './modules/support-access/support-session.guard';
+import { SupportSessionAuditInterceptor } from './modules/support-access/support-session-audit.interceptor';
 
 const envFileCandidates = resolveEnvFilePaths(__dirname);
 
@@ -160,8 +179,15 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     QueueModule,
     UploadModule,
     ObservabilityModule,
+    TenantConfigModule,
+    ConfigAdminModule,
+    MeConfigModule,
     FxModule,
     AuditModule,
+    SecretVaultModule,
+    IntegrationsModule,
+    ShopifyOrdersModule,
+    WooCommerceOrdersModule,
     StockModule,
     AuthModule,
     ShopsModule,
@@ -204,14 +230,29 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     DocumentsModule,
     AgentPlatformModule,
     PlatformModule,
+    StatementsModule,
+    StoreClosingModule,
+    StocktakeModule,
+    PosModule,
+    SupportAccessModule,
+    RegionalSettingsModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: SupportSessionGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
     // Runs after auth so req.user is known; expired plans become read-only.
     { provide: APP_GUARD, useClass: SubscriptionWriteGuard },
+    // Then the plan tier: writes to plan-gated modules (registry planGate) need a plan that includes them.
+    { provide: APP_GUARD, useClass: PlanFeatureGuard },
+    // Runs after the plan check; refuses modules the company's config has disabled.
+    { provide: APP_GUARD, useClass: ModuleEnabledGuard },
     { provide: APP_INTERCEPTOR, useClass: TenantRlsInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: SupportSessionAuditInterceptor },
+    // After TenantRlsInterceptor: applies company field config (mandatory/hidden) to opted-in controllers.
+    { provide: APP_INTERCEPTOR, useClass: ModuleFieldsInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: CustomFieldsInterceptor },
   ],
 })
 export class AppModule implements NestModule {

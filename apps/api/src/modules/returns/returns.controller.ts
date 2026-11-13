@@ -15,17 +15,21 @@ import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nes
 import { FileInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
+import { SystemAccess } from '../../common/decorators/system-access.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { returnImageMulterOptions } from '../../common/upload/return-image-multer.options';
+import { ApplyCreditNoteDto } from './dto/apply-credit-note.dto';
 import { CreateCustomerReturnDto } from './dto/create-customer-return.dto';
 import { CreateSupplierReturnDto } from './dto/create-supplier-return.dto';
 import { UpdateSupplierReturnDto } from './dto/update-supplier-return.dto';
 import { UploadSupplierReturnImageDto } from './dto/upload-supplier-return-image.dto';
 import { ReturnsService } from './returns.service';
+import { RequiresModule } from '../../common/config/requires-module.decorator';
 
 @ApiTags('Returns')
 @ApiBearerAuth()
+@RequiresModule('returns')
 @Controller('returns')
 export class ReturnsController {
   constructor(private readonly service: ReturnsService) {}
@@ -55,6 +59,17 @@ export class ReturnsController {
     @Param('id', new ParseUUIDPipe()) id: string,
   ) {
     return this.service.postCustomerReturn(user, id);
+  }
+
+  @Post('credit-notes/:id/apply')
+  @RequirePermission('shop:write')
+  @ApiOperation({ summary: 'Apply unapplied credit from a credit note to an open invoice of the same customer' })
+  applyCreditNote(
+    @CurrentUser() user: RequestUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: ApplyCreditNoteDto,
+  ) {
+    return this.service.applyCreditNote(user, id, dto);
   }
 
   @Get('supplier')
@@ -182,6 +197,7 @@ export class ReturnsController {
   }
 
   @Public()
+  @SystemAccess('Supplier return link: finds the return by its token, across companies')
   @Get('supplier/public/:token')
   @ApiOperation({ summary: 'Public supplier return acknowledgement preview' })
   getSupplierPublic(@Param('token') token: string) {
@@ -189,6 +205,7 @@ export class ReturnsController {
   }
 
   @Public()
+  @SystemAccess('Supplier return link: finds the return by its token, across companies')
   @Post('supplier/public/:token/acknowledge')
   @ApiOperation({ summary: 'Public supplier acknowledgement for a return notice' })
   acknowledgeSupplierPublic(@Param('token') token: string) {

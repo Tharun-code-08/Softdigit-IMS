@@ -2,7 +2,9 @@ import { AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } fro
 import axios from 'axios';
 import { readBrowserCookie } from '@/lib/browser-cookies';
 import { CSRF_COOKIE_NAME } from '@/lib/cookie-consent';
+import { installDesktopAuth, isDesktopApp } from '@/platform/desktop';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
+import { activeSupportSessionId } from '@/lib/support-session';
 
 const CSRF_HEADER_NAME = 'x-csrf-token';
 
@@ -27,7 +29,15 @@ function requestHadAuthorization(config: InternalAxiosRequestConfig | undefined)
 
 function isPublicAuthEndpoint(config: InternalAxiosRequestConfig | undefined): boolean {
   const path = `${config?.baseURL ?? ''}${config?.url ?? ''}`;
-  return path.includes('/auth/login') || path.includes('/auth/refresh');
+  return (
+    path.includes('/auth/login') ||
+    path.includes('/auth/refresh') ||
+    path.includes('/auth/onboarding/') ||
+    // Desktop app: the same routes after installDesktopAuth rewrites them.
+    path.includes('/auth/mobile/login') ||
+    path.includes('/auth/mobile/refresh') ||
+    path.includes('/auth/mobile/mfa/login/verify')
+  );
 }
 
 type AuthEnvelope = {
@@ -44,6 +54,10 @@ export const api = axios.create({
   withCredentials: true,
 });
 
+if (isDesktopApp()) {
+  installDesktopAuth(api);
+}
+
 api.interceptors.request.use((config) => {
   const requestId =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -51,6 +65,8 @@ api.interceptors.request.use((config) => {
       : `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   config.headers = AxiosHeaders.from(config.headers ?? {});
   config.headers.set('x-request-id', requestId);
+  const supportSessionId = activeSupportSessionId();
+  if (supportSessionId) config.headers.set('x-support-session-id', supportSessionId);
   const csrfToken = readBrowserCookie(CSRF_COOKIE_NAME);
   if (csrfToken) {
     config.headers.set(CSRF_HEADER_NAME, csrfToken);

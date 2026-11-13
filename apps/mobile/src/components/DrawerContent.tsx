@@ -8,6 +8,7 @@ import { logoutSession } from '@/lib/session';
 import { features } from '@/lib/feature-flags';
 import { colors, spacing, typography } from '@/theme';
 import Constants from 'expo-constants';
+import { routeModule, useMobileConfig } from '@/hooks/use-mobile-config';
 
 type DrawerItem = {
   label: string;
@@ -56,6 +57,7 @@ const SECTIONS: { title: string; items: DrawerItem[] }[] = [
       { label: 'Print Labels', icon: 'barcode-outline', route: '/barcode-print', permission: 'product:read', feature: 'mobileBarcodePrint' },
       { label: 'Stock Count', icon: 'clipboard-outline', route: '/stock-count', permission: 'product:read', feature: 'mobileStockCount' },
       { label: 'Settings', icon: 'settings-outline', route: '/settings' },
+      { label: 'Sync status', icon: 'sync-outline', route: '/sync-status' as Href },
     ],
   },
 ];
@@ -70,6 +72,7 @@ function getInitials(name: string) {
 }
 
 export function DrawerContent({ onClose }: { onClose?: () => void }) {
+  const config = useMobileConfig();
   const user = useAuthStore((s) => s.user);
   const insets = useSafeAreaInsets();
 
@@ -99,6 +102,8 @@ export function DrawerContent({ onClose }: { onClose?: () => void }) {
       <ScrollView style={styles.body} showsVerticalScrollIndicator={false}>
         {SECTIONS.map((section) => {
           const visibleItems = section.items.filter((item) => {
+            const module = routeModule(String(item.route));
+            if (module && !config.data?.modules[module]?.usable) return false;
             if (item.feature && !features[item.feature]) return false;
             if (item.permission && !hasPermission(user, item.permission)) return false;
             return true;

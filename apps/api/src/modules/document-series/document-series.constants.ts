@@ -167,6 +167,16 @@ export const DOCUMENT_SERIES_MODULES: DocumentSeriesModuleDef[] = [
     shopScoped: false,
   },
   {
+    // Stocktake count sessions (StocktakeService numbers them as STC).
+    docType: 'STC',
+    moduleLabel: 'Stocktake',
+    defaultPrefix: 'STC',
+    defaultStartingNumber: 1,
+    defaultPadWidth: 5,
+    defaultRestartPeriod: DocumentSeriesRestart.NONE,
+    shopScoped: false,
+  },
+  {
     docType: 'SBILL',
     moduleLabel: 'Supplier Bill',
     defaultPrefix: 'SBILL',

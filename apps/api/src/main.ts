@@ -34,6 +34,12 @@ function defaultWebOrigins(): string[] {
   ];
 }
 
+// The Tauri desktop shell serves the web bundle from these fixed origins
+// (http://tauri.localhost on Windows, tauri://localhost on macOS/Linux). The
+// desktop client authenticates with bearer + body refresh tokens (the
+// /auth/mobile/* routes), never cookies, so allowing them adds no CSRF surface.
+const DESKTOP_APP_ORIGINS = ['http://tauri.localhost', 'https://tauri.localhost', 'tauri://localhost'];
+
 function envFlag(name: string): boolean {
   const flag = String(process.env[name] ?? '').toLowerCase();
   return flag === '1' || flag === 'true' || flag === 'yes';
@@ -62,7 +68,7 @@ function corsOptions(): CorsOptions {
         callback(null, true);
         return;
       }
-      if (allowList.includes(origin)) {
+      if (allowList.includes(origin) || DESKTOP_APP_ORIGINS.includes(origin)) {
         callback(null, true);
         return;
       }

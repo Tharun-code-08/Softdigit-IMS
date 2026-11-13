@@ -10,7 +10,7 @@
 #   branch:      overrides the per-environment default branch
 #
 # Post-split layout (2026-06-17):
-#   prod    -> /opt/Inventory-control-prod    pm2 retail-ims-prod    :3001  (main)
+#   prod    -> /opt/Inventory-control-prod    pm2 retail-ims-prod    :3001  (deploy)
 #   staging -> /opt/Inventory-control-staging pm2 retail-ims-staging :3000  (develop)
 
 set -Eeuo pipefail
@@ -27,14 +27,14 @@ case "$ENVIRONMENT" in
     APP_DIR="/opt/Inventory-control-prod"
     PM2_APP="retail-ims-prod"
     HEALTH_PORT="3001"
-    DEPLOY_BRANCH="${2:-main}"
+    DEPLOY_BRANCH="${2:-deploy}"
     ;;
   staging)
     APP_DIR="/opt/Inventory-control-staging"
     PM2_APP="retail-ims-staging"
     HEALTH_PORT="3000"
-    # Verified from the staging tree: it tracks origin/main (not develop).
-    DEPLOY_BRANCH="${2:-main}"
+    # Staging follows the default branch, deploy (called main before the rename), not develop.
+    DEPLOY_BRANCH="${2:-deploy}"
     ;;
   *)
     echo -e "${RED}Unknown environment '$ENVIRONMENT' (expected: prod | staging)${NC}"
@@ -92,6 +92,13 @@ rollback() {
       npm ci --quiet || echo -e "${YELLOW}⚠ npm ci failed during rollback${NC}"
     fi
 
+    # The generated Prisma client lives in node_modules: npm ci above deletes it,
+    # and the failed build regenerated it from the failed release's schema. The
+    # restored dist needs the client for the live schema, or the API dies on
+    # startup ("Class extends value undefined", 2026-11-12). Always regenerate.
+    echo -e "${RED}Regenerating the Prisma client for $PREVIOUS...${NC}"
+    (cd apps/api && npx prisma generate) || echo -e "${YELLOW}⚠ prisma generate failed during rollback${NC}"
+
     # Restore the live builds so the executable and the web app match the rolled-back source.
     if [ -d "$STATE_DIR/dist_prev" ]; then
       echo -e "${RED}Restoring previous API dist...${NC}"
@@ -112,8 +119,13 @@ rollback() {
     APP_VERSION="$(node -p "require('./apps/api/package.json').version" 2>/dev/null || echo unknown)"; export APP_VERSION
 
     if restart_app; then
-      sleep 5
-      if health_ok; then
+      # Give the API up to 60s to come up before calling the rollback failed.
+      rollback_healthy=false
+      for _ in $(seq 1 20); do
+        sleep 3
+        if health_ok; then rollback_healthy=true; break; fi
+      done
+      if [ "$rollback_healthy" = true ]; then
         echo -e "${GREEN}✓ Rollback successful (running $PREVIOUS)${NC}"
       else
         echo -e "${RED}✗ WARNING: rollback restarted but health check failed — manual intervention required${NC}"
@@ -235,6 +247,21 @@ CURRENT_STEP="prisma-migrate"
 echo -e "\n${GREEN}Running migrations...${NC}"
 bash "$APP_DIR/scripts/migrate-deploy.sh"
 echo "✓ Migrations applied"
+
+# Step 4b: Config compatibility preflight (#202). After migrations (it reads the
+# new schema) and before the restart: the new release checks every tenant's
+# active configuration and every workflow version in use. A failure trips the
+# ERR trap -> rollback of source+dist, so the old release keeps serving.
+# CONFIG_PREFLIGHT=warn reports without stopping the deploy (an operator's call,
+# e.g. a hotfix while a known finding is being fixed).
+CURRENT_STEP="config-preflight"
+echo -e "\n${GREEN}Checking tenant configuration compatibility...${NC}"
+if [ "${CONFIG_PREFLIGHT:-enforce}" = "warn" ]; then
+  (cd apps/api && npm run -s config:preflight) || echo -e "${YELLOW}⚠ Config preflight found problems (CONFIG_PREFLIGHT=warn: continuing)${NC}"
+else
+  (cd apps/api && npm run -s config:preflight)
+fi
+echo "✓ Config preflight done"
 
 # Step 5: Restart API (build identity is exported so the app can log what it is)
 CURRENT_STEP="pm2-restart"

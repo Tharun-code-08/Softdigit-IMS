@@ -39,6 +39,7 @@ export type ProductSpec = {
  * the list call, otherwise the sum across all assignments.
  */
 export type Product = {
+  customFields?: Record<string, unknown> | null;
   id: string;
   productCode: string;
   description: string;
@@ -65,6 +66,8 @@ export type Product = {
 };
 
 export type ProductFilters = {
+  /** JSON filter on searchable custom fields. */
+  customFieldFilter?: string;
   page?: number;
   limit?: number;
   search?: string;
@@ -184,6 +187,7 @@ export function normalizeProduct(payload: unknown): Product {
     : undefined;
 
   return {
+    customFields: (product.customFields as Product['customFields']) ?? null,
     id: String(product.id ?? ''),
     productCode: String(product.productCode ?? ''),
     description: String(product.description ?? ''),
@@ -270,6 +274,7 @@ function productListParams(filters: ProductFilters) {
   if (filters.isActive !== undefined) params.set('is_active', String(filters.isActive));
   if (filters.shopId) params.set('shop_id', filters.shopId);
   if (filters.companyCatalog) params.set('company_catalog', 'true');
+  if (filters.customFieldFilter) params.set('cf', filters.customFieldFilter);
   return params;
 }
 

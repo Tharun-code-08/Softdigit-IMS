@@ -2,6 +2,9 @@ import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm, useFieldArray, Controller } from 'react-hook-form';
 import { formResolver } from '@/lib/form-resolver';
+import { CustomFieldFilters } from '@/components/shared/custom-field-filters';
+import { CustomFieldCells, CustomFieldHeads, CustomFieldsSection, CustomFieldValuesList } from '@/components/shared/custom-fields-section';
+import { useCustomFieldFilters, useCustomFieldForm } from '@/hooks/use-custom-fields';
 import { z } from 'zod';
 import { toast } from 'sonner';
 import {
@@ -230,7 +233,10 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
   const [unknownBarcode, setUnknownBarcode] = useState<string | null>(null);
   const [unknownBarcodePolicy, setUnknownBarcodePolicy] = useState<'AUTO_CREATE' | 'ASK' | 'REJECT' | null>(null);
 
+  const backToFirstPage = useCallback(() => setPage(1), []);
+  const customFieldFilters = useCustomFieldFilters('goods-receipts', backToFirstPage);
   const filters: GoodsReceiptFilters = {
+    customFieldFilter: customFieldFilters.param,
     page,
     limit: PAGE_SIZE,
     search: debouncedSearch || undefined,
@@ -275,6 +281,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
     [],
   );
 
+  const customFieldForm = useCustomFieldForm('goods-receipts');
   const form = useForm<GRFormValues>({
     resolver: formResolver(grFormSchema),
     defaultValues: {
@@ -342,6 +349,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
 
   const openCreate = () => {
     setEditingGR(null);
+    customFieldForm.reset();
     const po = poQuery.data;
     setReceivingPlantId(po?.shopId ?? user?.shopId ?? '');
     form.reset({
@@ -479,6 +487,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
 
   const openEdit = (gr: GoodsReceipt) => {
     setEditingGR(gr);
+    customFieldForm.reset(gr);
     setReceivingPlantId(gr.shopId ?? '');
     const existingItems = (gr.items ?? []).map((item) => ({
       productId: item.productId,
@@ -578,6 +587,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
         return;
       }
 
+      if (!customFieldForm.validate()) return;
       setSubmitMode(postAfter ? 'post' : 'draft');
 
       const payloadItems = values.items.map((item) => ({
@@ -608,6 +618,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
           supplierRef: values.supplierRef,
           remarks: values.remarks,
           items: payloadItems,
+          ...customFieldForm.payload(),
         });
       } else {
         const created = await createGR.mutateAsync({
@@ -624,6 +635,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
           supplierRef: values.supplierRef,
           remarks: values.remarks,
           items: payloadItems,
+          ...customFieldForm.payload(),
         });
         receiptId = created.id;
         // From here on this form edits the saved draft: if posting fails, a
@@ -655,6 +667,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
         setEditingGR(null);
       }
     } catch (err: unknown) {
+      if (customFieldForm.showApiErrors(err)) return;
       toast.error(getApiErrorMessage(err, 'Failed to save goods receipt'));
     } finally {
       setSubmitMode(null);
@@ -740,6 +753,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
               </button>
             )}
           </div>
+          <CustomFieldFilters fields={customFieldFilters.fields} values={customFieldFilters.values} onChange={customFieldFilters.change} />
           <Select
             value={statusFilter}
             onValueChange={(v) => {
@@ -815,6 +829,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                     <TableHead className="font-semibold text-center">Items</TableHead>
                     <TableHead className="font-semibold text-right">Total Value</TableHead>
                     <TableHead className="font-semibold">Status</TableHead>
+                    <CustomFieldHeads fields={customFieldFilters.fields} />
                     <TableHead className="font-semibold text-center">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -852,6 +867,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                       <TableCell>
                         <StatusBadge status={gr.status} />
                       </TableCell>
+                      <CustomFieldCells fields={customFieldFilters.fields} values={gr.customFields} />
                       <TableCell>
                         <div
                           className="flex items-center justify-center gap-1"
@@ -1013,6 +1029,9 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                   <p className="font-medium tabular-nums">
                     {Number(viewingGR.totalValue ?? 0).toFixed(2)}
                   </p>
+                </div>
+                <div className="col-span-full">
+                  <CustomFieldValuesList fields={customFieldFilters.fields} values={viewingGR.customFields} />
                 </div>
                 {viewingGR.remarks && (
                   <div className="sm:col-span-2">
@@ -1286,6 +1305,8 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                 />
               </div>
             </div>
+
+            <CustomFieldsSection form={customFieldForm} />
 
             {/* Items table */}
             <div className="space-y-3">

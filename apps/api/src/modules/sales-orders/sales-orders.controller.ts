@@ -4,17 +4,25 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { CreateSalesOrderDto } from './dto/create-sales-order.dto';
+import { FulfillSalesOrderItemDto } from './dto/fulfill-sales-order-item.dto';
 import { ListSalesOrdersDto } from './dto/list-sales-orders.dto';
 import { UpdateSalesOrderDto } from './dto/update-sales-order.dto';
 import { SalesOrdersService } from './sales-orders.service';
+import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { ModuleFields, ModuleFieldsWrite } from '../../common/config/module-fields.interceptor';
+import { CustomFieldsWrite } from '../../common/config/custom-field-values';
+import { CustomFieldsFilter } from '../../common/config/custom-field-values';
 
 @ApiTags('sales-orders')
 @ApiBearerAuth()
+@RequiresModule('sales')
+@ModuleFields('sales')
 @Controller('sales-orders')
 export class SalesOrdersController {
   constructor(private readonly salesOrders: SalesOrdersService) {}
 
   @RequirePermission('shop:read')
+  @CustomFieldsFilter()
   @Get()
   @ApiOperation({ summary: 'List sales orders (paginated, shop-scoped, filterable)' })
   @ApiResponse({ status: 200, description: 'Page of sales orders with cursor-pagination meta.' })
@@ -23,6 +31,8 @@ export class SalesOrdersController {
   }
 
   @RequirePermission('shop:write')
+  @ModuleFieldsWrite('create')
+  @CustomFieldsWrite('create')
   @Post()
   @ApiOperation({ summary: 'Create a sales order (DRAFT)' })
   @ApiResponse({ status: 201, description: 'The created sales order with line items.' })
@@ -45,6 +55,8 @@ export class SalesOrdersController {
   }
 
   @RequirePermission('shop:write')
+  @ModuleFieldsWrite('update')
+  @CustomFieldsWrite('update')
   @Patch(':id')
   @ApiOperation({ summary: 'Update a DRAFT sales order' })
   update(
@@ -90,5 +102,20 @@ export class SalesOrdersController {
   @ApiResponse({ status: 422, description: 'Insufficient stock for one or more lines.' })
   fulfill(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.salesOrders.fulfill(user, id);
+  }
+
+  @RequirePermission('shop:write')
+  @Post(':id/items/:itemId/fulfill')
+  @ApiOperation({ summary: 'Ship part of one line of a CONFIRMED sales order (issues stock); the rest stays on backorder' })
+  @ApiResponse({ status: 200, description: 'Sales order with fulfillmentStatus PARTIAL, or FULL once every line is shipped.' })
+  @ApiResponse({ status: 400, description: 'More than remains on the line, or not enough stock.' })
+  @ApiResponse({ status: 409, description: 'The line was shipped concurrently; retry.' })
+  fulfillItem(
+    @CurrentUser() user: RequestUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('itemId', new ParseUUIDPipe()) itemId: string,
+    @Body() dto: FulfillSalesOrderItemDto,
+  ) {
+    return this.salesOrders.fulfillItem(user, id, itemId, dto.quantity);
   }
 }

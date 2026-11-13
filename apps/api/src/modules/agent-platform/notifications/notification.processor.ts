@@ -23,6 +23,7 @@ import {
 } from './notification-jobs';
 import { NotificationPrefsService } from './notification-prefs.service';
 import { businessDate } from '../ai/tools/business-date';
+import { runJobAsCompany } from '../../../common/tenant/job-tenant';
 
 type AnalyticsResult = {
   totalRevenue?: unknown;
@@ -81,7 +82,12 @@ export class NotificationProcessor extends WorkerHost {
     super();
   }
 
-  async process(job: Job<NotificationJob>): Promise<{ sent: number }> {
+  /** Runs as the company the notification is for (#239); every job kind carries it. */
+  process(job: Job<NotificationJob>) {
+    return runJobAsCompany(`notification ${job.name}`, () => job.data?.companyId, () => this.handle(job), this.logger);
+  }
+
+  private async handle(job: Job<NotificationJob>): Promise<{ sent: number }> {
     if (!this.adapter.isConfigured()) {
       throw new UnrecoverableError('WhatsApp adapter not configured; notification skipped');
     }

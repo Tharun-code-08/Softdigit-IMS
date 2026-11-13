@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { isDeepStrictEqual } from 'util';
+import { CustomFieldSnapshot, MAX_CUSTOM_FIELDS_PER_MODULE, customFieldIssues, toCustomFieldSnapshot } from './custom-fields';
 import { MODULE_KEYS, MODULE_REGISTRY, ModuleKey, ModuleSettings, isModuleKey } from './module-registry';
 
 export const CONFIG_SNAPSHOT_SCHEMA_VERSION = 1;
@@ -12,7 +13,12 @@ export type PublishedSnapshot = {
   version: number;
   company: Record<ModuleKey, ModuleState>;
   shops: Record<string, Partial<Record<ModuleKey, ShopModuleOverride>>>;
+  /** Active custom fields per module. Versions published before Phase 5 have none. */
+  customFields?: Partial<Record<ModuleKey, CustomFieldSnapshot[]>>;
 };
+
+/** A custom field as the compiler needs it: a definition row, or one read back from a snapshot. */
+export type CustomFieldDraft = Parameters<typeof toCustomFieldSnapshot>[0] & { moduleKey: string };
 
 /** A `tenant_module_configs` row as the compiler needs it. */
 export type DraftRow = {
@@ -31,14 +37,27 @@ export class ConfigValidationException extends HttpException {
   }
 }
 
+/**
+ * Something stored or uploaded that this release cannot use as-is (E24 #202):
+ * written by a newer release, older than this release supports, or no longer
+ * valid here. `message` says what to do about it.
+ */
+export class ConfigIncompatibleException extends HttpException {
+  constructor(
+    message: string,
+    public readonly details: ConfigIssue[] = [],
+  ) {
+    super({ message, code: 'CONFIG_INCOMPATIBLE', details }, HttpStatus.UNPROCESSABLE_ENTITY);
+  }
+}
+
 export class ConfigVersionConflictException extends HttpException {
   constructor(expectedBaseVersion: number, activeVersion: number) {
     super(
       {
         message: 'Configuration was published by someone else since this draft was previewed',
         code: 'CONFIG_VERSION_CONFLICT',
-        expectedBaseVersion,
-        activeVersion,
+        details: { expectedBaseVersion, activeVersion },
       },
       HttpStatus.CONFLICT,
     );
@@ -67,6 +86,7 @@ export function compileSnapshot(
   drafts: readonly DraftRow[],
   companyShopIds: ReadonlySet<string>,
   version: number,
+  customFieldDrafts: readonly CustomFieldDraft[] = [],
 ): { snapshot: PublishedSnapshot; issues: ConfigIssue[] } {
   const issues: ConfigIssue[] = [];
   const companyRows = new Map<ModuleKey, DraftRow>();
@@ -148,13 +168,57 @@ export function compileSnapshot(
     if (Object.keys(overrides).length) shops[shopId] = overrides;
   }
 
+  const customFields: NonNullable<PublishedSnapshot['customFields']> = {};
+  for (const field of [...customFieldDrafts].sort((a, b) => a.sortOrder - b.sortOrder || a.fieldKey.localeCompare(b.fieldKey))) {
+    const fieldIssues = customFieldIssues(field);
+    if (fieldIssues.length) {
+      issues.push(...fieldIssues.map((i) => ({ path: `customFields.${field.moduleKey}.${field.fieldKey}.${i.path}`, message: i.message })));
+      continue;
+    }
+    (customFields[field.moduleKey as ModuleKey] ??= []).push(toCustomFieldSnapshot(field));
+  }
+  for (const [moduleKey, fields] of Object.entries(customFields)) {
+    if (fields.length > MAX_CUSTOM_FIELDS_PER_MODULE) {
+      issues.push({
+        path: `customFields.${moduleKey}`,
+        message: `${fields.length} custom fields; a module can have at most ${MAX_CUSTOM_FIELDS_PER_MODULE}`,
+      });
+    }
+  }
+
   return {
-    snapshot: { schemaVersion: CONFIG_SNAPSHOT_SCHEMA_VERSION, version, company, shops },
+    snapshot: { schemaVersion: CONFIG_SNAPSHOT_SCHEMA_VERSION, version, company, shops, customFields },
     issues,
   };
 }
 
-function dependencyIssues(prefix: string, isEnabled: (key: ModuleKey) => boolean): ConfigIssue[] {
+/**
+ * Checks one draft row on its own (module exists, config shape, shop-overridable
+ * keys, always-enabled). Cross-module rules such as dependencies are checked at publish.
+ */
+export function validateDraftRow(row: DraftRow): ConfigIssue[] {
+  if (!isModuleKey(row.moduleKey)) return [{ path: 'moduleKey', message: `Unknown module "${row.moduleKey}"` }];
+  const mod = MODULE_REGISTRY[row.moduleKey];
+  if (!isPlainObject(row.config)) return [{ path: 'config', message: 'Config must be an object' }];
+
+  const issues: ConfigIssue[] = [];
+  if (row.shopId !== null) {
+    const allowed = new Set<string>(mod.shopOverridable);
+    for (const key of Object.keys(row.config).filter((k) => !allowed.has(k))) {
+      issues.push({ path: `config.${key}`, message: `"${key}" cannot be overridden per shop` });
+    }
+  }
+  if (!issues.length) {
+    const parsed = mod.configSchema.safeParse({ ...mod.defaults, ...row.config });
+    if (!parsed.success) issues.push(...issuesFrom('config', parsed.error));
+  }
+  if (mod.alwaysEnabled && row.enabled === false) {
+    issues.push({ path: 'enabled', message: `${mod.label} cannot be disabled` });
+  }
+  return issues;
+}
+
+export function dependencyIssues(prefix: string, isEnabled: (key: ModuleKey) => boolean): ConfigIssue[] {
   const issues: ConfigIssue[] = [];
   for (const key of MODULE_KEYS) {
     if (!isEnabled(key)) continue;
@@ -187,6 +251,13 @@ export function draftsFromSnapshot(snapshot: PublishedSnapshot): DraftRow[] {
   return rows;
 }
 
+/** Custom fields held in a snapshot, in the form the compiler takes. */
+export function customFieldDraftsFromSnapshot(snapshot: PublishedSnapshot): CustomFieldDraft[] {
+  return Object.entries(snapshot.customFields ?? {}).flatMap(([moduleKey, fields]) =>
+    (fields ?? []).map((field) => ({ ...field, moduleKey })),
+  );
+}
+
 /** Structural diff; arrays are compared as whole values. */
 export function diffJson(before: unknown, after: unknown, path = ''): ConfigChange[] {
   if (isDeepStrictEqual(before, after)) return [];
@@ -198,5 +269,8 @@ export function diffJson(before: unknown, after: unknown, path = ''): ConfigChan
 /** Changes between two snapshots; `null` stands for "nothing published yet" (registry defaults). */
 export function diffSnapshots(before: PublishedSnapshot | null, after: PublishedSnapshot): ConfigChange[] {
   const base = before ?? compileSnapshot([], new Set(), 0).snapshot;
-  return diffJson({ company: base.company, shops: base.shops }, { company: after.company, shops: after.shops });
+  return diffJson(
+    { company: base.company, shops: base.shops, customFields: base.customFields ?? {} },
+    { company: after.company, shops: after.shops, customFields: after.customFields ?? {} },
+  );
 }

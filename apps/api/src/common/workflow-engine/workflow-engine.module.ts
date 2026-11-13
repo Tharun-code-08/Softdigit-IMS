@@ -3,11 +3,20 @@ import { Logger, Module, OnApplicationBootstrap, OnModuleInit } from '@nestjs/co
 import { EventBus } from '../event-platform/event-bus';
 import { NotificationsModule } from '@/modules/notifications/notifications.module';
 import { WorkflowEngineConsumer } from './workflow-engine.consumer';
+import { ConnectorRunnerConsumer } from './connectors/connector-runner.consumer';
+import { IntegrationSyncDispatcher } from './connectors/integration-sync.dispatcher';
+import { IntegrationSyncProcessor } from './connectors/integration-sync.processor';
+import { IntegrationSyncScheduler } from './connectors/integration-sync.scheduler';
+import { INTEGRATION_SYNC_QUEUE } from './connectors/integration-sync.constants';
+import { SecretVaultModule } from '@/modules/secret-vault/secret-vault.module';
+import { IntegrationsModule } from '@/modules/integrations/integrations.module';
 import { WorkflowDecisionLogService } from './workflow-decision-log.service';
 import { WorkflowRegistryService } from './graph/workflow-registry.service';
 import { GraphDunningExecutor } from './graph/graph-dunning-executor.service';
 import { ConditionRegistry } from './plugins/condition-registry';
 import { ActionRegistry } from './plugins/action-registry';
+import { IntegrationVersionsController } from './integration-versions.controller';
+import { TriggerRegistry } from './plugins/trigger-registry';
 import { PolicyService } from './policy/policy.service';
 import { AiAdvisorService } from './ai/ai-advisor.service';
 import { SimulationService } from './ops/simulation.service';
@@ -37,6 +46,7 @@ import { CommonPdfModule } from '@/common/pdf/common-pdf.module';
 import { CacheModule } from '@/common/cache/cache.module';
 import { WorkflowEngineController } from './workflow-engine.controller';
 import { DispatchWebhookController } from './dispatch-webhook.controller';
+import { TenantContext } from '../tenant/tenant-context';
 
 /**
  * Workflow & Automation Engine (Plan §3–§12). Registers:
@@ -53,19 +63,27 @@ import { DispatchWebhookController } from './dispatch-webhook.controller';
 @Module({
   imports: [
     NotificationsModule,
+    SecretVaultModule,
+    IntegrationsModule,
     EmailSendersModule,
     CommonPdfModule,
     CacheModule,
     BullModule.registerQueue({ name: NOTIFICATION_DISPATCH_QUEUE }),
+    BullModule.registerQueue({ name: INTEGRATION_SYNC_QUEUE }),
   ],
-  controllers: [WorkflowEngineController, DispatchWebhookController],
+  controllers: [WorkflowEngineController, DispatchWebhookController, IntegrationVersionsController],
   providers: [
     WorkflowEngineConsumer,
+    ConnectorRunnerConsumer,
+    IntegrationSyncDispatcher,
+    IntegrationSyncProcessor,
+    IntegrationSyncScheduler,
     WorkflowDecisionLogService,
     WorkflowRegistryService,
     GraphDunningExecutor,
     ConditionRegistry,
     ActionRegistry,
+    TriggerRegistry,
     PolicyService,
     AiAdvisorService,
     SimulationService,
@@ -97,6 +115,9 @@ import { DispatchWebhookController } from './dispatch-webhook.controller';
     { provide: CUSTOMER_MESSAGE_SENDER, useClass: CompositeCustomerSender },
   ],
   exports: [
+    ActionRegistry,
+    ConditionRegistry,
+    TriggerRegistry,
     WorkflowEngineConsumer,
     WorkflowRegistryService,
     GraphDunningExecutor,
@@ -117,17 +138,22 @@ export class WorkflowEngineModule implements OnModuleInit, OnApplicationBootstra
   constructor(
     private readonly bus: EventBus,
     private readonly consumer: WorkflowEngineConsumer,
+    private readonly connectorRunner: ConnectorRunnerConsumer,
     private readonly registry: WorkflowRegistryService,
+    private readonly syncScheduler: IntegrationSyncScheduler,
   ) {}
 
   onModuleInit(): void {
     this.bus.register(this.consumer);
+    this.bus.register(this.connectorRunner);
+    void this.syncScheduler.registerRepeatableJob().catch((err: Error) => this.logger.warn(`Integration sync schedule not registered: ${err.message}`));
   }
 
   async onApplicationBootstrap(): Promise<void> {
     // Best-effort: a seeding hiccup must never block application startup.
     try {
-      await this.registry.seedSystemWorkflows();
+      // Platform-wide startup work: no request, so system access is explicit.
+      await TenantContext.runWithSystemAccess(() => this.registry.seedSystemWorkflows());
     } catch (err) {
       this.logger.warn(`System workflow seeding skipped: ${(err as Error).message}`);
     }

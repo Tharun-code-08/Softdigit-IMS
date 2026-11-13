@@ -326,11 +326,11 @@ export class CustomerDispatchService {
   private async liveBalanceDue(invoiceId: string): Promise<number | null> {
     const invoice = await this.prisma.invoiceHeader.findUnique({
       where: { id: invoiceId },
-      select: { status: true, totalValue: true, paidValue: true },
+      select: { status: true, totalValue: true, paidValue: true, creditedValue: true },
     });
     if (!invoice) return null;
     if (invoice.status !== 'ISSUED' && invoice.status !== 'PARTIALLY_PAID') return null;
-    const balanceDue = Number(invoice.totalValue) - Number(invoice.paidValue);
+    const balanceDue = Number(invoice.totalValue) - Number(invoice.paidValue) - Number(invoice.creditedValue ?? 0);
     return balanceDue > 0 ? balanceDue : null;
   }
 

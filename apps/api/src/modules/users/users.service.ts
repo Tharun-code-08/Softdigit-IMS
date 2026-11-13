@@ -24,6 +24,7 @@ import {
 import { MailService } from '../../common/mail/mail.service';
 import { type UserInviteEmailContent } from '../../common/mail/user-invite.template';
 import { buildUserInviteAcceptUrl } from '../../common/mail/portal-url';
+import { assertNotPlatformAdminEmail } from '../platform/platform-admin.util';
 import { assertUserInTenant, shopIdsForUser, userListWhere } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -236,6 +237,8 @@ export class UsersService {
       }
     }
 
+    assertNotPlatformAdminEmail(dto.email, this.config);
+
     const exists = await this.prisma.user.findUnique({
       where: { email: dto.email.toLowerCase().trim() },
     });
@@ -245,22 +248,22 @@ export class UsersService {
     await this.assertRoleAssignable(actor, roleId);
 
     const companyId = await this.subscriptions.resolveCompanyIdForUser(actor);
-    if (companyId) {
-      await this.subscriptions.assertUserLimit(companyId);
-    }
-
     const passwordHash = await bcrypt.hash(dto.password, this.bcryptRounds());
-    const created = await this.prisma.user.create({
-      data: {
-        name: dto.name.trim(),
-        email: dto.email.toLowerCase().trim(),
-        passwordHash,
-        roleId,
-        shopId: dto.shopId ?? null,
-        isActive: dto.isActive ?? true,
-      },
-      include: { role: true, shop: true },
-      omit: USER_SECRET_FIELDS,
+    // Check the plan limit and create in one transaction, so concurrent creates can't both pass.
+    const created = await this.prisma.$transaction(async (tx) => {
+      if (companyId) await this.subscriptions.assertUserLimit(companyId, tx);
+      return tx.user.create({
+        data: {
+          name: dto.name.trim(),
+          email: dto.email.toLowerCase().trim(),
+          passwordHash,
+          roleId,
+          shopId: dto.shopId ?? null,
+          isActive: dto.isActive ?? true,
+        },
+        include: { role: true, shop: true },
+        omit: USER_SECRET_FIELDS,
+      });
     });
 
     await this.audit.log({
@@ -281,6 +284,7 @@ export class UsersService {
 
   async invite(actor: RequestUser, dto: InviteUserDto) {
     const email = dto.email.toLowerCase().trim();
+    assertNotPlatformAdminEmail(email, this.config);
     const inviter = await this.prisma.user.findUnique({
       where: { id: actor.id },
       include: { shop: { include: { company: true } } },

@@ -5,6 +5,7 @@ import { DISPATCH_JOB, NOTIFICATION_DISPATCH_QUEUE } from './dispatch.constants'
 import { DispatchJobData } from './dispatch-job';
 import { DispatchBatchService } from './dispatch-batch.service';
 import { CustomerDispatchService } from './customer-dispatch.service';
+import { runJobAsCompany } from '../../tenant/job-tenant';
 
 /**
  * Worker for the dispatch queue (Plan §11). Performs deferred sends when their
@@ -22,7 +23,13 @@ export class DispatchProcessor extends WorkerHost {
     super();
   }
 
-  async process(job: Job): Promise<void> {
+  /** Runs as the company the job is for (#239); both job kinds carry it. */
+  process(job: Job) {
+    const companyId = (job.data as { companyId?: string } | undefined)?.companyId;
+    return runJobAsCompany(`dispatch ${job.name}`, () => companyId, () => this.handle(job), this.logger);
+  }
+
+  private async handle(job: Job): Promise<void> {
     if (job.name === DISPATCH_JOB.DEFERRED_SEND) {
       await this.dispatch.sendDeferred(job.data as DispatchJobData);
       return;

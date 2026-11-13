@@ -1,7 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { MetricsService } from '../observability/metrics.service';
 import { TenantContext } from '../tenant/tenant-context';
-import { ConfigResolverService, preferencesCacheKey, snapshotCacheKey } from './config-resolver.service';
+import { ConfigResolverService, LATEST_TTL_SECONDS, preferencesCacheKey, snapshotCacheKey } from './config-resolver.service';
 import { DraftRow, PublishedSnapshot, compileSnapshot, latestVersionCacheKey } from './config-snapshot';
 import { MODULE_KEYS, MODULE_REGISTRY } from './module-registry';
 
@@ -27,10 +27,16 @@ function setup(rows: Record<string, PublishedSnapshot[]> = {}, prefs: { scope: s
     del: jest.fn(async (key: string) => Number(store.delete(key))),
   };
   const configVersion = {
-    findFirst: jest.fn(async ({ where }: { where: { companyId: string } }) => {
-      const list = rows[where.companyId] ?? [];
-      return list.length ? { version: Math.max(...list.map((s) => s.version)) } : null;
-    }),
+    findFirst: jest.fn(
+      async ({ where }: { where: { companyId: string; version?: { lt: number }; schemaVersion?: { gte: number; lte: number } } }) => {
+        const list = (rows[where.companyId] ?? []).filter(
+          (s) =>
+            (!where.version || s.version < where.version.lt) &&
+            (!where.schemaVersion || (s.schemaVersion >= where.schemaVersion.gte && s.schemaVersion <= where.schemaVersion.lte)),
+        );
+        return list.length ? { version: Math.max(...list.map((s) => s.version)) } : null;
+      },
+    ),
     findUnique: jest.fn(
       async ({ where }: { where: { companyId_version: { companyId: string; version: number } } }) => {
         const { companyId, version } = where.companyId_version;
@@ -101,7 +107,7 @@ describe('ConfigResolverService', () => {
     expect(prisma.configVersion.findUnique).not.toHaveBeenCalled();
   });
 
-  it('re-reads the latest version after the 5s pointer TTL, picking up a new publish', async () => {
+  it('re-reads the latest version after the pointer TTL, picking up a new publish', async () => {
     const rows = { [COMPANY]: [snapshotFrom([], 1)] };
     const { resolver, store } = setup(rows);
     const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
@@ -109,9 +115,9 @@ describe('ConfigResolverService', () => {
 
     rows[COMPANY].push(snapshotFrom([{ shopId: null, moduleKey: 'contracts', enabled: false, config: {} }], 2));
     store.delete(latestVersionCacheKey(COMPANY)); // what publish does
-    now.mockReturnValue(1_004_000);
+    now.mockReturnValue(1_000_000 + LATEST_TTL_SECONDS * 1000 - 1);
     expect((await inTenant(() => resolver.resolve())).version).toBe(1);
-    now.mockReturnValue(1_005_001);
+    now.mockReturnValue(1_000_000 + LATEST_TTL_SECONDS * 1000 + 1);
     expect((await inTenant(() => resolver.resolve())).version).toBe(2);
   });
 
@@ -142,6 +148,34 @@ describe('ConfigResolverService', () => {
     const { resolver, prisma } = setup({ [COMPANY]: [snapshotFrom([], 1)] });
     prisma.configVersion.findUnique.mockRejectedValue(new Error('database unavailable'));
     await expect(inTenant(() => resolver.resolve())).rejects.toThrow('database unavailable');
+  });
+
+  it('after an app rollback, serves the newest version this release can read, and counts it (#202)', async () => {
+    const v1 = snapshotFrom([{ shopId: null, moduleKey: 'contracts', enabled: false, config: {} }], 1);
+    const v2 = { ...snapshotFrom([], 2), schemaVersion: 99 } as unknown as PublishedSnapshot;
+    const { resolver, store, metrics } = setup({ [COMPANY]: [v1, v2] });
+
+    const resolved = await inTenant(() => resolver.resolve());
+    expect(resolved.version).toBe(1);
+    expect(resolved.modules.contracts.enabled).toBe(false);
+    expect((await metrics.configSnapshotIncompatible.get()).values).toEqual([expect.objectContaining({ value: 1, labels: { reason: 'TOO_NEW' } })]);
+    // Redis keeps the stored document as published, for nodes on the newer release.
+    expect(JSON.parse(store.get(snapshotCacheKey(COMPANY, 2))!).schemaVersion).toBe(99);
+  });
+
+  it('fails rather than serving defaults when no readable version exists', async () => {
+    const only = { ...snapshotFrom([], 1), schemaVersion: 99 } as unknown as PublishedSnapshot;
+    const { resolver } = setup({ [COMPANY]: [only] });
+    await expect(inTenant(() => resolver.resolve())).rejects.toThrow(/newer release/);
+  });
+
+  it('reads a stored snapshot the way this release understands it', async () => {
+    // A copy: compiled snapshots share the registry's default settings objects.
+    const v1 = JSON.parse(JSON.stringify(snapshotFrom([], 1))) as Record<string, any>;
+    v1.company['purchase-orders'].config.mandatoryFields = ['remarks', 'retiredField'];
+    const { resolver } = setup({ [COMPANY]: [v1 as unknown as PublishedSnapshot] });
+    const resolved = await inTenant(() => resolver.resolve());
+    expect(resolved.modules['purchase-orders'].config.mandatoryFields).toEqual(['remarks']);
   });
 
   it('ignores a corrupt Redis snapshot and reloads it from Postgres', async () => {
@@ -234,9 +268,14 @@ describe('ConfigResolverService', () => {
     expect(prisma.userPreference.findMany).toHaveBeenCalledTimes(2);
   });
 
-  it('resolves in well under 5ms at p99 with a warm in-process cache', async () => {
-    const { resolver } = setup({ [COMPANY]: [snapshotFrom([], 1)] });
+  it('serves warm resolves from the in-process cache alone, without Redis or Postgres', async () => {
+    // Frozen clock: the latest-version pointer (LATEST_TTL_SECONDS) cannot expire mid-loop
+    // on a slow or busy machine, so every resolve below must be a pure in-process hit.
+    jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 0, 1));
+    const { resolver, redis, prisma } = setup({ [COMPANY]: [snapshotFrom([], 1)] });
     await inTenant(() => resolver.resolve({ shopId: SHOP }));
+    jest.clearAllMocks();
+
     const samples: number[] = [];
     await inTenant(async () => {
       for (let i = 0; i < 2000; i++) {
@@ -245,7 +284,16 @@ describe('ConfigResolverService', () => {
         samples.push(Number(process.hrtime.bigint() - start) / 1e6);
       }
     });
+
+    // The deterministic part: no I/O at all on the warm path.
+    expect(redis.get).not.toHaveBeenCalled();
+    expect(redis.set).not.toHaveBeenCalled();
+    expect(prisma.configVersion.findFirst).not.toHaveBeenCalled();
+    expect(prisma.configVersion.findUnique).not.toHaveBeenCalled();
+    // A coarse guard on the typical cost. The median, unlike p99, is not moved by GC or
+    // scheduler pauses when the suite runs in parallel. Real p99 (~0.07 ms) is measured in
+    // docs/config-load-test.md.
     samples.sort((a, b) => a - b);
-    expect(samples[Math.floor(samples.length * 0.99)]).toBeLessThan(5);
+    expect(samples[Math.floor(samples.length / 2)]).toBeLessThan(5);
   });
 });

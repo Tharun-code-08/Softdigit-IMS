@@ -1,14 +1,21 @@
-import { Body, Controller, Get, Param, Post, Put, Query, UseInterceptors } from '@nestjs/common';
+import { RoleName } from '@prisma/client';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { Body, Controller, Get, Param, Post, Put, Query, UseInterceptors, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { StripReadonlyBodyInterceptor } from '../../common/interceptors/strip-readonly-body.interceptor';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { PreviewEmailTemplateDto, UpdateEmailNotificationsDto } from './dto/update-email-notifications.dto';
 import { EmailNotificationsService } from './email-notifications.service';
+import { RequiresModule } from '../../common/config/requires-module.decorator';
 
 @ApiTags('settings')
 @ApiBearerAuth()
 @UseInterceptors(new StripReadonlyBodyInterceptor())
+@RequiresModule('settings')
+@UseGuards(RolesGuard)
+@Roles(RoleName.OWNER, RoleName.ADMIN)
 @Controller('settings/email-notifications')
 export class EmailNotificationsController {
   constructor(private readonly emailNotifications: EmailNotificationsService) {}

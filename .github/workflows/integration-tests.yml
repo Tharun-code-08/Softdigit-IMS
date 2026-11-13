@@ -2,10 +2,10 @@
 name: Integration Tests
 
 on:
-  # Pushes to main only: PR branches are covered by pull_request, so building
+  # Pushes to deploy only: PR branches are covered by pull_request, so building
   # them on push as well ran every job twice per commit.
   push:
-    branches: [main]
+    branches: [deploy]
   pull_request:
 
 # Least-privilege: this workflow only reads the repository.
@@ -46,7 +46,10 @@ jobs:
           --health-timeout 3s
           --health-retries 10
     env:
-      DATABASE_URL: postgresql://retail:retail@localhost:5432/retail_ims
+      # The suite connects as a non-superuser table owner, like production, so
+      # FORCE ROW LEVEL SECURITY applies. The superuser `retail` bypasses RLS and
+      # would let tenant-scoping bugs pass; it is only used to create this role.
+      DATABASE_URL: postgresql://retail_app:retail_app@localhost:5432/retail_ims
       NODE_ENV: test
       JWT_SECRET: ci_jwt_secret_must_be_at_least_32_characters_long
       REFRESH_SECRET: ci_refresh_secret_must_be_at_least_32_chars
@@ -56,6 +59,13 @@ jobs:
       REDIS_PORT: 6379
       EXPORT_STORAGE_DIR: ./storage/exports
       MAIL_TRANSPORT: json
+      # Throwaway key ring for the backup e2e: backups fail closed without one (#348).
+      # Not a real secret.
+      BACKUP_ENCRYPTION_KEYS: '{"ci":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="}'
+      BACKUP_ENCRYPTION_ACTIVE_KEY: ci
+      # Every spec boots the whole app in one --runInBand process, so the heap grows about
+      # 65 MB per spec. Node's default limit (about 2 GB) was reached at 31 specs.
+      NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -64,6 +74,16 @@ jobs:
           cache: npm
       # npm ci (not npm install) ensures the lockfile is respected exactly.
       - run: npm ci
+
+      - name: Create non-superuser database owner (RLS enforced)
+        env:
+          PGPASSWORD: retail
+        run: |
+          psql -h localhost -U retail -d retail_ims -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE retail_app LOGIN PASSWORD 'retail_app' NOSUPERUSER NOBYPASSRLS;
+          ALTER DATABASE retail_ims OWNER TO retail_app;
+          ALTER SCHEMA public OWNER TO retail_app;
+          SQL
 
       - name: Restore Prisma client cache
         id: prisma-cache
@@ -82,9 +102,38 @@ jobs:
         run: mkdir -p ./storage/exports ./storage/uploads
       - run: npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
       - run: npx prisma db seed --schema apps/api/prisma/schema.prisma
+      # The migrations must build exactly what schema.prisma describes: otherwise a
+      # new environment differs from the app's model, and `migrate dev` proposes
+      # changes. Exit code 2 = drift; the SQL that would fix it is printed.
+      - name: Schema matches migrations
+        working-directory: apps/api
+        run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script --exit-code
+      # Fails if DATABASE_URL is ever pointed at a role that bypasses RLS again.
+      - name: Check RLS is enforced for the test connection
+        run: |
+          visible=$(psql "$DATABASE_URL" -tAc "SELECT count(*) FROM companies")
+          if [ "$visible" != "0" ]; then
+            echo "::error::DATABASE_URL sees $visible companies without a tenant context; RLS is not enforced"
+            exit 1
+          fi
+      # The deploy preflight (#202) on the freshly seeded database: the release
+      # can read every stored config and run every workflow version in use.
+      - name: Config compatibility preflight
+        run: npm run -s config:preflight --workspace=api
       # All API e2e suites (workflows plus auth/CSRF, idempotency, PO listing,
       # OpenAPI). Running only the workflow specs let the others go stale.
-      - run: npm run test:e2e --workspace=api -- --runInBand --forceExit
+      # One suite at a time, in a single worker that jest recycles past 1GB
+      # (test/jest-e2e.json): --runInBand kept every suite's modules in one
+      # process until the heap ran out.
+      - run: npm run test:e2e --workspace=api -- --forceExit
+      # The same suites with TENANT_CONTEXT_MODE=strict (#239): a query made
+      # outside any TenantContext gets no tenant and no system access, so every
+      # request, guard, job and timer must set its own context. Test code itself
+      # runs with explicit system access (apps/api/test/helpers/system-access.ts).
+      - name: API e2e (strict tenant context)
+        run: npm run test:e2e --workspace=api -- --forceExit
+        env:
+          TENANT_CONTEXT_MODE: strict
 
   playwright-mobile:
     name: Playwright (Phase 8 mobile)

@@ -18,6 +18,9 @@ export class PlatformAdminGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const req = context.switchToHttp().getRequest<{ user?: RequestUser }>();
     const user = req.user;
+    if (user?.supportSessionId) {
+      throw new ForbiddenException('Platform administration is unavailable during tenant support access');
+    }
     if (!user?.email) {
       throw new ForbiddenException(
         'Platform admin access required. Set PLATFORM_ADMIN_EMAILS on the server and sign in with an allowlisted account.',

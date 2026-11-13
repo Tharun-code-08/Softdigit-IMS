@@ -21,12 +21,12 @@ export class PredictiveService {
   } | null> {
     const invoice = await this.prisma.invoiceHeader.findFirst({
       where: { id: invoiceId, shop: { companyId } },
-      select: { customerId: true, dueDate: true, totalValue: true, paidValue: true },
+      select: { customerId: true, dueDate: true, totalValue: true, paidValue: true, creditedValue: true },
     });
     if (!invoice) return null;
     const facts = await this.factsFor(invoice.customerId, {
       dueDate: invoice.dueDate,
-      balanceDue: Number(invoice.totalValue) - Number(invoice.paidValue),
+      balanceDue: Number(invoice.totalValue) - Number(invoice.paidValue) - Number(invoice.creditedValue ?? 0),
     });
     return {
       paymentLikelihood: paymentLikelihood(facts),
@@ -42,7 +42,7 @@ export class PredictiveService {
         shop: { companyId },
         status: { in: [InvoiceStatus.ISSUED, InvoiceStatus.PARTIALLY_PAID] },
       },
-      select: { customerId: true, dueDate: true, totalValue: true, paidValue: true },
+      select: { customerId: true, dueDate: true, totalValue: true, paidValue: true, creditedValue: true },
       take: 5000,
     });
 
@@ -58,7 +58,7 @@ export class PredictiveService {
     }
 
     const accounts = invoices.map((i) => {
-      const balanceDue = Number(i.totalValue) - Number(i.paidValue);
+      const balanceDue = Number(i.totalValue) - Number(i.paidValue) - Number(i.creditedValue ?? 0);
       const facts: AccountFacts = {
         reliability: reliabilityByCustomer.get(i.customerId) ?? 50,
         daysOverdue: i.dueDate ? Math.floor((Date.now() - i.dueDate.getTime()) / DAY_MS) : 0,

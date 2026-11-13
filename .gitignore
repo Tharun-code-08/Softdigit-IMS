@@ -4,6 +4,7 @@ node_modules/
 
 # Build output
 dist/
+dist-desktop/
 **/dist-old/
 **/dist.bak*/
 **/dist.backup*/
@@ -36,6 +37,7 @@ dump.rdb
 *.log
 
 # Local tooling state
+.turbo/
 .expo/
 .deploy/
 .claude/worktrees/
@@ -53,3 +55,6 @@ Thumbs.db
 *.tmp
 *.temp
 .*-backup-*/
+
+# Local validation builds (never deployed)
+apps/api/.validation-build/

@@ -34,6 +34,8 @@ import { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto';
 import { UpdatePurchaseOrderDto } from './dto/update-purchase-order.dto';
 import type { PurchaseOrderEmailContent } from '../../common/mail/purchase-order-supplier.template';
 import type { ListPurchaseOrdersDto, PoLifecycle } from './dto/list-purchase-orders.dto';
+import { customFieldsInput } from '../../common/config/custom-field-values';
+import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 
 const RECEIPT_INCLUDE = {
   select: {
@@ -193,13 +195,18 @@ export class PurchaseOrdersService {
 
     const shop = await tx.shop.findUnique({
       where: { id: shopId },
-      select: { shopNumber: true },
+      select: { shopNumber: true, companyId: true },
     });
-    const serviceCode = this.shopScopedServiceCode(shop?.shopNumber ?? 'GEN');
-    let product = await tx.product.findUnique({ where: { productCode: serviceCode } });
+    if (!shop?.companyId) {
+      throw new BadRequestException('The shop is not linked to a company');
+    }
+    const companyId = shop.companyId;
+    const serviceCode = this.shopScopedServiceCode(shop.shopNumber);
+    let product = await tx.product.findUnique({ where: { companyId_productCode: { companyId, productCode: serviceCode } } });
     if (!product) {
       product = await tx.product.create({
         data: {
+          companyId,
           productCode: serviceCode,
           description: 'Service line (PO)',
           uom: 'EA',
@@ -429,6 +436,7 @@ export class PurchaseOrdersService {
       status: base.status,
       lifecycleStatus: (base as { lifecycleStatus?: string }).lifecycleStatus,
       remarks: base.remarks ?? null,
+      customFields: (base as { customFields?: unknown }).customFields ?? null,
       currency: base.currency,
       totalValue: base.totalValue == null ? null : Number(base.totalValue),
       createdAt: base.createdAt instanceof Date ? base.createdAt.toISOString() : base.createdAt,
@@ -555,8 +563,9 @@ export class PurchaseOrdersService {
       ? { id: 'asc' }
       : [{ poDate: 'desc' }, { createdAt: 'desc' }];
 
+    const filtered = withCustomFieldFilter(where, query.cf) as Prisma.PurchaseOrderHeaderWhereInput;
     const findArgs: Prisma.PurchaseOrderHeaderFindManyArgs = {
-      where,
+      where: filtered,
       orderBy,
       include: { items: ITEM_WITH_PRODUCT, goodsReceipts: RECEIPT_INCLUDE, supplierReturns: RETURN_INCLUDE },
       take: useCursor ? take + 1 : take,
@@ -570,7 +579,7 @@ export class PurchaseOrdersService {
 
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.purchaseOrderHeader.findMany(findArgs),
-      this.prisma.purchaseOrderHeader.count({ where }),
+      this.prisma.purchaseOrderHeader.count({ where: filtered }),
     ]);
 
     const cursorMeta = buildMeta(rows, take);
@@ -666,6 +675,7 @@ export class PurchaseOrdersService {
         try {
           created = await tx.purchaseOrderHeader.create({
             data: {
+              customFields: customFieldsInput(dto.customFields),
               poNumber,
               poDate,
               shopId: dto.shopId,
@@ -747,7 +757,7 @@ export class PurchaseOrdersService {
         shop: { select: { id: true, shopName: true, shopNumber: true } },
         goodsReceipts: { ...RECEIPT_INCLUDE, orderBy: { grDate: 'asc' } },
         supplierReturns: RETURN_INCLUDE,
-        supplierBills: { select: { id: true, status: true, totalValue: true, paidValue: true } },
+        supplierBills: { select: { id: true, status: true, totalValue: true, paidValue: true, debitedValue: true } },
       },
     });
     if (!po) throw new NotFoundException('Not found');
@@ -823,6 +833,7 @@ export class PurchaseOrdersService {
       const updated = await tx.purchaseOrderHeader.update({
         where: { id },
         data: {
+          customFields: customFieldsInput(dto.customFields),
           poDate,
           shopId: dto.shopId ?? undefined,
           rfqId: nextRfqId ?? undefined,

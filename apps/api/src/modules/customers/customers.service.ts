@@ -14,6 +14,8 @@ import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateCustomerDto } from './dto/create-customer.dto';
 import { UpdateCustomerDto } from './dto/update-customer.dto';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
+import { customFieldsInput } from '../../common/config/custom-field-values';
+import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 
 type CustomerDuplicateRow = {
   id: string;
@@ -31,7 +33,7 @@ export class CustomersService {
 
   async list(
     user: RequestUser,
-    query: { search?: string; cursor?: string; take?: number } = {},
+    query: { cf?: string; search?: string; cursor?: string; take?: number } = {},
   ) {
     const take = clampTake(query.take);
     const search = query.search?.trim();
@@ -48,11 +50,12 @@ export class CustomersService {
     };
 
     const rows = await this.prisma.customer.findMany({
-      where,
+      where: withCustomFieldFilter(where, query.cf) as Prisma.CustomerWhereInput,
       take: take + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
       orderBy: { id: 'asc' },
       select: {
+        customFields: true,
         id: true,
         customerCode: true,
         customerName: true,
@@ -158,6 +161,7 @@ export class CustomersService {
 
         return tx.customer.create({
           data: {
+            customFields: customFieldsInput(dto.customFields),
             customerCode,
             customerName,
             email: dto.email?.toLowerCase?.() ?? null,
@@ -207,6 +211,7 @@ export class CustomersService {
     return this.prisma.customer.update({
       where: { id },
       data: {
+        customFields: customFieldsInput(dto.customFields),
         customerName: dto.customerName,
         // null clears the field; undefined leaves it unchanged.
         email: dto.email === null ? null : dto.email?.toLowerCase?.(),

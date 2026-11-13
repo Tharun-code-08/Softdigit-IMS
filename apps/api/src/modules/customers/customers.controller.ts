@@ -7,14 +7,19 @@ import { CreateCustomerDto } from './dto/create-customer.dto';
 import { ListCustomersDto } from './dto/list-customers.dto';
 import { UpdateCustomerDto } from './dto/update-customer.dto';
 import { CustomersService } from './customers.service';
+import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { CustomFieldsWrite } from '../../common/config/custom-field-values';
+import { CustomFieldsFilter } from '../../common/config/custom-field-values';
 
 @ApiTags('customers')
 @ApiBearerAuth()
+@RequiresModule('customers')
 @Controller('customers')
 export class CustomersController {
   constructor(private readonly customers: CustomersService) {}
 
   @RequirePermission('shop:read')
+  @CustomFieldsFilter()
   @Get()
   @ApiOperation({ summary: 'List customers (paginated, shop-scoped)' })
   list(@CurrentUser() user: RequestUser, @Query() query: ListCustomersDto) {
@@ -22,6 +27,7 @@ export class CustomersController {
   }
 
   @RequirePermission('shop:write')
+  @CustomFieldsWrite('create')
   @Post()
   @ApiOperation({ summary: 'Create a customer' })
   create(@CurrentUser() user: RequestUser, @Body() dto: CreateCustomerDto) {
@@ -36,6 +42,7 @@ export class CustomersController {
   }
 
   @RequirePermission('shop:write')
+  @CustomFieldsWrite('update')
   @Patch(':id')
   @ApiOperation({ summary: 'Update a customer' })
   update(

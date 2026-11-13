@@ -243,6 +243,32 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     description: 'A lot has expired and been auto-blocked.',
   },
   {
+    eventType: 'workflow.action-requested',
+    eventVersion: 1,
+    ownerModule: 'workflow-engine',
+    producer: 'GraphDunningExecutor.sweep, IntegrationSyncDispatcher',
+    consumers: ['connector-runner'],
+    classification: EventClassification.OPERATIONAL,
+    payloadSchema: {
+      workflowKey: { type: 'string' },
+      workflowVersion: { type: 'number' },
+      threadId: UUID,
+      nodeKey: { type: 'string' },
+      actionType: { type: 'string' },
+      params: { type: 'object', optional: true },
+      invoiceId: { ...UUID, optional: true },
+      invoiceNumber: { type: 'string', optional: true },
+      customerId: { ...UUID, optional: true },
+      // A sync's product or stock record (#195).
+      productId: { ...UUID, optional: true },
+      shopId: { ...UUID, optional: true },
+      // An inbound import's sync, whose cursor the import moves.
+      syncId: { ...UUID, optional: true },
+    },
+    retention: 'standard',
+    description: 'A workflow or a sync reached a connector action (webhook, crm.update, shopify.*, ...); the connector runner executes it (#190, #195).',
+  },
+  {
     eventType: 'invoice.dunning-step',
     eventVersion: 1,
     ownerModule: 'email-notifications',

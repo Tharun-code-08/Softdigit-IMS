@@ -1,0 +1,128 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { AuditAction, CostingMethod, InvoiceStatus, Prisma, SalesOrderStatus, TransactionType } from '@prisma/client';
+import type { RequestUser } from '../../common/types/request-user';
+import { assertShopScope } from '../../common/utils/shop-scope';
+import { computeSalesOrderLineTotals, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
+import { resolveGstSupplyType } from '../../common/utils/gst-supply-type';
+import { asMoney, roundMoney } from '../../common/utils/money';
+import { getIdempotentResult, setIdempotentResult } from '../../common/utils/idempotency';
+import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import { CostingService } from '../stock/costing.service';
+import { DocumentNumberService } from '../stock/document-number.service';
+import { StockService } from '../stock/stock.service';
+import { SubscriptionService } from '../billing/subscription.service';
+import type { CompletePosSaleDto } from './dto/complete-pos-sale.dto';
+
+@Injectable()
+export class PosService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly stock: StockService,
+    private readonly costing: CostingService,
+    private readonly numbers: DocumentNumberService,
+    private readonly audit: AuditService,
+    private readonly subscriptions: SubscriptionService,
+  ) {}
+
+  async completeSale(user: RequestUser, dto: CompletePosSaleDto) {
+    const shopId = dto.shopId ?? user.shopId;
+    if (!shopId) throw new BadRequestException('shopId is required');
+    assertShopScope(user, shopId);
+    await this.subscriptions.assertFeatureForShop(shopId, 'invoices');
+
+    const idemScope = user.companyId ? `company:${user.companyId}` : `shop:${shopId}`;
+    const idemKey = dto.idempotencyKey?.trim() ? `pos:sale:${dto.idempotencyKey.trim()}` : undefined;
+
+    return runSerializableTxWithRetry(this.prisma, async (tx) => {
+      const cached = await getIdempotentResult<{ invoiceId: string }>(tx, idemKey, idemScope);
+      if (cached?.invoiceId) {
+        const replay = await tx.invoiceHeader.findUnique({
+          where: { id: cached.invoiceId },
+          include: { customer: true, salesOrder: { include: { items: { include: { product: true } } } }, payments: true },
+        });
+        if (replay) return { invoice: replay, replayed: true };
+      }
+
+      const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { id: true, companyId: true, taxId: true, costingMethod: true } });
+      if (!shop) throw new NotFoundException('Shop not found');
+      const customer = dto.customerId
+        ? await tx.customer.findUnique({ where: { id: dto.customerId } })
+        : await tx.customer.upsert({
+            where: { shopId_customerCode: { shopId, customerCode: 'WALK-IN' } },
+            update: { isActive: true },
+            create: { shopId, customerCode: 'WALK-IN', customerName: 'Walk-in customer', isActive: true, createdById: user.id },
+          });
+      if (!customer || customer.shopId !== shopId || !customer.isActive) throw new BadRequestException('Customer must belong to the selected shop');
+
+      const productIds = [...new Set(dto.lines.map((line) => line.productId))];
+      const products = await tx.product.findMany({ where: { id: { in: productIds }, isActive: true }, select: { id: true, productCode: true, description: true, uom: true, sellingPrice: true, gstRate: true, companyId: true } });
+      const productMap = new Map(products.map((product) => [product.id, product]));
+      if (products.length !== productIds.length) throw new BadRequestException('One or more products are unavailable');
+      if (products.some((product) => product.companyId && product.companyId !== shop.companyId)) throw new BadRequestException('Product belongs to a different organisation');
+
+      const supplyType = resolveGstSupplyType({ shopTaxId: shop.taxId, customerTaxId: customer.taxId });
+      const lines = dto.lines.map((input) => {
+        const product = productMap.get(input.productId)!;
+        const gst = productGstRateToLinePercents(Number(product.gstRate), supplyType);
+        const computed = computeSalesOrderLineTotals({
+          quantity: input.quantity,
+          unitPrice: Number(product.sellingPrice),
+          discountAmount: input.discountAmount ?? 0,
+          cgstRate: gst.cgstPercent,
+          sgstRate: gst.sgstPercent,
+          igstRate: gst.igstPercent,
+        }, supplyType);
+        return { product, input, computed };
+      });
+      const total = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.lineValue), new Prisma.Decimal(0)));
+      const totalDiscount = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.discountAmount), new Prisma.Decimal(0)));
+      const totalTax = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.taxAmount), new Prisma.Decimal(0)));
+      const totalCgst = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.cgstAmount), new Prisma.Decimal(0)));
+      const totalSgst = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.sgstAmount), new Prisma.Decimal(0)));
+      const totalIgst = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.igstAmount), new Prisma.Decimal(0)));
+      const paid = roundMoney(dto.payments.reduce((sum, payment) => sum.add(asMoney(payment.amount)), new Prisma.Decimal(0)));
+      if (!paid.eq(total)) throw new BadRequestException(`Payment total must equal invoice total (${total.toString()})`);
+
+      for (const line of lines) {
+        const balance = await this.stock.resolveBalance(tx, shopId, line.product.id);
+        if (balance.lt(line.computed.quantity)) throw new BadRequestException(`Insufficient stock for ${line.product.productCode}`);
+      }
+
+      const saleDate = new Date();
+      const soNumber = await this.numbers.nextConfiguredShopScopedNumber(tx, { shopId, docType: 'SO', date: saleDate });
+      const invoiceNumber = await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'INV', date: saleDate });
+      const receiptNumbers = [] as string[];
+      for (let i = 0; i < dto.payments.length; i += 1) {
+        receiptNumbers.push(await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'RCPT', date: saleDate }));
+      }
+
+      const order = await tx.salesOrderHeader.create({
+        data: {
+          soNumber, orderDate: saleDate, customerId: customer.id, shopId, status: SalesOrderStatus.FULFILLED,
+          fulfillmentStatus: 'FULL', remarks: dto.remarks ?? 'POS sale', currency: 'INR', discountAmount: totalDiscount,
+          taxAmount: totalTax, totalValue: total, gstSupplyType: supplyType, subtotalBeforeTax: roundMoney(total.sub(totalTax)),
+          totalCgst, totalSgst, totalIgst, createdById: user.id,
+          items: { create: lines.map((line) => ({ productId: line.product.id, quantity: line.computed.quantity, shippedQty: line.computed.quantity, uom: line.product.uom, unitPrice: line.computed.unitPrice, discountAmount: line.computed.discountAmount, cgstRate: line.computed.cgstRate, sgstRate: line.computed.sgstRate, igstRate: line.computed.igstRate, taxRate: line.computed.taxRate, taxAmount: line.computed.taxAmount, lineValue: line.computed.lineValue, createdById: user.id })) },
+        }, include: { items: true },
+      });
+
+      const costingMethod = shop.costingMethod ?? CostingMethod.AVERAGE;
+      for (const line of lines) {
+        const { unitCost } = await this.costing.recordOutflow(tx, { shopId, productId: line.product.id, qty: line.computed.quantity, method: costingMethod });
+        await this.stock.postMovementOnce(tx, { type: TransactionType.GOODS_ISSUE, ref: soNumber, date: saleDate, shopId, productId: line.product.id, inQty: 0, outQty: line.computed.quantity, unitRate: unitCost.gt(0) ? unitCost : line.computed.unitPrice, remarks: 'POS sale', sourceType: 'POS_SALE', sourceId: order.id, sourceLineId: order.items.find((item) => item.productId === line.product.id)?.id, idempotencyKey: `pos:${order.id}:${line.product.id}`, userId: user.id });
+      }
+
+      const invoice = await tx.invoiceHeader.create({ data: { invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, shopId, status: InvoiceStatus.PAID, currency: 'INR', discountAmount: totalDiscount, taxAmount: totalTax, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', createdById: user.id } });
+      const payments = [] as Array<{ id: string; receiptNumber: string; amount: Prisma.Decimal; method: string | null }>;
+      for (let i = 0; i < dto.payments.length; i += 1) {
+        const payment = dto.payments[i];
+        payments.push(await tx.paymentReceipt.create({ data: { receiptNumber: receiptNumbers[i], receiptDate: saleDate, invoiceId: invoice.id, shopId, amount: roundMoney(asMoney(payment.amount)), currency: 'INR', method: payment.method.trim().toUpperCase(), reference: payment.reference?.trim() || null, createdById: user.id } }));
+      }
+      await this.audit.logTenant(user, { action: AuditAction.POST, entityType: 'POS_SALE', entityId: invoice.id, newValues: { invoiceNumber, soNumber, total: total.toString(), paymentCount: payments.length } }, tx);
+      await setIdempotentResult(tx, idemKey, { invoiceId: invoice.id }, user.id, idemScope, 86400);
+      return { invoice: { ...invoice, salesOrder: order, customer, payments }, replayed: false };
+    });
+  }
+}

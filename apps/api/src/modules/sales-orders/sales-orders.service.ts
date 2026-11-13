@@ -30,8 +30,11 @@ import { salesOrderCustomerDefaults } from '../email-notifications/email-notific
 import type { SalesOrderCustomerEmailContent } from '../../common/mail/transactional-email.templates';
 import { formatEmailDate, formatEmailMoney } from '../../common/mail/email-formatters';
 import { DocumentEmailService } from '../document-email/document-email.service';
+import { customFieldsInput } from '../../common/config/custom-field-values';
+import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 
 export type SalesOrderListQuery = {
+  cf?: string;
   shop_id?: string;
   status?: SalesOrderStatus;
   customer_id?: string;
@@ -71,11 +74,12 @@ export class SalesOrdersService {
     }
 
     const rows = await this.prisma.salesOrderHeader.findMany({
-      where,
+      where: withCustomFieldFilter(where, query.cf) as Prisma.SalesOrderHeaderWhereInput,
       take: take + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
       orderBy: [{ orderDate: 'desc' }, { createdAt: 'desc' }],
       select: {
+        customFields: true,
         id: true,
         soNumber: true,
         orderDate: true,
@@ -227,6 +231,7 @@ export class SalesOrdersService {
 
       const created = await tx.salesOrderHeader.create({
         data: {
+          customFields: customFieldsInput(dto.customFields),
           soNumber,
           orderDate,
           expectedDate: dto.expectedDate ? new Date(dto.expectedDate) : null,
@@ -359,6 +364,7 @@ export class SalesOrdersService {
       const updated = await tx.salesOrderHeader.update({
         where: { id },
         data: {
+          customFields: customFieldsInput(dto.customFields),
           orderDate,
           expectedDate: dto.expectedDate ? new Date(dto.expectedDate) : so.expectedDate,
           customerId: dto.customerId ?? so.customerId,

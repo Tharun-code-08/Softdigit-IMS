@@ -24,6 +24,7 @@ import { randomUUID } from 'crypto';
 import { RoleName } from '@prisma/client';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
+import { SystemAccess } from '../../common/decorators/system-access.decorator';
 import { CSRF_COOKIE_NAME, CsrfGuard } from '../../common/guards/csrf.guard';
 import { LoginLockoutService } from '../../common/guards/login-rate-limit.guard';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
@@ -181,6 +182,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 5 } })
   @Post('signup/request')
   @ApiOperation({ summary: 'Start organisation signup — sends email OTP' })
@@ -190,6 +192,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @Post('signup/resend')
   @ApiOperation({ summary: 'Resend signup email OTP' })
@@ -198,6 +201,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @Post('signup/verify')
   @ApiOperation({
@@ -211,6 +215,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @Post('signup/complete-paid')
   @ApiOperation({ summary: 'Verify paid signup payment and continue to MFA without creating the account yet' })
@@ -222,6 +227,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @Post('signup/finalize')
   @ApiOperation({ summary: 'Create the organisation and admin account only after signup MFA is complete' })
@@ -236,6 +242,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @Get('invite')
   @ApiOperation({ summary: 'Preview invitation details (no auth)' })
@@ -244,6 +251,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @Post('invite/accept')
   @ApiOperation({ summary: 'Accept invitation, set password, and sign in' })
@@ -258,6 +266,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @Post('mfa/enroll/start')
   @ApiOperation({ summary: 'Start TOTP enrollment after signup verification' })
@@ -266,6 +275,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @Post('mfa/enroll/restart')
   @ApiOperation({ summary: 'Restart signup TOTP enrollment with a new short-lived challenge' })
@@ -274,6 +284,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @Post('mfa/enroll/verify')
   @ApiOperation({ summary: 'Verify TOTP enrollment and generate staged signup backup codes' })
@@ -282,6 +293,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @Post('mfa/login/verify')
   @ApiOperation({ summary: 'Complete a login MFA challenge with TOTP or backup code' })
@@ -305,6 +317,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 5 } })
   @Post('password-reset/request')
   @ApiOperation({ summary: 'Start forgot-password flow with email OTP or magic link' })
@@ -313,6 +326,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @Get('password-reset/link')
   @ApiOperation({ summary: 'Preview magic-link password reset' })
@@ -321,6 +335,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @Post('password-reset/link/complete')
   @ApiOperation({ summary: 'Complete password reset using a magic link and sign in' })
@@ -335,6 +350,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @Post('password-reset/otp/complete')
   @ApiOperation({ summary: 'Complete password reset using an OTP and sign in' })
@@ -349,6 +365,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @Post('login')
   @ApiOperation({
@@ -411,6 +428,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @Post('mobile/login')
   @ApiOperation({
@@ -437,6 +455,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 30 } })
   @Post('mobile/refresh')
   @ApiOperation({
@@ -445,6 +464,20 @@ export class AuthController {
   })
   async mobileRefresh(@Req() req: Request, @Body() dto: MobileRefreshDto) {
     const result = await this.auth.refreshFromToken(dto.refreshToken, this.loginCtx(req));
+    return this.mobileAuthResponse(result);
+  }
+
+  @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @Post('mobile/mfa/login/verify')
+  @ApiOperation({
+    summary: 'Mobile/desktop: complete a login MFA challenge',
+    description:
+      'Same as mfa/login/verify but returns the refresh token in the JSON body instead of cookies. Remember-device is not offered to native clients.',
+  })
+  async mobileMfaLoginVerify(@Req() req: Request, @Body() dto: MfaLoginVerifyDto) {
+    const result = await this.mfa.verifyLogin({ ...dto, rememberDevice: false }, this.loginCtx(req));
     return this.mobileAuthResponse(result);
   }
 
@@ -469,6 +502,7 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 30 } })
   @UseGuards(CsrfGuard)
   @Post('refresh')

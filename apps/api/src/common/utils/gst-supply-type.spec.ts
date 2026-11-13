@@ -1,7 +1,11 @@
 import { GstSupplyType } from '@prisma/client';
-import { gstStateCodeFromTaxId, resolveGstSupplyType } from './gst-supply-type';
+import { gstStateCodeFromTaxId, resolveGstSupplyType, shopGstins } from './gst-supply-type';
 
 describe('gst-supply-type', () => {
+  it("reads each shop's GSTIN as written, once, and none for a shop without one", () => {
+    expect(shopGstins([{ taxId: '33AAAPL1234C1ZV' }, { taxId: ' 33aaapl1234c1zv ' }, { taxId: null }, { taxId: '' }, { taxId: '29ABCDE1234F1Z5' }])).toEqual(['29ABCDE1234F1Z5', '33AAAPL1234C1ZV']);
+  });
+
   it('extracts state code from GSTIN', () => {
     expect(gstStateCodeFromTaxId('27AABCU9603R1ZM')).toBe('27');
     expect(gstStateCodeFromTaxId('')).toBeNull();

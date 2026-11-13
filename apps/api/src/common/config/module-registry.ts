@@ -159,6 +159,8 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     sidebarPath: '/companies',
     sidebarIcon: 'companies',
     inSidebar: false,
+    // Most screens read the company profile and shop list; disabling them would break the app shell.
+    alwaysEnabled: true,
     requiredPermission: 'company:read',
   }),
   plants: defineModule('plants', {
@@ -168,6 +170,8 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     sidebarPath: '/plants',
     sidebarIcon: 'plants',
     inSidebar: false,
+    // Most screens read the company profile and shop list; disabling them would break the app shell.
+    alwaysEnabled: true,
     requiredPermission: 'shop:read',
   }),
   'storage-locations': defineModule('storage-locations', {
@@ -185,6 +189,8 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     sidebarPath: '/products',
     sidebarIcon: 'products',
     requiredPermission: 'product:read',
+    customizableFields: ['hsnCode', 'materialGroup', 'drawingReference', 'brand'],
+    lockedMandatoryFields: ['productCode', 'description', 'uom', 'category'],
     supportsCustomFields: true,
   }),
   suppliers: defineModule('suppliers', {
@@ -214,7 +220,6 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     planGate: 'rfqs',
     requiredPermission: 'rfq:read',
     dependsOn: ['products', 'suppliers'],
-    supportsCustomFields: true,
     supportsWorkflows: true,
   }),
   contracts: defineModule('contracts', {
@@ -226,7 +231,6 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     planGate: 'contracts',
     requiredPermission: 'contract:read',
     dependsOn: ['suppliers'],
-    supportsCustomFields: true,
   }),
   'purchase-orders': defineModule('purchase-orders', {
     label: 'Purchase Orders',
@@ -298,7 +302,6 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     planGate: 'sales_quotations',
     requiredPermission: 'shop:read',
     dependsOn: ['products', 'customers'],
-    supportsCustomFields: true,
     supportsWorkflows: true,
   }),
   sales: defineModule('sales', {
@@ -310,6 +313,8 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     planGate: 'sales_orders',
     requiredPermission: 'shop:read',
     dependsOn: ['products', 'customers'],
+    customizableFields: ['expectedDate', 'remarks'],
+    lockedMandatoryFields: ['customerId', 'items'],
     supportsCustomFields: true,
   }),
   'goods-issues': defineModule('goods-issues', {
@@ -331,6 +336,8 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     planGate: 'invoices',
     requiredPermission: 'shop:read',
     dependsOn: ['customers'],
+    customizableFields: ['dueDate', 'remarks'],
+    lockedMandatoryFields: ['customerId', 'totalValue'],
     supportsCustomFields: true,
     supportsWorkflows: true,
   }),

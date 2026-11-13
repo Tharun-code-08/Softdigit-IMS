@@ -1,0 +1,399 @@
+import type { INestApplication } from '@nestjs/common';
+import { AuditAction, BillingCycle, PlatformNotificationCategory, PlatformNotificationSeverity, SubscriptionPlan } from '@prisma/client';
+import { TenantContext } from '../src/common/tenant/tenant-context';
+import { BrandingProfileService } from '../src/common/branding/branding-profile.service';
+import type { RequestUser } from '../src/common/types/request-user';
+import { AuditService } from '../src/modules/audit/audit.service';
+import { SubscriptionService } from '../src/modules/billing/subscription.service';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
+import { seedWorkflowMasterData } from './helpers/workflow-fixture';
+
+/**
+ * Every table without forced RLS, and why (#238). A new table must ship with RLS
+ * or be added here with a reason, so nothing becomes tenant data without a
+ * decision. Remove a table here in the migration that protects it: the list only
+ * shrinks.
+ */
+const WITHOUT_RLS: Record<string, string> = {
+  // No tenant owns these rows.
+  _prisma_migrations: 'migration history',
+  currencies: 'reference data shared by every tenant',
+  fx_rates: 'reference data shared by every tenant',
+  roles: 'the role catalogue shared by every tenant',
+  system_settings: 'platform-wide settings',
+  data_retention_config: 'platform-wide retention policy',
+  barcode_template_versions: 'built-in label templates shared by every tenant',
+  job_failures: 'platform operations: failed queue jobs',
+  platform_audit_log: 'platform admin audit trail',
+  platform_notification_reads: "platform admins' read markers; platform_notifications is system-access only",
+  signup_verifications: 'sign-up, before the company exists',
+  // Owned by a user: read during authentication, before any tenant context exists.
+  auth_challenges: 'owned by a user, read while signing in',
+  oauth_accounts: 'owned by a user, read while signing in',
+  password_reset_requests: 'owned by a user, read while signing in',
+  sessions: 'owned by a user, read while signing in',
+  trusted_mfa_devices: 'owned by a user, read while signing in',
+  user_backup_codes: 'owned by a user, read while signing in',
+  user_consents: 'owned by a user, read while signing in',
+  idempotency_keys: 'owned by a user, checked before the tenant context is set',
+  // No tenant key to write a policy on yet.
+  email_delivery_log: 'refers to its document only by entity type and id',
+};
+
+describe('Row-level security coverage (e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  jest.setTimeout(60_000);
+
+  beforeAll(async () => {
+    if (!E2E_DB_ENABLED) return;
+    app = await createE2eApp();
+    prisma = app.get(PrismaService);
+  });
+
+  afterAll(async () => {
+    if (app) await app.close();
+  });
+
+  const asTenant = <T>(companyId: string, fn: () => Promise<T>) =>
+    TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await fn());
+
+  it('every table has forced RLS or is listed with the reason it has none', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const rows = await TenantContext.runWithSystemAccess(() =>
+      prisma.$queryRaw<{ table: string; protected: boolean }[]>`
+        SELECT c.relname AS table, (c.relrowsecurity AND c.relforcerowsecurity) AS protected
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind = 'r'`,
+    );
+    const unprotected = rows.filter((r) => !r.protected).map((r) => r.table).sort();
+    // New tables must ship with RLS or be listed with a reason.
+    expect(unprotected.filter((t) => !(t in WITHOUT_RLS))).toEqual([]);
+    // Protected (or dropped) tables must leave the list, so it only shrinks.
+    expect(Object.keys(WITHOUT_RLS).filter((t) => !unprotected.includes(t)).sort()).toEqual([]);
+  });
+
+  it("hides another company's line items, transfers and jobs, and refuses writes into them", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    const tag = `RLS-${Date.now()}`;
+    // In B: a quotation with a line, a transfer with a line, and a PDF job.
+    const quote = await asTenant(b.companyId, () =>
+      prisma.salesQuotationHeader.create({
+        data: {
+          quoteNumber: `SQ-${tag}`,
+          quoteDate: new Date(),
+          customerId: b.customerId,
+          shopId: b.shopId,
+          totalValue: 10,
+          items: { create: [{ productId: b.productId, quantity: 1, uom: 'PCS', unitPrice: 10, lineValue: 10 }] },
+        },
+        select: { id: true },
+      }),
+    );
+    const transfer = await asTenant(b.companyId, () =>
+      prisma.stockTransferHeader.create({
+        data: {
+          transferNumber: `ST-${tag}`,
+          transferDate: new Date(),
+          fromShopId: b.shopId,
+          toShopId: b.shopId,
+          items: { create: [{ productId: b.productId, quantity: 1, uom: 'PCS' }] },
+        },
+        select: { id: true },
+      }),
+    );
+    await asTenant(b.companyId, () => prisma.pdfJob.create({ data: { id: `pdf-${tag}`, tenantId: b.companyId, jobType: 'invoice', status: 'queued' } }));
+
+    // B sees its own rows.
+    expect(await asTenant(b.companyId, () => prisma.salesQuotationItem.count({ where: { quoteHeaderId: quote.id } }))).toBe(1);
+    expect(await asTenant(b.companyId, () => prisma.stockTransferItem.count({ where: { transferId: transfer.id } }))).toBe(1);
+    expect(await asTenant(b.companyId, () => prisma.pdfJob.count({ where: { id: `pdf-${tag}` } }))).toBe(1);
+
+    // A sees none of them, even asking by B's ids: a child follows its parent.
+    expect(await asTenant(a.companyId, () => prisma.salesQuotationItem.count({ where: { quoteHeaderId: quote.id } }))).toBe(0);
+    expect(await asTenant(a.companyId, () => prisma.stockTransferHeader.count({ where: { id: transfer.id } }))).toBe(0);
+    expect(await asTenant(a.companyId, () => prisma.stockTransferItem.count({ where: { transferId: transfer.id } }))).toBe(0);
+    expect(await asTenant(a.companyId, () => prisma.pdfJob.count({ where: { id: `pdf-${tag}` } }))).toBe(0);
+
+    // A cannot add a line to B's quotation, move stock into B's shop, or change B's lines.
+    await expect(
+      asTenant(a.companyId, () =>
+        prisma.salesQuotationItem.create({ data: { quoteHeaderId: quote.id, productId: a.productId, quantity: 1, uom: 'PCS', unitPrice: 1, lineValue: 1 } }),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    await expect(
+      asTenant(a.companyId, () =>
+        prisma.stockTransferHeader.create({ data: { transferNumber: `ST-${tag}-A`, transferDate: new Date(), fromShopId: a.shopId, toShopId: b.shopId } }),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    const changed = await asTenant(a.companyId, () =>
+      prisma.stockTransferItem.updateMany({ where: { transferId: transfer.id }, data: { quantity: 99 } }),
+    );
+    expect(changed.count).toBe(0);
+    expect(await TenantContext.runWithSystemAccess(() => prisma.stockTransferItem.count({ where: { transferId: transfer.id, quantity: 1 } }))).toBe(1);
+  });
+
+  it("hides another company's stock, plant and settings rows, and refuses writes into them", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    await asTenant(b.companyId, () =>
+      prisma.companySetting.create({ data: { companyId: b.companyId, key: 'rls-probe', value: 'b' } }),
+    );
+
+    // B sees its own rows.
+    expect(await asTenant(b.companyId, () => prisma.productPlant.count({ where: { shopId: b.shopId } }))).toBeGreaterThan(0);
+    expect(await asTenant(b.companyId, () => prisma.companySetting.count({ where: { companyId: b.companyId } }))).toBe(1);
+
+    // A cannot see them, even when asking by B's ids.
+    expect(await asTenant(a.companyId, () => prisma.productPlant.count({ where: { shopId: b.shopId } }))).toBe(0);
+    expect(await asTenant(a.companyId, () => prisma.stockLedger.count({ where: { shopId: b.shopId } }))).toBe(0);
+    expect(await asTenant(a.companyId, () => prisma.companySetting.count({ where: { companyId: b.companyId } }))).toBe(0);
+
+    // A cannot write rows into B.
+    await expect(
+      asTenant(a.companyId, () =>
+        prisma.companySetting.create({ data: { companyId: b.companyId, key: 'rls-probe-a', value: 'a' } }),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    await expect(
+      asTenant(a.companyId, () =>
+        prisma.productPlant.create({ data: { productId: a.productId, shopId: b.shopId } }),
+      ),
+    ).rejects.toThrow(/row-level security/);
+  });
+
+  it("hides another company's documents (sales quotations) and refuses updates to them", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    const quote = await asTenant(b.companyId, () =>
+      prisma.salesQuotationHeader.create({
+        data: {
+          quoteNumber: `SQ-RLS-${Date.now()}`,
+          quoteDate: new Date(),
+          customerId: b.customerId,
+          shopId: b.shopId,
+          totalValue: 10,
+        },
+        select: { id: true },
+      }),
+    );
+
+    expect(await asTenant(b.companyId, () => prisma.salesQuotationHeader.count({ where: { id: quote.id } }))).toBe(1);
+    expect(await asTenant(a.companyId, () => prisma.salesQuotationHeader.count({ where: { id: quote.id } }))).toBe(0);
+    // An update from A matches no rows: RLS hides B's row from A's UPDATE.
+    const updated = await asTenant(a.companyId, () =>
+      prisma.salesQuotationHeader.updateMany({ where: { id: quote.id }, data: { remarks: 'from A' } }),
+    );
+    expect(updated.count).toBe(0);
+  });
+
+  it("hides another company's notifications and AI settings, and refuses writes into them", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    await asTenant(b.companyId, async () => {
+      await prisma.notification.create({ data: { userId: b.user.id, companyId: b.companyId, title: 'rls', message: 'probe', type: 'GOODS_RECEIPT_CREATED', module: 'GOODS_RECEIPT' } });
+      await prisma.aiSettings.create({ data: { companyId: b.companyId } });
+    });
+
+    expect(await asTenant(b.companyId, () => prisma.notification.count({ where: { userId: b.user.id } }))).toBe(1);
+    expect(await asTenant(a.companyId, () => prisma.notification.count({ where: { userId: b.user.id } }))).toBe(0);
+    expect(await asTenant(a.companyId, () => prisma.aiSettings.findUnique({ where: { companyId: b.companyId } }))).toBeNull();
+
+    await expect(
+      asTenant(a.companyId, () =>
+        prisma.notification.create({ data: { userId: b.user.id, companyId: b.companyId, title: 'x', message: 'from A', type: 'GOODS_RECEIPT_CREATED', module: 'GOODS_RECEIPT' } }),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    const updated = await asTenant(a.companyId, () =>
+      prisma.notification.updateMany({ where: { userId: b.user.id }, data: { isRead: true } }),
+    );
+    expect(updated.count).toBe(0);
+  });
+
+  it('keeps platform rows (no tenant key) from tenants, and ties shop-less invitations to the inviter', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    const tag = `rls-${Date.now()}`;
+
+    // audit_logs: AuditService writes a platform (NULL company) event from inside a tenant's
+    // request; the tenant can't read it back, nor read or forge another company's rows.
+    await asTenant(a.companyId, () => app.get(AuditService).log({ action: AuditAction.EXPORT_AUDIT, entityType: tag }));
+    await expect(
+      asTenant(a.companyId, () => prisma.auditLog.create({ data: { action: AuditAction.EXPORT_AUDIT, entityType: tag } })),
+    ).rejects.toThrow(/row-level security/);
+    await asTenant(b.companyId, () =>
+      prisma.auditLog.create({ data: { action: AuditAction.EXPORT_AUDIT, entityType: tag, companyId: b.companyId } }),
+    );
+    // Services audit from inside their own transaction; the row must still be written.
+    await asTenant(b.companyId, () =>
+      prisma.$transaction(async () => {
+        await app.get(AuditService).log({ action: AuditAction.EXPORT_AUDIT, entityType: tag, companyId: b.companyId });
+      }),
+    );
+    expect(await asTenant(a.companyId, () => prisma.auditLog.count({ where: { entityType: tag } }))).toBe(0);
+    expect(await asTenant(b.companyId, () => prisma.auditLog.count({ where: { entityType: tag } }))).toBe(2);
+    expect(await TenantContext.runWithSystemAccess(() => prisma.auditLog.count({ where: { entityType: tag } }))).toBe(3);
+    await expect(
+      asTenant(a.companyId, () =>
+        prisma.auditLog.create({ data: { action: AuditAction.EXPORT_AUDIT, entityType: tag, companyId: b.companyId } }),
+      ),
+    ).rejects.toThrow(/row-level security/);
+
+    // platform_notifications: system access only, even for rows about the tenant itself.
+    await TenantContext.runWithSystemAccess(() =>
+      prisma.platformNotification.create({
+        data: {
+          category: PlatformNotificationCategory.SYSTEM,
+          severity: PlatformNotificationSeverity.INFO,
+          notificationKey: tag,
+          title: 'probe',
+          message: 'probe',
+          companyId: a.companyId,
+        },
+      }),
+    );
+    expect(await asTenant(a.companyId, () => prisma.platformNotification.count({ where: { notificationKey: tag } }))).toBe(0);
+
+    // user_invitations: through the shop, or the inviter's shop when there is none.
+    const role = await TenantContext.runWithSystemAccess(() => prisma.role.findFirstOrThrow());
+    const invite = (shopId: string | null, invitedById: string, email: string) => ({
+      email,
+      roleId: role.id,
+      shopId,
+      tokenHash: `${tag}-${email}`,
+      invitedById,
+      expiresAt: new Date(Date.now() + 3600_000),
+    });
+    await asTenant(b.companyId, async () => {
+      await prisma.userInvitation.create({ data: invite(b.shopId, b.user.id, `${tag}-shop@e2e.local`) });
+      await prisma.userInvitation.create({ data: invite(null, b.user.id, `${tag}-noshop@e2e.local`) });
+    });
+    const invites = (companyId: string) =>
+      asTenant(companyId, () => prisma.userInvitation.count({ where: { email: { startsWith: tag } } }));
+    expect(await invites(b.companyId)).toBe(2);
+    expect(await invites(a.companyId)).toBe(0);
+    await expect(
+      asTenant(a.companyId, () => prisma.userInvitation.create({ data: invite(null, b.user.id, `${tag}-forged@e2e.local`) })),
+    ).rejects.toThrow(/row-level security/);
+  });
+
+  it('keeps Google onboarding sessions platform-only, and the payment check still sees them from a tenant request', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const tag = `rls-intent-${Date.now()}`;
+    await TenantContext.runWithSystemAccess(() =>
+      prisma.signupIntent.create({
+        data: {
+          plan: SubscriptionPlan.PRO,
+          billingCycle: BillingCycle.MONTHLY,
+          amountPaise: 39_900,
+          pricingVersion: 'test',
+          sessionHash: `${tag}-session`,
+          stateHash: `${tag}-state`,
+          nonceHash: `${tag}-nonce`,
+          oauthExpiresAt: new Date(Date.now() + 600_000),
+          expiresAt: new Date(Date.now() + 3_600_000),
+          companyId: a.companyId,
+          orderId: `${tag}-order`,
+        },
+      }),
+    );
+
+    // Not visible to a tenant, not even the company it was for, and not writable.
+    expect(await asTenant(a.companyId, () => prisma.signupIntent.count({ where: { orderId: `${tag}-order` } }))).toBe(0);
+    await expect(
+      asTenant(a.companyId, () =>
+        prisma.signupIntent.updateMany({ where: { orderId: `${tag}-order` }, data: { linkAttempts: 99 } }),
+      ),
+    ).resolves.toEqual({ count: 0 });
+
+    // The billing upgrade route runs as the tenant; it must still refuse an onboarding order.
+    const subscriptions = app.get(SubscriptionService);
+    expect(await asTenant(a.companyId, () => subscriptions.isOnboardingOrder(`${tag}-order`))).toBe(true);
+    expect(await asTenant(a.companyId, () => subscriptions.isOnboardingOrder(`${tag}-other`))).toBe(false);
+    expect(await asTenant(a.companyId, () => subscriptions.applyBoundPayment(`${tag}-order`, 'pay_x'))).toBeNull();
+  });
+
+  it("follows a row's user: saved report filters and barcode print jobs stay in the user's company", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    const tag = `RLS-USER-${Date.now()}`;
+    // In B: a saved filter and a print job of B's owner (system access, as test setup).
+    const filter = await prisma.reportSavedFilter.create({
+      data: { userId: b.user.id, reportType: 'sales', name: tag, filterJson: { from: '2026-01-01' } },
+    });
+    const job = await prisma.barcodePrintJob.create({
+      data: { userId: b.user.id, templateId: '00000000-0000-4000-8000-000000000000', status: tag },
+    });
+
+    // B sees its own rows.
+    expect(await asTenant(b.companyId, () => prisma.reportSavedFilter.count({ where: { id: filter.id } }))).toBe(1);
+    expect(await asTenant(b.companyId, () => prisma.barcodePrintJob.count({ where: { id: job.id } }))).toBe(1);
+
+    // A sees neither, and can't change or delete them.
+    expect(await asTenant(a.companyId, () => prisma.reportSavedFilter.count({ where: { name: tag } }))).toBe(0);
+    expect(await asTenant(a.companyId, () => prisma.barcodePrintJob.count({ where: { status: tag } }))).toBe(0);
+    await expect(
+      asTenant(a.companyId, () => prisma.reportSavedFilter.deleteMany({ where: { id: filter.id } })),
+    ).resolves.toEqual({ count: 0 });
+    await expect(
+      asTenant(a.companyId, () => prisma.barcodePrintJob.updateMany({ where: { id: job.id }, data: { status: 'hijacked' } })),
+    ).resolves.toEqual({ count: 0 });
+
+    // Nor create rows for B's user.
+    await expect(
+      asTenant(a.companyId, () =>
+        prisma.reportSavedFilter.create({ data: { userId: b.user.id, reportType: 'sales', name: 'forged', filterJson: {} } }),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      asTenant(a.companyId, () =>
+        prisma.barcodePrintJob.create({ data: { userId: b.user.id, templateId: '00000000-0000-4000-8000-000000000000' } }),
+      ),
+    ).rejects.toThrow();
+    expect((await prisma.barcodePrintJob.findUniqueOrThrow({ where: { id: job.id } })).status).toBe(tag);
+  });
+
+  it('branding profiles belong to their company: created under RLS, invisible to other companies', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    const branding = app.get(BrandingProfileService);
+    const owner = (t: typeof a) => ({ ...t.user, companyId: t.companyId, shopId: t.shopId }) as unknown as RequestUser;
+    const tag = `RLS-BRAND-${Date.now()}`;
+
+    // The real create paths, inside each tenant's context as a request runs them:
+    // the profile is inserted, then the company or shop is pointed at it.
+    await asTenant(b.companyId, () => branding.updateCompanyBranding(owner(b), b.companyId, { footerText: tag }));
+    await asTenant(b.companyId, () => branding.updateShopBranding(owner(b), b.shopId, { footerText: `${tag}-shop` }));
+
+    const bCompany = await prisma.company.findUniqueOrThrow({ where: { id: b.companyId }, select: { brandingProfileId: true } });
+    const bShop = await prisma.shop.findUniqueOrThrow({ where: { id: b.shopId }, select: { brandingProfileId: true } });
+    const ids = [bCompany.brandingProfileId!, bShop.brandingProfileId!];
+    const rows = await prisma.brandingProfile.findMany({ where: { id: { in: ids } }, select: { companyId: true, footerText: true } });
+    expect(rows.map((r) => r.companyId)).toEqual([b.companyId, b.companyId]);
+
+    // B sees both; A sees neither, can't change them, and can't create one for B.
+    expect(await asTenant(b.companyId, () => prisma.brandingProfile.count({ where: { id: { in: ids } } }))).toBe(2);
+    expect(await asTenant(a.companyId, () => prisma.brandingProfile.count({ where: { id: { in: ids } } }))).toBe(0);
+    expect(await asTenant(a.companyId, () => prisma.brandingProfile.count({ where: { footerText: { startsWith: tag } } }))).toBe(0);
+    await expect(
+      asTenant(a.companyId, () => prisma.brandingProfile.updateMany({ where: { id: { in: ids } }, data: { footerText: 'hijacked' } })),
+    ).resolves.toEqual({ count: 0 });
+    await expect(
+      asTenant(a.companyId, () => prisma.brandingProfile.create({ data: { companyId: b.companyId, footerText: 'forged' } })),
+    ).rejects.toThrow();
+    // A profile no company points at, with no owner, is system-only.
+    const orphan = await prisma.brandingProfile.create({ data: { footerText: `${tag}-orphan` } });
+    expect(await asTenant(b.companyId, () => prisma.brandingProfile.count({ where: { id: orphan.id } }))).toBe(0);
+  });
+});

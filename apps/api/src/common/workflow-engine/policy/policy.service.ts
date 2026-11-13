@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import type { Redis } from 'ioredis';
 import { PrismaService } from '@/prisma/prisma.service';
 import { REDIS_CLIENT } from '@/common/cache/redis.provider';
+import { FEATURE_FLAG_SCOPE } from '../ops/feature-flags.service';
 import { evaluatePolicies } from './policy-evaluator';
 import { PolicyCondition, PolicyAction, PolicyDecision, PolicyFacts, PolicyRule } from './policy-types';
 
@@ -18,6 +19,10 @@ export interface PolicyInput {
 const COMPARATORS = new Set(['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in']);
 const PRIORITIES = new Set(['LOW', 'NORMAL', 'HIGH', 'CRITICAL']);
 const MAX_CONDITION_DEPTH = 10;
+/** Most children one "all"/"any" may have. With the depth cap this bounds evaluation cost. */
+export const MAX_CONDITION_BRANCHES = 50;
+/** Most values one "in" predicate may list. */
+export const MAX_IN_VALUES = 500;
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -30,6 +35,7 @@ export function conditionError(c: unknown, depth = 0): string | null {
   if ('all' in c || 'any' in c) {
     const list = 'all' in c ? c.all : c.any;
     if (!Array.isArray(list)) return '"all"/"any" must be an array';
+    if (list.length > MAX_CONDITION_BRANCHES) return `"all"/"any" may have at most ${MAX_CONDITION_BRANCHES} conditions`;
     for (const child of list) {
       const err = conditionError(child, depth + 1);
       if (err) return err;
@@ -40,6 +46,7 @@ export function conditionError(c: unknown, depth = 0): string | null {
   if (typeof c.fact !== 'string' || !c.fact) return 'predicate needs a "fact" name';
   if (typeof c.op !== 'string' || !COMPARATORS.has(c.op)) return `unknown comparator "${String(c.op)}"`;
   if (c.op === 'in' && !Array.isArray(c.value)) return '"in" needs an array value';
+  if (c.op === 'in' && (c.value as unknown[]).length > MAX_IN_VALUES) return `"in" may list at most ${MAX_IN_VALUES} values`;
   return null;
 }
 
@@ -62,6 +69,10 @@ export function actionError(a: unknown): string | null {
 function assertValidPolicy(input: Partial<PolicyInput>, creating: boolean): void {
   if (creating && (typeof input.name !== 'string' || !input.name.trim())) {
     throw new BadRequestException('Policy name is required');
+  }
+  if (input.scope === FEATURE_FLAG_SCOPE) {
+    // Flag rows share this table; they are written only through FeatureFlagsService.
+    throw new BadRequestException(`Policy scope '${FEATURE_FLAG_SCOPE}' is reserved`);
   }
   if (input.priority !== undefined && !Number.isInteger(input.priority)) {
     throw new BadRequestException('Policy priority must be an integer');
@@ -119,7 +130,7 @@ export class PolicyService {
   // ── CRUD (Plan §7 policy editor) ────────────────────────────────────────────
   list(companyId: string, scope?: string) {
     return this.prisma.notificationPolicy.findMany({
-      where: { companyId, ...(scope ? { scope } : {}) },
+      where: { companyId, AND: [{ scope: { not: FEATURE_FLAG_SCOPE } }, ...(scope ? [{ scope }] : [])] },
       orderBy: [{ scope: 'asc' }, { priority: 'asc' }, { createdAt: 'asc' }],
     });
   }
@@ -142,7 +153,7 @@ export class PolicyService {
   }
 
   async update(companyId: string, id: string, input: Partial<PolicyInput>) {
-    const existing = await this.prisma.notificationPolicy.findFirst({ where: { id, companyId } });
+    const existing = await this.prisma.notificationPolicy.findFirst({ where: { id, companyId, scope: { not: FEATURE_FLAG_SCOPE } } });
     if (!existing) throw new NotFoundException('Policy not found');
     assertValidPolicy(input, false);
     const row = await this.prisma.notificationPolicy.update({
@@ -161,7 +172,7 @@ export class PolicyService {
   }
 
   async remove(companyId: string, id: string) {
-    const existing = await this.prisma.notificationPolicy.findFirst({ where: { id, companyId } });
+    const existing = await this.prisma.notificationPolicy.findFirst({ where: { id, companyId, scope: { not: FEATURE_FLAG_SCOPE } } });
     if (!existing) throw new NotFoundException('Policy not found');
     await this.prisma.notificationPolicy.delete({ where: { id } });
     await this.invalidate(companyId);

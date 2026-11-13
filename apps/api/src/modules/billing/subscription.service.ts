@@ -6,6 +6,7 @@
 } from '@nestjs/common';
 import {
   BillingCycle,
+  Prisma,
   SubscriptionPlan,
   SubscriptionStatus,
 } from '@prisma/client';
@@ -13,12 +14,14 @@ import type { RequestUser } from '../../common/types/request-user';
 import {
   isDowngrade,
   planAllowsFeature,
+  planNeededFor,
   PLAN_LIMITS,
   subscriptionEndDate,
   trialEndDate,
   getTrialDays,
 } from '../../common/plans/plan-config';
 import { PrismaService } from '../../prisma/prisma.service';
+import { TenantContext } from '../../common/tenant/tenant-context';
 
 export type SubscriptionSnapshot = {
   plan: SubscriptionPlan;
@@ -35,6 +38,7 @@ export type SubscriptionSnapshot = {
     maxUsers: number | null;
     maxWarehouses: number | null;
     maxSkus: number | null;
+    maxIntegrations: number | null;
   };
   features: {
     reports: boolean;
@@ -108,6 +112,11 @@ export class SubscriptionService {
 
     const limitsKey = company.subscriptionPlan === SubscriptionPlan.PLUS ? 'PLUS' : company.subscriptionPlan === SubscriptionPlan.PRO ? 'PRO' : 'TRIAL';
     const limits = PLAN_LIMITS[limitsKey];
+    const graceDays = Number(process.env.SUBSCRIPTION_GRACE_DAYS ?? 3);
+    const graceMs = (Number.isFinite(graceDays) && graceDays >= 0 ? graceDays : 3) * 86400000;
+    const entitled = company.subscriptionStatus === SubscriptionStatus.ACTIVE && !isTrialExpired &&
+      (isTrial || !company.subscriptionEndsAt || company.subscriptionEndsAt.getTime() + graceMs >= now);
+    const allows = (feature: Parameters<typeof planAllowsFeature>[1]) => entitled && planAllowsFeature(company.subscriptionPlan, feature);
 
     return {
       plan: company.subscriptionPlan,
@@ -127,22 +136,23 @@ export class SubscriptionService {
         maxUsers: limits.maxUsers,
         maxWarehouses: limits.maxWarehouses,
         maxSkus: limits.maxSkus,
+        maxIntegrations: limits.maxIntegrations,
       },
       features: {
-        reports: planAllowsFeature(company.subscriptionPlan, 'reports'),
-        purchaseOrders: planAllowsFeature(company.subscriptionPlan, 'purchase_orders'),
-        rfqs: planAllowsFeature(company.subscriptionPlan, 'rfqs'),
-        contracts: planAllowsFeature(company.subscriptionPlan, 'contracts'),
-        salesOrders: planAllowsFeature(company.subscriptionPlan, 'sales_orders'),
-        salesQuotations: planAllowsFeature(company.subscriptionPlan, 'sales_quotations'),
-        invoices: planAllowsFeature(company.subscriptionPlan, 'invoices'),
-        payments: planAllowsFeature(company.subscriptionPlan, 'payments'),
-        supplierPortal: planAllowsFeature(company.subscriptionPlan, 'supplier_portal'),
-        integrations: planAllowsFeature(company.subscriptionPlan, 'integrations'),
-        api: planAllowsFeature(company.subscriptionPlan, 'api'),
-        vendorPortal: planAllowsFeature(company.subscriptionPlan, 'vendor_portal'),
-        auditRbac: planAllowsFeature(company.subscriptionPlan, 'audit_rbac'),
-        backups: planAllowsFeature(company.subscriptionPlan, 'backups'),
+        reports: allows('reports'),
+        purchaseOrders: allows('purchase_orders'),
+        rfqs: allows('rfqs'),
+        contracts: allows('contracts'),
+        salesOrders: allows('sales_orders'),
+        salesQuotations: allows('sales_quotations'),
+        invoices: allows('invoices'),
+        payments: allows('payments'),
+        supplierPortal: allows('supplier_portal'),
+        integrations: allows('integrations'),
+        api: allows('api'),
+        vendorPortal: allows('vendor_portal'),
+        auditRbac: allows('audit_rbac'),
+        backups: allows('backups'),
       },
     };
   }
@@ -161,17 +171,21 @@ export class SubscriptionService {
     const cached = this.writeBlockCache.get(companyId);
     if (cached && Date.now() - cached.at < 60_000) return cached.reason;
 
-    const company = await this.prisma.company.findUnique({
-      where: { id: companyId },
-      select: {
-        subscriptionPlan: true,
-        billingCycle: true,
-        subscriptionStatus: true,
-        trialStartsAt: true,
-        trialEndsAt: true,
-        subscriptionEndsAt: true,
-      },
-    });
+    // Called from SubscriptionWriteGuard, before the tenant context exists, so the
+    // lookup runs in this company's own context rather than with RLS bypassed.
+    const company = await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () =>
+      await this.prisma.company.findUnique({
+        where: { id: companyId },
+        select: {
+          subscriptionPlan: true,
+          billingCycle: true,
+          subscriptionStatus: true,
+          trialStartsAt: true,
+          trialEndsAt: true,
+          subscriptionEndsAt: true,
+        },
+      }),
+    );
     let reason: string | null = null;
     if (company) {
       const graceDays = Number(process.env.SUBSCRIPTION_GRACE_DAYS ?? 3);
@@ -192,14 +206,36 @@ export class SubscriptionService {
     return reason;
   }
 
-  /** Drop the cached read-only state after a plan change. */
+  /** Drop the cached read-only state and plan after a plan change. */
   clearWriteBlockCache(companyId: string): void {
     this.writeBlockCache.delete(companyId);
+    this.planCache.delete(companyId);
   }
 
-  async assertActiveSubscription(companyId: string): Promise<void> {
-    const company = await this.prisma.company.findUnique({ where: { id: companyId } });
+  private readonly planCache = new Map<string, { at: number; plan: SubscriptionPlan | null }>();
+
+  /**
+   * The company's plan, cached for 60s like writeBlockReason. Called from
+   * PlanFeatureGuard before the tenant context exists, so the lookup runs in the
+   * company's own context. Null when the company does not exist.
+   */
+  async currentPlan(companyId: string): Promise<SubscriptionPlan | null> {
+    const cached = this.planCache.get(companyId);
+    if (cached && Date.now() - cached.at < 60_000) return cached.plan;
+    const company = await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () =>
+      await this.prisma.company.findUnique({ where: { id: companyId }, select: { subscriptionPlan: true } }),
+    );
+    const plan = company?.subscriptionPlan ?? null;
+    this.planCache.set(companyId, { at: Date.now(), plan });
+    return plan;
+  }
+
+  async assertActiveSubscription(companyId: string, tx?: Prisma.TransactionClient): Promise<void> {
+    const company = await (tx ?? this.prisma).company.findUnique({ where: { id: companyId } });
     if (!company) throw new NotFoundException('Company not found');
+    const blocked = await this.writeBlockReason(companyId);
+    if (blocked) throw new ForbiddenException(blocked);
+    if (company.subscriptionStatus === SubscriptionStatus.SUSPENDED) throw new ForbiddenException('Subscription is suspended. Contact support.');
     const snap = this.toSnapshot(company);
     if (snap.isTrialExpired) {
       throw new ForbiddenException(
@@ -220,7 +256,7 @@ export class SubscriptionService {
     if (!company) throw new NotFoundException('Company not found');
     if (!planAllowsFeature(company.subscriptionPlan, feature)) {
       throw new ForbiddenException(
-        `This feature requires a paid plan. Upgrade from Settings → Upgrade.`,
+        `This feature requires ${planNeededFor(feature)}. Upgrade from Settings → Upgrade.`,
       );
     }
   }
@@ -236,14 +272,27 @@ export class SubscriptionService {
     await this.assertFeature(shop.companyId, feature);
   }
 
-  async assertUserLimit(companyId: string): Promise<void> {
-    await this.assertActiveSubscription(companyId);
-    const company = await this.prisma.company.findUnique({ where: { id: companyId } });
+  /**
+   * Serialises plan-limit checks for one company and resource until `tx` ends.
+   * Callers check and create in the same transaction, so of two concurrent
+   * creates the second waits here and then counts the first one's row.
+   */
+  private async lockLimit(tx: Prisma.TransactionClient | undefined, kind: 'users' | 'warehouses' | 'skus', companyId: string) {
+    if (!tx) return;
+    const key = `plan-limit:${kind}:${companyId}`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+  }
+
+  /** Pass the transaction that creates the user, so the check and the create can't race. */
+  async assertUserLimit(companyId: string, tx?: Prisma.TransactionClient): Promise<void> {
+    await this.assertActiveSubscription(companyId, tx);
+    const company = await (tx ?? this.prisma).company.findUnique({ where: { id: companyId } });
     if (!company) return;
     const limitsKey = company.subscriptionPlan === SubscriptionPlan.PLUS ? 'PLUS' : company.subscriptionPlan === SubscriptionPlan.PRO ? 'PRO' : 'TRIAL';
     const max = PLAN_LIMITS[limitsKey].maxUsers;
     if (max == null) return;
-    const count = await this.prisma.user.count({
+    await this.lockLimit(tx, 'users', companyId);
+    const count = await (tx ?? this.prisma).user.count({
       // Removed users are soft-deleted and must not use up the plan quota.
       where: { shop: { companyId }, deletedAt: null },
     });
@@ -252,31 +301,39 @@ export class SubscriptionService {
     }
   }
 
-  async assertWarehouseLimit(companyId: string): Promise<void> {
-    await this.assertActiveSubscription(companyId);
-    const company = await this.prisma.company.findUnique({ where: { id: companyId } });
+  /** Pass the transaction that creates the shop, so the check and the create can't race. */
+  async assertWarehouseLimit(companyId: string, tx?: Prisma.TransactionClient): Promise<void> {
+    await this.assertActiveSubscription(companyId, tx);
+    const company = await (tx ?? this.prisma).company.findUnique({ where: { id: companyId } });
     if (!company) return;
     const limitsKey = company.subscriptionPlan === SubscriptionPlan.PLUS ? 'PLUS' : company.subscriptionPlan === SubscriptionPlan.PRO ? 'PRO' : 'TRIAL';
     const max = PLAN_LIMITS[limitsKey].maxWarehouses;
     if (max == null) return;
-    const count = await this.prisma.shop.count({ where: { companyId } });
+    await this.lockLimit(tx, 'warehouses', companyId);
+    const count = await (tx ?? this.prisma).shop.count({ where: { companyId } });
     if (count >= max) {
       throw new ForbiddenException(`Your plan allows up to ${max} warehouse(s). Upgrade to add more.`);
     }
   }
 
-  async assertSkuLimit(companyId: string): Promise<void> {
-    await this.assertActiveSubscription(companyId);
-    const company = await this.prisma.company.findUnique({ where: { id: companyId } });
+  /**
+   * Pass the transaction that creates the product, so the check and the create
+   * can't race and rows created earlier in the same transaction (bulk import) count.
+   */
+  async assertSkuLimit(companyId: string, tx?: Prisma.TransactionClient): Promise<void> {
+    await this.assertActiveSubscription(companyId, tx);
+    const company = await (tx ?? this.prisma).company.findUnique({ where: { id: companyId } });
     if (!company) return;
     const limitsKey = company.subscriptionPlan === SubscriptionPlan.PLUS ? 'PLUS' : company.subscriptionPlan === SubscriptionPlan.PRO ? 'PRO' : 'TRIAL';
     const max = PLAN_LIMITS[limitsKey].maxSkus;
     if (max == null) return;
-    const shopIds = await this.prisma.shop.findMany({
+    await this.lockLimit(tx, 'skus', companyId);
+    const db = tx ?? this.prisma;
+    const shopIds = await db.shop.findMany({
       where: { companyId },
       select: { id: true },
     });
-    const count = await this.prisma.productPlant.count({
+    const count = await db.productPlant.count({
       where: { shopId: { in: shopIds.map((s) => s.id) }, isActive: true },
     });
     if (count >= max) {
@@ -338,6 +395,9 @@ export class SubscriptionService {
         throw new BadRequestException('Payment already consumed by a concurrent request');
       }
     });
+    // Again after commit: a request between the clear above and the commit could
+    // have cached the old read-only state for up to a minute.
+    this.clearWriteBlockCache(args.companyId);
   }
 
   /**
@@ -345,7 +405,22 @@ export class SubscriptionService {
    * in-app upgrade checkout), so the plan activates even if the browser never
    * calls /billing/upgrade. Returns the company id when this call activated it.
    */
+  /**
+   * Whether `orderId` belongs to a Google onboarding session, which has its own
+   * expiry, identity, membership and amount checks and must not be applied here.
+   * signup_intents is platform data (RLS: system access only), so this looks
+   * with system access: inside a tenant's request it would otherwise see nothing
+   * and let the payment through this path.
+   */
+  async isOnboardingOrder(orderId: string): Promise<boolean> {
+    const intent = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.signupIntent.findUnique({ where: { orderId }, select: { id: true } }),
+    );
+    return intent !== null;
+  }
+
   async applyBoundPayment(orderId: string, paymentId: string): Promise<string | null> {
+    if (await this.isOnboardingOrder(orderId)) return null;
     const payment = await this.prisma.subscriptionPayment.findUnique({
       where: { razorpayOrderId: orderId },
     });
@@ -416,6 +491,7 @@ export class SubscriptionService {
       });
       this.clearWriteBlockCache(companyId);
     });
+    this.clearWriteBlockCache(companyId);
   }
 }
 

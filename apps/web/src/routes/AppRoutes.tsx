@@ -6,7 +6,9 @@ import { PageFallback } from '@/components/shared/page-fallback';
 import { lazyPage } from '@/lib/lazy-page';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { useSubscription } from '@/hooks/use-subscription';
+import { FeatureGate } from '@/components/FeatureGate';
 import { TrialFeatureGate } from '@/components/TrialFeatureGate';
+import { moduleKeyForPath } from '@/lib/module-routes';
 import { preloadForCurrentRoute } from '@/lib/route-preload';
 const HomePage = lazyPage(() => import('@/pages/HomePage'), 'HomePage');
 const PrivacyPolicyPage = lazyPage(() => import('@/pages/PrivacyPolicyPage'), 'PrivacyPolicyPage');
@@ -29,6 +31,8 @@ const GoodsIssueCreatePage = lazyPage(
 );
 const PurchaseOrdersPage = lazyPage(() => import('@/pages/PurchaseOrdersPage'), 'PurchaseOrdersPage');
 const ReportsPage = lazyPage(() => import('@/pages/ReportsPage'), 'ReportsPage');
+const StatementsPage = lazyPage(() => import('@/pages/StatementsPage'), 'StatementsPage');
+const EnterpriseReportsPage = lazyPage(() => import('@/pages/EnterpriseReportsPage'), 'EnterpriseReportsPage');
 const WorkflowEnginePage = lazyPage(() => import('@/pages/WorkflowEnginePage'), 'WorkflowEnginePage');
 const BarcodePrintPage = lazyPage(() => import('@/pages/BarcodePrintPage'), 'BarcodePrintPage');
 const CompaniesPage = lazyPage(() => import('@/pages/CompaniesPage'), 'CompaniesPage');
@@ -59,11 +63,14 @@ const QuotationPortalPage = lazyPage(
 );
 const InviteAcceptPage = lazyPage(() => import('@/pages/InviteAcceptPage'), 'InviteAcceptPage');
 const SalesPage = lazyPage(() => import('@/pages/SalesPage'), 'SalesPage');
+const PosPage = lazyPage(() => import('@/pages/PosPage'), 'PosPage');
 const SalesOrderDetailPage = lazyPage(
   () => import('@/pages/SalesOrderDetailPage'),
   'SalesOrderDetailPage',
 );
 const WarehousePage = lazyPage(() => import('@/pages/WarehousePage'), 'WarehousePage');
+const StoreClosingPage = lazyPage(() => import('@/pages/StoreClosingPage'), 'StoreClosingPage');
+const StocktakePage = lazyPage(() => import('@/pages/StocktakePage'), 'StocktakePage');
 const InvoicesPage = lazyPage(() => import('@/pages/InvoicesPage'), 'InvoicesPage');
 const PaymentsPage = lazyPage(() => import('@/pages/PaymentsPage'), 'PaymentsPage');
 const SupplierBillsPage = lazyPage(() => import('@/pages/SupplierBillsPage'), 'SupplierBillsPage');
@@ -93,10 +100,14 @@ const PlatformSubscriptionsPage = lazyPage(
   'PlatformSubscriptionsPage',
 );
 const SettingsPage = lazyPage(() => import('@/pages/SettingsPage'), 'SettingsPage');
+const SupportAccessPage = lazyPage(() => import('@/pages/SupportAccessPage'), 'SupportAccessPage');
+const RegionalSettingsPage = lazyPage(() => import('@/pages/RegionalSettingsPage'), 'RegionalSettingsPage');
 const ToolsPage = lazyPage(() => import('@/pages/ToolsPage'), 'ToolsPage');
 const AuthStatusPage = lazyPage(() => import('@/pages/AuthStatusPage'), 'AuthStatusPage');
+const GoogleOnboardingPage = lazyPage(() => import('@/pages/GoogleOnboardingPage'), 'GoogleOnboardingPage');
 
 function Protected({ children }: { children: React.ReactNode }) {
+  const { pathname } = useLocation();
   const initialized = useAuthStore((s) => s.initialized);
   const token = useAuthStore((s) => s.accessToken);
   const user = useAuthStore((s) => s.user);
@@ -104,7 +115,8 @@ function Protected({ children }: { children: React.ReactNode }) {
     return <PageFallback />;
   }
   if (!token || !user) return <Navigate to="/login" replace state={{ from: window.location.pathname + window.location.search }} />;
-  return <>{children}</>;
+  // Every module page: a module the organisation's config switched off is not reachable by URL either.
+  return <FeatureGate module={moduleKeyForPath(pathname)}>{children}</FeatureGate>;
 }
 
 function AdminOnly({ children }: { children: React.ReactNode }) {
@@ -176,12 +188,14 @@ export function AppRoutes() {
     <AppErrorBoundary>
       <Suspense fallback={<PageFallbackRoute />}>
         <Routes>
-          {/* Root redirects to login */}
-          <Route path="/" element={<Navigate to="/login" replace />} />
+          {/* Preview the existing public landing page during local development. */}
+          <Route path="/" element={import.meta.env.DEV ? <HomePage /> : <Navigate to="/login" replace />} />
           <Route path="/login"          element={<AuthRoute><LoginPage /></AuthRoute>} />
           <Route path="/session-expired" element={<AuthRoute><AuthStatusPage expired /></AuthRoute>} />
           <Route path="/access-denied" element={<AuthRoute><AuthStatusPage /></AuthRoute>} />
           <Route path="/signup"         element={<AuthRoute><SignupPage /></AuthRoute>} />
+          <Route path="/signup/google" element={<GoogleOnboardingPage />} />
+          <Route path="/signup/google/continue" element={<GoogleOnboardingPage />} />
           <Route path="/forgot-password" element={<AuthRoute><ForgotPasswordPage /></AuthRoute>} />
           <Route path="/reset-password"  element={<AuthRoute><ResetPasswordPage /></AuthRoute>} />
           <Route path="/supplier-portal/submit"  element={<AuthRoute><SupplierPortalSubmitPage /></AuthRoute>} />
@@ -315,6 +329,16 @@ export function AppRoutes() {
             }
           />
           <Route
+            path="/pos"
+            element={
+              <Protected>
+                <TrialFeatureGate subscription={subscription} feature="invoices">
+                  <PosPage />
+                </TrialFeatureGate>
+              </Protected>
+            }
+          />
+          <Route
             path="/sales/new"
             element={
               <Protected>
@@ -395,6 +419,8 @@ export function AppRoutes() {
           <Route path="/eway-bills" element={<Protected><EwayBillsPage /></Protected>} />
           <Route path="/eway-bills/new" element={<Protected><EwayBillsPage createOnly /></Protected>} />
           <Route path="/warehouse" element={<Protected><WarehousePage /></Protected>} />
+          <Route path="/store-closing" element={<Protected><StoreClosingPage /></Protected>} />
+          <Route path="/stocktakes" element={<Protected><StocktakePage /></Protected>} />
           <Route path="/supplier-bills" element={<Protected><SupplierBillsPage /></Protected>} />
           <Route path="/supplier-payments" element={<Protected><SupplierPaymentsPage /></Protected>} />
           <Route path="/stock-transfers" element={<Protected><StockTransfersPage /></Protected>} />
@@ -438,8 +464,12 @@ export function AppRoutes() {
               </Protected>
             }
           />
+          <Route path="/statements" element={<Protected><StatementsPage /></Protected>} />
+          <Route path="/reports/enterprise" element={<Protected><TrialFeatureGate subscription={subscription} feature="reports"><EnterpriseReportsPage /></TrialFeatureGate></Protected>} />
           <Route path="/workflow-engine" element={<Protected><AdminOnly><WorkflowEnginePage /></AdminOnly></Protected>} />
           <Route path="/settings" element={<Protected><SettingsPage /></Protected>} />
+          <Route path="/settings/regional" element={<Protected><AdminOnly><RegionalSettingsPage /></AdminOnly></Protected>} />
+          <Route path="/settings/support-access" element={<Protected><SupportAccessPage /></Protected>} />
           <Route path="/tools" element={<Protected><ToolsPage /></Protected>} />
           <Route path="/upgrade" element={<Protected><UpgradePage /></Protected>} />
           <Route

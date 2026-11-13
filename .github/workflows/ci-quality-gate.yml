@@ -1,10 +1,10 @@
 name: CI Quality Gate
 
 on:
-  # Pushes to main only: PR branches are covered by pull_request, so building
+  # Pushes to deploy only: PR branches are covered by pull_request, so building
   # them on push as well ran every job twice per commit.
   push:
-    branches: [main]
+    branches: [deploy]
   pull_request:
 
 # Least-privilege: this workflow only reads the repository.
@@ -49,11 +49,19 @@ jobs:
         run: npm run lint
       - name: Build
         run: npm run build
+      - name: Typecheck (web)
+        # The web build is plain `vite build`, which strips types without
+        # checking them, so type errors would otherwise reach main unnoticed.
+        run: npm run typecheck --workspace=web
       - name: Bundle budget
         run: npm run check:bundle-budget
       - name: Web smoke tests
         # vitest — jest's --runInBand is not a valid flag here
         run: npm run test --workspace=web
+      - name: Admin auth and tenant navigation tests
+        run: npm run test --workspace=admin
+      - name: Mobile offline queue regression tests and typecheck
+        run: npm run test --workspace=mobile && npm run typecheck --workspace=mobile
       - name: Typecheck (spec files)
         # nest build uses tsconfig.build.json which excludes **/*spec.ts.
         # This separate tsc pass catches type errors in test files that the

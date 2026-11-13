@@ -416,13 +416,13 @@ export function SettingsBackupTab() {
         </CardHeader>
         <CardContent className="space-y-2">
           <Label className="text-xs text-muted-foreground" htmlFor="backup-upload">
-            Upload a backup file (.json or .json.gz)
+            Upload an encrypted backup (.imsbackup) or a legacy JSON backup for secure re-import
           </Label>
           <div className="rounded-xl border border-dashed border-border bg-muted p-4">
             <Input
               id="backup-upload"
               type="file"
-              accept=".json,.gz,application/json,application/gzip"
+              accept=".imsbackup,.json,.gz,application/octet-stream,application/json,application/gzip"
               className="bg-card text-foreground"
               onChange={(e) => handleUpload(e.target.files?.[0])}
             />
@@ -499,7 +499,7 @@ export function SettingsBackupTab() {
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
           <p className="text-foreground">
-            Restore replaces current company ERP data with the selected backup. Always run a dry-run first.
+            Active company data cannot be replaced. Dry-run inspection is available; isolated recovery requires a separately verified recovery workflow.
           </p>
           {selectedArtifact ? (
             <p className="text-xs text-foreground">

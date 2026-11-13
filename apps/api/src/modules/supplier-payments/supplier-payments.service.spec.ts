@@ -41,6 +41,7 @@ describe('SupplierPaymentsService.reverse', () => {
         status: SupplierBillStatus.PAID,
         totalValue: new Prisma.Decimal(100),
         paidValue: new Prisma.Decimal(100),
+        debitedValue: new Prisma.Decimal(0),
       },
     });
     tx.supplierBillHeader.updateMany.mockResolvedValue({ count: 1 });
@@ -64,6 +65,7 @@ describe('SupplierPaymentsService.reverse', () => {
         status: SupplierBillStatus.PARTIALLY_PAID,
         totalValue: new Prisma.Decimal(100),
         paidValue: new Prisma.Decimal(50),
+        debitedValue: new Prisma.Decimal(0),
       },
     });
     tx.supplierBillHeader.updateMany.mockResolvedValue({ count: 0 });

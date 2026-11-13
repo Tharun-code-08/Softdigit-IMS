@@ -8,6 +8,7 @@ import { DocumentPdfService } from '../../common/pdf/document-pdf.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { JobFailureService } from '../../common/queues/job-failure.service';
 import { MetricsService } from '../../common/observability/metrics.service';
+import { runJobAsCompany } from '../../common/tenant/job-tenant';
 
 type ExportJob = { type: 'po-pdf'; purchaseOrderId: string };
 
@@ -42,7 +43,23 @@ export class ExportProcessor extends WorkerHost {
     await this.failures.record(job, err);
   }
 
-  async process(job: Job<ExportJob>): Promise<{ downloadUrl: string; fileName: string }> {
+  /** Runs as the company that owns the purchase order (#239). */
+  process(job: Job<ExportJob>) {
+    return runJobAsCompany(
+      `export ${job.data?.type}`,
+      async () =>
+        (
+          await this.prisma.purchaseOrderHeader.findUnique({
+            where: { id: job.data.purchaseOrderId },
+            select: { shop: { select: { companyId: true } } },
+          })
+        )?.shop.companyId,
+      () => this.handle(job),
+      this.logger,
+    );
+  }
+
+  private async handle(job: Job<ExportJob>): Promise<{ downloadUrl: string; fileName: string }> {
     const dir = this.config.get<string>('EXPORT_STORAGE_DIR', './storage/exports');
     await fs.mkdir(dir, { recursive: true });
 

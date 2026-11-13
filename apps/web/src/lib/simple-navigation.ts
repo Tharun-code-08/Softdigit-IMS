@@ -1,6 +1,7 @@
 import type { AuthUser } from '@/store/authStore';
 import { isOrgAdminUser, isPlatformAdminUser } from '@/lib/roles';
-import { SIDEBAR_SECTIONS, flattenLinks, type SidebarLink } from '@/lib/sidebar-navigation';
+import { SIDEBAR_SECTIONS, flattenLinks, sectionsFromMeConfig, type SidebarLink } from '@/lib/sidebar-navigation';
+import type { MeConfig } from '@/api/me-config';
 import { menuIcons } from '@/config/iconMap';
 import { MoreHorizontal } from '@/components/ui/icons';
 
@@ -24,6 +25,7 @@ export const TOOL_COPY: Record<string, [string, string]> = {
   '/supplier-payments': ['Pay suppliers', 'Record payments made to suppliers'],
   '/quotations': ['Price quotes', 'Prepare a price offer for a customer'],
   '/sales': ['Customer orders', 'Track what your customers have ordered'],
+  '/pos': ['Point of sale', 'Complete a customer sale at the counter'],
   '/invoices': ['Customer bills', 'Create and manage customer invoices'],
   '/payments': ['Customer payments', 'Record money received from customers'],
   '/eway-bills': ['Transport documents', 'Manage E-Way Bills for moving goods'],
@@ -32,7 +34,17 @@ export const TOOL_COPY: Record<string, [string, string]> = {
   '/platform/subscriptions': ['Platform admin', 'Manage platform subscriptions and health'],
 };
 
-export function visibleTools(user: AuthUser | null | undefined): SidebarLink[] {
+/**
+ * The tools this user can open. With a `/me/config` response the server's sidebar
+ * is used as is (plan, permission and business config already applied); without
+ * one, the built-in sections and their permission gates are the fallback.
+ */
+export function visibleTools(user: AuthUser | null | undefined, config?: MeConfig | null): SidebarLink[] {
+  if (config) {
+    return sectionsFromMeConfig(config)
+      .flatMap(s => flattenLinks(s.children))
+      .filter(link => !link.requirePlatformAdmin || isPlatformAdminUser(user));
+  }
   const admin = isOrgAdminUser(user);
   return SIDEBAR_SECTIONS.flatMap(s => flattenLinks(s.children)).filter(link =>
     (!link.requireOrgAdmin || admin) &&
@@ -42,25 +54,25 @@ export function visibleTools(user: AuthUser | null | undefined): SidebarLink[] {
 }
 
 export const TOOL_GROUPS = [
-  { id: 'stock', label: 'Stock & products', description: 'Keep track of your items.', paths: ['/products', '/warehouse', '/goods-receipts', '/goods-issues', '/stock-transfers', '/storage-locations', '/barcode-print'] },
+  { id: 'stock', label: 'Stock & products', description: 'Keep track of your items.', paths: ['/products', '/warehouse', '/stocktakes', '/goods-receipts', '/goods-issues', '/stock-transfers', '/storage-locations', '/barcode-print'] },
   { id: 'buying', label: 'Buying', description: 'Order items, receive deliveries and pay suppliers.', paths: ['/purchase-orders', '/goods-receipts', '/returns', '/rfqs', '/contracts', '/supplier-bills', '/supplier-payments', '/supplier-portal'] },
-  { id: 'selling', label: 'Selling', description: 'Manage customer orders, bills and payments.', paths: ['/sales', '/quotations', '/invoices', '/payments', '/goods-issues', '/eway-bills'] },
+  { id: 'selling', label: 'Selling', description: 'Manage customer orders, bills and payments.', paths: ['/pos', '/sales', '/quotations', '/invoices', '/payments', '/goods-issues', '/eway-bills'] },
   { id: 'people', label: 'People', description: 'The people you buy from and sell to.', paths: ['/customers', '/suppliers'] },
-  { id: 'review', label: 'Reports & other tools', description: 'Check progress and review requests.', paths: ['/reports', '/approvals', '/platform/subscriptions'] },
+  { id: 'review', label: 'Reports & other tools', description: 'Check progress and review requests.', paths: ['/reports', '/statements', '/store-closing', '/approvals', '/platform/subscriptions'] },
 ];
 
-export function simpleNavigation(user: AuthUser | null | undefined) {
-  const tools = visibleTools(user);
+export function simpleNavigation(user: AuthUser | null | undefined, config?: MeConfig | null) {
+  const tools = visibleTools(user, config);
   const can = (path: string) => tools.some(t => t.path === path);
   const groupPaths = (id: string) => TOOL_GROUPS.find(g => g.id === id)!.paths;
   return [
     { label: 'Home', hint: 'Start here', path: '/dashboard', icon: menuIcons.dashboard, matches: ['/dashboard'], visible: can('/dashboard') },
     { label: 'Products', hint: 'Your list of items', path: '/products', icon: menuIcons.products, matches: ['/products'], visible: can('/products') },
-    { label: 'Stock', hint: 'What you have', path: '/warehouse', icon: menuIcons.warehouseOps, matches: ['/warehouse', '/storage-locations', '/stock-transfers', '/barcode-print'], visible: can('/warehouse') },
+    { label: 'Stock', hint: 'What you have', path: '/warehouse', icon: menuIcons.warehouseOps, matches: ['/warehouse', '/stocktakes', '/storage-locations', '/stock-transfers', '/barcode-print'], visible: can('/warehouse') },
     { label: 'Buying', hint: 'Order and receive items', path: '/tools?section=buying', icon: menuIcons.purchaseOrders, matches: groupPaths('buying'), visible: groupPaths('buying').some(can) },
     { label: 'Selling', hint: 'Orders, bills and payments', path: '/tools?section=selling', icon: menuIcons.sales, matches: groupPaths('selling').filter(p => p !== '/goods-issues'), visible: groupPaths('selling').some(can) },
     { label: 'People', hint: 'Customers and suppliers', path: '/tools?section=people', icon: menuIcons.customers, matches: groupPaths('people'), visible: groupPaths('people').some(can) },
-    { label: 'Reports', hint: 'See how things are going', path: '/reports', icon: menuIcons.reports, matches: ['/reports'], visible: can('/reports') },
-    { label: 'More tools', hint: 'Find any other task', path: '/tools', icon: MoreHorizontal, matches: ['/approvals', '/platform/subscriptions', '/goods-issues'], visible: true },
+    { label: 'Reports', hint: 'See how things are going', path: '/reports', icon: menuIcons.reports, matches: ['/reports', '/statements'], visible: can('/reports') },
+    { label: 'More tools', hint: 'Find any other task', path: '/tools', icon: MoreHorizontal, matches: ['/store-closing', '/approvals', '/platform/subscriptions', '/goods-issues'], visible: true },
   ].filter(item => item.visible);
 }

@@ -7,12 +7,15 @@ import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { assertNotFuture } from '../../common/utils/date-guards';
-import { tryGetIdempotentResult, trySetIdempotentResult } from '../../common/utils/idempotency';
+import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, setIdempotentResult } from '../../common/utils/idempotency';
+import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { InventoryLotService } from '../stock/inventory-lot.service';
 import { DocumentAlreadyPostedException, InsufficientStockException } from '../../common/exceptions/domain.exceptions';
 import { AuditService } from '../audit/audit.service';
+import { customFieldsInput } from '../../common/config/custom-field-values';
+import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 
 type Line = { productId: string; quantity: number; uom: string };
 
@@ -37,6 +40,7 @@ export class GoodsIssuesService {
   private serializeListRow(row: GoodsIssueListRow) {
     return {
       id: row.id,
+      customFields: row.customFields,
       giNumber: row.giNumber,
       giDate: row.giDate.toISOString().slice(0, 10),
       shopId: row.shopId,
@@ -65,7 +69,7 @@ export class GoodsIssuesService {
 
   async list(
     user: RequestUser,
-    query: { shop_id?: string; date_from?: string; date_to?: string; status?: DocumentStatus; cursor?: string; take?: number },
+    query: { cf?: string; shop_id?: string; date_from?: string; date_to?: string; status?: DocumentStatus; cursor?: string; take?: number },
   ) {
     const take = clampTake(query.take);
     if (query.shop_id) assertShopScope(user, query.shop_id);
@@ -82,7 +86,7 @@ export class GoodsIssuesService {
     }
 
     const rows = await this.prisma.goodsIssueHeader.findMany({
-      where,
+      where: withCustomFieldFilter(where, query.cf) as Prisma.GoodsIssueHeaderWhereInput,
       take: take + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -97,7 +101,7 @@ export class GoodsIssuesService {
 
   async create(
     user: RequestUser,
-    params: { giDate: string; shopId: string; issueType?: string; issueReason?: string; otherReason?: string; remarks?: string; items: Line[] },
+    params: { customFields?: Record<string, unknown>; giDate: string; shopId: string; issueType?: string; issueReason?: string; otherReason?: string; remarks?: string; items: Line[] },
     idempotencyKey?: string,
   ) {
     assertShopScope(user, params.shopId);
@@ -118,9 +122,11 @@ export class GoodsIssuesService {
     // A retried create (timeout on a slow connection) replays the first result.
     const idemKey = idempotencyKey?.trim() ? `goods-issue:create:${idempotencyKey.trim()}` : undefined;
     const idemScope = user.companyId ? `company:${user.companyId}` : `user:${user.id}`;
+    const fingerprint = idempotencyFingerprint(params);
 
-    return this.prisma.$transaction(async (tx) => {
-      const prior = await tryGetIdempotentResult<{ goodsIssueId: string }>(tx, idemKey, idemScope);
+    return runSerializableTxWithRetry(this.prisma, async (tx) => {
+      const prior = await getIdempotentResult<{ goodsIssueId: string; fingerprint?: string }>(tx, idemKey, idemScope);
+      assertIdempotentPayload(prior, fingerprint);
       if (prior?.goodsIssueId) {
         const existing = await tx.goodsIssueHeader.findUnique({
           where: { id: prior.goodsIssueId },
@@ -163,6 +169,7 @@ export class GoodsIssuesService {
 
       const created = await tx.goodsIssueHeader.create({
         data: {
+          customFields: customFieldsInput(params.customFields),
           giNumber,
           giDate,
           shopId: params.shopId,
@@ -176,7 +183,7 @@ export class GoodsIssuesService {
         },
         include: { items: { include: { product: true } }, shop: true },
       });
-      await trySetIdempotentResult(tx, idemKey, { goodsIssueId: created.id }, user.id, idemScope);
+      await setIdempotentResult(tx, idemKey, { goodsIssueId: created.id, fingerprint }, user.id, idemScope);
       return created;
     });
   }
@@ -191,7 +198,7 @@ export class GoodsIssuesService {
     return gi;
   }
 
-  async update(user: RequestUser, id: string, dto: Partial<{ giDate: string; shopId: string; issueType: string; issueReason: string; otherReason?: string; remarks?: string; items: Line[] }>) {
+  async update(user: RequestUser, id: string, dto: Partial<{ customFields: Record<string, unknown>; giDate: string; shopId: string; issueType: string; issueReason: string; otherReason?: string; remarks?: string; items: Line[] }>) {
     const existing = await this.get(user, id);
     if (existing.status !== DocumentStatus.DRAFT) throw new BadRequestException('Only DRAFT can be edited');
     if (dto.shopId) assertShopScope(user, dto.shopId);
@@ -239,6 +246,7 @@ export class GoodsIssuesService {
       return tx.goodsIssueHeader.update({
         where: { id },
         data: {
+          customFields: customFieldsInput(dto.customFields),
           giDate,
           shopId: dto.shopId ?? undefined,
           issueType: nextIssueType,

@@ -1,19 +1,21 @@
-import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import type Redis from 'ioredis';
 import { PrismaService } from '../../prisma/prisma.service';
 import { REDIS_CLIENT } from '../cache/redis.provider';
 import { MetricsService } from '../observability/metrics.service';
 import { TenantContext } from '../tenant/tenant-context';
-import {
-  CONFIG_SNAPSHOT_SCHEMA_VERSION,
-  PublishedSnapshot,
-  compileSnapshot,
-  latestVersionCacheKey,
-} from './config-snapshot';
+import { readSnapshot } from './config-compatibility';
+import { PublishedSnapshot, compileSnapshot, latestVersionCacheKey } from './config-snapshot';
+import { SNAPSHOT_POLICY, SnapshotIncompatibleError } from './snapshot-migrations';
 import { MODULE_KEYS, MODULE_REGISTRY, ModuleKey, ModuleSettings } from './module-registry';
 import { UserPreferences, applyMandatoryColumns, parseUserPreferences } from './user-preference.schema';
+import type { CustomFieldSnapshot } from './custom-fields';
 
-export const LATEST_TTL_SECONDS = 5;
+/**
+ * How long a node trusts its "latest version" pointer. A publish deletes the Redis
+ * copy, so another node sees it within about two of these (#173: < 5s).
+ */
+export const LATEST_TTL_SECONDS = 2;
 export const SNAPSHOT_TTL_SECONDS = 24 * 60 * 60;
 export const PREFERENCES_TTL_SECONDS = 5 * 60;
 const LOCAL_SNAPSHOT_LIMIT = 1000;
@@ -27,9 +29,18 @@ export type ResolvedConfig = {
   version: number;
   shopId: string | null;
   modules: Record<ModuleKey, ResolvedModule>;
+  /** Active custom fields per module. Not limited by role: callers filter by readRoles and writeRoles. */
+  customFields: Partial<Record<ModuleKey, CustomFieldSnapshot[]>>;
   /** Present with `explain: true`: the layer that set each `module.enabled` / `module.config.key`. */
   provenance?: Record<string, ConfigLayer>;
 };
+
+/** The company of the current request. Config is never resolved for a company taken from request input. */
+export function requireTenantCompanyId(): string {
+  const companyId = TenantContext.get()?.companyId;
+  if (!companyId) throw new ForbiddenException('Config can only be resolved inside a tenant context');
+  return companyId;
+}
 
 export function snapshotCacheKey(companyId: string, version: number): string {
   return `cfg:v1:${companyId}:snap:${version}`;
@@ -71,10 +82,11 @@ const DEFAULT_SNAPSHOT = compileSnapshot([], new Set(), 0).snapshot;
 /**
  * Reads the business config a tenant request runs under. Read path per key:
  * in-process cache -> Redis -> Postgres, with one in-flight load per key.
- * Snapshots are immutable, so only the "latest version" pointer can go stale (5s).
+ * Snapshots are immutable, so only the "latest version" pointer can go stale (LATEST_TTL_SECONDS).
  */
 @Injectable()
 export class ConfigResolverService {
+  private readonly logger = new Logger(ConfigResolverService.name);
   private readonly latest = new LruMap<Expiring<number>>(LOCAL_SNAPSHOT_LIMIT);
   private readonly snapshots = new LruMap<PublishedSnapshot>(LOCAL_SNAPSHOT_LIMIT);
   private readonly preferences = new LruMap<Expiring<Record<string, UserPreferences>>>(LOCAL_PREFERENCES_LIMIT);
@@ -87,7 +99,7 @@ export class ConfigResolverService {
   ) {}
 
   async resolve(options: { shopId?: string | null; explain?: boolean } = {}): Promise<ResolvedConfig> {
-    const companyId = this.currentCompanyId();
+    const companyId = requireTenantCompanyId();
     const version = await this.latestVersion(companyId);
     const snapshot = version === 0 ? DEFAULT_SNAPSHOT : await this.snapshot(companyId, version);
     return materialize(companyId, snapshot, options.shopId ?? null, options.explain ?? false);
@@ -98,7 +110,7 @@ export class ConfigResolverService {
    * makes mandatory removed, so a preference can never hide a required field.
    */
   async resolvePreferences(userId: string): Promise<Record<string, UserPreferences>> {
-    const companyId = this.currentCompanyId();
+    const companyId = requireTenantCompanyId();
     const [stored, config] = await Promise.all([this.storedPreferences(companyId, userId), this.resolve()]);
     const result: Record<string, UserPreferences> = {};
     for (const [scope, prefs] of Object.entries(stored)) {
@@ -120,12 +132,6 @@ export class ConfigResolverService {
     const key = preferencesCacheKey(companyId, userId);
     this.preferences.delete(key);
     await this.redisCall('del', () => this.redis.del(key));
-  }
-
-  private currentCompanyId(): string {
-    const companyId = TenantContext.get()?.companyId;
-    if (!companyId) throw new ForbiddenException('Config can only be resolved inside a tenant context');
-    return companyId;
   }
 
   private async latestVersion(companyId: string): Promise<number> {
@@ -156,22 +162,63 @@ export class ConfigResolverService {
     if (local) return local;
 
     return this.singleFlight(key, async () => {
-      const cached = await this.redisCall('get', () => this.redis.get(key));
-      let snapshot = cached ? parseSnapshot(cached) : null;
-      if (!snapshot) {
-        const row = await this.prisma.configVersion.findUnique({
-          where: { companyId_version: { companyId, version } },
-          select: { snapshot: true, schemaVersion: true },
-        });
-        if (!row) throw new Error(`Config version ${version} for company ${companyId} is missing`);
-        snapshot = upgradeSnapshot(row.snapshot as unknown as PublishedSnapshot);
-        await this.redisCall('set', () =>
-          this.redis.set(key, JSON.stringify(snapshot), 'EX', SNAPSHOT_TTL_SECONDS),
-        );
+      const raw = await this.storedSnapshot(companyId, version);
+      let snapshot: PublishedSnapshot;
+      try {
+        // Older schemas are upgraded and values this release no longer accepts are
+        // replaced, in memory (E24 #202); the stored row is never changed.
+        snapshot = readSnapshot(raw).snapshot;
+      } catch (err) {
+        if (!(err instanceof SnapshotIncompatibleError) || err.reason !== 'TOO_NEW') throw err;
+        // Written by a newer release, and the app was rolled back: serve the newest
+        // version this release can read rather than failing every request.
+        const fallback = await this.newestReadableBefore(companyId, version);
+        if (fallback === null) throw err;
+        this.metrics.configSnapshotIncompatible.inc({ reason: err.reason });
+        this.logger.warn(`Company ${companyId} config v${version}: ${err.message} Serving v${fallback} instead.`);
+        snapshot = await this.snapshot(companyId, fallback);
       }
       this.snapshots.set(key, snapshot);
       return snapshot;
     });
+  }
+
+  /**
+   * The stored snapshot exactly as published. Redis holds the raw document too, so
+   * nodes on different releases during a rollout each read it their own way.
+   */
+  private async storedSnapshot(companyId: string, version: number): Promise<unknown> {
+    const key = snapshotCacheKey(companyId, version);
+    const cached = await this.redisCall('get', () => this.redis.get(key));
+    if (cached) {
+      try {
+        const parsed: unknown = JSON.parse(cached);
+        if (parsed && typeof parsed === 'object' && Number.isInteger((parsed as { schemaVersion?: unknown }).schemaVersion)) return parsed;
+      } catch {
+        // A corrupt cache entry: read Postgres instead.
+      }
+    }
+    const row = await this.prisma.configVersion.findUnique({
+      where: { companyId_version: { companyId, version } },
+      select: { snapshot: true, schemaVersion: true },
+    });
+    if (!row) throw new Error(`Config version ${version} for company ${companyId} is missing`);
+    await this.redisCall('set', () => this.redis.set(key, JSON.stringify(row.snapshot), 'EX', SNAPSHOT_TTL_SECONDS));
+    return row.snapshot;
+  }
+
+  /** The newest published version before `version` whose schema this release reads, or null. */
+  private async newestReadableBefore(companyId: string, version: number): Promise<number | null> {
+    const row = await this.prisma.configVersion.findFirst({
+      where: {
+        companyId,
+        version: { lt: version },
+        schemaVersion: { gte: SNAPSHOT_POLICY.minSupported, lte: SNAPSHOT_POLICY.current },
+      },
+      orderBy: { version: 'desc' },
+      select: { version: true },
+    });
+    return row?.version ?? null;
   }
 
   private async storedPreferences(companyId: string, userId: string): Promise<Record<string, UserPreferences>> {
@@ -217,22 +264,6 @@ export class ConfigResolverService {
   }
 }
 
-function parseSnapshot(raw: string): PublishedSnapshot | null {
-  try {
-    return upgradeSnapshot(JSON.parse(raw) as PublishedSnapshot);
-  } catch {
-    return null;
-  }
-}
-
-/** Upgrades older snapshot formats in memory (spec §4.6); there is only v1 today. */
-function upgradeSnapshot(snapshot: PublishedSnapshot): PublishedSnapshot {
-  if (snapshot.schemaVersion !== CONFIG_SNAPSHOT_SCHEMA_VERSION) {
-    throw new Error(`Unsupported config snapshot schemaVersion ${String(snapshot.schemaVersion)}`);
-  }
-  return snapshot;
-}
-
 function materialize(
   companyId: string,
   snapshot: PublishedSnapshot,
@@ -276,6 +307,7 @@ function materialize(
     version: snapshot.version,
     shopId,
     modules,
+    customFields: snapshot.customFields ?? {},
     ...(explain ? { provenance } : {}),
   };
 }

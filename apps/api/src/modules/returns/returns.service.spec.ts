@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, ReturnStatus, SupplierReturnReasonCode } from '@prisma/client';
 import { ReturnsService } from './returns.service';
@@ -138,6 +138,7 @@ function makeService() {
       delete: jest.fn(),
     },
     shop: { findUnique: jest.fn() },
+    supplierBillHeader: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
   } as any;
 
   const prisma = {
@@ -172,6 +173,7 @@ function makeService() {
   const documentEmail = {
     sendGoodsReturnEmail: jest.fn().mockResolvedValue({ sent: true }),
   } as any;
+  const modules = { assertEnabled: jest.fn().mockResolvedValue(undefined) } as any;
 
   const service = new ReturnsService(
     prisma,
@@ -183,9 +185,10 @@ function makeService() {
     returnImages,
     emailNotifications,
     documentEmail,
+    modules,
   );
 
-  return { service, prisma, tx, stock, costing, numbers, audit, returnImages, emailNotifications, documentEmail };
+  return { service, prisma, tx, stock, costing, numbers, audit, returnImages, emailNotifications, documentEmail, modules };
 }
 
 describe('ReturnsService', () => {
@@ -292,6 +295,29 @@ describe('ReturnsService', () => {
     expect(result.returnOrder.status).toBe(ReturnStatus.DONE);
   });
 
+  it('sets an acknowledged return against the open bill for its goods receipt (debit note)', async () => {
+    const { service, prisma, tx, costing } = makeService();
+    const submitted = makeBaseReturn(ReturnStatus.SUBMITTED);
+    prisma.supplierReturn.findFirst.mockResolvedValue(submitted);
+    tx.supplierReturn.updateMany.mockResolvedValue({ count: 1 });
+    tx.shop.findUnique.mockResolvedValue({ costingMethod: 'AVERAGE' });
+    costing.recordOutflow.mockResolvedValue({ unitCost: new Prisma.Decimal(100) });
+    tx.supplierReturn.update.mockResolvedValue({ ...submitted, status: ReturnStatus.DONE });
+    const bill = {
+      id: 'bill-1', goodsReceiptId: submitted.goodsReceiptId, status: 'PARTIALLY_PAID',
+      totalValue: new Prisma.Decimal(1000), paidValue: new Prisma.Decimal(950), debitedValue: new Prisma.Decimal(0),
+    };
+    tx.supplierBillHeader.findMany.mockResolvedValue([bill]);
+
+    await service.acknowledgeSupplierReturn('plain-token');
+
+    // Capped at the bill's open balance (50), which settles the bill.
+    const update = tx.supplierBillHeader.updateMany.mock.calls[0][0];
+    expect(update.where).toEqual({ id: 'bill-1', paidValue: bill.paidValue, debitedValue: bill.debitedValue });
+    expect(update.data).toMatchObject({ debitedValue: new Prisma.Decimal(50), status: 'PAID' });
+    expect(tx.supplierReturn.update).toHaveBeenCalledWith({ where: { id: submitted.id }, data: { debitedAmount: new Prisma.Decimal(50), supplierBillId: 'bill-1' } });
+  });
+
   it('treats repeated acknowledgement as idempotent', async () => {
     const { service, prisma, stock } = makeService();
     prisma.supplierReturn.findFirst.mockResolvedValue(makeBaseReturn(ReturnStatus.DONE));
@@ -300,5 +326,36 @@ describe('ReturnsService', () => {
 
     expect(stock.postMovementOnce).not.toHaveBeenCalled();
     expect(result.message).toMatch(/already been acknowledged/i);
+  });
+
+  describe('public acknowledgement links when the returns module is disabled', () => {
+    const disabled = () => {
+      const built = makeService();
+      const submitted = makeBaseReturn(ReturnStatus.SUBMITTED);
+      built.prisma.supplierReturn.findFirst.mockResolvedValue(submitted);
+      built.modules.assertEnabled.mockRejectedValue(new ForbiddenException({ code: 'MODULE_DISABLED' }));
+      return { ...built, submitted };
+    };
+
+    it('checks the module of the company the token belongs to', async () => {
+      const { service, prisma, modules } = makeService();
+      const submitted = makeBaseReturn(ReturnStatus.SUBMITTED);
+      prisma.supplierReturn.findFirst.mockResolvedValue(submitted);
+
+      await service.getSupplierReturnPublic('plain-token');
+
+      expect(modules.assertEnabled).toHaveBeenCalledWith(submitted.shop.companyId, submitted.shopId, 'returns');
+    });
+
+    it('refuses the preview', async () => {
+      const { service } = disabled();
+      await expect(service.getSupplierReturnPublic('plain-token')).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('refuses the acknowledgement and posts no stock', async () => {
+      const { service, stock } = disabled();
+      await expect(service.acknowledgeSupplierReturn('plain-token')).rejects.toBeInstanceOf(ForbiddenException);
+      expect(stock.postMovementOnce).not.toHaveBeenCalled();
+    });
   });
 });

@@ -118,17 +118,22 @@ async function ensureSystemSetting(key: string, value: Prisma.InputJsonValue) {
 }
 
 async function ensureProduct(input: DemoProductInput) {
-  // Multi-plant: one Product master row + one ProductPlant assignment for
-  // input.shopId. If the same productCode is referenced from two demo
-  // shops we just add a second assignment to the existing master.
+  // Multi-plant: one Product master row per company + one ProductPlant
+  // assignment for input.shopId. Codes are unique per company (#241), so a
+  // code used by two shops of one company shares the master; shops of
+  // different companies get one product each.
+  const shop = await prisma.shop.findUniqueOrThrow({ where: { id: input.shopId }, select: { companyId: true } });
+  if (!shop.companyId) throw new Error(`Demo shop ${input.shopId} has no company`);
+  const companyId = shop.companyId;
   const existingProduct = await prisma.product.findUnique({
-    where: { productCode: input.productCode },
+    where: { companyId_productCode: { companyId, productCode: input.productCode } },
   });
 
   const product =
     existingProduct ??
     (await prisma.product.create({
       data: {
+        companyId,
         productCode: input.productCode,
         description: input.description,
         uom: input.uom,
@@ -186,7 +191,7 @@ async function ensurePostedGoodsReceipt(data: {
   createdById: string;
 }) {
   const existing = await prisma.goodsReceiptHeader.findUnique({
-    where: { grNumber: data.grNumber },
+    where: { shopId_grNumber: { shopId: data.shopId, grNumber: data.grNumber } },
   });
   if (existing) return existing;
 
@@ -251,7 +256,7 @@ async function ensureDraftGoodsReceipt(data: {
   createdById: string;
 }) {
   const existing = await prisma.goodsReceiptHeader.findUnique({
-    where: { grNumber: data.grNumber },
+    where: { shopId_grNumber: { shopId: data.shopId, grNumber: data.grNumber } },
   });
   if (existing) return existing;
 
@@ -293,7 +298,7 @@ async function ensureGoodsIssue(data: {
   createdById: string;
 }) {
   const existing = await prisma.goodsIssueHeader.findUnique({
-    where: { giNumber: data.giNumber },
+    where: { shopId_giNumber: { shopId: data.shopId, giNumber: data.giNumber } },
   });
   if (existing) return existing;
 
@@ -302,6 +307,8 @@ async function ensureGoodsIssue(data: {
       giNumber: data.giNumber,
       giDate: new Date(data.giDate),
       shopId: data.shopId,
+      // As GoodsIssuesService.create: the type defaults to the reason.
+      issueType: data.issueReason,
       issueReason: data.issueReason,
       status: data.status,
       postedAt: data.status === DocumentStatus.POSTED ? new Date(data.giDate) : null,
@@ -352,7 +359,7 @@ async function ensureDamagedStock(data: {
   createdById: string;
 }) {
   const existing = await prisma.damagedStock.findUnique({
-    where: { damageNumber: data.damageNumber },
+    where: { shopId_damageNumber: { shopId: data.shopId, damageNumber: data.damageNumber } },
   });
   if (existing) return existing;
 
@@ -400,7 +407,7 @@ async function ensurePurchaseOrder(data: {
   createdById: string;
 }) {
   const existing = await prisma.purchaseOrderHeader.findUnique({
-    where: { poNumber: data.poNumber },
+    where: { shopId_poNumber: { shopId: data.shopId, poNumber: data.poNumber } },
   });
   if (existing) return existing;
 

@@ -2,7 +2,6 @@
 import { promises as dns } from 'dns';
 import {
   BadRequestException,
-  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -41,6 +40,7 @@ import type {
   CreateEmailSenderDto,
   UpdateEmailSenderDto,
 } from './dto/email-sender.dto';
+import { TenantContext } from '../../common/tenant/tenant-context';
 
 @Injectable()
 export class EmailSenderService implements OnApplicationBootstrap {
@@ -55,7 +55,8 @@ export class EmailSenderService implements OnApplicationBootstrap {
 
   onApplicationBootstrap() {
     if (process.env.NODE_ENV === 'test') return;
-    void this.reencryptLegacySmtpPasswords().catch((err) =>
+    // Startup work across every tenant: system access is explicit (#239).
+    void TenantContext.runWithSystemAccess(() => this.reencryptLegacySmtpPasswords()).catch((err) =>
       this.logger.warn(`SMTP password re-encryption skipped: ${(err as Error).message}`),
     );
   }
@@ -92,18 +93,11 @@ export class EmailSenderService implements OnApplicationBootstrap {
     return migrated;
   }
 
-  private assertOrgAdmin(user: RequestUser) {
-    if (user.role !== RoleName.OWNER && user.role !== RoleName.ADMIN) {
-      throw new ForbiddenException('Only organization admins can manage sender emails');
-    }
+  private companyId(user: RequestUser): string {
     if (!user.companyId) {
       throw new BadRequestException('Company context is required');
     }
-  }
-
-  private companyId(user: RequestUser): string {
-    this.assertOrgAdmin(user);
-    return user.companyId!;
+    return user.companyId;
   }
 
   private hashOtp(code: string): string {
