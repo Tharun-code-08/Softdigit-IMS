@@ -406,6 +406,7 @@ model Company {
 
   brandingProfile           BrandingProfile?              @relation("CompanyBrandingProfile", fields: [brandingProfileId], references: [id])
   ownedBrandingProfiles     BrandingProfile[]             @relation("BrandingProfileCompany")
+  emailDeliveryLogs         EmailDeliveryLog[]
   shops                     Shop[]
   suppliers                 Supplier[]
   products                  Product[]
@@ -2005,8 +2006,14 @@ model EmailDeliveryLog {
   sentAt     DateTime @default(now()) @map("sent_at") @db.Timestamptz(6)
   clickCount Int      @default(0) @map("click_count")
   openCount  Int      @default(0) @map("open_count")
+  /// Company the mail was sent for (#238): RLS scopes the log to it. NULL for platform
+  /// mail (admin alerts), which only system access sees.
+  companyId  String?  @map("company_id") @db.Uuid
+
+  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
 
   @@unique([templateId, entityType, entityId, recipient], map: "email_delivery_log_template_entity_recipient_key")
+  @@index([companyId])
   @@map("email_delivery_log")
 }
 

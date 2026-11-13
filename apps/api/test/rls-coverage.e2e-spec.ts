@@ -1,8 +1,10 @@
+import { randomUUID } from 'crypto';
 import type { INestApplication } from '@nestjs/common';
 import { AuditAction, BillingCycle, PlatformNotificationCategory, PlatformNotificationSeverity, SubscriptionPlan } from '@prisma/client';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { BrandingProfileService } from '../src/common/branding/branding-profile.service';
 import type { RequestUser } from '../src/common/types/request-user';
+import { EmailNotificationsService } from '../src/modules/email-notifications/email-notifications.service';
 import { AuditService } from '../src/modules/audit/audit.service';
 import { SubscriptionService } from '../src/modules/billing/subscription.service';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -37,8 +39,6 @@ const WITHOUT_RLS: Record<string, string> = {
   user_backup_codes: 'owned by a user, read while signing in',
   user_consents: 'owned by a user, read while signing in',
   idempotency_keys: 'owned by a user, checked before the tenant context is set',
-  // No tenant key to write a policy on yet.
-  email_delivery_log: 'refers to its document only by entity type and id',
 };
 
 describe('Row-level security coverage (e2e)', () => {
@@ -395,5 +395,37 @@ describe('Row-level security coverage (e2e)', () => {
     // A profile no company points at, with no owner, is system-only.
     const orphan = await prisma.brandingProfile.create({ data: { footerText: `${tag}-orphan` } });
     expect(await asTenant(b.companyId, () => prisma.brandingProfile.count({ where: { id: orphan.id } }))).toBe(0);
+  });
+
+  it("email delivery logs belong to the company they were sent for; another company's dedupe never sees them", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    const notifications = app.get(EmailNotificationsService);
+    const key = { templateId: 'payment_reminder_3', entityType: 'invoice', entityId: randomUUID(), recipient: 'Customer@Example.test' };
+
+    // B's reminder, logged the way PaymentReminderProcessor logs it, inside B's context.
+    await asTenant(b.companyId, () => notifications.logDelivery({ ...key, companyId: b.companyId }));
+    const row = await prisma.emailDeliveryLog.findFirstOrThrow({ where: { entityId: key.entityId } });
+    expect(row.companyId).toBe(b.companyId);
+
+    // B's next run finds it and won't resend; A's dedupe can't see it.
+    expect(await asTenant(b.companyId, () => notifications.hasDeliveryLog(key))).toBe(true);
+    expect(await asTenant(a.companyId, () => notifications.hasDeliveryLog(key))).toBe(false);
+    expect(await asTenant(a.companyId, () => prisma.emailDeliveryLog.count({ where: { entityId: key.entityId } }))).toBe(0);
+
+    // A can't log a delivery as B, or change B's row.
+    await expect(
+      asTenant(a.companyId, () => notifications.logDelivery({ ...key, entityId: randomUUID(), companyId: b.companyId })),
+    ).rejects.toThrow();
+    await expect(
+      asTenant(a.companyId, () => prisma.emailDeliveryLog.updateMany({ where: { id: row.id }, data: { openCount: 99 } })),
+    ).resolves.toEqual({ count: 0 });
+
+    // Platform mail (no company) is system-only: no tenant sees it.
+    const platform = await prisma.emailDeliveryLog.create({
+      data: { templateId: 'platform_admin_alert', entityType: 'platform', entityId: randomUUID(), recipient: 'ops@example.test' },
+    });
+    expect(await asTenant(b.companyId, () => prisma.emailDeliveryLog.count({ where: { id: platform.id } }))).toBe(0);
   });
 });
