@@ -85,7 +85,7 @@ export default function LoginScreen() {
         setEmail(e || '');
         setRememberMe(true);
       }
-    } catch (err) {
+    } catch {
       // Ignore errors loading stored data
     }
   }
@@ -97,13 +97,13 @@ export default function LoginScreen() {
           'rememberMe',
           JSON.stringify({ companyCode, email })
         );
-      } catch (err) {
+      } catch {
         // Silently fail — just don't persist
       }
     } else {
       try {
         await SecureStore.deleteItemAsync('rememberMe');
-      } catch (err) {
+      } catch {
         // Ignore
       }
     }

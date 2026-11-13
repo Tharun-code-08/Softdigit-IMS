@@ -1,6 +1,5 @@
 import { useState, useMemo } from 'react';
 import { FlatList, View, Pressable, StyleSheet, Alert } from 'react-native';
-import { Link } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen, Card, Muted, Subtitle, Badge, Button, EmptyState, Title } from '@/components/ui';
 import { useNotifications } from '@/hooks/use-notifications';

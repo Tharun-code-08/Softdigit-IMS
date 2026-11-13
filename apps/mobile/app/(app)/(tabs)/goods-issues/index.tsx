@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { FlatList, Pressable, RefreshControl, View, StyleSheet } from 'react-native';
+import { FlatList, Pressable, RefreshControl, StyleSheet } from 'react-native';
 import { Link, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { PermissionGate } from '@/components/PermissionGate';

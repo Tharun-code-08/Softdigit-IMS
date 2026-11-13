@@ -1,5 +1,4 @@
 import { View, Text, StyleSheet } from 'react-native';
-import { colors } from '@/theme';
 
 const BRAND_BLUE = '#2D2BB8';
 

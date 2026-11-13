@@ -1,4 +1,4 @@
-import { useEffect, useCallback } from 'react';
+import { useEffect } from 'react';
 import { useNotificationStore, type Notification } from '@/store/notificationStore';
 import type * as Notifications from 'expo-notifications';
 import { subscribeToNotifications, setupNotifications, registerPushToken } from '@/lib/notifications';
