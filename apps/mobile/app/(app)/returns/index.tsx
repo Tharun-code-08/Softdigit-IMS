@@ -25,6 +25,8 @@ export default function CustomerReturnsScreen() {
           <ErrorState message="Could not load customer returns." onRetry={() => query.refetch()} />
         ) : (
           <FlatList
+            // Room for the floating button, so it never covers the last row.
+            contentContainerStyle={{ paddingBottom: 96 }}
             data={query.data ?? []}
             keyExtractor={(item) => item.id}
             refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { ScrollView, View, Alert, RefreshControl, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Screen, Title, Card, Muted, Button, Badge } from '@/components/ui';
+import { Screen, Card, Muted, Button, Badge } from '@/components/ui';
 import { DetailField } from '@/components/DetailField';
 import { ErrorState } from '@/components/ErrorState';
 import { colors, spacing } from '@/theme';
@@ -89,7 +89,6 @@ export default function ActiveDevicesScreen() {
   return (
     <Screen>
       <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
-        <Title>Active Devices</Title>
         <Muted style={{ marginBottom: spacing.lg }}>
           Manage devices logged into your account
         </Muted>

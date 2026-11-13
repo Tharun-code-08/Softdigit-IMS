@@ -1,5 +1,8 @@
 import { Stack } from 'expo-router';
 import { colors } from '@/theme';
+import { sectionRootOptions } from '@/components/HeaderButtons';
+
+export const unstable_settings = { initialRouteName: 'index' };
 
 export default function BarcodePrintLayout() {
   return (
@@ -9,7 +12,7 @@ export default function BarcodePrintLayout() {
         headerTintColor: colors.text,
       }}
     >
-      <Stack.Screen name="index" options={{ title: 'Print Labels' }} />
+      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Print Labels' }} />
     </Stack>
   );
 }

@@ -40,6 +40,8 @@ export default function StockCountListScreen() {
           <ErrorState message="Could not load stock counts." onRetry={() => query.refetch()} />
         ) : (
           <FlatList
+            // Room for the floating button, so it never covers the last row.
+            contentContainerStyle={{ paddingBottom: 96 }}
             data={query.data ?? []}
             keyExtractor={(item) => item.id}
             refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}

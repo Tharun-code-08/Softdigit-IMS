@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { ScrollView, View, StyleSheet, Switch, Alert } from 'react-native';
-import { Screen, Title, Subtitle, Card, Muted, Button } from '@/components/ui';
+import { Screen, Subtitle, Card, Muted, Button } from '@/components/ui';
 import { spacing } from '@/theme';
 import * as SecureStore from 'expo-secure-store';
 
@@ -82,7 +82,6 @@ export default function NotificationPreferencesScreen() {
   return (
     <Screen>
       <ScrollView>
-        <Title>Notification Preferences</Title>
         <Muted style={{ marginBottom: spacing.lg }}>Choose how you want to receive notifications</Muted>
 
         {categories.map((category) => (

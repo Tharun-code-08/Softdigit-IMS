@@ -6,7 +6,7 @@ import { useAlerts, useMarkAlertRead, useRunAlertChecks } from '@/hooks/use-aler
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { Badge, Button, EmptyState, ListRow, Screen, Title } from '@/components/ui';
+import { Badge, Button, EmptyState, ListRow, Screen } from '@/components/ui';
 
 export default function AlertsScreen() {
   const user = useAuthStore((s) => s.user);
@@ -32,7 +32,6 @@ export default function AlertsScreen() {
   return (
     <PermissionGate permission="report:view">
       <Screen style={{ paddingBottom: 0 }}>
-        <Title>Alerts</Title>
         {canRun ? (
           <Button
             label="Run low-stock checks"

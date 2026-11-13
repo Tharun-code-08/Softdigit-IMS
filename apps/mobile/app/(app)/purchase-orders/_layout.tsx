@@ -1,5 +1,8 @@
 import { Stack } from 'expo-router';
 import { colors } from '@/theme';
+import { sectionRootOptions } from '@/components/HeaderButtons';
+
+export const unstable_settings = { initialRouteName: 'index' };
 
 export default function PurchaseOrdersLayout() {
   return (
@@ -9,7 +12,7 @@ export default function PurchaseOrdersLayout() {
         headerTintColor: colors.text,
       }}
     >
-      <Stack.Screen name="index" options={{ title: 'Purchase Orders' }} />
+      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Purchase Orders' }} />
       <Stack.Screen name="[id]" options={{ title: 'Purchase Order' }} />
     </Stack>
   );

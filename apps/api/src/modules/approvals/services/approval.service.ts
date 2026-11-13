@@ -14,7 +14,13 @@ import {
   ApprovalFilterDto,
   ApprovalRequestResponseDto,
 } from '../dto';
-import { ApprovalRequest, ApprovalStatus, ApprovalComment } from '@prisma/client';
+import {
+  ApprovalRequest,
+  ApprovalStatus,
+  ApprovalComment,
+  ApprovalType,
+  StockCountStatus,
+} from '@prisma/client';
 import { NotificationService } from '../../notifications/services';
 import { AlertType, NotificationPriority, NotificationModule } from '@prisma/client';
 import { AuditService } from '../../audit/audit.service';
@@ -195,6 +201,9 @@ export class ApprovalService {
     // Update approval status and write the audit row in one transaction so
     // the state change and its audit trail commit or roll back together.
     const updated = await this.prisma.$transaction(async (tx) => {
+      if (approval.approvalType === ApprovalType.INVENTORY_ADJUSTMENT) {
+        await this.applyToStocktake(tx, approvalId, approverId, { status: 'APPROVED' });
+      }
       const result = await tx.approvalRequest.update({
         where: { id: approvalId },
         data: {
@@ -274,6 +283,12 @@ export class ApprovalService {
 
     // Update approval status and write the audit row in one transaction.
     const updated = await this.prisma.$transaction(async (tx) => {
+      if (approval.approvalType === ApprovalType.INVENTORY_ADJUSTMENT) {
+        await this.applyToStocktake(tx, approvalId, approverId, {
+          status: 'REJECTED',
+          reason: dto.rejectionReason,
+        });
+      }
       const result = await tx.approvalRequest.update({
         where: { id: approvalId },
         data: {
@@ -481,6 +496,45 @@ export class ApprovalService {
   /**
    * Get pending approvals for reporting/dashboard
    */
+  /**
+   * Stocktakes raise their own INVENTORY_ADJUSTMENT approval request. Deciding
+   * that request from the inbox must move the stocktake as well; otherwise it
+   * stays PENDING_APPROVAL for good, because its own approve/reject then finds
+   * the request already processed and it can no longer be resubmitted.
+   * Applies the same self-approval rule as StocktakeService.approve.
+   */
+  private async applyToStocktake(
+    tx: Prisma.TransactionClient,
+    approvalId: string,
+    approverId: string,
+    decision: { status: 'APPROVED' } | { status: 'REJECTED'; reason: string },
+  ): Promise<void> {
+    const session = await tx.stockCountSession.findFirst({
+      where: { approvalId, status: StockCountStatus.PENDING_APPROVAL },
+      select: { id: true, startedById: true },
+    });
+    if (!session) return;
+    if (decision.status === 'APPROVED') {
+      if (session.startedById === approverId) {
+        throw new BadRequestException('Self-approval is not allowed');
+      }
+      await tx.stockCountSession.update({
+        where: { id: session.id },
+        data: { status: StockCountStatus.APPROVED, approvedById: approverId, approvedAt: new Date() },
+      });
+      return;
+    }
+    await tx.stockCountSession.update({
+      where: { id: session.id },
+      data: {
+        status: StockCountStatus.REJECTED,
+        rejectedById: approverId,
+        rejectedAt: new Date(),
+        rejectionReason: decision.reason,
+      },
+    });
+  }
+
   async getPendingApprovalsCount(companyId: string): Promise<number> {
     return this.prisma.approvalRequest.count({
       where: {

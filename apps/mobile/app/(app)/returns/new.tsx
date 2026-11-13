@@ -5,7 +5,7 @@ import { PermissionGate } from '@/components/PermissionGate';
 import { ProductPicker } from '@/components/ProductPicker';
 import { CustomerPicker } from '@/components/CustomerPicker';
 import { ShopChips } from '@/components/ShopChips';
-import { Button, Card, Input, KeyboardAvoider, Muted, Screen, Subtitle, Title } from '@/components/ui';
+import { Button, Card, Input, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
 import { useShops } from '@/hooks/use-shops';
 import { useCreateCustomerReturn, type ReturnCondition } from '@/hooks/use-customer-returns';
 import type { Customer } from '@/hooks/use-master-data';
@@ -116,7 +116,6 @@ export default function NewCustomerReturnScreen() {
       <Screen>
         <KeyboardAvoider>
           <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-            <Title>New customer return</Title>
 
             <Subtitle>Shop</Subtitle>
             <ShopChips shops={shops} value={shopId} onChange={setShopId} disabled={isShopOnlyUser(user)} />

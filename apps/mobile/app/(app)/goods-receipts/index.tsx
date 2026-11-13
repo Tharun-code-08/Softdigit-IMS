@@ -11,7 +11,7 @@ import { useGoodsReceiptsInfinite, type GRFilters } from '@/hooks/use-goods-rece
 import { useAuthStore } from '@/store/authStore';
 import { defaultShopId } from '@/lib/shop-scope';
 import { EmptyState, ListRow, Screen } from '@/components/ui';
-import { formatCurrency, formatDate } from '@/lib/format';
+import { formatCurrency, formatDate, humanizeCode } from '@/lib/format';
 import { spacing } from '@/theme';
 
 const STATUS_TABS = ['ALL', 'DRAFT', 'POSTED', 'CANCELLED'] as const;
@@ -51,6 +51,8 @@ export default function GoodsReceiptsScreen() {
           <ErrorState message="Could not load goods receipts." onRetry={() => query.refetch()} />
         ) : (
           <FlatList
+            // Room for the floating button, so it never covers the last row.
+            contentContainerStyle={{ paddingBottom: 96 }}
             data={items}
             keyExtractor={(item) => item.id}
             // Load older receipts as the user scrolls (the API pages by cursor).
@@ -64,7 +66,7 @@ export default function GoodsReceiptsScreen() {
               <Link href={`/goods-receipts/${item.id}`} asChild>
                 <ListRow
                   title={`${item.grNumber} · ${item.supplierName}`}
-                  subtitle={`${formatDate(item.grDate)} · ${item.receiptSource} · ${formatCurrency(item.totalValue)}`}
+                  subtitle={`${formatDate(item.grDate)} · ${humanizeCode(item.receiptSource)} · ${formatCurrency(item.totalValue)}`}
                   right={<StatusBadge status={item.status} />}
                 />
               </Link>

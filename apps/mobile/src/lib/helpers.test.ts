@@ -7,7 +7,7 @@ vi.mock('@/hooks/use-mobile-config', () => ({ useMobileConfig: () => ({ data: un
 
 import { unwrapData, extractApiError } from './envelope';
 import { parseQuantity } from './quantity';
-import { formatCurrency, formatDate, formatMoney } from './format';
+import { formatCurrency, formatDate, formatMoney, humanizeCode } from './format';
 import { hasPermission } from './permissions';
 import { getDeepLinkFromNotification } from './deep-linking';
 import { isValidDateString, localDateString } from './local-date';
@@ -187,3 +187,12 @@ type ZlibShim = {
     end(data: Uint8Array): void;
   };
 };
+
+describe('humanizeCode', () => {
+  it('turns API codes into sentence-case text', () => {
+    expect(humanizeCode('PURCHASE_ORDER')).toBe('Purchase order');
+    expect(humanizeCode('OUTSIDE')).toBe('Outside');
+    expect(humanizeCode('')).toBe('');
+    expect(humanizeCode(null)).toBe('');
+  });
+});

@@ -235,6 +235,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: spacing.sm,
+    minHeight: 48,
     gap: spacing.md,
   },
   signOutText: {

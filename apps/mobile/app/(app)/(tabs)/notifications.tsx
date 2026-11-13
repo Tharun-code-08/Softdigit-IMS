@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import { FlatList, View, Pressable, StyleSheet, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Screen, Card, Muted, Subtitle, Badge, Button, EmptyState, Title } from '@/components/ui';
+import { Screen, Card, Muted, Subtitle, Badge, Button, EmptyState } from '@/components/ui';
 import { useNotifications } from '@/hooks/use-notifications';
 import { colors, spacing, typography } from '@/theme';
 import { formatDate } from '@/lib/format';
@@ -67,7 +67,6 @@ export default function NotificationsScreen() {
     <Screen style={styles.screen}>
       {/* Header with actions */}
       <View style={styles.header}>
-        <Title>Notifications</Title>
         {unreadCount > 0 && (
           <Badge label={String(unreadCount)} tone="danger" />
         )}
@@ -186,6 +185,8 @@ function FilterButton({
     <Pressable
       style={[styles.filterButton, active && styles.filterButtonActive]}
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!active }}
     >
       <Badge
         label={`${label}${count > 0 ? ` (${count})` : ''}`}
@@ -210,7 +211,11 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   filterButton: {
-    paddingVertical: spacing.xs,
+    // 44dp touch target around the smaller badge.
+    minHeight: 44,
+    minWidth: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   filterButtonActive: {
     opacity: 1,

@@ -11,7 +11,7 @@ import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useDebounce } from '@/hooks/use-debounce';
 import { ProductImage } from '@/components/ProductImage';
-import { EmptyState, Input, ListRow, Muted, Screen, Title } from '@/components/ui';
+import { EmptyState, Input, ListRow, Muted, Screen } from '@/components/ui';
 
 export default function ProductsScreen() {
   const user = useAuthStore((s) => s.user);
@@ -33,7 +33,6 @@ export default function ProductsScreen() {
 
   const listHeader = (
     <>
-      <Title>Products</Title>
       {isShopOnlyUser(user) && user?.shop?.shopName ? (
         <Input editable={false} value={user.shop.shopName} />
       ) : null}

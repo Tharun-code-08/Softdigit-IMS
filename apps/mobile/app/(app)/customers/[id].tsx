@@ -47,7 +47,7 @@ export default function CustomerDetailScreen() {
             }
           >
             <Title>{customer.customerName}</Title>
-            <Muted>{customer.customerCode}</Muted>
+            <Muted style={{ marginBottom: 12 }}>{customer.customerCode}</Muted>
             {!customer.isActive ? <Badge label="INACTIVE" tone="danger" /> : null}
 
             <Subtitle>Contact</Subtitle>

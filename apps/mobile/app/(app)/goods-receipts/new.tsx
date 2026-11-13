@@ -360,7 +360,7 @@ export default function NewGoodsReceiptScreen() {
       <Screen>
         <KeyboardAvoider resetKey={scannerOpen}>
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-          <Title>{po ? `Receive against ${po.poNumber}` : 'New goods receipt'}</Title>
+          {po ? <Title>{`Receive against ${po.poNumber}`}</Title> : null}
           {draft.restored ? (
             <Card>
               <Muted>Restored the receipt you were entering.</Muted>
