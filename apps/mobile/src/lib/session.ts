@@ -1,4 +1,4 @@
-import { applyAccessToken, extractMobileAuthPayload, api } from '@/api/client';
+import { applyAccessToken, extractMobileAuthPayload, api, refreshSessionOnce } from '@/api/client';
 import { clearSession, loadSession, saveSession } from '@/lib/secure-storage';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { clearLocalSession } from '@/lib/session-cleanup';
@@ -8,7 +8,23 @@ import { extractMfaChallenge, type MfaChallenge, type MfaFactor } from '@/lib/mf
 
 export type { MfaChallenge } from '@/lib/mfa';
 
-export async function bootstrapSession(): Promise<void> {
+let bootstrapPromise: Promise<void> | null = null;
+
+/**
+ * Restores the stored session at app start. Safe to call more than once: a
+ * remount of the root layout joins the run already in progress instead of
+ * starting a second refresh with the same (single-use) refresh token.
+ */
+export function bootstrapSession(): Promise<void> {
+  if (!bootstrapPromise) {
+    bootstrapPromise = runBootstrap().finally(() => {
+      bootstrapPromise = null;
+    });
+  }
+  return bootstrapPromise;
+}
+
+async function runBootstrap(): Promise<void> {
   const { accessToken, refreshToken, userJson } = await loadSession();
   if (!accessToken || !refreshToken || !userJson) {
     useAuthStore.getState().setInitialized(true);
@@ -25,17 +41,8 @@ export async function bootstrapSession(): Promise<void> {
   useAuthStore.getState().setSession(accessToken, refreshToken, user);
   applyAccessToken(accessToken);
   try {
-    const res = await api.post('/auth/mobile/refresh', { refreshToken });
-    const refreshed = extractMobileAuthPayload(res.data);
-    if (refreshed) {
-      useAuthStore.getState().setSession(refreshed.accessToken, refreshed.refreshToken, refreshed.user);
-      applyAccessToken(refreshed.accessToken);
-      await saveSession(
-        refreshed.accessToken,
-        refreshed.refreshToken,
-        JSON.stringify(refreshed.user),
-      );
-    }
+    // Stores and persists the rotated tokens itself.
+    await refreshSessionOnce();
   } catch (err) {
     // Offline or a server error keeps the stored session; only a rejected
     // refresh token signs the user out.

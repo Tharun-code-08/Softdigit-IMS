@@ -10,7 +10,7 @@ vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: { apiUrl: 'ht
 vi.mock('@/lib/secure-storage', () => ({ saveSession: mocks.saveSession }));
 vi.mock('@/lib/session-cleanup', () => ({ clearLocalSession: mocks.clearLocalSession }));
 
-import { api } from './client';
+import { api, refreshSessionOnce } from './client';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 
 const user: AuthUser = { id: 'u1', email: 'u@example.test', name: 'U', role: 'OWNER', shopId: null, permissions: [] };
@@ -111,6 +111,37 @@ describe('expired access token handling', () => {
 
     expect(calls.map((c) => c.url)).toEqual(['/auth/mobile/login']);
     expect(mocks.clearLocalSession).not.toHaveBeenCalled();
+  });
+
+  it('uses one refresh when startup and a failed request ask at the same time', async () => {
+    // Refresh tokens are single-use: a second request with the same token makes
+    // the server revoke every session of the user.
+    const calls = serve((config) => {
+      if (config.url === '/auth/mobile/refresh') return { status: 200, data: refreshed };
+      return config.headers?.Authorization === 'Bearer new-access' ? { status: 200, data: {} } : { status: 401 };
+    });
+
+    const [fromStartup, again] = await Promise.all([refreshSessionOnce(), refreshSessionOnce(), api.get('/products')]);
+
+    expect(fromStartup).toBe('new-access');
+    expect(again).toBe('new-access');
+    expect(calls.filter((c) => c.url === '/auth/mobile/refresh')).toHaveLength(1);
+  });
+
+  it('allows a new refresh once the previous one has finished', async () => {
+    let n = 0;
+    const calls = serve((config) => {
+      if (config.url === '/auth/mobile/refresh') {
+        n += 1;
+        return { status: 200, data: { ...refreshed, accessToken: `access-${n}`, refreshToken: `refresh-${n}` } };
+      }
+      return { status: 200, data: {} };
+    });
+
+    expect(await refreshSessionOnce()).toBe('access-1');
+    expect(await refreshSessionOnce()).toBe('access-2');
+    expect(calls).toHaveLength(2);
+    expect(useAuthStore.getState().refreshToken).toBe('refresh-2');
   });
 
   it('passes other errors through untouched', async () => {

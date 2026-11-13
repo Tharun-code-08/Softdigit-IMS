@@ -119,6 +119,27 @@ async function refreshAccessToken(): Promise<string | null> {
   return refreshed.accessToken;
 }
 
+/**
+ * The only way to refresh the session. Every caller (the 401 interceptor, app
+ * startup) shares one in-flight request.
+ *
+ * This matters because refresh tokens rotate: the server accepts each one
+ * once, and treats a second use as theft and revokes every session of the
+ * user. Two refreshes racing with the same token therefore sign the user out
+ * on all devices.
+ *
+ * Resolves to the new access token, or null when there is no refresh token or
+ * the server answered without a session. Rejects with the HTTP/network error.
+ */
+export function refreshSessionOnce(): Promise<string | null> {
+  if (!refreshPromise) {
+    refreshPromise = refreshAccessToken().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+}
+
 api.interceptors.request.use((config) => {
   const requestId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   config.headers = config.headers ?? {};
@@ -144,12 +165,7 @@ api.interceptors.response.use(
     ) {
       original.__isRetry = true;
       try {
-        if (!refreshPromise) {
-          refreshPromise = refreshAccessToken().finally(() => {
-            refreshPromise = null;
-          });
-        }
-        const newToken = await refreshPromise;
+        const newToken = await refreshSessionOnce();
         if (newToken) {
           setRequestAuthorization(original, newToken);
           return api.request(original);
