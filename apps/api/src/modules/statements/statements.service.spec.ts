@@ -9,8 +9,32 @@ describe('StatementsService', () => {
       paymentReceipt: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }), findMany: jest.fn().mockResolvedValue([{ id: 'p1', receiptNumber: 'RCPT-1', receiptDate: new Date('2026-11-06'), amount: 40, method: 'CASH' }]) },
       creditNote: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
       customerReturn: { findMany: jest.fn().mockResolvedValue([]) },
+      openingBalanceLine: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const result = await new StatementsService(prisma).customer(user, 'c1', { from: '2026-11-01', to: '2026-11-30' });
     expect(result.openingBalance).toBe(0); expect(result.closingBalance).toBe(60); expect(result.entries).toHaveLength(2);
+  });
+
+  it('includes imported opening balances and their reversals (E21)', async () => {
+    const journal = (id: string, date: string, reversalOfId: string | null) => ({ id, journalNumber: id, entryDate: new Date(date), reversalOfId });
+    const prisma: any = {
+      customer: { findUnique: jest.fn().mockResolvedValue({ id: 'c1', shopId: 'shop1', customerCode: 'C1', customerName: 'Customer' }) },
+      invoiceHeader: { aggregate: jest.fn().mockResolvedValue({ _sum: { totalValue: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
+      paymentReceipt: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
+      creditNote: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
+      openingBalanceLine: {
+        findMany: jest.fn().mockResolvedValue([
+          // Before the period: rolls into the opening balance.
+          { debit: 500, credit: 0, journal: journal('OB-1', '2026-03-31', null) },
+          // In the period: an opening balance and its reversal.
+          { debit: 200, credit: 0, journal: journal('OB-2', '2026-11-02', null) },
+          { debit: 0, credit: 200, journal: journal('REV-OB-2', '2026-11-03', 'OB-2') },
+        ]),
+      },
+    };
+    const result = await new StatementsService(prisma).customer(user, 'c1', { from: '2026-11-01', to: '2026-11-30' });
+    expect(result.openingBalance).toBe(500);
+    expect(result.entries.map((e) => e.type)).toEqual(['OPENING_BALANCE', 'OPENING_BALANCE_REVERSAL']);
+    expect(result.closingBalance).toBe(500);
   });
 });

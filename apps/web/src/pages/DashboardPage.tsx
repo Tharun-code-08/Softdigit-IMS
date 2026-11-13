@@ -40,6 +40,7 @@ import {
 } from '@/components/ui/table';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PageHeader } from '@/components/shared/page-header';
+import { OnboardingBanner } from '@/features/onboarding/OnboardingBanner';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { usePrefersReducedMotion } from '@/hooks/use-prefers-reduced-motion';
 import { useDashboard, type DashboardViewData } from '@/hooks/use-dashboard';
@@ -242,6 +243,8 @@ export function DashboardPage() {
             </Select>
           )}
         </PageHeader>
+
+        <OnboardingBanner />
 
         {isError && (
           <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">

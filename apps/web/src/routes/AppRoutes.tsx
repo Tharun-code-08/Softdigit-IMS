@@ -102,6 +102,11 @@ const PlatformSubscriptionsPage = lazyPage(
 const SettingsPage = lazyPage(() => import('@/pages/SettingsPage'), 'SettingsPage');
 const SupportAccessPage = lazyPage(() => import('@/pages/SupportAccessPage'), 'SupportAccessPage');
 const RegionalSettingsPage = lazyPage(() => import('@/pages/RegionalSettingsPage'), 'RegionalSettingsPage');
+const OnboardingPage = lazyPage(() => import('@/pages/OnboardingPage'), 'OnboardingPage');
+const OnboardingSetupPage = lazyPage(() => import('@/pages/OnboardingSetupPage'), 'OnboardingSetupPage');
+const TemplateGalleryPage = lazyPage(() => import('@/pages/TemplateGalleryPage'), 'TemplateGalleryPage');
+const ImportCenterPage = lazyPage(() => import('@/pages/ImportCenterPage'), 'ImportCenterPage');
+const ImportDetailPage = lazyPage(() => import('@/pages/ImportDetailPage'), 'ImportDetailPage');
 const ToolsPage = lazyPage(() => import('@/pages/ToolsPage'), 'ToolsPage');
 const AuthStatusPage = lazyPage(() => import('@/pages/AuthStatusPage'), 'AuthStatusPage');
 const GoogleOnboardingPage = lazyPage(() => import('@/pages/GoogleOnboardingPage'), 'GoogleOnboardingPage');
@@ -470,6 +475,12 @@ export function AppRoutes() {
           <Route path="/settings" element={<Protected><SettingsPage /></Protected>} />
           <Route path="/settings/regional" element={<Protected><AdminOnly><RegionalSettingsPage /></AdminOnly></Protected>} />
           <Route path="/settings/support-access" element={<Protected><SupportAccessPage /></Protected>} />
+          {/* Tenant onboarding and data imports (E21). The API enforces every permission; these only route. */}
+          <Route path="/onboarding" element={<Protected><OnboardingPage /></Protected>} />
+          <Route path="/onboarding/setup" element={<Protected><OnboardingSetupPage /></Protected>} />
+          <Route path="/onboarding/templates" element={<Protected><TemplateGalleryPage /></Protected>} />
+          <Route path="/imports" element={<Protected><ImportCenterPage /></Protected>} />
+          <Route path="/imports/:id" element={<Protected><ImportDetailPage /></Protected>} />
           <Route path="/tools" element={<Protected><ToolsPage /></Protected>} />
           <Route path="/upgrade" element={<Protected><UpgradePage /></Protected>} />
           <Route

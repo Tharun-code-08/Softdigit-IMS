@@ -46,6 +46,10 @@ const EXEMPT: Record<string, string> = {
   InventoryLotsController: 'lot data used by receipts, issues and reports',
   InventoryHealthController: 'inventory checks across modules',
   DamagedStockController: 'no registry module yet',
+  // Tenant onboarding (E21) configures the modules, so it must stay reachable whatever they are set to.
+  OnboardingController: 'tenant setup that turns modules on and off',
+  DataImportController: 'imports across modules; DataImportService checks each import domain\'s module',
+  OpeningBalancesController: 'opening balances across customers, suppliers, cash and bank',
   // WhatsApp assistant has its own settings and plan gate.
   WhatsAppWebhookController: 'provider webhook',
   LinkController: 'WhatsApp account link',

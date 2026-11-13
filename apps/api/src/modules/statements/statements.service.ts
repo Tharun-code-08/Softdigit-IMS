@@ -12,6 +12,38 @@ function sortAndBalance(rows: StatementRow[], opening: number) { rows.sort((a, b
 export class StatementsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * Opening balance journal lines for a party, in the statement's sign: for a
+   * customer debit raises the balance, for a supplier credit does (statements
+   * show what is owed as the running balance). Reversals appear as their own rows.
+   */
+  private async openingBalanceRows(party: { customerId?: string; supplierId?: string; shopId: string }, start: Date, end: Date, side: 'customer' | 'supplier') {
+    const lines = await this.prisma.openingBalanceLine.findMany({
+      where: { customerId: party.customerId, supplierId: party.supplierId, journal: { shopId: party.shopId, entryDate: { lte: end } } },
+      select: { debit: true, credit: true, journal: { select: { id: true, journalNumber: true, entryDate: true, reversalOfId: true } } },
+    });
+    let before = 0;
+    const rows: StatementRow[] = [];
+    for (const line of lines) {
+      const raises = side === 'customer' ? Number(line.debit) : Number(line.credit);
+      const lowers = side === 'customer' ? Number(line.credit) : Number(line.debit);
+      if (line.journal.entryDate < start) {
+        before += raises - lowers;
+        continue;
+      }
+      rows.push({
+        date: line.journal.entryDate,
+        type: line.journal.reversalOfId ? 'OPENING_BALANCE_REVERSAL' : 'OPENING_BALANCE',
+        reference: line.journal.journalNumber,
+        description: line.journal.reversalOfId ? 'Opening balance reversed' : 'Opening balance',
+        debit: raises,
+        credit: lowers,
+        sourceId: line.journal.id,
+      });
+    }
+    return { before, rows };
+  }
+
   async customer(user: RequestUser, customerId: string, filters: { shopId?: string; from?: string; to?: string } = {}) {
     const customer = await this.prisma.customer.findUnique({ where: { id: customerId }, select: { id: true, shopId: true, customerCode: true, customerName: true, email: true, phone: true } });
     if (!customer) throw new NotFoundException('Customer not found');
@@ -26,8 +58,11 @@ export class StatementsService {
       this.prisma.paymentReceipt.findMany({ where: { invoice: { customerId }, shopId, receiptDate: { gte: start, lte: end } }, select: { id: true, receiptNumber: true, receiptDate: true, amount: true, method: true } }),
       this.prisma.creditNote.findMany({ where: { customerId, shopId, creditDate: { gte: start, lte: end }, status: { not: CreditNoteStatus.VOID } }, select: { id: true, creditNumber: true, creditDate: true, amount: true } }),
     ]);
-    const opening = Number(beforeInvoices._sum.totalValue ?? 0) - Number(beforePayments._sum.amount ?? 0) - Number(beforeCredits._sum?.amount ?? 0);
+    // Imported opening balances (E21) and their reversals: debit raises what the customer owes.
+    const ob = await this.openingBalanceRows({ customerId, shopId }, start, end, 'customer');
+    const opening = Number(beforeInvoices._sum.totalValue ?? 0) - Number(beforePayments._sum.amount ?? 0) - Number(beforeCredits._sum?.amount ?? 0) + ob.before;
     const rows: StatementRow[] = [
+      ...ob.rows,
       ...invoices.map((row) => ({ date: row.invoiceDate, type: 'INVOICE', reference: row.invoiceNumber, description: 'Sales invoice', debit: Number(row.totalValue), credit: 0, sourceId: row.id })),
       ...payments.map((row) => ({ date: row.receiptDate, type: 'PAYMENT', reference: row.receiptNumber, description: `Payment received${row.method ? ` · ${row.method}` : ''}`, debit: 0, credit: Number(row.amount), sourceId: row.id })),
       ...credits.map((row) => ({ date: row.creditDate, type: 'CREDIT_NOTE', reference: row.creditNumber, description: 'Credit note', debit: 0, credit: Number(row.amount), sourceId: row.id })),
@@ -49,7 +84,10 @@ export class StatementsService {
       this.prisma.supplierPayment.findMany({ where: { supplierBill: { supplierId }, shopId, paymentDate: { gte: start, lte: end } }, select: { id: true, paymentNumber: true, paymentDate: true, amount: true, method: true } }),
       this.prisma.supplierReturn.findMany({ where: { supplierId, shopId, returnDate: { gte: start, lte: end }, status: returned }, select: { id: true, returnNumber: true, returnDate: true, totalValue: true } }),
     ]);
-    const opening = Number(beforeBills._sum.totalValue ?? 0) - Number(beforePayments._sum.amount ?? 0) - Number(beforeReturns._sum?.totalValue ?? 0); const rows: StatementRow[] = [
+    // Imported opening payables (E21): a credit raises what is owed to the supplier.
+    const ob = await this.openingBalanceRows({ supplierId, shopId }, start, end, 'supplier');
+    const opening = Number(beforeBills._sum.totalValue ?? 0) - Number(beforePayments._sum.amount ?? 0) - Number(beforeReturns._sum?.totalValue ?? 0) + ob.before; const rows: StatementRow[] = [
+      ...ob.rows,
       ...bills.map((row) => ({ date: row.billDate, type: 'BILL', reference: row.billNumber, description: 'Supplier bill', debit: Number(row.totalValue), credit: 0, sourceId: row.id })),
       ...payments.map((row) => ({ date: row.paymentDate, type: 'PAYMENT', reference: row.paymentNumber, description: `Payment made${row.method ? ` · ${row.method}` : ''}`, debit: 0, credit: Number(row.amount), sourceId: row.id })),
       ...returns.map((row) => ({ date: row.returnDate, type: 'RETURN', reference: row.returnNumber, description: 'Purchase return', debit: 0, credit: Number(row.totalValue), sourceId: row.id })),

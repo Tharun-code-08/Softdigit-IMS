@@ -305,6 +305,27 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Organisation preferences, roles, and email setup.',
   },
   {
+    path: '/onboarding',
+    buildItems: (ctx) => [homeItem(ctx), { label: 'Get started' }],
+    subtitle: () => 'Set up your organisation, bring in your data and go live.',
+  },
+  {
+    path: '/onboarding/setup',
+    buildItems: (ctx) => [homeItem(ctx), { label: 'Get started', href: '/onboarding' }, { label: 'Setup' }],
+  },
+  {
+    path: '/onboarding/templates',
+    buildItems: (ctx) => [homeItem(ctx), { label: 'Get started', href: '/onboarding' }, { label: 'Industry templates' }],
+  },
+  {
+    path: '/imports',
+    buildItems: (ctx) => [homeItem(ctx), { label: 'Import centre' }],
+  },
+  {
+    path: '/imports/:id',
+    buildItems: (ctx) => [homeItem(ctx), { label: 'Import centre', href: '/imports' }, { label: 'Import' }],
+  },
+  {
     path: '/companies',
     buildItems: (ctx) => [homeItem(ctx), settingsItem(), { label: 'Organization' }],
     subtitle: () => 'Manage organisation details and registration.',

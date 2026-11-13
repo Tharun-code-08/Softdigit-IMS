@@ -23,6 +23,8 @@ export function ApplicationLauncher() {
     { label: 'Reports', description: 'Analysis, registers and exports', path: '/reports', icon: BarChart3, enabled: allowed.has('/reports') },
     { label: 'Approvals', description: 'Decisions, due dates and comments', path: '/approvals', icon: GitBranch, enabled: allowed.has('/approvals') },
     { label: 'Automation', description: 'Workflow rules and delivery insights', path: '/workflow-engine', icon: GitBranch, enabled: isOrgAdminUser(user) },
+    { label: 'Get started', description: 'Guided setup, industry templates and go-live checks', path: '/onboarding', icon: Settings, enabled: !!user?.permissions?.some((p) => p === '*' || p === 'onboarding:manage') },
+    { label: 'Data import', description: 'Import products, parties, opening stock and balances', path: '/imports', icon: Package, enabled: !!user?.permissions?.some((p) => p === '*' || p === 'data_import:read') },
     { label: 'Settings', description: 'Your organisation, locations and account', path: '/settings', icon: Settings, enabled: true },
   ].filter(app => app.enabled);
   return <>

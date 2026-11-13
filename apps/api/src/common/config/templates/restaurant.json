@@ -1,0 +1,176 @@
+{
+  "key": "restaurant",
+  "version": 1,
+  "schemaVersion": 1,
+  "metadata": {
+    "label": "Restaurant & Food Service",
+    "description": "For restaurants, cafes and cloud kitchens tracking ingredients, consumables and supplier purchases.",
+    "icon": "restaurant",
+    "industry": "Restaurant and food service",
+    "tags": [
+      "ingredients",
+      "kitchen",
+      "consumables",
+      "food"
+    ]
+  },
+  "compatibility": {
+    "minConfigSchemaVersion": 1
+  },
+  "configuration": {
+    "modules": {
+      "products": {
+        "enabled": true,
+        "config": {
+          "label": "Ingredients & Items"
+        }
+      },
+      "suppliers": {
+        "enabled": true
+      },
+      "purchase-orders": {
+        "enabled": true
+      },
+      "goods-receipts": {
+        "enabled": true
+      },
+      "goods-issues": {
+        "enabled": true
+      },
+      "storage-locations": {
+        "enabled": true
+      },
+      "reports": {
+        "enabled": true
+      },
+      "sales": {
+        "enabled": false
+      },
+      "rfqs": {
+        "enabled": false
+      },
+      "contracts": {
+        "enabled": false
+      },
+      "eway-bills": {
+        "enabled": false
+      }
+    }
+  },
+  "catalog": {
+    "businessTypes": [
+      "Restaurant",
+      "Cafe",
+      "Cloud kitchen",
+      "Catering"
+    ],
+    "categories": [
+      "Vegetables",
+      "Meat & seafood",
+      "Dairy",
+      "Dry stores",
+      "Beverages",
+      "Packaging",
+      "Cleaning supplies"
+    ],
+    "units": [
+      "KG",
+      "GM",
+      "LTR",
+      "ML",
+      "PCS",
+      "PKT",
+      "BOX",
+      "DOZ"
+    ],
+    "tax": {
+      "regime": "GST",
+      "defaultRate": 5,
+      "rates": [
+        0,
+        0.25,
+        3,
+        5,
+        12,
+        18,
+        28,
+        40
+      ]
+    },
+    "numbering": {
+      "PO": {
+        "prefix": "PO"
+      },
+      "GR": {
+        "prefix": "GRN"
+      },
+      "GI": {
+        "prefix": "ISS"
+      }
+    },
+    "paymentMethods": [
+      "Cash",
+      "UPI",
+      "Card"
+    ],
+    "importFormats": {
+      "PRODUCTS": [
+        "sku",
+        "name",
+        "category",
+        "unit",
+        "purchasePrice",
+        "sellingPrice",
+        "taxRate",
+        "reorderLevel",
+        "supplier"
+      ],
+      "SUPPLIERS": [
+        "code",
+        "name",
+        "contactPerson",
+        "email",
+        "phone",
+        "street",
+        "city",
+        "state",
+        "postalCode",
+        "taxId",
+        "paymentTerms"
+      ],
+      "CUSTOMERS": [
+        "code",
+        "name",
+        "email",
+        "phone",
+        "street",
+        "city",
+        "state",
+        "postalCode",
+        "taxId",
+        "creditLimit",
+        "paymentTerms"
+      ],
+      "OPENING_STOCK": [
+        "sku",
+        "store",
+        "quantity",
+        "unitCost",
+        "effectiveDate"
+      ],
+      "OPENING_BALANCES": [
+        "accountType",
+        "account",
+        "debit",
+        "credit",
+        "date",
+        "memo"
+      ]
+    },
+    "requiredModules": [
+      "products",
+      "suppliers",
+      "goods-receipts"
+    ]
+  }
+}
