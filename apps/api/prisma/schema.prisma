@@ -457,6 +457,7 @@ model Company {
   // Enterprise Configuration
   tenantModuleConfigs    TenantModuleConfig[]
   customFieldDefinitions CustomFieldDefinition[]
+  formDefinitions        FormDefinition[]
   userPreferences        UserPreference[]
   regionalSettings       TenantRegionalSettings?
   configVersions         ConfigVersion[]
@@ -4888,6 +4889,88 @@ model CustomFieldDefinition {
 
   @@unique([companyId, moduleKey, fieldKey])
   @@map("custom_field_definitions")
+}
+
+/// Versioned, tenant-owned form layout definition. Published versions are append-only.
+model FormDefinition {
+  id            String         @id @default(uuid()) @db.Uuid
+  companyId     String         @map("company_id") @db.Uuid
+  moduleKey     String         @map("module_key")
+  formKey       String         @map("form_key")
+  label         String
+  latestVersion Int            @default(0) @map("latest_version")
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  versions      FormVersion[]
+
+  @@unique([companyId, moduleKey, formKey])
+  @@index([companyId, moduleKey])
+  @@map("form_definitions")
+}
+
+model FormVersion {
+  id            String         @id @default(uuid()) @db.Uuid
+  definitionId  String         @map("definition_id") @db.Uuid
+  version       Int
+  status        String         @default("PUBLISHED")
+  schema        Json
+  publishedAt   DateTime?      @map("published_at") @db.Timestamptz(6)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  definition    FormDefinition @relation(fields: [definitionId], references: [id], onDelete: Cascade)
+  sections      FormSection[]
+  rules         FormRule[]
+
+  @@unique([definitionId, version])
+  @@index([definitionId, status, version])
+  @@map("form_versions")
+}
+
+model FormSection {
+  id         String      @id @default(uuid()) @db.Uuid
+  versionId  String      @map("version_id") @db.Uuid
+  sectionKey String      @map("section_key")
+  label      String
+  sortOrder  Int         @default(0) @map("sort_order")
+  layout     String      @default("section")
+  version    FormVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  fields     FormField[]
+
+  @@unique([versionId, sectionKey])
+  @@index([versionId, sortOrder])
+  @@map("form_sections")
+}
+
+model FormField {
+  id          String      @id @default(uuid()) @db.Uuid
+  sectionId   String      @map("section_id") @db.Uuid
+  fieldKey    String      @map("field_key")
+  width       Int         @default(12)
+  required    Boolean     @default(false)
+  readOnly    Boolean     @default(false) @map("read_only")
+  defaultValue Json?      @map("default_value")
+  validation  Json?
+  visibility  Json?
+  sortOrder   Int         @default(0) @map("sort_order")
+  section     FormSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@unique([sectionId, fieldKey])
+  @@index([sectionId, sortOrder])
+  @@map("form_fields")
+}
+
+model FormRule {
+  id         String      @id @default(uuid()) @db.Uuid
+  versionId  String      @map("version_id") @db.Uuid
+  ruleKey    String      @map("rule_key")
+  condition  Json
+  effect     Json
+  sortOrder  Int         @default(0) @map("sort_order")
+  version    FormVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@unique([versionId, ruleKey])
+  @@index([versionId, sortOrder])
+  @@map("form_rules")
 }
 
 model TenantModuleConfig {
