@@ -4,6 +4,9 @@ import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { clearLocalSession } from '@/lib/session-cleanup';
 import { disableBiometric } from '@/lib/biometric';
 import { unregisterCurrentDevice } from '@/lib/device-info';
+import { extractMfaChallenge, type MfaChallenge, type MfaFactor } from '@/lib/mfa';
+
+export type { MfaChallenge } from '@/lib/mfa';
 
 export async function bootstrapSession(): Promise<void> {
   const { accessToken, refreshToken, userJson } = await loadSession();
@@ -45,15 +48,40 @@ export async function bootstrapSession(): Promise<void> {
   useAuthStore.getState().setInitialized(true);
 }
 
-export async function loginWithCredentials(email: string, password: string, companyCode?: string): Promise<void> {
-  const res = await api.post('/auth/mobile/login', { email, password, companyCode });
-  const auth = extractMobileAuthPayload(res.data);
+export type LoginResult = { status: 'signed-in' } | { status: 'mfa-required'; challenge: MfaChallenge };
+
+async function storeSignedInSession(payload: unknown): Promise<void> {
+  const auth = extractMobileAuthPayload(payload);
   if (!auth) throw new Error('Unexpected login response');
   useAuthStore.getState().setSession(auth.accessToken, auth.refreshToken, auth.user);
   applyAccessToken(auth.accessToken);
   await saveSession(auth.accessToken, auth.refreshToken, JSON.stringify(auth.user));
   // Device + push registration runs from useNotificationSetup once the
   // authenticated app shell mounts (it needs a push token).
+}
+
+export async function loginWithCredentials(
+  email: string,
+  password: string,
+  companyCode?: string,
+): Promise<LoginResult> {
+  const res = await api.post('/auth/mobile/login', { email, password, companyCode });
+  const challenge = extractMfaChallenge(res.data);
+  if (challenge) return { status: 'mfa-required', challenge };
+  await storeSignedInSession(res.data);
+  return { status: 'signed-in' };
+}
+
+/**
+ * Finish a two-step sign-in with a 6-digit authenticator code or a backup code.
+ * The native route returns the refresh token in the body (no cookies).
+ */
+export async function completeMfaLogin(
+  challengeToken: string,
+  factor: MfaFactor,
+): Promise<void> {
+  const res = await api.post('/auth/mobile/mfa/login/verify', { challengeToken, ...factor });
+  await storeSignedInSession(res.data);
 }
 
 export async function logoutSession(): Promise<void> {
