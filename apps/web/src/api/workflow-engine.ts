@@ -155,7 +155,19 @@ export interface PolicyInput {
   condition: unknown;
   action: unknown;
 }
+export interface PolicyVocabulary {
+  scopes: Array<{ scope: string; facts: Array<{ name: string; type: string; values?: string[]; description: string }> }>;
+  comparators: string[];
+  groups: string[];
+  actions: Array<{ name: string; type: string; values?: string[]; description: string }>;
+  limits: { depth: number; branches: number; inValues: number };
+}
+export interface PolicyConflictResult { conflicts: Array<{ ruleIds: string[]; priority: number; explanation: string }>; precedence: string }
+export interface PolicySimulation { scope: string; facts: Record<string, unknown>; decision: { matched: string[]; action: Record<string, unknown> }; evaluatedRuleIds: string[] }
 export const listPolicies = async () => unwrap<Policy[]>(await apiClient.get('/workflow-engine/policies'));
+export const getPolicyVocabulary = async () => unwrap<PolicyVocabulary>(await apiClient.get('/workflow-engine/policy-vocabulary'));
+export const getPolicyConflicts = async (scope?: string) => unwrap<PolicyConflictResult>(await apiClient.get('/workflow-engine/policies/conflicts', { params: scope ? { scope } : {} }));
+export const simulatePolicy = async (body: { scope: string; facts: Record<string, unknown> }) => unwrap<PolicySimulation>(await apiClient.post('/workflow-engine/policies/simulate', body));
 export const createPolicy = async (body: PolicyInput) =>
   unwrap<Policy>(await apiClient.post('/workflow-engine/policies', body));
 export const updatePolicy = async (id: string, body: Partial<PolicyInput>) =>

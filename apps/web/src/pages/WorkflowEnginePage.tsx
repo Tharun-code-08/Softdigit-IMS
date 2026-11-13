@@ -271,11 +271,23 @@ function WorkflowTab() {
 function PoliciesTab() {
   const qc = useQueryClient();
   const policies = useQuery({ queryKey: ['wf', 'policies'], queryFn: wf.listPolicies });
+  const vocabulary = useQuery({ queryKey: ['wf', 'policy-vocabulary'], queryFn: wf.getPolicyVocabulary });
+  const conflicts = useQuery({ queryKey: ['wf', 'policy-conflicts'], queryFn: () => wf.getPolicyConflicts() });
   const [name, setName] = useState('');
   const [scope, setScope] = useState('dunning');
   const [priority, setPriority] = useState('100');
-  const [condition, setCondition] = useState('{ "fact": "amount", "op": "gt", "value": 100000 }');
-  const [action, setAction] = useState('{ "escalateAfterHours": 24, "priority": "CRITICAL" }');
+  const [group, setGroup] = useState<'all' | 'any' | 'not'>('all');
+  const [fact, setFact] = useState('amount');
+  const [op, setOp] = useState('gt');
+  const [value, setValue] = useState('100000');
+  const [actionName, setActionName] = useState('priority');
+  const [actionValue, setActionValue] = useState('CRITICAL');
+  const [simAmount, setSimAmount] = useState('100000');
+  const selectedScope = vocabulary.data?.scopes.find((s) => s.scope === scope);
+  const selectedFact = selectedScope?.facts.find((f) => f.name === fact) ?? selectedScope?.facts[0];
+  const effectiveFact = selectedFact?.name ?? fact;
+  const selectedAction = vocabulary.data?.actions.find((a) => a.name === actionName);
+  const simulation = useMutation({ mutationFn: () => wf.simulatePolicy({ scope, facts: { amount: Number(simAmount) } }) });
   const refresh = () => qc.invalidateQueries({ queryKey: ['wf', 'policies'] });
 
   const create = useMutation({
@@ -284,11 +296,11 @@ function PoliciesTab() {
         name,
         scope,
         priority: Number(priority),
-        condition: JSON.parse(condition),
-        action: JSON.parse(action),
+        condition: group === 'not' ? { not: { fact: effectiveFact, op, value: selectedFact?.type === 'number' ? Number(value) : value } } : { [group]: [{ fact: effectiveFact, op, value: selectedFact?.type === 'number' ? Number(value) : value }] },
+        action: { [actionName]: selectedAction?.type === 'integer' ? Number(actionValue) : selectedAction?.type === 'boolean' ? actionValue === 'true' : actionValue },
       }),
-    onSuccess: () => { toast.success('Policy created'); setName(''); refresh(); },
-    onError: (e: unknown) => toast.error(`Invalid policy: ${(e as Error).message}`),
+    onSuccess: () => { toast.success('Policy created'); setName(''); refresh(); void conflicts.refetch(); },
+    onError: () => toast.error('Invalid policy — check the selected vocabulary values'),
   });
   const toggle = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => wf.updatePolicy(id, { enabled }),
@@ -299,26 +311,62 @@ function PoliciesTab() {
   return (
     <div className="space-y-6">
       <Card>
-        <CardHeader><CardTitle>New policy (condition → action)</CardTitle></CardHeader>
+        <CardHeader><CardTitle>New policy (visual rule builder)</CardTitle></CardHeader>
         <CardContent className="space-y-3">
           <div className="flex gap-2">
             <Input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
             <select className="border rounded px-2 text-sm" value={scope} onChange={(e) => setScope(e.target.value)}>
-              {['dunning', 'notification', '*'].map((s) => <option key={s}>{s}</option>)}
+              {(vocabulary.data?.scopes ?? []).map((s) => <option key={s.scope}>{s.scope}</option>)}
             </select>
             <Input className="w-24" type="number" placeholder="Priority" value={priority} onChange={(e) => setPriority(e.target.value)} />
           </div>
-          <div className="grid md:grid-cols-2 gap-2">
-            <div>
-              <div className="text-xs text-muted-foreground mb-1">Condition (JSON)</div>
-              <textarea className="w-full border rounded p-2 text-xs font-mono h-24" value={condition} onChange={(e) => setCondition(e.target.value)} />
+          <div className="grid md:grid-cols-2 gap-3">
+            <div className="space-y-2 rounded border p-3">
+              <div className="text-sm font-medium">When</div>
+              <select className="border rounded px-2 text-sm w-full" value={group} onChange={(e) => setGroup(e.target.value as 'all' | 'any' | 'not')}>
+                <option value="all">ALL of these conditions</option><option value="any">ANY of these conditions</option><option value="not">NOT this condition</option>
+              </select>
+              <select className="border rounded px-2 text-sm w-full" value={fact} onChange={(e) => setFact(e.target.value)}>
+                {(selectedScope?.facts ?? []).map((f) => <option key={f.name} value={f.name}>{f.name} — {f.description}</option>)}
+              </select>
+              <select className="border rounded px-2 text-sm w-full" value={op} onChange={(e) => setOp(e.target.value)}>
+                {(vocabulary.data?.comparators ?? []).map((c) => <option key={c}>{c}</option>)}
+              </select>
+              {selectedFact?.type === 'enum' ? (
+                <select className="border rounded px-2 text-sm w-full" value={value} onChange={(e) => setValue(e.target.value)}>{(selectedFact.values ?? []).map((v) => <option key={v}>{v}</option>)}</select>
+              ) : <Input type="number" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Value" />}
             </div>
-            <div>
-              <div className="text-xs text-muted-foreground mb-1">Action (JSON)</div>
-              <textarea className="w-full border rounded p-2 text-xs font-mono h-24" value={action} onChange={(e) => setAction(e.target.value)} />
+            <div className="space-y-2 rounded border p-3">
+              <div className="text-sm font-medium">Then</div>
+              <select className="border rounded px-2 text-sm w-full" value={actionName} onChange={(e) => setActionName(e.target.value)}>
+                {(vocabulary.data?.actions ?? []).map((a) => <option key={a.name} value={a.name}>{a.name} — {a.description}</option>)}
+              </select>
+              {selectedAction?.type === 'enum' ? (
+                <select className="border rounded px-2 text-sm w-full" value={actionValue} onChange={(e) => setActionValue(e.target.value)}>{(selectedAction.values ?? []).map((v) => <option key={v}>{v}</option>)}</select>
+              ) : selectedAction?.type === 'boolean' ? (
+                <select className="border rounded px-2 text-sm w-full" value={actionValue} onChange={(e) => setActionValue(e.target.value)}><option value="true">true</option><option value="false">false</option></select>
+              ) : <Input type="number" value={actionValue} onChange={(e) => setActionValue(e.target.value)} placeholder="Value" />}
             </div>
           </div>
           <Button onClick={() => create.mutate()} disabled={!name || create.isPending}>Create policy</Button>
+          <p className="text-xs text-muted-foreground">Rules are evaluated server-side from the fixed vocabulary. Lower numeric priority wins when rules overlap.</p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Conflict check</CardTitle></CardHeader>
+        <CardContent className="space-y-2">
+          <p className="text-sm text-muted-foreground">{conflicts.data?.precedence}</p>
+          {conflicts.data?.conflicts.map((c) => <div key={c.ruleIds.join('-')} className="rounded border border-amber-300 bg-amber-50 p-2 text-sm">{c.explanation} <span className="font-mono">{c.ruleIds.join(', ')}</span></div>)}
+          {conflicts.data?.conflicts.length === 0 && <p className="text-sm text-muted-foreground">No conflicting rules detected.</p>}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Rule simulation</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex gap-2 items-center"><span className="text-sm">{scope} amount</span><Input className="w-40" type="number" value={simAmount} onChange={(e) => setSimAmount(e.target.value)} /><Button variant="outline" onClick={() => simulation.mutate()}>Simulate</Button></div>
+          {simulation.data && <div className="rounded border p-3 text-sm"><div>Matched rules: {simulation.data.decision.matched.length || 'none'}</div><div className="font-mono text-xs mt-1">{JSON.stringify(simulation.data.decision.action)}</div></div>}
         </CardContent>
       </Card>
 
