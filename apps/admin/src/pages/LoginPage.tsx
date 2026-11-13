@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { errorMessage } from '@/lib/api';
 import { authApi, type LoginResult } from '@/lib/platform-api';
+import { safeRedirectPath } from '@/lib/safe-redirect';
 import { useSession } from '@/lib/session';
 
 const input = 'w-full rounded-md border border-slate-300 px-3 py-2 focus:border-slate-500 focus:outline-none';
@@ -9,7 +10,8 @@ const input = 'w-full rounded-md border border-slate-300 px-3 py-2 focus:border-
 export function LoginPage() {
   const { accessToken, user, setSession } = useSession();
   const navigate = useNavigate();
-  const from = (useLocation().state as { from?: string } | null)?.from ?? '/tenants';
+  // Attacker-chosen (the URL the visitor arrived on): only a same-app path is followed.
+  const from = safeRedirectPath((useLocation().state as { from?: unknown } | null)?.from);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
