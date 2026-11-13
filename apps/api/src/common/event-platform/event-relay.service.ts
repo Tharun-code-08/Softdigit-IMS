@@ -43,6 +43,8 @@ function backoffSeconds(retryCount: number): number {
 function rowToEnvelope(row: OutboxRow): EventEnvelope {
   return {
     eventId: row.event_id,
+    deliveryAttempt: row.retry_count + 1,
+    maxDeliveryAttempts: MAX_RELAY_ATTEMPTS,
     eventType: row.event_type,
     eventVersion: row.event_version,
     aggregateType: row.aggregate_type,

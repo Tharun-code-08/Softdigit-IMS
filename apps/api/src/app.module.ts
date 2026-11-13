@@ -65,6 +65,8 @@ import { QueuesModule } from './common/queues/queues.module';
 import { QueueModule } from './common/queue/queue.module';
 import { UploadModule } from './common/upload/upload.module';
 import { ObservabilityModule } from './common/observability/observability.module';
+import { TenantUsageGuard } from './common/observability/tenant-usage.guard';
+import { MetricsMiddleware } from './common/observability/metrics.middleware';
 import { TenantConfigModule } from './common/config/config.module';
 import { ConfigAdminModule } from './modules/config-admin/config-admin.module';
 import { MeConfigModule } from './modules/me-config/me-config.module';
@@ -109,6 +111,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
 
 @Module({
   imports: [
+    CacheModule,
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: envFileCandidates.length > 0 ? envFileCandidates : ['.env'],
@@ -137,6 +140,8 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
       },
     }),
     BullModule.forRootAsync({
+      // Install tenant/correlation instrumentation before Bull binds process().
+      extraOptions: { manualRegistration: true },
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         connection: {
@@ -240,6 +245,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: TenantUsageGuard },
     { provide: APP_GUARD, useClass: SupportSessionGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
     // Runs after auth so req.user is known; expired plans become read-only.
@@ -258,6 +264,6 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     // Named wildcard: path-to-regexp v8 rejects a bare '*' (the braces keep it optional).
-    consumer.apply(RequestIdMiddleware).forRoutes('{*path}');
+    consumer.apply(RequestIdMiddleware, MetricsMiddleware).forRoutes('{*path}');
   }
 }

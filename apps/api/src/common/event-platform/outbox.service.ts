@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { TenantUsageService } from '../observability/tenant-usage.service';
 import { OutboxStatus, Prisma } from '@prisma/client';
 import { RequestContextStore } from '../context/request-context';
 import { DomainEventInput } from './event-envelope';
@@ -15,6 +16,7 @@ import { assertRegisteredAndValid } from './schema-registry';
  */
 @Injectable()
 export class OutboxService {
+  constructor(@Optional() private readonly usage?: TenantUsageService) {}
   /**
    * @param tx  The caller's Prisma transaction client. Passing the non-tx
    *            client works but forfeits atomicity — always pass the tx client.
@@ -46,6 +48,16 @@ export class OutboxService {
         status: OutboxStatus.PENDING,
       },
     });
+
+    if (this.usage) await this.usage.record({
+      companyId: input.companyId,
+      eventKey: `outbox:${eventId}`,
+      category: input.eventType.startsWith('connector.') ? 'integration' : input.eventType.startsWith('workflow.') ? 'workflow' : 'transaction',
+      metric: 'emitted_events',
+      dimensions: { jobType: input.eventType.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80) },
+      correlationId,
+      actorId: input.actorId ?? ctx?.userId ?? null,
+    }, tx);
 
     return eventId;
   }

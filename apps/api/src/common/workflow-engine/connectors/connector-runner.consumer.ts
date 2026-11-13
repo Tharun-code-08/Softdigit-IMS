@@ -76,7 +76,7 @@ export class ConnectorRunnerConsumer implements EventConsumer {
     private readonly prisma: PrismaService,
     private readonly actions: ActionRegistry,
     private readonly features: FeatureFlagsService,
-    @Inject(REDIS_CLIENT) private readonly redis: Pick<Redis, 'incr' | 'expire'>,
+    @Inject(REDIS_CLIENT) private readonly redis: Pick<Redis, 'eval'>,
   ) {}
 
   handles(eventType: string): boolean {
@@ -158,16 +158,15 @@ export class ConnectorRunnerConsumer implements EventConsumer {
     );
   }
 
-  /** Fixed one-minute window per company, shared across nodes through Redis. Redis down: let it through. */
+  /** Fixed one-minute window per company; increment and expiry are atomic. */
   private async withinRateLimit(companyId: string): Promise<boolean> {
     const key = `connector:rl:${companyId}:${Math.floor(Date.now() / 60_000)}`;
     try {
-      const n = await this.redis.incr(key);
-      if (n === 1) await this.redis.expire(key, 120);
+      const n = Number(await this.redis.eval("local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],120) end; return n", 1, key));
       return n <= connectorRateLimit();
-    } catch (err) {
-      this.logger.warn(`Connector rate limit unavailable (${(err as Error).message}); allowing`);
-      return true;
+    } catch {
+      this.logger.warn('Connector rate limit unavailable; deferring execution');
+      return false;
     }
   }
 }

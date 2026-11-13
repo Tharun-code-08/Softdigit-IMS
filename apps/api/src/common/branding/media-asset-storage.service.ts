@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { MediaAssetType } from '@prisma/client';
 import { StorageService } from '../storage/storage.service';
+import { randomUUID } from 'node:crypto';
 
 // sharp ships ESM declarations (default export) via `types` and CommonJS ones
 // (`export =`) via `exports`. TypeScript 5.9 (root: ts-jest, CI typecheck) and
@@ -75,7 +76,7 @@ export class MediaAssetStorageService {
       throw new BadRequestException('Asset scope is required');
     }
 
-    const prefix = type.toLowerCase();
+    const prefix = `${type.toLowerCase()}-${randomUUID()}`;
     const originalKey = `${basePath}/${prefix}-original.png`;
     const thumbKey = `${basePath}/${prefix}-thumb.webp`;
     const pdfKey = `${basePath}/${prefix}-pdf.png`;
@@ -85,9 +86,9 @@ export class MediaAssetStorageService {
     const pdf = await baseImage.png({ quality: 90 }).toBuffer();
     const thumb = await baseImage.resize(128, 128, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
 
-    await this.storage.writeBuffer(originalKey, original, { contentType: 'image/png' });
-    await this.storage.writeBuffer(pdfKey, pdf, { contentType: 'image/png' });
-    await this.storage.writeBuffer(thumbKey, thumb, { contentType: 'image/webp' });
+    await this.storage.writeBuffer(originalKey, original, { contentType: 'image/png', companyId: scope.companyId ?? undefined });
+    await this.storage.writeBuffer(pdfKey, pdf, { contentType: 'image/png', companyId: scope.companyId ?? undefined });
+    await this.storage.writeBuffer(thumbKey, thumb, { contentType: 'image/webp', companyId: scope.companyId ?? undefined });
 
     return {
       assetKey: originalKey,

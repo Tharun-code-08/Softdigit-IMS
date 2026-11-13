@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Job } from 'bullmq';
 import { PrismaService } from '../../prisma/prisma.service';
+import { redactSensitive } from '../utils/redact';
 
 /**
  * Records terminal BullMQ job failures (after all retries exhausted) to a
@@ -30,7 +31,7 @@ export class JobFailureService {
         where: {
           queue,
           jobId: job.id ? String(job.id) : null,
-          errorMsg: error?.message?.slice(0, 2000) ?? null,
+          errorMsg: this.diagnostic(error?.message)?.slice(0, 2000) ?? null,
           failedAt: { gte: new Date(Date.now() - 60_000) },
         },
         select: { id: true },
@@ -45,14 +46,14 @@ export class JobFailureService {
           jobId: job.id ? String(job.id) : null,
           data: this.toJsonSafe(job.data),
           errorName: error?.name?.slice(0, 200) ?? null,
-          errorMsg: error?.message?.slice(0, 2000) ?? null,
-          stack: error?.stack?.slice(0, 8000) ?? null,
+          errorMsg: this.diagnostic(error?.message)?.slice(0, 2000) ?? null,
+          stack: this.diagnostic(error?.stack)?.slice(0, 8000) ?? null,
           attempts: job.attemptsMade ?? 0,
         },
       });
-    } catch (writeErr) {
+    } catch {
       this.logger.error(
-        `Failed to persist DLQ row for queue=${queue} job=${job.id}: ${(writeErr as Error)?.message ?? 'unknown'}`,
+        `Failed to persist DLQ row for queue=${queue} job=${job.id}: storage unavailable`,
       );
     }
   }
@@ -60,9 +61,15 @@ export class JobFailureService {
   private toJsonSafe(value: unknown): Prisma.InputJsonValue | undefined {
     if (value === null || value === undefined) return undefined;
     try {
-      return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+      return JSON.parse(JSON.stringify(redactSensitive(value))) as Prisma.InputJsonValue;
     } catch {
       return undefined;
     }
+  }
+
+  private diagnostic(value?: string): string | undefined {
+    if (!value) return value;
+    if (/(?:bearer|basic)\s+\S+|[?&](?:access_token|token|api_key|signature)=|https?:\/\/[^\s/@]+:[^\s/@]+@/i.test(value)) return '[REDACTED]';
+    return redactSensitive(value);
   }
 }

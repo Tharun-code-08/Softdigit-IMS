@@ -1,0 +1,59 @@
+name: Tenant usage accounting
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: tenant-usage-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  accounting:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: e20_test
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres -d e20_test" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://e20_test:e20_test@127.0.0.1:5432/e20_test
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: 6379
+      E20_ISOLATED_REDIS: 'true'
+      TENANT_CONTEXT_MODE: strict
+      NODE_ENV: test
+      JWT_SECRET: ci_e20_jwt_secret_at_least_32_characters
+      REFRESH_SECRET: ci_e20_refresh_secret_at_least_32_characters
+      COOKIE_SECRET: ci_e20_cookie_secret_at_least_32_characters
+      MAIL_TRANSPORT: json
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Create RLS-enforced database owner
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d e20_test -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE e20_test LOGIN PASSWORD 'e20_test' NOSUPERUSER NOBYPASSRLS;
+          ALTER DATABASE e20_test OWNER TO e20_test;
+          ALTER SCHEMA public OWNER TO e20_test;
+          SQL
+      - run: npx prisma generate && npx prisma migrate deploy
+        working-directory: apps/api
+      - name: Real PostgreSQL accounting, concurrency and RLS
+        run: npm run test:e2e --workspace api -- --runInBand --testPathPatterns tenant-usage
+      - name: JWT HTTP, multipart quota and atomic Redis rate integration
+        run: npm run test:e2e:usage --workspace api

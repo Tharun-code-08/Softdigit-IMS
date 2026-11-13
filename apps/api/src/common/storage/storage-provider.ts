@@ -1,4 +1,6 @@
 export type StorageWriteOptions = {
+  /** Server-resolved scope, never accepted from an unvalidated upload body. */
+  companyId?: string;
   contentType?: string;
   cacheControl?: string;
 };
@@ -15,6 +17,9 @@ export type StoragePublicUrlOptions = {
 };
 
 export interface StorageProvider {
+  listObjects?(cursor?: string, limit?: number): Promise<{ keys: string[]; nextCursor?: string }>;
+  /** Streaming integrity inspection for accounting reconciliation, without payload exposure. */
+  inspectObject?(assetKey: string): Promise<{ bytes: number; checksum: string } | null>;
   // Write buffer to storage
   writeBuffer(assetKey: string, buffer: Buffer, options?: StorageWriteOptions): Promise<StorageWriteResult>;
 

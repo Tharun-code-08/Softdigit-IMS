@@ -12,6 +12,8 @@ import { VersionsPage } from '@/pages/config/VersionsPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { TenantDetailPage } from '@/pages/TenantDetailPage';
 import { TenantsPage } from '@/pages/TenantsPage';
+import { UsagePage } from '@/pages/UsagePage';
+import { NoisyTenantsPage } from '@/pages/NoisyTenantsPage';
 
 export function App() {
   return (
@@ -21,6 +23,7 @@ export function App() {
       <Route element={<RequirePlatformAdmin />}>
         <Route element={<Layout />}>
           <Route path="/tenants" element={<TenantsPage />} />
+          <Route path="/usage" element={<NoisyTenantsPage />} />
           <Route path="/tenants/:companyId" element={<TenantLayout />}>
             <Route index element={<TenantDetailPage />} />
             <Route path="modules" element={<ModulesPage />} />
@@ -29,6 +32,7 @@ export function App() {
             <Route path="publish" element={<PublishPage />} />
             <Route path="versions" element={<VersionsPage />} />
             <Route path="effective" element={<EffectivePage />} />
+            <Route path="usage" element={<UsagePage />} />
           </Route>
         </Route>
       </Route>

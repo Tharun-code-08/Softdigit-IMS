@@ -3,6 +3,7 @@ import { Queue, QueueEvents, Worker } from 'bullmq';
 import * as crypto from 'crypto';
 import { QueueConfig } from './queue.config';
 import { QueueName, QUEUE_CONFIG, JobPayload, getQueueForDocumentType } from './job-types';
+import { RequestContextStore } from '../context/request-context';
 
 @Injectable()
 export class QueueService implements OnModuleInit, OnModuleDestroy {
@@ -108,7 +109,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
 
     const job = await queue.add(
       payload.documentType,
-      payload,
+      { ...payload, correlationId: RequestContextStore.getRequestId() ?? payload.correlationId },
       {
         attempts: jobConfig.attempts,
         backoff: jobConfig.backoff,

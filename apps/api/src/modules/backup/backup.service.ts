@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
@@ -31,6 +32,7 @@ import { GoogleDriveService } from './google-drive.service';
 import { TenantBackupService } from './tenant-backup.service';
 import { MailService } from '../../common/mail/mail.service';
 import { isEncryptedBackup } from './backup-crypto';
+import { TenantStorageService } from '../../common/observability/tenant-storage.service';
 
 @Injectable()
 export class BackupService {
@@ -46,6 +48,7 @@ export class BackupService {
     private readonly config: ConfigService,
     private readonly audit: AuditService,
     @InjectQueue(BACKUP_QUEUE) private readonly backupQueue: Queue,
+    @Optional() private readonly storageAccounting?: TenantStorageService,
   ) {}
 
   /**
@@ -58,6 +61,18 @@ export class BackupService {
 
   private backupDir() {
     return this.config.get<string>('BACKUP_STORAGE_DIR', './storage/backups');
+  }
+
+  private async writeAccountedBackup(companyId: string, key: string, buffer: Buffer) {
+    const dir = this.backupDir(); const storagePath = path.join(dir, key);
+    let wrote = false;
+    const write = async () => { await fs.mkdir(path.dirname(storagePath), { recursive: true }); await fs.writeFile(storagePath, buffer, { mode: 0o600, flag: 'wx' }); wrote = true; };
+    if (this.storageAccounting) await this.storageAccounting.store(companyId, TenantStorageService.localKind('backups', dir), key, buffer, write, async () => {
+      if (!wrote) throw new Error('Uncertain backup file creation; retain accounting until inspection');
+      try { await fs.unlink(storagePath); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    });
+    else await write();
+    return storagePath;
   }
 
   private featureEnabled() {
@@ -251,9 +266,8 @@ export class BackupService {
     const dir = this.backupDir();
     await fs.mkdir(dir, { recursive: true });
     const fileName = `manual-${companyId.slice(0, 8)}-${randomUUID()}.imsbackup`;
-    const storagePath = path.join(dir, fileName);
     const buffer = this.tenantBackup.serializeBackup(payload);
-    await fs.writeFile(storagePath, buffer, { mode: 0o600, flag: 'wx' });
+    const storagePath = await this.writeAccountedBackup(companyId, `tenant-${companyId}/${fileName}`, buffer);
     const artifact = await this.prisma.backupArtifact.create({
       data: {
         companyId,
@@ -404,11 +418,12 @@ export class BackupService {
     fileName: string;
     driveFileId?: string;
   }) {
+    if (path.basename(args.fileName) !== args.fileName || !isEncryptedBackup(args.buffer)) throw new BadRequestException('Backup artifacts must use safe filenames and authenticated encryption');
+    const existing = await this.prisma.backupArtifact.findFirst({ where: { companyId: args.companyId, backupJobId: args.backupJobId } });
+    if (existing) { await this.verifyArtifact(existing); return existing; }
     const dir = this.backupDir();
     await fs.mkdir(dir, { recursive: true });
-    const storagePath = path.join(dir, args.fileName);
-    if (path.basename(args.fileName) !== args.fileName || !isEncryptedBackup(args.buffer)) throw new BadRequestException('Backup artifacts must use safe filenames and authenticated encryption');
-    await fs.writeFile(storagePath, args.buffer, { mode: 0o600, flag: 'wx' });
+    const storagePath = await this.writeAccountedBackup(args.companyId, `tenant-${args.companyId}/${args.fileName}`, args.buffer);
     return this.prisma.backupArtifact.create({
       data: {
         companyId: args.companyId,
@@ -422,6 +437,11 @@ export class BackupService {
         schemaVersion: BACKUP_SCHEMA_VERSION,
       },
     });
+  }
+
+  async existingJobArtifact(companyId: string, backupJobId: string) {
+    const artifact = await this.prisma.backupArtifact.findFirst({ where: { companyId, backupJobId } });
+    return artifact ? { artifact, buffer: await this.verifyArtifact(artifact) } : null;
   }
 
   async getBackupJob(user: RequestUser, jobId: string) {
