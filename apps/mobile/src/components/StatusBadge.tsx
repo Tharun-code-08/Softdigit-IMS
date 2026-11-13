@@ -1,6 +1,5 @@
 import { Pressable } from 'react-native';
 import { Badge } from './ui';
-import { colors } from '@/theme';
 
 type BadgeTone = 'default' | 'success' | 'warning' | 'danger' | 'info' | 'primary';
 

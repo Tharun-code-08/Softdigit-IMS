@@ -6,7 +6,6 @@ export type DeepLink = {
 };
 
 export function getDeepLinkFromNotification(data: Record<string, string>): DeepLink | null {
-  const entityType = data.entityType;
   const entityId = data.entityId;
   const type = data.type;
 

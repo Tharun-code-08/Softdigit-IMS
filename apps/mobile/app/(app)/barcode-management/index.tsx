@@ -1,12 +1,12 @@
-import { useMemo, useState } from 'react';
-import { FlatList, RefreshControl, View, StyleSheet, Alert, Pressable, Text } from 'react-native';
+import { useState } from 'react';
+import { FlatList, RefreshControl, View, StyleSheet, Alert, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { PermissionGate } from '@/components/PermissionGate';
 import { SearchBar } from '@/components/SearchBar';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { useBarcodeList, useDeleteBarcode } from '@/hooks/use-barcodes';
-import { Screen, Title, ListRow, EmptyState, Badge, Muted, colors } from '@/components/ui';
+import { Screen, Title, ListRow, EmptyState, Badge, colors } from '@/components/ui';
 import { spacing } from '@/theme';
 
 export default function BarcodeManagementScreen() {
@@ -21,11 +21,6 @@ export default function BarcodeManagementScreen() {
 
   const deleteBarcode = useDeleteBarcode();
 
-  const handleClearSearch = () => {
-    setSearch('');
-    setPage(1);
-  };
-
   const confirmDelete = (item: any) => {
     Alert.alert(
       'Delete barcode mapping',
@@ -39,7 +34,7 @@ export default function BarcodeManagementScreen() {
             try {
               await deleteBarcode.mutateAsync(item.id);
               refetch();
-            } catch (e) {
+            } catch {
               Alert.alert('Error', 'Failed to delete barcode mapping.');
             }
           },

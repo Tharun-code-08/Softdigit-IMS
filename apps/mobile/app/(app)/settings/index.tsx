@@ -8,7 +8,7 @@ import { logoutSession } from '@/lib/session';
 import { hasPermission } from '@/lib/permissions';
 import { Screen, Title, Subtitle, Card, Muted, Button } from '@/components/ui';
 import { DetailField } from '@/components/DetailField';
-import { colors, spacing } from '@/theme';
+import { spacing } from '@/theme';
 
 export default function SettingsScreen() {
   const user = useAuthStore((s) => s.user);

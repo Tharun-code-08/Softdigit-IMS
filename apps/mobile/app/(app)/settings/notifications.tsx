@@ -60,7 +60,7 @@ export default function NotificationPreferencesScreen() {
     try {
       await SecureStore.setItemAsync('notification_preferences', JSON.stringify(preferences));
       Alert.alert('Success', 'Notification preferences saved');
-    } catch (err) {
+    } catch {
       Alert.alert('Error', 'Could not save preferences');
     }
   }

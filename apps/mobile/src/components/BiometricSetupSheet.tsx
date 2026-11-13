@@ -36,7 +36,7 @@ export function BiometricSetupSheet({ visible, companyCode, email, password, onC
         Alert.alert('Not enabled', 'Biometric login was not turned on. You can enable it at your next sign-in.');
       }
       onComplete();
-    } catch (err) {
+    } catch {
       Alert.alert('Error', 'Could not enable biometric login. Try again later.');
       onComplete();
     }

@@ -7,6 +7,11 @@ import { bootstrapSession } from '@/lib/session';
 import { asyncStoragePersister, queryClient } from '@/lib/query-client';
 import { useAuthStore } from '@/store/authStore';
 import { colors } from '@/theme';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { installGlobalErrorHandlers } from '@/lib/error-reporting';
+
+// Before anything renders, so errors during startup are captured too.
+installGlobalErrorHandlers();
 
 const PERSISTED_KEYS = ['dashboard', 'products', 'alerts', 'shops'];
 
@@ -40,11 +45,14 @@ export default function RootLayout() {
       }}
     >
       <StatusBar style="dark" />
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="index" />
-        <Stack.Screen name="(auth)/login" />
-        <Stack.Screen name="(app)" />
-      </Stack>
+      {/* Catches render errors on the sign-in screens and anything the (app) boundary misses. */}
+      <ErrorBoundary>
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="index" />
+          <Stack.Screen name="(auth)/login" />
+          <Stack.Screen name="(app)" />
+        </Stack>
+      </ErrorBoundary>
     </PersistQueryClientProvider>
   );
 }
