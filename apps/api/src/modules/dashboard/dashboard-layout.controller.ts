@@ -3,7 +3,9 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { DashboardLayoutService } from './dashboard-layout.service';
+import { RequiresModule } from '../../common/config/requires-module.decorator';
 
+@RequiresModule('dashboard')
 @Controller('dashboard/layout')
 export class DashboardLayoutController {
   constructor(private readonly layouts: DashboardLayoutService) {}
