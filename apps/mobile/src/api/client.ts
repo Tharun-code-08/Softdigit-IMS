@@ -90,7 +90,11 @@ function requestHadAuthorization(config: InternalAxiosRequestConfig | undefined)
 
 function isPublicAuthEndpoint(config: InternalAxiosRequestConfig | undefined): boolean {
   const path = `${config?.baseURL ?? ''}${config?.url ?? ''}`;
-  return path.includes('/auth/mobile/login') || path.includes('/auth/mobile/refresh');
+  return (
+    path.includes('/auth/mobile/login') ||
+    path.includes('/auth/mobile/refresh') ||
+    path.includes('/auth/mobile/mfa/login/verify')
+  );
 }
 
 function setRequestAuthorization(config: InternalAxiosRequestConfig | undefined, accessToken: string) {
