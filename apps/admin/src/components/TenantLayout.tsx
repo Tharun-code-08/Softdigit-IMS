@@ -13,6 +13,9 @@ const TABS: [string, string][] = [
   ['versions', 'Versions'],
   ['effective', 'Effective config'],
   ['usage', 'Usage'],
+  ['approval-chain', 'Approval chain'],
+  ['policies', 'Policies'],
+  ['features', 'Feature flags'],
 ];
 
 export function TenantLayout() {
