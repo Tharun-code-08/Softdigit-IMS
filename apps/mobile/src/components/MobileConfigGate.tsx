@@ -1,20 +1,41 @@
 import { type ReactNode, useEffect } from 'react';
 import { usePathname } from 'expo-router';
-import { View, Text } from 'react-native';
 import { routeModule, useMobileConfig } from '@/hooks/use-mobile-config';
 import { syncWarehouseQueue } from '@/lib/warehouse-queue';
+import { EmptyState, Screen } from '@/components/ui';
 
 export function MobileConfigGate({ children }: { children: ReactNode }) {
   const query = useMobileConfig();
   const path = usePathname();
   const module = routeModule(path);
-  const status = (query.error as { response?: { status?: number } } | null)?.response?.status;
+  const response = (query.error as { response?: { status?: number } } | null)?.response;
   useEffect(() => {
     const sync = () => { void syncWarehouseQueue().catch(() => undefined); };
     sync();
     const timer = setInterval(sync, 15000);
     return () => clearInterval(timer);
   }, []);
-  if (module && ([401, 403].includes(status ?? 0) || !query.data?.modules[module]?.usable)) return <View><Text>{query.isPending ? 'Loading configuration…' : 'This module is unavailable for your account.'}</Text></View>;
+
+  if (!module) return <>{children}</>;
+  if (response && [401, 403].includes(response.status ?? 0)) return <Blocked />;
+  if (query.data) return query.data.modules[module]?.usable ? <>{children}</> : <Blocked />;
+  if (query.isPending && query.fetchStatus === 'fetching') {
+    return (
+      <Screen>
+        <EmptyState icon="hourglass-outline" message="Loading…" />
+      </Screen>
+    );
+  }
+  // The config could not be loaded and none is saved (for example offline on a
+  // fresh install). The API still enforces modules, so let the screen render:
+  // it shows its own offline state, and receipts/issues can still be queued.
   return <>{children}</>;
+}
+
+function Blocked() {
+  return (
+    <Screen>
+      <EmptyState icon="lock-closed-outline" message="This module is not available for your account." />
+    </Screen>
+  );
 }

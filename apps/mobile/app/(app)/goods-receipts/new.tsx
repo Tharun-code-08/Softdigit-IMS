@@ -519,9 +519,22 @@ export default function NewGoodsReceiptScreen() {
               {!shopId ? (
                 <EmptyState message="Select a shop first." />
               ) : productSearch.trim().length === 0 ? null : (productsQuery.data?.items ?? []).length === 0 ? (
-                <EmptyState message={productsQuery.isLoading ? 'Loading…' : 'No products.'} />
+                <EmptyState
+                  message={
+                    productsQuery.isLoading
+                      ? 'Loading…'
+                      : productsQuery.data?.fromSaved
+                        ? 'Offline — no product saved on this device matches.'
+                        : productsQuery.isError
+                          ? 'Could not search products.'
+                          : 'No products.'
+                  }
+                />
               ) : (
                 <View>
+                  {productsQuery.data?.fromSaved ? (
+                    <Muted style={{ marginBottom: 8 }}>Offline — showing products saved on this device.</Muted>
+                  ) : null}
                   {(productsQuery.data?.items ?? []).map((item) => (
                     <Pressable key={item.id} onPress={() => addLine(item)} style={styles.productPick}>
                       <ProductImage uri={item.thumbnailUrl} category={item.category} size={36} />

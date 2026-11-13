@@ -1,7 +1,14 @@
 import type { ExpoConfig } from 'expo/config';
 
-// usesCleartextTraffic isn't in the ExpoConfig type but is supported at runtime
-const config = {
+// Default to the production API so shipped/EAS builds work without a .env
+// (EXPO_PUBLIC_API_URL in .env overrides this for local dev against localhost).
+const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'https://softdigitconsulting.com';
+
+// http:// API URLs (LAN IP or 10.0.2.2) are for dev/preview builds only;
+// EAS production builds must talk to the HTTPS API.
+const allowCleartext = apiUrl.startsWith('http://') && process.env.EAS_BUILD_PROFILE !== 'production';
+
+const config: ExpoConfig = {
   name: 'SoftdigitIMS',
   slug: 'retail-ims-mobile',
   owner: 'tharuncode',
@@ -28,9 +35,6 @@ const config = {
   },
   android: {
     package: 'com.softdigit.retailims',
-    // http:// API URLs (LAN IP or 10.0.2.2) are for dev/preview builds only;
-    // EAS production builds must talk to the HTTPS API.
-    usesCleartextTraffic: process.env.EAS_BUILD_PROFILE !== 'production',
     // Used by local builds; EAS manages it remotely (eas.json appVersionSource).
     versionCode: 1,
     adaptiveIcon: {
@@ -70,6 +74,7 @@ const config = {
         color: '#2D2BB8',
       },
     ],
+    ['./plugins/with-cleartext-traffic', { enabled: allowCleartext }],
   ],
   experiments: {
     typedRoutes: true,
@@ -78,13 +83,11 @@ const config = {
     enabled: false,
   },
   extra: {
-    // Default to the production API so shipped/EAS builds work without a .env
-    // (EXPO_PUBLIC_API_URL in .env overrides this for local dev against localhost).
-    apiUrl: process.env.EXPO_PUBLIC_API_URL ?? 'https://softdigitconsulting.com',
+    apiUrl,
     eas: {
       projectId: '4b48c460-018d-41ec-bd1b-29e0a752bbff',
     },
   },
 };
 
-export default config as ExpoConfig;
+export default config;
