@@ -2,6 +2,8 @@ import zlib from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('expo-router', () => ({ router: { push: vi.fn() } }));
+vi.mock('@/api/client', () => ({ api: {} }));
+vi.mock('@/hooks/use-mobile-config', () => ({ useMobileConfig: () => ({ data: undefined }) }));
 
 import { unwrapData, extractApiError } from './envelope';
 import { parseQuantity } from './quantity';
@@ -10,6 +12,7 @@ import { hasPermission } from './permissions';
 import { getDeepLinkFromNotification } from './deep-linking';
 import { isValidDateString, localDateString } from './local-date';
 import type { AuthUser } from '@/store/authStore';
+import { invoiceBalance } from '@/hooks/use-master-data';
 
 const user = (over: Partial<AuthUser> = {}): AuthUser => ({
   id: 'u1',
@@ -98,6 +101,16 @@ describe('local dates', () => {
     expect(isValidDateString('2026-13-01')).toBe(false);
     expect(isValidDateString('30/06/2027')).toBe(false);
     expect(isValidDateString('')).toBe(false);
+  });
+});
+
+describe('invoiceBalance', () => {
+  it('is the total less payments and credits', () => {
+    expect(invoiceBalance({ totalValue: 900, paidValue: 300, creditedValue: 100 })).toBe(500);
+    expect(invoiceBalance({ totalValue: 900, paidValue: 0 })).toBe(900);
+  });
+  it('never goes negative when an invoice is overpaid', () => {
+    expect(invoiceBalance({ totalValue: 900, paidValue: 1000 })).toBe(0);
   });
 });
 
