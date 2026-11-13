@@ -14,5 +14,6 @@ export const features = {
   mobileStockCount: false,
   mobilePdfExport: true,
   mobileGlobalSearch: true,
+  mobileApprovals: true,
   mobileOfflineCache: true,
 } as const;

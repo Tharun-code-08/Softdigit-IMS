@@ -1,7 +1,11 @@
-import { Stack } from 'expo-router';
+import { Redirect, Stack } from 'expo-router';
+import { features } from '@/lib/feature-flags';
 import { colors } from '@/theme';
 
 export default function SearchLayout() {
+  // The drawer hides this module, but links and router.push could still reach it.
+  if (!features.mobileGlobalSearch) return <Redirect href="/(app)/(tabs)" />;
+
   return (
     <Stack
       screenOptions={{

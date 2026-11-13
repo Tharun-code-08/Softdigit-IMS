@@ -62,18 +62,31 @@ export default function NewGoodsIssueScreen() {
     if (lockedShopId) setShopId(lockedShopId);
   }, [lockedShopId]);
 
-  function addLine(product: { id: string; productCode: string; description: string; uom: string }) {
-    if (lines.some((l) => l.productId === product.id)) return;
-    setLines((prev) => [
-      ...prev,
-      {
-        productId: product.id,
-        label: `${product.productCode} — ${product.description}`,
-        quantity: '1',
-        uom: product.uom,
-      },
-    ]);
+  /** Adding a product that is already on the issue bumps its quantity (same as goods receipts). */
+  function addLine(
+    product: { id: string; productCode: string; description: string; uom: string },
+  ): 'added' | 'incremented' {
+    const outcome = lines.some((l) => l.productId === product.id) ? 'incremented' : 'added';
+    setLines((prev) => {
+      if (prev.some((l) => l.productId === product.id)) {
+        return prev.map((l) =>
+          l.productId === product.id
+            ? { ...l, quantity: String((parseQuantity(l.quantity) || 0) + 1) }
+            : l,
+        );
+      }
+      return [
+        ...prev,
+        {
+          productId: product.id,
+          label: `${product.productCode} — ${product.description}`,
+          quantity: '1',
+          uom: product.uom,
+        },
+      ];
+    });
     setProductSearch('');
+    return outcome;
   }
 
   function flashScannerStatus(message: string, tone: 'success' | 'error' | 'info') {
@@ -93,8 +106,13 @@ export default function NewGoodsIssueScreen() {
         setUnknownBarcodePolicy(result.policy ?? 'ASK');
         return;
       }
-      addLine(result.product);
-      flashScannerStatus(`✓ ${result.product.productCode} added`, 'success');
+      const outcome = addLine(result.product);
+      flashScannerStatus(
+        outcome === 'incremented'
+          ? `✓ ${result.product.productCode} quantity +1`
+          : `✓ ${result.product.productCode} added`,
+        'success',
+      );
     } catch (e) {
       // Close scanner so the error is visible in the form.
       setScannerOpen(false);

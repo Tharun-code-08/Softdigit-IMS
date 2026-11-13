@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { FlatList, RefreshControl, View, Pressable, StyleSheet, Alert } from 'react-native';
+import { FlatList, View, Pressable, StyleSheet, Alert } from 'react-native';
 import { Link } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen, Card, Muted, Subtitle, Badge, Button, EmptyState, Title } from '@/components/ui';
@@ -27,7 +27,6 @@ export default function NotificationsScreen() {
     filterNotifications,
   } = useNotifications();
   const [filter, setFilter] = useState<FilterType>('all');
-  const [refreshing, setRefreshing] = useState(false);
 
   const filtered = useMemo(() => {
     switch (filter) {
@@ -43,11 +42,6 @@ export default function NotificationsScreen() {
         return notifications;
     }
   }, [filter, notifications, filterNotifications]);
-
-  function onRefresh() {
-    setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 1000);
-  }
 
   async function onNotificationPress(id: string, isRead: boolean) {
     if (!isRead) {
@@ -169,8 +163,6 @@ export default function NotificationsScreen() {
               </Card>
             </Pressable>
           )}
-          scrollEnabled={false}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         />
       )}
     </Screen>

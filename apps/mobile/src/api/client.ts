@@ -1,7 +1,8 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios';
 import Constants from 'expo-constants';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
-import { clearSession, saveSession } from '@/lib/secure-storage';
+import { saveSession } from '@/lib/secure-storage';
+import { clearLocalSession } from '@/lib/session-cleanup';
 
 export function getApiOrigin(): string {
   const configured =
@@ -145,13 +146,22 @@ api.interceptors.response.use(
           });
         }
         const newToken = await refreshPromise;
-        if (!newToken) throw new Error('Refresh failed');
-        setRequestAuthorization(original, newToken);
-        return api.request(original);
-      } catch {
+        if (newToken) {
+          setRequestAuthorization(original, newToken);
+          return api.request(original);
+        }
+        // No refresh token, or the server answered without a session.
         applyAccessToken(null);
-        useAuthStore.getState().clear();
-        await clearSession();
+        await clearLocalSession();
+      } catch (refreshError) {
+        // Only a rejected refresh token signs the user out. Offline, a timeout
+        // or a server error keeps the session so work can resume once the
+        // connection is back (same rule as bootstrapSession).
+        const refreshStatus = (refreshError as { response?: { status?: number } }).response?.status;
+        if (refreshStatus === 401 || refreshStatus === 403) {
+          applyAccessToken(null);
+          await clearLocalSession();
+        }
       }
     }
     return Promise.reject(error);

@@ -25,8 +25,7 @@ const SECTIONS: { title: string; items: DrawerItem[] }[] = [
     title: 'Overview',
     items: [
       { label: 'Dashboard', icon: 'home-outline', route: '/(app)/(tabs)' },
-      // The Approval Inbox screen still shows sample data; it is hidden until it
-      // is wired to /approvals.
+      { label: 'Approvals', icon: 'checkmark-done-outline', route: '/approvals', feature: 'mobileApprovals' },
     ],
   },
   {

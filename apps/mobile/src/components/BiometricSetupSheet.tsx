@@ -26,8 +26,15 @@ export function BiometricSetupSheet({ visible, companyCode, email, password, onC
         return;
       }
 
-      await saveBiometricCredentials(companyCode, email, password);
-      Alert.alert('Biometric enabled', `You can now use ${methods[0]} to log in.`);
+      const saved = await saveBiometricCredentials(companyCode, email, password);
+      if (saved) {
+        Alert.alert(
+          'Biometric enabled',
+          `You can now use ${methods[0]} to log in. Signing out turns this off again.`,
+        );
+      } else {
+        Alert.alert('Not enabled', 'Biometric login was not turned on. You can enable it at your next sign-in.');
+      }
       onComplete();
     } catch (err) {
       Alert.alert('Error', 'Could not enable biometric login. Try again later.');

@@ -36,7 +36,7 @@ export default function AppLayout() {
           }}
         >
           <Drawer.Screen name="(tabs)" options={{ title: 'Home' }} />
-          <Drawer.Screen name="approvals" options={{ title: 'Approval Inbox' }} />
+          <Drawer.Screen name="approvals" options={{ title: 'Approval Inbox', headerShown: true }} />
           <Drawer.Screen name="purchase-orders" options={{ drawerItemStyle: { display: 'none' } }} />
           <Drawer.Screen name="goods-receipts" options={{ drawerItemStyle: { display: 'none' } }} />
           <Drawer.Screen name="sales-orders" options={{ drawerItemStyle: { display: 'none' } }} />
