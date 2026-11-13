@@ -1,0 +1,147 @@
+{
+  "manifestSchemaVersion": 1,
+  "id": "pharma-cold-chain",
+  "name": "Pharma Cold Chain",
+  "description": "Temperature logging for refrigerated storage locations, as pharmacy and drug-distribution licences require. Staff record readings per storage location; out-of-range readings are flagged as excursions and reviewed by a manager.",
+  "version": "1.0.0",
+  "publisher": { "name": "SoftDigit Solutions", "contact": "extensions@softdigit.example" },
+  "compatibility": {
+    "minAppVersion": "1.0.0",
+    "configSchemaVersions": [1],
+    "moduleRegistryVersion": 1
+  },
+  "requiredModules": ["storage-locations", "goods-receipts"],
+  "capabilities": ["entities", "fields", "screens", "menus", "permissions", "actions", "workflows"],
+  "permissions": [
+    {
+      "key": "cold_chain.read",
+      "label": "View temperature logs",
+      "description": "Anyone who can see goods receipts can see the temperature log.",
+      "grantedBy": ["goods_receipt:read", "storage_location:read"]
+    },
+    {
+      "key": "cold_chain.record",
+      "label": "Record temperature readings",
+      "grantedBy": ["goods_receipt:create"]
+    },
+    {
+      "key": "cold_chain.review",
+      "label": "Review temperature excursions",
+      "grantedBy": ["goods_receipt:create", "inventory_lot:manage"]
+    }
+  ],
+  "entities": [
+    {
+      "key": "temperature_log",
+      "label": "Temperature reading",
+      "pluralLabel": "Temperature readings",
+      "description": "One reading of a refrigerated storage location.",
+      "titleField": "location_code",
+      "readPermission": "cold_chain.read",
+      "writePermission": "cold_chain.record",
+      "workflow": "temperature_review",
+      "fields": [
+        {
+          "key": "location_code",
+          "label": "Storage location code",
+          "type": "text",
+          "required": true,
+          "validation": { "maxLength": 40, "pattern": "^[A-Z0-9-]+$" },
+          "helpText": "Code of the cold room or refrigerator, e.g. CR-01"
+        },
+        { "key": "reading_date", "label": "Reading date", "type": "date", "required": true },
+        {
+          "key": "shift",
+          "label": "Shift",
+          "type": "select",
+          "required": true,
+          "options": [
+            { "value": "morning", "label": "Morning" },
+            { "value": "afternoon", "label": "Afternoon" },
+            { "value": "night", "label": "Night" }
+          ]
+        },
+        {
+          "key": "temperature_c",
+          "label": "Temperature (°C)",
+          "type": "number",
+          "required": true,
+          "validation": { "min": -40, "max": 40 }
+        },
+        {
+          "key": "humidity_pct",
+          "label": "Relative humidity (%)",
+          "type": "number",
+          "validation": { "min": 0, "max": 100 }
+        },
+        { "key": "within_range", "label": "Within 2–8 °C", "type": "boolean", "defaultValue": true },
+        { "key": "remarks", "label": "Remarks", "type": "text", "validation": { "maxLength": 500 } }
+      ]
+    }
+  ],
+  "workflows": [
+    {
+      "key": "temperature_review",
+      "label": "Excursion review",
+      "entity": "temperature_log",
+      "initialState": "RECORDED",
+      "states": [
+        { "key": "RECORDED", "label": "Recorded" },
+        { "key": "EXCURSION", "label": "Excursion flagged" },
+        { "key": "REVIEWED", "label": "Reviewed", "terminal": true }
+      ],
+      "transitions": [
+        { "key": "flag_excursion", "label": "Flag excursion", "from": ["RECORDED"], "to": "EXCURSION", "permission": "cold_chain.record" },
+        { "key": "review", "label": "Mark reviewed", "from": ["RECORDED", "EXCURSION"], "to": "REVIEWED", "permission": "cold_chain.review" }
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "key": "temperature-logs",
+      "type": "list",
+      "title": "Temperature log",
+      "description": "Readings of refrigerated storage, newest first.",
+      "entity": "temperature_log",
+      "columns": ["reading_date", "shift", "location_code", "temperature_c", "within_range"],
+      "actions": [
+        { "key": "new-reading", "label": "Record reading", "action": "screen.open", "target": "temperature-log-form" },
+        { "key": "open-reading", "label": "Open", "action": "screen.open", "target": "temperature-log-detail" }
+      ]
+    },
+    {
+      "key": "temperature-log-form",
+      "type": "form",
+      "title": "Temperature reading",
+      "entity": "temperature_log",
+      "fields": ["location_code", "reading_date", "shift", "temperature_c", "humidity_pct", "within_range", "remarks"],
+      "actions": [
+        { "key": "save-new", "label": "Save reading", "action": "record.create" },
+        { "key": "save", "label": "Save changes", "action": "record.update" }
+      ]
+    },
+    {
+      "key": "temperature-log-detail",
+      "type": "detail",
+      "title": "Temperature reading",
+      "entity": "temperature_log",
+      "fields": ["location_code", "reading_date", "shift", "temperature_c", "humidity_pct", "within_range", "remarks"],
+      "actions": [
+        { "key": "edit", "label": "Edit", "action": "screen.open", "target": "temperature-log-form" },
+        { "key": "flag", "label": "Flag excursion", "action": "record.transition", "transition": "flag_excursion" },
+        { "key": "review", "label": "Mark reviewed", "action": "record.transition", "transition": "review" },
+        { "key": "delete", "label": "Delete", "action": "record.delete" }
+      ]
+    }
+  ],
+  "menus": [
+    {
+      "key": "cold-chain-log",
+      "label": "Temperature log",
+      "section": "operations",
+      "icon": "storageLocations",
+      "screen": "temperature-logs",
+      "permission": "cold_chain.read"
+    }
+  ]
+}

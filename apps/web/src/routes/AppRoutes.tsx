@@ -34,6 +34,7 @@ const ReportsPage = lazyPage(() => import('@/pages/ReportsPage'), 'ReportsPage')
 const StatementsPage = lazyPage(() => import('@/pages/StatementsPage'), 'StatementsPage');
 const EnterpriseReportsPage = lazyPage(() => import('@/pages/EnterpriseReportsPage'), 'EnterpriseReportsPage');
 const WorkflowEnginePage = lazyPage(() => import('@/pages/WorkflowEnginePage'), 'WorkflowEnginePage');
+const ExtensionScreenPage = lazyPage(() => import('@/pages/ExtensionScreenPage'), 'ExtensionScreenPage');
 const BarcodePrintPage = lazyPage(() => import('@/pages/BarcodePrintPage'), 'BarcodePrintPage');
 const CompaniesPage = lazyPage(() => import('@/pages/CompaniesPage'), 'CompaniesPage');
 const PlantsPage = lazyPage(() => import('@/pages/PlantsPage'), 'PlantsPage');
@@ -468,6 +469,8 @@ export function AppRoutes() {
           <Route path="/reports/enterprise" element={<Protected><TrialFeatureGate subscription={subscription} feature="reports"><EnterpriseReportsPage /></TrialFeatureGate></Protected>} />
           <Route path="/workflow-engine" element={<Protected><AdminOnly><WorkflowEnginePage /></AdminOnly></Protected>} />
           <Route path="/settings" element={<Protected><SettingsPage /></Protected>} />
+          {/* Tenant extension screens (#196): the API authorises every screen and record. */}
+          <Route path="/extensions/:extensionId/:screenKey" element={<Protected><ExtensionScreenPage /></Protected>} />
           <Route path="/settings/regional" element={<Protected><AdminOnly><RegionalSettingsPage /></AdminOnly></Protected>} />
           <Route path="/settings/support-access" element={<Protected><SupportAccessPage /></Protected>} />
           <Route path="/tools" element={<Protected><ToolsPage /></Protected>} />

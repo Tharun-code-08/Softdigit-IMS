@@ -128,7 +128,7 @@ export function isCalendarDate(value: string): boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
-function defaultValueIssue(field: CustomFieldShape, options: CustomFieldOption[]): string | null {
+function defaultValueIssue(field: Omit<CustomFieldShape, 'moduleKey'>, options: CustomFieldOption[]): string | null {
   const value = field.defaultValue;
   if (value === undefined || value === null) return null;
   const rules = (field.validation ?? {}) as CustomFieldValidation;
@@ -168,14 +168,22 @@ function defaultValueIssue(field: CustomFieldShape, options: CustomFieldOption[]
 
 /** Rules that span fields: options and validation must suit the type, the default must fit both. */
 export function customFieldIssues(field: CustomFieldShape): Issue[] {
-  const issues: Issue[] = [];
   if (!isModuleKey(field.moduleKey)) {
     return [{ path: 'moduleKey', message: `Unknown module "${field.moduleKey}"` }];
   }
+  const issues: Issue[] = [];
   if (!MODULE_REGISTRY[field.moduleKey].supportsCustomFields) {
     issues.push({ path: 'moduleKey', message: `${MODULE_REGISTRY[field.moduleKey].label} does not support custom fields` });
   }
+  return [...issues, ...customFieldShapeIssues(field)];
+}
 
+/**
+ * The type rules alone, for any field in the custom-field vocabulary wherever it is
+ * declared (module custom fields here, tenant extension entities in #196).
+ */
+export function customFieldShapeIssues(field: Omit<CustomFieldShape, 'moduleKey'>): Issue[] {
+  const issues: Issue[] = [];
   const options = (field.options ?? []) as CustomFieldOption[];
   const usesOptions = OPTION_TYPES.includes(field.fieldType as CustomFieldType);
   if (usesOptions && options.length === 0) {

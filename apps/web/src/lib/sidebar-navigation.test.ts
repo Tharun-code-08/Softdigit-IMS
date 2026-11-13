@@ -124,3 +124,15 @@ describe('applySidebarPreferences', () => {
     expect(applySidebarPreferences(items, { pinned: ['d'], order: ['c'] }).map(i => i.key)).toEqual(['d', 'c', 'a', 'b']);
   });
 });
+
+describe('sectionsFromMeConfig with tenant extensions (#196)', () => {
+  it('shows extension entries the server sends, after the section modules, with their icon', () => {
+    const config = defaultConfig();
+    config.sidebar[4].children.push(link('ext:pharma-cold-chain:cold-chain-log', 'Temperature log', '/extensions/pharma-cold-chain/temperature-logs', 'storageLocations'));
+    const operations = sectionsFromMeConfig(config).find((s) => s.id === 'operations')!;
+    const links = flattenLinks(operations.children);
+    const entry = links.find((l) => l.path === '/extensions/pharma-cold-chain/temperature-logs');
+    expect(entry).toMatchObject({ label: 'Temperature log', moduleKey: 'ext:pharma-cold-chain:cold-chain-log', locked: false, icon: menuIcons.storageLocations });
+    expect(links[links.length - 1]).toBe(entry);
+  });
+});

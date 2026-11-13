@@ -451,6 +451,13 @@ model Company {
   regionalSettings       TenantRegionalSettings?
   configVersions         ConfigVersion[]
 
+  // Declarative tenant extensions (#196)
+  tenantExtensions          TenantExtension[]
+  extensionManifestVersions ExtensionManifestVersion[]
+  extensionRegistryEntries  ExtensionRegistryEntry[]
+  extensionRecords          ExtensionRecord[]
+  extensionAuditEvents      ExtensionAuditEvent[]
+
   // Agent Platform (WhatsApp assistant)
   channelAccounts    ChannelAccount[]
   userChannelLinks   UserChannelLink[]
@@ -4929,4 +4936,168 @@ model IntegrationLink {
   @@unique([connectionId, entity, externalId])
   @@index([companyId])
   @@map("integration_links")
+}
+
+// ─── Declarative tenant extensions (#196) ────────────────────────────────────
+// A tenant installs a JSON manifest; nothing here is executable. Every table is
+// tenant-scoped with forced RLS. Actor ids are kept as plain ids so the trail
+// outlives the user.
+
+enum ExtensionStatus {
+  INSTALLED
+  ENABLED
+  DISABLED
+  UNINSTALLED
+}
+
+enum ExtensionOperation {
+  INSTALL
+  ENABLE
+  DISABLE
+  UPGRADE
+  ROLLBACK
+  UNINSTALL
+}
+
+enum ExtensionOperationOutcome {
+  SUCCEEDED
+  REJECTED
+}
+
+enum ExtensionRegistryKind {
+  ENTITY
+  FIELD
+  SCREEN
+  MENU
+  PERMISSION
+  WORKFLOW
+}
+
+/// One extension in one tenant. Reinstalling after an uninstall reuses the row.
+model TenantExtension {
+  id              String          @id @default(uuid()) @db.Uuid
+  companyId       String          @map("company_id") @db.Uuid
+  extensionId     String          @map("extension_id")
+  name            String
+  publisher       String
+  status          ExtensionStatus
+  /// The manifest version in effect (kept after an uninstall, for the record).
+  activeVersionId String?         @unique @map("active_version_id") @db.Uuid
+  installedAt     DateTime        @default(now()) @map("installed_at") @db.Timestamptz(6)
+  installedBy     String          @map("installed_by") @db.Uuid
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy       String          @map("updated_by") @db.Uuid
+  enabledAt       DateTime?       @map("enabled_at") @db.Timestamptz(6)
+  uninstalledAt   DateTime?       @map("uninstalled_at") @db.Timestamptz(6)
+
+  company       Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  activeVersion ExtensionManifestVersion?  @relation("ActiveExtensionVersion", fields: [activeVersionId], references: [id], onDelete: NoAction)
+  versions      ExtensionManifestVersion[] @relation("ExtensionVersions")
+  entries       ExtensionRegistryEntry[]
+  records       ExtensionRecord[]
+  auditEvents   ExtensionAuditEvent[]
+
+  @@unique([companyId, extensionId])
+  @@index([companyId, status])
+  @@map("tenant_extensions")
+}
+
+/// Every manifest version a tenant has installed, kept for upgrades, rollback and audit. Never updated.
+model ExtensionManifestVersion {
+  id                    String   @id @default(uuid()) @db.Uuid
+  companyId             String   @map("company_id") @db.Uuid
+  tenantExtensionId     String   @map("tenant_extension_id") @db.Uuid
+  version               String
+  manifestSchemaVersion Int      @map("manifest_schema_version")
+  manifest              Json
+  manifestHash          String   @map("manifest_hash")
+  /// Validation and compatibility reports at the time this version was first installed.
+  validation            Json
+  compatibility         Json
+  /// APP_VERSION of the release that installed it.
+  appVersion            String?  @map("app_version")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy             String   @map("created_by") @db.Uuid
+
+  company         Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  tenantExtension TenantExtension          @relation("ExtensionVersions", fields: [tenantExtensionId], references: [id], onDelete: Cascade)
+  activeFor       TenantExtension?         @relation("ActiveExtensionVersion")
+  entries         ExtensionRegistryEntry[]
+
+  @@unique([tenantExtensionId, version])
+  @@index([companyId])
+  @@map("extension_manifest_versions")
+}
+
+/// The identifiers an installed extension holds. Unique per tenant, so two extensions can never register the same one.
+model ExtensionRegistryEntry {
+  id                String                @id @default(uuid()) @db.Uuid
+  companyId         String                @map("company_id") @db.Uuid
+  tenantExtensionId String                @map("tenant_extension_id") @db.Uuid
+  manifestVersionId String                @map("manifest_version_id") @db.Uuid
+  kind              ExtensionRegistryKind
+  key               String
+  definition        Json
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company         Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  tenantExtension TenantExtension          @relation(fields: [tenantExtensionId], references: [id], onDelete: Cascade)
+  manifestVersion ExtensionManifestVersion @relation(fields: [manifestVersionId], references: [id], onDelete: NoAction)
+
+  @@unique([companyId, kind, key])
+  @@index([tenantExtensionId])
+  @@index([manifestVersionId])
+  @@map("extension_registry_entries")
+}
+
+/// A record of an extension entity. Values are JSON validated against the declared fields; no tables are created per entity.
+model ExtensionRecord {
+  id                String   @id @default(uuid()) @db.Uuid
+  companyId         String   @map("company_id") @db.Uuid
+  tenantExtensionId String   @map("tenant_extension_id") @db.Uuid
+  entityKey         String   @map("entity_key")
+  data              Json     @default("{}")
+  /// Workflow state, when the entity has a workflow.
+  state             String?
+  /// Optimistic concurrency: every write increments it.
+  revision          Int      @default(1)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy         String   @map("created_by") @db.Uuid
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy         String   @map("updated_by") @db.Uuid
+
+  company         Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  tenantExtension TenantExtension @relation(fields: [tenantExtensionId], references: [id], onDelete: NoAction)
+
+  @@index([companyId, tenantExtensionId, entityKey, createdAt])
+  @@index([tenantExtensionId])
+  @@map("extension_records")
+}
+
+/// Extension lifecycle trail: who did what to which version, and what validation said. Never updated.
+model ExtensionAuditEvent {
+  id                String                    @id @default(uuid()) @db.Uuid
+  companyId         String                    @map("company_id") @db.Uuid
+  tenantExtensionId String?                   @map("tenant_extension_id") @db.Uuid
+  extensionId       String                    @map("extension_id")
+  extensionVersion  String?                   @map("extension_version")
+  operation         ExtensionOperation
+  outcome           ExtensionOperationOutcome
+  previousStatus    ExtensionStatus?          @map("previous_status")
+  newStatus         ExtensionStatus?          @map("new_status")
+  actorId           String                    @map("actor_id") @db.Uuid
+  /// Upgrade: the version replaced. Rollback: the version left.
+  referenceVersion  String?                   @map("reference_version")
+  validation        Json?
+  compatibility     Json?
+  detail            Json?
+  requestId         String?                   @map("request_id")
+  createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company         Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  tenantExtension TenantExtension? @relation(fields: [tenantExtensionId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, extensionId, createdAt])
+  @@index([tenantExtensionId, createdAt])
+  @@map("extension_audit_events")
 }

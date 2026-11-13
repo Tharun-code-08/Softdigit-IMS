@@ -46,6 +46,13 @@ export const MODULE_KEYS = [
 
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 
+/**
+ * Version of the module key contract. Tenant extensions (#196) name the registry
+ * version they were written against; bump this when a module key is renamed or
+ * removed, so extensions that require it are refused instead of breaking.
+ */
+export const MODULE_REGISTRY_VERSION = 1;
+
 export interface ModuleDefinition {
   key: ModuleKey;
   label: string;

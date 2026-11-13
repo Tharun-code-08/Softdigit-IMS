@@ -29,6 +29,7 @@ const EXEMPT: Record<string, string> = {
   PlatformTemplatesController: 'platform admin (config templates)',
   PlatformConfigCompatibilityController: 'platform admin (config compatibility report)',
   MeConfigController: 'the user\'s own resolved config and preferences',
+  ExtensionRuntimeController: 'tenant extensions name their own required modules; ExtensionRuntimeService refuses one while any is unavailable',
   // Infrastructure.
   HealthController: 'health checks',
   MetricsController: 'metrics scrape',

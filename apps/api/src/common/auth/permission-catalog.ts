@@ -1,0 +1,56 @@
+/**
+ * Every system permission a role can hold, as `prisma/seed.ts` grants them. Code
+ * that must decide whether a permission name is real (tenant extension manifests,
+ * #196) checks it here; `permission-catalog.spec.ts` keeps it equal to the seed.
+ */
+export const SYSTEM_PERMISSIONS = [
+  'user:manage',
+  'shop:read',
+  'shop:write',
+  'company:read',
+  'company:write',
+  'contract:read',
+  'contract:write',
+  'product:read',
+  'product:write',
+  'storage_location:read',
+  'storage_location:write',
+  'supplier:read',
+  'supplier:write',
+  'rfq:read',
+  'rfq:write',
+  'quote:read',
+  'quote:write',
+  'purchase_order:read',
+  'purchase_order:create',
+  'purchase_order:approve',
+  'goods_receipt:read',
+  'goods_receipt:create',
+  'goods_issue:read',
+  'goods_issue:create',
+  'stock_transfer:read',
+  'stock_transfer:create',
+  'damage:read',
+  'damage:create',
+  'inventory_lot:manage',
+  'report:view',
+  'report:export',
+  'audit_log:read',
+  'api:manage',
+  'billing:manage',
+  'vendor_portal:access',
+] as const;
+
+export type SystemPermission = (typeof SYSTEM_PERMISSIONS)[number];
+
+const KNOWN = new Set<string>(SYSTEM_PERMISSIONS);
+
+export function isSystemPermission(value: string): value is SystemPermission {
+  return KNOWN.has(value);
+}
+
+/** True when `held` (a user's effective permissions) includes `permission`, honouring the `*` wildcard. */
+export function holdsPermission(held: ReadonlySet<string> | readonly string[], permission: string): boolean {
+  const set = held instanceof Set ? held : new Set(held);
+  return set.has('*') || set.has(permission);
+}
