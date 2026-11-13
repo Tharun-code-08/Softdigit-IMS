@@ -7,6 +7,8 @@ import { ConfigResolverService } from './config-resolver.service';
 import { ModuleAccessService } from './module-access.service';
 import { ModuleRegistryService } from './module-registry.service';
 import { UserPreferenceService } from './user-preference.service';
+import { FormStudioService } from './form-studio.service';
+import { FormStudioController } from './form-studio.controller';
 
 const providers = [
   ConfigResolverService,
@@ -16,11 +18,13 @@ const providers = [
   UserPreferenceService,
   ModuleRegistryService,
   ModuleAccessService,
+  FormStudioService,
 ];
 
 /** Tenant business config (spec §5). Named to avoid clashing with @nestjs/config's ConfigModule. */
 @Module({
   imports: [CacheModule],
+  controllers: [FormStudioController],
   providers,
   exports: providers,
 })
