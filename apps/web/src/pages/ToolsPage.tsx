@@ -18,10 +18,18 @@ function ToolsContent() {
   const meConfig = useMeConfig();
   const [params] = useSearchParams();
   const [query, setQuery] = useState('');
-  const section = TOOL_GROUPS.find(group => group.id === params.get('section'));
   const tools = visibleTools(user, meConfig);
+  // Tenant extension entries (#196): the server already filtered them by permission and status.
+  const extensionGroup = {
+    id: 'extensions',
+    label: 'Extensions',
+    description: 'Screens your company added with extensions.',
+    paths: tools.filter(tool => tool.path.startsWith('/extensions/')).map(tool => tool.path),
+  };
+  const allGroups = [...TOOL_GROUPS, extensionGroup];
+  const section = allGroups.find(group => group.id === params.get('section'));
   const search = query.trim().toLowerCase();
-  const groups = (section ? [section] : TOOL_GROUPS).map(group => ({ ...group, items: group.paths.flatMap(path => {
+  const groups = (section ? [section] : allGroups).map(group => ({ ...group, items: group.paths.flatMap(path => {
     const item = tools.find(tool => tool.path === path);
     const copy = TOOL_COPY[path];
     return item && (!search || `${copy?.join(' ')} ${item.label}`.toLowerCase().includes(search)) ? [item] : [];

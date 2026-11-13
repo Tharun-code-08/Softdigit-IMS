@@ -8,7 +8,8 @@ import { formatCustomFieldValue, type CustomField } from '@/lib/custom-fields';
 
 const NO_VALUE = '__none__';
 
-function FieldControl({
+/** The input for one field of the custom-field vocabulary (also used by tenant extension forms, #196). */
+export function CustomFieldControl({
   field,
   id,
   value,
@@ -111,7 +112,7 @@ export function CustomFieldsSection({ form }: { form: Pick<CustomFieldForm, 'fie
           return (
             <div key={field.fieldKey} className="space-y-1.5">
               <Label htmlFor={id}>{field.required ? `${field.label} *` : field.label}</Label>
-              <FieldControl
+              <CustomFieldControl
                 field={field}
                 id={id}
                 value={form.values[field.fieldKey]}
