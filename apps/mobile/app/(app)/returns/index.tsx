@@ -1,0 +1,53 @@
+import { FlatList, RefreshControl, StyleSheet } from 'react-native';
+import { Link, router, type Href } from 'expo-router';
+import { PermissionGate } from '@/components/PermissionGate';
+import { ListSkeleton } from '@/components/ListSkeleton';
+import { ErrorState } from '@/components/ErrorState';
+import { StatusBadge } from '@/components/StatusBadge';
+import { FAB } from '@/components/FAB';
+import { EmptyState, ListRow, Screen } from '@/components/ui';
+import { useCustomerReturns } from '@/hooks/use-customer-returns';
+import { useAuthStore } from '@/store/authStore';
+import { hasPermission } from '@/lib/permissions';
+import { formatCurrency, formatDate } from '@/lib/format';
+
+export default function CustomerReturnsScreen() {
+  const user = useAuthStore((s) => s.user);
+  const canCreate = hasPermission(user, 'shop:write');
+  const query = useCustomerReturns();
+
+  return (
+    <PermissionGate permission="shop:read">
+      <Screen style={styles.screen}>
+        {query.isLoading ? (
+          <ListSkeleton />
+        ) : query.isError ? (
+          <ErrorState message="Could not load customer returns." onRetry={() => query.refetch()} />
+        ) : (
+          <FlatList
+            data={query.data ?? []}
+            keyExtractor={(item) => item.id}
+            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+            ListEmptyComponent={<EmptyState icon="return-down-back-outline" message="No customer returns yet." />}
+            renderItem={({ item }) => (
+              <Link href={`/returns/${item.id}` as Href} asChild>
+                <ListRow
+                  title={`${item.returnNumber} · ${item.customer?.customerName ?? 'Customer'}`}
+                  subtitle={[formatDate(item.returnDate), formatCurrency(item.totalValue), item.reason]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  right={<StatusBadge status={item.status} />}
+                />
+              </Link>
+            )}
+          />
+        )}
+        {canCreate ? <FAB label="New customer return" onPress={() => router.push('/returns/new' as Href)} /> : null}
+      </Screen>
+    </PermissionGate>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { paddingBottom: 0 },
+});

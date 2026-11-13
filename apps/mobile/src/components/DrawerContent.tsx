@@ -39,6 +39,7 @@ const SECTIONS: { title: string; items: DrawerItem[] }[] = [
     title: 'Sales',
     items: [
       { label: 'Sales Orders', icon: 'cart-outline', route: '/sales-orders', permission: 'shop:read', feature: 'mobileSalesOrders' },
+      { label: 'Customer Returns', icon: 'return-down-back-outline', route: '/returns' as Href, permission: 'shop:read' },
       { label: 'Invoices', icon: 'receipt-outline', route: '/invoices', permission: 'shop:read', feature: 'mobileInvoices' },
     ],
   },
