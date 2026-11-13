@@ -7,20 +7,35 @@ const config = {
   owner: 'tharuncode',
   version: '0.0.1',
   orientation: 'portrait',
+  // PNGs are rendered from assets/favicon.svg by scripts/render-icons.mjs.
+  icon: './assets/icon.png',
+  splash: {
+    image: './assets/splash-icon.png',
+    resizeMode: 'contain',
+    backgroundColor: '#ffffff',
+  },
   scheme: 'retailims',
   userInterfaceStyle: 'light',
   newArchEnabled: true,
   ios: {
     supportsTablet: true,
     bundleIdentifier: 'com.softdigit.retailims',
+    buildNumber: '1',
+    infoPlist: {
+      // Only standard HTTPS/TLS is used.
+      ITSAppUsesNonExemptEncryption: false,
+    },
   },
   android: {
     package: 'com.softdigit.retailims',
     // http:// API URLs (LAN IP or 10.0.2.2) are for dev/preview builds only;
     // EAS production builds must talk to the HTTPS API.
     usesCleartextTraffic: process.env.EAS_BUILD_PROFILE !== 'production',
+    // Used by local builds; EAS manages it remotely (eas.json appVersionSource).
+    versionCode: 1,
     adaptiveIcon: {
-      backgroundColor: '#4f46e5',
+      foregroundImage: './assets/adaptive-icon.png',
+      backgroundColor: '#2D2BB8',
     },
   },
   plugins: [
@@ -44,6 +59,15 @@ const config = {
       'expo-camera',
       {
         cameraPermission: 'Allow SoftdigitIMS to use the camera to scan product barcodes.',
+        // The camera only scans barcodes; do not ask for the microphone.
+        recordAudioAndroid: false,
+      },
+    ],
+    [
+      'expo-notifications',
+      {
+        icon: './assets/notification-icon.png',
+        color: '#2D2BB8',
       },
     ],
   ],
