@@ -3,6 +3,8 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { usePathname } from 'expo-router';
 import { focusManager } from '@tanstack/react-query';
 import { queryClient } from '@/lib/query-client';
+import { installNetworkListener, onReconnect } from '@/lib/network';
+import { syncWarehouseQueue } from '@/lib/warehouse-queue';
 
 /**
  * Keeps lists fresh without pull-to-refresh.
@@ -16,6 +18,9 @@ import { queryClient } from '@/lib/query-client';
  *   refetches stale queries;
  * - the route changes -> stale queries that are on screen (mounted) refetch.
  *
+ * - the connection comes back -> everything on screen refetches and queued
+ *   receipts/issues are sent.
+ *
  * Only stale queries are refetched, so each query's staleTime still limits
  * how often the server is asked.
  */
@@ -26,6 +31,14 @@ export function useQueryLifecycle(): void {
     const onChange = (state: AppStateStatus) => focusManager.setFocused(state === 'active');
     const subscription = AppState.addEventListener('change', onChange);
     return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    installNetworkListener();
+    return onReconnect(() => {
+      void queryClient.refetchQueries({ type: 'active' });
+      void syncWarehouseQueue().catch(() => undefined);
+    });
   }, []);
 
   useEffect(() => {
