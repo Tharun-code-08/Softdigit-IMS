@@ -35,17 +35,4 @@ export default tseslint.config(
       }],
     },
   },
-  {
-    // Being reworked for two-step sign-in on another branch; its three unused
-    // catch bindings are left alone here to avoid a conflict. Remove this
-    // override once that work has merged.
-    files: ['app/(auth)/login.tsx'],
-    rules: {
-      '@typescript-eslint/no-unused-vars': ['error', {
-        argsIgnorePattern: '^_',
-        varsIgnorePattern: '^_',
-        caughtErrors: 'none',
-      }],
-    },
-  },
 );
