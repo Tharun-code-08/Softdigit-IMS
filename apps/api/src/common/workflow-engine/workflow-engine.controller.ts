@@ -18,6 +18,7 @@ import { OptimizerService } from './optimizer/optimizer.service';
 import { AssistantService } from './assistant/assistant.service';
 import { AssistantTone } from './assistant/assistant-core';
 import { PolicyService, PolicyInput } from './policy/policy.service';
+import { policyVocabulary } from './policy/policy-vocabulary';
 
 /**
  * Read + admin surface for the Workflow & Automation Engine (Plan §12 dashboards,
@@ -204,6 +205,21 @@ export class WorkflowEngineController {
   @ApiOperation({ summary: 'List notification/dunning policies' })
   listPolicies(@CurrentUser() user: RequestUser, @Query('scope') scope?: string) {
     return this.policies.list(user.companyId!, scope);
+  }
+
+  @Get('policy-vocabulary')
+  policyVocabulary() {
+    return policyVocabulary();
+  }
+
+  @Get('policies/conflicts')
+  conflicts(@CurrentUser() user: RequestUser, @Query('scope') scope?: string) {
+    return this.policies.conflicts(user.companyId!, scope);
+  }
+
+  @Post('policies/simulate')
+  simulatePolicy(@CurrentUser() user: RequestUser, @Body() body: { scope?: string; facts?: Record<string, unknown> }) {
+    return this.policies.simulate(user.companyId!, body.scope ?? 'dunning', body.facts ?? {});
   }
 
   @Post('policies')
