@@ -94,6 +94,12 @@ export class WorkflowEngineController {
     return this.timeline.forEntity(user.companyId!, entityType, entityId);
   }
 
+  @Get('debug/:entityType/:entityId')
+  @ApiOperation({ summary: 'PII-safe workflow execution timeline and node debugger' })
+  debug(@CurrentUser() user: RequestUser, @Param('entityType') entityType: string, @Param('entityId') entityId: string) {
+    return this.timeline.debugForEntity(user.companyId!, entityType, entityId);
+  }
+
   @Post('simulate')
   @ApiOperation({ summary: 'Dry-run a workflow scenario (no messages are sent)' })
   simulate(@CurrentUser() user: RequestUser, @Body() body: Omit<SimulationScenario, 'companyId'>) {
@@ -104,6 +110,38 @@ export class WorkflowEngineController {
   @ApiOperation({ summary: 'The currently-published workflow for this tenant' })
   workflow(@CurrentUser() user: RequestUser, @Param('key') key: string) {
     return this.registry.getPublished(user.companyId!, key);
+  }
+
+  @Get('workflow-catalog')
+  @ApiOperation({ summary: 'Registered workflow nodes and trigger contracts for the visual studio' })
+  catalog() {
+    return this.registry.catalog();
+  }
+
+  @Post('workflows/:key/validate')
+  @Roles(RoleName.OWNER, RoleName.ADMIN)
+  @ApiOperation({ summary: 'Compile and validate a workflow draft without publishing it' })
+  validate(@CurrentUser() user: RequestUser, @Param('key') key: string, @Body() def: WorkflowGraphDef) {
+    return this.registry.validate(user.companyId!, { ...def, key });
+  }
+
+  @Get('workflows/:key/versions')
+  versions(@CurrentUser() user: RequestUser, @Param('key') key: string) {
+    return this.registry.listVersions(user.companyId!, key);
+  }
+
+  @Get('workflows/:key/versions/:version')
+  version(@CurrentUser() user: RequestUser, @Param('key') key: string, @Param('version') version: string) {
+    const parsed = Number(version);
+    if (!Number.isInteger(parsed) || parsed < 1) throw new BadRequestException('version must be a positive integer');
+    return this.registry.getVersion(user.companyId!, key, parsed);
+  }
+
+  @Post('workflows/:key/clone')
+  @Roles(RoleName.OWNER, RoleName.ADMIN)
+  clone(@CurrentUser() user: RequestUser, @Param('key') key: string, @Body() body: { version: number; newKey?: string }) {
+    if (!Number.isInteger(body.version) || body.version < 1) throw new BadRequestException('version must be a positive integer');
+    return this.registry.clone(user.companyId!, key, body.version, body.newKey);
   }
 
   @Post('workflows/:key/publish')

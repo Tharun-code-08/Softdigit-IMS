@@ -100,6 +100,11 @@ export function WorkflowCanvas({ initial }: { initial: wf.WorkflowGraphDef }) {
 
   const publish = async () => {
     try {
+      const check = await wf.validateWorkflow(def.key, def);
+      if (!check.valid) {
+        toast.error(`Validation failed: ${check.errors.map((e) => `${e.nodeKey ?? 'graph'} — ${e.message}`).join('; ')}`);
+        return;
+      }
       await wf.publishWorkflow(def.key, def);
       toast.success('Workflow published (compiled + validated → new version)');
     } catch (e) {

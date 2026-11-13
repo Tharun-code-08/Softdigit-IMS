@@ -98,6 +98,14 @@ function setup(connections: (string | { name: string; kind: string })[] = []) {
 }
 
 describe('WorkflowRegistryService.publish', () => {
+  it('validates a draft without persisting and returns compiler errors', async () => {
+    const { service, prisma } = setup();
+    const result = await service.validate(COMPANY, { ...GRAPH, nodes: [...GRAPH.nodes, { key: 'orphan', kind: 'TERMINAL' }] });
+    expect(result.valid).toBe(false);
+    expect(result.errors.map((e) => e.code)).toContain('UNREACHABLE');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('refuses an invalid graph with 422 WORKFLOW_INVALID and every compiler error', async () => {
     const { service, prisma } = setup();
     const bad = { ...GRAPH, nodes: [...GRAPH.nodes, { key: 'e2', kind: 'ENTRY' as const }] };

@@ -55,6 +55,53 @@ export class WorkflowRegistryService {
     private readonly triggers: TriggerRegistry,
   ) {}
 
+  /** Validate an authored graph without persisting it. The studio uses this
+   * before save so compiler/plugin/connection failures are shown inline. */
+  async validate(companyId: string, def: WorkflowGraphDef) {
+    const compiled = compileWorkflow(def);
+    const errors: CompileError[] = compiled.ok ? [] : [...compiled.errors];
+    if (Array.isArray((def as unknown as { nodes?: unknown })?.nodes) && Array.isArray((def as unknown as { edges?: unknown })?.edges)) {
+      errors.push(
+        ...workflowTriggerErrors(def, this.triggers),
+        ...approvalGateErrors(def),
+        ...workflowNodeErrors(def, { actions: this.actions, conditions: this.conditions }),
+      );
+    }
+    if (errors.length === 0) {
+      try {
+        await this.assertConnectionsExist(companyId, def);
+      } catch (error) {
+        const response = error instanceof UnprocessableEntityException ? error.getResponse() : null;
+        const details = response && typeof response === 'object' && Array.isArray((response as { details?: unknown }).details)
+          ? (response as { details: CompileError[] }).details
+          : [{ code: 'CONNECTION_VALIDATION', message: error instanceof Error ? error.message : 'Connection validation failed' }];
+        errors.push(...details);
+      }
+    }
+    return { valid: errors.length === 0, errors, compiled: compiled.ok ? compiled.workflow : null };
+  }
+
+  catalog() {
+    return { actions: this.actions.describe(), conditions: this.conditions.describe(), triggers: this.triggers.describe() };
+  }
+
+  /** Version metadata is tenant scoped; documents are only returned by getVersion. */
+  async listVersions(companyId: string, key: string) {
+    const graph = await this.prisma.workflowGraph.findFirst({ where: { companyId, key }, include: { versions: { orderBy: { version: 'desc' }, select: { id: true, version: true, status: true, publishedAt: true, createdAt: true } } } });
+    return graph ? { graphId: graph.id, key: graph.key, name: graph.name, latestVersion: graph.latestVersion, versions: graph.versions } : null;
+  }
+
+  /** Clone an immutable source version into a new tenant version. */
+  async clone(companyId: string, key: string, version: number, newKey?: string) {
+    const sourceGraph = (await this.prisma.workflowGraph.findFirst({ where: { companyId, key } }))
+      ?? (await this.prisma.workflowGraph.findFirst({ where: { companyId: null, key } }));
+    if (!sourceGraph) return null;
+    const source = await this.prisma.workflowVersion.findUnique({ where: { graphId_version: { graphId: sourceGraph.id, version } } });
+    if (!source) return null;
+    const def = { ...(source.document as unknown as WorkflowGraphDef), key: newKey?.trim() || key };
+    return this.publish(companyId, def);
+  }
+
   /** Seed/refresh the system default graphs. Idempotent; safe on every boot. */
   async seedSystemWorkflows(): Promise<void> {
     for (const def of SYSTEM_WORKFLOWS) {
