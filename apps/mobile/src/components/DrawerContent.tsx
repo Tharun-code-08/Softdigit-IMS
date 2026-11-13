@@ -55,6 +55,8 @@ const SECTIONS: { title: string; items: DrawerItem[] }[] = [
       { label: 'Warehouses', icon: 'business-outline', route: '/warehouses' as Href, permission: 'shop:read', feature: 'mobileWarehouses' },
       { label: 'Reports', icon: 'bar-chart-outline', route: '/reports', permission: 'report:view', feature: 'mobileReports' },
       { label: 'Print Labels', icon: 'barcode-outline', route: '/barcode-print', permission: 'product:read', feature: 'mobileBarcodePrint' },
+      { label: 'Stock Transfers', icon: 'swap-horizontal-outline', route: '/stock-transfers' as Href, permission: 'stock_transfer:read' },
+      { label: 'Damaged Stock', icon: 'warning-outline', route: '/damaged-stock' as Href, permission: 'damage:read' },
       { label: 'Stock Count', icon: 'clipboard-outline', route: '/stock-count', permission: 'product:read', feature: 'mobileStockCount' },
       { label: 'Settings', icon: 'settings-outline', route: '/settings' },
       { label: 'Sync status', icon: 'sync-outline', route: '/sync-status' as Href },
