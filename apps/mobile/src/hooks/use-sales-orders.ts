@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { soKeys, dashboardKeys } from '@/lib/query-keys';
@@ -89,6 +89,25 @@ export function useSalesOrders(filters: SOFilters = {}) {
       const res = await api.get('/sales-orders', { params });
       return extractRows(res.data);
     },
+    staleTime: QUERY_STALE_TIME.lists,
+  });
+}
+
+/** Paged sales order list: each page follows the previous page's cursor. */
+export function useSalesOrdersInfinite(filters: SOFilters = {}) {
+  return useInfiniteQuery({
+    queryKey: [...soKeys.list(filters), 'infinite'],
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam }) => {
+      const params: Record<string, string | number> = { take: filters.take ?? 30 };
+      if (filters.shopId) params.shop_id = filters.shopId;
+      if (filters.status) params.status = filters.status;
+      if (pageParam) params.cursor = pageParam;
+      const res = await api.get('/sales-orders', { params });
+      const meta = (res.data as { meta?: { nextCursor?: string | null; hasMore?: boolean } } | undefined)?.meta;
+      return { items: extractRows(res.data), nextCursor: meta?.hasMore ? (meta.nextCursor ?? undefined) : undefined };
+    },
+    getNextPageParam: (last) => last.nextCursor,
     staleTime: QUERY_STALE_TIME.lists,
   });
 }

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useInfiniteQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 
@@ -134,6 +134,24 @@ export function useProducts(filters: ProductFilters = {}) {
       const res = await api.get('/products', { params });
       return normalizeProductList(res.data, filters);
     },
+    staleTime: 60_000,
+  });
+}
+
+/** Paged product list: each page asks for the next page number until the last one. */
+export function useProductsInfinite(filters: Omit<ProductFilters, 'page'> = {}) {
+  return useInfiniteQuery({
+    queryKey: [...productKeys.list(filters), 'infinite'],
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => {
+      const params: Record<string, string | number | boolean> = { page: pageParam, limit: filters.limit ?? 30 };
+      if (filters.search) params.search = filters.search;
+      if (filters.shopId) params.shop_id = filters.shopId;
+      if (filters.isActive !== undefined) params.is_active = filters.isActive;
+      const res = await api.get('/products', { params });
+      return normalizeProductList(res.data, { ...filters, page: pageParam });
+    },
+    getNextPageParam: (last) => (last.meta.page < last.meta.totalPages ? last.meta.page + 1 : undefined),
     staleTime: 60_000,
   });
 }

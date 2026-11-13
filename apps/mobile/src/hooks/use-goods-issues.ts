@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { productKeys, dashboardKeys } from '@/lib/query-keys';
@@ -70,6 +70,25 @@ export function useGoodsIssues(filters: GoodsIssueFilters = {}) {
       const res = await api.get('/goods-issues', { params });
       return extractGiRows(res.data);
     },
+    staleTime: 30_000,
+  });
+}
+
+/** Paged goods issue list: each page follows the previous page's cursor. */
+export function useGoodsIssuesInfinite(filters: GoodsIssueFilters = {}) {
+  return useInfiniteQuery({
+    queryKey: [...giKeys.list(filters), 'infinite'],
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam }) => {
+      const params: Record<string, string | number> = { take: filters.take ?? 30 };
+      if (filters.shopId) params.shop_id = filters.shopId;
+      if (filters.status) params.status = filters.status;
+      if (pageParam) params.cursor = pageParam;
+      const res = await api.get('/goods-issues', { params });
+      const meta = (res.data as { meta?: { nextCursor?: string | null; hasMore?: boolean } } | undefined)?.meta;
+      return { items: extractGiRows(res.data), nextCursor: meta?.hasMore ? (meta.nextCursor ?? undefined) : undefined };
+    },
+    getNextPageParam: (last) => last.nextCursor,
     staleTime: 30_000,
   });
 }
