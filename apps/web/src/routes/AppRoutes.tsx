@@ -104,6 +104,7 @@ const SettingsPage = lazyPage(() => import('@/pages/SettingsPage'), 'SettingsPag
 const TenantUsagePage = lazyPage(() => import('@/pages/TenantUsagePage'), 'TenantUsagePage');
 const SupportAccessPage = lazyPage(() => import('@/pages/SupportAccessPage'), 'SupportAccessPage');
 const RegionalSettingsPage = lazyPage(() => import('@/pages/RegionalSettingsPage'), 'RegionalSettingsPage');
+const DocumentDesignerPage = lazyPage(() => import('@/pages/DocumentDesignerPage'), 'DocumentDesignerPage');
 const ToolsPage = lazyPage(() => import('@/pages/ToolsPage'), 'ToolsPage');
 const AuthStatusPage = lazyPage(() => import('@/pages/AuthStatusPage'), 'AuthStatusPage');
 const GoogleOnboardingPage = lazyPage(() => import('@/pages/GoogleOnboardingPage'), 'GoogleOnboardingPage');
@@ -473,6 +474,7 @@ export function AppRoutes() {
           {/* Tenant extension screens (#196): the API authorises every screen and record. */}
           <Route path="/extensions/:extensionId/:screenKey" element={<Protected><ExtensionScreenPage /></Protected>} />
           <Route path="/settings/regional" element={<Protected><AdminOnly><RegionalSettingsPage /></AdminOnly></Protected>} />
+          <Route path="/settings/document-templates" element={<Protected><AdminOnly><DocumentDesignerPage /></AdminOnly></Protected>} />
           <Route path="/settings/usage" element={<Protected><AdminOnly><TenantUsagePage /></AdminOnly></Protected>} />
           <Route path="/settings/support-access" element={<Protected><SupportAccessPage /></Protected>} />
           <Route path="/tools" element={<Protected><ToolsPage /></Protected>} />
