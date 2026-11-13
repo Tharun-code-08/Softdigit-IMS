@@ -15,7 +15,6 @@ export function MobileConfigGate({ children }: { children: ReactNode }) {
     const timer = setInterval(sync, 15000);
     return () => clearInterval(timer);
   }, []);
-  if (path.includes('/stock-count')) return <View><Text>Mobile stock count is unavailable. Use the approved warehouse stocktake workflow on web.</Text></View>;
   if (module && ([401, 403].includes(status ?? 0) || !query.data?.modules[module]?.usable)) return <View><Text>{query.isPending ? 'Loading configuration…' : 'This module is unavailable for your account.'}</Text></View>;
   return <>{children}</>;
 }

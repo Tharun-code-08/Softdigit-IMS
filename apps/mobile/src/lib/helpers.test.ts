@@ -13,6 +13,7 @@ import { getDeepLinkFromNotification } from './deep-linking';
 import { isValidDateString, localDateString } from './local-date';
 import type { AuthUser } from '@/store/authStore';
 import { invoiceBalance } from '@/hooks/use-master-data';
+import { countProgress, type StocktakeItem } from '@/hooks/use-stock-count';
 
 const user = (over: Partial<AuthUser> = {}): AuthUser => ({
   id: 'u1',
@@ -111,6 +112,27 @@ describe('invoiceBalance', () => {
   });
   it('never goes negative when an invoice is overpaid', () => {
     expect(invoiceBalance({ totalValue: 900, paidValue: 1000 })).toBe(0);
+  });
+});
+
+describe('countProgress', () => {
+  const item = (over: Partial<StocktakeItem>): StocktakeItem => ({
+    id: 'i',
+    productId: 'p',
+    productCode: 'C',
+    description: 'D',
+    countedQty: 0,
+    expectedQty: 0,
+    counted: false,
+    ...over,
+  });
+  it('separates uncounted lines from lines counted as zero', () => {
+    const progress = countProgress([
+      item({ counted: false, countedQty: 0, expectedQty: 5 }),
+      item({ counted: true, countedQty: 0, expectedQty: 5 }),
+      item({ counted: true, countedQty: 5, expectedQty: 5 }),
+    ]);
+    expect(progress).toEqual({ total: 3, counted: 2, uncounted: 1, variances: 1 });
   });
 });
 
