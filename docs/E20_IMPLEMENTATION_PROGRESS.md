@@ -2,7 +2,7 @@
 
 Current working branch: `feature/e20-tenant-metering-audit`, targeting `deploy` in `Tharun-code-08/Softdigit-IMS`.
 
-Updated 2026-11-13. Implementation checkpoint after full API regression and focused web/admin validation. The branch is ready for PR review after the final diff/build review; it is not merged.
+Updated 2026-11-13. Implementation checkpoint after full API regression, focused web/admin validation, and synchronization with the latest `deploy` branch. The branch is ready for PR review; it is not merged.
 The earlier `E20_198_PRODUCTION_AUDIT.md` is a historical baseline; its missing-feature matrix predates the additions below and must be rewritten at final validation.
 
 ## Implemented and evidenced so far
@@ -30,10 +30,11 @@ The earlier `E20_198_PRODUCTION_AUDIT.md` is a historical baseline; its missing-
 - Web E20 focused tests: **6 tests passed** across activity, usage page and operations. Admin E20 activity tests: **2 passed**. Admin lint passed. The full web suite still has one unrelated pre-existing Zoho SyncsCard interaction timeout; it is recorded as a blocker rather than hidden.
 - All current additive migrations applied both to the isolated test database and existing development database. The development database was backed up first to `D:/Softdigits/.runtime/e20-before-migrations-20261113.dump`. No existing data was reset or deleted.
 - Real API startup found and fixed Redis DI visibility for the new global guard. Verified HTTP 200 at `http://127.0.0.1:3000/api/v1/health`, tenant frontend `:5200`, admin frontend `:5300`. A single API watcher remains active. Docker Desktop and the existing Softdigit PostgreSQL/Redis containers are running.
-- API lint passed, API type-check completed, API production build was run, migrations 172/172 applied to both development and isolated test databases, and `git diff --check` is clean. Local API `:3000`, web `:5200` and admin `:5300` remain active; health returned HTTP 200 before this validation pass. Production SMTP verification still reports existing invalid credentials; email delivery is not claimed or used as a test result.
+- API lint passed, API type-check completed after the `deploy` merge, migrations 172/172 applied to both development and isolated test databases, and `git diff --check` is clean. Local API `:3000`, web `:5200` and admin `:5300` remain active; the health endpoint returned HTTP 200 after restarting the single watcher. Production SMTP verification still reports existing invalid credentials; email delivery is not claimed or used as a test result.
+- The feature branch includes merge commit `887c55f4` from `origin/deploy`; the PR is now `MERGEABLE` against base `deploy`. GitHub reruns for the PR checks still fail before any job steps start (about five seconds, no logs), indicating an external Actions runner/workflow-start failure rather than a reported test failure. This remains a CI blocker until GitHub reports executable job steps.
 
 ## Remaining implementation and verification
 
 1. Complete browser verification and capture evidence for tenant/operator dashboards and exports.
 2. Resolve or document the unrelated full web-suite Zoho SyncsCard timeout; E20 focused frontend tests pass.
-3. Review the complete diff, commit and push the feature branch, create the PR against `deploy`, add the issue audit comment, and inspect CI. **Do not merge.**
+3. GitHub Actions must start executable job steps before CI can be considered green. **Do not merge.**
