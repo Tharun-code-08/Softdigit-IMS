@@ -12,7 +12,7 @@ import { usePurchaseOrder, useConfirmPO, useCancelPO } from '@/hooks/use-purchas
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { formatCurrency, formatDate } from '@/lib/format';
+import { formatDate, formatMoney } from '@/lib/format';
 import { Button, Card, Muted, Screen, Title } from '@/components/ui';
 import { spacing } from '@/theme';
 
@@ -85,7 +85,7 @@ export default function PurchaseOrderDetailScreen() {
                 <DetailField label="PO Date" value={formatDate(po.poDate)} />
                 <DetailField label="Shop" value={po.shop?.shopName ?? po.shopId} />
                 <DetailField label="Currency" value={po.currency} />
-                <DetailField label="Total Value" value={formatCurrency(po.totalValue)} />
+                <DetailField label="Total Value" value={formatMoney(po.totalValue, po.currency)} />
                 {po.remarks ? <DetailField label="Remarks" value={po.remarks} /> : null}
               </Card>
 
@@ -95,8 +95,8 @@ export default function PurchaseOrderDetailScreen() {
                   <Muted>{item.product?.productCode ?? item.lineDescription ?? '—'}</Muted>
                   <Muted>{item.product?.description ?? ''}</Muted>
                   <DetailField label="Qty" value={`${item.orderQty}`} />
-                  <DetailField label="Rate" value={formatCurrency(item.rate)} />
-                  <DetailField label="Value" value={formatCurrency(item.lineValue)} />
+                  <DetailField label="Rate" value={formatMoney(item.rate, po.currency)} />
+                  <DetailField label="Value" value={formatMoney(item.lineValue, po.currency)} />
                 </Card>
               ))}
 

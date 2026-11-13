@@ -10,7 +10,7 @@ import { usePurchaseOrdersInfinite, type POFilters } from '@/hooks/use-purchase-
 import { useAuthStore } from '@/store/authStore';
 import { defaultShopId } from '@/lib/shop-scope';
 import { EmptyState, ListRow, Screen } from '@/components/ui';
-import { formatCurrency, formatDate } from '@/lib/format';
+import { formatDate, formatMoney } from '@/lib/format';
 import { spacing } from '@/theme';
 
 const STATUS_TABS = ['ALL', 'DRAFT', 'CONFIRMED', 'CANCELLED'] as const;
@@ -67,7 +67,7 @@ export default function PurchaseOrdersScreen() {
               <Link href={`/purchase-orders/${item.id}`} asChild>
                 <ListRow
                   title={`${item.poNumber} · ${item.supplier}`}
-                  subtitle={`${formatDate(item.poDate)} · ${formatCurrency(item.totalValue)}`}
+                  subtitle={`${formatDate(item.poDate)} · ${formatMoney(item.totalValue, item.currency)}`}
                   right={<StatusBadge status={item.status} />}
                 />
               </Link>

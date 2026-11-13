@@ -9,6 +9,24 @@ export function formatCurrency(value: number | string | null | undefined): strin
   }
 }
 
+/**
+ * Format an amount in a document's currency. INR (or no currency) uses the
+ * rupee sign; anything else is prefixed with its ISO code, e.g. "USD 1,234.50".
+ */
+export function formatMoney(value: number | string | null | undefined, currency?: string | null): string {
+  const code = (currency ?? '').trim().toUpperCase();
+  if (!code || code === 'INR') return formatCurrency(value);
+  const num = typeof value === 'string' ? Number(value) : (value ?? 0);
+  const safe = Number.isFinite(num) ? num : 0;
+  let text: string;
+  try {
+    text = safe.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  } catch {
+    text = safe.toFixed(2);
+  }
+  return `${code} ${text}`;
+}
+
 /** Format an ISO date string or epoch-ms number into a readable date. */
 export function formatDate(value: string | number | null | undefined): string {
   if (value === null || value === undefined || value === '') return '—';

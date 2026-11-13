@@ -3,12 +3,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { Pressable } from 'react-native';
 import { DrawerActions, useNavigation } from '@react-navigation/native';
 import { useAuthStore } from '@/store/authStore';
+import { useNotificationStore } from '@/store/notificationStore';
 import { hasPermission } from '@/lib/permissions';
 import { colors } from '@/theme';
 
 export default function TabsLayout() {
   const user = useAuthStore((s) => s.user);
   const navigation = useNavigation();
+  const unreadCount = useNotificationStore((s) => s.unreadCount);
 
   const showProducts = hasPermission(user, 'product:read');
   const showGi = hasPermission(user, 'goods_issue:read');
@@ -63,7 +65,7 @@ export default function TabsLayout() {
         options={{
           title: 'Notifications',
           tabBarIcon: ({ color, size }) => <Ionicons name="notifications-outline" size={size} color={color} />,
-          tabBarBadge: 0, // Will be updated by notification store
+          tabBarBadge: unreadCount > 0 ? unreadCount : undefined,
         }}
       />
       <Tabs.Screen

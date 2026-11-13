@@ -67,7 +67,7 @@ function normalizeGR(raw: unknown): GoodsReceipt {
     supplierRef: (r.supplierRef as string) ?? null,
     remarks: (r.remarks as string) ?? null,
     status: String(r.status ?? 'DRAFT'),
-    totalValue: Number(r.totalValue ?? 0),
+    totalValue: Number(r.totalValue ?? 0) || sumLineValues(r.items),
     postedAt: (r.postedAt as string) ?? null,
     createdAt: String(r.createdAt ?? ''),
     updatedAt: String(r.updatedAt ?? ''),
@@ -170,6 +170,16 @@ export type CreateGRPayload = {
   remarks?: string;
   items: CreateGRLine[];
 };
+
+/** Sum of quantity x rate over the lines; used when the header total is missing or zero. */
+function sumLineValues(items: unknown): number {
+  if (!Array.isArray(items)) return 0;
+  return items.reduce((sum: number, raw) => {
+    const item = raw as { lineValue?: unknown; quantity?: unknown; purchaseRate?: unknown };
+    const line = Number(item.lineValue) || Number(item.quantity) * Number(item.purchaseRate);
+    return sum + (Number.isFinite(line) ? line : 0);
+  }, 0);
+}
 
 export function useCreateGoodsReceipt() {
   const qc = useQueryClient();
