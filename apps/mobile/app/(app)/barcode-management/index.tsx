@@ -58,6 +58,8 @@ export default function BarcodeManagementScreen() {
         <Pressable
           onPress={() => confirmDelete(item)}
           hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={`Delete barcode ${item.barcode}`}
           style={styles.deleteBtn}
           disabled={deleteBarcode.isPending}
         >
