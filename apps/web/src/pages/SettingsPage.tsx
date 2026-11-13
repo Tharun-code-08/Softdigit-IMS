@@ -1624,6 +1624,7 @@ export function SettingsPage() {
             />
             {isAdmin && <Link className="text-sm underline" to="/settings/usage">Organisation usage and quotas</Link>}
             {isAdmin && <Link className="ml-4 text-sm underline" to="/settings/dashboard-builder">Dashboard builder</Link>}
+            {isAdmin && <Link className="ml-4 text-sm underline" to="/settings/document-templates">Document templates</Link>}
           </CardContent>
         </Card>
 
