@@ -5,9 +5,10 @@ vi.mock('expo-router', () => ({ router: { push: vi.fn() } }));
 
 import { unwrapData, extractApiError } from './envelope';
 import { parseQuantity } from './quantity';
-import { formatCurrency, formatDate } from './format';
+import { formatCurrency, formatDate, formatMoney } from './format';
 import { hasPermission } from './permissions';
 import { getDeepLinkFromNotification } from './deep-linking';
+import { isValidDateString, localDateString } from './local-date';
 import type { AuthUser } from '@/store/authStore';
 
 const user = (over: Partial<AuthUser> = {}): AuthUser => ({
@@ -65,6 +66,17 @@ describe('formatCurrency', () => {
   });
 });
 
+describe('formatMoney', () => {
+  it('uses the rupee format for INR or a missing currency', () => {
+    expect(formatMoney(865, 'INR')).toBe('₹865.00');
+    expect(formatMoney(865)).toBe('₹865.00');
+  });
+  it('prefixes other currencies with their code', () => {
+    expect(formatMoney(1234.5, 'usd')).toBe('USD 1,234.50');
+    expect(formatMoney('bad', 'EUR')).toBe('EUR 0.00');
+  });
+});
+
 describe('formatDate', () => {
   it('formats ISO dates as day month year', () => {
     expect(formatDate('2026-11-12T10:00:00Z')).toBe('12 Nov 2026');
@@ -72,6 +84,20 @@ describe('formatDate', () => {
   it('shows a dash for empty values and echoes unparseable ones', () => {
     expect(formatDate(null)).toBe('—');
     expect(formatDate('soon')).toBe('soon');
+  });
+});
+
+describe('local dates', () => {
+  it('formats the device-local calendar date', () => {
+    expect(localDateString(new Date(2026, 0, 5))).toBe('2026-01-05');
+  });
+  it('accepts only real YYYY-MM-DD dates', () => {
+    expect(isValidDateString('2027-06-30')).toBe(true);
+    expect(isValidDateString(' 2028-02-29 ')).toBe(true);
+    expect(isValidDateString('2026-02-30')).toBe(false);
+    expect(isValidDateString('2026-13-01')).toBe(false);
+    expect(isValidDateString('30/06/2027')).toBe(false);
+    expect(isValidDateString('')).toBe(false);
   });
 });
 

@@ -18,7 +18,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { useDebounce } from '@/hooks/use-debounce';
 import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, Title, colors } from '@/components/ui';
 import { spacing } from '@/theme';
-import { localDateString } from '@/lib/local-date';
+import { isValidDateString, localDateString } from '@/lib/local-date';
 import { parseQuantity } from '@/lib/quantity';
 
 type LineDraft = {
@@ -28,6 +28,9 @@ type LineDraft = {
   uom: string;
   purchaseRate: string;
   storageLocationId: string;
+  /** YYYY-MM-DD. The API refuses to post a receipt whose lines have no expiry date. */
+  expiryDate: string;
+  batchNumber: string;
   /** PO mode: how much is still receivable. Receiving more is blocked. */
   remainingQty?: number;
 };
@@ -119,6 +122,8 @@ export default function NewGoodsReceiptScreen() {
             uom: (item.product as { uom?: string } | undefined)?.uom ?? 'UNIT',
             purchaseRate: String(item.rate ?? 0),
             storageLocationId: '',
+            expiryDate: todayISO(),
+            batchNumber: '',
             remainingQty: remaining,
           };
         })
@@ -164,6 +169,9 @@ export default function NewGoodsReceiptScreen() {
           uom: product.uom,
           purchaseRate: String(product.purchasePrice ?? 0),
           storageLocationId: defaultLocationId,
+          // Same default as the web form; the user corrects it per line.
+          expiryDate: todayISO(),
+          batchNumber: '',
         },
       ];
     });
@@ -255,12 +263,19 @@ export default function NewGoodsReceiptScreen() {
       Alert.alert('Check quantity', `${badLine.label}: enter a quantity greater than 0.`);
       return;
     }
+    const badExpiry = lines.find((l) => !isValidDateString(l.expiryDate));
+    if (badExpiry) {
+      Alert.alert('Check expiry date', `${badExpiry.label}: enter the expiry date as YYYY-MM-DD.`);
+      return;
+    }
     const items = lines.map((l) => ({
       productId: l.productId,
       quantity: parseQuantity(String(l.quantity)),
       uom: l.uom,
       purchaseRate: Number(l.purchaseRate),
       storageLocationId: l.storageLocationId || defaultLocationId,
+      expiryDate: l.expiryDate.trim(),
+      batchNumber: l.batchNumber.trim() || undefined,
     }));
     if (items.length === 0) {
       Alert.alert('Lines required', 'Add at least one product line.');
@@ -381,6 +396,27 @@ export default function NewGoodsReceiptScreen() {
                     keyboardType="decimal-pad"
                     value={line.purchaseRate}
                     onChangeText={(r) => updateLine(line.productId, { purchaseRate: r })}
+                  />
+                </View>
+              </View>
+              <View style={styles.lineRow}>
+                <View style={styles.lineField}>
+                  <Muted>Expiry date</Muted>
+                  <Input
+                    placeholder="YYYY-MM-DD"
+                    keyboardType="numbers-and-punctuation"
+                    autoCapitalize="none"
+                    maxLength={10}
+                    value={line.expiryDate}
+                    onChangeText={(d) => updateLine(line.productId, { expiryDate: d })}
+                  />
+                </View>
+                <View style={styles.lineField}>
+                  <Muted>Batch (optional)</Muted>
+                  <Input
+                    autoCapitalize="characters"
+                    value={line.batchNumber}
+                    onChangeText={(b) => updateLine(line.productId, { batchNumber: b })}
                   />
                 </View>
               </View>

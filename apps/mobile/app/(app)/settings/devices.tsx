@@ -102,7 +102,10 @@ export default function ActiveDevicesScreen() {
           <ErrorState message="Could not load active devices." onRetry={loadDevices} />
         ) : devices.length === 0 ? (
           <Card>
-            <Muted>No active devices</Muted>
+            <Muted>
+              No devices are registered for notifications. A device appears here once notifications
+              are allowed on it; this phone may have them turned off or unavailable.
+            </Muted>
           </Card>
         ) : (
           <>

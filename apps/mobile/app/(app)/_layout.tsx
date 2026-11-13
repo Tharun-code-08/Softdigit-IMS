@@ -7,6 +7,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { useNotificationSetup, useNotificationListener } from '@/hooks/use-notifications';
 import { colors } from '@/theme';
 import { MobileConfigGate } from '@/components/MobileConfigGate';
+import { useQueryLifecycle } from '@/lib/query-lifecycle';
 
 function NotificationInitializer() {
   useNotificationSetup();
@@ -16,6 +17,7 @@ function NotificationInitializer() {
 
 export default function AppLayout() {
   const accessToken = useAuthStore((s) => s.accessToken);
+  useQueryLifecycle();
 
   if (!accessToken) {
     return <Redirect href="/(auth)/login" />;
@@ -46,6 +48,8 @@ export default function AppLayout() {
           <Drawer.Screen name="reports" options={{ drawerItemStyle: { display: 'none' } }} />
           <Drawer.Screen name="barcode-print" options={{ title: 'Print Labels' }} />
           <Drawer.Screen name="search" options={{ drawerItemStyle: { display: 'none' } }} />
+          {/* A single-file route has no stack of its own, so it needs the drawer's header to get back out. */}
+          <Drawer.Screen name="sync-status" options={{ title: 'Sync status', headerShown: true }} />
         </Drawer>
         </MobileConfigGate>
       </ErrorBoundary>
