@@ -1,0 +1,74 @@
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ProductImage } from '@/components/ProductImage';
+import { EmptyState, Input, Muted } from '@/components/ui';
+import { useProducts, type Product } from '@/hooks/use-products';
+import { useDebounce } from '@/hooks/use-debounce';
+import { colors, spacing, typography } from '@/theme';
+
+/**
+ * Search box plus a short result list for choosing a product in a form.
+ * Results appear once something is typed, so a long catalogue does not push
+ * the rest of the form off the screen.
+ */
+export function ProductPicker({
+  shopId,
+  onPick,
+  placeholder = 'Search products by code or name',
+}: {
+  shopId?: string;
+  onPick: (product: Product) => void;
+  placeholder?: string;
+}) {
+  const [search, setSearch] = useState('');
+  const term = useDebounce(search, 350).trim();
+  const query = useProducts({ shopId: shopId || undefined, isActive: true, search: term || undefined, limit: 15, page: 1 });
+  const items = term ? (query.data?.items ?? []) : [];
+
+  return (
+    <View>
+      <Input placeholder={placeholder} value={search} onChangeText={setSearch} autoCorrect={false} />
+      {!shopId ? (
+        <Muted>Select a shop first.</Muted>
+      ) : !term ? null : query.isError ? (
+        <Muted style={styles.error}>Could not search products.</Muted>
+      ) : items.length === 0 ? (
+        <EmptyState message={query.isFetching ? 'Searching…' : 'No products match.'} />
+      ) : (
+        items.map((item) => (
+          <Pressable
+            key={item.id}
+            style={styles.row}
+            onPress={() => {
+              onPick(item);
+              setSearch('');
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`Add ${item.productCode}, ${item.description}`}
+          >
+            <ProductImage uri={item.thumbnailUrl} category={item.category} size={36} />
+            <View style={styles.text}>
+              <Text style={styles.code}>{item.productCode}</Text>
+              <Muted>{`${item.description} · stock ${item.currentStock ?? item.totalStock ?? 0} ${item.uom}`}</Muted>
+            </View>
+          </Pressable>
+        ))
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: 48,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.borderLight,
+  },
+  text: { flex: 1 },
+  code: { fontSize: typography.size.base, color: colors.text, fontWeight: typography.weight.semibold as '600' },
+  error: { color: colors.danger },
+});
