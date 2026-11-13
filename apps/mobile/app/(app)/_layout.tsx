@@ -8,6 +8,7 @@ import { useNotificationSetup, useNotificationListener } from '@/hooks/use-notif
 import { colors } from '@/theme';
 import { MobileConfigGate } from '@/components/MobileConfigGate';
 import { useQueryLifecycle } from '@/lib/query-lifecycle';
+import { OfflineBanner } from '@/components/OfflineBanner';
 
 function NotificationInitializer() {
   useNotificationSetup();
@@ -51,6 +52,7 @@ export default function AppLayout() {
           {/* A single-file route has no stack of its own, so it needs the drawer's header to get back out. */}
           <Drawer.Screen name="sync-status" options={{ title: 'Sync status', headerShown: true }} />
         </Drawer>
+        <OfflineBanner />
         </MobileConfigGate>
       </ErrorBoundary>
     </GestureHandlerRootView>

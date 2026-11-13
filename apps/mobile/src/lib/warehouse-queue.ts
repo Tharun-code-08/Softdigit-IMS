@@ -6,6 +6,17 @@ import { OfflineQueue } from './offline-queue';
 import { newIdempotencyKey } from './idempotency';
 import { queryClient } from './query-client';
 
+/**
+ * The document was written to the device queue but has not reached the server
+ * yet. Not a failure: it is sent on the next sync and can be followed in Sync status.
+ */
+export class QueuedOfflineError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'QueuedOfflineError';
+  }
+}
+
 export const warehouseQueue = new OfflineQueue(AsyncStorage, 'warehouse-intents-v1');
 export const configFingerprint = (config: MobileConfig) => JSON.stringify(config);
 export const queueOwner = () => {
@@ -37,8 +48,10 @@ export async function createWarehouseIntent(path: '/goods-receipts' | '/goods-is
   if (!existing) await warehouseQueue.enqueue({ id: operationId, owner, shopId: String(payload.shopId), config: configFingerprint(config), path, payload, state: 'pending' });
   let rows;
   try { rows = await syncWarehouseQueue(); }
-  catch { throw new Error('Saved in warehouse sync queue. Reconnect and open Sync status.'); }
+  catch { throw new QueuedOfflineError('Saved on this device. It will be sent when you are back online; track it in Sync status.'); }
   const row = rows.find((item) => item.id === operationId && item.owner === owner);
   if (row?.state === 'done') return row.result;
-  throw new Error(row?.error ?? 'Saved in warehouse sync queue. Retry from Sync status.');
+  // Still pending means the outcome is unknown (timeout, dropped connection): queued, not failed.
+  if (row?.state === 'pending') throw new QueuedOfflineError('Saved on this device. It will be sent when the connection is stable; track it in Sync status.');
+  throw new Error(row?.error ?? 'Could not save. Open Sync status to review it.');
 }

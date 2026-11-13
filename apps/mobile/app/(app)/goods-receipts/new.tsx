@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
@@ -19,6 +19,9 @@ import { useDebounce } from '@/hooks/use-debounce';
 import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, Title, colors } from '@/components/ui';
 import { spacing } from '@/theme';
 import { isValidDateString, localDateString } from '@/lib/local-date';
+import { draftKey } from '@/lib/form-draft';
+import { useFormDraft } from '@/hooks/use-form-draft';
+import { QueuedOfflineError } from '@/lib/warehouse-queue';
 import { parseQuantity } from '@/lib/quantity';
 
 type LineDraft = {
@@ -33,6 +36,15 @@ type LineDraft = {
   batchNumber: string;
   /** PO mode: how much is still receivable. Receiving more is blocked. */
   remainingQty?: number;
+};
+
+type GoodsReceiptDraft = {
+  shopId: string;
+  supplierName: string;
+  supplierRef: string;
+  remarks: string;
+  lines: LineDraft[];
+  idempotencyKey: string;
 };
 
 function todayISO() {
@@ -80,7 +92,32 @@ export default function NewGoodsReceiptScreen() {
   });
   const createGr = useCreateGoodsReceipt();
   // One key per receipt being entered, reused if the save is retried.
-  const idempotencyKey = useRef(newIdempotencyKey()).current;
+  const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
+
+  // Standalone receipts are kept on the device while being entered. Receipts
+  // against a purchase order are rebuilt from the order's open lines instead.
+  const draft = useFormDraft<GoodsReceiptDraft>({
+    key: poId ? null : draftKey('goods-receipt', user?.id),
+    value: { shopId, supplierName, supplierRef, remarks, lines, idempotencyKey },
+    isEmpty: (d) => d.lines.length === 0 && !d.supplierName.trim() && !d.remarks.trim() && !d.supplierRef.trim(),
+    restore: useCallback((d: GoodsReceiptDraft) => {
+      if (d.shopId) setShopId(d.shopId);
+      setSupplierName(d.supplierName ?? '');
+      setSupplierRef(d.supplierRef ?? '');
+      setRemarks(d.remarks ?? '');
+      setLines(Array.isArray(d.lines) ? d.lines : []);
+      if (d.idempotencyKey) setIdempotencyKey(d.idempotencyKey);
+    }, []),
+  });
+
+  async function resetForm() {
+    await draft.clear();
+    setLines([]);
+    setSupplierName('');
+    setSupplierRef('');
+    setRemarks('');
+    setIdempotencyKey(newIdempotencyKey());
+  }
 
   // Eligible POs for "receive against a purchase order" (blank mode only).
   const eligiblePosQuery = usePurchaseOrders(
@@ -304,8 +341,16 @@ export default function NewGoodsReceiptScreen() {
         items,
         idempotencyKey,
       });
+      await resetForm();
       router.replace(`/goods-receipts/${gr.id}`);
     } catch (err) {
+      if (err instanceof QueuedOfflineError) {
+        // Stored in the device queue: the form is done, the document is not lost.
+        await resetForm();
+        Alert.alert('Saved for later', err.message);
+        router.replace('/sync-status');
+        return;
+      }
       Alert.alert('Failed', getApiErrorMessage(err));
     }
   }
@@ -315,6 +360,12 @@ export default function NewGoodsReceiptScreen() {
       <Screen>
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <Title>{po ? `Receive against ${po.poNumber}` : 'New goods receipt'}</Title>
+          {draft.restored ? (
+            <Card>
+              <Muted>Restored the receipt you were entering.</Muted>
+              <Button label="Discard and start again" variant="secondary" size="sm" onPress={() => void resetForm()} />
+            </Card>
+          ) : null}
 
           {poId && poQuery.isLoading ? <Muted>Loading purchase order…</Muted> : null}
           {poId && poQuery.isError ? (

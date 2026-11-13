@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, ScrollView, Pressable, Text, View, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
@@ -17,10 +17,20 @@ import { useDebounce } from '@/hooks/use-debounce';
 import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, Title, colors } from '@/components/ui';
 import { localDateString } from '@/lib/local-date';
 import { parseQuantity } from '@/lib/quantity';
+import { draftKey } from '@/lib/form-draft';
+import { useFormDraft } from '@/hooks/use-form-draft';
+import { QueuedOfflineError } from '@/lib/warehouse-queue';
 
 const ISSUE_REASONS = ['Sales Order', 'Production', 'Maintenance', 'Transfer', 'Damage'];
 
 type LineDraft = { productId: string; label: string; quantity: string; uom: string };
+type GoodsIssueDraft = {
+  shopId: string;
+  issueReason: string;
+  remarks: string;
+  lines: LineDraft[];
+  idempotencyKey: string;
+};
 
 function todayISO() {
   return localDateString();
@@ -56,7 +66,29 @@ export default function NewGoodsIssueScreen() {
   });
   const createGi = useCreateGoodsIssue();
   // One key per issue being entered, reused if the save is retried.
-  const idempotencyKey = useRef(newIdempotencyKey()).current;
+  const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
+
+  // Keep the issue on the device while it is being entered, so a killed app
+  // or a back press does not lose the scanned lines.
+  const draft = useFormDraft<GoodsIssueDraft>({
+    key: draftKey('goods-issue', user?.id),
+    value: { shopId, issueReason, remarks, lines, idempotencyKey },
+    isEmpty: (d) => d.lines.length === 0 && !d.remarks.trim(),
+    restore: useCallback((d: GoodsIssueDraft) => {
+      if (d.shopId) setShopId(d.shopId);
+      if (d.issueReason) setIssueReason(d.issueReason);
+      setRemarks(d.remarks ?? '');
+      setLines(Array.isArray(d.lines) ? d.lines : []);
+      if (d.idempotencyKey) setIdempotencyKey(d.idempotencyKey);
+    }, []),
+  });
+
+  async function resetForm() {
+    await draft.clear();
+    setLines([]);
+    setRemarks('');
+    setIdempotencyKey(newIdempotencyKey());
+  }
 
   useEffect(() => {
     if (lockedShopId) setShopId(lockedShopId);
@@ -150,8 +182,16 @@ export default function NewGoodsIssueScreen() {
         items,
         idempotencyKey,
       });
+      await resetForm();
       router.replace(`/goods-issues/${gi.id}`);
     } catch (err) {
+      if (err instanceof QueuedOfflineError) {
+        // Stored in the device queue: the form is done, the document is not lost.
+        await resetForm();
+        Alert.alert('Saved for later', err.message);
+        router.replace('/sync-status');
+        return;
+      }
       Alert.alert('Failed', getApiErrorMessage(err));
     }
   }
@@ -161,6 +201,12 @@ export default function NewGoodsIssueScreen() {
       <Screen>
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <Title>New goods issue</Title>
+          {draft.restored ? (
+            <Card>
+              <Muted>Restored the issue you were entering.</Muted>
+              <Button label="Discard and start again" variant="secondary" size="sm" onPress={() => void resetForm()} />
+            </Card>
+          ) : null}
 
           {!isShopOnlyUser(user) ? (
             <Card>
