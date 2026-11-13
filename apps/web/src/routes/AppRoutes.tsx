@@ -107,6 +107,7 @@ const RegionalSettingsPage = lazyPage(() => import('@/pages/RegionalSettingsPage
 const DashboardBuilderPage = lazyPage(() => import('@/pages/DashboardBuilderPage'), 'DashboardBuilderPage');
 const DocumentDesignerPage = lazyPage(() => import('@/pages/DocumentDesignerPage'), 'DocumentDesignerPage');
 const IndustryTemplatesPage = lazyPage(() => import('@/pages/IndustryTemplatesPage'), 'IndustryTemplatesPage');
+const FormStudioPage = lazyPage(() => import('@/pages/FormStudioPage'), 'FormStudioPage');
 const ToolsPage = lazyPage(() => import('@/pages/ToolsPage'), 'ToolsPage');
 const AuthStatusPage = lazyPage(() => import('@/pages/AuthStatusPage'), 'AuthStatusPage');
 const GoogleOnboardingPage = lazyPage(() => import('@/pages/GoogleOnboardingPage'), 'GoogleOnboardingPage');
@@ -479,6 +480,7 @@ export function AppRoutes() {
           <Route path="/settings/dashboard-builder" element={<Protected><AdminOnly><DashboardBuilderPage /></AdminOnly></Protected>} />
           <Route path="/settings/document-templates" element={<Protected><AdminOnly><DocumentDesignerPage /></AdminOnly></Protected>} />
           <Route path="/settings/industry-templates" element={<Protected><AdminOnly><IndustryTemplatesPage /></AdminOnly></Protected>} />
+          <Route path="/settings/form-studio" element={<Protected><AdminOnly><FormStudioPage /></AdminOnly></Protected>} />
           <Route path="/settings/usage" element={<Protected><AdminOnly><TenantUsagePage /></AdminOnly></Protected>} />
           <Route path="/settings/support-access" element={<Protected><SupportAccessPage /></Protected>} />
           <Route path="/tools" element={<Protected><ToolsPage /></Protected>} />

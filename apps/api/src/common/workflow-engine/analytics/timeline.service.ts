@@ -64,4 +64,23 @@ export class TimelineService {
       orderBy: { occurredAt: 'asc' },
     });
   }
+
+  /** Debugger view: preserve node flow and outcomes while removing credentials and PII. */
+  async debugForEntity(companyId: string, entityType: string, entityId: string) {
+    const rows = await this.forEntity(companyId, entityType, entityId);
+    return rows.map((row) => ({
+      id: row.id, entityType: row.entityType, entityId: row.entityId, kind: row.kind,
+      nodeKey: row.nodeKey, channel: row.channel, occurredAt: row.occurredAt,
+      detail: redact(row.detail),
+    }));
+  }
+}
+
+const SENSITIVE = /(password|secret|token|authorization|cookie|email|phone|mobile|address|body|headers)/i;
+function redact(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redact);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, child]) => [key, SENSITIVE.test(key) ? '[REDACTED]' : redact(child)]));
+  }
+  return value;
 }

@@ -211,7 +211,11 @@ const GRAPH_TEMPLATE = JSON.stringify(
 
 function WorkflowTab() {
   const published = useQuery({ queryKey: ['wf', 'graph'], queryFn: () => wf.getPublishedWorkflow('invoice-dunning') });
+  const catalog = useQuery({ queryKey: ['wf', 'catalog'], queryFn: wf.getWorkflowCatalog });
+  const versions = useQuery({ queryKey: ['wf', 'versions'], queryFn: () => wf.listWorkflowVersions('invoice-dunning') });
   const sim = useMutation({ mutationFn: () => wf.simulate({ workflowKey: 'invoice-dunning' }) });
+  const [debugEntity, setDebugEntity] = useState('');
+  const debug = useQuery({ queryKey: ['wf', 'debug', debugEntity], queryFn: () => wf.debugWorkflow('invoice', debugEntity), enabled: false });
   const [draft] = useState(GRAPH_TEMPLATE);
   const nodes = Object.values(published.data?.workflow.nodes ?? {});
 
@@ -242,6 +246,32 @@ function WorkflowTab() {
         <CardHeader><CardTitle>Design workflow (drag-and-drop)</CardTitle></CardHeader>
         <CardContent>
           <WorkflowCanvas initial={JSON.parse(draft) as wf.WorkflowGraphDef} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Registered node contracts</CardTitle></CardHeader>
+        <CardContent className="grid md:grid-cols-3 gap-3 text-sm">
+          <div><div className="font-medium mb-1">Triggers</div>{(catalog.data?.triggers ?? []).map((t) => <div key={t.type} className="text-muted-foreground">{t.type} {t.executable ? '· active' : '· catalog only'}</div>)}</div>
+          <div><div className="font-medium mb-1">Actions</div>{(catalog.data?.actions ?? []).map((a) => <div key={a.type} className="text-muted-foreground">{a.type} {a.executable === false ? '· deferred' : ''}</div>)}</div>
+          <div><div className="font-medium mb-1">Conditions</div>{(catalog.data?.conditions ?? []).map((c) => <div key={c.type} className="text-muted-foreground">{c.type}</div>)}</div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Immutable versions</CardTitle></CardHeader>
+        <CardContent className="space-y-2">
+          {(versions.data?.versions ?? []).map((v) => <div key={v.id} className="flex justify-between border rounded p-2 text-sm"><span>v{v.version} · {v.status}</span><span className="text-muted-foreground">{v.publishedAt ? new Date(v.publishedAt).toLocaleString() : 'draft'}</span></div>)}
+          {versions.data?.versions.length === 0 && <div className="text-sm text-muted-foreground">No tenant-specific versions; the system default is active.</div>}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Execution debugger (PII-safe)</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex gap-2"><Input placeholder="Invoice/entity ID" value={debugEntity} onChange={(e) => setDebugEntity(e.target.value)} /><Button variant="outline" disabled={!debugEntity} onClick={() => debug.refetch()}>Trace run</Button></div>
+          {debug.data?.map((step) => <div key={step.id} className="border rounded p-2 text-sm"><div className="flex justify-between"><span><Badge variant="outline">{step.kind}</Badge> {step.nodeKey ?? 'workflow'}</span><span className="text-muted-foreground">{new Date(step.occurredAt).toLocaleString()}</span></div><div className="font-mono text-xs mt-1">{JSON.stringify(step.detail)}</div></div>)}
+          {debug.data?.length === 0 && <div className="text-sm text-muted-foreground">No execution steps found for this entity.</div>}
         </CardContent>
       </Card>
 
