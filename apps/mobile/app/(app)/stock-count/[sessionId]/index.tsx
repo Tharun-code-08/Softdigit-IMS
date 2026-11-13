@@ -11,6 +11,8 @@ import { countProgress, isCountable, useCountItem, useStocktake, type StocktakeI
 import { lookupBarcode } from '@/hooks/use-barcodes';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { parseQuantity } from '@/lib/quantity';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 import { colors, spacing, typography } from '@/theme';
 
 type ScanStatus = { message: string; tone: 'success' | 'error' | 'info' } | null;
@@ -21,6 +23,9 @@ export default function StockCountScreen() {
   const query = useStocktake(id);
   const countItem = useCountItem();
   const stocktake = query.data;
+  const user = useAuthStore((s) => s.user);
+  // The API needs shop:write to count; the assigned approver must not count their own approval.
+  const canCount = hasPermission(user, 'shop:write') && stocktake?.approvalAssigneeId !== user?.id;
   const [search, setSearch] = useState('');
   // Typed-but-unsaved quantities, by item id.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -104,9 +109,15 @@ export default function StockCountScreen() {
           <ErrorState message="Could not load this stock count." onRetry={() => query.refetch()} />
         ) : !stocktake ? (
           <EmptyState icon="clipboard-outline" message="This stock count was not found." />
-        ) : !isCountable(stocktake.status) ? (
+        ) : !isCountable(stocktake.status) || !canCount ? (
           <View>
-            <Muted>This count has been submitted and can no longer be edited.</Muted>
+            <Muted>
+              {!isCountable(stocktake.status)
+                ? 'This count has been submitted and can no longer be edited.'
+                : stocktake.approvalAssigneeId === user?.id
+                  ? 'You approve this count, so you cannot count it.'
+                  : 'Counting needs stock permissions.'}
+            </Muted>
             <Button label="Open review" onPress={() => router.replace(`/stock-count/${id}/review` as Href)} />
           </View>
         ) : (

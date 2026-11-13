@@ -41,10 +41,19 @@ export function StatusBadge({
   active?: boolean;
 }) {
   const tone = active ? 'primary' : (STATUS_TONES[status] ?? 'default');
-  const badge = <Badge label={label ?? status} tone={tone} />;
+  // API codes such as FULLY_RECEIVED read as "FULLY RECEIVED".
+  const text = (label ?? status).replace(/_/g, ' ');
+  const badge = <Badge label={text} tone={tone} />;
   if (!onPress) return badge;
   return (
-    <Pressable onPress={onPress} hitSlop={4}>
+    <Pressable
+      onPress={onPress}
+      // The badge is ~29dp tall; keep a 44dp touch target without changing its look.
+      style={{ minHeight: 44, justifyContent: 'center' }}
+      accessibilityRole="button"
+      accessibilityLabel={`Show ${text.toLowerCase()}`}
+      accessibilityState={{ selected: !!active }}
+    >
       {badge}
     </Pressable>
   );

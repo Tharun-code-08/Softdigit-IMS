@@ -10,7 +10,7 @@ import { ListFooterLoader } from '@/components/ListFooterLoader';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { defaultShopId } from '@/lib/shop-scope';
-import { Badge, EmptyState, ListRow, Screen, Title, colors } from '@/components/ui';
+import { Badge, EmptyState, ListRow, Screen, colors } from '@/components/ui';
 
 export default function GoodsIssuesScreen() {
   const user = useAuthStore((s) => s.user);
@@ -23,7 +23,6 @@ export default function GoodsIssuesScreen() {
   return (
     <PermissionGate permission="goods_issue:read">
       <Screen style={{ paddingBottom: 0 }}>
-        <Title>Goods issues</Title>
         <FlatList
           data={items}
           keyExtractor={(item) => item.id}

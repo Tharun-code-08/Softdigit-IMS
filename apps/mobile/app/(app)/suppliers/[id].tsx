@@ -31,7 +31,7 @@ export default function SupplierDetailScreen() {
             refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
           >
             <Title>{supplier.supplierName}</Title>
-            <Muted>{supplier.supplierCode}</Muted>
+            <Muted style={{ marginBottom: 12 }}>{supplier.supplierCode}</Muted>
             {!supplier.isActive ? <Badge label="INACTIVE" tone="danger" /> : null}
 
             <Subtitle>Contact</Subtitle>

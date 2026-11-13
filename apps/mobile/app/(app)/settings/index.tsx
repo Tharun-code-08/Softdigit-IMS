@@ -6,7 +6,7 @@ import Constants from 'expo-constants';
 import { useAuthStore } from '@/store/authStore';
 import { logoutSession } from '@/lib/session';
 import { hasPermission } from '@/lib/permissions';
-import { Screen, Title, Subtitle, Card, Muted, Button } from '@/components/ui';
+import { Screen, Subtitle, Card, Muted, Button } from '@/components/ui';
 import { DetailField } from '@/components/DetailField';
 import { spacing } from '@/theme';
 
@@ -40,7 +40,6 @@ export default function SettingsScreen() {
   return (
     <Screen>
       <ScrollView>
-        <Title>Settings</Title>
 
         <Subtitle>Profile</Subtitle>
         <Card>

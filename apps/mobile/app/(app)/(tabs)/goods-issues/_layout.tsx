@@ -1,5 +1,8 @@
 import { Stack } from 'expo-router';
 import { colors } from '@/theme';
+import { tabRootOptions } from '@/components/HeaderButtons';
+
+export const unstable_settings = { initialRouteName: 'index' };
 
 export default function GoodsIssuesLayout() {
   return (
@@ -9,7 +12,7 @@ export default function GoodsIssuesLayout() {
         headerTintColor: colors.text,
       }}
     >
-      <Stack.Screen name="index" options={{ title: 'Goods Issues' }} />
+      <Stack.Screen name="index" options={{ ...tabRootOptions, title: 'Goods Issues' }} />
       <Stack.Screen name="[id]" options={{ title: 'Goods Issue' }} />
       <Stack.Screen name="new" options={{ title: 'New Issue' }} />
     </Stack>

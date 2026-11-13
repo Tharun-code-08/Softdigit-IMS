@@ -1,5 +1,8 @@
 import { Stack } from 'expo-router';
 import { colors } from '@/theme';
+import { sectionRootOptions } from '@/components/HeaderButtons';
+
+export const unstable_settings = { initialRouteName: 'index' };
 
 export default function WarehousesLayout() {
   return (
@@ -9,7 +12,7 @@ export default function WarehousesLayout() {
         headerTintColor: colors.text,
       }}
     >
-      <Stack.Screen name="index" options={{ title: 'Warehouses' }} />
+      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Warehouses' }} />
       <Stack.Screen name="[id]" options={{ title: 'Warehouse' }} />
     </Stack>
   );

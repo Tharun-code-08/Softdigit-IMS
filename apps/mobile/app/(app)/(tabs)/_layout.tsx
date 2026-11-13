@@ -27,8 +27,10 @@ export default function TabsLayout() {
         headerLeft: () => (
           <Pressable
             onPress={() => navigation.dispatch(DrawerActions.openDrawer())}
-            style={{ marginLeft: 12 }}
-            hitSlop={8}
+            // 48dp target and a spoken name (the icon alone reads as nothing in TalkBack).
+            style={{ marginLeft: 4, width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}
+            accessibilityRole="button"
+            accessibilityLabel="Open navigation menu"
           >
             <Ionicons name="menu-outline" size={24} color={colors.text} />
           </Pressable>

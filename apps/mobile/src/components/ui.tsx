@@ -153,7 +153,10 @@ export function KpiTile({ label, value }: { label: string; value: string | numbe
   return (
     <View style={styles.kpi}>
       <Muted>{label}</Muted>
-      <Text style={styles.kpiValue}>{value}</Text>
+      {/* One line, shrinking to fit: long amounts wrapped mid-number on small screens. */}
+      <Text style={styles.kpiValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5}>
+        {value}
+      </Text>
     </View>
   );
 }
@@ -207,7 +210,8 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   title: { fontSize: 22, fontWeight: '700', color: colors.text, marginBottom: 4 },
-  subtitle: { fontSize: 16, fontWeight: '600', color: colors.text, marginBottom: 8 },
+  // Top margin separates a section heading from whatever sits above it (chips, hints, fields).
+  subtitle: { fontSize: 16, fontWeight: '600', color: colors.text, marginTop: 12, marginBottom: 8 },
   muted: { fontSize: 14, color: colors.muted },
   button: {
     backgroundColor: colors.primary,
@@ -215,11 +219,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     borderRadius: 10,
     alignItems: 'center',
+    justifyContent: 'center',
+    // Comfortable touch target (accessibility guidance: at least 44-48dp).
+    minHeight: 48,
     marginTop: 8,
   },
   buttonSecondary: { backgroundColor: '#fff', borderWidth: 1, borderColor: colors.border },
   buttonDanger: { backgroundColor: colors.danger },
-  buttonSm: { paddingVertical: 8, paddingHorizontal: 12, marginTop: 0 },
+  buttonSm: { paddingVertical: 8, paddingHorizontal: 12, marginTop: 0, minHeight: 44 },
   buttonLg: { paddingVertical: 16, paddingHorizontal: 20 },
   buttonDisabled: { opacity: 0.5 },
   buttonPressed: { opacity: 0.85 },

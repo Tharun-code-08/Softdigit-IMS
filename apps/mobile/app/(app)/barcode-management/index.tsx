@@ -6,7 +6,7 @@ import { SearchBar } from '@/components/SearchBar';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { useBarcodeList, useDeleteBarcode } from '@/hooks/use-barcodes';
-import { Screen, Title, ListRow, EmptyState, Badge, colors } from '@/components/ui';
+import { Screen, ListRow, EmptyState, Badge, colors } from '@/components/ui';
 import { spacing } from '@/theme';
 
 export default function BarcodeManagementScreen() {
@@ -80,7 +80,6 @@ export default function BarcodeManagementScreen() {
   return (
     <PermissionGate permission="product:read">
       <Screen style={styles.screen}>
-        <Title>Barcode Mappings</Title>
         <SearchBar
           placeholder="Search barcode or product..."
           onSearch={(term) => {

@@ -14,7 +14,7 @@ import { useAuthStore } from '@/store/authStore';
 import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useDebounce } from '@/hooks/use-debounce';
-import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, Title, colors, KeyboardAvoider } from '@/components/ui';
+import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, colors, KeyboardAvoider } from '@/components/ui';
 import { localDateString } from '@/lib/local-date';
 import { parseQuantity } from '@/lib/quantity';
 import { draftKey } from '@/lib/form-draft';
@@ -201,7 +201,6 @@ export default function NewGoodsIssueScreen() {
       <Screen>
         <KeyboardAvoider resetKey={scannerOpen}>
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-          <Title>New goods issue</Title>
           {draft.restored ? (
             <Card>
               <Muted>Restored the issue you were entering.</Muted>

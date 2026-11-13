@@ -34,7 +34,15 @@ export function SearchBar({
 
   return (
     <View style={styles.container}>
-      <Ionicons name="search-outline" size={18} color={colors.muted} style={styles.icon} />
+      {/* Decorative: hidden from screen readers, which otherwise stop on it first. */}
+      <Ionicons
+        name="search-outline"
+        size={18}
+        color={colors.muted}
+        style={styles.icon}
+        accessible={false}
+        importantForAccessibility="no"
+      />
       <TextInput
         style={styles.input}
         placeholder={placeholder}
@@ -46,7 +54,7 @@ export function SearchBar({
         returnKeyType="search"
       />
       {text.length > 0 ? (
-        <Pressable onPress={clear} hitSlop={8}>
+        <Pressable onPress={clear} hitSlop={12} accessibilityRole="button" accessibilityLabel="Clear search">
           <Ionicons name="close-circle" size={18} color={colors.muted} />
         </Pressable>
       ) : null}

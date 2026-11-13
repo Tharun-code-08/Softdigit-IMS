@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { router, type Href } from 'expo-router';
-import { Screen, Card, Muted, Subtitle, Title, Badge, Button, EmptyState, Input } from '@/components/ui';
+import { Screen, Card, Muted, Subtitle, Badge, Button, EmptyState, Input } from '@/components/ui';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import {
@@ -102,7 +102,6 @@ export default function ApprovalsScreen() {
   return (
     <Screen style={styles.screen}>
       <View style={styles.header}>
-        <Title>Approvals</Title>
         {approvals.length > 0 && <Badge label={String(approvals.length)} tone="danger" />}
       </View>
 

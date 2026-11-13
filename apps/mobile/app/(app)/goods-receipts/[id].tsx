@@ -11,7 +11,7 @@ import { useGoodsReceipt, usePostGoodsReceipt } from '@/hooks/use-goods-receipts
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { formatCurrency, formatDate } from '@/lib/format';
+import { formatCurrency, formatDate, humanizeCode } from '@/lib/format';
 import { Button, Card, Muted, Screen, Title } from '@/components/ui';
 import { spacing } from '@/theme';
 
@@ -61,8 +61,8 @@ export default function GoodsReceiptDetailScreen() {
                 <DetailField label="Supplier" value={gr.supplierName} />
                 <DetailField label="GR Date" value={formatDate(gr.grDate)} />
                 <DetailField label="Shop" value={gr.shop?.shopName ?? gr.shopId} />
-                <DetailField label="Receipt Type" value={gr.receiptType} />
-                <DetailField label="Source" value={gr.receiptSource} />
+                <DetailField label="Receipt Type" value={humanizeCode(gr.receiptType)} />
+                <DetailField label="Source" value={humanizeCode(gr.receiptSource)} />
                 <DetailField label="Total Value" value={formatCurrency(gr.totalValue)} />
                 {gr.supplierRef ? <DetailField label="Supplier Ref" value={gr.supplierRef} /> : null}
                 {gr.remarks ? <DetailField label="Remarks" value={gr.remarks} /> : null}

@@ -43,6 +43,8 @@ export default function StockTransfersScreen() {
           <ErrorState message="Could not load stock transfers." onRetry={() => query.refetch()} />
         ) : (
           <FlatList
+            // Room for the floating button, so it never covers the last row.
+            contentContainerStyle={{ paddingBottom: 96 }}
             data={items}
             keyExtractor={(item) => item.id}
             refreshControl={

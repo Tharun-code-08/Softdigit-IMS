@@ -21,7 +21,7 @@ import {
   type LabelSizeKey,
   type QueueEntry,
 } from '@/lib/labelSheet';
-import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, Title, colors } from '@/components/ui';
+import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, colors } from '@/components/ui';
 import { spacing, typography } from '@/theme';
 
 type PendingAction = 'print' | 'share' | null;
@@ -162,7 +162,6 @@ export default function BarcodePrintScreen() {
     <PermissionGate permission="product:read">
       <Screen style={styles.screen}>
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-          <Title>Print Labels</Title>
           <Muted style={styles.hint}>
             Add products to the queue, then print the whole sheet on A4.
           </Muted>

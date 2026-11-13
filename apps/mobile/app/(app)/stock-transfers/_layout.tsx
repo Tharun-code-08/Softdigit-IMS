@@ -1,5 +1,8 @@
 import { Stack } from 'expo-router';
 import { colors } from '@/theme';
+import { sectionRootOptions } from '@/components/HeaderButtons';
+
+export const unstable_settings = { initialRouteName: 'index' };
 
 export default function StockTransfersLayout() {
   return (
@@ -9,7 +12,7 @@ export default function StockTransfersLayout() {
         headerTintColor: colors.text,
       }}
     >
-      <Stack.Screen name="index" options={{ title: 'Stock Transfers' }} />
+      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Stock Transfers' }} />
       <Stack.Screen name="new" options={{ title: 'New Transfer' }} />
       <Stack.Screen name="[id]" options={{ title: 'Stock Transfer' }} />
     </Stack>

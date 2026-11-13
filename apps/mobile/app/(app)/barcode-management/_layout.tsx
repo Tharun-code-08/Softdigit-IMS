@@ -1,5 +1,8 @@
 import { Stack } from 'expo-router';
 import { colors } from '@/theme';
+import { sectionRootOptions } from '@/components/HeaderButtons';
+
+export const unstable_settings = { initialRouteName: 'index' };
 
 export default function BarcodeManagementLayout() {
   return (
@@ -9,7 +12,7 @@ export default function BarcodeManagementLayout() {
         headerTintColor: colors.text,
       }}
     >
-      <Stack.Screen name="index" options={{ title: 'Barcode Mappings' }} />
+      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Barcode Mappings' }} />
     </Stack>
   );
 }

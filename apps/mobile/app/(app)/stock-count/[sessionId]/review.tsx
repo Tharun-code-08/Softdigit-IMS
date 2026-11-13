@@ -45,6 +45,8 @@ export default function StockCountReviewScreen() {
     [items],
   );
   const isApprover = !!stocktake && stocktake.approvalAssigneeId === user?.id;
+  // The API needs shop:write to count or submit, and refuses a submit by the assigned approver.
+  const canSubmit = hasPermission(user, 'shop:write') && !isApprover;
 
   async function run(action: () => Promise<unknown>, failure: string) {
     try {
@@ -164,8 +166,19 @@ export default function StockCountReviewScreen() {
             />
 
             <View style={styles.footer}>
-              {isSubmittable(stocktake.status) ? (
+              {isSubmittable(stocktake.status) && !canSubmit ? (
+                <Muted>
+                  {isApprover
+                    ? 'You approve this count. The person counting submits it.'
+                    : 'Counting and submitting need stock permissions.'}
+                </Muted>
+              ) : isSubmittable(stocktake.status) ? (
                 <>
+                  {stocktake.status === 'REJECTED' ? (
+                    <Muted>
+                      A rejected count cannot be changed. Submit it again as it is, or start a new count to recount.
+                    </Muted>
+                  ) : null}
                   {isCountable(stocktake.status) ? (
                     <Button label="Back to counting" variant="secondary" onPress={() => router.replace(`/stock-count/${id}` as Href)} />
                   ) : null}
