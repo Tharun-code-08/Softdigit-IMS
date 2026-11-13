@@ -29,7 +29,7 @@ describe('E20 actual authenticated HTTP and Redis integration', () => {
     if (process.env.E20_ISOLATED_REDIS !== 'true') throw new Error('Explicit E20_ISOLATED_REDIS=true required; never share development job queues');
     directory = await fs.mkdtemp(join(tmpdir(), 'ims-e20-http-'));
     Logger.overrideLogger(['error', 'warn']);
-    config = new ConfigService({ ...process.env, MAIL_TRANSPORT: 'json', PLATFORM_ADMIN_EMAILS: '', TENANT_PLAN_QUOTAS: '{}', TENANT_PLAN_RATE_LIMITS: '{}', TENANT_OPERATIONAL_ALERTS: '{}', UPLOAD_STORAGE_DIR: directory, EXPORT_STORAGE_DIR: join(directory, 'exports') });
+    config = new ConfigService({ ...process.env, MAIL_TRANSPORT: 'json', PLATFORM_ADMIN_EMAILS: '', TENANT_PLAN_QUOTAS: '{}', TENANT_PLAN_RATE_LIMITS: '{}', TENANT_OPERATIONAL_ALERTS: '{}', UPLOAD_STORAGE_DIR: directory, EXPORT_STORAGE_DIR: join(directory, 'exports'), BACKUP_STORAGE_DIR: join(directory, 'backups') });
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ConfigService).useValue(config)
       .overrideProvider(getOptionsToken()).useValue({ throttlers: [{ name: 'global', ttl: 60000, limit: 1000 }], skipIf: () => true }).compile();
@@ -83,6 +83,8 @@ describe('E20 actual authenticated HTTP and Redis integration', () => {
   });
   it('rejects tenant/operator ID manipulation and audits authorized operator configuration', async () => {
     const tenant = await fixture(); const other = await fixture();
+    await authed(app, tenant.token).put('/api/v1/company-settings/tenant-quota-overrides-v1').send({ value: JSON.stringify({ api_requests: { limit: null, mode: 'hard', period: 'month' } }) }).expect(403);
+    expect(await db.companySetting.findUnique({ where: { companyId_key: { companyId: tenant.companyId, key: 'tenant-quota-overrides-v1' } } })).toBeNull();
     await authed(app, tenant.token).get(`/api/v1/platform/tenant-usage/${other.companyId}`).expect(403);
     await authed(app, tenant.token).put(`/api/v1/platform/tenant-usage/${other.companyId}/quotas`).send({}).expect(403);
     const summary = await authed(app, tenant.token).get(`/api/v1/tenant-usage?companyId=${other.companyId}`).expect(200);
@@ -92,6 +94,19 @@ describe('E20 actual authenticated HTTP and Redis integration', () => {
     await authed(app, operator.token).put(`/api/v1/platform/tenant-usage/${tenant.companyId}/alert-policy`).send({ api_errors_percent: { threshold: 101 } }).expect(400);
     await authed(app, operator.token).put(`/api/v1/platform/tenant-usage/${tenant.companyId}/alert-policy`).send({ api_errors_percent: { threshold: 50, minimumSamples: 10, severity: 'CRITICAL' } }).expect(200);
     expect(await db.auditLog.count({ where: { companyId: tenant.companyId, userId: operator.userId, entityType: 'TENANT_OPERATIONAL_ALERT_POLICY' } })).toBe(1);
+    await authed(app, operator.token).get(`/api/v1/platform/tenant-usage/${randomUUID()}`).expect(404);
+    for (const endpoint of ['activity', 'storage', 'operations', 'history']) {
+      await authed(app, tenant.token).get(`/api/v1/platform/tenant-usage/${other.companyId}/${endpoint}`).expect(403);
+      const allowed = await authed(app, tenant.token).get(`/api/v1/tenant-usage/${endpoint}?companyId=${other.companyId}`).expect(endpoint === 'operations' || endpoint === 'history' ? 400 : 200);
+      if (allowed.status === 200) expect(JSON.stringify(allowed.body.data)).not.toContain(other.companyId);
+    }
+    await authed(app, operator.token).put(`/api/v1/platform/tenant-usage/${tenant.companyId}/rate-policy`).send({ limit: 1, windowSeconds: 1 }).expect(200);
+    await authed(app, tenant.token).get('/api/v1/auth/me').expect(200);
+    const rateDenied = await authed(app, tenant.token).get('/api/v1/auth/me').expect(429);
+    expect(rateDenied.body.error.code).toBe('TENANT_RATE_LIMITED');
+    expect(Number(rateDenied.headers['retry-after'])).toBeLessThanOrEqual(1);
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await authed(app, tenant.token).get('/api/v1/auth/me').expect(200);
     await authed(app, tenant.token).get('/api/v1/tenant-usage?days=0').expect(400);
     await authed(app, tenant.token).get('/api/v1/tenant-usage/alerts?after=------------------------------------').expect(400);
   });

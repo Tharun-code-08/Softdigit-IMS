@@ -1,6 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { RoleName } from '@prisma/client';
-import { policiesSchema, quotaDecision, quotaPeriod, usageInputSchema } from './usage-policy';
+import { policiesSchema, quotaDecision, quotaPeriod, usageInputSchema, ratePolicySchema } from './usage-policy';
 import { TenantUsageService } from './tenant-usage.service';
 import { MetricsInterceptor } from './metrics.interceptor';
 import { MetricsMiddleware } from './metrics.middleware';
@@ -20,6 +20,13 @@ describe('tenant accounting policy', () => {
     expect(guard.canActivate(ctx({ email: 'operator@example.com' }))).toBe(true);
   });
   it('does not invent limits when none are configured', () => { expect(policiesSchema.parse({})).toEqual({}); });
+  it('validates configurable rate windows and storage gauge periods', () => {
+    expect(ratePolicySchema.parse(20)).toEqual({ limit: 20, windowSeconds: 60 });
+    expect(ratePolicySchema.parse({ limit: 5, windowSeconds: 10 })).toEqual({ limit: 5, windowSeconds: 10 });
+    expect(ratePolicySchema.safeParse({ limit: 5, windowSeconds: 0 }).success).toBe(false);
+    expect(policiesSchema.safeParse({ storage_bytes: policy }).success).toBe(false);
+    expect(policiesSchema.safeParse({ storage_bytes: { ...policy, period: 'lifetime' } }).success).toBe(true);
+  });
   it('recognizes explicit unlimited capacity without treating missing policy as unlimited', () => {
     expect(quotaDecision({ ...policy, limit: null }, 999999999999999999n, 1n)).toEqual({ blocked: false, warning: false, remaining: null });
   });
@@ -37,6 +44,12 @@ describe('tenant accounting policy', () => {
   });
   it('uses UTC boundaries including year rollover', () => {
     expect(quotaPeriod(policy, new Date('2026-12-31T23:59:59Z'))).toEqual({ start: new Date('2026-12-01T00:00:00Z'), end: new Date('2027-01-01T00:00:00Z') });
+  });
+  it('keeps billing anniversaries stable at month ends and leap-year boundaries', () => {
+    const billing = { billingCycle: 'MONTHLY' as const, paidActivatedAt: new Date('2026-01-31T12:30:00Z'), createdAt: new Date('2025-01-01Z') };
+    expect(quotaPeriod({ ...policy, period: 'billing' }, new Date('2026-03-01Z'), billing)).toEqual({ start: new Date('2026-02-28T12:30:00Z'), end: new Date('2026-03-31T12:30:00Z') });
+    expect(quotaPeriod({ ...policy, period: 'billing' }, new Date('2025-03-01Z'), { ...billing, billingCycle: 'YEARLY', paidActivatedAt: new Date('2024-02-29T00:00:00Z') })).toEqual({ start: new Date('2025-02-28T00:00:00Z'), end: new Date('2026-02-28T00:00:00Z') });
+    expect(() => quotaPeriod({ ...policy, period: 'billing' }, new Date())).toThrow('established billing cycle');
   });
 });
 
@@ -144,18 +157,21 @@ describe('HTTP metrics accuracy', () => {
 describe('durable ingestion and aggregation transaction boundaries', () => {
   it('deduplicates a producer event and rejects a changed duplicate payload', async () => {
     const row = { id: 'event', category: 'workflow', metric: 'executions', quantity: 1n, durationMs: 0, dimensions: {} };
-    const createMany = jest.fn(); const findUniqueOrThrow = jest.fn().mockResolvedValue(row);
-    const service = new TenantUsageService({ tenantUsageEvent: { createMany, findUniqueOrThrow } } as never, new ConfigService(), {} as never);
+    const createMany = jest.fn().mockResolvedValue({ count: 0 }).mockResolvedValueOnce({ count: 1 }); const findUniqueOrThrow = jest.fn().mockResolvedValue(row);
+    const dirty = jest.fn();
+    const tx = { $queryRaw: jest.fn(), tenantUsageReceipt: { findUnique: jest.fn().mockResolvedValue(null) }, tenantUsageEvent: { createMany, findUniqueOrThrow }, tenantUsageSnapshot: { upsert: dirty } };
+    const service = new TenantUsageService({ $transaction: (work: (db: typeof tx) => unknown) => work(tx) } as never, new ConfigService(), {} as never);
     const value = { companyId, eventKey: 'workflow-operation', category: 'workflow', metric: 'executions', dimensions: {} } as const;
     expect(await service.record(value)).toBe('event'); expect(await service.record(value)).toBe('event');
     expect(createMany).toHaveBeenLastCalledWith(expect.objectContaining({ skipDuplicates: true }));
     expect(findUniqueOrThrow).toHaveBeenLastCalledWith({ where: { companyId_eventKey: { companyId, eventKey: 'workflow-operation' } } });
     await expect(service.record({ ...value, quantity: 2 })).rejects.toMatchObject({ status: 409 });
     await expect(service.record({ ...value, durationMs: 1 })).rejects.toMatchObject({ status: 409 });
+    expect(dirty).toHaveBeenCalledTimes(1);
   });
   it('claims a bounded batch and updates aggregates and processed markers on the same transaction client', async () => {
     const event = { id: 'event', companyId, category: 'api', metric: 'requests', quantity: 1n, durationMs: 15, dimensions: { method: 'GET', operationId: 'a'.repeat(64), attemptId: '22222222-2222-4222-8222-222222222222' }, occurredAt: new Date('2026-11-12T10:25:00Z') };
-    const tx = { $queryRaw: jest.fn().mockResolvedValue([{ id: event.id }]), tenantUsageEvent: { findMany: jest.fn().mockResolvedValue([event]), updateMany: jest.fn() }, tenantUsageAggregate: { upsert: jest.fn() } };
+    const tx = { $queryRaw: jest.fn().mockResolvedValue([{ id: event.id }]), $executeRaw: jest.fn(), tenantUsageEvent: { findMany: jest.fn().mockResolvedValue([event]), updateMany: jest.fn() }, tenantUsageAggregate: { upsert: jest.fn() } };
     const transaction = jest.fn(async (work: (client: typeof tx) => unknown) => work(tx));
     const service = new TenantUsageService({ $transaction: transaction } as never, new ConfigService(), {} as never);
     expect(await service.aggregateBatch()).toBe(1);

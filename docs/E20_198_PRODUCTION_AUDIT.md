@@ -1,5 +1,25 @@
 # E20 (#198): implementation and production-readiness audit
 
+## Latest verified checkpoint — 2026-11-13
+
+This document is historical evidence plus the current acceptance state. The branch is `feature/e20-tenant-metering-audit`, repository `Tharun-code-08/Softdigit-IMS`, base `deploy`. No merge has been performed.
+
+| Requirement | Implementation | Evidence | Result |
+|---|---|---|---|
+| Durable tenant events and duplicate safety | `tenant-usage.service.ts`, usage tables | 15-test PostgreSQL suite; full API regression | COMPLETE |
+| Concurrent quota enforcement and audited denials | usage policy/service/guard | 4-test authenticated HTTP + Redis suite; 15 DB tests | COMPLETE |
+| Tenant-aware configurable rate windows | usage policy, operator controller, guard | focused API tests and HTTP rate-isolation coverage | COMPLETE |
+| API outcomes, latency/status/error metrics | metrics middleware/service | full API regression; focused performance tests | COMPLETE with response observations explicitly asynchronous |
+| Daily/monthly rollups, reconciliation, retention | rollups/receipts migration and service | retention retry and reconcile tests | COMPLETE |
+| Source activity/storage snapshots | activity/snapshot services and UI | 15 DB tests; 6 web and 2 admin focused tests | COMPLETE |
+| Storage accounting and historical adoption | tenant storage/inventory/reconciliation | storage, ownership, recovery and inventory DB tests | COMPLETE for verifiable local/provider objects; unknown legacy bytes remain blocked |
+| Queue/job correlation and durable queued state | worker instrumentation and operations | worker instrumentation tests; full API regression | COMPLETE |
+| Tenant/operator security and RLS | controllers, settings guard, forced RLS | cross-tenant HTTP/DB tests and strict-context regression | COMPLETE |
+| Production validation | migrations, lint, types, build | 172 migrations applied; API lint/type/build run; `git diff --check` clean | API COMPLETE |
+| Frontend regression | web/admin UI | E20 focused tests pass; admin lint passes | Web full suite has one unrelated Zoho SyncsCard timeout |
+
+The only open validation issue is the unrelated full web-suite timeout. It is not being represented as an E20 pass. Production SMTP credentials remain invalid in the local environment, so email delivery is not claimed.
+
 Audit date: 2026-11-12. Repository: `Tharun-code-08/Softdigit-IMS`.
 Branch: `feature/e20-tenant-metering-audit`. Base/default branch verified with GitHub: `deploy`.
 

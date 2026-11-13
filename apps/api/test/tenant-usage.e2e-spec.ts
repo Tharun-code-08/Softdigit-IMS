@@ -13,6 +13,11 @@ import { join } from 'node:path';
 import { OperationalAlertsService } from '../src/common/observability/operational-alerts.service';
 import { StorageReconciliationService } from '../src/common/observability/storage-reconciliation.service';
 import { RequestContextStore } from '../src/common/context/request-context';
+import { TenantActivityService } from '../src/common/observability/tenant-activity.service';
+import { SourceSnapshotService } from '../src/common/observability/source-snapshot.service';
+import { StorageInventoryService } from '../src/common/observability/storage-inventory.service';
+import { StorageProviderFactory } from '../src/common/storage/storage-provider.factory';
+import { LocalStorageProvider } from '../src/common/storage/local-storage.provider';
 
 describe('tenant usage PostgreSQL concurrency', () => {
   let db: PrismaService;
@@ -32,8 +37,91 @@ describe('tenant usage PostgreSQL concurrency', () => {
     usage = new TenantUsageService(db, new ConfigService(), new AuditService(db), new OperationalAlertsService(db, new ConfigService()));
     const roles = await db.$queryRaw<Array<{ rolsuper: boolean; rolbypassrls: boolean }>>(Prisma.sql`SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user`);
     expect(roles[0]).toEqual({ rolsuper: false, rolbypassrls: false });
+    expect(await db.$queryRaw<Array<{ zone: string }>>(Prisma.sql`SELECT current_setting('TimeZone') AS zone`)).toEqual([{ zone: 'UTC' }]);
   });
   afterAll(async () => { await db?.onModuleDestroy(); });
+  it('rolls back API quota consumption and its event when admission recording fails', async () => {
+    const a = await fixture();
+    await db.companySetting.create({ data: { companyId: a.companyId, key: 'tenant-quota-overrides-v1', value: JSON.stringify({ api_requests: { limit: 2, period: 'month', mode: 'hard' } }) } });
+    const failingRecord = jest.spyOn(usage, 'record').mockRejectedValueOnce(new Error('Injected durable writer outage'));
+    try { await expect(usage.admitRequest(a.user, randomUUID(), 'Probe.read', 'GET')).rejects.toThrow('writer outage'); }
+    finally { failingRecord.mockRestore(); }
+    expect(await db.tenantQuotaBudget.count({ where: { companyId: a.companyId } })).toBe(0);
+    expect(await db.tenantUsageEvent.count({ where: { companyId: a.companyId } })).toBe(0);
+    await usage.admitRequest(a.user, randomUUID(), 'Probe.read', 'GET');
+    expect((await db.tenantQuotaBudget.findFirstOrThrow({ where: { companyId: a.companyId } })).committed).toBe(1n);
+  });
+  it('adopts physically verified historical storage once and refuses to complete an unattributed baseline', async () => {
+    const a = await fixture(); const b = await fixture(); const storage = new TenantStorageService(db, usage, new AuditService(db));
+    await db.companySetting.deleteMany({ where: { companyId: { in: [a.companyId, b.companyId] }, key: 'storage-ledger-backfill-v1' } });
+    const root = await fs.mkdtemp(join(tmpdir(), 'ims-e20-inventory-'));
+    const config = new ConfigService({ UPLOAD_STORAGE_DIR: root, EXPORT_STORAGE_DIR: join(root, 'no-exports'), BACKUP_STORAGE_DIR: join(root, 'no-backups'), STORAGE_TYPE: 'local' });
+    const factory = new StorageProviderFactory(config, new LocalStorageProvider(config), {} as never, {} as never);
+    const scanner = new StorageInventoryService(db, storage, config, { get: () => factory } as never);
+    for (const [companyId, bytes] of [[a.companyId, '12345'], [b.companyId, '1234567']]) { await fs.mkdir(join(root, `tenant-${companyId}`)); await fs.writeFile(join(root, `tenant-${companyId}`, 'legacy.bin'), bytes); }
+    await fs.writeFile(join(root, 'unattributed.bin'), 'unassigned');
+    const first = await scanner.scanBatch(); expect(first).toMatchObject({ done: true, unattributed: 1, state: 'BLOCKED' });
+    const budget = await db.tenantQuotaBudget.findFirstOrThrow({ where: { companyId: a.companyId, resource: 'storage_bytes' } });
+    expect(budget.committed).toBe(5n);
+    await scanner.scanBatch();
+    expect((await db.tenantQuotaBudget.findUniqueOrThrow({ where: { id: budget.id } })).committed).toBe(5n);
+    expect(JSON.parse((await db.companySetting.findUniqueOrThrow({ where: { companyId_key: { companyId: a.companyId, key: 'storage-ledger-backfill-v1' } } })).value).state).toBe('BLOCKED');
+    // Only this disposable fixture's unassigned file is removed by the test.
+    await fs.unlink(join(root, 'unattributed.bin'));
+    expect(await scanner.scanBatch()).toMatchObject({ done: true, unattributed: 0, state: 'COMPLETE' });
+    expect(JSON.parse((await db.companySetting.findUniqueOrThrow({ where: { companyId_key: { companyId: a.companyId, key: 'storage-ledger-backfill-v1' } } })).value).state).toBe('COMPLETE');
+    for (const companyId of [a.companyId, b.companyId]) { await fs.unlink(join(root, `tenant-${companyId}`, 'legacy.bin')); await fs.rmdir(join(root, `tenant-${companyId}`)); }
+    await fs.rmdir(root);
+  });
+  it('archives old processed observations without resurrecting charges on concurrent late retries', async () => {
+    const a = await fixture();
+    const event = { companyId: a.companyId, eventKey: 'retention-retry', category: 'job', metric: 'executions', quantity: 3, dimensions: {} } as const;
+    const id = await usage.record(event);
+    const old = new Date(Date.now() - 100 * 86400000);
+    await db.tenantUsageEvent.update({ where: { id }, data: { occurredAt: old } });
+    await usage.aggregateBatch();
+    const before = await usage.reconcileDay(a.companyId, old);
+    expect(before).toMatchObject({ rawEvents: 1, aggregatedEvents: 1, quantitiesMatch: true, durationsMatch: true });
+    await usage.retainBatch();
+    expect(await db.tenantUsageEvent.findUnique({ where: { id } })).toBeNull();
+    expect(await db.tenantUsageReceipt.findUniqueOrThrow({ where: { id } })).toMatchObject({ companyId: a.companyId });
+    expect(await Promise.all(Array.from({ length: 6 }, () => usage.record(event)))).toEqual(Array(6).fill(id));
+    await expect(usage.record({ ...event, quantity: 4 })).rejects.toThrow('different accounting data');
+    await usage.aggregateBatch();
+    const rollups = await db.tenantUsageRollup.findMany({ where: { companyId: a.companyId, metric: 'executions' } });
+    expect(rollups).toHaveLength(2);
+    expect(rollups.every((row) => row.quantity === 3n && row.events === 1n)).toBe(true);
+    const pendingId = await usage.record({ ...event, eventKey: 'old-unprocessed' });
+    await db.tenantUsageEvent.update({ where: { id: pendingId }, data: { occurredAt: old } });
+    await usage.retainBatch();
+    expect(await db.tenantUsageEvent.findUnique({ where: { id: pendingId } })).not.toBeNull();
+  });
+  it('reconciles source snapshots, preserves invalidation and scopes operation drill-downs', async () => {
+    const a = await fixture(); const b = await fixture();
+    const activity = new TenantActivityService(db);
+    const source = await activity.collectSourceOverview(a.user, 7);
+    expect(source.users.total).toBe(0); // Fixture owner has no tenant shop.
+    expect(source.documentActivity.total).toBe('0');
+    expect(source.storage.coverage).toBe('initialized');
+    expect((await activity.overview(a.user)).snapshot.ready).toBe(false);
+    const snapshots = new SourceSnapshotService(db);
+    await usage.markSnapshotDirty(a.companyId);
+    for (let i = 0; i < 30; i++) {
+      await snapshots.refreshBatch();
+      if ((await db.tenantUsageSnapshot.findUnique({ where: { companyId: a.companyId } }))?.scannedAt) break;
+    }
+    const result = await activity.overview(a.user);
+    expect(result.snapshot).toMatchObject({ ready: true, dirty: false, error: null });
+    expect(result.documentActivity.total).toBe(source.documentActivity.total);
+    await usage.markSnapshotDirty(a.companyId);
+    expect((await activity.overview(a.user)).snapshot.dirty).toBe(true);
+    const operation = await db.tenantOperation.create({ data: { companyId: a.companyId, operationKey: 'a'.repeat(64), category: 'job', jobType: 'e20-test', correlationId: randomUUID() } });
+    expect((await activity.operations(a.user, {})).items.map((row) => row.id)).toContain(operation.id);
+    expect((await activity.operations(b.user, {})).items).toEqual([]);
+    await expect(activity.operations(b.user, { after: operation.id })).rejects.toThrow('outside your organisation');
+    await expect(activity.operations({ ...a.user, role: 'CASHIER' } as RequestUser, {})).rejects.toThrow('administrator');
+    await expect(activity.operations(a.user, { limit: 101 })).rejects.toThrow('Invalid operation filters');
+  });
   it('never over-reserves a hard limit under concurrent requests, isolates tenants, and commits once', async () => {
     const a = await fixture(); const b = await fixture();
     await db.companySetting.create({ data: { companyId: a.companyId, key: 'tenant-quota-overrides-v1', value: JSON.stringify({ workflow_executions: { limit: 3, period: 'month', mode: 'hard', warningPercent: 80 } }) } });
@@ -62,6 +150,9 @@ describe('tenant usage PostgreSQL concurrency', () => {
     await usage.aggregateBatch();
     const aggregate = await db.tenantUsageAggregate.aggregate({ where: { companyId: a.companyId, metric: 'probe' }, _sum: { quantity: true } });
     expect(aggregate._sum.quantity).toBe(2n);
+    const rollups = await db.tenantUsageRollup.findMany({ where: { companyId: a.companyId, metric: 'probe' } });
+    expect(rollups.map((row) => row.granularity).sort()).toEqual(['day', 'month']);
+    expect(rollups.every((row) => row.quantity === 2n && row.events === 1n)).toBe(true);
     // Prisma raw queries are lazy: await inside the scoped callback, as production
     // workers/controllers do, rather than evaluating the query in the test's system scope.
     const foreignRows = await TenantContext.run({ companyId: b.companyId, inRLSTx: false, systemAccess: false }, async () => await db.$queryRaw<Array<{ id: string }>>(Prisma.sql`SELECT id FROM tenant_usage_events WHERE company_id=${a.companyId}::uuid`));
@@ -167,7 +258,8 @@ describe('tenant usage PostgreSQL concurrency', () => {
     const a = await fixture(); const storage = new TenantStorageService(db, usage, new AuditService(db));
     const directory = await fs.mkdtemp(join(tmpdir(), 'ims-e20-recovery-'));
     const kind = TenantStorageService.localKind('uploads', directory); const correlationId = randomUUID();
-    await expect(RequestContextStore.run({ requestId: correlationId }, () => storage.store(a.companyId, kind, 'recovered', Buffer.from('123456'), async () => { await fs.writeFile(join(directory, 'recovered'), '123456'); throw new Error('Interrupted after storage completed'); }))).rejects.toThrow('Interrupted');
+    const namespace = `tenant-${a.companyId}`; await fs.mkdir(join(directory, namespace)); const objectKey = `${namespace}/recovered`;
+    await expect(RequestContextStore.run({ requestId: correlationId }, () => storage.store(a.companyId, kind, objectKey, Buffer.from('123456'), async () => { await fs.writeFile(join(directory, objectKey), '123456'); throw new Error('Interrupted after storage completed'); }))).rejects.toThrow('Interrupted');
     const row = await db.tenantStorageObject.findFirstOrThrow({ where: { companyId: a.companyId } });
     await db.tenantStorageObject.update({ where: { id: row.id }, data: { updatedAt: new Date(0), status: 'WRITING' } });
     const alerts = new OperationalAlertsService(db, new ConfigService());
@@ -182,7 +274,7 @@ describe('tenant usage PostgreSQL concurrency', () => {
     await db.tenantStorageObject.update({ where: { id: row.id }, data: { status: 'DELETING', updatedAt: new Date(0) } });
     await recovery.reconcileBatch(); await recovery.reconcileBatch();
     expect((await db.tenantQuotaBudget.findFirstOrThrow({ where: { companyId: a.companyId, resource: 'storage_bytes' } })).committed).toBe(0n);
-    expect(await fs.readdir(directory)).toEqual([]); await fs.rmdir(directory);
+    expect(await fs.readdir(join(directory, namespace))).toEqual([]); await fs.rmdir(join(directory, namespace)); await fs.rmdir(directory);
   });
   it('atomically deduplicates in-app notifications under concurrent alert detection', async () => {
     const a = await fixture(); const owner = await db.user.findUniqueOrThrow({ where: { id: a.user.id } });

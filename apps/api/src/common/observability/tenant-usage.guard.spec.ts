@@ -7,19 +7,18 @@ function context(name = 'OrdersController') {
 }
 describe('tenant request accounting guard', () => {
   it('does not use a repeated client correlation ID as its charge deduplication key', async () => {
-    const usage = { effectivePolicies: jest.fn().mockResolvedValue({ plan: 'PLUS' }), reserve: jest.fn().mockResolvedValue({ reservationId: null }), record: jest.fn() };
+    const usage = { effectiveRate: jest.fn().mockResolvedValue(null), effectivePolicies: jest.fn().mockResolvedValue({ plan: 'PLUS' }), admitRequest: jest.fn().mockResolvedValue({ warning: false }) };
     const guard = new TenantUsageGuard(usage as never, new ConfigService(), {} as never);
     const requestId = '33333333-3333-4333-8333-333333333333';
     await RequestContextStore.run({ requestId }, async () => { await guard.canActivate(context()); await guard.canActivate(context()); });
-    expect(usage.record.mock.calls[0][0].eventKey).not.toBe(usage.record.mock.calls[1][0].eventKey);
-    expect(usage.record.mock.calls[0][0].correlationId).toBe(requestId);
-    expect(usage.record.mock.calls[0][0].companyId).toBe(actor.companyId);
+    expect(usage.admitRequest.mock.calls[0][1]).not.toBe(usage.admitRequest.mock.calls[1][1]);
+    expect(usage.admitRequest.mock.calls[0]).toEqual([actor, expect.any(String), 'OrdersController.create', 'POST', requestId]);
   });
-  it('refuses execution if durable ingestion fails, releasing the reservation', async () => {
-    const usage = { effectivePolicies: jest.fn().mockResolvedValue({ plan: 'PLUS' }), reserve: jest.fn().mockResolvedValue({ reservationId: 'held' }), record: jest.fn().mockRejectedValue(new Error('database unavailable')), settle: jest.fn() };
+  it('refuses execution if atomic durable admission fails', async () => {
+    const usage = { effectiveRate: jest.fn().mockResolvedValue(null), effectivePolicies: jest.fn().mockResolvedValue({ plan: 'PLUS' }), admitRequest: jest.fn().mockRejectedValue(new Error('database unavailable')) };
     const guard = new TenantUsageGuard(usage as never, new ConfigService(), {} as never);
     await expect(guard.canActivate(context())).rejects.toMatchObject({ status: 503 });
-    expect(usage.settle).toHaveBeenCalledWith(actor, 'held', false);
+    expect(usage.admitRequest).toHaveBeenCalledTimes(1);
   });
   it('keeps usage and upgrade controls reachable after quota exhaustion', async () => {
     const usage = { reserve: jest.fn().mockRejectedValue(new Error('quota exhausted')) };

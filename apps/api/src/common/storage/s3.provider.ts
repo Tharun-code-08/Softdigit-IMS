@@ -6,6 +6,7 @@ import {
   DeleteObjectCommand,
   HeadObjectCommand,
   GetObjectCommand,
+  ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createHash } from 'node:crypto';
@@ -44,6 +45,11 @@ export class S3Provider implements StorageProvider {
     });
 
     return this.s3Client;
+  }
+
+  async listObjects(cursor?: string, limit = 10) {
+    const page = await this.getClient().send(new ListObjectsV2Command({ Bucket: this.bucket, ContinuationToken: cursor, MaxKeys: Math.min(1000, Math.max(1, limit)) }));
+    return { keys: (page.Contents ?? []).flatMap((row) => row.Key && !row.Key.endsWith('/') ? [row.Key] : []), nextCursor: page.IsTruncated ? page.NextContinuationToken : undefined };
   }
 
   async writeBuffer(

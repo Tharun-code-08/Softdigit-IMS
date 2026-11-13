@@ -385,11 +385,14 @@ enum ResolutionType {
 model Company {
   usageEvents TenantUsageEvent[]
   usageAggregates TenantUsageAggregate[]
+  usageRollups TenantUsageRollup[]
+  usageReceipts TenantUsageReceipt[]
   quotaBudgets TenantQuotaBudget[]
   quotaReservations TenantQuotaReservation[]
   usageAlerts TenantUsageAlert[]
   storageObjects TenantStorageObject[]
   operations TenantOperation[]
+  usageSnapshot TenantUsageSnapshot?
   signupIntents           SignupIntent[]
   id                      String             @id @default(uuid()) @db.Uuid
   companyCode             String             @unique @map("company_code")
@@ -476,6 +479,22 @@ model Company {
   supportSessionActions SupportSessionAction[]
 
   @@map("companies")
+}
+
+model TenantUsageSnapshot {
+  companyId String @id @map("company_id") @db.Uuid
+  payload Json?
+  dirty Boolean @default(true)
+  generation BigInt @default(0)
+  scannedAt DateTime? @map("scanned_at") @db.Timestamptz(6)
+  claimId String? @map("claim_id") @db.Uuid
+  leaseExpiresAt DateTime? @map("lease_expires_at") @db.Timestamptz(6)
+  failureCount Int @default(0) @map("failure_count")
+  lastErrorCode String? @map("last_error_code")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  @@index([dirty, leaseExpiresAt, scannedAt])
+  @@map("tenant_usage_snapshots")
 }
 
 model TenantOperation {
@@ -586,6 +605,34 @@ model TenantUsageAggregate {
   @@index([companyId, bucket])
   @@index([bucket, category, metric])
   @@map("tenant_usage_aggregates")
+}
+
+model TenantUsageReceipt {
+  id String @id @db.Uuid
+  companyId String @map("company_id") @db.Uuid
+  eventKey String @map("event_key")
+  fingerprint String
+  occurredAt DateTime @map("occurred_at") @db.Timestamptz(6)
+  archivedAt DateTime @default(now()) @map("archived_at") @db.Timestamptz(6)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  @@unique([companyId, eventKey])
+  @@map("tenant_usage_receipts")
+}
+
+model TenantUsageRollup {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @map("company_id") @db.Uuid
+  granularity String
+  bucket DateTime @db.Timestamptz(6)
+  category String
+  metric String
+  quantity BigInt @default(0)
+  events BigInt @default(0)
+  durationMs BigInt @default(0) @map("duration_ms")
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  @@unique([companyId, granularity, bucket, category, metric])
+  @@index([companyId, granularity, bucket])
+  @@map("tenant_usage_rollups")
 }
 
 model TenantQuotaBudget {

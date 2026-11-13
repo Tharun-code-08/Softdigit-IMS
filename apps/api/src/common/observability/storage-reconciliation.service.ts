@@ -23,9 +23,9 @@ export class StorageReconciliationService {
       if (factory.accountingKind() !== kind) throw new Error('Storage backing configuration changed; old source must be restored for reconciliation');
       return factory.getProvider();
     }
-    const category = kind.startsWith('uploads_') ? 'uploads' : kind.startsWith('exports_') ? 'exports' : null;
+    const category = kind.startsWith('uploads_') ? 'uploads' : kind.startsWith('exports_') ? 'exports' : kind.startsWith('backups_') ? 'backups' : null;
     if (!category) throw new Error('Storage source has no verifiable backing identity');
-    const root = this.config.get<string>(category === 'uploads' ? 'UPLOAD_STORAGE_DIR' : 'EXPORT_STORAGE_DIR', category === 'uploads' ? './storage/uploads' : './storage/exports');
+    const root = this.config.get<string>(category === 'uploads' ? 'UPLOAD_STORAGE_DIR' : category === 'backups' ? 'BACKUP_STORAGE_DIR' : 'EXPORT_STORAGE_DIR', category === 'uploads' ? './storage/uploads' : category === 'backups' ? './storage/backups' : './storage/exports');
     if (TenantStorageService.localKind(category, root) !== kind) throw new Error('Storage directory changed; accounting remains reserved until the old source is available');
     return new LocalStorageProvider(new ConfigService({ UPLOAD_STORAGE_DIR: root }));
   }

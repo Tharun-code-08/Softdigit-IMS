@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext } from '../tenant/tenant-context';
-import { operationalPoliciesSchema } from './usage-policy';
+import { operationalPoliciesSchema, latencyLowerBound } from './usage-policy';
 
 type AlertInput = { companyId: string; fingerprint: string; category?: string; metric?: string; severity?: string; resource: string; threshold: number; observed: bigint; quotaLimit: bigint; periodStart: Date };
 @Injectable()
@@ -47,7 +47,7 @@ export class OperationalAlertsService implements OnModuleInit {
     const overrides = await this.prisma.companySetting.findMany({ where: { companyId: { in: ids }, key: 'tenant-operational-alerts-v1' } });
     if (!Object.keys(base).length && !overrides.length) { this.cursor = companies.length === 25 ? ids[24] : undefined; return 0; }
     type Row = { company_id: string; category: string; metric: string; status: number | null; upper: number | null; quantity: bigint };
-    const rows = await this.prisma.$queryRaw<Row[]>(Prisma.sql`SELECT company_id,category,metric,(dimensions->>'status')::int AS status,(dimensions->>'latencyBucket')::int AS upper,SUM(quantity)::bigint AS quantity FROM tenant_usage_aggregates WHERE bucket=${bucket} AND company_id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}) AND metric IN ('requests','responses','attempts','failed') GROUP BY company_id,category,metric,dimensions->>'status',dimensions->>'latencyBucket' LIMIT 50001`);
+    const rows = await this.prisma.$queryRaw<Row[]>(Prisma.sql`SELECT company_id,category,metric,(dimensions->>'status')::int AS status,(dimensions->>'latencyBucket')::int AS upper,SUM(quantity)::bigint AS quantity FROM tenant_usage_aggregates WHERE bucket=${bucket.toISOString()}::timestamptz AND company_id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}) AND metric IN ('requests','responses','attempts','failed') GROUP BY company_id,category,metric,dimensions->>'status',dimensions->>'latencyBucket' LIMIT 50001`);
     if (rows.length > 50000) throw new Error('Operational alert scan exceeded its bounded dimension budget');
     for (const companyId of ids) {
       const override = overrides.find((row) => row.companyId === companyId);
@@ -59,7 +59,10 @@ export class OperationalAlertsService implements OnModuleInit {
       const histogram = new Map<number, bigint>();
       for (const row of own) if (row.category === 'api' && row.metric === 'responses' && row.upper !== null) histogram.set(row.upper, (histogram.get(row.upper) ?? 0n) + row.quantity);
       let p95 = 0; let count = 0n;
-      for (const [upper, quantity] of [...histogram].sort(([a], [b]) => a - b)) { count += quantity; if (count * 100n >= responses * 95n) { p95 = upper; break; } }
+      // A bucket upper bound alone cannot prove a latency threshold was crossed.
+      // Alert conservatively on the lower bound; dashboard percentiles keep their
+      // explicitly labelled upper bounds.
+      for (const [upper, quantity] of [...histogram].sort(([a], [b]) => a - b)) { count += quantity; if (count * 100n >= responses * 95n) { p95 = latencyLowerBound(upper); break; } }
       const values = {
         api_requests: { observed: sum('api', 'requests'), samples: sum('api', 'requests') },
         api_errors_percent: { observed: responses ? errors * 100n / responses : 0n, samples: responses },

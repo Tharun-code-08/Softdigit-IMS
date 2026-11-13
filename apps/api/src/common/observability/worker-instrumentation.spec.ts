@@ -3,9 +3,26 @@ import { WorkerInstrumentation } from './worker-instrumentation';
 import { runJobAsCompany } from '../tenant/job-tenant';
 import { TenantContext } from '../tenant/tenant-context';
 import { JobUsageContext } from './job-usage-context';
+import { Queue } from 'bullmq';
+import { RequestContextStore } from '../context/request-context';
 
 const companyId = '11111111-1111-4111-8111-111111111111';
 describe('BullMQ tenant instrumentation registration', () => {
+  it('indexes tenant enqueue operations and preserves server correlation without connecting test doubles to Redis', async () => {
+    const queue = Object.create(Queue.prototype) as Queue;
+    Object.defineProperty(queue, 'name', { value: 'exports' });
+    const add = jest.fn().mockResolvedValue({ id: 'queued' });
+    queue.add = add; queue.addBulk = jest.fn();
+    const usage = { queuedOperation: jest.fn().mockResolvedValue('operation-key'), cancelQueuedOperation: jest.fn() };
+    new WorkerInstrumentation({ getProviders: () => [{ instance: queue }] } as never, usage as never, { register: jest.fn() } as never).onApplicationBootstrap();
+    const requestId = '22222222-2222-4222-8222-222222222222';
+    await TenantContext.run({ companyId, systemAccess: false, inRLSTx: false }, () => RequestContextStore.run({ requestId }, () => queue.add('pdf', { correlationId: 'untrusted', privatePayload: 'not-metered' }, { jobId: 'export-1' })));
+    expect(usage.queuedOperation).toHaveBeenCalledWith({ companyId, key: 'bull:exports:export-1', queueName: 'exports', jobId: 'export-1', jobType: 'exports', correlationId: requestId });
+    expect(add).toHaveBeenCalledWith('pdf', expect.objectContaining({ correlationId: requestId }), { jobId: 'export-1' });
+    add.mockRejectedValueOnce(new Error('Redis unavailable'));
+    await expect(TenantContext.run({ companyId, systemAccess: false, inRLSTx: false }, () => queue.add('pdf', {}, { jobId: 'export-2' }))).rejects.toThrow('Redis unavailable');
+    expect(usage.cancelQueuedOperation).toHaveBeenCalledWith(companyId, 'operation-key');
+  });
   it('wraps before registrar binding and preserves server-resolved ownership and retry correlation', async () => {
     const work = jest.fn(async () => { expect(TenantContext.get()?.companyId).toBe(companyId); expect(JobUsageContext.get()).toBeUndefined(); return 'done'; });
     class TestWorker extends WorkerHost { process(_job?: unknown) { return runJobAsCompany('test', () => companyId, work); } }
