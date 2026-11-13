@@ -5,8 +5,9 @@ import { PermissionGate } from '@/components/PermissionGate';
 import { SearchBar } from '@/components/SearchBar';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
+import { ListFooterLoader } from '@/components/ListFooterLoader';
 import { StatusBadge } from '@/components/StatusBadge';
-import { useSalesOrders, type SOFilters, type SalesOrderStatus } from '@/hooks/use-sales-orders';
+import { useSalesOrdersInfinite, type SOFilters, type SalesOrderStatus } from '@/hooks/use-sales-orders';
 import { useAuthStore } from '@/store/authStore';
 import { defaultShopId } from '@/lib/shop-scope';
 import { EmptyState, ListRow, Screen } from '@/components/ui';
@@ -25,14 +26,14 @@ export default function SalesOrdersScreen() {
     () => ({
       shopId: shopId || undefined,
       status: statusFilter === 'ALL' ? undefined : (statusFilter as SalesOrderStatus),
-      take: 100,
+      take: 30,
     }),
     [shopId, statusFilter],
   );
-  const query = useSalesOrders(filters);
+  const query = useSalesOrdersInfinite(filters);
 
   const items = useMemo(() => {
-    const rows = query.data ?? [];
+    const rows = query.data?.pages.flatMap((p) => p.items) ?? [];
     const term = search.trim().toLowerCase();
     if (!term) return rows;
     return rows.filter(
@@ -66,8 +67,16 @@ export default function SalesOrdersScreen() {
             data={items}
             keyExtractor={(item) => item.id}
             refreshControl={
-              <RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />
+              <RefreshControl
+                refreshing={query.isRefetching && !query.isFetchingNextPage}
+                onRefresh={() => query.refetch()}
+              />
             }
+            onEndReached={() => {
+              if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
+            }}
+            onEndReachedThreshold={0.5}
+            ListFooterComponent={<ListFooterLoader loading={query.isFetchingNextPage} />}
             ListEmptyComponent={<EmptyState message="No sales orders found." icon="cart-outline" />}
             renderItem={({ item }) => (
               <Link href={`/sales-orders/${item.id}`} asChild>
