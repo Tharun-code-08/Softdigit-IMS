@@ -49,6 +49,7 @@ export class PdfWorkerProcessor {
 
       await this.storage.writeBuffer(storageKey, pdfBuffer, {
         contentType: 'application/pdf',
+        companyId: tenantId,
       });
 
       const storageLatencyMs = Date.now() - uploadStartTime;
@@ -149,7 +150,7 @@ export class PdfWorkerProcessor {
   }
 
   private generateStorageKey(tenantId: string, documentType: string, referenceId?: string): string {
-    const templateVersion = '1.0';
+    const templateVersion = `1.0-${crypto.randomUUID()}`;
     const timestamp = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
 
     if (referenceId) {

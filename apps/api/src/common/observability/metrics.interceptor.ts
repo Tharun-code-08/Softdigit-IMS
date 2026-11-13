@@ -1,6 +1,6 @@
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { Observable, tap } from 'rxjs';
+import { Observable, tap, finalize } from 'rxjs';
 import { MetricsService } from './metrics.service';
 
 /**
@@ -21,17 +21,18 @@ export class MetricsInterceptor implements NestInterceptor {
 
     const route = this.routeOf(req, context);
     const method = req.method;
+    let errorStatus: number | undefined;
 
     return next.handle().pipe(
       tap({
-        next: () => this.record(start, route, method, String(res.statusCode)),
         error: (err: { status?: number }) => {
-          const status = String(err?.status ?? 500);
-          this.record(start, route, method, status);
-          if (Number(status) >= 500) {
-            this.metrics.httpErrors.labels(route, method, status).inc();
-          }
+          errorStatus = err?.status ?? 500;
         },
+      }),
+      finalize(() => {
+        const status = String(errorStatus ?? res.statusCode);
+        this.record(start, route, method, status);
+        if (Number(status) >= 500) this.metrics.httpErrors.labels(route, method, status).inc();
       }),
     );
   }

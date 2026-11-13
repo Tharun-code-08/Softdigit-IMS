@@ -22,6 +22,7 @@ export function Layout() {
             SoftDigit <span className="text-slate-500">Platform Admin</span>
           </Link>
           <div className="flex items-center gap-4 text-sm">
+            <Link to="/usage">Operational usage</Link>
             <span className="text-slate-600">{user?.email}</span>
             <button type="button" onClick={signOut} className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-100">
               Sign out

@@ -32,6 +32,8 @@ const EXEMPT: Record<string, string> = {
   // Infrastructure.
   HealthController: 'health checks',
   MetricsController: 'metrics scrape',
+  TenantUsageController: 'quota and usage controls must stay reachable when tenant business modules are disabled',
+  OperatorUsageController: 'platform aggregate monitoring and quota administration, guarded by PlatformAdminGuard',
   QueueMetricsController: 'queue metrics',
   PdfHealthController: 'PDF renderer health',
   WorkflowEngineController: 'engine shared by every workflow-enabled module',

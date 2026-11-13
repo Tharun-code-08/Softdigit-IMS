@@ -49,7 +49,7 @@ describe('AvatarStorageService', () => {
 
   it('writes a PNG file under <dir>/avatars and returns a public URL', async () => {
     const url = await svc.store('user-1', file(Buffer.concat([PNG_SIG, Buffer.from('rest')]), 'image/png'));
-    expect(url).toMatch(/^\/uploads\/avatars\/user-1-\d+\.png$/);
+    expect(url).toMatch(/^\/uploads\/avatars\/user-1-\d+-[0-9a-f-]{36}\.png$/);
     const written = await fs.readdir(path.join(dir, 'avatars'));
     expect(written).toHaveLength(1);
   });

@@ -4,12 +4,14 @@ import { HealthService } from './health.service';
 import { RequestContextStore } from '@/common/context/request-context';
 import { Public } from '@/common/decorators/public.decorator';
 import { SkipEnvelope } from '@/common/decorators/skip-envelope.decorator';
+import { SkipThrottle } from '@nestjs/throttler';
 
 @Controller('health')
 export class HealthController {
   constructor(private healthService: HealthService) {}
 
   @Public()
+  @SkipThrottle()
   @Get()
   @HttpCode(HttpStatus.OK)
   health() {
@@ -20,6 +22,7 @@ export class HealthController {
   }
 
   @Public()
+  @SkipThrottle()
   @Get('live')
   @HttpCode(HttpStatus.OK)
   live() {

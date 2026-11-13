@@ -1,5 +1,6 @@
 import type { Logger } from '@nestjs/common';
 import { TenantContext } from './tenant-context';
+import { JobUsageContext } from '../observability/job-usage-context';
 
 /**
  * Runs a background job as the company that owns it, so RLS bounds what the
@@ -21,5 +22,8 @@ export async function runJobAsCompany<T>(
     logger?.warn(`${label}: no owning company found; running with system access`);
     return TenantContext.runWithSystemAccess(fn);
   }
-  return TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await fn());
+  return TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => {
+    const meter = JobUsageContext.get();
+    return meter ? await meter.run(companyId, () => JobUsageContext.exit(fn)) : await fn();
+  });
 }

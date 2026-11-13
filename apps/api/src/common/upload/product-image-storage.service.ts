@@ -1,7 +1,10 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import { TenantStorageService } from '../observability/tenant-storage.service';
+import { TenantContext } from '../tenant/tenant-context';
+import { randomUUID } from 'node:crypto';
 
 // sharp ships ESM declarations (default export) via `types` and CommonJS ones
 // (`export =`) via `exports`. TypeScript 5.9 (root: ts-jest, CI typecheck) and
@@ -27,7 +30,7 @@ const THUMB_MAX_EDGE = 200;
 export class ProductImageStorageService {
   private readonly logger = new Logger(ProductImageStorageService.name);
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(private readonly config: ConfigService, @Optional() private readonly accounting?: TenantStorageService) {}
 
   /**
    * Validate, compress, and persist a product image plus its thumbnail.
@@ -38,6 +41,7 @@ export class ProductImageStorageService {
   async store(
     productId: string,
     file: Express.Multer.File,
+    companyId?: string,
   ): Promise<{ imageUrl: string; thumbnailUrl: string }> {
     if (!file || !file.buffer || file.buffer.length === 0) {
       throw new BadRequestException('Image upload was empty');
@@ -73,11 +77,19 @@ export class ProductImageStorageService {
 
     // Timestamped names bust SPA/app caches after a re-upload while keeping
     // the productId prefix so stale files can be found and removed.
-    const stamp = Date.now();
+    const stamp = `${Date.now()}-${randomUUID()}`;
     const imageName = `${productId}-${stamp}.webp`;
     const thumbName = `${productId}-${stamp}-thumb.webp`;
-    await fs.writeFile(path.join(dir, imageName), main, { mode: 0o644 });
-    await fs.writeFile(path.join(dir, thumbName), thumb, { mode: 0o644 });
+    const tenant = companyId ?? TenantContext.get()?.companyId;
+    if (this.accounting && !tenant) throw new ForbiddenException('Tenant scope required for product image');
+    const write = async (name: string, buffer: Buffer) => {
+      const save = () => fs.writeFile(path.join(dir, name), buffer, { mode: 0o644 });
+      const cleanup = async () => { try { await fs.unlink(path.join(dir, name)); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; } };
+      if (this.accounting && tenant) await this.accounting.store(tenant, TenantStorageService.localKind('uploads', baseDir), `products/${name}`, buffer, save, cleanup);
+      else await save();
+    };
+    await write(imageName, main);
+    try { await write(thumbName, thumb); } catch (error) { await this.remove([`/uploads/products/${imageName}`], tenant ?? undefined); throw error; }
 
     return {
       imageUrl: `/uploads/products/${imageName}`,
@@ -86,13 +98,16 @@ export class ProductImageStorageService {
   }
 
   /** Best-effort removal of previously stored files for this product. */
-  async remove(urls: Array<string | null | undefined>): Promise<void> {
+  async remove(urls: Array<string | null | undefined>, companyId?: string): Promise<void> {
     const baseDir = this.config.get<string>('UPLOAD_STORAGE_DIR', './storage/uploads');
     for (const url of urls) {
       if (!url || !url.startsWith('/uploads/products/')) continue;
       const name = path.basename(url);
       try {
-        await fs.unlink(path.join(baseDir, 'products', name));
+        const remove = async () => { try { await fs.unlink(path.join(baseDir, 'products', name)); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; } };
+        const tenant = companyId ?? TenantContext.get()?.companyId;
+        if (this.accounting && tenant) await this.accounting.remove(tenant, TenantStorageService.localKind('uploads', baseDir), `products/${name}`, remove);
+        else await remove();
       } catch (err) {
         this.logger.warn(`Could not delete product image ${name}: ${String(err)}`);
       }

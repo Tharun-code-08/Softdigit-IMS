@@ -118,7 +118,7 @@ export function EnterpriseReportsPage() {
     } catch { setError('Could not export this report. Please retry.'); }
   };
 
-  const chartData = useMemo(() => {
+  const chartData = useMemo<{ name: string; net: number; returns?: number }[]>(() => {
     if (type === 'store-comparison' && objectArrays[0]?.rows.length) {
       return objectArrays[0].rows.slice(0, 12).map((row) => ({
         name: `${String(row.shop_name ?? row.shop_id).slice(0, 18)} (${String(row.currency ?? '')})`,
@@ -254,7 +254,7 @@ export function EnterpriseReportsPage() {
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="name" fontSize={11} />
                   <YAxis fontSize={11} />
-                  <ChartTooltip formatter={(value: number | string) => currencyLabel(value)} />
+                  <ChartTooltip formatter={(value) => typeof value === 'number' || typeof value === 'string' ? currencyLabel(value) : value?.map(currencyLabel).join(' – ') ?? ''} />
                   <Line type="monotone" dataKey="net" name="Net sales" stroke="#2563eb" dot={false} />
                   <Line type="monotone" dataKey="returns" name="Returns" stroke="#dc2626" dot={false} />
                 </LineChart>
@@ -265,7 +265,7 @@ export function EnterpriseReportsPage() {
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis type="number" fontSize={11} />
                   <YAxis type="category" dataKey="name" fontSize={11} width={140} />
-                  <ChartTooltip formatter={(value: number | string) => currencyLabel(value)} />
+                  <ChartTooltip formatter={(value) => typeof value === 'number' || typeof value === 'string' ? currencyLabel(value) : value?.map(currencyLabel).join(' – ') ?? ''} />
                   <Bar dataKey="net" name="Value" fill="#2563eb" />
                   {chartData.some((point) => point.returns) && <Bar dataKey="returns" name="Returns" fill="#dc2626" />}
                 </BarChart>
@@ -303,7 +303,7 @@ export function EnterpriseReportsPage() {
               </tbody>
             </table>
           </div>
-          {section.name === 'items' && data.reconciliation && typeof data.reconciliation === 'object' && 'note' in data.reconciliation && (
+          {section.name === 'items' && data.reconciliation !== null && typeof data.reconciliation === 'object' && 'note' in data.reconciliation && (
             <p className="mt-3 text-xs text-muted-foreground">{String((data.reconciliation as Record<string, unknown>).note)}</p>
           )}
         </CardContent>

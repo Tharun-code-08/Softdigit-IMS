@@ -100,6 +100,7 @@ const PlatformSubscriptionsPage = lazyPage(
   'PlatformSubscriptionsPage',
 );
 const SettingsPage = lazyPage(() => import('@/pages/SettingsPage'), 'SettingsPage');
+const TenantUsagePage = lazyPage(() => import('@/pages/TenantUsagePage'), 'TenantUsagePage');
 const SupportAccessPage = lazyPage(() => import('@/pages/SupportAccessPage'), 'SupportAccessPage');
 const RegionalSettingsPage = lazyPage(() => import('@/pages/RegionalSettingsPage'), 'RegionalSettingsPage');
 const ToolsPage = lazyPage(() => import('@/pages/ToolsPage'), 'ToolsPage');
@@ -469,6 +470,7 @@ export function AppRoutes() {
           <Route path="/workflow-engine" element={<Protected><AdminOnly><WorkflowEnginePage /></AdminOnly></Protected>} />
           <Route path="/settings" element={<Protected><SettingsPage /></Protected>} />
           <Route path="/settings/regional" element={<Protected><AdminOnly><RegionalSettingsPage /></AdminOnly></Protected>} />
+          <Route path="/settings/usage" element={<Protected><AdminOnly><TenantUsagePage /></AdminOnly></Protected>} />
           <Route path="/settings/support-access" element={<Protected><SupportAccessPage /></Protected>} />
           <Route path="/tools" element={<Protected><ToolsPage /></Protected>} />
           <Route path="/upgrade" element={<Protected><UpgradePage /></Protected>} />

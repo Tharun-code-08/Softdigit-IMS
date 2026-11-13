@@ -1,9 +1,11 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { RETURN_IMAGE_ALLOWED_MIME, RETURN_IMAGE_MAX_BYTES } from './return-image-multer.options';
+import { TenantStorageService } from '../observability/tenant-storage.service';
+import { TenantContext } from '../tenant/tenant-context';
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const JPEG_SIG = Buffer.from([0xff, 0xd8, 0xff]);
@@ -31,7 +33,7 @@ function detectKind(buf: Buffer): 'png' | 'jpeg' | 'webp' | null {
 export class ReturnImageStorageService {
   private readonly logger = new Logger(ReturnImageStorageService.name);
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(private readonly config: ConfigService, @Optional() private readonly accounting?: TenantStorageService) {}
 
   private baseDir(): string {
     return path.resolve(this.config.get<string>('UPLOAD_STORAGE_DIR', './storage/uploads'));
@@ -44,6 +46,7 @@ export class ReturnImageStorageService {
   async store(
     returnId: string,
     file: Express.Multer.File,
+    companyId?: string,
   ): Promise<{
     filePath: string;
     publicUrl: string;
@@ -77,7 +80,12 @@ export class ReturnImageStorageService {
     const filename = `${Date.now()}-${randomUUID()}.${ext}`;
     const relativePath = path.join(relativeDir, filename);
     const fullPath = this.resolveDiskPath(relativePath);
-    await fs.writeFile(fullPath, file.buffer, { mode: 0o644 });
+    const tenant = companyId ?? TenantContext.get()?.companyId;
+    if (this.accounting && !tenant) throw new ForbiddenException('Tenant scope required for return image');
+    const write = () => fs.writeFile(fullPath, file.buffer, { mode: 0o644 });
+    const cleanup = async () => { try { await fs.unlink(fullPath); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; } };
+    if (this.accounting && tenant) await this.accounting.store(tenant, TenantStorageService.localKind('uploads', this.baseDir()), relativePath.replace(/\\/g, '/'), file.buffer, write, cleanup);
+    else await write();
 
     return {
       filePath: relativePath.replace(/\\/g, '/'),
@@ -87,10 +95,13 @@ export class ReturnImageStorageService {
     };
   }
 
-  async remove(storedPath: string): Promise<void> {
+  async remove(storedPath: string, companyId?: string): Promise<void> {
     if (!storedPath) return;
     try {
-      await fs.unlink(this.resolveDiskPath(storedPath));
+      const remove = async () => { try { await fs.unlink(this.resolveDiskPath(storedPath)); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; } };
+      const tenant = companyId ?? TenantContext.get()?.companyId;
+      if (this.accounting && tenant) await this.accounting.remove(tenant, TenantStorageService.localKind('uploads', this.baseDir()), storedPath, remove);
+      else await remove();
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code !== 'ENOENT') {

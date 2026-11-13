@@ -1,16 +1,37 @@
-import { Global, Module } from '@nestjs/common';
-import { APP_INTERCEPTOR } from '@nestjs/core';
+import { Global, Logger, Module, OnModuleInit } from '@nestjs/common';
+import { BullModule, InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
+import { DiscoveryModule } from '@nestjs/core';
+import { WorkerInstrumentation } from './worker-instrumentation';
+import { TenantStorageService } from './tenant-storage.service';
+import { OperationalAlertsService } from './operational-alerts.service';
+import { StorageReconciliationService } from './storage-reconciliation.service';
+import { StorageReconciliationWorker } from './storage-reconciliation.worker';
+import { TenantUsageService } from './tenant-usage.service';
+import { TenantUsageWorker } from './tenant-usage.worker';
+import { OperatorUsageController, TenantUsageController } from './tenant-usage.controller';
+import { AuditModule } from '../../modules/audit/audit.module';
 import { MetricsController } from './metrics.controller';
-import { MetricsInterceptor } from './metrics.interceptor';
+import { MetricsMiddleware } from './metrics.middleware';
 import { MetricsService } from './metrics.service';
 
 @Global()
 @Module({
-  controllers: [MetricsController],
+  imports: [AuditModule, DiscoveryModule, BullModule.registerQueue({ name: 'tenant-usage' }, { name: 'tenant-storage-maintenance' })],
+  controllers: [MetricsController, TenantUsageController, OperatorUsageController],
   providers: [
     MetricsService,
-    { provide: APP_INTERCEPTOR, useClass: MetricsInterceptor },
+    TenantUsageService, TenantUsageWorker, WorkerInstrumentation, TenantStorageService, OperationalAlertsService, StorageReconciliationService, StorageReconciliationWorker,
+    MetricsMiddleware,
   ],
-  exports: [MetricsService],
+  exports: [MetricsService, MetricsMiddleware, TenantUsageService, TenantStorageService],
 })
-export class ObservabilityModule {}
+export class ObservabilityModule implements OnModuleInit {
+  constructor(@InjectQueue('tenant-usage') private readonly queue: Queue, @InjectQueue('tenant-storage-maintenance') private readonly storageQueue: Queue) {}
+  async onModuleInit() {
+    // Startup fails visibly if the durable processing schedule cannot be installed.
+    await this.queue.upsertJobScheduler('tenant-usage-maintenance', { every: 5000 }, { name: 'aggregate-and-release', data: {}, opts: { attempts: 3, backoff: { type: 'exponential', delay: 1000 }, removeOnComplete: 20, removeOnFail: 100 } });
+    await this.storageQueue.upsertJobScheduler('tenant-storage-reconciliation', { every: 60000 }, { name: 'reconcile-storage', data: {}, opts: { attempts: 3, backoff: { type: 'exponential', delay: 5000 }, removeOnComplete: 20, removeOnFail: 100 } });
+    new Logger(ObservabilityModule.name).log('Tenant usage aggregation scheduled');
+  }
+}

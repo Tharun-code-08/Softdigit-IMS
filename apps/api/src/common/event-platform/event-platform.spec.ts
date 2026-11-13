@@ -94,6 +94,19 @@ describe('OutboxService.emit', () => {
     ).rejects.toBeInstanceOf(EventContractViolationError);
     expect(tx.outboxEvent.create).not.toHaveBeenCalled();
   });
+
+  it('records only operational metadata with the same caller transaction and correlation', async () => {
+    const record = jest.fn(); const tx = buildTx();
+    const instrumented = new OutboxService({ record } as never);
+    await instrumented.emit(tx, { eventId: VALID_UUID, eventType: 'purchase-order.created', eventVersion: 1, aggregateType: 'PurchaseOrder', aggregateId: VALID_UUID, companyId: VALID_UUID, correlationId: VALID_UUID, actorId: VALID_UUID, payload: validPoPayload });
+    expect(record).toHaveBeenCalledWith({ companyId: VALID_UUID, eventKey: `outbox:${VALID_UUID}`, category: 'transaction', metric: 'emitted_events', dimensions: { jobType: 'purchase-order_created' }, correlationId: VALID_UUID, actorId: VALID_UUID }, tx);
+    expect(JSON.stringify(record.mock.calls[0][0])).not.toContain('Acme');
+  });
+
+  it('propagates a metering failure so the caller can roll back its business transaction', async () => {
+    const instrumented = new OutboxService({ record: jest.fn().mockRejectedValue(new Error('durable metering failed')) } as never);
+    await expect(instrumented.emit(buildTx(), { eventType: 'purchase-order.created', eventVersion: 1, aggregateType: 'PurchaseOrder', aggregateId: VALID_UUID, companyId: VALID_UUID, correlationId: VALID_UUID, payload: validPoPayload })).rejects.toThrow('durable metering failed');
+  });
 });
 
 describe('EventBus', () => {

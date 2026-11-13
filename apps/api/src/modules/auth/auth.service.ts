@@ -517,7 +517,7 @@ export class AuthService {
     if (nextShopName && !permissions.includes('shop:write') && !permissions.includes('*')) {
       throw new ForbiddenException('Missing permission: shop:write');
     }
-    const nextAvatarUrl = avatar ? await this.avatarStorage.store(userId, avatar) : undefined;
+    const nextAvatarUrl = avatar ? await this.avatarStorage.store(userId, avatar, user.shop?.companyId) : undefined;
 
     const hasChange = !!(nextName || nextShopName || avatar);
     if (!hasChange) {

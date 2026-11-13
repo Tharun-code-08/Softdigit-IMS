@@ -383,6 +383,13 @@ enum ResolutionType {
 }
 
 model Company {
+  usageEvents TenantUsageEvent[]
+  usageAggregates TenantUsageAggregate[]
+  quotaBudgets TenantQuotaBudget[]
+  quotaReservations TenantQuotaReservation[]
+  usageAlerts TenantUsageAlert[]
+  storageObjects TenantStorageObject[]
+  operations TenantOperation[]
   signupIntents           SignupIntent[]
   id                      String             @id @default(uuid()) @db.Uuid
   companyCode             String             @unique @map("company_code")
@@ -469,6 +476,148 @@ model Company {
   supportSessionActions SupportSessionAction[]
 
   @@map("companies")
+}
+
+model TenantOperation {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @map("company_id") @db.Uuid
+  operationKey String @map("operation_key")
+  category String
+  jobType String @map("job_type")
+  queueName String? @map("queue_name")
+  jobId String? @map("job_id")
+  correlationId String @map("correlation_id") @db.Uuid
+  attemptId String? @map("attempt_id") @db.Uuid
+  status String @default("QUEUED")
+  attempts Int @default(0)
+  queuedAt DateTime @default(now()) @map("queued_at") @db.Timestamptz(6)
+  startedAt DateTime? @map("started_at") @db.Timestamptz(6)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(6)
+  heartbeatAt DateTime? @map("heartbeat_at") @db.Timestamptz(6)
+  durationMs Int? @map("duration_ms")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  @@unique([companyId, operationKey])
+  @@index([companyId, category, status, updatedAt])
+  @@index([companyId, correlationId])
+  @@index([status, heartbeatAt])
+  @@map("tenant_operations")
+}
+
+model TenantStorageObject {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @map("company_id") @db.Uuid
+  keyHash String @map("key_hash")
+  storageKind String @map("storage_kind")
+  objectKey String @map("object_key")
+  allocatedBytes BigInt @map("allocated_bytes")
+  expectedBytes BigInt @map("expected_bytes")
+  checksum String
+  status String @default("WRITING")
+  operationId String @map("operation_id") @db.Uuid
+  correlationId String? @map("correlation_id") @db.Uuid
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  @@unique([companyId, keyHash])
+  @@index([companyId, status])
+  @@index([status, updatedAt])
+  @@map("tenant_storage_objects")
+}
+
+model TenantUsageAlert {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @map("company_id") @db.Uuid
+  fingerprint String
+  resource String
+  category String @default("quota")
+  metric String @default("quota_utilization")
+  severity String @default("WARNING")
+  threshold Int
+  observed BigInt
+  quotaLimit BigInt @map("quota_limit")
+  periodStart DateTime @map("period_start") @db.Timestamptz(6)
+  status String @default("OPEN")
+  acknowledgedBy String? @map("acknowledged_by") @db.Uuid
+  acknowledgedAt DateTime? @map("acknowledged_at") @db.Timestamptz(6)
+  resolvedAt DateTime? @map("resolved_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  @@unique([companyId, fingerprint])
+  @@index([companyId, createdAt, id])
+  @@map("tenant_usage_alerts")
+}
+
+model TenantUsageEvent {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @map("company_id") @db.Uuid
+  eventKey String @map("event_key")
+  category String
+  metric String
+  quantity BigInt @default(1)
+  durationMs Int @default(0) @map("duration_ms")
+  dimensions Json
+  correlationId String? @map("correlation_id") @db.Uuid
+  actorId String? @map("actor_id") @db.Uuid
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(6)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  @@unique([companyId, eventKey])
+  @@index([processedAt, occurredAt])
+  @@index([companyId, occurredAt])
+  @@index([companyId, processedAt, occurredAt])
+  @@map("tenant_usage_events")
+}
+
+model TenantUsageAggregate {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @map("company_id") @db.Uuid
+  bucket DateTime @db.Timestamptz(6)
+  category String
+  metric String
+  dimensionKey String @map("dimension_key")
+  dimensions Json
+  quantity BigInt @default(0)
+  events Int @default(0)
+  durationMs BigInt @default(0) @map("duration_ms")
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  @@unique([companyId, bucket, category, metric, dimensionKey], map: "tenant_usage_aggregates_dimension_key")
+  @@index([companyId, bucket])
+  @@index([bucket, category, metric])
+  @@map("tenant_usage_aggregates")
+}
+
+model TenantQuotaBudget {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @map("company_id") @db.Uuid
+  resource String
+  periodStart DateTime @map("period_start") @db.Timestamptz(6)
+  committed BigInt @default(0)
+  reserved BigInt @default(0)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  reservations TenantQuotaReservation[]
+  @@unique([companyId, resource, periodStart])
+  @@map("tenant_quota_budgets")
+}
+
+model TenantQuotaReservation {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @map("company_id") @db.Uuid
+  budgetId String @map("budget_id") @db.Uuid
+  operationKey String @map("operation_key")
+  resource String
+  actorId String? @map("actor_id") @db.Uuid
+  policy Json
+  quantity BigInt
+  status String @default("HELD")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  budget TenantQuotaBudget @relation(fields: [budgetId], references: [id], onDelete: Restrict)
+  @@unique([companyId, resource, operationKey])
+  @@index([status, expiresAt])
+  @@map("tenant_quota_reservations")
 }
 
 model BrandingProfile {
@@ -2275,6 +2424,7 @@ enum AlertType {
 
   // System Notifications
   SYSTEM_MAINTENANCE
+  TENANT_USAGE_ALERT
   VERSION_UPDATE
   COMPANY_ANNOUNCEMENT
   FEATURE_RELEASE

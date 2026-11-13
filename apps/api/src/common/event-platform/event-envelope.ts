@@ -21,6 +21,8 @@ export interface EventEnvelope<TPayload = Record<string, unknown>> {
   spanId?: string | null;
   actorId?: string | null;
   classification: EventClassification;
+  deliveryAttempt?: number;
+  maxDeliveryAttempts?: number;
   payload: TPayload;
 }
 

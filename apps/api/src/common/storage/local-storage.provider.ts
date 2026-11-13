@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import { createReadStream } from 'node:fs';
+import { createHash } from 'node:crypto';
 import type { StorageProvider, StoragePublicUrlOptions, StorageWriteResult, StorageWriteOptions } from './storage-provider';
 
 @Injectable()
@@ -57,6 +59,17 @@ export class LocalStorageProvider implements StorageProvider {
     } catch {
       return false;
     }
+  }
+
+  async inspectObject(assetKey: string): Promise<{ bytes: number; checksum: string } | null> {
+    const target = this.getStoragePath(assetKey);
+    let before: import('node:fs').Stats;
+    try { before = await fs.stat(target); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
+    const digest = createHash('sha256');
+    for await (const part of createReadStream(target)) digest.update(part);
+    const after = await fs.stat(target);
+    if (before.size !== after.size || before.mtimeMs !== after.mtimeMs) throw new Error('Storage object changed during inspection');
+    return { bytes: after.size, checksum: digest.digest('hex') };
   }
 
   getPublicUrl(assetKey: string, options?: StoragePublicUrlOptions): string {
