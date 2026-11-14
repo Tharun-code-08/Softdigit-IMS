@@ -346,7 +346,9 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     requiredPermission: 'shop:read',
     dependsOn: ['customers'],
     customizableFields: ['dueDate', 'remarks'],
-    lockedMandatoryFields: ['customerId', 'totalValue'],
+    // totalValue is not entered when the invoice has lines or comes from a sales
+    // order (the server works it out), so it is not a mandatory input.
+    lockedMandatoryFields: ['customerId'],
     supportsCustomFields: true,
     supportsWorkflows: true,
   }),

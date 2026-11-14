@@ -20,7 +20,7 @@ import { AccountingReadinessService } from './core/accounting-readiness.service'
 import { AccountingStatusService } from './core/accounting-status.service';
 import { FiscalYearService } from './periods/fiscal-year.service';
 import { AccountingPostingModule } from './posting/accounting-posting.module';
-import { OpeningBalancesController } from './opening/opening-balances.controller';
+import { AccountingOpeningBalancesController } from './opening/opening-balances.controller';
 import { OpeningBalancesService } from './opening/opening-balances.service';
 import { LedgerHealthController } from './health/ledger-health.controller';
 import { LEDGER_HEALTH_QUEUE, LedgerHealthProcessor, LedgerHealthScheduler } from './health/ledger-health.jobs';
@@ -33,7 +33,7 @@ import { LedgerHealthService } from './health/ledger-health.service';
  */
 @Module({
   imports: [PrismaModule, AuditModule, ApprovalsModule, StockModule, AccountingPostingModule, BullModule.registerQueue({ name: LEDGER_HEALTH_QUEUE })],
-  controllers: [AccountingController, JournalEntriesController, AccountingReportsController, OpeningBalancesController, LedgerHealthController],
+  controllers: [AccountingController, JournalEntriesController, AccountingReportsController, AccountingOpeningBalancesController, LedgerHealthController],
   providers: [
     OpeningBalancesService,
     LedgerHealthService,
