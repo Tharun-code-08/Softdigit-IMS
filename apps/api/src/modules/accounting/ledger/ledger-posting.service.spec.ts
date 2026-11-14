@@ -35,9 +35,10 @@ describe('LedgerPostingService.post', () => {
     { id: 'debtors', code: '1111', name: 'Debtors', rootType: GlRootType.ASSET, accountType: GlAccountType.RECEIVABLE, isGroup: false, isActive: true, isFrozen: false },
     { id: 'group', code: '1100', name: 'Current Assets', rootType: GlRootType.ASSET, accountType: null, isGroup: true, isActive: true, isFrozen: false },
   ];
-  function setup(existing: unknown = null) {
+  function setup(existing: unknown = null, books: { status: string; booksStartDate: Date | null } | null = null) {
     const tx = {
       $executeRaw: jest.fn().mockResolvedValue(1),
+      accountingSettings: { findUnique: jest.fn().mockResolvedValue(books) },
       glVoucher: {
         findUnique: jest.fn().mockResolvedValue(existing),
         createMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -66,6 +67,17 @@ describe('LedgerPostingService.post', () => {
     const entries = tx.glEntry.createMany.mock.calls[0][0].data;
     expect(entries).toHaveLength(2);
     expect(entries[1]).toMatchObject({ accountId: 'sales', credit: D(50), shopId: 's1' });
+  });
+
+  it('refuses a date before the books start once they are active, and allows it while they are being set up', async () => {
+    const lines = [{ accountId: 'cash', debit: 50 }, { accountId: 'sales', credit: 50, shopId: 's1' }];
+    const active = setup(null, { status: 'ACTIVE', booksStartDate: new Date('2026-11-15') });
+    await expect(active.service.post(active.tx as never, { ...base, lines })).rejects.toThrow('The books start on 2026-11-15');
+    expect(active.tx.glVoucher.createMany).not.toHaveBeenCalled();
+    const onStart = setup(null, { status: 'ACTIVE', booksStartDate: new Date('2026-11-14') });
+    await expect(onStart.service.post(onStart.tx as never, { ...base, lines })).resolves.toMatchObject({ replayed: false });
+    const settingUp = setup(null, { status: 'SETTING_UP', booksStartDate: null });
+    await expect(settingUp.service.post(settingUp.tx as never, { ...base, lines })).resolves.toMatchObject({ replayed: false });
   });
 
   it('returns the voucher already posted for the same event, posting nothing', async () => {

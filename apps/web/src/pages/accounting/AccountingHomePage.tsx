@@ -8,6 +8,7 @@ import { useAccountingStatus, useSetUpBooks } from '@/hooks/accounting/use-accou
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { BooksReadiness } from './BooksReadiness';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -61,8 +62,13 @@ export function AccountingHomePage() {
             <div className="rounded-xl border border-border bg-card p-4">
               <dt className="text-xs font-medium text-muted-foreground">Books</dt>
               <dd className="mt-1 text-lg font-semibold" data-testid="accounting-books-status">{BOOKS_LABEL[status.books]}</dd>
+              {status.books === 'ACTIVE' && status.booksStartDate ? (
+                <dd className="text-xs text-muted-foreground">Since {formatDate(status.booksStartDate)}</dd>
+              ) : null}
             </div>
           </dl>
+
+          {status.books === 'SETTING_UP' ? <BooksReadiness canAdminister={canAdminister} /> : null}
 
           {status.books === 'NOT_SET_UP' ? (
             <EmptyState

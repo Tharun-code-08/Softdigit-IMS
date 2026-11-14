@@ -1,10 +1,11 @@
 import { randomUUID } from 'crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, GlAccount, Prisma } from '@prisma/client';
+import { AccountingBooksStatus, AuditAction, GlAccount, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type { RequestUser } from '../../../common/types/request-user';
 import { AuditService } from '../../audit/audit.service';
-import { assertBooksSetUp } from '../core/books-guards';
+import { assertBooksSetUp, lockBooksConfig } from '../core/books-guards';
+import { isRequiredAccountKey } from '../core/required-accounts';
 import { type ChartTemplate, flattenChartTemplate } from './templates/chart-template';
 import { INDIA_STANDARD_CHART } from './templates/india-standard';
 import type { CreateGlAccountDto, UpdateGlAccountDto } from './dto/gl-account.dto';
@@ -94,8 +95,18 @@ export class ChartOfAccountsService {
 
   async update(user: RequestUser, companyId: string, id: string, dto: UpdateGlAccountDto) {
     return this.prisma.$transaction(async (tx) => {
+      // Serialised with activation, which checks these same accounts.
+      await lockBooksConfig(tx, companyId);
+      const settings = await assertBooksSetUp(tx, companyId);
       const account = await tx.glAccount.findFirst({ where: { id, companyId } });
       if (!account) throw new NotFoundException('Account not found');
+      if (settings.status === AccountingBooksStatus.ACTIVE && isRequiredAccountKey(account.templateKey)) {
+        // Automatic posting resolves these by key: once the books are live they cannot be switched off or retyped.
+        if (dto.isActive === false) throw new BadRequestException(`${account.name} is a default account and cannot be deactivated while the books are active`);
+        if (dto.accountType !== undefined && dto.accountType !== account.accountType) {
+          throw new BadRequestException(`${account.name} is a default account and its type cannot change while the books are active`);
+        }
+      }
 
       const data: Prisma.GlAccountUpdateInput = { updatedById: user.id };
       if (dto.name !== undefined) {

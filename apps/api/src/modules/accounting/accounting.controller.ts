@@ -9,6 +9,7 @@ import { ChartOfAccountsService } from './chart/chart-of-accounts.service';
 import { CostCenterService } from './chart/cost-center.service';
 import { CreateCostCenterDto } from './chart/dto/cost-center.dto';
 import { CreateGlAccountDto, UpdateGlAccountDto } from './chart/dto/gl-account.dto';
+import { AccountingReadinessService } from './core/accounting-readiness.service';
 import { AccountingSetupService } from './core/accounting-setup.service';
 import { AccountingStatusService } from './core/accounting-status.service';
 import { CreateFiscalYearDto, SetPeriodStatusDto, SetUpBooksDto, UpdateBooksSettingsDto } from './core/dto/set-up-books.dto';
@@ -26,6 +27,7 @@ export class AccountingController {
   constructor(
     private readonly statusService: AccountingStatusService,
     private readonly setup: AccountingSetupService,
+    private readonly readinessService: AccountingReadinessService,
     private readonly chart: ChartOfAccountsService,
     private readonly fiscalYears: FiscalYearService,
     private readonly costCenters: CostCenterService,
@@ -45,9 +47,23 @@ export class AccountingController {
     return this.setup.setUp(user, requireCompanyId(user), dto);
   }
 
+  @RequirePermission('accounting:read')
+  @Get('readiness')
+  @ApiOperation({ summary: 'The checks the books must pass before activation (blockers) and advice (warnings)' })
+  readiness(@CurrentUser() user: RequestUser) {
+    return this.readinessService.readiness(requireCompanyId(user));
+  }
+
+  @RequirePermission('accounting:close')
+  @Post('activate')
+  @ApiOperation({ summary: 'Activate the books: re-checks every blocker, then the books start today and stay on' })
+  activate(@CurrentUser() user: RequestUser) {
+    return this.readinessService.activate(user, requireCompanyId(user));
+  }
+
   @RequirePermission('accounting:close')
   @Patch('settings')
-  @ApiOperation({ summary: "Change the books' settings (journal approval threshold)" })
+  @ApiOperation({ summary: "Change the books' settings (journal approval threshold, company PAN)" })
   updateSettings(@CurrentUser() user: RequestUser, @Body() dto: UpdateBooksSettingsDto) {
     return this.setup.updateSettings(user, requireCompanyId(user), dto);
   }

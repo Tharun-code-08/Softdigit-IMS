@@ -14,6 +14,9 @@ export type AccountingStatus = {
   chartTemplate: string | null;
   /** Journal entries totalling at least this need someone else's approval; null means none do. */
   journalApprovalThreshold: string | null;
+  /** The first day the books cover, once they are active. */
+  booksStartDate: string | null;
+  pan: string | null;
   counts: { accounts: number; fiscalYears: number; costCenters: number };
 };
 
@@ -38,7 +41,11 @@ export const accountingKeys = {
   status: (tenant: string) => [...accountingKeys.all, 'status', tenant] as const,
   accounts: (tenant: string) => [...accountingKeys.all, 'accounts', tenant] as const,
   fiscalYears: (tenant: string) => [...accountingKeys.all, 'fiscal-years', tenant] as const,
+  readiness: (tenant: string) => [...accountingKeys.all, 'readiness', tenant] as const,
 };
+
+export type ReadinessCheck = { key: string; severity: 'BLOCKER' | 'WARNING'; ok: boolean; title: string; detail: string };
+export type Readiness = { books: 'SETTING_UP' | 'ACTIVE'; canActivate: boolean; checks: ReadinessCheck[] };
 
 const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
 
@@ -95,6 +102,49 @@ export function useSetPeriodStatus() {
       unwrap<AccountingPeriod>(await api.patch(`/accounting/periods/${args.periodId}`, { status: args.status })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: accountingKeys.all }),
   });
+}
+
+/** What the books must pass before activation (GET /accounting/readiness). */
+export function useBooksReadiness(enabled = true) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: accountingKeys.readiness(tenant),
+    queryFn: async () => unwrap<Readiness>(await api.get('/accounting/readiness')),
+    enabled,
+  });
+}
+
+export function useActivateBooks() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => unwrap<{ status: 'ACTIVE'; booksStartDate: string }>(await api.post('/accounting/activate', {})),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: accountingKeys.all }),
+  });
+}
+
+export function useUpdateBooksSettings() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { pan?: string | null; journalApprovalThreshold?: number | null }) => unwrap<unknown>(await api.patch('/accounting/settings', input)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: accountingKeys.all }),
+  });
+}
+
+export function useCreateGlAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { parentId: string; code: string; name: string; accountType?: string }) => unwrap<GlAccount>(await api.post('/accounting/accounts', input)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: accountingKeys.all }),
+  });
+}
+
+/** The next free numeric code under a group: one more than its highest child's, or the group's code + 1. */
+export function nextChildCode(accounts: GlAccount[], parent: GlAccount): string {
+  const codes = accounts.filter((a) => a.parentId === parent.id).map((a) => Number(a.code)).filter(Number.isFinite);
+  const taken = new Set(accounts.map((a) => a.code));
+  let next = (codes.length ? Math.max(...codes) : Number(parent.code)) + 1;
+  while (taken.has(String(next))) next++;
+  return String(next);
 }
 
 /** The chart as a depth-first list (each account followed by its children, in code order) with its depth. */

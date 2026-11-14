@@ -40,24 +40,25 @@ export class AccountingSetupService {
     private readonly costCenters: CostCenterService,
   ) {}
 
-  /** Change the books' settings: for now the journal approval threshold. */
+  /** Change the books' settings: the journal approval threshold and the company PAN. Omitted fields stay. */
   async updateSettings(user: RequestUser, companyId: string, dto: UpdateBooksSettingsDto) {
     return this.prisma.$transaction(async (tx) => {
       await lockBooksConfig(tx, companyId);
       const before = await assertBooksSetUp(tx, companyId);
-      const threshold = dto.journalApprovalThreshold === null ? null : new Prisma.Decimal(dto.journalApprovalThreshold);
-      const updated = await tx.accountingSettings.update({
-        where: { companyId },
-        data: { journalApprovalThreshold: threshold, updatedById: user.id },
-      });
+      const data: Prisma.AccountingSettingsUpdateInput = { updatedById: user.id };
+      if (dto.journalApprovalThreshold !== undefined) {
+        data.journalApprovalThreshold = dto.journalApprovalThreshold === null ? null : new Prisma.Decimal(dto.journalApprovalThreshold);
+      }
+      if (dto.pan !== undefined) data.pan = dto.pan === null ? null : dto.pan.trim().toUpperCase();
+      const updated = await tx.accountingSettings.update({ where: { companyId }, data });
       await this.audit.logTenant(
         user,
         {
           action: AuditAction.UPDATE,
           entityType: 'ACCOUNTING_SETTINGS',
           entityId: companyId,
-          oldValues: { journalApprovalThreshold: before.journalApprovalThreshold?.toString() ?? null },
-          newValues: { journalApprovalThreshold: updated.journalApprovalThreshold?.toString() ?? null },
+          oldValues: { journalApprovalThreshold: before.journalApprovalThreshold?.toString() ?? null, pan: before.pan },
+          newValues: { journalApprovalThreshold: updated.journalApprovalThreshold?.toString() ?? null, pan: updated.pan },
         },
         tx,
       );

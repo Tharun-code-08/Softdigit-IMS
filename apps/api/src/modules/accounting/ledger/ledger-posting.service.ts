@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { GlAccountType, GlPartyType, GlRootType, GlVoucherType, Prisma } from '@prisma/client';
+import { AccountingBooksStatus, GlAccountType, GlPartyType, GlRootType, GlVoucherType, Prisma } from '@prisma/client';
 import { roundMoney } from '../../../common/utils/money';
 
 export type PostLine = {
@@ -148,6 +148,7 @@ export class LedgerPostingService {
     input: PostVoucherInput & { lines: NormalisedLine[] },
     reversesVoucherId: string | null,
   ): Promise<PostResult> {
+    await this.assertOnOrAfterBooksStart(tx, input.companyId, input.postingDate);
     const id = randomUUID();
     // ON CONFLICT DO NOTHING: a concurrent post of the same event (or a second
     // reversal of the same voucher) inserts nothing, and we return the winner's.
@@ -272,6 +273,19 @@ export class LedgerPostingService {
         throw new BadRequestException(`${at}: ${label} needs a ${party.toLowerCase()}`);
       }
     });
+  }
+
+  /**
+   * Once the books are active nothing is dated before the day they started:
+   * the opening balances stand for everything earlier. Read under the shared
+   * books lock, so activation (exclusive) cannot slip in between.
+   */
+  private async assertOnOrAfterBooksStart(tx: Prisma.TransactionClient, companyId: string, postingDate: Date) {
+    const settings = await tx.accountingSettings.findUnique({ where: { companyId }, select: { status: true, booksStartDate: true } });
+    if (settings?.status === AccountingBooksStatus.ACTIVE && settings.booksStartDate && postingDate < settings.booksStartDate) {
+      const start = settings.booksStartDate.toISOString().slice(0, 10);
+      throw new BadRequestException(`The books start on ${start}; nothing can be posted with an earlier date`);
+    }
   }
 
   private async lockShared(tx: Prisma.TransactionClient, companyId: string) {

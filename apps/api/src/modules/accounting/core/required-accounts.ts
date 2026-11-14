@@ -1,0 +1,60 @@
+import type { GlAccountType } from '@prisma/client';
+import { CHART_TEMPLATES } from '../chart/chart-of-accounts.service';
+import { flattenChartTemplate } from '../chart/templates/chart-template';
+
+/**
+ * Template accounts that automatic posting (phase 2 onwards) and period end
+ * resolve by key. Before activation each must exist as an active, unfrozen,
+ * postable account of its template type; after activation it cannot be
+ * deactivated or retyped, so a goods receipt is never blocked by configuration.
+ */
+export const REQUIRED_ACCOUNT_KEYS = [
+  'debtors',
+  'creditors',
+  'cash',
+  'stock_in_hand',
+  'stock_received_not_billed',
+  'cost_of_goods_sold',
+  'stock_adjustment',
+  'stock_damage',
+  'purchase_variance',
+  'sales',
+  'sales_returns',
+  'output_cgst',
+  'output_sgst',
+  'output_igst',
+  'input_cgst',
+  'input_sgst',
+  'input_igst',
+  'round_off',
+  'cash_short_over',
+  'customer_advances',
+  'supplier_advances',
+  'write_off',
+  'temporary_opening',
+  'retained_earnings',
+] as const;
+
+export type RequiredAccountKey = (typeof REQUIRED_ACCOUNT_KEYS)[number];
+
+const REQUIRED = new Set<string>(REQUIRED_ACCOUNT_KEYS);
+
+export function isRequiredAccountKey(key: string | null | undefined): boolean {
+  return Boolean(key && REQUIRED.has(key));
+}
+
+/** The account type a required key has in a chart template (null when the template leaves it untyped). */
+export function requiredAccountTypes(templateKey: string): Map<string, GlAccountType | null> {
+  const template = CHART_TEMPLATES[templateKey];
+  const out = new Map<string, GlAccountType | null>();
+  if (!template) return out;
+  for (const account of flattenChartTemplate(template)) {
+    if (account.key && REQUIRED.has(account.key)) out.set(account.key, account.type);
+  }
+  return out;
+}
+
+/** PAN: five letters, four digits, a letter. */
+export function isValidPan(raw: string | null | undefined): boolean {
+  return /^[A-Z]{5}[0-9]{4}[A-Z]$/.test((raw ?? '').trim().toUpperCase());
+}
