@@ -329,6 +329,21 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Every posting to one account, with a running balance.',
   },
   {
+    path: '/accounting/reports/profit-and-loss',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Profit and loss' }],
+    subtitle: () => 'Income less expenses, by period and shop.',
+  },
+  {
+    path: '/accounting/reports/balance-sheet',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Balance sheet' }],
+    subtitle: () => 'Assets, liabilities and equity at the end of each period.',
+  },
+  {
+    path: '/accounting/reports/cash-flow',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Cash flow' }],
+    subtitle: () => 'Operating, investing and financing activities.',
+  },
+  {
     path: '/accounting',
     buildItems: (ctx) => [homeItem(ctx), { label: 'Accounting' }],
     subtitle: () => 'Chart of accounts, journals, ledgers and financial statements.',

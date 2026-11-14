@@ -9,6 +9,7 @@ import {
   fiscalYearOf,
   isValidTimeZone,
 } from '../../../common/utils/business-date';
+import { GlBalancesService, NO_TOTALS } from './gl-balances.service';
 
 const ZERO = new Prisma.Decimal(0);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -59,7 +60,10 @@ export type GeneralLedgerLine = {
 
 @Injectable()
 export class AccountingReportsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly balances: GlBalancesService,
+  ) {}
 
   /** The date range a report covers: the given dates, or the current fiscal year to date. */
   async range(companyId: string, from?: string, to?: string): Promise<{ from: Date; to: Date }> {
@@ -79,25 +83,24 @@ export class AccountingReportsService {
   /** Every postable account with an opening balance or movement: opening, period debits and credits, closing. */
   async trialBalance(companyId: string, query: { from?: string; to?: string }): Promise<TrialBalance> {
     const { from, to } = await this.range(companyId, query.from, query.to);
-    const rows = await this.prisma.$queryRaw<
-      { id: string; code: string; name: string; root_type: string; account_type: string | null; parent_id: string | null; opening: Prisma.Decimal; debit: Prisma.Decimal; credit: Prisma.Decimal }[]
-    >(Prisma.sql`
-      SELECT a.id, a.code, a.name, a.root_type::text, a.account_type::text, a.parent_id,
-             coalesce(sum(CASE WHEN e.posting_date < ${from} THEN e.debit - e.credit END), 0) AS opening,
-             coalesce(sum(CASE WHEN e.posting_date >= ${from} THEN e.debit END), 0) AS debit,
-             coalesce(sum(CASE WHEN e.posting_date >= ${from} THEN e.credit END), 0) AS credit
-      FROM gl_accounts a
-      JOIN gl_entries e ON e.account_id = a.id AND e.company_id = a.company_id AND e.posting_date <= ${to}
-      WHERE a.company_id = ${companyId}::uuid AND a.is_group = false
-      GROUP BY a.id
-      ORDER BY a.code`);
+    const [accounts, before, through] = await Promise.all([
+      this.prisma.glAccount.findMany({
+        where: { companyId, isGroup: false },
+        select: { id: true, code: true, name: true, rootType: true, accountType: true, parentId: true },
+        orderBy: { code: 'asc' },
+      }),
+      this.balances.totalsThrough(companyId, new Date(from.getTime() - 86_400_000)),
+      this.balances.totalsThrough(companyId, to),
+    ]);
 
     const total = { od: ZERO, oc: ZERO, pd: ZERO, pc: ZERO, cd: ZERO, cc: ZERO };
     const out: TrialBalanceRow[] = [];
-    for (const row of rows) {
-      const opening = new Prisma.Decimal(row.opening);
-      const debit = new Prisma.Decimal(row.debit);
-      const credit = new Prisma.Decimal(row.credit);
+    for (const row of accounts) {
+      const start = before.get(row.id) ?? NO_TOTALS;
+      const end = through.get(row.id) ?? NO_TOTALS;
+      const opening = start.debit.sub(start.credit);
+      const debit = end.debit.sub(start.debit);
+      const credit = end.credit.sub(start.credit);
       const closing = opening.add(debit).sub(credit);
       if (opening.eq(0) && debit.eq(0) && credit.eq(0)) continue;
       const o = sides(opening);
@@ -112,9 +115,9 @@ export class AccountingReportsService {
         accountId: row.id,
         code: row.code,
         name: row.name,
-        rootType: row.root_type,
-        accountType: row.account_type,
-        parentId: row.parent_id,
+        rootType: row.rootType,
+        accountType: row.accountType,
+        parentId: row.parentId,
         opening: { debit: o.debit.toFixed(2), credit: o.credit.toFixed(2) },
         period: { debit: debit.toFixed(2), credit: credit.toFixed(2) },
         closing: { debit: c.debit.toFixed(2), credit: c.credit.toFixed(2) },

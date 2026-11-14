@@ -10,6 +10,8 @@ import { JournalEntryApprovalHandler } from './journals/journal-entry-approval.h
 import { JournalEntryService } from './journals/journal-entry.service';
 import { AccountingReportsController } from './reports/accounting-reports.controller';
 import { AccountingReportsService } from './reports/accounting-reports.service';
+import { FinancialStatementsService } from './reports/financial-statements.service';
+import { GlBalancesService } from './reports/gl-balances.service';
 import { AccountingController } from './accounting.controller';
 import { ChartOfAccountsService } from './chart/chart-of-accounts.service';
 import { CostCenterService } from './chart/cost-center.service';
@@ -46,6 +48,8 @@ import { LedgerHealthService } from './health/ledger-health.service';
     JournalEntryService,
     JournalEntryApprovalHandler,
     AccountingReportsService,
+    GlBalancesService,
+    FinancialStatementsService,
   ],
   exports: [AccountingStatusService, ChartOfAccountsService, FiscalYearService, AccountingPostingModule],
 })

@@ -20,8 +20,9 @@ export function drCr(balance: string): string {
 export function GeneralLedgerPage() {
   const [params, setParams] = useSearchParams();
   const accountId = params.get('accountId') ?? '';
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  // A statement links here with its own dates.
+  const [from, setFrom] = useState(() => params.get('from') ?? '');
+  const [to, setTo] = useState(() => params.get('to') ?? '');
   const { data: accounts } = useGlAccounts();
   const { data: ledger, isLoading, isError } = useGeneralLedger(accountId, from, to);
   const postable = useMemo(
