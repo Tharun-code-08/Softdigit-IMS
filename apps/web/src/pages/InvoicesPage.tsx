@@ -22,6 +22,9 @@ import { ColumnPicker } from '@/components/shared/column-picker';
 import type { TableColumn } from '@/lib/table-columns';
 import { useModuleFields } from '@/hooks/use-module-config';
 import { useSalesOrders } from '@/hooks/use-sales-orders';
+import { useProducts, type Product } from '@/hooks/use-products';
+import { InvoiceLinesEditor } from '@/components/invoices/InvoiceLinesEditor';
+import { emptyInvoiceLine, invoiceLinesProblem, toInvoiceItems } from '@/lib/invoice-lines';
 import { csvDate, csvMoney, exportModuleCsv } from '@/lib/module-csv';
 import { formatCustomerOption, formatSalesOrderOption } from '@/lib/document-display';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -42,10 +45,17 @@ const INVOICE_COLUMNS: TableColumn<Invoice>[] = [
 const emptyForm = () => ({
   customerId: '',
   salesOrderId: '',
-  totalValue: '0',
   dueDate: '',
   remarks: '',
+  lines: [emptyInvoiceLine()],
 });
+
+function extractProducts(raw: unknown): Product[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw as Product[];
+  const source = raw as { items?: Product[]; data?: Product[] };
+  return source.items ?? source.data ?? [];
+}
 
 export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
   const navigate = useNavigate();
@@ -59,6 +69,10 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
   const customFieldForm = useCustomFieldForm('invoices');
   const invoiceColumns = useMemo(() => withCustomFieldColumns(INVOICE_COLUMNS, customFieldForm.fields), [customFieldForm.fields]);
   const columns = useTableColumns('invoices', invoiceColumns);
+  const linkedOrder = salesOrders.find((so) => so.id === form.salesOrderId);
+  const customerShopId = linkedOrder?.shopId ?? customers.find((c) => c.id === form.customerId)?.shopId;
+  const productsQuery = useProducts({ shopId: customerShopId || undefined, isActive: true, limit: 500, page: 1 });
+  const products = extractProducts(productsQuery.data);
 
   const onCreate = async () => {
     if (!form.customerId) {
@@ -71,15 +85,19 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
       return;
     }
     if (!customFieldForm.validate()) return;
+    const linesProblem = form.salesOrderId ? null : invoiceLinesProblem(form.lines);
+    if (linesProblem) {
+      toast.error(linesProblem);
+      return;
+    }
     // The invoice belongs to the order's (or customer's) plant, not the user's home plant.
-    const linkedOrder = salesOrders.find((so) => so.id === form.salesOrderId);
-    const shopId = linkedOrder?.shopId ?? customers.find((c) => c.id === form.customerId)?.shopId;
+    const shopId = customerShopId;
     try {
       await createInvoice.mutateAsync({
         shopId,
         customerId: form.customerId,
-        salesOrderId: form.salesOrderId || undefined,
-        totalValue: Number(form.totalValue),
+        // A sales order brings its own lines and total; otherwise the lines entered (the server works out GST and total).
+        ...(form.salesOrderId ? { salesOrderId: form.salesOrderId } : { items: toInvoiceItems(form.lines) }),
         dueDate: fields.isHidden('dueDate') ? undefined : form.dueDate || undefined,
         remarks: fields.isHidden('remarks') ? undefined : form.remarks || undefined,
         ...customFieldForm.payload(),
@@ -136,14 +154,9 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
             items={salesOrders}
             value={form.salesOrderId}
             onValueChange={(salesOrderId) => {
-              // Picking an order fills in its customer and total.
+              // Picking an order fills in its customer; its lines and total come with it.
               const so = salesOrders.find((o) => o.id === salesOrderId);
-              setForm((p) => ({
-                ...p,
-                salesOrderId,
-                customerId: so?.customerId ?? p.customerId,
-                totalValue: so?.totalValue != null ? String(so.totalValue) : p.totalValue,
-              }));
+              setForm((p) => ({ ...p, salesOrderId, customerId: so?.customerId ?? p.customerId }));
             }}
             getValue={(order) => order.id}
             getLabel={(order) => formatSalesOrderOption(order)}
@@ -151,14 +164,20 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
             noneLabel="No sales order"
           />
         </div>
-        <div className="space-y-2">
-          <Label>Total Value</Label>
-          <Input
-            type="number"
-            min="0"
-            value={form.totalValue}
-            onChange={(e) => setForm((p) => ({ ...p, totalValue: e.target.value }))}
-          />
+        <div className="space-y-2 md:col-span-2">
+          <Label>Lines</Label>
+          {linkedOrder ? (
+            <p className="rounded-md border border-border bg-muted/30 p-3 text-sm" data-testid="invoice-from-order">
+              The invoice takes the sales order&apos;s lines, GST and total
+              {linkedOrder.totalValue != null ? ` (${Number(linkedOrder.totalValue).toLocaleString('en-IN', { minimumFractionDigits: 2 })})` : ''}.
+            </p>
+          ) : (
+            <InvoiceLinesEditor
+              lines={form.lines}
+              onChange={(next) => setForm((p) => ({ ...p, lines: typeof next === 'function' ? next(p.lines) : next }))}
+              products={products}
+            />
+          )}
         </div>
         {!fields.isHidden('dueDate') && (
           <div className="space-y-2">

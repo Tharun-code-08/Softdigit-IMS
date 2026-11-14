@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { fetchAllCursorPages } from '@/lib/fetch-cursor-pages';
+import type { InvoiceLinePayload } from '@/lib/invoice-lines';
 
 export type Invoice = {
   customFields?: Record<string, unknown> | null;
@@ -14,6 +15,8 @@ export type Invoice = {
   remarks?: string | null;
   customer?: { customerName: string };
   salesOrder?: { soNumber: string };
+  taxAmount?: string | number;
+  items?: { id: string; lineNo: number; description: string; quantity: string; unitPrice: string; taxableValue: string; lineValue: string }[];
 };
 
 export type CreateInvoicePayload = {
@@ -22,7 +25,10 @@ export type CreateInvoicePayload = {
   salesOrderId?: string;
   customerId: string;
   shopId?: string;
-  totalValue: number;
+  /** Lines; the server works out GST and the total from them. */
+  items?: InvoiceLinePayload[];
+  /** Only for an invoice with neither lines nor a sales order (the server checks it otherwise). */
+  totalValue?: number;
   dueDate?: string;
   remarks?: string;
 };

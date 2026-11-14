@@ -1,7 +1,60 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsDateString, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { CustomFieldsProperty } from '../../../common/config/custom-field-values';
+
+export class InvoiceItemDto {
+  @ApiPropertyOptional({ description: 'Fills description, unit, price, GST rate and HSN unless given' })
+  @IsOptional()
+  @IsUUID()
+  productId?: string;
+
+  @ApiPropertyOptional({ description: 'Required without a product' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  description?: string;
+
+  @ApiProperty({ example: 2 })
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0.001)
+  quantity!: number;
+
+  @ApiPropertyOptional({ example: 'PCS' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  uom?: string;
+
+  @ApiPropertyOptional({ description: "Defaults to the product's selling price; required without a product" })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  unitPrice?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  discountAmount?: number;
+
+  @ApiPropertyOptional({ example: 18, description: "Combined GST %; defaults to the product's (0 without a product)" })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(100)
+  gstRate?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  hsnCode?: string;
+}
 
 export class CreateInvoiceDto {
   @CustomFieldsProperty()
@@ -31,10 +84,24 @@ export class CreateInvoiceDto {
   @IsUUID()
   shopId?: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional({
+    description:
+      'Optional with `items` or `salesOrderId` (the server works the total out, and refuses a different one). ' +
+      'Required for an invoice with neither, which has no lines and no GST (kept for existing clients).',
+  })
+  @IsOptional()
   @Type(() => Number)
   @Min(0)
-  totalValue!: number;
+  totalValue?: number;
+
+  @ApiPropertyOptional({ type: () => [InvoiceItemDto], description: 'The invoice lines; GST and totals are computed by the server' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => InvoiceItemDto)
+  items?: InvoiceItemDto[];
 
   @ApiPropertyOptional()
   @IsOptional()

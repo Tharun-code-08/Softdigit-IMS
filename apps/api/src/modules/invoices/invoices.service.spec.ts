@@ -19,10 +19,13 @@ const subscriptions = () =>
   }) as any;
 
 function buildTx() {
+  const create = jest.fn();
   return {
     $queryRaw: jest.fn().mockResolvedValue([]),
     salesOrderHeader: { findUnique: jest.fn() },
-    invoiceHeader: { create: jest.fn() },
+    // The service creates the header, then reads it back with its lines: return what create returned.
+    invoiceHeader: { create, findUniqueOrThrow: jest.fn(async () => create.mock.results.at(-1)?.value) },
+    invoiceItem: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
     shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }) },
     tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ accountingCurrency: 'INR' }) },
   };

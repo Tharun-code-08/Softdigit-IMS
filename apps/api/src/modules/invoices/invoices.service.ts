@@ -21,6 +21,7 @@ import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { invoiceGst, invoiceLines } from '../accounting/posting/sales-lines';
+import { buildInvoiceLines, linesFromSalesOrder, totalsOf, type InvoiceLineRow, type InvoiceTotals } from './invoice-lines';
 
 export type InvoiceListQuery = {
   cf?: string;
@@ -100,8 +101,14 @@ export class InvoicesService {
       throw new BadRequestException('Customer must belong to the selected shop');
     }
 
-    const totalValue = roundMoney(asMoney(dto.totalValue ?? 0));
-    assertNonNegativeMoney(totalValue, 'Invoice total');
+    if (dto.items?.length && dto.salesOrderId) {
+      throw new BadRequestException('Give either the invoice lines or a sales order, not both');
+    }
+    if (!dto.items?.length && !dto.salesOrderId && dto.totalValue === undefined) {
+      throw new BadRequestException("Give the invoice's lines, a sales order to invoice, or a total");
+    }
+    const clientTotal = dto.totalValue === undefined ? null : roundMoney(asMoney(dto.totalValue));
+    if (clientTotal) assertNonNegativeMoney(clientTotal, 'Invoice total');
 
     const invoiceDate = dto.invoiceDate ? new Date(dto.invoiceDate) : new Date();
 
@@ -123,12 +130,19 @@ export class InvoicesService {
       if (existing?.invoiceId) {
         const prior = await tx.invoiceHeader.findUnique({
           where: { id: existing.invoiceId },
-          include: { customer: true, salesOrder: true, payments: true },
+          include: { customer: true, salesOrder: true, payments: true, items: { orderBy: { lineNo: 'asc' } } },
         });
         if (prior) return { invoice: prior, replayed: true };
       }
 
-      let orderTax: { taxAmount: Prisma.Decimal; discountAmount: Prisma.Decimal; currency: string } | null = null;
+      // The lines and totals: the server's, from the lines sent or the sales order invoiced; only an invoice
+      // with neither keeps the total the client gave (no lines, no GST).
+      let rows: InvoiceLineRow[] = [];
+      let totals: InvoiceTotals | null = null;
+      let orderCurrency: string | null = null;
+      if (dto.items?.length) {
+        ({ rows, totals } = await buildInvoiceLines(tx, { shopId, customerId: dto.customerId, items: dto.items }));
+      }
       if (dto.salesOrderId) {
         // Lock the order row so two concurrent invoice requests for the same
         // order run one after the other; the second then sees the first.
@@ -155,10 +169,24 @@ export class InvoicesService {
         if (hasOpenInvoice) {
           throw new ConflictException('This sales order has already been invoiced');
         }
-        // The invoice carries the order's tax and discount (used by e-way bills
-        // and GST reports), not just a grand total.
-        orderTax = { taxAmount: so.taxAmount, discountAmount: so.discountAmount, currency: so.currency };
+        // The invoice carries the order's lines, tax and discount (used by e-way bills and GST reports) and its total.
+        rows = await linesFromSalesOrder(tx, so.id);
+        totals = {
+          totalValue: so.totalValue ? roundMoney(so.totalValue) : totalsOf(rows).totalValue,
+          taxAmount: so.taxAmount,
+          discountAmount: so.discountAmount,
+          totalCgst: so.totalCgst,
+          totalSgst: so.totalSgst,
+          totalIgst: so.totalIgst,
+        };
+        orderCurrency = so.currency;
       }
+      if (totals && clientTotal && !clientTotal.eq(totals.totalValue)) {
+        throw new BadRequestException(
+          `The invoice total ${clientTotal.toFixed(2)} does not match its ${dto.salesOrderId ? "sales order's" : 'lines’'} total ${totals.totalValue.toFixed(2)}; leave the total out to use it`,
+        );
+      }
+      const amounts = totals ?? { totalValue: clientTotal! };
 
       const invoiceNumber =
         dto.invoiceNumber?.trim() ||
@@ -170,8 +198,8 @@ export class InvoicesService {
 
       // An invoice is in its sales order's currency, or else the tenant's base
       // currency (the column defaults to USD, which is wrong for an INR tenant).
-      const currency = orderTax?.currency ?? (await baseCurrencyForShop(tx, shopId));
-      const invoice = await tx.invoiceHeader.create({
+      const currency = orderCurrency ?? (await baseCurrencyForShop(tx, shopId));
+      const header = await tx.invoiceHeader.create({
         data: {
           customFields: customFieldsInput(dto.customFields),
           invoiceNumber,
@@ -180,15 +208,19 @@ export class InvoicesService {
           customerId: dto.customerId,
           shopId,
           status: InvoiceStatus.ISSUED,
-          totalValue,
-          ...(orderTax ?? {}),
+          ...amounts,
           currency,
           paidValue: new Prisma.Decimal(0),
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
           remarks: dto.remarks ?? null,
           createdById: user.id,
         },
-        include: { customer: true, salesOrder: true, payments: true },
+        select: { id: true },
+      });
+      if (rows.length) await tx.invoiceItem.createMany({ data: rows.map((row) => ({ ...row, invoiceId: header.id })) });
+      const invoice = await tx.invoiceHeader.findUniqueOrThrow({
+        where: { id: header.id },
+        include: { customer: true, salesOrder: true, payments: true, items: { orderBy: { lineNo: 'asc' } } },
       });
 
       // Books active: Dr Debtors (customer) / Cr Output GST / Cr Sales, on the invoice date.
@@ -346,7 +378,7 @@ export class InvoicesService {
   async get(user: RequestUser, id: string) {
     const invoice = await this.prisma.invoiceHeader.findUnique({
       where: { id },
-      include: { customer: true, salesOrder: true, payments: true },
+      include: { customer: true, salesOrder: true, payments: true, items: { orderBy: { lineNo: 'asc' } } },
     });
     if (!invoice) throw new NotFoundException('Invoice not found');
     assertShopScope(user, invoice.shopId);
@@ -417,7 +449,7 @@ export class InvoicesService {
 
       return tx.invoiceHeader.findUniqueOrThrow({
         where: { id },
-        include: { customer: true, salesOrder: true, payments: true },
+        include: { customer: true, salesOrder: true, payments: true, items: { orderBy: { lineNo: 'asc' } } },
       });
     });
   }

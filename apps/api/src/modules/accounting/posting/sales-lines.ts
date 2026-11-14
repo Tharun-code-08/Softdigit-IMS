@@ -27,14 +27,24 @@ function outputTax(shopId: string, split: GstSplit, sign: 1 | -1): { lines: Vouc
 }
 
 /**
- * A customer invoice's GST: the sales order's own CGST/SGST/IGST when it was
- * invoiced from one (POS sales included), otherwise the invoice's tax amount
- * split by the shop's and customer's GSTIN states.
+ * A customer invoice's GST: the split recorded on the invoice (from its lines
+ * or its sales order); for older invoices without one, the sales order's own
+ * CGST/SGST/IGST, otherwise the tax amount split by the GSTIN states.
  */
 export async function invoiceGst(
   tx: Prisma.TransactionClient,
-  invoice: { shopId: string; customerId: string; salesOrderId: string | null; taxAmount: Prisma.Decimal.Value },
+  invoice: {
+    shopId: string;
+    customerId: string;
+    salesOrderId: string | null;
+    taxAmount: Prisma.Decimal.Value;
+    totalCgst?: Prisma.Decimal.Value;
+    totalSgst?: Prisma.Decimal.Value;
+    totalIgst?: Prisma.Decimal.Value;
+  },
 ): Promise<GstSplit> {
+  const recorded = { cgst: D(invoice.totalCgst), sgst: D(invoice.totalSgst), igst: D(invoice.totalIgst) };
+  if (recorded.cgst.add(recorded.sgst).add(recorded.igst).gt(0)) return recorded;
   if (invoice.salesOrderId) {
     const so = await tx.salesOrderHeader.findUnique({ where: { id: invoice.salesOrderId }, select: { totalCgst: true, totalSgst: true, totalIgst: true } });
     if (so) return { cgst: D(so.totalCgst), sgst: D(so.totalSgst), igst: D(so.totalIgst) };
