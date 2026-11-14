@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { PermissionGate } from '@/components/PermissionGate';
@@ -11,6 +11,7 @@ import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { AppBar } from '@/components/AppBar';
 import { SearchBar } from '@/components/SearchBar';
+import { FilterChips } from '@/components/FilterChips';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
 import { ProductImage } from '@/components/ProductImage';
 import { showToast } from '@/components/Toast';
@@ -19,6 +20,8 @@ import { defaultShopId } from '@/lib/shop-scope';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { Badge, EmptyState, IconButton, Screen, type Tone } from '@/components/ui';
 import { colors, radius, spacing, typography } from '@/theme';
+
+type StockFilter = 'in_stock' | 'low_stock' | 'out_of_stock';
 
 const STATUS: Record<'in' | 'low' | 'out', { label: string; tone: Tone }> = {
   in: { label: 'In stock', tone: 'success' },
@@ -31,12 +34,20 @@ export default function ProductsScreen() {
   const shopId = defaultShopId(user);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
+  const [stock, setStock] = useState<'' | StockFilter>('');
   const [scannerOpen, setScannerOpen] = useState(false);
   // Category names come with the dashboard summary (already cached for Home).
   const categories = useDashboard().data?.categoryBreakdown ?? [];
   const filters = useMemo(
-    () => ({ search: search.trim() || undefined, shopId: shopId || undefined, isActive: true, category: category || undefined, limit: 30 }),
-    [search, shopId, category],
+    () => ({
+      search: search.trim() || undefined,
+      shopId: shopId || undefined,
+      isActive: true,
+      category: category || undefined,
+      stockStatus: stock || undefined,
+      limit: 30,
+    }),
+    [search, shopId, category, stock],
   );
   const query = useProductsInfinite(filters);
   const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
@@ -64,24 +75,23 @@ export default function ProductsScreen() {
         <SearchBar placeholder="Search products…" onSearch={setSearch} style={styles.search} />
         <IconButton icon="barcode-outline" accessibilityLabel="Scan a barcode to open a product" onPress={() => setScannerOpen(true)} />
       </View>
+      {/* Stock level first (server-side, so counts and paging stay right), then category. */}
+      <FilterChips
+        value={stock}
+        onChange={(v) => setStock(v as '' | StockFilter)}
+        options={[
+          { value: '', label: 'All' },
+          { value: 'in_stock', label: 'In stock' },
+          { value: 'low_stock', label: 'Low stock' },
+          { value: 'out_of_stock', label: 'Out of stock' },
+        ]}
+      />
       {categories.length > 1 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-          {[{ category: '', count: 0 }, ...categories].map((c) => {
-            const selected = c.category === category;
-            return (
-              <Pressable
-                key={c.category || 'all'}
-                onPress={() => setCategory(c.category)}
-                style={[styles.chip, selected && styles.chipSelected]}
-                hitSlop={{ top: 4, bottom: 4 }}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-              >
-                <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{c.category || 'All'}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        <FilterChips
+          value={category}
+          onChange={setCategory}
+          options={[{ value: '', label: 'All categories' }, ...categories.map((c) => ({ value: c.category, label: c.category }))]}
+        />
       ) : null}
     </View>
   );
@@ -116,7 +126,7 @@ export default function ProductsScreen() {
             ) : query.isError ? (
               <ErrorState message={getApiErrorMessage(query.error, 'Could not load products.')} onRetry={() => query.refetch()} />
             ) : (
-              <EmptyState icon="cube-outline" title="No products found" message={search || category ? 'Try another search or category.' : 'Products added on the web app appear here.'} />
+              <EmptyState icon="cube-outline" title="No products found" message={search || category || stock ? 'Try another search or filter.' : 'Products added on the web app appear here.'} />
             )
           }
           renderItem={({ item, index }) => <ProductRow product={item} shopId={shopId} first={index === 0} />}
@@ -164,19 +174,6 @@ const styles = StyleSheet.create({
   listContent: { paddingHorizontal: spacing.base, paddingBottom: spacing['2xl'] },
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingTop: spacing.base, marginBottom: spacing.md },
   search: { flex: 1, marginBottom: 0 },
-  chips: { gap: spacing.sm, paddingBottom: spacing.md },
-  chip: {
-    height: 36,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-    justifyContent: 'center',
-  },
-  chipSelected: { backgroundColor: colors.primaryLight, borderColor: colors.primary },
-  chipText: { fontSize: typography.size.sm, color: colors.textSecondary, fontWeight: '500' },
-  chipTextSelected: { color: colors.primaryText, fontWeight: '600' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
