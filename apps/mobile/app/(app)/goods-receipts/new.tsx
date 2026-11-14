@@ -23,6 +23,11 @@ import { draftKey } from '@/lib/form-draft';
 import { useFormDraft } from '@/hooks/use-form-draft';
 import { QueuedOfflineError } from '@/lib/warehouse-queue';
 import { parseQuantity } from '@/lib/quantity';
+import { showToast } from '@/components/Toast';
+import { ShopChips } from '@/components/ShopChips';
+import { DateField } from '@/components/DateField';
+import { humanizeCode } from '@/lib/format';
+import { LineHeader } from '@/components/LineHeader';
 
 type LineDraft = {
   productId: string;
@@ -65,6 +70,8 @@ export default function NewGoodsReceiptScreen() {
   const [productSearch, setProductSearch] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
+  // Mark missing fields on the lines once the user has tried to save.
+  const [showErrors, setShowErrors] = useState(false);
   const [scannerStatus, setScannerStatus] = useState<{ message: string; tone: 'success' | 'error' | 'info' } | null>(null);
   const scannerStatusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [unknownBarcode, setUnknownBarcode] = useState<string | null>(null);
@@ -159,7 +166,8 @@ export default function NewGoodsReceiptScreen() {
             uom: (item.product as { uom?: string } | undefined)?.uom ?? 'UNIT',
             purchaseRate: String(item.rate ?? 0),
             storageLocationId: '',
-            expiryDate: todayISO(),
+            // Chosen per line: defaulting to today would record goods as expiring now.
+            expiryDate: '',
             batchNumber: '',
             remainingQty: remaining,
           };
@@ -206,8 +214,8 @@ export default function NewGoodsReceiptScreen() {
           uom: product.uom,
           purchaseRate: String(product.purchasePrice ?? 0),
           storageLocationId: defaultLocationId,
-          // Same default as the web form; the user corrects it per line.
-          expiryDate: todayISO(),
+          // Chosen per line from the calendar (the API requires one).
+          expiryDate: '',
           batchNumber: '',
         },
       ];
@@ -302,7 +310,8 @@ export default function NewGoodsReceiptScreen() {
     }
     const badExpiry = lines.find((l) => !isValidDateString(l.expiryDate));
     if (badExpiry) {
-      Alert.alert('Check expiry date', `${badExpiry.label}: enter the expiry date as YYYY-MM-DD.`);
+      setShowErrors(true);
+      Alert.alert('Expiry date needed', `${badExpiry.label}: choose the expiry date.`);
       return;
     }
     const items = lines.map((l) => ({
@@ -341,13 +350,14 @@ export default function NewGoodsReceiptScreen() {
         items,
         idempotencyKey,
       });
+      showToast('Goods receipt saved as draft');
       await resetForm();
       router.replace(`/goods-receipts/${gr.id}`);
     } catch (err) {
       if (err instanceof QueuedOfflineError) {
         // Stored in the device queue: the form is done, the document is not lost.
         await resetForm();
-        Alert.alert('Saved for later', err.message);
+        showToast('Saved on this device. It will be sent when you are back online.', 'info', 4500);
         router.replace('/sync-status');
         return;
       }
@@ -376,8 +386,7 @@ export default function NewGoodsReceiptScreen() {
           ) : null}
           {po && !poReceivable ? (
             <Muted style={styles.error}>
-              This purchase order is {po.lifecycleStatus} — goods can only be received against
-              CONFIRMED or PARTIALLY_RECEIVED orders.
+              {`This purchase order is ${humanizeCode(po.lifecycleStatus).toLowerCase()}. Goods can only be received against confirmed or partly received orders.`}
             </Muted>
           ) : null}
           {po ? (
@@ -389,18 +398,10 @@ export default function NewGoodsReceiptScreen() {
           ) : null}
 
           {!po && !isShopOnlyUser(user) ? (
-            <Card>
+            <>
               <Subtitle>Shop</Subtitle>
-              {shops.map((s) => (
-                <Pressable
-                  key={s.id}
-                  onPress={() => setShopId(s.id)}
-                  style={[styles.chip, shopId === s.id && styles.chipActive]}
-                >
-                  <Text style={styles.chipText}>{s.shopName}</Text>
-                </Pressable>
-              ))}
-            </Card>
+              <ShopChips shops={shops} value={shopId} onChange={setShopId} />
+            </>
           ) : null}
 
           {!po && eligiblePos.length > 0 ? (
@@ -429,22 +430,23 @@ export default function NewGoodsReceiptScreen() {
           {scanError ? <Muted style={styles.error}>{scanError}</Muted> : null}
           {lines.map((line) => (
             <Card key={line.productId}>
-              <Muted>{line.label}</Muted>
-              {line.remainingQty != null ? (
-                <Muted>{`Pending on PO: ${line.remainingQty} ${line.uom}`}</Muted>
-              ) : null}
+              <LineHeader
+                title={line.label}
+                detail={line.remainingQty != null ? `Pending on PO: ${line.remainingQty} ${line.uom}` : null}
+                onRemove={() => removeLine(line.productId)}
+              />
               <View style={styles.lineRow}>
                 <View style={styles.lineField}>
-                  <Muted>Qty ({line.uom})</Muted>
                   <Input
+                    label={`Quantity (${line.uom})`}
                     keyboardType="decimal-pad"
                     value={line.quantity}
                     onChangeText={(q) => updateLine(line.productId, { quantity: q })}
                   />
                 </View>
                 <View style={styles.lineField}>
-                  <Muted>Rate</Muted>
                   <Input
+                    label="Rate"
                     keyboardType="decimal-pad"
                     value={line.purchaseRate}
                     onChangeText={(r) => updateLine(line.productId, { purchaseRate: r })}
@@ -453,19 +455,17 @@ export default function NewGoodsReceiptScreen() {
               </View>
               <View style={styles.lineRow}>
                 <View style={styles.lineField}>
-                  <Muted>Expiry date</Muted>
-                  <Input
-                    placeholder="YYYY-MM-DD"
-                    keyboardType="numbers-and-punctuation"
-                    autoCapitalize="none"
-                    maxLength={10}
+                  <DateField
+                    label="Expiry date"
                     value={line.expiryDate}
-                    onChangeText={(d) => updateLine(line.productId, { expiryDate: d })}
+                    onChange={(d) => updateLine(line.productId, { expiryDate: d })}
+                    minimumDate={new Date()}
+                    error={showErrors && !isValidDateString(line.expiryDate) ? 'Required' : null}
                   />
                 </View>
                 <View style={styles.lineField}>
-                  <Muted>Batch (optional)</Muted>
                   <Input
+                    label="Batch (optional)"
                     autoCapitalize="characters"
                     value={line.batchNumber}
                     onChangeText={(b) => updateLine(line.productId, { batchNumber: b })}
@@ -488,7 +488,6 @@ export default function NewGoodsReceiptScreen() {
                   ))}
                 </ScrollView>
               ) : null}
-              <Button label="Remove" variant="secondary" onPress={() => removeLine(line.productId)} />
             </Card>
           ))}
 

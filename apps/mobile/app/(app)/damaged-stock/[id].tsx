@@ -12,6 +12,7 @@ import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDate } from '@/lib/format';
+import { showToast } from '@/components/Toast';
 
 export default function DamagedStockDetailScreen() {
   const params = useLocalSearchParams<{ id: string | string[] }>();
@@ -38,6 +39,7 @@ export default function DamagedStockDetailScreen() {
           onPress: async () => {
             try {
               await post.mutateAsync(report.id);
+              showToast('Damage report posted. Stock updated.');
             } catch (err) {
               Alert.alert('Not posted', getApiErrorMessage(err, 'Could not post this report.'));
             }

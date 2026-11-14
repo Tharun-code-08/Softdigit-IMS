@@ -20,6 +20,9 @@ import { parseQuantity } from '@/lib/quantity';
 import { draftKey } from '@/lib/form-draft';
 import { useFormDraft } from '@/hooks/use-form-draft';
 import { QueuedOfflineError } from '@/lib/warehouse-queue';
+import { showToast } from '@/components/Toast';
+import { ChoiceChips, ShopChips } from '@/components/ShopChips';
+import { LineHeader } from '@/components/LineHeader';
 
 const ISSUE_REASONS = ['Sales Order', 'Production', 'Maintenance', 'Transfer', 'Damage'];
 
@@ -182,13 +185,14 @@ export default function NewGoodsIssueScreen() {
         items,
         idempotencyKey,
       });
+      showToast(`${gi.giNumber ?? 'Goods issue'} saved as draft`);
       await resetForm();
       router.replace(`/goods-issues/${gi.id}`);
     } catch (err) {
       if (err instanceof QueuedOfflineError) {
         // Stored in the device queue: the form is done, the document is not lost.
         await resetForm();
-        Alert.alert('Saved for later', err.message);
+        showToast('Saved on this device. It will be sent when you are back online.', 'info', 4500);
         router.replace('/sync-status');
         return;
       }
@@ -209,40 +213,27 @@ export default function NewGoodsIssueScreen() {
           ) : null}
 
           {!isShopOnlyUser(user) ? (
-            <Card>
+            <>
               <Subtitle>Shop</Subtitle>
-              {shops.map((s) => (
-                <Pressable
-                  key={s.id}
-                  onPress={() => setShopId(s.id)}
-                  style={[styles.shopChip, shopId === s.id && styles.shopChipActive]}
-                >
-                  <Text style={styles.shopChipText}>{s.shopName}</Text>
-                </Pressable>
-              ))}
-            </Card>
+              <ShopChips shops={shops} value={shopId} onChange={setShopId} />
+            </>
           ) : null}
 
           <Subtitle>Issue reason</Subtitle>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
-            {ISSUE_REASONS.map((r) => (
-              <Pressable
-                key={r}
-                onPress={() => setIssueReason(r)}
-                style={[styles.shopChip, issueReason === r && styles.shopChipActive]}
-              >
-                <Text style={styles.shopChipText}>{r}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
+          <ChoiceChips
+            options={ISSUE_REASONS.map((r) => ({ value: r, label: r }))}
+            value={issueReason}
+            onChange={setIssueReason}
+          />
 
           <Input placeholder="Remarks (optional)" value={remarks} onChangeText={setRemarks} />
 
           <Subtitle>Lines ({lines.length})</Subtitle>
           {lines.map((line) => (
             <Card key={line.productId}>
-              <Muted>{line.label}</Muted>
+              <LineHeader title={line.label} onRemove={() => removeLine(line.productId)} />
               <Input
+                label="Quantity"
                 keyboardType="decimal-pad"
                 value={line.quantity}
                 onChangeText={(q) =>
@@ -251,7 +242,6 @@ export default function NewGoodsIssueScreen() {
                   )
                 }
               />
-              <Button label="Remove" variant="secondary" onPress={() => removeLine(line.productId)} />
             </Card>
           ))}
 
@@ -347,17 +337,6 @@ export default function NewGoodsIssueScreen() {
 }
 
 const styles = StyleSheet.create({
-  shopChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
-    marginRight: 8,
-    marginBottom: 8,
-  },
-  shopChipActive: { borderColor: colors.primary, backgroundColor: '#eef2ff' },
-  shopChipText: { fontSize: 14, color: colors.text },
   productPick: {
     padding: 12,
     borderBottomWidth: 1,

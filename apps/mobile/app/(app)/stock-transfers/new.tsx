@@ -3,8 +3,9 @@ import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ProductPicker } from '@/components/ProductPicker';
+import { LineHeader } from '@/components/LineHeader';
 import { ShopChips } from '@/components/ShopChips';
-import { Button, Card, Input, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
+import { Button, Card, Input, KeyboardAvoider, Screen, Subtitle } from '@/components/ui';
 import { useShops } from '@/hooks/use-shops';
 import { useCreateStockTransfer } from '@/hooks/use-stock-movements';
 import type { Product } from '@/hooks/use-products';
@@ -15,6 +16,7 @@ import { newIdempotencyKey } from '@/lib/idempotency';
 import { localDateString } from '@/lib/local-date';
 import { parseQuantity } from '@/lib/quantity';
 import { spacing } from '@/theme';
+import { showToast } from '@/components/Toast';
 
 type Line = { productId: string; label: string; uom: string; quantity: string; available: number };
 
@@ -86,6 +88,7 @@ export default function NewStockTransferScreen() {
         items: lines.map((l) => ({ productId: l.productId, quantity: parseQuantity(l.quantity), uom: l.uom })),
         idempotencyKey,
       });
+      showToast('Transfer saved as draft');
       router.replace(`/stock-transfers/${transfer.id}` as Href);
     } catch (err) {
       Alert.alert('Could not save', getApiErrorMessage(err));
@@ -114,26 +117,20 @@ export default function NewStockTransferScreen() {
             <Subtitle>{`Lines (${lines.length})`}</Subtitle>
             {lines.map((line) => (
               <Card key={line.productId}>
-                <Muted>{line.label}</Muted>
-                <Muted>{`Available: ${line.available} ${line.uom}`}</Muted>
-                <View style={styles.lineRow}>
-                  <View style={styles.qty}>
-                    <Input
-                      keyboardType="decimal-pad"
-                      value={line.quantity}
-                      onChangeText={(q) =>
-                        setLines((prev) => prev.map((l) => (l.productId === line.productId ? { ...l, quantity: q } : l)))
-                      }
-                      accessibilityLabel={`Quantity for ${line.label}`}
-                    />
-                  </View>
-                  <Button
-                    label="Remove"
-                    variant="secondary"
-                    size="sm"
-                    onPress={() => setLines((prev) => prev.filter((l) => l.productId !== line.productId))}
-                  />
-                </View>
+                <LineHeader
+                  title={line.label}
+                  detail={`Available: ${line.available} ${line.uom}`}
+                  onRemove={() => setLines((prev) => prev.filter((l) => l.productId !== line.productId))}
+                />
+                <Input
+                  label={`Quantity (${line.uom})`}
+                  keyboardType="decimal-pad"
+                  value={line.quantity}
+                  onChangeText={(q) =>
+                    setLines((prev) => prev.map((l) => (l.productId === line.productId ? { ...l, quantity: q } : l)))
+                  }
+                  accessibilityLabel={`Quantity for ${line.label}`}
+                />
               </Card>
             ))}
 

@@ -7,6 +7,7 @@ import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { Badge, Button, EmptyState, ListRow, Screen } from '@/components/ui';
+import { showToast } from '@/components/Toast';
 
 export default function AlertsScreen() {
   const user = useAuthStore((s) => s.user);
@@ -23,9 +24,9 @@ export default function AlertsScreen() {
   async function onRunChecks() {
     try {
       const result = await runChecks.mutateAsync();
-      Alert.alert('Checks complete', `Generated ${result.generated ?? 0} alert(s).`);
+      showToast(result.generated ? `${result.generated} new alert${result.generated === 1 ? '' : 's'}` : 'Checks complete. No new alerts.', result.generated ? 'success' : 'info');
     } catch (err) {
-      Alert.alert('Failed', getApiErrorMessage(err));
+      Alert.alert('Checks not run', getApiErrorMessage(err));
     }
   }
 

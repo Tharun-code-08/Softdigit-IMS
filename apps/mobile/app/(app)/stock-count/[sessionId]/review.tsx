@@ -19,6 +19,7 @@ import {
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { showToast } from '@/components/Toast';
 import { colors, spacing, typography } from '@/theme';
 
 export default function StockCountReviewScreen() {
@@ -48,9 +49,10 @@ export default function StockCountReviewScreen() {
   // The API needs shop:write to count or submit, and refuses a submit by the assigned approver.
   const canSubmit = hasPermission(user, 'shop:write') && !isApprover;
 
-  async function run(action: () => Promise<unknown>, failure: string) {
+  async function run(action: () => Promise<unknown>, failure: string, success: string) {
     try {
       await action();
+      showToast(success);
     } catch (err) {
       Alert.alert(failure, getApiErrorMessage(err));
     }
@@ -71,7 +73,7 @@ export default function StockCountReviewScreen() {
       `${progress.variances} of ${progress.total} items differ from the system quantity. After submitting you can no longer change the count. Continue?`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Submit', onPress: () => void run(() => submit.mutateAsync(stocktake.id), 'Not submitted') },
+        { text: 'Submit', onPress: () => void run(() => submit.mutateAsync(stocktake.id), 'Not submitted', 'Sent for approval') },
       ],
     );
   }
@@ -80,7 +82,7 @@ export default function StockCountReviewScreen() {
     if (!stocktake) return;
     Alert.alert('Approve count', `Approve ${stocktake.sessionNumber} with ${progress.variances} difference${progress.variances === 1 ? '' : 's'}?`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Approve', onPress: () => void run(() => approve.mutateAsync(stocktake.id), 'Not approved') },
+      { text: 'Approve', onPress: () => void run(() => approve.mutateAsync(stocktake.id), 'Not approved', 'Count approved') },
     ]);
   }
 
@@ -91,7 +93,7 @@ export default function StockCountReviewScreen() {
       'This changes stock to the counted quantities and cannot be undone. Continue?',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Post', style: 'destructive', onPress: () => void run(() => post.mutateAsync(stocktake.id), 'Not posted') },
+        { text: 'Post', style: 'destructive', onPress: () => void run(() => post.mutateAsync(stocktake.id), 'Not posted', 'Adjustments posted. Stock updated.') },
       ],
     );
   }
@@ -106,6 +108,7 @@ export default function StockCountReviewScreen() {
     try {
       await reject.mutateAsync({ id: stocktake.id, reason: text });
       setRejecting(false);
+      showToast('Count rejected');
     } catch (err) {
       Alert.alert('Not rejected', getApiErrorMessage(err));
     }

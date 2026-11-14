@@ -27,6 +27,7 @@ export type DashboardSummary = {
     giNumber: string;
     giDate: string;
     status: string;
+    issueReason?: string;
     shop?: { shopName?: string };
   }>;
 };

@@ -17,6 +17,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { Button, Card, Muted, Screen, Title } from '@/components/ui';
 import { spacing } from '@/theme';
+import { showToast } from '@/components/Toast';
 
 export default function SalesOrderDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -36,8 +37,9 @@ export default function SalesOrderDetailScreen() {
         onPress: async () => {
           try {
             await confirmSO.mutateAsync(id);
+            showToast('Sales order confirmed');
           } catch (err) {
-            Alert.alert('Failed', getApiErrorMessage(err));
+            Alert.alert('Not confirmed', getApiErrorMessage(err));
           }
         },
       },
@@ -53,8 +55,9 @@ export default function SalesOrderDetailScreen() {
         onPress: async () => {
           try {
             await fulfillSO.mutateAsync(id);
+            showToast('Sales order fulfilled');
           } catch (err) {
-            Alert.alert('Failed', getApiErrorMessage(err));
+            Alert.alert('Not fulfilled', getApiErrorMessage(err));
           }
         },
       },

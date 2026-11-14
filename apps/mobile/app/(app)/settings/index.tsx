@@ -1,3 +1,4 @@
+import { humanizeCode } from '@/lib/format';
 import { useEffect, useState } from 'react';
 import { ScrollView, View, StyleSheet, Alert } from 'react-native';
 import { disableBiometric, isBiometricEnabled } from '@/lib/biometric';
@@ -45,7 +46,7 @@ export default function SettingsScreen() {
         <Card>
           <DetailField label="Name" value={user?.name ?? '—'} />
           <DetailField label="Email" value={user?.email ?? '—'} />
-          <DetailField label="Role" value={user?.role ?? '—'} />
+          <DetailField label="Role" value={user?.role ? humanizeCode(user.role) : '—'} />
         </Card>
 
         {user?.shop ? (
@@ -102,7 +103,7 @@ export default function SettingsScreen() {
         </Card>
 
         <View style={styles.signOutWrap}>
-          <Button label="Sign out" variant="secondary" onPress={handleSignOut} />
+          <Button label="Sign out" variant="danger" onPress={handleSignOut} />
         </View>
       </ScrollView>
     </Screen>

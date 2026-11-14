@@ -12,6 +12,7 @@ import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatCurrency, formatDate } from '@/lib/format';
+import { showToast } from '@/components/Toast';
 
 export default function CustomerReturnDetailScreen() {
   const params = useLocalSearchParams<{ id: string | string[] }>();
@@ -34,6 +35,7 @@ export default function CustomerReturnDetailScreen() {
           onPress: async () => {
             try {
               await post.mutateAsync(ret.id);
+              showToast('Return posted. Stock updated.');
             } catch (err) {
               Alert.alert('Not posted', getApiErrorMessage(err, 'Could not post this return.'));
             }

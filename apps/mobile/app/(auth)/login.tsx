@@ -363,7 +363,7 @@ export default function LoginScreen() {
           <Input
             ref={passwordRef}
             placeholder="Password"
-            secureTextEntry
+            secureToggle
             autoComplete="password"
             textContentType="password"
             returnKeyType="done"

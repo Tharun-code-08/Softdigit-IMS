@@ -7,7 +7,8 @@ import { hasPermission } from '@/lib/permissions';
 import { PermissionGate } from '@/components/PermissionGate';
 import { AppIcon } from '@/components/AppIcon';
 import { Card, EmptyState, KpiTile, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
-import { formatCurrency } from '@/lib/format';
+import { formatCurrency, formatDate } from '@/lib/format';
+import { StatusBadge } from '@/components/StatusBadge';
 import { colors, spacing, typography } from '@/theme';
 import { shadows } from '@/theme/shadows';
 
@@ -19,9 +20,9 @@ type QuickAction = {
 };
 
 const QUICK_ACTIONS: QuickAction[] = [
-  { label: 'New GI', icon: 'add-circle-outline', route: '/goods-issues/new', permission: 'goods_issue:create' },
-  { label: 'View POs', icon: 'document-text-outline', route: '/purchase-orders', permission: 'purchase_order:read' },
-  { label: 'View GRs', icon: 'enter-outline', route: '/goods-receipts', permission: 'goods_receipt:read' },
+  { label: 'New issue', icon: 'add-circle-outline', route: '/goods-issues/new', permission: 'goods_issue:create' },
+  { label: 'Purchase orders', icon: 'document-text-outline', route: '/purchase-orders', permission: 'purchase_order:read' },
+  { label: 'Receipts', icon: 'enter-outline', route: '/goods-receipts', permission: 'goods_receipt:read' },
 ];
 
 export default function HomeScreen() {
@@ -58,7 +59,7 @@ export default function HomeScreen() {
                 onPress={() => router.push(action.route)}
               >
                 <Ionicons name={action.icon} size={22} color={colors.primary} />
-                <Text style={styles.quickActionLabel}>{action.label}</Text>
+                <Text style={styles.quickActionLabel} numberOfLines={2}>{action.label}</Text>
               </Pressable>
             ))}
           </View>
@@ -110,11 +111,16 @@ export default function HomeScreen() {
                   <Muted>No recent issues.</Muted>
                 </Card>
               ) : (
-                (query.data?.recentGoodsIssues ?? []).slice(0, 5).map((gi) => (
+                // Newest first; the API returns them oldest first.
+                [...(query.data?.recentGoodsIssues ?? [])]
+                  .sort((a, b) => b.giNumber.localeCompare(a.giNumber))
+                  .slice(0, 5)
+                  .map((gi) => (
                   <Link key={gi.id} href={`/goods-issues/${gi.id}`} asChild>
                     <ListRow
                       title={gi.giNumber}
-                      subtitle={`${gi.shop?.shopName ?? ''} · ${gi.status}`}
+                      subtitle={[formatDate(gi.giDate), gi.issueReason ?? gi.shop?.shopName].filter(Boolean).join(' · ')}
+                      right={<StatusBadge status={gi.status} />}
                     />
                   </Link>
                 ))
@@ -179,7 +185,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.borderLight,
   },
   quickActionLabel: {
-    fontSize: typography.size.xs,
+    fontSize: typography.size.sm,
+    textAlign: 'center',
     fontWeight: typography.weight.medium as '500',
     color: colors.text,
   },

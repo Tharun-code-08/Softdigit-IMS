@@ -119,8 +119,77 @@ export function Button({
   );
 }
 
-export const Input = forwardRef<TextInput, TextInputProps>(function Input(props, ref) {
-  return <TextInput ref={ref} {...props} style={[styles.input, props.style]} placeholderTextColor={colors.muted} />;
+export type InputProps = TextInputProps & {
+  /** Shown above the field and kept while typing (a placeholder disappears). */
+  label?: string;
+  /** Helper text under the field. */
+  hint?: string;
+  /** Inline error under the field; also turns the border red. */
+  error?: string | null;
+  /** For passwords: an eye button that shows or hides the text. */
+  secureToggle?: boolean;
+};
+
+export const Input = forwardRef<TextInput, InputProps>(function Input(
+  { label, hint, error, style, onFocus, onBlur, secureToggle, ...props },
+  ref,
+) {
+  const [focused, setFocused] = React.useState(false);
+  const [revealed, setRevealed] = React.useState(false);
+  const textField = (
+    <TextInput
+      ref={ref}
+      {...props}
+      secureTextEntry={secureToggle ? !revealed : props.secureTextEntry}
+      accessibilityLabel={props.accessibilityLabel ?? label}
+      onFocus={(e) => {
+        setFocused(true);
+        onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        setFocused(false);
+        onBlur?.(e);
+      }}
+      style={[
+        styles.input,
+        focused && styles.inputFocused,
+        error ? styles.inputError : null,
+        (label || hint || error || secureToggle) && { marginBottom: 0 },
+        secureToggle && { paddingRight: 48 },
+        style,
+      ]}
+      placeholderTextColor={colors.muted}
+    />
+  );
+  const field = secureToggle ? (
+    <View style={!label && !hint && !error ? styles.field : null}>
+      {textField}
+      <Pressable
+        onPress={() => setRevealed((v) => !v)}
+        style={styles.revealButton}
+        accessibilityRole="button"
+        accessibilityLabel={revealed ? 'Hide password' : 'Show password'}
+      >
+        <Ionicons name={revealed ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.muted} />
+      </Pressable>
+    </View>
+  ) : (
+    textField
+  );
+  if (!label && !hint && !error) return field;
+  return (
+    <View style={styles.field}>
+      {label ? <Text style={styles.fieldLabel}>{label}</Text> : null}
+      {field}
+      {error ? (
+        <Text style={styles.fieldError} accessibilityLiveRegion="polite">
+          {error}
+        </Text>
+      ) : hint ? (
+        <Text style={styles.fieldHint}>{hint}</Text>
+      ) : null}
+    </View>
+  );
 });
 
 export function Badge({ label, tone = 'default' }: { label: string; tone?: 'default' | 'success' | 'warning' | 'danger' | 'info' | 'primary' }) {
@@ -244,6 +313,13 @@ const styles = StyleSheet.create({
     color: colors.text,
     marginBottom: 12,
   },
+  inputFocused: { borderColor: colors.primary, borderWidth: 1.5 },
+  inputError: { borderColor: colors.danger },
+  field: { marginBottom: 12 },
+  fieldLabel: { fontSize: 13, fontWeight: '600', color: colors.text, marginBottom: 4 },
+  fieldHint: { fontSize: 12, color: colors.muted, marginTop: 4 },
+  fieldError: { fontSize: 12, color: colors.danger, marginTop: 4 },
+  revealButton: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 48, alignItems: 'center', justifyContent: 'center' },
   badge: {
     alignSelf: 'flex-start',
     backgroundColor: '#e2e8f0',

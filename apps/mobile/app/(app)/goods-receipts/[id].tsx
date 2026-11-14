@@ -14,6 +14,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { formatCurrency, formatDate, humanizeCode } from '@/lib/format';
 import { Button, Card, Muted, Screen, Title } from '@/components/ui';
 import { spacing } from '@/theme';
+import { showToast } from '@/components/Toast';
 
 export default function GoodsReceiptDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -32,8 +33,9 @@ export default function GoodsReceiptDetailScreen() {
         onPress: async () => {
           try {
             await postGr.mutateAsync(id);
+            showToast('Goods receipt posted. Stock updated.');
           } catch (err) {
-            Alert.alert('Failed', getApiErrorMessage(err));
+            Alert.alert('Not posted', getApiErrorMessage(err));
           }
         },
       },
