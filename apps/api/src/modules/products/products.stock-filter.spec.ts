@@ -25,7 +25,7 @@ function makeService(matchingIds: string[]) {
     {} as never,
     {} as never,
     { log: jest.fn() } as never,
-    {} as never,
+    {} as never, { post: jest.fn().mockResolvedValue(null) } as never,
   );
   return { service, prisma };
 }

@@ -15,10 +15,10 @@ describe('StocktakeService', () => {
     };
     const prisma: any = { $transaction: jest.fn((work: any) => work(tx)), user: { findFirst: jest.fn().mockResolvedValue({ id: 'approver' }) }, stockCountSession: { findUnique: jest.fn() } };
     const stock: any = { resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(4)), postMovementOnce: jest.fn() };
-    const valuation: any = { costingMethodFor: jest.fn().mockResolvedValue('AVERAGE'), postInflow: jest.fn(), postOutflow: jest.fn() };
+    const valuation: any = { costingMethodFor: jest.fn().mockResolvedValue('AVERAGE'), postInflow: jest.fn().mockResolvedValue({ movement: { value: null } }), postOutflow: jest.fn().mockResolvedValue({ movement: { value: null } }) };
     const numbers: any = { nextConfiguredNumber: jest.fn().mockResolvedValue('STC-1') };
     const audit: any = { logTenant: jest.fn() };
-    return { service: new StocktakeService(prisma, stock, valuation, numbers, audit), prisma, tx, stock, valuation };
+    return { service: new StocktakeService(prisma, stock, valuation, numbers, audit, { post: jest.fn().mockResolvedValue(null) } as never), prisma, tx, stock, valuation };
   }
 
   it('creates a snapshot without changing inventory', async () => {

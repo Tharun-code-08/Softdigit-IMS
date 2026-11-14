@@ -158,7 +158,7 @@ describe('ProductsService bulk workflow', () => {
     const series = {
       resolveEffectiveConfigInTx: jest.fn().mockResolvedValue({ useCategoryPrefix: true }),
     };
-    const valuation = { postInflow: jest.fn(), postOutflow: jest.fn() };
+    const valuation = { postInflow: jest.fn().mockResolvedValue({ movement: { id: 'm1', value: null } }), postOutflow: jest.fn().mockResolvedValue({ movement: { id: 'm1', value: null } }) };
     const service = new ProductsService(
       prisma as never,
       stock as never,
@@ -167,7 +167,7 @@ describe('ProductsService bulk workflow', () => {
       series as never,
       {} as never,
       { log: jest.fn() } as never,
-      valuation as never,
+      valuation as never, { post: jest.fn().mockResolvedValue(null) } as never,
     );
 
     const result = await service.bulkUpsert(makeUser(), {
@@ -218,7 +218,7 @@ describe('ProductsService bulk workflow', () => {
     prisma.__tx.stockSummary.findMany.mockResolvedValue([]);
     prisma.__tx.stockLedger.groupBy.mockResolvedValue([]);
     const stock = { postMovement: jest.fn(), buildStockBalanceMap: jest.fn().mockResolvedValue(new Map()) };
-    const valuation = { postInflow: jest.fn(), postOutflow: jest.fn() };
+    const valuation = { postInflow: jest.fn().mockResolvedValue({ movement: { id: 'm1', value: null } }), postOutflow: jest.fn().mockResolvedValue({ movement: { id: 'm1', value: null } }) };
     const service = new ProductsService(
       prisma as never,
       stock as never,
@@ -227,7 +227,7 @@ describe('ProductsService bulk workflow', () => {
       {} as never,
       {} as never,
       { log: jest.fn() } as never,
-      valuation as never,
+      valuation as never, { post: jest.fn().mockResolvedValue(null) } as never,
     );
 
     const result = await service.bulkUpsert(makeUser(), {
@@ -278,7 +278,7 @@ describe('ProductsService bulk workflow', () => {
       ),
     };
     const subscriptions = { assertSkuLimit: jest.fn().mockResolvedValue(undefined) };
-    const valuation = { postInflow: jest.fn(), postOutflow: jest.fn() };
+    const valuation = { postInflow: jest.fn().mockResolvedValue({ movement: { id: 'm1', value: null } }), postOutflow: jest.fn().mockResolvedValue({ movement: { id: 'm1', value: null } }) };
     const service = new ProductsService(
       prisma as never,
       stock as never,
@@ -287,7 +287,7 @@ describe('ProductsService bulk workflow', () => {
       {} as never,
       {} as never,
       { log: jest.fn() } as never,
-      valuation as never,
+      valuation as never, { post: jest.fn().mockResolvedValue(null) } as never,
     );
 
     const result = await service.bulkUpsert(makeUser(), {
@@ -335,7 +335,7 @@ describe('ProductsService bulk workflow', () => {
     const prisma = makePrisma();
     const stock = { postMovement: jest.fn() };
     const subscriptions = { assertSkuLimit: jest.fn() };
-    const valuation = { postInflow: jest.fn(), postOutflow: jest.fn() };
+    const valuation = { postInflow: jest.fn().mockResolvedValue({ movement: { id: 'm1', value: null } }), postOutflow: jest.fn().mockResolvedValue({ movement: { id: 'm1', value: null } }) };
     const service = new ProductsService(
       prisma as never,
       stock as never,
@@ -344,7 +344,7 @@ describe('ProductsService bulk workflow', () => {
       {} as never,
       {} as never,
       { log: jest.fn() } as never,
-      valuation as never,
+      valuation as never, { post: jest.fn().mockResolvedValue(null) } as never,
     );
 
     jest.spyOn(service, 'get').mockResolvedValue(

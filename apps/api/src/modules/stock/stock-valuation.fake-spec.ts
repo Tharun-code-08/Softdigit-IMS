@@ -26,25 +26,28 @@ export function fakeStockValuation(stock: Mocked, costing?: Mocked, method = 'AV
         method: inputMethod ?? method,
       })) ?? { totalCost: ZERO, unitCost: ZERO };
       const totalCost = cost.totalCost ?? quantity.mul(cost.unitCost ?? ZERO);
-      const movement = await stock.postMovementOnce?.(tx, {
-        ...base,
-        inQty: 0,
-        outQty: quantity,
-        unitRate: cost.unitCost ?? ZERO,
-        value: totalCost,
-      });
+      // The ledger row the real service returns; a spec's postMovementOnce mock may return nothing.
+      const movement =
+        (await stock.postMovementOnce?.(tx, {
+          ...base,
+          inQty: 0,
+          outQty: quantity,
+          unitRate: cost.unitCost ?? ZERO,
+          value: totalCost,
+        })) ?? { id: 'fake-movement', value: totalCost };
       return { movement, totalCost, unitCost: cost.unitCost ?? ZERO, replayed: false };
     }),
     postInflow: jest.fn(async (tx: unknown, input: any) => {
       const { qty, method: inputMethod, unitCost, grId, ...base } = input;
       const quantity = new Prisma.Decimal(qty);
-      const movement = await stock.postMovementOnce?.(tx, {
-        ...base,
-        inQty: quantity,
-        outQty: 0,
-        unitRate: unitCost,
-        value: quantity.mul(unitCost),
-      });
+      const movement =
+        (await stock.postMovementOnce?.(tx, {
+          ...base,
+          inQty: quantity,
+          outQty: 0,
+          unitRate: unitCost,
+          value: quantity.mul(unitCost),
+        })) ?? { id: 'fake-movement', value: quantity.mul(unitCost) };
       await costing?.recordInflow?.(tx, {
         shopId: base.shopId,
         productId: base.productId,

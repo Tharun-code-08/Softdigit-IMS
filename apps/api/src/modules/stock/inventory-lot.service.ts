@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, InternalServerErrorException } from '@
 import { InventoryLot, Prisma, TransactionType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StockValuationService } from './stock-valuation.service';
+import { StockVoucherService } from '../accounting/posting/stock-voucher.service';
 
 // Prisma 7 no longer exposes '@prisma/client/runtime/library'; Prisma.Decimal is the public export.
 const { Decimal } = Prisma;
@@ -19,6 +20,7 @@ export class InventoryLotService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly valuation: StockValuationService,
+    private readonly stockVouchers: StockVoucherService,
   ) {}
 
   /**
@@ -42,7 +44,7 @@ export class InventoryLotService {
       });
       if (transitioned.count === 0) throw new BadRequestException('Lot state changed, retry');
 
-      await this.valuation.postOutflow(tx, {
+      const out = await this.valuation.postOutflow(tx, {
         type: TransactionType.DAMAGE,
         ref: `LOT-SCRAP:${lot.lotNumber}`,
         date: new Date(),
@@ -54,6 +56,21 @@ export class InventoryLotService {
         idempotencyKey: `lot-scrap:${lot.id}`,
         userId,
         remarks: reason,
+      });
+      // Books active: Dr Stock Damage / Cr Stock In Hand, dated today in the company's time zone.
+      const value = out.movement.value ?? new Decimal(0);
+      await this.stockVouchers.post(tx, {
+        shopId: lot.shopId,
+        sourceType: 'INVENTORY_LOT',
+        sourceId: lot.id,
+        sourceEvent: 'SCRAP',
+        reference: `LOT-SCRAP:${lot.lotNumber}`,
+        description: `Lot ${lot.lotNumber} scrapped${reason ? `: ${reason}` : ''}`.slice(0, 500),
+        createdById: userId,
+        lines: [
+          { key: 'stock_damage', shopId: lot.shopId, amount: value },
+          { key: 'stock_in_hand', shopId: lot.shopId, amount: value.neg() },
+        ],
       });
 
       return { success: true, scrappedQuantity: lot.qtyOnHand.toString() };

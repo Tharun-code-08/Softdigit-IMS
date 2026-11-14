@@ -14,6 +14,7 @@ import { DocumentAlreadyPostedException, InsufficientStockException } from '../.
 import { AuditService } from '../audit/audit.service';
 import { buildTransferStockAudit } from '../../common/state-machines/inventory-audit';
 import type { CreateStockTransferDto } from './dto/create-stock-transfer.dto';
+import { StockVoucherService } from '../accounting/posting/stock-voucher.service';
 import type { ListStockTransfersDto } from './dto/list-stock-transfers.dto';
 
 type StockTransferListRow = Prisma.StockTransferHeaderGetPayload<{
@@ -32,6 +33,7 @@ export class StockTransfersService {
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
     private readonly valuation: StockValuationService,
+    private readonly stockVouchers: StockVoucherService,
   ) {}
 
   private serializeListRow(row: StockTransferListRow) {
@@ -339,6 +341,8 @@ export class StockTransfersService {
       const methodOf = (shopId: string) =>
         shops.find((s) => s.id === shopId)?.costingMethod ?? CostingMethod.AVERAGE;
 
+      let valueOut = new Prisma.Decimal(0);
+      let valueIn = new Prisma.Decimal(0);
       for (const line of fresh.items) {
         const qty = new Prisma.Decimal(line.quantity);
         // Stock leaves the source at its cost and arrives at the destination
@@ -363,7 +367,7 @@ export class StockTransfersService {
           skipDuplicates: true,
         });
         // Arrives at the exact cost that left the source (4-decimal unit cost).
-        await this.valuation.postInflow(tx, {
+        const arrived = await this.valuation.postInflow(tx, {
           type: TransactionType.STOCK_TRANSFER_IN,
           ref: fresh.transferNumber,
           date: fresh.transferDate,
@@ -378,6 +382,8 @@ export class StockTransfersService {
           idempotencyKey: `st:in:${fresh.id}:${line.id}`,
           userId: user.id,
         });
+        valueOut = valueOut.add(out.movement.value ?? 0);
+        valueIn = valueIn.add(arrived.movement.value ?? 0);
 
         // Capture after quantities for audit
         const afterFromSummary = await tx.stockSummary.findUnique({
@@ -411,6 +417,24 @@ export class StockTransfersService {
           );
         }
       }
+
+      // Books active: Dr Stock In Hand at the destination / Cr Stock In Hand at the source. Each side is what
+      // that shop's stock ledger recorded; a rounding paisa between them goes to Stock Adjustment.
+      await this.stockVouchers.post(tx, {
+        shopId: fresh.fromShopId,
+        sourceType: 'STOCK_TRANSFER',
+        sourceId: fresh.id,
+        sourceEvent: 'POST',
+        postingDate: fresh.transferDate,
+        reference: fresh.transferNumber,
+        description: `Stock transfer ${fresh.transferNumber}`,
+        createdById: user.id,
+        lines: [
+          { key: 'stock_in_hand', shopId: fresh.toShopId, amount: valueIn },
+          { key: 'stock_in_hand', shopId: fresh.fromShopId, amount: valueOut.neg() },
+          { key: 'stock_adjustment', shopId: fresh.toShopId, amount: valueOut.sub(valueIn) },
+        ],
+      });
 
       const posted = await tx.stockTransferHeader.findUniqueOrThrow({
         where: { id },
