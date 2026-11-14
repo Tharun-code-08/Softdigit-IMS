@@ -1,0 +1,60 @@
+import { OnboardingStage, RoleName } from '@prisma/client';
+import {
+  mfaRequiredFor,
+  mfaRequiredRoles,
+  needsSecuritySetup,
+  securityStageUpdate,
+  stageAfterSecurity,
+} from './onboarding-stage';
+
+const DEFAULT = undefined;
+const user = (role: RoleName, mfaEnabled: boolean, onboardingStage: OnboardingStage = OnboardingStage.DONE) => ({
+  role: { name: role },
+  mfaEnabled,
+  onboardingStage,
+  securityReturnStage: null,
+});
+
+describe('owner/admin MFA policy', () => {
+  it('requires MFA for owners and admins only by default', () => {
+    expect([...mfaRequiredRoles(DEFAULT)].sort()).toEqual([RoleName.ADMIN, RoleName.OWNER]);
+    for (const role of Object.values(RoleName)) {
+      expect(mfaRequiredFor(role, DEFAULT)).toBe(role === RoleName.OWNER || role === RoleName.ADMIN);
+    }
+  });
+
+  it('honours MFA_REQUIRED_ROLES, ignoring unknown names, and turns off when empty', () => {
+    expect([...mfaRequiredRoles(' owner , SALES,notarole')].sort()).toEqual([RoleName.OWNER, RoleName.SALES]);
+    expect(mfaRequiredRoles('').size).toBe(0);
+    expect(needsSecuritySetup(user(RoleName.OWNER, false), '')).toBe(false);
+  });
+
+  it('keeps staff optional and leaves enrolled owners alone', () => {
+    expect(securityStageUpdate(user(RoleName.WAREHOUSE_STAFF, false), DEFAULT)).toBeNull();
+    expect(securityStageUpdate(user(RoleName.SALES, false), DEFAULT)).toBeNull();
+    expect(securityStageUpdate(user(RoleName.OWNER, true), DEFAULT)).toBeNull();
+    expect(securityStageUpdate(user(RoleName.ADMIN, true), DEFAULT)).toBeNull();
+  });
+
+  // The securityReturnStage table from the plan: nobody returns to the wrong place.
+  it.each([
+    ['existing owner without MFA', RoleName.OWNER, OnboardingStage.DONE, OnboardingStage.DONE],
+    ['invited admin without MFA', RoleName.ADMIN, OnboardingStage.DONE, OnboardingStage.DONE],
+    ['new owner after choosing a plan', RoleName.OWNER, OnboardingStage.SETUP, OnboardingStage.SETUP],
+  ])('%s goes to SECURITY and comes back to %s', (_label, role, from, back) => {
+    const update = securityStageUpdate(user(role, false, from), DEFAULT);
+    expect(update).toEqual({ onboardingStage: OnboardingStage.SECURITY, securityReturnStage: from });
+    expect(stageAfterSecurity({ ...update! })).toEqual({ onboardingStage: back, securityReturnStage: null });
+  });
+
+  it('does not overwrite the saved return stage when the user is already at SECURITY', () => {
+    expect(securityStageUpdate({ ...user(RoleName.OWNER, false, OnboardingStage.SECURITY), securityReturnStage: OnboardingStage.DONE }, DEFAULT)).toBeNull();
+  });
+
+  it('returns to DONE when no return stage was saved, and ignores users not at SECURITY', () => {
+    expect(stageAfterSecurity({ onboardingStage: OnboardingStage.SECURITY, securityReturnStage: null }))
+      .toEqual({ onboardingStage: OnboardingStage.DONE, securityReturnStage: null });
+    expect(stageAfterSecurity({ onboardingStage: OnboardingStage.DONE, securityReturnStage: null })).toBeNull();
+    expect(stageAfterSecurity({ onboardingStage: OnboardingStage.PLAN, securityReturnStage: null })).toBeNull();
+  });
+});

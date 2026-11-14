@@ -70,6 +70,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       companyId,
       tenantShopIds,
       permissions,
+      onboardingStage: user.onboardingStage,
     };
   }
 }
