@@ -147,7 +147,11 @@ export function AccountingHomePage() {
               </Link>
               <Link to="/accounting/collections" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                 <p className="font-semibold">Statements and payment requests</p>
-                <p className="text-sm text-muted-foreground">Email statements; ask customers to pay</p>
+                <p className="text-sm text-muted-foreground">Email statements; ask customers to pay; charge late fees</p>
+              </Link>
+              <Link to="/accounting/payment-orders" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Payment orders</p>
+                <p className="text-sm text-muted-foreground">Pay several supplier bills in one go; bank file</p>
               </Link>
               <Link to="/accounting/reports/aging" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                 <p className="font-semibold">Aging</p>

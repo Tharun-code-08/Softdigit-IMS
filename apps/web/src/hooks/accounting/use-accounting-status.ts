@@ -21,6 +21,8 @@ export type AccountingStatus = {
   /** A bill from a goods receipt may come to at most this % more than the receipt. */
   overBillingPercent: string;
   agingBuckets?: number[];
+  /** Late fee: fixed charge, yearly interest %, grace days after the due date, GST %. */
+  lateFee?: { fixed: string; annualPercent: string; graceDays: number; gstRate: string };
   /** The first day the books cover, once they are active. */
   booksStartDate: string | null;
   pan: string | null;
@@ -139,6 +141,10 @@ export function useUpdateBooksSettings() {
       defaultCustomerTermsId?: string | null;
       defaultSupplierTermsId?: string | null;
       overBillingPercent?: number;
+      lateFeeFixed?: number;
+      lateFeeAnnualPercent?: number;
+      lateFeeGraceDays?: number;
+      lateFeeGstRate?: number;
     }) =>
       unwrap<unknown>(await api.patch('/accounting/settings', input)),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: accountingKeys.all }),

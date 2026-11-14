@@ -57,6 +57,10 @@ export class AccountingSetupService {
       }
       if (dto.overBillingPercent !== undefined) data.overBillingPercent = new Prisma.Decimal(dto.overBillingPercent);
       if (dto.agingBuckets !== undefined) data.agingBuckets = parseBuckets(dto.agingBuckets);
+      if (dto.lateFeeFixed !== undefined) data.lateFeeFixed = new Prisma.Decimal(dto.lateFeeFixed);
+      if (dto.lateFeeAnnualPercent !== undefined) data.lateFeeAnnualPercent = new Prisma.Decimal(dto.lateFeeAnnualPercent);
+      if (dto.lateFeeGraceDays !== undefined) data.lateFeeGraceDays = dto.lateFeeGraceDays;
+      if (dto.lateFeeGstRate !== undefined) data.lateFeeGstRate = new Prisma.Decimal(dto.lateFeeGstRate);
       for (const field of ['defaultCustomerTermsId', 'defaultSupplierTermsId'] as const) {
         const value = dto[field];
         if (value === undefined) continue;
@@ -72,6 +76,7 @@ export class AccountingSetupService {
         defaultCustomerTermsId: s.defaultCustomerTermsId,
         defaultSupplierTermsId: s.defaultSupplierTermsId,
         overBillingPercent: s.overBillingPercent.toString(),
+        lateFee: [s.lateFeeFixed.toString(), s.lateFeeAnnualPercent.toString(), s.lateFeeGraceDays, s.lateFeeGstRate.toString()].join(' / '),
         pan: s.pan,
       });
       await this.audit.logTenant(

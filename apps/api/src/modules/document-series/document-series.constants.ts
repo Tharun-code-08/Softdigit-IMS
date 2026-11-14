@@ -225,6 +225,16 @@ export const DOCUMENT_SERIES_MODULES: DocumentSeriesModuleDef[] = [
     shopScoped: false,
   },
   {
+    // Payment orders (supplier bills paid in one go) restart each financial year.
+    docType: 'PORD',
+    moduleLabel: 'Payment Order',
+    defaultPrefix: 'PORD',
+    defaultStartingNumber: 1,
+    defaultPadWidth: 5,
+    defaultRestartPeriod: DocumentSeriesRestart.FISCAL_YEAR,
+    shopScoped: false,
+  },
+  {
     // Stock transfers number via nextShopScopedNumber, so the prefix carries
     // the source shop number (ST-<shopNumber>-…) — hence shopScoped: true.
     docType: 'ST',

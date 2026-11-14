@@ -47,6 +47,34 @@ export class UpdateBooksSettingsDto {
   @Max(100)
   overBillingPercent?: number;
 
+  @ApiPropertyOptional({ example: 100, description: 'Late fee: a fixed charge each time an overdue invoice is charged (0 = none)' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(1_000_000)
+  lateFeeFixed?: number;
+
+  @ApiPropertyOptional({ example: 18, description: 'Late fee: yearly interest % on what is open, for the days overdue (0 = none)' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(100)
+  lateFeeAnnualPercent?: number;
+
+  @ApiPropertyOptional({ example: 7, description: 'Days past the due date before a late fee can be charged' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(365)
+  lateFeeGraceDays?: number;
+
+  @ApiPropertyOptional({ example: 18, description: "GST % on a late fee's debit note" })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(28)
+  lateFeeGstRate?: number;
+
   @ApiPropertyOptional({ nullable: true, description: 'Payment terms invoices get when neither they nor their customer name any; null clears it' })
   @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsUUID()

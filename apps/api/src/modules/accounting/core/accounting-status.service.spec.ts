@@ -38,6 +38,7 @@ describe('AccountingStatusService', () => {
       defaultSupplierTermsId: null,
       overBillingPercent: '0.00',
       agingBuckets: [30, 60, 90, 120],
+      lateFee: { fixed: '0.00', annualPercent: '0.00', graceDays: 0, gstRate: '18.00' },
       booksStartDate: null,
       pan: null,
       counts: { accounts: 0, fiscalYears: 0, costCenters: 0 },
