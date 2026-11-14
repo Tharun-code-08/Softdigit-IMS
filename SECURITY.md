@@ -2,27 +2,45 @@
 
 ## Supported versions
 
-Security fixes are prioritized for the latest version on `main`.
+Security fixes go into the latest code on the `deploy` branch, which is the only supported
+version. Self-hosted deployments should track it.
 
 ## Reporting a vulnerability
 
-Please do not disclose suspected vulnerabilities publicly in GitHub issues or pull requests.
+Please do not report suspected vulnerabilities in public issues, pull requests or discussions.
 
-When a private security reporting channel is available for this repository, use it first. Include:
+Report them privately through GitHub:
+**[Report a vulnerability](https://github.com/Tharun-code-08/Softdigit-IMS/security/advisories/new)**
+(the repository's **Security** tab → **Report a vulnerability**).
 
-- affected component or endpoint
-- reproducible steps
-- expected and actual behavior
-- potential impact
-- relevant logs or screenshots with secrets and personal data removed
+Include:
 
-Do not include passwords, API keys, tokens, database credentials, customer records, or other sensitive data.
+- the affected component or endpoint
+- steps to reproduce
+- expected and actual behaviour
+- the potential impact
+- relevant logs or screenshots, with secrets and personal data removed
+
+Do not include passwords, API keys, tokens, database credentials, customer records or other
+sensitive data.
+
+You can expect an acknowledgement within a few days. We will keep you updated while we
+investigate, and credit you in the fix if you wish.
+
+## Scope
+
+In scope: the code in this repository, including the API, web app, admin console, mobile
+app and deployment tooling.
+
+Out of scope: vulnerabilities in third-party dependencies with no demonstrated impact on
+this project (report those upstream), and findings that need physical access or an
+already-compromised administrator account.
 
 ## Security expectations
 
 SoftdigitIMS is a multi-tenant ERP and inventory system. Changes must preserve:
 
-- tenant/shop isolation
+- tenant isolation (row-level security and shop checks)
 - role-based authorization
 - secure authentication and session handling
 - auditability of sensitive operations

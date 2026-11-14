@@ -3,18 +3,25 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Repository-private-24292f?style=for-the-badge&logo=github" alt="Private repository" />
-  <img src="https://img.shields.io/badge/Tests-840+-34d399?style=for-the-badge&logo=jest&logoColor=white" alt="840+ Tests" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-818cf8?style=for-the-badge" alt="AGPL-3.0" /></a>
+  <img src="https://img.shields.io/badge/Node-22.19%2B-5fa04e?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js 22.19+" />
+  <img src="https://img.shields.io/badge/TypeScript-monorepo-3178c6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript monorepo" />
+  <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-34d399?style=for-the-badge" alt="PRs welcome" /></a>
 </p>
 
 <p align="center">
-  <b>Production-grade inventory management and ERP for Indian retail and distribution businesses.</b><br/>
-  Procurement · Inventory · Sales · GST · Billing · Mobile · WhatsApp — all in one multi-tenant platform.
+  <b>Open-source inventory management and ERP for Indian retail and distribution businesses.</b><br/>
+  Procurement · Inventory · Sales · GST · Billing · Mobile · WhatsApp — in one multi-tenant platform.
 </p>
 
 <p align="center">
-  <a href="#-screenshots">Screenshots</a> · <a href="#-key-features">Features</a> · <a href="#-tech-stack">Tech Stack</a> · <a href="#-architecture">Architecture</a> · <a href="#-getting-started">Getting Started</a> · <a href="#-security">Security</a> · <a href="docs/README.md">Docs</a>
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#tech-stack">Tech stack</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#security">Security</a> ·
+  <a href="docs/README.md">Docs</a>
 </p>
 
 ---
@@ -22,90 +29,93 @@
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/dashboard.jpg" alt="Dashboard — KPIs, stock movement charts, and operational insights at a glance" width="90%" />
-  <br/><sub><b>Dashboard</b> — Real-time KPIs, stock movement charts, top-selling products, and operational insights</sub>
+  <img src="docs/screenshots/dashboard.jpg" alt="Dashboard with KPIs, stock movement charts and operational insights" width="90%" />
+  <br/><sub><b>Dashboard</b> — KPIs, stock movement, top-selling products and operational insights</sub>
 </p>
-
-<br/>
 
 <p align="center">
-  <img src="docs/screenshots/products.jpg" alt="Products — Master data management with 500+ products, CSV import, batch operations" width="90%" />
-  <br/><sub><b>Products</b> — Master data management with bulk CSV import, validation, and category-based organization</sub>
+  <img src="docs/screenshots/products.jpg" alt="Products master data with CSV import and stock status" width="90%" />
+  <br/><sub><b>Products</b> — master data with bulk CSV import, validation and stock status</sub>
 </p>
-
-<br/>
 
 <p align="center">
-  <img src="docs/screenshots/purchase-orders.jpg" alt="Purchase Orders — End-to-end procurement with status tracking" width="90%" />
-  <br/><sub><b>Purchase Orders</b> — End-to-end procurement workflow from RFQ to goods receipt</sub>
+  <img src="docs/screenshots/purchase-orders.jpg" alt="Purchase orders with status tracking" width="90%" />
+  <br/><sub><b>Purchase orders</b> — procurement workflow from RFQ to goods receipt</sub>
 </p>
-
-<br/>
 
 <p align="center">
-  <img src="docs/screenshots/login.jpg" alt="Login — Secure two-step authentication with MFA support" width="90%" />
-  <br/><sub><b>Secure Login</b> — Two-step authentication with TOTP-based multi-factor verification</sub>
+  <img src="docs/screenshots/login.jpg" alt="Sign-in with two-step verification" width="90%" />
+  <br/><sub><b>Sign-in</b> — two-step verification with TOTP</sub>
 </p>
+
+> All screenshots use generated demo data.
 
 ---
 
-## Key Features
+## Features
 
 ### Procurement
-- **Supplier Management** — Maintain supplier master, contact history, and performance
-- **RFQ & Supplier Portal** — Send RFQs, receive bids through a dedicated supplier portal, and compare quotes side-by-side
-- **Purchase Orders** — Create, approve, and track POs with multi-level approval workflows
-- **Goods Receipts** — Receive stock against POs, handle partial deliveries and quality holds
-- **Supplier Bills & Payments** — Record invoices, match with GRNs, track payment status
+- **Suppliers** — supplier master with contact and performance history
+- **RFQs and supplier portal** — send RFQs, collect bids through a tokenised portal, compare quotes side by side
+- **Purchase orders** — create, approve and track POs with approval workflows
+- **Goods receipts** — receive against POs, including partial deliveries
+- **Supplier bills and payments** — record bills, match them to receipts, track payment status
 
 ### Inventory
-- **Transaction-safe Stock Ledger** — Stock balances maintained by PostgreSQL triggers; negative stock is rejected at the database level
-- **Multi-plant / Multi-warehouse** — Manage stock across plants, storage locations, and transfer between them
-- **Batch & Serial Tracking** — Batch/serial numbers, expiry dates, FEFO (First Expired, First Out) picking
-- **Stock Counts & Adjustments** — Cycle counts, full inventory counts, and variance reconciliation
-- **Smart Alerts** — Low-stock, reorder-point, dead-stock, and expiry warnings
+- **Transaction-safe stock ledger** — balances are maintained by PostgreSQL triggers, and negative stock is rejected by the database
+- **Multi-plant, multi-warehouse** — plants, storage locations and stock transfers
+- **Batch and serial tracking** — expiry dates and FEFO picking
+- **Stock counts and adjustments** — cycle counts, full counts and variance reconciliation
+- **Alerts** — low stock, reorder point, dead stock and expiry
 
-### Sales & Finance
-- **Sales Quotations** — Quote builder with a customer review portal for online acceptance
-- **Sales Orders & Invoices** — Order-to-invoice flow with branded PDF documents
-- **GST-compliant Documents** — CGST/SGST/IGST auto-split, HSN codes, configurable number series, e-way bill records
-- **Receipts, Returns & Credit Notes** — Full refund and return cycle
+### Sales and finance
+- **Quotations** — quote builder with a customer review portal
+- **Sales orders and invoices** — order-to-invoice flow with branded PDFs
+- **GST documents** — CGST/SGST/IGST split, HSN codes, configurable number series, e-way bill records
+- **Receipts, returns and credit notes**
+- **Accounting (in progress)** — chart of accounts, fiscal years and periods, and an append-only general ledger
 
-### Reporting & Analytics
-- **Dashboard KPIs** — Revenue, stock value, pending orders, top-moving products
-- **Stock Reports** — Movement history, valuation (FIFO/weighted average), dead stock analysis
-- **Profitability Analysis** — Margin reports, product-level and category-level breakdowns
-- **Excel Exports** — One-click export for any data view
+### Reporting
+- **Dashboard KPIs** — revenue, stock value, pending orders, top movers
+- **Stock reports** — movement history, valuation, dead-stock analysis
+- **Profitability** — margin by product and category
+- **Excel and CSV export**
 
-### Platform & Security
-- **Multi-tenant Isolation** — Row-level security in PostgreSQL; each organisation's data is fully isolated
-- **Role-based Access** — Granular permissions per role — Owner, Admin, Manager, Staff, Warehouse, Viewer
-- **MFA (TOTP)** — Time-based one-time passwords with backup codes
-- **AES-256-GCM Encryption** — Secrets at rest (SMTP passwords, MFA keys, backup tokens) encrypted with HKDF-derived keys
-- **Audit Log** — Every sensitive action is tracked with who, what, and when
-- **Automated Backups** — Per-company backups to local storage, email, or Google Drive
+### Platform
+- **Multi-tenant isolation** — PostgreSQL row-level security plus service-level checks
+- **Role-based access** — Owner, Admin, Manager, Staff, Warehouse and Viewer roles with granular permissions
+- **Tenant configuration** — custom fields, workflow and approval policies, per-tenant module and feature gating, and declarative industry extensions
+- **MFA (TOTP)** with backup codes
+- **Encryption at rest** — AES-256-GCM for stored secrets such as SMTP passwords and MFA keys
+- **Audit log** — who did what, and when
+- **Backups** — per-company backups plus PostgreSQL backup and restore tooling
+- **Platform admin console** — a separate app for operating tenants and plans
 
-### Mobile & Integrations
-- **Expo Mobile App** — Barcode scanning, stock counts, goods receipts/issues, and approvals on the warehouse floor
-- **WhatsApp Assistant** — Check stock levels, look up products, and draft documents from WhatsApp
-- **Razorpay Billing** — Trial to paid plan conversion, subscription management, renewal dunning
-- **Email (SMTP)** — Send documents and notifications from each organisation's own verified sender
+### Clients and integrations
+- **Web app** — React single-page app
+- **Mobile app** — Expo / React Native for barcode scanning, stock counts, goods receipts and issues, and approvals
+- **Desktop app** — Tauri wrapper around the web app
+- **WhatsApp assistant** — look up stock and products from WhatsApp
+- **Storefront order import** — Shopify and WooCommerce
+- **Razorpay billing** — subscriptions, plan changes and renewal reminders
+- **Email** — each organisation can send from its own verified SMTP sender
 
 ---
 
-## Tech Stack
+## Tech stack
 
 | Layer | Technology |
 | :--- | :--- |
-| **API** | [NestJS](https://nestjs.com) 12 · TypeScript · [Prisma](https://www.prisma.io) 7 |
-| **Database** | PostgreSQL 15+ with RLS and stock triggers |
-| **Cache & Jobs** | Redis 7 · [BullMQ](https://docs.bullmq.io) 6 |
-| **Web** | React 19 · Vite 8 · Tailwind CSS 4 · TanStack Query 5 |
-| **Mobile** | Expo 54 · React Native 0.81 · Expo Router |
-| **Documents** | Puppeteer HTML-to-PDF |
-| **Payments** | Razorpay |
-| **Testing** | Jest 30 (840+ tests) · Vitest · Playwright |
-| **CI/CD** | GitHub Actions · SSH deploy with automatic rollback |
+| API | [NestJS](https://nestjs.com) 12 · TypeScript · [Prisma](https://www.prisma.io) 7 |
+| Database | PostgreSQL 15+ with row-level security and stock triggers |
+| Cache and jobs | Redis 7 · [BullMQ](https://docs.bullmq.io) |
+| Web | React 19 · Vite · Tailwind CSS 4 · TanStack Query |
+| Admin console | React · Vite · Tailwind CSS 4 |
+| Mobile | Expo 54 · React Native 0.81 · Expo Router |
+| Desktop | Tauri 2 |
+| Documents | Puppeteer (HTML to PDF) |
+| Payments | Razorpay |
+| Testing | Jest · Vitest · Playwright |
 
 ---
 
@@ -126,7 +136,7 @@
                     ┌──────▼──┘  │
                     │ Redis +    │
                     │ BullMQ     │   ┌──────────────────────┐
-                    └────────────┘   │ External Services    │
+                    └────────────┘   │ External services    │
                                      │ · SMTP (email)       │
                                      │ · Razorpay (billing) │
                                      │ · Google Drive       │
@@ -135,113 +145,137 @@
                                      └──────────────────────┘
 ```
 
-**Key design decisions:**
-- Stock movements and balances commit atomically — the database rejects negative stock
-- Document numbers use per-organisation, concurrency-safe sequences
-- Organisations are isolated by row-level security and service-level checks
-- Background work (reminders, dunning, exports) runs on BullMQ
+**Design decisions**
+- Stock movements and balances commit atomically, and the database rejects negative stock.
+- Document numbers come from per-organisation, concurrency-safe sequences.
+- Organisations are isolated by row-level security, with service-level checks as a second layer.
+- Background work (reminders, renewals, exports) runs on BullMQ.
 
 ---
 
-## Repository Layout
+## Repository layout
 
 ```
 .
 ├── apps/
-│   ├── api/            NestJS API — modules, Prisma schema, migrations, e2e tests
-│   ├── web/            React SPA — pages, components, hooks, Playwright e2e
-│   └── mobile/         Expo warehouse app — routes, components
+│   ├── api/            NestJS API: modules, Prisma schema, migrations, e2e tests
+│   ├── web/            React app: pages, components, hooks, Playwright e2e
+│   ├── admin/          Platform admin console
+│   ├── mobile/         Expo warehouse app
+│   └── desktop/        Tauri desktop shell
 ├── packages/
-│   └── shared-types/   Types shared between API and clients
+│   └── shared-types/   Types shared between the API and clients
 ├── deploy/             PM2, nginx, PostgreSQL backup scripts, systemd timers
 ├── docker/             docker-compose (Postgres + Redis), API Dockerfile
-├── docs/               Deployment, runbook, backups, testing guides
-├── scripts/            Setup, deploy, health checks
-└── .github/            CI workflows, Dependabot, CODEOWNERS, PR templates
+├── docs/               Deployment, runbooks, architecture notes, testing guides
+├── scripts/            Setup, deploy, health checks, local CI
+└── .github/            CI workflows, Dependabot, issue and PR templates
 ```
 
 ---
 
-## Getting Started
+## Getting started
 
 ### Prerequisites
 
 - **Node.js 22.19+** and npm 10+
-- **Docker** (for local PostgreSQL and Redis), or your own PostgreSQL 15+ and Redis 7
+- **Docker**, for local PostgreSQL and Redis. Alternatively, bring your own PostgreSQL 15+ and Redis 7.
 
-### Quick Start
+### Quick start
 
 ```bash
 # 1. Clone and install
-git clone https://github.com/Tharun-code-08/Inventory-control.git
-cd Inventory-control
+git clone https://github.com/Tharun-code-08/Softdigit-IMS.git
+cd Softdigit-IMS
 npm install
 
-# 2. Start databases
+# 2. Start PostgreSQL and Redis
 npm run docker:deps
 
-# 3. Generate secrets and configure
+# 3. Create apps/api/.env with freshly generated secrets
 npm run setup:credentials
 
-# 4. Create schema and seed data
+# 4. Create the schema and seed demo data
 cd apps/api
 npx prisma migrate deploy
 npm run db:seed
 cd ../..
 
-# 5. Run the app
+# 5. Run the API, web app and admin console
 npm run dev
 ```
 
-The web app opens at **http://localhost:5173** and the API at **http://localhost:3000**.
-API docs (Swagger) are at http://localhost:3000/api/docs.
+| Service | URL |
+| :--- | :--- |
+| Web app | http://127.0.0.1:5200 |
+| Admin console | http://127.0.0.1:5300 |
+| API | http://localhost:3000/api/v1 |
+| API docs (Swagger) | http://localhost:3000/api/docs |
 
-> **Windows users:** `npm run setup:new-machine` runs a PowerShell script that automates steps 2-5.
+In a non-production environment, `npm run db:seed` creates an owner account,
+`admin@retailims.com` with the password `Admin@123`. **These are development defaults.**
+Set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` to choose your own. Seeding with
+`NODE_ENV=production` refuses to run without `SEED_ADMIN_PASSWORD`.
+
+> **Windows:** `npm run setup:new-machine` runs a PowerShell script that automates steps 2–4.
+
+### Mobile and desktop
+
+```bash
+npm run dev:mobile    # Expo dev server
+npm run dev:desktop   # Tauri dev shell (needs the Rust toolchain)
+```
 
 ---
 
 ## Configuration
 
-The API reads `apps/api/.env` (never committed). Key variable groups:
+The API reads `apps/api/.env`, which is never committed. `npm run setup:credentials`
+creates it from [`apps/api/.env.example`](apps/api/.env.example), generating the session
+secrets. The main variable groups:
 
 | Variables | Purpose |
 | :--- | :--- |
-| `DATABASE_URL`, `REDIS_HOST/PORT` | Database and cache |
+| `DATABASE_URL`, `REDIS_HOST`, `REDIS_PORT` | Database and cache |
 | `JWT_SECRET`, `REFRESH_SECRET`, `COOKIE_SECRET` | Session signing |
 | `SUPPLIER_PORTAL_SECRET` | Signs supplier portal links |
-| `SMTP_CREDENTIALS_KEY` | Encrypts organisation SMTP passwords |
+| `SMTP_CREDENTIALS_KEY`, `SECRET_VAULT_ACTIVE_KEY`, `BACKUP_ENCRYPTION_ACTIVE_KEY` | Encryption keys for stored secrets and backups |
 | `SMTP_*`, `MAIL_FROM` | Platform email |
-| `RAZORPAY_KEY_ID/SECRET/WEBHOOK_SECRET` | Payment integration |
-| `WEB_ORIGIN`, `PUBLIC_WEB_URL` | CORS and email links |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Payments (optional) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-up and Drive backups (optional) |
+| `WEB_ORIGIN`, `PUBLIC_WEB_URL` | CORS and links in emails |
 
-See `apps/api/.env.example` for the full list with descriptions.
+Integrations you don't configure stay disabled. Every variable is documented in
+`apps/api/.env.example`.
 
 ---
 
-## Everyday Commands
+## Everyday commands
 
 | Command | Description |
 | :--- | :--- |
-| `npm run dev` | API + web in watch mode |
-| `npm run build` | Build all packages |
+| `npm run dev` | API, web app and admin console in watch mode |
+| `npm run build` | Build the API, web app, admin console and shared types |
 | `npm run lint` | ESLint across the monorepo |
-| `npm test` | API unit tests + web tests |
-| `npm run test:workflows` | API business-workflow e2e tests |
+| `npm test` | Unit tests for the API, web, admin and mobile apps |
+| `npm run test:workflows` | API business-workflow end-to-end tests |
 | `npm run test:playwright` | Web end-to-end tests (Playwright) |
-| `npm run check:bundle-budget` | Verify web bundle size limits |
-| `npm run dev:mobile` | Start Expo dev server |
+| `npm run check:bundle-budget` | Check the web bundle against its size budget |
+| `npm run ci:local` | Run the CI checks locally (see below) |
 
 ---
 
 ## Testing
 
-GitHub Actions is not available for this repository, so run the same checks locally before
-merging. `npm run ci:local` runs the steps of `ci.yml`, `ci-quality-gate.yml` and
-`integration-tests.yml` in order, plus the admin unit tests and the mobile typecheck that no
-workflow ran, and prints a pass/fail table. It needs PostgreSQL and Redis
-running, and two connection strings: `DATABASE_URL` for the non-superuser app role (so RLS is
-enforced) and `ADMIN_DATABASE_URL` for a role that can migrate and seed. CodeQL is not covered.
-See the header of [`scripts/ci-local.sh`](scripts/ci-local.sh).
+The workflows in [`.github/workflows`](.github/workflows) define the checks a change must
+pass: lint, type checks, builds, the bundle budget, unit tests, the business-workflow
+suites against fresh PostgreSQL and Redis, Playwright, CodeQL and ShellCheck.
+
+`npm run ci:local` runs the same steps on your machine and prints a pass/fail table. It
+needs PostgreSQL and Redis running, plus two connection strings: `DATABASE_URL` for the
+non-superuser app role, so row-level security is enforced, and `ADMIN_DATABASE_URL` for a
+role that can migrate and seed. CodeQL is not covered. See the header of
+[`scripts/ci-local.sh`](scripts/ci-local.sh) for details.
 
 ```bash
 DATABASE_URL=postgresql://retail_app:retail_app@localhost:5432/retail_ims \
@@ -249,47 +283,45 @@ ADMIN_DATABASE_URL=postgresql://retail:retail@localhost:5432/retail_ims \
 npm run ci:local
 ```
 
-The checks the workflows define:
-
-| Check | What it verifies |
-| :--- | :--- |
-| **Quality Gate** | Lint, type checks, builds, bundle budget |
-| **Unit Tests** | 840+ Jest tests (API) + Vitest (web) |
-| **Business Workflows** | End-to-end flows against fresh PostgreSQL + Redis |
-| **Playwright** | Web UI flows on a mobile viewport |
-| **CodeQL** | Static security analysis |
-| **ShellCheck** | Shell script safety |
-
 ---
 
 ## Security
 
-Security is a first-class concern:
-
-- **Multi-tenant isolation** — PostgreSQL row-level security and service-level shop checks
-- **AES-256-GCM encryption** — Secrets at rest encrypted with HKDF-derived keys
-- **HMAC-SHA256 portal tokens** — Timing-safe verification for supplier and customer portals
-- **Rate limiting** — Throttle decorators on all public endpoints
-- **Helmet** — HTTP security headers (HSTS, CSP, X-Frame-Options)
+- **Multi-tenant isolation** — PostgreSQL row-level security plus service-level checks
+- **Encryption at rest** — AES-256-GCM with HKDF-derived keys for stored secrets
+- **Signed portal links** — HMAC-SHA256 tokens with timing-safe verification
+- **Rate limiting** on public endpoints
+- **Helmet** — HTTP security headers
 - **MFA** — TOTP with backup codes
-- **CodeQL** — Automated static analysis on every PR
-- **No secrets in code** — All credentials via environment variables
+- **CodeQL** static analysis, Dependabot updates, and secret scanning with push protection
+- **No secrets in code** — credentials come from environment variables
 
-Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md), and
+not in a public issue.
 
 ---
 
 ## Deployment
 
-Production deploys are automatic: when CI passes on `main`, the deploy workflow SSHes to the server, runs migrations, restarts under PM2, and verifies health. A failed health check **rolls back** to the previous release.
+The repository includes everything for a self-managed deployment on a Linux server: PM2
+and nginx configuration, a deploy script with health checks and automatic rollback,
+migration tooling, and PostgreSQL backup and restore scripts.
 
-- [Deployment Guide](docs/DEPLOYMENT.md) · [Production Runbook](docs/RUNBOOK.md) · [Backup & Recovery](docs/postgres-backup-recovery.md)
+- [Deployment guide](docs/DEPLOYMENT.md)
+- [Production runbook](docs/RUNBOOK.md)
+- [Backup and recovery](docs/postgres-backup-recovery.md)
+- [All documentation](docs/README.md)
 
 ---
 
 ## Contributing
 
-`main` is always deployable. Work on a short-lived branch (`feat/`, `fix/`, `chore/`, `docs/`), open a PR, and squash-merge once CI passes. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions are welcome. `deploy` is the only long-lived branch and is always
+deployable. Work on a short-lived branch (`feat/`, `fix/`, `chore/`, `docs/`) cut from it,
+open a pull request, and expect a squash merge once the checks pass. See
+[CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+Release notes are in the [changelog](CHANGELOG.md).
 
 ---
 
@@ -298,4 +330,5 @@ Production deploys are automatic: when CI passes on `main`, the deploy workflow 
 Copyright &copy; 2026 Tharun-code-08 and contributors.
 
 Licensed under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).
-You may use, study, modify, and share the code. If you distribute it or host a modified version as a service, you must make your source available under the same license.
+You may use, study, modify and share the code. If you distribute it, or host a modified
+version as a service, you must make your source available under the same license.

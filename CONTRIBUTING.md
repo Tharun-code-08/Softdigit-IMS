@@ -1,9 +1,12 @@
 # Contributing to SoftdigitIMS
 
-Thank you for contributing to SoftdigitIMS.
+Thank you for contributing to SoftdigitIMS. Bug reports, feature ideas, documentation
+fixes and pull requests are all welcome. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Before you start
 
+- Follow [Getting started](README.md#getting-started) to run the stack locally.
+- For anything larger than a small fix, open an issue first so we can agree on the approach.
 - Use Node.js 22.19+.
 - Install dependencies with `npm install` (npm workspaces; commit `package-lock.json` changes).
 - Never commit secrets, `.env` files, generated build output, database dumps, or production data.

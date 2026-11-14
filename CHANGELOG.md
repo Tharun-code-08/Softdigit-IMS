@@ -1,7 +1,8 @@
 # Changelog
 
-Notable changes to SoftdigitIMS. Every merge to `main` is deployed to production, so
-entries are grouped by date and link to the pull request that shipped them.
+Notable changes to SoftdigitIMS. Entries are grouped by date and link to the pull request
+that shipped them. (The default branch was called `main` until November 2026; it is now
+`deploy`.)
 
 ## 2026-10-28
 
@@ -92,12 +93,12 @@ A full audit of the codebase was fixed in batches ([#90]–[#108]):
 - Approvals are scoped to the caller's company; e-way bills require `shop:write`.
 - Constant-time Razorpay signature checks; Swagger disabled in production by default.
 
-[#90]: https://github.com/Tharun-code-08/Inventory-control/pull/90
-[#108]: https://github.com/Tharun-code-08/Inventory-control/pull/108
-[#109]: https://github.com/Tharun-code-08/Inventory-control/pull/109
-[#110]: https://github.com/Tharun-code-08/Inventory-control/pull/110
-[#111]: https://github.com/Tharun-code-08/Inventory-control/pull/111
-[#112]: https://github.com/Tharun-code-08/Inventory-control/pull/112
-[#129]: https://github.com/Tharun-code-08/Inventory-control/pull/129
-[#130]: https://github.com/Tharun-code-08/Inventory-control/pull/130
-[#131]: https://github.com/Tharun-code-08/Inventory-control/pull/131
+[#90]: https://github.com/Tharun-code-08/Softdigit-IMS/pull/90
+[#108]: https://github.com/Tharun-code-08/Softdigit-IMS/pull/108
+[#109]: https://github.com/Tharun-code-08/Softdigit-IMS/pull/109
+[#110]: https://github.com/Tharun-code-08/Softdigit-IMS/pull/110
+[#111]: https://github.com/Tharun-code-08/Softdigit-IMS/pull/111
+[#112]: https://github.com/Tharun-code-08/Softdigit-IMS/pull/112
+[#129]: https://github.com/Tharun-code-08/Softdigit-IMS/pull/129
+[#130]: https://github.com/Tharun-code-08/Softdigit-IMS/pull/130
+[#131]: https://github.com/Tharun-code-08/Softdigit-IMS/pull/131
