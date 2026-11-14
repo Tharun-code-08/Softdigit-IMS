@@ -12,6 +12,8 @@ export type AccountingStatus = {
   fiscalYearStartMonth: number;
   currentFiscalYear: { label: string; start: string; end: string };
   chartTemplate: string | null;
+  /** Journal entries totalling at least this need someone else's approval; null means none do. */
+  journalApprovalThreshold: string | null;
   counts: { accounts: number; fiscalYears: number; costCenters: number };
 };
 

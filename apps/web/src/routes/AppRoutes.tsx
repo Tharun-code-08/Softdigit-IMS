@@ -34,6 +34,10 @@ const ReportsPage = lazyPage(() => import('@/pages/ReportsPage'), 'ReportsPage')
 const AccountingHomePage = lazyPage(() => import('@/pages/accounting/AccountingHomePage'), 'AccountingHomePage');
 const ChartOfAccountsPage = lazyPage(() => import('@/pages/accounting/ChartOfAccountsPage'), 'ChartOfAccountsPage');
 const FiscalYearsPage = lazyPage(() => import('@/pages/accounting/FiscalYearsPage'), 'FiscalYearsPage');
+const JournalEntriesPage = lazyPage(() => import('@/pages/accounting/JournalEntriesPage'), 'JournalEntriesPage');
+const JournalEntryPage = lazyPage(() => import('@/pages/accounting/JournalEntryPage'), 'JournalEntryPage');
+const TrialBalancePage = lazyPage(() => import('@/pages/accounting/TrialBalancePage'), 'TrialBalancePage');
+const GeneralLedgerPage = lazyPage(() => import('@/pages/accounting/GeneralLedgerPage'), 'GeneralLedgerPage');
 const StatementsPage = lazyPage(() => import('@/pages/StatementsPage'), 'StatementsPage');
 const EnterpriseReportsPage = lazyPage(() => import('@/pages/EnterpriseReportsPage'), 'EnterpriseReportsPage');
 const WorkflowEnginePage = lazyPage(() => import('@/pages/WorkflowEnginePage'), 'WorkflowEnginePage');
@@ -504,6 +508,11 @@ export function AppRoutes() {
               </Protected>
             }
           />
+          <Route path="/accounting/journals" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><JournalEntriesPage /></TrialFeatureGate></Protected>} />
+          <Route path="/accounting/journals/new" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><JournalEntryPage /></TrialFeatureGate></Protected>} />
+          <Route path="/accounting/journals/:id" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><JournalEntryPage /></TrialFeatureGate></Protected>} />
+          <Route path="/accounting/reports/trial-balance" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><TrialBalancePage /></TrialFeatureGate></Protected>} />
+          <Route path="/accounting/reports/general-ledger" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><GeneralLedgerPage /></TrialFeatureGate></Protected>} />
           <Route path="/reports/enterprise" element={<Protected><TrialFeatureGate subscription={subscription} feature="reports"><EnterpriseReportsPage /></TrialFeatureGate></Protected>} />
           <Route path="/workflow-engine" element={<Protected><AdminOnly><WorkflowEnginePage /></AdminOnly></Protected>} />
           <Route path="/settings" element={<Protected><SettingsPage /></Protected>} />

@@ -91,6 +91,18 @@ export function AccountingHomePage() {
                   {status.counts.fiscalYears} fiscal {status.counts.fiscalYears === 1 ? 'year' : 'years'}
                 </p>
               </Link>
+              <Link to="/accounting/journals" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Journal entries</p>
+                <p className="text-sm text-muted-foreground">Manual postings, with approval above a threshold</p>
+              </Link>
+              <Link to="/accounting/reports/trial-balance" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Trial balance</p>
+                <p className="text-sm text-muted-foreground">Every account's balance; debits equal credits</p>
+              </Link>
+              <Link to="/accounting/reports/general-ledger" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">General ledger</p>
+                <p className="text-sm text-muted-foreground">One account's postings with a running balance</p>
+              </Link>
             </div>
           )}
         </div>

@@ -79,6 +79,10 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/accounting': { page: 'Accounting', module: 'Accounting' },
   '/accounting/chart': { page: 'Chart of Accounts', module: 'Accounting' },
   '/accounting/fiscal-years': { page: 'Fiscal Years', module: 'Accounting' },
+  '/accounting/journals': { page: 'Journal Entries', module: 'Accounting' },
+  '/accounting/journals/new': { page: 'New Journal Entry', module: 'Accounting' },
+  '/accounting/reports/trial-balance': { page: 'Trial Balance', module: 'Accounting' },
+  '/accounting/reports/general-ledger': { page: 'General Ledger', module: 'Accounting' },
   '/payments/new': { page: 'New Payment', module: 'Sales & Finance' },
   '/eway-bills': { page: 'E-way bill', module: 'Sales & Finance' },
   '/eway-bills/new': { page: 'New E-way bill', module: 'Sales & Finance' },
@@ -114,6 +118,9 @@ function resolveDynamicRoute(pathname: string): RouteTitleMeta | null {
   }
   if (/^\/rfqs\/[^/]+$/.test(pathname)) {
     return { page: 'RFQs', module: 'Procurement' };
+  }
+  if (/^\/accounting\/journals\/[^/]+$/.test(pathname)) {
+    return { page: 'Journal Entry', module: 'Accounting' };
   }
   if (/^\/sales\/[^/]+$/.test(pathname)) {
     return { page: 'Sales Order', module: 'Sales & Finance' };

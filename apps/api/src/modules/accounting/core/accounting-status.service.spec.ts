@@ -32,6 +32,7 @@ describe('AccountingStatusService', () => {
       fiscalYearStartMonth: 4,
       currentFiscalYear: { label: '2026-27', start: '2026-04-01', end: '2027-03-31' },
       chartTemplate: null,
+      journalApprovalThreshold: null,
       counts: { accounts: 0, fiscalYears: 0, costCenters: 0 },
     });
   });

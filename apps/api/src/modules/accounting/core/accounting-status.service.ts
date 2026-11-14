@@ -19,6 +19,8 @@ export type AccountingStatus = {
   fiscalYearStartMonth: number;
   currentFiscalYear: { label: string; start: string; end: string };
   chartTemplate: string | null;
+  /** Journal entries totalling at least this need approval by someone else; null means none do. */
+  journalApprovalThreshold: string | null;
   counts: { accounts: number; fiscalYears: number; costCenters: number };
 };
 
@@ -50,6 +52,7 @@ export class AccountingStatusService {
         end: fy.end.toISOString().slice(0, 10),
       },
       chartTemplate: settings?.chartTemplate ?? null,
+      journalApprovalThreshold: settings?.journalApprovalThreshold?.toFixed(2) ?? null,
       counts: { accounts, fiscalYears, costCenters },
     };
   }

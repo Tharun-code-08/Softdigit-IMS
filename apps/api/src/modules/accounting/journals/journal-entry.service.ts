@@ -56,6 +56,26 @@ export class JournalEntryService {
     });
   }
 
+  /** Active users of the company who may approve journal entries (accounting:approve), other than `excludeUserId`. */
+  async approvers(companyId: string, excludeUserId: string): Promise<{ id: string; name: string; email: string; role: string }[]> {
+    const users = await this.prisma.user.findMany({
+      where: { isActive: true, deletedAt: null, shop: { companyId }, NOT: { id: excludeUserId } },
+      select: { id: true, name: true, email: true, role: true },
+      orderBy: { name: 'asc' },
+    });
+    const allowed: { id: string; name: string; email: string; role: string }[] = [];
+    const byRole = new Map<string, boolean>();
+    for (const user of users) {
+      let may = byRole.get(user.role.name);
+      if (may === undefined) {
+        may = holdsPermission(await resolveRolePermissions(this.prisma as never, companyId, user.role), 'accounting:approve');
+        byRole.set(user.role.name, may);
+      }
+      if (may) allowed.push({ id: user.id, name: user.name, email: user.email, role: user.role.name });
+    }
+    return allowed;
+  }
+
   async get(companyId: string, id: string): Promise<JournalEntryWithItems> {
     const entry = await this.prisma.journalEntry.findFirst({ where: { id, companyId }, include: withItems });
     if (!entry) throw new NotFoundException('Journal entry not found');
