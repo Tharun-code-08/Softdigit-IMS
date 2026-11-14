@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { AccountingPeriodStatus } from '@prisma/client';
-import { IsIn, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, Min, ValidateIf } from 'class-validator';
 
 export class SetUpBooksDto {
   @ApiPropertyOptional({ default: 'INDIA_STANDARD', enum: ['INDIA_STANDARD'] })
@@ -15,6 +15,14 @@ export class SetUpBooksDto {
   @Min(1)
   @Max(12)
   fiscalYearStartMonth?: number;
+}
+
+export class UpdateBooksSettingsDto {
+  @ApiPropertyOptional({ nullable: true, example: 100000, description: 'Journal entries totalling at least this need approval by someone else; null turns approval off' })
+  @ValidateIf((_, value) => value !== null)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  journalApprovalThreshold!: number | null;
 }
 
 export class CreateFiscalYearDto {

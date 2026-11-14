@@ -501,6 +501,8 @@ model Company {
   costCenters        CostCenter[]
   glVouchers         GlVoucher[]
   glEntries          GlEntry[]
+  journalEntries     JournalEntry[]
+  journalEntryItems  JournalEntryItem[]
 
   @@map("companies")
 }
@@ -3584,6 +3586,8 @@ enum ApprovalType {
   SALES_QUOTATION
   WAREHOUSE_TRANSFER
   INVENTORY_ADJUSTMENT
+  /// A journal entry at or above the approval threshold; referenceId is the entry.
+  JOURNAL_ENTRY
 }
 
 enum DevicePlatform {
@@ -5548,6 +5552,8 @@ model AccountingSettings {
   /// First day the books cover; set when they are activated.
   booksStartDate       DateTime?             @map("books_start_date") @db.Date
   activatedAt          DateTime?             @map("activated_at") @db.Timestamptz(6)
+  /// Journal entries totalling at least this need approval by someone else; null means none do.
+  journalApprovalThreshold Decimal?          @map("journal_approval_threshold") @db.Decimal(16, 2)
   createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById          String?               @map("created_by") @db.Uuid
@@ -5583,6 +5589,7 @@ model GlAccount {
   parent   GlAccount?  @relation("GlAccountTree", fields: [parentId], references: [id], onDelete: NoAction)
   children GlAccount[] @relation("GlAccountTree")
   entries  GlEntry[]
+  journalEntryItems JournalEntryItem[]
 
   @@unique([companyId, code])
   @@unique([companyId, templateKey])
@@ -5749,4 +5756,91 @@ model GlEntry {
   @@index([companyId, partyType, partyId, postingDate])
   @@index([voucherId])
   @@map("gl_entries")
+}
+
+// ---------------------------------------------------------------------------
+// Accounting: journal entries (accounting roadmap slice 1.4)
+// ---------------------------------------------------------------------------
+
+enum JournalEntryType {
+  JOURNAL
+  CONTRA
+  OPENING
+  BANK
+  CASH
+  CREDIT_NOTE
+  DEBIT_NOTE
+  DEPRECIATION
+  WRITE_OFF
+}
+
+enum JournalEntryStatus {
+  DRAFT
+  /// Submitted at or above the approval threshold; waits for a different person to approve.
+  PENDING_APPROVAL
+  /// Posted to the ledger (voucherId).
+  POSTED
+  /// Reversed in the ledger (reversalVoucherId); kept, never deleted.
+  CANCELLED
+}
+
+/// A journal entry made by a person. Drafts can be edited or deleted; once posted it is cancelled by a reversing voucher.
+model JournalEntry {
+  id                String             @id @default(uuid()) @db.Uuid
+  companyId         String             @map("company_id") @db.Uuid
+  entryNumber       String             @map("entry_number")
+  entryType         JournalEntryType   @default(JOURNAL) @map("entry_type")
+  postingDate       DateTime           @map("posting_date") @db.Date
+  /// Cheque number, bill number or other outside reference.
+  reference         String?
+  remarks           String?
+  status            JournalEntryStatus @default(DRAFT)
+  totalDebit        Decimal            @default(0) @map("total_debit") @db.Decimal(16, 2)
+  totalCredit       Decimal            @default(0) @map("total_credit") @db.Decimal(16, 2)
+  /// The ledger voucher it posted.
+  voucherId         String?            @unique @map("voucher_id") @db.Uuid
+  /// The reversing voucher posted when it was cancelled.
+  reversalVoucherId String?            @unique @map("reversal_voucher_id") @db.Uuid
+  approvalId        String?            @map("approval_id") @db.Uuid
+  approverId        String?            @map("approver_id") @db.Uuid
+  rejectionReason   String?            @map("rejection_reason")
+  cancelReason      String?            @map("cancel_reason")
+  submittedAt       DateTime?          @map("submitted_at") @db.Timestamptz(6)
+  submittedById     String?            @map("submitted_by") @db.Uuid
+  postedAt          DateTime?          @map("posted_at") @db.Timestamptz(6)
+  cancelledAt       DateTime?          @map("cancelled_at") @db.Timestamptz(6)
+  cancelledById     String?            @map("cancelled_by") @db.Uuid
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById       String?            @map("created_by") @db.Uuid
+  updatedById       String?            @map("updated_by") @db.Uuid
+
+  company Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  items   JournalEntryItem[]
+
+  @@unique([companyId, entryNumber])
+  @@index([companyId, status, postingDate])
+  @@map("journal_entry_header")
+}
+
+model JournalEntryItem {
+  id           String       @id @default(uuid()) @db.Uuid
+  companyId    String       @map("company_id") @db.Uuid
+  entryId      String       @map("entry_id") @db.Uuid
+  lineNo       Int          @map("line_no")
+  accountId    String       @map("account_id") @db.Uuid
+  shopId       String?      @map("shop_id") @db.Uuid
+  costCenterId String?      @map("cost_center_id") @db.Uuid
+  partyType    GlPartyType? @map("party_type")
+  partyId      String?      @map("party_id") @db.Uuid
+  debit        Decimal      @default(0) @db.Decimal(16, 2)
+  credit       Decimal      @default(0) @db.Decimal(16, 2)
+  remarks      String?
+
+  company Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  entry   JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  account GlAccount    @relation(fields: [accountId], references: [id], onDelete: NoAction)
+
+  @@unique([entryId, lineNo])
+  @@map("journal_entry_items")
 }

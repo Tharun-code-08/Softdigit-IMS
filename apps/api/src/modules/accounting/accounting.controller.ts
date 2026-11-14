@@ -11,7 +11,7 @@ import { CreateCostCenterDto } from './chart/dto/cost-center.dto';
 import { CreateGlAccountDto, UpdateGlAccountDto } from './chart/dto/gl-account.dto';
 import { AccountingSetupService } from './core/accounting-setup.service';
 import { AccountingStatusService } from './core/accounting-status.service';
-import { CreateFiscalYearDto, SetPeriodStatusDto, SetUpBooksDto } from './core/dto/set-up-books.dto';
+import { CreateFiscalYearDto, SetPeriodStatusDto, SetUpBooksDto, UpdateBooksSettingsDto } from './core/dto/set-up-books.dto';
 import { FiscalYearService } from './periods/fiscal-year.service';
 
 /**
@@ -43,6 +43,13 @@ export class AccountingController {
   @ApiOperation({ summary: 'Set up the books: chart of accounts, current fiscal year and periods, cost centers' })
   setUp(@CurrentUser() user: RequestUser, @Body() dto: SetUpBooksDto) {
     return this.setup.setUp(user, requireCompanyId(user), dto);
+  }
+
+  @RequirePermission('accounting:close')
+  @Patch('settings')
+  @ApiOperation({ summary: "Change the books' settings (journal approval threshold)" })
+  updateSettings(@CurrentUser() user: RequestUser, @Body() dto: UpdateBooksSettingsDto) {
+    return this.setup.updateSettings(user, requireCompanyId(user), dto);
   }
 
   @RequirePermission('accounting:read')

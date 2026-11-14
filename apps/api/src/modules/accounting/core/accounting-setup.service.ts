@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import { AccountingBooksStatus, AuditAction } from '@prisma/client';
+import { AccountingBooksStatus, AuditAction, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type { RequestUser } from '../../../common/types/request-user';
 import { baseCurrencyFor } from '../../../common/utils/base-currency';
@@ -14,8 +14,8 @@ import { AuditService } from '../../audit/audit.service';
 import { CHART_TEMPLATES, ChartOfAccountsService } from '../chart/chart-of-accounts.service';
 import { CostCenterService } from '../chart/cost-center.service';
 import { FiscalYearService } from '../periods/fiscal-year.service';
-import { lockBooksConfig } from './books-guards';
-import type { SetUpBooksDto } from './dto/set-up-books.dto';
+import { assertBooksSetUp, lockBooksConfig } from './books-guards';
+import type { SetUpBooksDto, UpdateBooksSettingsDto } from './dto/set-up-books.dto';
 
 export type SetUpBooksResult = {
   status: AccountingBooksStatus;
@@ -39,6 +39,31 @@ export class AccountingSetupService {
     private readonly fiscalYears: FiscalYearService,
     private readonly costCenters: CostCenterService,
   ) {}
+
+  /** Change the books' settings: for now the journal approval threshold. */
+  async updateSettings(user: RequestUser, companyId: string, dto: UpdateBooksSettingsDto) {
+    return this.prisma.$transaction(async (tx) => {
+      await lockBooksConfig(tx, companyId);
+      const before = await assertBooksSetUp(tx, companyId);
+      const threshold = dto.journalApprovalThreshold === null ? null : new Prisma.Decimal(dto.journalApprovalThreshold);
+      const updated = await tx.accountingSettings.update({
+        where: { companyId },
+        data: { journalApprovalThreshold: threshold, updatedById: user.id },
+      });
+      await this.audit.logTenant(
+        user,
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'ACCOUNTING_SETTINGS',
+          entityId: companyId,
+          oldValues: { journalApprovalThreshold: before.journalApprovalThreshold?.toString() ?? null },
+          newValues: { journalApprovalThreshold: updated.journalApprovalThreshold?.toString() ?? null },
+        },
+        tx,
+      );
+      return updated;
+    });
+  }
 
   async setUp(user: RequestUser, companyId: string, dto: SetUpBooksDto, now: Date = new Date()): Promise<SetUpBooksResult> {
     const templateKey = dto.chartTemplate ?? 'INDIA_STANDARD';

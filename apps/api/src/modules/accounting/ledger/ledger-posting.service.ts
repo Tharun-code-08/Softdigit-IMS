@@ -239,6 +239,13 @@ export class LedgerPostingService {
     return out;
   }
 
+  /** Normalise and check lines without posting (for drafts): balance, accounts, branch and party rules. */
+  async validate(tx: Prisma.TransactionClient, companyId: string, lines: PostLine[]): Promise<NormalisedLine[]> {
+    const normalised = this.normalise(lines);
+    await this.assertLinesPostable(tx, companyId, normalised);
+    return normalised;
+  }
+
   /** Readable refusals for what the database would refuse anyway, plus the branch and party rules. */
   private async assertLinesPostable(tx: Prisma.TransactionClient, companyId: string, lines: NormalisedLine[]) {
     const ids = [...new Set(lines.map((line) => line.accountId))];
@@ -272,7 +279,7 @@ export class LedgerPostingService {
   }
 }
 
-type NormalisedLine = {
+export type NormalisedLine = {
   accountId: string;
   debit: Prisma.Decimal;
   credit: Prisma.Decimal;

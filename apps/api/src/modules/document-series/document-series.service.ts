@@ -340,7 +340,9 @@ export class DocumentSeriesService {
       prefix: row.prefix ? this.sanitizePrefix(row.prefix) : moduleDef.defaultPrefix,
       startingNumber: row.startingNumber ?? moduleDef.defaultStartingNumber,
       padWidth: row.padWidth ?? moduleDef.defaultPadWidth,
-      restartPeriod: DocumentSeriesRestart.NONE,
+      // The restart period is not editable; keep the series' own (JV restarts
+      // each fiscal year) rather than resetting it to NONE on save.
+      restartPeriod: moduleDef.defaultRestartPeriod,
       shopScoped: moduleDef.shopScoped,
       enabled: row.enabled ?? true,
       useCategoryPrefix: row.useCategoryPrefix ?? moduleDef.defaultUseCategoryPrefix ?? false,
