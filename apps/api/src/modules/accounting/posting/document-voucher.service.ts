@@ -14,7 +14,13 @@ export type AccountKey =
   | 'creditors'
   | 'debtors'
   | 'cash'
-  | 'purchase_variance';
+  | 'purchase_variance'
+  | 'sales'
+  | 'sales_returns'
+  | 'output_cgst'
+  | 'output_sgst'
+  | 'output_igst'
+  | 'round_off';
 
 export type VoucherLine = {
   /** The account by template key… */
@@ -40,7 +46,8 @@ export type VoucherInput = {
   postingDate?: Date;
   reference?: string | null;
   description?: string;
-  lines: VoucherLine[];
+  /** The lines, or a function that builds them (only called when the books are active, so lookups cost nothing otherwise). */
+  lines: VoucherLine[] | (() => Promise<VoucherLine[]>);
   createdById?: string | null;
 };
 
@@ -94,7 +101,7 @@ export class DocumentVoucherService {
     const companyId = await this.activeCompany(tx, input.shopId);
     if (!companyId) return null;
 
-    const lines = netLines(input.lines);
+    const lines = netLines(typeof input.lines === 'function' ? await input.lines() : input.lines);
     if (!lines.length) return null;
     const total = lines.reduce((sum, l) => sum.add(l.amount), ZERO);
     if (!total.eq(0)) {
@@ -166,10 +173,11 @@ export class DocumentVoucherService {
         throw toLedgerHttpError(error);
       }
     }
+    const lines = typeof input.lines === 'function' ? await input.lines() : input.lines;
     return this.post(tx, {
       ...input,
       sourceEvent: input.event,
-      lines: input.lines.map((l) => ({ ...l, amount: l.amount.neg() })),
+      lines: lines.map((l) => ({ ...l, amount: l.amount.neg() })),
     });
   }
 

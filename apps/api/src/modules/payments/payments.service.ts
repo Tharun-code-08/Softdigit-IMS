@@ -18,6 +18,8 @@ import { formatEmailMoney } from '../../common/mail/email-formatters';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { OutboxService } from '../../common/event-platform/outbox.service';
 import { emitInvoicePaid } from '../invoices/invoice-paid.event';
+import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { receiptLines } from '../accounting/posting/sales-lines';
 
 @Injectable()
 export class PaymentsService {
@@ -29,6 +31,7 @@ export class PaymentsService {
     private readonly emailNotifications: EmailNotificationsService,
     private readonly documentEmail: DocumentEmailService,
     private readonly outbox: OutboxService,
+    private readonly vouchers: DocumentVoucherService,
   ) {}
 
   async list(
@@ -158,6 +161,22 @@ export class PaymentsService {
         },
         include: { invoice: { include: { customer: true } }, shop: true },
       });
+
+      // Books active: Dr Cash or Bank / Cr Debtors (the invoice's customer), on the receipt date.
+      const receivedInto = await this.vouchers.cashOrBankAccount(tx, payment.shopId, payment.method);
+      if (receivedInto) {
+        await this.vouchers.post(tx, {
+          shopId: payment.shopId,
+          sourceType: 'PAYMENT_RECEIPT',
+          sourceId: payment.id,
+          sourceEvent: 'POST',
+          postingDate: payment.receiptDate,
+          reference: payment.receiptNumber,
+          description: `Receipt ${payment.receiptNumber} from ${payment.invoice.customer.customerName} for ${invoice.invoiceNumber}`,
+          createdById: user.id,
+          lines: receiptLines(payment, invoice.customerId, receivedInto),
+        });
+      }
 
       await this.audit.logTenant(
         user,

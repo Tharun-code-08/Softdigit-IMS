@@ -31,6 +31,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { creditNoteLines } from '../accounting/posting/sales-lines';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { ApplyCreditNoteDto } from './dto/apply-credit-note.dto';
@@ -446,6 +447,19 @@ export class ReturnsService {
           ...sumReturnGst(ret.items),
           createdById: user.id,
         },
+      });
+      // Books active: Dr Sales Returns and Dr Output GST (the tax reversed) / Cr Debtors (customer). Applying the
+      // credit to an invoice below only allocates it within the customer's balance; it posts nothing.
+      await this.stockVouchers.post(tx, {
+        shopId: creditNote.shopId,
+        sourceType: 'CREDIT_NOTE',
+        sourceId: creditNote.id,
+        sourceEvent: 'POST',
+        postingDate: creditNote.creditDate,
+        reference: creditNote.creditNumber,
+        description: `Credit note ${creditNote.creditNumber} for return ${ret.returnNumber}`,
+        createdById: user.id,
+        lines: creditNoteLines(creditNote),
       });
       // A return against an invoice settles that invoice first (RET-05); any credit
       // left over stays on the credit note for another invoice or a refund.

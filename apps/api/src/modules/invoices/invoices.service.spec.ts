@@ -54,7 +54,7 @@ function makeInvoicesService(prisma: any, audit = auditFactory(), numbers = numb
     numbers,
     subscriptions(),
     emailNotifications(),
-    mail(),
+    mail(), { post: jest.fn().mockResolvedValue(null), reverseOrMirror: jest.fn().mockResolvedValue(null), cashOrBankAccount: jest.fn().mockResolvedValue(null) } as never,
   );
 }
 

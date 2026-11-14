@@ -14,6 +14,7 @@ import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { invoiceLines, receiptLines } from '../accounting/posting/sales-lines';
 import { SubscriptionService } from '../billing/subscription.service';
 import type { CompletePosSaleDto } from './dto/complete-pos-sale.dto';
 
@@ -156,6 +157,34 @@ export class PosService {
       for (let i = 0; i < dto.payments.length; i += 1) {
         const payment = dto.payments[i];
         payments.push(await tx.paymentReceipt.create({ data: { receiptNumber: receiptNumbers[i], receiptDate: saleDate, invoiceId: invoice.id, shopId, amount: roundMoney(asMoney(payment.amount)), currency, method: payment.method.trim().toUpperCase(), reference: payment.reference?.trim() || null, createdById: user.id } }));
+      }
+      // Books active: the sale's invoice (Dr Debtors / Cr Output GST / Cr Sales, with the GST worked out above) and
+      // each payment (Dr Cash or Bank / Cr Debtors), so the customer's balance nets to zero.
+      await this.stockVouchers.post(tx, {
+        shopId,
+        sourceType: 'INVOICE',
+        sourceId: invoice.id,
+        sourceEvent: 'POST',
+        postingDate: invoice.invoiceDate,
+        reference: invoiceNumber,
+        description: `POS invoice ${invoiceNumber}`,
+        createdById: user.id,
+        lines: invoiceLines(invoice, { cgst: totalCgst, sgst: totalSgst, igst: totalIgst }),
+      });
+      for (const payment of payments) {
+        const receivedInto = await this.stockVouchers.cashOrBankAccount(tx, shopId, payment.method);
+        if (!receivedInto) break;
+        await this.stockVouchers.post(tx, {
+          shopId,
+          sourceType: 'PAYMENT_RECEIPT',
+          sourceId: payment.id,
+          sourceEvent: 'POST',
+          postingDate: invoice.invoiceDate,
+          reference: payment.receiptNumber,
+          description: `POS receipt ${payment.receiptNumber} for ${invoiceNumber}`,
+          createdById: user.id,
+          lines: receiptLines({ shopId, amount: payment.amount }, customer.id, receivedInto),
+        });
       }
       await this.audit.logTenant(user, { action: AuditAction.POST, entityType: 'POS_SALE', entityId: invoice.id, newValues: { invoiceNumber, soNumber, total: total.toString(), paymentCount: payments.length } }, tx);
       await setIdempotentResult(tx, idemKey, { invoiceId: invoice.id }, user.id, idemScope, 86400);
