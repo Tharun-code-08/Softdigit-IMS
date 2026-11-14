@@ -28,6 +28,8 @@ export type AccountingStatus = {
   defaultSupplierTermsId: string | null;
   /** A bill from a goods receipt may come to at most this % more than the receipt. */
   overBillingPercent: string;
+  /** Default aging report buckets, in days. */
+  agingBuckets: number[];
   /** The first day the books cover, once they are active. */
   booksStartDate: string | null;
   pan: string | null;
@@ -67,6 +69,7 @@ export class AccountingStatusService {
       defaultCustomerTermsId: settings?.defaultCustomerTermsId ?? null,
       defaultSupplierTermsId: settings?.defaultSupplierTermsId ?? null,
       overBillingPercent: settings?.overBillingPercent?.toFixed(2) ?? '0.00',
+      agingBuckets: settings?.agingBuckets?.length ? settings.agingBuckets : [30, 60, 90, 120],
       booksStartDate: settings?.booksStartDate ? settings.booksStartDate.toISOString().slice(0, 10) : null,
       pan: settings?.pan ?? null,
       counts: { accounts, fiscalYears, costCenters },

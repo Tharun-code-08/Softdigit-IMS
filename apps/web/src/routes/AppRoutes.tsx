@@ -45,6 +45,9 @@ const PaymentEntriesPage = lazyPage(() => import('@/pages/accounting/PaymentEntr
 const PaymentEntryNewPage = lazyPage(() => import('@/pages/accounting/PaymentEntryNewPage'), 'PaymentEntryNewPage');
 const PaymentEntryPage = lazyPage(() => import('@/pages/accounting/PaymentEntryPage'), 'PaymentEntryPage');
 const PaymentTermsPage = lazyPage(() => import('@/pages/accounting/PaymentTermsPage'), 'PaymentTermsPage');
+const AgingPage = lazyPage(() => import('@/pages/accounting/AgingPage'), 'AgingPage');
+const PartyBalancesPage = lazyPage(() => import('@/pages/accounting/PartyBalancesPage'), 'PartyBalancesPage');
+const PartyLedgerPage = lazyPage(() => import('@/pages/accounting/PartyLedgerPage'), 'PartyLedgerPage');
 const ModesOfPaymentPage = lazyPage(() => import('@/pages/accounting/ModesOfPaymentPage'), 'ModesOfPaymentPage');
 const OpeningBalancesPage = lazyPage(() => import('@/pages/accounting/OpeningBalancesPage'), 'OpeningBalancesPage');
 const StatementsPage = lazyPage(() => import('@/pages/StatementsPage'), 'StatementsPage');
@@ -549,6 +552,9 @@ export function AppRoutes() {
           <Route path="/accounting/payment-entries/new" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PaymentEntryNewPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/payment-entries/:id" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PaymentEntryPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/payment-terms" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PaymentTermsPage /></TrialFeatureGate></Protected>} />
+          <Route path="/accounting/reports/aging" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><AgingPage /></TrialFeatureGate></Protected>} />
+          <Route path="/accounting/reports/party-balances" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PartyBalancesPage /></TrialFeatureGate></Protected>} />
+          <Route path="/accounting/reports/party-ledger" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PartyLedgerPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/modes-of-payment" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><ModesOfPaymentPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/opening-balances" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><OpeningBalancesPage /></TrialFeatureGate></Protected>} />
           <Route path="/reports/enterprise" element={<Protected><TrialFeatureGate subscription={subscription} feature="reports"><EnterpriseReportsPage /></TrialFeatureGate></Protected>} />

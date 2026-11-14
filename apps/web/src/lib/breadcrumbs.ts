@@ -364,6 +364,21 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Money received and paid, and what is left to allocate.',
   },
   {
+    path: '/accounting/reports/aging',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Aging' }],
+    subtitle: () => 'Open invoices and bills by how overdue they are.',
+  },
+  {
+    path: '/accounting/reports/party-balances',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Party balances' }],
+    subtitle: () => 'Customer and supplier balances from the ledger.',
+  },
+  {
+    path: '/accounting/reports/party-ledger',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Party ledger' }],
+    subtitle: () => "A customer's or supplier's postings, with a running balance.",
+  },
+  {
     path: '/accounting/payment-terms',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Payment terms' }],
     subtitle: () => 'When invoices and bills fall due, and who gets which terms.',

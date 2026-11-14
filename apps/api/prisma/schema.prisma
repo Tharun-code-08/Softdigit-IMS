@@ -5732,6 +5732,8 @@ model AccountingSettings {
   defaultSupplierTermsId   String?           @map("default_supplier_terms_id") @db.Uuid
   /// A bill from a goods receipt may come to at most this % more than the receipt.
   overBillingPercent       Decimal           @default(0) @map("over_billing_percent") @db.Decimal(5, 2)
+  /// Default aging report buckets, in days (e.g. 30, 60, 90, 120).
+  agingBuckets             Int[]             @default([30, 60, 90, 120]) @map("aging_buckets")
   createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById          String?               @map("created_by") @db.Uuid

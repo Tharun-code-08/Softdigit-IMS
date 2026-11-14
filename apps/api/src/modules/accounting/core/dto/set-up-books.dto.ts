@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { AccountingPeriodStatus } from '@prisma/client';
-import { IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, Min, ValidateIf } from 'class-validator';
 
 export class SetUpBooksDto {
   @ApiPropertyOptional({ default: 'INDIA_STANDARD', enum: ['INDIA_STANDARD'] })
@@ -29,6 +29,16 @@ export class UpdateBooksSettingsDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
   paymentApprovalThreshold?: number | null;
+
+  @ApiPropertyOptional({ type: [Number], example: [30, 60, 90, 120], description: 'Default aging buckets in days: rising, up to eight' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(8)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(3650, { each: true })
+  agingBuckets?: number[];
 
   @ApiPropertyOptional({ example: 5, description: 'A bill from a goods receipt may come to at most this % more than the receipt (0 = not more)' })
   @IsOptional()

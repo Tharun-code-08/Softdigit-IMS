@@ -37,6 +37,7 @@ describe('AccountingStatusService', () => {
       defaultCustomerTermsId: null,
       defaultSupplierTermsId: null,
       overBillingPercent: '0.00',
+      agingBuckets: [30, 60, 90, 120],
       booksStartDate: null,
       pan: null,
       counts: { accounts: 0, fiscalYears: 0, costCenters: 0 },

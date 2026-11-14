@@ -15,6 +15,7 @@ import { CHART_TEMPLATES, ChartOfAccountsService } from '../chart/chart-of-accou
 import { CostCenterService } from '../chart/cost-center.service';
 import { FiscalYearService } from '../periods/fiscal-year.service';
 import { TermsService } from '../terms/terms.service';
+import { parseBuckets } from '../reports/aging-rules';
 import { assertBooksSetUp, lockBooksConfig } from './books-guards';
 import type { SetUpBooksDto, UpdateBooksSettingsDto } from './dto/set-up-books.dto';
 
@@ -55,6 +56,7 @@ export class AccountingSetupService {
         data.paymentApprovalThreshold = dto.paymentApprovalThreshold === null ? null : new Prisma.Decimal(dto.paymentApprovalThreshold);
       }
       if (dto.overBillingPercent !== undefined) data.overBillingPercent = new Prisma.Decimal(dto.overBillingPercent);
+      if (dto.agingBuckets !== undefined) data.agingBuckets = parseBuckets(dto.agingBuckets);
       for (const field of ['defaultCustomerTermsId', 'defaultSupplierTermsId'] as const) {
         const value = dto[field];
         if (value === undefined) continue;

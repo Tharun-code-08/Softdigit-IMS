@@ -145,6 +145,14 @@ export function AccountingHomePage() {
                 <p className="font-semibold">Cash flow</p>
                 <p className="text-sm text-muted-foreground">Where cash and bank balances came from and went</p>
               </Link>
+              <Link to="/accounting/reports/aging" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Aging</p>
+                <p className="text-sm text-muted-foreground">Who owes what, and how overdue</p>
+              </Link>
+              <Link to="/accounting/reports/party-balances" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Customer and supplier balances</p>
+                <p className="text-sm text-muted-foreground">Opening, charged, settled and closing per party</p>
+              </Link>
             </div>
           )}
         </div>

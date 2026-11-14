@@ -12,6 +12,7 @@ import { AccountingReportsController } from './reports/accounting-reports.contro
 import { AccountingReportsService } from './reports/accounting-reports.service';
 import { FinancialStatementsService } from './reports/financial-statements.service';
 import { GlBalancesService } from './reports/gl-balances.service';
+import { PartyReportsService } from './reports/party-reports.service';
 import { AccountingController } from './accounting.controller';
 import { ChartOfAccountsService } from './chart/chart-of-accounts.service';
 import { CostCenterService } from './chart/cost-center.service';
@@ -66,6 +67,7 @@ import { TermsService } from './terms/terms.service';
     AccountingReportsService,
     GlBalancesService,
     FinancialStatementsService,
+    PartyReportsService,
   ],
   exports: [AccountingStatusService, ChartOfAccountsService, FiscalYearService, AccountingPostingModule],
 })
