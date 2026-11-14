@@ -10,7 +10,8 @@ export type SystemRoleName =
   | 'WAREHOUSE_STAFF'
   | 'VIEWER'
   | 'VENDOR'
-  | 'SHOP_USER';
+  | 'SHOP_USER'
+  | 'ACCOUNTANT';
 
 export function normalizeRole(role: string | null | undefined): string {
   return String(role ?? '').toUpperCase();
@@ -64,6 +65,7 @@ export function roleDisplayLabel(role: string | null | undefined): string {
     VIEWER: 'Viewer / auditor',
     VENDOR: 'Vendor / supplier',
     SHOP_USER: 'Warehouse staff',
+    ACCOUNTANT: 'Accountant',
   };
   const key = normalizeRole(role);
   return map[key] ?? key.replace(/_/g, ' ').toLowerCase();
@@ -86,6 +88,7 @@ export function dashboardHomePath(role: string | null | undefined): string {
     case 'EMPLOYEE':
       return '/products';
     case 'VIEWER':
+    case 'ACCOUNTANT':
       return '/reports';
     case 'VENDOR':
       return '/supplier-portal';

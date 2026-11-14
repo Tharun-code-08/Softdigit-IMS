@@ -65,6 +65,7 @@ const matrixRoleLabels: Record<SystemRoleName, string> = {
   WAREHOUSE_STAFF: 'Staff',
   VIEWER: 'Viewer',
   VENDOR: 'Vendor',
+  ACCOUNTANT: 'Acct.',
 };
 
 export function SettingsRolesTab() {

@@ -9,6 +9,7 @@ import {
   ClipboardList,
   ShoppingCart,
   Users,
+  Wallet,
 } from '@/components/ui/icons';
 
 export type AccessLevel = 'full' | 'partial' | 'none';
@@ -44,13 +45,15 @@ export type SystemRoleName =
   | 'EMPLOYEE'
   | 'WAREHOUSE_STAFF'
   | 'VIEWER'
-  | 'VENDOR';
+  | 'VENDOR'
+  | 'ACCOUNTANT';
 
 export const SYSTEM_ROLE_ORDER: SystemRoleName[] = [
   'OWNER',
   'ADMIN',
   'INVENTORY_MANAGER',
   'PURCHASE_MANAGER',
+  'ACCOUNTANT',
   'SALES',
   'EMPLOYEE',
   'WAREHOUSE_STAFF',
@@ -115,6 +118,21 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
     capabilities: [
       { label: 'Suppliers & RFQs', level: 'full' },
       { label: 'Purchase orders', level: 'full' },
+      { label: 'Stock movements', level: 'none' },
+      { label: 'User management', level: 'none' },
+    ],
+  },
+  {
+    name: 'ACCOUNTANT',
+    title: 'Accountant',
+    description: 'Books, payments, banking and tax',
+    accessTier: 'Finance',
+    accessBadgeClass: 'bg-teal-100 text-teal-800 border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30',
+    icon: Wallet,
+    iconClass: 'text-teal-600 bg-teal-50 border-teal-200 dark:text-teal-400 dark:bg-teal-500/10 dark:border-teal-500/30',
+    capabilities: [
+      { label: 'Accounting & books', level: 'full' },
+      { label: 'Reports & exports', level: 'full' },
       { label: 'Stock movements', level: 'none' },
       { label: 'User management', level: 'none' },
     ],
@@ -196,10 +214,11 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
   },
 ];
 
-const noneForNew: Record<'PURCHASE_MANAGER' | 'SALES' | 'EMPLOYEE', AccessLevel> = {
+const noneForNew: Record<'PURCHASE_MANAGER' | 'SALES' | 'EMPLOYEE' | 'ACCOUNTANT', AccessLevel> = {
   PURCHASE_MANAGER: 'none',
   SALES: 'none',
   EMPLOYEE: 'none',
+  ACCOUNTANT: 'none',
 };
 
 export const PERMISSION_MATRIX: MatrixRow[] = [
@@ -213,6 +232,7 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
       PURCHASE_MANAGER: 'full',
       SALES: 'full',
       EMPLOYEE: 'partial',
+      ACCOUNTANT: 'full',
       WAREHOUSE_STAFF: 'full',
       VIEWER: 'full',
       VENDOR: 'none',
@@ -254,6 +274,7 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
       PURCHASE_MANAGER: 'none',
       SALES: 'full',
       EMPLOYEE: 'none',
+      ACCOUNTANT: 'none',
       WAREHOUSE_STAFF: 'full',
       VIEWER: 'none',
       VENDOR: 'none',
@@ -269,6 +290,7 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
       PURCHASE_MANAGER: 'full',
       SALES: 'none',
       EMPLOYEE: 'none',
+      ACCOUNTANT: 'none',
       WAREHOUSE_STAFF: 'none',
       VIEWER: 'none',
       VENDOR: 'none',
@@ -284,6 +306,7 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
       PURCHASE_MANAGER: 'full',
       SALES: 'none',
       EMPLOYEE: 'none',
+      ACCOUNTANT: 'none',
       WAREHOUSE_STAFF: 'none',
       VIEWER: 'none',
       VENDOR: 'none',
@@ -312,6 +335,7 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
       PURCHASE_MANAGER: 'full',
       SALES: 'partial',
       EMPLOYEE: 'none',
+      ACCOUNTANT: 'full',
       WAREHOUSE_STAFF: 'none',
       VIEWER: 'full',
       VENDOR: 'none',
@@ -327,6 +351,7 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
       PURCHASE_MANAGER: 'full',
       SALES: 'none',
       EMPLOYEE: 'none',
+      ACCOUNTANT: 'full',
       WAREHOUSE_STAFF: 'none',
       VIEWER: 'partial',
       VENDOR: 'none',
@@ -379,6 +404,21 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
       ADMIN: 'full',
       INVENTORY_MANAGER: 'none',
       ...noneForNew,
+      ACCOUNTANT: 'full',
+      WAREHOUSE_STAFF: 'none',
+      VIEWER: 'none',
+      VENDOR: 'none',
+    },
+  },
+  {
+    id: 'accounting',
+    label: 'Accounting & books',
+    levels: {
+      OWNER: 'full',
+      ADMIN: 'full',
+      INVENTORY_MANAGER: 'none',
+      ...noneForNew,
+      ACCOUNTANT: 'full',
       WAREHOUSE_STAFF: 'none',
       VIEWER: 'none',
       VENDOR: 'none',
@@ -418,6 +458,13 @@ export const PERMISSION_OPTIONS = [
   'api:manage',
   'billing:manage',
   'vendor_portal:access',
+  'accounting:read',
+  'accounting:post',
+  'accounting:approve',
+  'accounting:close',
+  'accounting:bank',
+  'accounting:tax',
+  'accounting:report',
 ];
 
 export function accessLevelLabel(level: AccessLevel): string {
