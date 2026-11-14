@@ -15,8 +15,8 @@ export default function StockCountLayout() {
         headerTintColor: colors.text,
       }}
     >
-      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Stock Count' }} />
-      <Stack.Screen name="new" options={{ title: 'New Count' }} />
+      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Stock counts' }} />
+      <Stack.Screen name="new" options={{ title: 'New count' }} />
       <Stack.Screen name="[sessionId]/index" options={{ title: 'Count' }} />
       <Stack.Screen name="[sessionId]/review" options={{ title: 'Review' }} />
     </Stack>

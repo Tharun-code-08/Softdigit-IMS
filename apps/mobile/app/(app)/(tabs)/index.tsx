@@ -1,126 +1,157 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Link, router, useNavigation, type Href } from 'expo-router';
-import { DrawerActions } from '@react-navigation/native';
+import { Link, router, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '@/store/authStore';
-import { useDashboard, type DashboardSummary } from '@/hooks/use-dashboard';
+import { useDashboard } from '@/hooks/use-dashboard';
+import { useShops } from '@/hooks/use-shops';
 import { hasPermission } from '@/lib/permissions';
-import { Card, EmptyState, IconCircle, KpiTile, ListRow, Screen, type Tone } from '@/components/ui';
+import { AppBar } from '@/components/AppBar';
+import { ListGroup } from '@/components/ListGroup';
+import { SelectSheet } from '@/components/SelectSheet';
+import { Badge, Button, IconCircle, ListRow, Screen, type Tone } from '@/components/ui';
+import { ErrorState } from '@/components/ErrorState';
 import { ColumnChart, DonutChart, HBarChart } from '@/components/charts';
-import { formatCurrency, formatDate } from '@/lib/format';
 import { StatusBadge } from '@/components/StatusBadge';
+import { recentActivity } from '@/lib/activity';
 import { haptics } from '@/lib/haptics';
 import { colors, radius, spacing, typography } from '@/theme';
 
 type QuickAction = {
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
-  tone: Tone;
   route: Href;
   permission: string;
 };
 
 const QUICK_ACTIONS: QuickAction[] = [
-  { label: 'New issue', icon: 'exit-outline', tone: 'warning', route: '/goods-issues/new', permission: 'goods_issue:create' },
-  { label: 'Receive', icon: 'enter-outline', tone: 'success', route: '/goods-receipts/new', permission: 'goods_receipt:create' },
-  { label: 'Stock count', icon: 'clipboard-outline', tone: 'info', route: '/stock-count', permission: 'shop:read' },
-  { label: 'Transfer', icon: 'swap-horizontal-outline', tone: 'primary', route: '/stock-transfers/new', permission: 'stock_transfer:create' },
+  { label: 'New issue', icon: 'exit-outline', route: '/goods-issues/new', permission: 'goods_issue:create' },
+  { label: 'Receive', icon: 'enter-outline', route: '/goods-receipts/new', permission: 'goods_receipt:create' },
+  { label: 'Stock count', icon: 'clipboard-outline', route: '/stock-count', permission: 'shop:read' },
+  { label: 'Transfer', icon: 'swap-horizontal-outline', route: '/stock-transfers/new', permission: 'stock_transfer:create' },
 ];
 
-/** Whole rupees with Indian grouping, for compact chart labels. */
+type Attention = { key: string; icon: keyof typeof Ionicons.glyphMap; tone: Tone; title: string; detail: string; badge: string; route: Href };
+
+function greeting(now = new Date()): string {
+  const h = now.getHours();
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+}
+
+/** Whole rupees with Indian grouping, for compact figures. */
 const rupees = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export default function HomeScreen() {
   const user = useAuthStore((s) => s.user);
-  const navigation = useNavigation();
-  const insets = useSafeAreaInsets();
-  const query = useDashboard();
+  const [shopId, setShopId] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const shops = useShops();
+  const query = useDashboard(shopId);
   const canViewReports = hasPermission(user, 'report:view');
   const data = query.data;
   const actions = QUICK_ACTIONS.filter((a) => hasPermission(user, a.permission));
-  const firstName = user?.name?.split(' ')[0] ?? 'there';
-  const activity = useMemo(() => recentActivity(data), [data]);
+  const activity = useMemo(() => recentActivity(data, 5), [data]);
+  const activeShops = (shops.data ?? []).filter((s) => s.isActive);
+  const shopLabel = shopId ? activeShops.find((s) => s.id === shopId)?.shopName ?? 'Warehouse' : 'All warehouses';
+
+  // Only what actually needs action; zero counts are not shown.
+  const attention: Attention[] = data
+    ? ([
+        data.lowStockCount > 0 && {
+          key: 'low',
+          icon: 'alert-circle-outline',
+          tone: 'danger',
+          title: 'Low stock',
+          detail: `${plural(data.lowStockCount, 'product')} below minimum stock`,
+          badge: plural(data.lowStockCount, 'item'),
+          route: '/alerts',
+        },
+        data.pendingPO > 0 && {
+          key: 'po',
+          icon: 'document-text-outline',
+          tone: 'warning',
+          title: 'Orders to receive',
+          detail: `${plural(data.pendingPO, 'confirmed purchase order')}`,
+          badge: plural(data.pendingPO, 'order'),
+          route: '/purchase-orders',
+        },
+        data.pendingGR > 0 && {
+          key: 'gr',
+          icon: 'enter-outline',
+          tone: 'info',
+          title: 'Draft receipts',
+          detail: `${plural(data.pendingGR, 'receipt')} waiting to be posted`,
+          badge: plural(data.pendingGR, 'draft'),
+          route: '/goods-receipts',
+        },
+        data.pendingSO > 0 && {
+          key: 'so',
+          icon: 'cart-outline',
+          tone: 'primary',
+          title: 'Open sales orders',
+          detail: `${plural(data.pendingSO, 'order')} to fulfil`,
+          badge: plural(data.pendingSO, 'order'),
+          route: '/sales-orders',
+        },
+      ].filter(Boolean) as Attention[])
+    : [];
+
+  const months = data?.monthlyMovement ?? [];
+  const issuedNow = months[months.length - 1]?.issues ?? 0;
+  const receivedNow = months[months.length - 1]?.receipts ?? 0;
 
   return (
     <Screen style={styles.screen}>
-      <ScrollView
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.base }]}
-        refreshControl={<RefreshControl refreshing={query.isFetching} onRefresh={query.onRefresh} tintColor={colors.primary} />}
-      >
-        {/* Greeting with the menu behind the avatar, as in the references. */}
-        <View style={styles.header}>
-          <View style={styles.headerText}>
-            <Text style={styles.hello}>Hello,</Text>
-            <Text style={styles.name} numberOfLines={1}>
-              {firstName}
-            </Text>
-            <Text style={styles.subtitle}>Here is your stock today.</Text>
-          </View>
+      <AppBar
+        title={greeting()}
+        subtitle={
           <Pressable
-            onPress={() => navigation.dispatch(DrawerActions.openDrawer())}
-            style={({ pressed }) => [styles.avatarButton, pressed && styles.pressed]}
+            onPress={() => setPickerOpen(true)}
+            hitSlop={8}
+            style={styles.shopPicker}
             accessibilityRole="button"
-            accessibilityLabel="Open navigation menu"
+            accessibilityLabel={`Showing ${shopLabel}. Change warehouse`}
           >
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>{firstName.charAt(0).toUpperCase()}</Text>
-            </View>
-            <Ionicons name="grid-outline" size={16} color={colors.text} />
+            <Ionicons name="storefront-outline" size={14} color={colors.muted} />
+            <Text style={styles.shopPickerText} numberOfLines={1}>
+              {shopLabel}
+            </Text>
+            <Ionicons name="chevron-down" size={14} color={colors.muted} />
           </Pressable>
-        </View>
-
+        }
+      />
+      <ScrollView
+        contentContainerStyle={styles.content}
+        refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.onRefresh()} tintColor={colors.primary} />}
+      >
         <Pressable
           onPress={() => router.push('/search' as Href)}
           style={({ pressed }) => [styles.search, pressed && styles.searchPressed]}
           accessibilityRole="search"
-          accessibilityLabel="Search products, customers and suppliers"
+          accessibilityLabel="Search products, customers, suppliers and documents"
         >
-          <Text style={styles.searchText}>Search products, customers…</Text>
           <Ionicons name="search" size={18} color={colors.muted} />
+          <Text style={styles.searchText}>Search products, customers, suppliers…</Text>
         </Pressable>
 
-        {canViewReports && data ? (
-          <View style={styles.hero}>
-            <View style={styles.heroTop}>
-              <View style={styles.heroChip}>
-                <View style={styles.heroDot} />
-                <Text style={styles.heroChipText}>Overview</Text>
-              </View>
-              <Text style={styles.heroDate}>{formatDate(new Date().toISOString())}</Text>
+        {canViewReports ? (
+          query.isError && !data ? (
+            <ErrorState message="Could not load the dashboard." onRetry={() => void query.refetch()} />
+          ) : !data ? (
+            <View style={styles.kpiGrid}>
+              {[0, 1, 2, 3].map((i) => (
+                <View key={i} style={[styles.kpi, styles.kpiSkeleton]} />
+              ))}
             </View>
-            <Text style={styles.heroHeadline}>
-              {'Stock worth '}
-              <Text style={styles.heroHighlight}>{formatCurrency(data.totalStockValue)}</Text>
-              {` across ${data.totalProducts} products`}
-            </Text>
-            <Link href="/reports" asChild>
-              <Pressable hitSlop={8} accessibilityRole="link" style={styles.heroLink}>
-                <Text style={styles.heroLinkText}>See reports</Text>
-                <Ionicons name="chevron-forward" size={14} color="#FFFFFF" />
-              </Pressable>
-            </Link>
-          </View>
-        ) : null}
-
-        {canViewReports && data && data.monthlyMovement.length > 0 ? (
-          <View style={styles.grid}>
-            <TrendCard
-              label="Goods issued"
-              icon="exit-outline"
-              tone="warning"
-              months={data.monthlyMovement.map((m) => m.issues)}
-              onPress={() => router.push('/goods-issues' as Href)}
-            />
-            <TrendCard
-              label="Goods received"
-              icon="enter-outline"
-              tone="success"
-              months={data.monthlyMovement.map((m) => m.receipts)}
-              onPress={() => router.push('/goods-receipts' as Href)}
-            />
-          </View>
+          ) : (
+            <View style={styles.kpiGrid}>
+              <Kpi label="Stock value" value={rupees(data.totalStockValue)} hint={shopLabel} />
+              <Kpi label="Products" value={String(data.totalProducts)} hint={plural(data.totalWarehouses, 'warehouse')} />
+              <Kpi label="Goods issued" value={String(issuedNow)} hint={trend(months.map((m) => m.issues))} onPress={() => router.push('/goods-issues' as Href)} />
+              <Kpi label="Goods received" value={String(receivedNow)} hint={trend(months.map((m) => m.receipts))} onPress={() => router.push('/goods-receipts' as Href)} />
+            </View>
+          )
         ) : null}
 
         {actions.length > 0 ? (
@@ -136,7 +167,7 @@ export default function HomeScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={action.label}
               >
-                <IconCircle name={action.icon} tone={action.tone} size={44} />
+                <Ionicons name={action.icon} size={22} color={colors.primaryText} />
                 <Text style={styles.actionLabel} numberOfLines={2}>
                   {action.label}
                 </Text>
@@ -145,70 +176,50 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
-        {!canViewReports ? null : query.isError && !data ? (
-          <EmptyState
-            icon="cloud-offline-outline"
-            title="Dashboard unavailable"
-            message="Could not load the figures. Check the connection and try again."
-            actionLabel="Try again"
-            onAction={() => void query.refetch()}
-          />
-        ) : query.isLoading || !data ? (
-          <EmptyState icon="hourglass-outline" message="Loading dashboard…" />
-        ) : (
+        {canViewReports && data ? (
           <>
-            <SectionTitle title="Needs attention" />
-            <View style={styles.grid}>
-              <KpiTile
-                label="Low stock"
-                value={data.lowStockCount}
-                icon="alert-circle-outline"
-                tone={data.lowStockCount > 0 ? 'danger' : 'success'}
-                caption={data.lowStockCount > 0 ? 'Below minimum level' : 'All above minimum'}
-                onPress={() => router.push('/alerts' as Href)}
-              />
-              <KpiTile
-                label="Orders to receive"
-                value={data.pendingPO}
-                icon="document-text-outline"
-                tone={data.pendingPO > 0 ? 'warning' : 'success'}
-                caption={data.pendingPO > 0 ? 'Confirmed purchase orders' : 'Nothing waiting'}
-                onPress={() => router.push('/purchase-orders' as Href)}
-              />
-            </View>
-            <View style={styles.grid}>
-              <KpiTile
-                label="Draft receipts"
-                value={data.pendingGR}
-                icon="enter-outline"
-                tone={data.pendingGR > 0 ? 'info' : 'success'}
-                caption={data.pendingGR > 0 ? 'Waiting to be posted' : 'All posted'}
-                onPress={() => router.push('/goods-receipts' as Href)}
-              />
-              <KpiTile
-                label="Sales orders"
-                value={data.pendingSO}
-                icon="cart-outline"
-                tone={data.pendingSO > 0 ? 'primary' : 'success'}
-                caption={data.pendingSO > 0 ? 'Open orders' : 'None open'}
-                onPress={() => router.push('/sales-orders' as Href)}
-              />
-            </View>
+            <ListGroup
+              title="Needs attention"
+              action={
+                attention.length > 0 ? (
+                  <Button label="View all" variant="ghost" size="sm" fullWidth={false} onPress={() => router.push('/alerts' as Href)} />
+                ) : undefined
+              }
+            >
+              {attention.length === 0 ? (
+                <View style={styles.allClear}>
+                  <Ionicons name="checkmark-circle" size={22} color={colors.success} />
+                  <Text style={styles.allClearText}>All clear. Nothing needs your attention right now.</Text>
+                </View>
+              ) : (
+                attention.map((a) => (
+                  <ListRow
+                    key={a.key}
+                    left={<IconCircle name={a.icon} tone={a.tone} size={36} />}
+                    title={a.title}
+                    subtitle={a.detail}
+                    right={<Badge label={a.badge} tone={a.tone} />}
+                    onPress={() => router.push(a.route)}
+                  />
+                ))
+              )}
+            </ListGroup>
 
             {data.categoryBreakdown.length > 0 ? (
-              <Card style={styles.chartCard}>
-                <CardTitle title="Products by category" subtitle="How your catalogue is spread" />
+              <Section title="Products by category">
                 <DonutChart
+                  layout="side"
+                  size={124}
+                  thickness={18}
                   segments={data.categoryBreakdown.map((c) => ({ label: c.category, value: c.count }))}
                   centerLabel="Products"
                   centerValue={String(data.totalProducts)}
                 />
-              </Card>
+              </Section>
             ) : null}
 
             {data.topProducts.length > 0 ? (
-              <Card style={styles.chartCard}>
-                <CardTitle title="Top stock value" subtitle="Where most of your money sits" />
+              <Section title="Top stock value">
                 <HBarChart
                   items={data.topProducts.slice(0, 5).map((p) => ({
                     label: p.productCode,
@@ -217,247 +228,164 @@ export default function HomeScreen() {
                   }))}
                   format={rupees}
                 />
-              </Card>
+              </Section>
             ) : null}
 
-            {data.monthlyMovement.length > 0 ? (
-              <Card style={styles.chartCard}>
-                <CardTitle title="Stock movement" subtitle="Documents posted per month" />
+            {months.length > 0 ? (
+              <Section title="Stock movement">
                 <ColumnChart
-                  periods={data.monthlyMovement.map((m) => m.month.slice(0, 3))}
+                  height={110}
+                  periods={months.map((m) => m.month.slice(0, 3))}
                   series={[
-                    { label: 'Receipts', color: colors.chart1, values: data.monthlyMovement.map((m) => m.receipts) },
-                    { label: 'Issues', color: colors.chart3, values: data.monthlyMovement.map((m) => m.issues) },
+                    { label: 'Receipts', color: colors.chart1, values: months.map((m) => m.receipts) },
+                    { label: 'Issues', color: colors.chart3, values: months.map((m) => m.issues) },
                   ]}
                 />
-              </Card>
+              </Section>
             ) : null}
 
-            <SectionTitle title="Recent activity" />
-            {activity.length === 0 ? (
-              <Card>
-                <Text style={styles.muted}>No receipts or issues yet.</Text>
-              </Card>
-            ) : (
-              <View style={styles.listCard}>
+            {activity.length > 0 ? (
+              <ListGroup
+                title="Recent activity"
+                action={<Button label="View all" variant="ghost" size="sm" fullWidth={false} onPress={() => router.push('/transactions' as Href)} />}
+              >
                 {activity.map((a) => (
                   <Link key={a.key} href={a.href as Href} asChild>
                     <ListRow
-                      left={<IconCircle name={a.icon} tone={a.tone} size={40} />}
+                      left={<IconCircle name={a.icon} tone="default" size={36} />}
                       title={a.title}
                       subtitle={a.subtitle}
                       right={<StatusBadge status={a.status} />}
                     />
                   </Link>
                 ))}
-              </View>
-            )}
+              </ListGroup>
+            ) : null}
           </>
-        )}
+        ) : null}
       </ScrollView>
-      {/* Solid strip behind the status bar so scrolled content never collides with the clock. */}
-      <View pointerEvents="none" style={[styles.statusShade, { height: insets.top }]} />
+
+      <SelectSheet
+        visible={pickerOpen}
+        title="Show figures for"
+        value={shopId}
+        options={[
+          { value: '', label: 'All warehouses' },
+          ...activeShops.map((s) => ({ value: s.id, label: s.shopName, description: s.shopNumber })),
+        ]}
+        onSelect={setShopId}
+        onClose={() => setPickerOpen(false)}
+      />
     </Screen>
   );
 }
 
-/** This month's count with the change from last month. */
-function TrendCard({
-  label,
-  icon,
-  tone,
-  months,
-  onPress,
-}: {
-  label: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  tone: Tone;
-  months: number[];
-  onPress: () => void;
-}) {
-  const current = months[months.length - 1] ?? 0;
-  const previous = months[months.length - 2] ?? 0;
-  const change = previous > 0 ? Math.round(((current - previous) / previous) * 100) : null;
-  const up = change == null ? current > 0 : change >= 0;
-  const trendText =
-    change == null ? (current > 0 ? 'New this month' : 'None yet this month') : `${change >= 0 ? '+' : ''}${change}% from last month`;
+/** Change from last month for the trend hints. */
+function trend(values: number[]): string {
+  const current = values[values.length - 1] ?? 0;
+  const previous = values[values.length - 2] ?? 0;
+  if (previous === 0) return current > 0 ? 'New this month' : 'None this month';
+  const change = Math.round(((current - previous) / previous) * 100);
+  return `${change >= 0 ? '+' : ''}${change}% vs last month`;
+}
+
+function Kpi({ label, value, hint, onPress }: { label: string; value: string; hint?: string; onPress?: () => void }) {
+  const body = (
+    <>
+      <Text style={styles.kpiLabel} numberOfLines={1}>
+        {label}
+      </Text>
+      <Text style={styles.kpiValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+        {value}
+      </Text>
+      {hint ? (
+        <Text style={styles.kpiHint} numberOfLines={1}>
+          {hint}
+        </Text>
+      ) : null}
+    </>
+  );
+  if (!onPress) return <View style={styles.kpi}>{body}</View>;
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.trendCard, pressed && styles.actionPressed]}
+      style={({ pressed }) => [styles.kpi, pressed && styles.kpiPressed]}
       accessibilityRole="button"
-      accessibilityLabel={`${label} this month: ${current}. ${trendText}`}
+      accessibilityLabel={`${label}: ${value}${hint ? `, ${hint}` : ''}`}
     >
-      <View style={styles.trendHeader}>
-        <IconCircle name={icon} tone={tone} size={30} />
-        <Text style={styles.trendLabel} numberOfLines={1}>
-          {label}
-        </Text>
-      </View>
-      <Text style={styles.trendValue}>{current}</Text>
-      <View style={styles.trendRow}>
-        <Ionicons
-          name={up ? 'trending-up' : 'trending-down'}
-          size={14}
-          color={current === 0 && change == null ? colors.muted : up ? colors.success : colors.danger}
-        />
-        <Text style={styles.trendText} numberOfLines={1}>
-          {trendText}
-        </Text>
-      </View>
+      {body}
     </Pressable>
   );
 }
 
-function CardTitle({ title, subtitle }: { title: string; subtitle?: string }) {
+/** Compact titled analytics block on one surface. */
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <View style={styles.cardTitleWrap}>
-      <Text style={styles.cardTitle} accessibilityRole="header">
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle} accessibilityRole="header">
         {title}
       </Text>
-      {subtitle ? <Text style={styles.cardSubtitle}>{subtitle}</Text> : null}
+      <View style={styles.sectionBody}>{children}</View>
     </View>
   );
 }
 
-function SectionTitle({ title }: { title: string }) {
-  return (
-    <Text style={styles.sectionTitle} accessibilityRole="header">
-      {title}
-    </Text>
-  );
-}
-
-type Activity = {
-  key: string;
-  href: string;
-  title: string;
-  subtitle: string;
-  status: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  tone: Tone;
-  date: string;
-};
-
-/** Latest receipts and issues together, newest first. */
-function recentActivity(data?: DashboardSummary): Activity[] {
-  if (!data) return [];
-  const issues: Activity[] = data.recentGoodsIssues.map((gi) => ({
-    key: `gi-${gi.id}`,
-    href: `/goods-issues/${gi.id}`,
-    title: gi.giNumber,
-    subtitle: ['Issue', formatDate(gi.giDate), gi.issueReason].filter(Boolean).join(' · '),
-    status: gi.status,
-    icon: 'exit-outline',
-    tone: 'warning',
-    date: `${gi.giDate}|${gi.giNumber}`,
-  }));
-  const receipts: Activity[] = data.recentGoodsReceipts.map((gr) => ({
-    key: `gr-${gr.id}`,
-    href: `/goods-receipts/${gr.id}`,
-    title: gr.grNumber,
-    subtitle: ['Receipt', formatDate(gr.grDate), gr.supplier].filter(Boolean).join(' · '),
-    status: gr.status,
-    icon: 'enter-outline',
-    tone: 'success',
-    date: `${gr.grDate}|${gr.grNumber}`,
-  }));
-  return [...issues, ...receipts].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
-}
-
 const styles = StyleSheet.create({
   screen: { padding: 0 },
-  statusShade: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: colors.bg },
-  content: { paddingHorizontal: spacing.base, paddingBottom: spacing['2xl'] },
-  pressed: { opacity: 0.8 },
-  header: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: spacing.base },
-  headerText: { flex: 1 },
-  hello: { fontSize: typography.size['2xl'], fontWeight: '600', color: colors.text },
-  name: { fontSize: typography.size['3xl'], fontWeight: '800', color: colors.text, letterSpacing: -0.5, marginTop: -2 },
-  subtitle: { fontSize: 14, color: colors.muted, marginTop: 2 },
-  avatarButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    padding: 4,
-    paddingRight: 10,
-    borderRadius: radius.full,
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarText: { fontSize: 17, fontWeight: '700', color: colors.primaryText },
+  content: { padding: spacing.base, paddingBottom: spacing['2xl'] },
+  shopPicker: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2, alignSelf: 'flex-start', minHeight: 24 },
+  shopPickerText: { fontSize: typography.size.sm, color: colors.muted, fontWeight: '500', maxWidth: 200 },
   search: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 50,
-    borderRadius: radius.full,
+    gap: spacing.sm,
+    minHeight: 44,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.card,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     marginBottom: spacing.base,
   },
   searchPressed: { backgroundColor: colors.pressed },
-  searchText: { flex: 1, fontSize: 15, color: colors.muted },
-  hero: { backgroundColor: colors.hero, borderRadius: radius.xl, padding: spacing.lg, marginBottom: spacing.md },
-  heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  heroChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radius.full,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-  },
-  heroDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
-  heroChipText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
-  heroDate: { color: 'rgba(255,255,255,0.7)', fontSize: 12 },
-  heroHeadline: { color: '#FFFFFF', fontSize: 22, fontWeight: '700', lineHeight: 30, marginTop: spacing.md },
-  heroHighlight: { color: colors.accent },
-  heroLink: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: spacing.md, alignSelf: 'flex-start', minHeight: 32 },
-  heroLinkText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
-  grid: { flexDirection: 'row', gap: spacing.md, marginBottom: spacing.md },
-  trendCard: {
-    flex: 1,
+  searchText: { flex: 1, fontSize: typography.size.base, color: colors.muted },
+  kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginBottom: spacing.base },
+  kpi: {
+    flexBasis: '47%',
+    flexGrow: 1,
     backgroundColor: colors.card,
     borderRadius: radius.lg,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    padding: 14,
+    padding: spacing.base,
   },
-  trendHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  trendLabel: { flex: 1, fontSize: 13, fontWeight: '500', color: colors.muted },
-  trendValue: { fontSize: 30, fontWeight: '800', color: colors.text, marginTop: 10, letterSpacing: -0.5 },
-  trendRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  trendText: { flex: 1, fontSize: 12, color: colors.muted },
-  actions: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.xs },
+  kpiSkeleton: { height: 92, backgroundColor: colors.borderLight },
+  kpiPressed: { backgroundColor: colors.pressed },
+  kpiLabel: { fontSize: typography.size.sm, color: colors.muted, fontWeight: '500' },
+  kpiValue: { fontSize: typography.size['3xl'], fontWeight: '700', color: colors.text, marginTop: spacing.xs },
+  kpiHint: { fontSize: typography.size.xs, color: colors.muted, marginTop: 2 },
+  actions: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.lg },
   action: {
     flex: 1,
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: 6,
     paddingVertical: spacing.md,
     borderRadius: radius.lg,
     backgroundColor: colors.card,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
-  actionPressed: { backgroundColor: colors.pressed, transform: [{ scale: 0.97 }] },
-  actionLabel: { fontSize: 12, fontWeight: '600', color: colors.text, textAlign: 'center', paddingHorizontal: 2 },
-  sectionTitle: { fontSize: 18, fontWeight: '700', color: colors.text, marginTop: spacing.lg, marginBottom: spacing.sm },
-  chartCard: { padding: spacing.lg },
-  cardTitleWrap: { marginBottom: spacing.base },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: colors.text },
-  cardSubtitle: { fontSize: 13, color: colors.muted, marginTop: 2 },
-  listCard: { borderRadius: radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: colors.border },
-  muted: { fontSize: 14, color: colors.muted },
+  actionPressed: { backgroundColor: colors.pressed },
+  actionLabel: { fontSize: typography.size.xs, fontWeight: '600', color: colors.text, textAlign: 'center', paddingHorizontal: 2 },
+  allClear: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.base },
+  allClearText: { flex: 1, fontSize: typography.size.base, color: colors.textSecondary },
+  section: { marginBottom: spacing.lg },
+  sectionTitle: { fontSize: typography.size.lg, fontWeight: '600', color: colors.text, marginBottom: spacing.sm },
+  sectionBody: {
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    padding: spacing.base,
+  },
 });

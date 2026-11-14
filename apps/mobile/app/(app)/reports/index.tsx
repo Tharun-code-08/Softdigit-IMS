@@ -27,7 +27,7 @@ export default function ReportsScreen() {
           <View style={styles.group}>
             {REPORTS.map((r) => (
               <Link key={r.title} href={r.href} asChild>
-                <ListRow left={<IconCircle name={r.icon} tone={r.tone} size={44} />} title={r.title} subtitle={r.subtitle} />
+                <ListRow left={<IconCircle name={r.icon} tone="default" size={40} />} title={r.title} subtitle={r.subtitle} />
               </Link>
             ))}
           </View>

@@ -12,9 +12,9 @@ export default function GoodsReceiptsLayout() {
         headerTintColor: colors.text,
       }}
     >
-      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Goods Receipts' }} />
-      <Stack.Screen name="new" options={{ title: 'New Goods Receipt' }} />
-      <Stack.Screen name="[id]" options={{ title: 'Goods Receipt' }} />
+      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Goods receipts' }} />
+      <Stack.Screen name="new" options={{ title: 'New goods receipt' }} />
+      <Stack.Screen name="[id]" options={{ title: 'Goods receipt' }} />
     </Stack>
   );
 }

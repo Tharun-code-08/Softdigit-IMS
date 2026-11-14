@@ -61,13 +61,13 @@ export default function SettingsScreen() {
         <Subtitle>Preferences</Subtitle>
         <View style={styles.group}>
           <ListRow
-            left={<IconCircle name="notifications-outline" tone="primary" size={36} />}
+            left={<IconCircle name="notifications-outline" tone="default" size={36} />}
             title="Notifications"
             subtitle="What to be told about, and how often"
             onPress={() => router.push('/settings/notifications' as Href)}
           />
           <ListRow
-            left={<IconCircle name="phone-portrait-outline" tone="info" size={36} />}
+            left={<IconCircle name="phone-portrait-outline" tone="default" size={36} />}
             title="Active devices"
             subtitle="Phones signed in to your account"
             onPress={() => router.push('/settings/devices' as Href)}
@@ -81,7 +81,7 @@ export default function SettingsScreen() {
           />
           {hasPermission(user, 'product:read') ? (
             <ListRow
-              left={<IconCircle name="barcode-outline" tone="warning" size={36} />}
+              left={<IconCircle name="barcode-outline" tone="default" size={36} />}
               title="Barcode mappings"
               subtitle="Barcodes linked to products"
               onPress={() => router.push('/(app)/barcode-management' as Href)}

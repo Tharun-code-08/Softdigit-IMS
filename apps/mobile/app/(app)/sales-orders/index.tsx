@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { FlatList, RefreshControl, View, StyleSheet } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet } from 'react-native';
 import { Link } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { SearchBar } from '@/components/SearchBar';
@@ -13,6 +13,7 @@ import { defaultShopId } from '@/lib/shop-scope';
 import { EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { spacing } from '@/theme';
+import { FilterChips } from '@/components/FilterChips';
 
 const STATUS_TABS = ['ALL', 'DRAFT', 'CONFIRMED', 'FULFILLED', 'CANCELLED'] as const;
 
@@ -47,17 +48,7 @@ export default function SalesOrdersScreen() {
     <PermissionGate permission="shop:read">
       <Screen style={styles.screen}>
         <SearchBar placeholder="Search SO number or customer…" onSearch={setSearch} />
-        <View style={styles.tabs}>
-          {STATUS_TABS.map((tab) => (
-            <StatusBadge
-              key={tab}
-              status={tab === 'ALL' ? 'default' : tab}
-              label={tab}
-              onPress={() => setStatusFilter(tab)}
-              active={statusFilter === tab}
-            />
-          ))}
-        </View>
+        <FilterChips options={[...STATUS_TABS]} value={statusFilter} onChange={(v) => setStatusFilter(v as typeof statusFilter)} />
         {query.isLoading ? (
           <ListSkeleton />
         ) : query.isError ? (
@@ -81,7 +72,7 @@ export default function SalesOrdersScreen() {
             renderItem={({ item }) => (
               <Link href={`/sales-orders/${item.id}`} asChild>
                 <ListRow
-                  left={<IconCircle name="cart-outline" tone="info" size={40} />}
+                  left={<IconCircle name="cart-outline" tone="default" size={40} />}
                   title={`${item.soNumber} · ${item.customer?.customerName ?? 'Customer'}`}
                   subtitle={`${formatDate(item.orderDate)} · ${formatCurrency(item.totalValue)}`}
                   right={<StatusBadge status={item.status} />}

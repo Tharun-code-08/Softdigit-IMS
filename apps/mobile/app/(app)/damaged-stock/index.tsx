@@ -1,13 +1,12 @@
 import { useMemo } from 'react';
 import { FlatList, RefreshControl, StyleSheet } from 'react-native';
-import { Link, router, type Href } from 'expo-router';
+import { Link, router, type Href, Stack } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { ListFooterLoader } from '@/components/ListFooterLoader';
 import { StatusBadge } from '@/components/StatusBadge';
-import { FAB } from '@/components/FAB';
-import { EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
+import { EmptyState, ListRow, Screen, IconCircle, Button } from '@/components/ui';
 import { useDamagedStockInfinite } from '@/hooks/use-stock-movements';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
@@ -23,6 +22,14 @@ export default function DamagedStockScreen() {
 
   return (
     <PermissionGate permission="damage:read">
+      {/* A labelled header button instead of a floating "+". */}
+      <Stack.Screen
+        options={{
+          headerRight: canCreate
+            ? () => <Button label="Report" icon="add" size="sm" fullWidth={false} onPress={() => router.push('/damaged-stock/new' as Href)} />
+            : undefined,
+        }}
+      />
       <Screen style={styles.screen}>
         {query.isLoading ? (
           <ListSkeleton />
@@ -49,7 +56,7 @@ export default function DamagedStockScreen() {
             renderItem={({ item }) => (
               <Link href={`/damaged-stock/${item.id}` as Href} asChild>
                 <ListRow
-                  left={<IconCircle name="warning-outline" tone="danger" size={40} />}
+                  left={<IconCircle name="warning-outline" tone="default" size={40} />}
                   title={`${item.damageNumber} · ${item.product?.productCode ?? 'Product'}`}
                   subtitle={[
                     `${item.damagedQuantity} ${item.product?.uom ?? ''}`.trim(),
@@ -64,7 +71,6 @@ export default function DamagedStockScreen() {
             )}
           />
         )}
-        {canCreate ? <FAB label="Report damaged stock" onPress={() => router.push('/damaged-stock/new' as Href)} /> : null}
       </Screen>
     </PermissionGate>
   );

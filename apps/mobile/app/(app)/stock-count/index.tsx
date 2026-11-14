@@ -1,11 +1,10 @@
 import { FlatList, RefreshControl, StyleSheet } from 'react-native';
-import { Link, router, type Href } from 'expo-router';
+import { Link, router, type Href, Stack } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { StatusBadge } from '@/components/StatusBadge';
-import { FAB } from '@/components/FAB';
-import { EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
+import { EmptyState, ListRow, Screen, IconCircle, Button } from '@/components/ui';
 import { countProgress, isCountable, useStocktakes, type Stocktake } from '@/hooks/use-stock-count';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
@@ -33,6 +32,14 @@ export default function StockCountListScreen() {
 
   return (
     <PermissionGate permission="shop:read">
+      {/* A labelled header button instead of a floating "+". */}
+      <Stack.Screen
+        options={{
+          headerRight: canStart
+            ? () => <Button label="New count" icon="add" size="sm" fullWidth={false} onPress={() => router.push('/stock-count/new' as Href)} />
+            : undefined,
+        }}
+      />
       <Screen style={styles.screen}>
         {query.isLoading ? (
           <ListSkeleton />
@@ -61,7 +68,7 @@ export default function StockCountListScreen() {
               return (
                 <Link href={target(item)} asChild>
                   <ListRow
-                    left={<IconCircle name="clipboard-outline" tone="info" size={40} />}
+                    left={<IconCircle name="clipboard-outline" tone="default" size={40} />}
                     title={`${item.sessionNumber} · ${TYPE_LABEL[item.countType] ?? item.countType}${
                       item.categoryFilter ? ` (${item.categoryFilter})` : ''
                     }`}
@@ -79,7 +86,6 @@ export default function StockCountListScreen() {
             }}
           />
         )}
-        {canStart ? <FAB label="Start a stock count" onPress={() => router.push('/stock-count/new' as Href)} /> : null}
       </Screen>
     </PermissionGate>
   );

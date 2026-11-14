@@ -65,7 +65,7 @@ const EMPTY: DashboardSummary = {
 
 export const dashboardKeys = {
   all: ['dashboard'] as const,
-  summary: () => [...dashboardKeys.all, 'summary'] as const,
+  summary: (shopId?: string) => [...dashboardKeys.all, 'summary', shopId ?? 'all'] as const,
 };
 
 function normalizeSummary(raw: unknown): DashboardSummary {
@@ -121,14 +121,15 @@ function normalizeSummary(raw: unknown): DashboardSummary {
   };
 }
 
-function useDashboardBase() {
+function useDashboardBase(shopId?: string) {
   // /dashboard/summary requires report:view; don't call it for other roles.
   const canView = useAuthStore((s) => hasPermission(s.user, 'report:view'));
   return useQuery({
     enabled: canView,
-    queryKey: dashboardKeys.summary(),
+    queryKey: dashboardKeys.summary(shopId),
     queryFn: async () => {
-      const res = await api.get('/dashboard/summary');
+      // No shop means every warehouse the user can see.
+      const res = await api.get('/dashboard/summary', { params: shopId ? { shop_id: shopId } : undefined });
       return normalizeSummary(unwrapData(res.data));
     },
     staleTime: 60_000,
@@ -140,8 +141,9 @@ function useDashboardBase() {
  * Marks dashboard as dirty when relevant notifications arrive,
  * then refreshes data when user opens the dashboard.
  */
-export function useDashboard() {
-  const query = useDashboardBase();
+/** Dashboard figures for one warehouse, or all of them when no shop is given. */
+export function useDashboard(shopId?: string) {
+  const query = useDashboardBase(shopId || undefined);
   const [isDirty, setIsDirty] = useState(false);
   const notifications = useNotificationStore((s) => s.notifications);
 
