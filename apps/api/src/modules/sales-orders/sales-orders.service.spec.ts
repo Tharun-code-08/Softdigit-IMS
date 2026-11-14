@@ -43,6 +43,8 @@ function buildTx() {
       findMany: jest.fn().mockResolvedValue([]),
     },
     auditLog: { create: jest.fn() },
+    shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }) },
+    tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ accountingCurrency: 'INR' }) },
   };
 }
 
@@ -120,6 +122,8 @@ describe('SalesOrdersService.create', () => {
     expect(data.status).toBe(SalesOrderStatus.DRAFT);
     expect(new Prisma.Decimal(data.totalValue).toFixed(2)).toBe('150.00');
     expect(data.items.create).toHaveLength(2);
+    // No currency in the request: the tenant's base currency, not the column's USD default.
+    expect(data.currency).toBe('INR');
     expect(auditSvc.logTenant).toHaveBeenCalledTimes(1);
     expect(auditSvc.logTenant.mock.calls[0][2]).toBe(tx);
     expect(created.id).toBe('so-1');

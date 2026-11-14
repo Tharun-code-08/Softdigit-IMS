@@ -5,6 +5,7 @@ import { assertShopScope } from '../../common/utils/shop-scope';
 import { computeSalesOrderLineTotals, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
 import { resolveGstSupplyType } from '../../common/utils/gst-supply-type';
 import { asMoney, roundMoney } from '../../common/utils/money';
+import { baseCurrencyFor } from '../../common/utils/base-currency';
 import { getIdempotentResult, setIdempotentResult } from '../../common/utils/idempotency';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -47,6 +48,8 @@ export class PosService {
 
       const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { id: true, companyId: true, taxId: true, costingMethod: true } });
       if (!shop) throw new NotFoundException('Shop not found');
+      // The sale, its invoice and receipts are in the tenant's base currency.
+      const currency = await baseCurrencyFor(tx, shop.companyId);
       const customer = dto.customerId
         ? await tx.customer.findUnique({ where: { id: dto.customerId } })
         : await tx.customer.upsert({
@@ -107,7 +110,7 @@ export class PosService {
       const header = await tx.salesOrderHeader.create({
         data: {
           soNumber, orderDate: saleDate, customerId: customer.id, shopId, status: SalesOrderStatus.FULFILLED,
-          fulfillmentStatus: 'FULL', remarks: dto.remarks ?? 'POS sale', currency: 'INR', discountAmount: totalDiscount,
+          fulfillmentStatus: 'FULL', remarks: dto.remarks ?? 'POS sale', currency, discountAmount: totalDiscount,
           taxAmount: totalTax, totalValue: total, gstSupplyType: supplyType, subtotalBeforeTax: roundMoney(total.sub(totalTax)),
           totalCgst, totalSgst, totalIgst, createdById: user.id,
         },
@@ -129,11 +132,11 @@ export class PosService {
         await this.valuation.postOutflow(tx, { type: TransactionType.GOODS_ISSUE, ref: soNumber, date: saleDate, shopId, productId: line.product.id, qty: line.computed.quantity, method: costingMethod, remarks: 'POS sale', sourceType: 'POS_SALE', sourceId: order.id, sourceLineId: item.id, idempotencyKey: `pos:${order.id}:${item.id}`, userId: user.id });
       }
 
-      const invoice = await tx.invoiceHeader.create({ data: { invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, shopId, status: InvoiceStatus.PAID, currency: 'INR', discountAmount: totalDiscount, taxAmount: totalTax, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', createdById: user.id } });
+      const invoice = await tx.invoiceHeader.create({ data: { invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', createdById: user.id } });
       const payments = [] as Array<{ id: string; receiptNumber: string; amount: Prisma.Decimal; method: string | null }>;
       for (let i = 0; i < dto.payments.length; i += 1) {
         const payment = dto.payments[i];
-        payments.push(await tx.paymentReceipt.create({ data: { receiptNumber: receiptNumbers[i], receiptDate: saleDate, invoiceId: invoice.id, shopId, amount: roundMoney(asMoney(payment.amount)), currency: 'INR', method: payment.method.trim().toUpperCase(), reference: payment.reference?.trim() || null, createdById: user.id } }));
+        payments.push(await tx.paymentReceipt.create({ data: { receiptNumber: receiptNumbers[i], receiptDate: saleDate, invoiceId: invoice.id, shopId, amount: roundMoney(asMoney(payment.amount)), currency, method: payment.method.trim().toUpperCase(), reference: payment.reference?.trim() || null, createdById: user.id } }));
       }
       await this.audit.logTenant(user, { action: AuditAction.POST, entityType: 'POS_SALE', entityId: invoice.id, newValues: { invoiceNumber, soNumber, total: total.toString(), paymentCount: payments.length } }, tx);
       await setIdempotentResult(tx, idemKey, { invoiceId: invoice.id }, user.id, idemScope, 86400);

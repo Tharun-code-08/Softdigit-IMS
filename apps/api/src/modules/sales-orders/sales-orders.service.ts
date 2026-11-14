@@ -13,6 +13,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { asMoney, roundMoney } from '../../common/utils/money';
+import { baseCurrencyForShop, normalizeCurrencyCode } from '../../common/utils/base-currency';
 import { resolveGstSupplyType } from '../../common/utils/gst-supply-type';
 import { computeSalesOrderLineTotals } from '../../common/utils/sales-order-gst';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
@@ -229,6 +230,8 @@ export class SalesOrdersService {
         date: orderDate,
       });
 
+      // Explicit currency: the column defaults to USD, which is wrong for an INR tenant.
+      const currency = normalizeCurrencyCode(dto.currency) ?? (await baseCurrencyForShop(tx, shopId));
       const created = await tx.salesOrderHeader.create({
         data: {
           customFields: customFieldsInput(dto.customFields),
@@ -240,7 +243,7 @@ export class SalesOrdersService {
           status: SalesOrderStatus.DRAFT,
           fulfillmentStatus: FulfillmentStatus.NONE,
           remarks: dto.remarks ?? null,
-          currency: dto.currency ?? 'USD',
+          currency,
           fxRateUsed: dto.fxRateUsed != null ? new Prisma.Decimal(dto.fxRateUsed) : null,
           discountAmount: totalDiscount,
           taxAmount: totalTax,

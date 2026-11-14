@@ -16,6 +16,7 @@ import { EmailNotificationsService } from '../email-notifications/email-notifica
 import { salesQuotationDefaults } from '../email-notifications/email-notifications.outbound';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import type { DocumentEmailSendResult } from '../document-email/document-email.types';
+import { baseCurrencyForShop } from '../../common/utils/base-currency';
 
 @Injectable()
 export class SalesQuotationsService {
@@ -414,6 +415,8 @@ export class SalesQuotationsService {
           customerId: row.customerId,
           shopId: row.shopId,
           status: SalesOrderStatus.DRAFT,
+          // Explicit currency: the column defaults to USD, which is wrong for an INR tenant.
+          currency: await baseCurrencyForShop(tx, row.shopId),
           remarks: row.remarks ? `From ${row.quoteNumber}: ${row.remarks}` : `From ${row.quoteNumber}`,
           totalValue: row.totalValue,
           createdById: user.id,

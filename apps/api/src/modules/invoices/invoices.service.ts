@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { asMoney, assertNonNegativeMoney, roundMoney } from '../../common/utils/money';
+import { baseCurrencyForShop } from '../../common/utils/base-currency';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { tryGetIdempotentResult, trySetIdempotentResult } from '../../common/utils/idempotency';
 import { AuditService } from '../audit/audit.service';
@@ -163,6 +164,9 @@ export class InvoicesService {
           date: invoiceDate,
         }));
 
+      // An invoice is in its sales order's currency, or else the tenant's base
+      // currency (the column defaults to USD, which is wrong for an INR tenant).
+      const currency = orderTax?.currency ?? (await baseCurrencyForShop(tx, shopId));
       const invoice = await tx.invoiceHeader.create({
         data: {
           customFields: customFieldsInput(dto.customFields),
@@ -174,6 +178,7 @@ export class InvoicesService {
           status: InvoiceStatus.ISSUED,
           totalValue,
           ...(orderTax ?? {}),
+          currency,
           paidValue: new Prisma.Decimal(0),
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
           remarks: dto.remarks ?? null,
