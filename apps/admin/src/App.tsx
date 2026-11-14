@@ -14,6 +14,8 @@ import { TenantDetailPage } from '@/pages/TenantDetailPage';
 import { TenantsPage } from '@/pages/TenantsPage';
 import { UsagePage } from '@/pages/UsagePage';
 import { NoisyTenantsPage } from '@/pages/NoisyTenantsPage';
+import { ApprovalChainPage, PolicyRulesPage } from '@/pages/WorkflowPolicyPage';
+import { FeatureFlagsPage } from '@/pages/FeatureFlagsPage';
 
 export function App() {
   return (
@@ -33,6 +35,9 @@ export function App() {
             <Route path="versions" element={<VersionsPage />} />
             <Route path="effective" element={<EffectivePage />} />
             <Route path="usage" element={<UsagePage />} />
+            <Route path="approval-chain" element={<ApprovalChainPage />} />
+            <Route path="policies" element={<PolicyRulesPage />} />
+            <Route path="features" element={<FeatureFlagsPage />} />
           </Route>
         </Route>
       </Route>
