@@ -1,0 +1,64 @@
+import { Input } from '@/components/ui/input';
+import { formatAmount } from '@/hooks/accounting/use-journal-entries';
+import type { OutstandingDocument } from '@/hooks/accounting/use-payment-entries';
+import { formatDate } from './AccountingHomePage';
+
+const cell = 'px-3 py-1.5 text-right tabular-nums';
+
+/** A party's open invoices or bills with an amount to allocate to each. */
+export function AllocationTable({
+  documents,
+  amounts,
+  onChange,
+  disabled = false,
+}: {
+  documents: OutstandingDocument[];
+  amounts: Record<string, string>;
+  onChange: (documentId: string, value: string) => void;
+  disabled?: boolean;
+}) {
+  if (documents.length === 0) {
+    return <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">Nothing open to allocate to.</p>;
+  }
+  const label = documents[0].documentType === 'INVOICE' ? 'Invoice' : 'Bill';
+  return (
+    <div className="overflow-x-auto rounded-xl border border-border bg-card">
+      <table className="w-full min-w-[32rem] text-sm" data-testid="allocation-table">
+        <thead className="border-b border-border text-xs text-muted-foreground">
+          <tr>
+            <th className="px-3 py-2 text-left font-medium">{label}</th>
+            <th className="px-3 py-2 text-left font-medium">Date</th>
+            <th className="px-3 py-2 text-right font-medium">Total</th>
+            <th className="px-3 py-2 text-right font-medium">Open</th>
+            <th className="w-36 px-3 py-2 text-right font-medium">Allocate</th>
+          </tr>
+        </thead>
+        <tbody>
+          {documents.map((doc) => {
+            const value = amounts[doc.documentId] ?? '';
+            const over = Number(value) > Number(doc.open);
+            return (
+              <tr key={doc.documentId} className="border-b border-border/60 last:border-0">
+                <td className="px-3 py-1.5 font-mono text-xs">{doc.documentNumber}</td>
+                <td className="px-3 py-1.5">{formatDate(doc.date)}</td>
+                <td className={cell}>{formatAmount(doc.total)}</td>
+                <td className={cell}>{formatAmount(doc.open)}</td>
+                <td className="px-3 py-1">
+                  <Input
+                    aria-label={`Allocate to ${doc.documentNumber}`}
+                    inputMode="decimal"
+                    className="h-8 text-right tabular-nums"
+                    value={value}
+                    disabled={disabled}
+                    aria-invalid={over || undefined}
+                    onChange={(e) => onChange(doc.documentId, e.target.value.replace(/[^0-9.]/g, ''))}
+                  />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

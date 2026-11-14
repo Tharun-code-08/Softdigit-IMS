@@ -1,0 +1,121 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { PageHeader } from '@/components/shared/page-header';
+import { Button } from '@/components/ui/button';
+import { formatAmount } from '@/hooks/accounting/use-journal-entries';
+import { type PaymentEntryStatus, type PaymentEntryType, usePaymentEntries } from '@/hooks/accounting/use-payment-entries';
+import { cn } from '@/lib/cn';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
+import { formatDate } from './AccountingHomePage';
+
+export const PAYMENT_STATUS_LABEL: Record<PaymentEntryStatus, string> = {
+  PENDING_APPROVAL: 'Waiting for approval',
+  SUBMITTED: 'Posted',
+  REJECTED: 'Rejected',
+  CANCELLED: 'Cancelled',
+};
+export const PAYMENT_STATUS_CLASS: Record<PaymentEntryStatus, string> = {
+  PENDING_APPROVAL: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
+  SUBMITTED: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
+  REJECTED: 'bg-slate-100 text-slate-700 dark:bg-muted dark:text-slate-300',
+  CANCELLED: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300',
+};
+
+const TYPES: { value: PaymentEntryType | undefined; label: string }[] = [
+  { value: undefined, label: 'All' },
+  { value: 'RECEIVE', label: 'Received' },
+  { value: 'PAY', label: 'Paid' },
+];
+
+const pill = (active: boolean) =>
+  cn('rounded-full border px-3 py-1 text-sm transition-colors', active ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card hover:bg-accent');
+
+/** Payment entries, newest first: money received from customers and paid to suppliers, with what is still unallocated. */
+export function PaymentEntriesPage() {
+  const [paymentType, setPaymentType] = useState<PaymentEntryType | undefined>(undefined);
+  const [unallocatedOnly, setUnallocatedOnly] = useState(false);
+  const { data: entries, isLoading, isError } = usePaymentEntries({ paymentType });
+  const canPost = hasPermission(useAuthStore((s) => s.user), 'accounting:post');
+  const shown = unallocatedOnly ? (entries ?? []).filter((e) => Number(e.unallocated) > 0) : entries ?? [];
+
+  return (
+    <div>
+      <PageHeader title="Payment entries" description="Money received and paid, allocated to invoices and bills; what is left is an advance">
+        {canPost ? (
+          <div className="flex flex-wrap gap-2">
+            <Button asChild>
+              <Link to="/accounting/payment-entries/new?type=RECEIVE">Receive payment</Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link to="/accounting/payment-entries/new?type=PAY">Pay supplier</Link>
+            </Button>
+          </div>
+        ) : null}
+      </PageHeader>
+
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by kind">
+          {TYPES.map((t) => (
+            <button key={t.label} type="button" aria-pressed={paymentType === t.value} onClick={() => setPaymentType(t.value)} className={pill(paymentType === t.value)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <button type="button" aria-pressed={unallocatedOnly} onClick={() => setUnallocatedOnly((v) => !v)} className={pill(unallocatedOnly)}>
+          With money left to allocate
+        </button>
+      </div>
+
+      {isError ? (
+        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+          Could not load the payment entries. Payment entries need active books.
+        </p>
+      ) : isLoading ? (
+        <div className="h-48 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading payment entries" />
+      ) : shown.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No payment entries here yet.</p>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+          <table className="w-full min-w-[48rem] text-sm">
+            <thead className="border-b border-border text-left text-xs text-muted-foreground">
+              <tr>
+                <th className="px-4 py-2 font-medium">Number</th>
+                <th className="px-4 py-2 font-medium">Date</th>
+                <th className="px-4 py-2 font-medium">Party</th>
+                <th className="px-4 py-2 font-medium">Method</th>
+                <th className="px-4 py-2 text-right font-medium">Amount</th>
+                <th className="px-4 py-2 text-right font-medium">Unallocated</th>
+                <th className="px-4 py-2 font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((entry) => (
+                <tr key={entry.id} className="border-b border-border/60 last:border-0">
+                  <td className="px-4 py-2">
+                    <Link to={`/accounting/payment-entries/${entry.id}`} className="font-mono text-xs hover:underline">
+                      {entry.entryNumber}
+                    </Link>
+                  </td>
+                  <td className="px-4 py-2">{formatDate(entry.postingDate)}</td>
+                  <td className="px-4 py-2">
+                    <span className="mr-1 text-xs text-muted-foreground">{entry.paymentType === 'RECEIVE' ? 'From' : 'To'}</span>
+                    {entry.partyName}
+                  </td>
+                  <td className="px-4 py-2">{entry.method}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{formatAmount(entry.amount)}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{formatAmount(entry.unallocated, true)}</td>
+                  <td className="px-4 py-2">
+                    <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', PAYMENT_STATUS_CLASS[entry.status])}>{PAYMENT_STATUS_LABEL[entry.status]}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default PaymentEntriesPage;

@@ -9,6 +9,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { BooksReadiness } from './BooksReadiness';
+import { ApprovalLimitsCard } from './ApprovalLimitsCard';
 import { LedgerHealthCard } from './LedgerHealthCard';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -71,6 +72,7 @@ export function AccountingHomePage() {
 
           {status.books === 'SETTING_UP' ? <BooksReadiness canAdminister={canAdminister} /> : null}
           {status.books === 'ACTIVE' ? <LedgerHealthCard canRun={canAdminister} /> : null}
+          {status.books === 'ACTIVE' ? <ApprovalLimitsCard status={status} canEdit={canAdminister} /> : null}
 
           {status.books === 'NOT_SET_UP' ? (
             <EmptyState
@@ -109,6 +111,12 @@ export function AccountingHomePage() {
                 <p className="font-semibold">Journal entries</p>
                 <p className="text-sm text-muted-foreground">Manual postings, with approval above a threshold</p>
               </Link>
+              {status.books === 'ACTIVE' ? (
+                <Link to="/accounting/payment-entries" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                  <p className="font-semibold">Payment entries</p>
+                  <p className="text-sm text-muted-foreground">Money received and paid, advances and allocations</p>
+                </Link>
+              ) : null}
               <Link to="/accounting/reports/trial-balance" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                 <p className="font-semibold">Trial balance</p>
                 <p className="text-sm text-muted-foreground">Every account's balance; debits equal credits</p>

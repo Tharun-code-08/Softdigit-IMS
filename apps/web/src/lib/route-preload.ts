@@ -50,6 +50,7 @@ const importers: Record<string, () => Promise<unknown>> = {
   '/accounting/reports/profit-and-loss': () => import('@/pages/accounting/ProfitAndLossPage'),
   '/accounting/reports/balance-sheet': () => import('@/pages/accounting/BalanceSheetPage'),
   '/accounting/reports/cash-flow': () => import('@/pages/accounting/CashFlowPage'),
+  '/accounting/payment-entries': () => import('@/pages/accounting/PaymentEntriesPage'),
   '/accounting/opening-balances': () => import('@/pages/accounting/OpeningBalancesPage'),
   '/stock-transfers': () => import('@/pages/StockTransfersPage'),
   '/warehouse': () => import('@/pages/WarehousePage'),
