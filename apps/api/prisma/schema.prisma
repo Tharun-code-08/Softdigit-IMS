@@ -533,6 +533,9 @@ model Company {
   paymentSchedules        PaymentSchedule[]
   partyFinanceProfiles    PartyFinanceProfile[]
   modesOfPayment          ModeOfPayment[]
+  statementRuns           StatementRun[]
+  statementRunItems       StatementRunItem[]
+  paymentRequests         PaymentRequest[]
   journalEntryItems  JournalEntryItem[]
 
   @@map("companies")
@@ -2810,6 +2813,7 @@ model InvoiceHeader {
   items           InvoiceItem[]
   againstInvoice  InvoiceHeader?    @relation("DebitNotes", fields: [againstInvoiceId], references: [id], onDelete: NoAction)
   debitNotes      InvoiceHeader[]   @relation("DebitNotes")
+  paymentRequests PaymentRequest[]
 
   @@unique([shopId, invoiceNumber])
   @@index([shopId, invoiceDate])
@@ -6163,6 +6167,65 @@ model PaymentEntryAllocation {
   @@index([paymentEntryId])
   @@index([companyId, documentType, documentId])
   @@map("payment_entry_allocations")
+}
+
+/// Customer statements for a period, made and emailed in one go.
+model StatementRun {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  periodFrom  DateTime @map("period_from") @db.Date
+  periodTo    DateTime @map("period_to") @db.Date
+  sent        Int      @default(0)
+  skipped     Int      @default(0)
+  failed      Int      @default(0)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById String?  @map("created_by") @db.Uuid
+
+  company Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  items   StatementRunItem[]
+
+  @@index([companyId, createdAt])
+  @@map("statement_runs")
+}
+
+/// What a statement run did for one customer: SENT, SKIPPED (no email, nothing owed) or FAILED.
+model StatementRunItem {
+  id             String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId      String  @map("company_id") @db.Uuid
+  runId          String  @map("run_id") @db.Uuid
+  customerId     String  @map("customer_id") @db.Uuid
+  closingBalance Decimal @map("closing_balance") @db.Decimal(14, 2)
+  recipient      String?
+  status         String
+  detail         String?
+
+  company Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  run     StatementRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId])
+  @@map("statement_run_items")
+}
+
+/// An email asking a customer to pay an invoice; paid once the invoice is.
+model PaymentRequest {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId   String    @map("company_id") @db.Uuid
+  invoiceId   String    @map("invoice_id") @db.Uuid
+  amount      Decimal   @db.Decimal(14, 2)
+  recipient   String
+  message     String?
+  /// OPEN or CANCELLED; PAID is read from the invoice.
+  status      String    @default("OPEN")
+  sentAt      DateTime  @default(now()) @map("sent_at") @db.Timestamptz(6)
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  createdById String?   @map("created_by") @db.Uuid
+
+  company Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoice InvoiceHeader @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, sentAt])
+  @@index([invoiceId])
+  @@map("payment_requests")
 }
 
 /// How far a company's balance snapshots reach: every ledger line with seq up to throughSeq.

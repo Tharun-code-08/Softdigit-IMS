@@ -79,6 +79,7 @@ export class InvoicesService {
         status: true,
         totalValue: true,
         paidValue: true,
+        creditedValue: true,
         salesOrderId: true,
         kind: true,
         againstInvoiceId: true,

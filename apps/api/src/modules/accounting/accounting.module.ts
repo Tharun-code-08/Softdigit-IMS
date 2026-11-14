@@ -30,6 +30,9 @@ import { PaymentEntriesController } from './payment-entries/payment-entries.cont
 import { PaymentEntryApprovalHandler } from './payment-entries/payment-entry-approval.handler';
 import { PaymentEntryService } from './payment-entries/payment-entry.service';
 import { TermsController } from './terms/terms.controller';
+import { CollectionsController } from './collections/collections.controller';
+import { CollectionsService } from './collections/collections.service';
+import { StatementsModule } from '../statements/statements.module';
 import { TermsService } from './terms/terms.service';
 
 /**
@@ -38,7 +41,7 @@ import { TermsService } from './terms/terms.service';
  * books post nothing until a company activates them.
  */
 @Module({
-  imports: [PrismaModule, AuditModule, ApprovalsModule, StockModule, AccountingPostingModule, BullModule.registerQueue({ name: LEDGER_HEALTH_QUEUE })],
+  imports: [PrismaModule, AuditModule, ApprovalsModule, StockModule, StatementsModule, AccountingPostingModule, BullModule.registerQueue({ name: LEDGER_HEALTH_QUEUE })],
   controllers: [
     AccountingController,
     JournalEntriesController,
@@ -47,10 +50,12 @@ import { TermsService } from './terms/terms.service';
     LedgerHealthController,
     PaymentEntriesController,
     TermsController,
+    CollectionsController,
   ],
   providers: [
     PaymentEntryService,
     TermsService,
+    CollectionsService,
     PaymentEntryApprovalHandler,
     OpeningBalancesService,
     LedgerHealthService,

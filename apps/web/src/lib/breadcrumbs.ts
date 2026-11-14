@@ -364,6 +364,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Money received and paid, and what is left to allocate.',
   },
   {
+    path: '/accounting/collections',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Statements and payment requests' }],
+    subtitle: () => 'Send statements and ask customers to pay.',
+  },
+  {
     path: '/accounting/reports/aging',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Aging' }],
     subtitle: () => 'Open invoices and bills by how overdue they are.',
