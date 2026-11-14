@@ -1,6 +1,7 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiPropertyOptional, ApiTags, ApiProperty } from '@nestjs/swagger';
-import { IsIn, IsISO8601, IsOptional, IsUUID } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsIn, IsISO8601, IsOptional, IsString, IsUUID, Matches } from 'class-validator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
@@ -9,6 +10,8 @@ import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { AccountingReportsService } from './accounting-reports.service';
 import { FinancialStatementsService } from './financial-statements.service';
 import { PERIODICITIES, type Periodicity } from './statement-builders';
+import type { AgingBasis } from './aging-rules';
+import { type AgingSide, PartyReportsService } from './party-reports.service';
 
 export class ReportRangeDto {
   @ApiPropertyOptional({ example: '2026-04-01', description: 'Defaults to the start of the current fiscal year' })
@@ -42,6 +45,60 @@ export class ProfitAndLossQueryDto extends BalanceSheetQueryDto {
   shopId?: string;
 }
 
+export class AgingQueryDto {
+  @ApiProperty({ enum: ['RECEIVABLE', 'PAYABLE'] })
+  @IsIn(['RECEIVABLE', 'PAYABLE'])
+  side!: AgingSide;
+
+  @ApiPropertyOptional({ enum: ['DUE_DATE', 'POSTING_DATE'], default: 'DUE_DATE' })
+  @IsOptional()
+  @IsIn(['DUE_DATE', 'POSTING_DATE'])
+  basis?: AgingBasis;
+
+  @ApiPropertyOptional({ example: '30,60,90,120', description: "Bucket boundaries in days; defaults to the company's" })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+(,\d+)*$/)
+  buckets?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  shopId?: string;
+
+  @ApiPropertyOptional({ description: 'Only this customer or supplier' })
+  @IsOptional()
+  @IsUUID()
+  partyId?: string;
+
+  @ApiPropertyOptional({ description: 'Include each open document' })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true' || value === '1')
+  @IsBoolean()
+  detail?: boolean;
+}
+
+export class PartySummaryQueryDto extends ReportRangeDto {
+  @ApiProperty({ enum: ['RECEIVABLE', 'PAYABLE'] })
+  @IsIn(['RECEIVABLE', 'PAYABLE'])
+  side!: AgingSide;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  shopId?: string;
+}
+
+export class PartyLedgerQueryDto extends ReportRangeDto {
+  @ApiProperty({ enum: ['CUSTOMER', 'SUPPLIER'] })
+  @IsIn(['CUSTOMER', 'SUPPLIER'])
+  partyType!: 'CUSTOMER' | 'SUPPLIER';
+
+  @ApiProperty()
+  @IsUUID()
+  partyId!: string;
+}
+
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
@@ -50,7 +107,29 @@ export class AccountingReportsController {
   constructor(
     private readonly reports: AccountingReportsService,
     private readonly statements: FinancialStatementsService,
+    private readonly parties: PartyReportsService,
   ) {}
+
+  @RequirePermission('accounting:report')
+  @Get('aging')
+  @ApiOperation({ summary: 'Receivable or payable aging: open documents per party in age buckets, with unallocated credit' })
+  aging(@CurrentUser() user: RequestUser, @Query() query: AgingQueryDto) {
+    return this.parties.aging(requireCompanyId(user), query);
+  }
+
+  @RequirePermission('accounting:report')
+  @Get('party-summary')
+  @ApiOperation({ summary: 'Customer or supplier balances from the ledger: opening, charged, settled, closing' })
+  partySummary(@CurrentUser() user: RequestUser, @Query() query: PartySummaryQueryDto) {
+    return this.parties.partySummary(requireCompanyId(user), query);
+  }
+
+  @RequirePermission('accounting:report')
+  @Get('party-ledger')
+  @ApiOperation({ summary: "One customer's or supplier's ledger with a running balance" })
+  partyLedger(@CurrentUser() user: RequestUser, @Query() query: PartyLedgerQueryDto) {
+    return this.parties.partyLedger(requireCompanyId(user), query);
+  }
 
   @RequirePermission('accounting:report')
   @Get('profit-and-loss')

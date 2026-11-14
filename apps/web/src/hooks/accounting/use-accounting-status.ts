@@ -20,6 +20,7 @@ export type AccountingStatus = {
   defaultSupplierTermsId: string | null;
   /** A bill from a goods receipt may come to at most this % more than the receipt. */
   overBillingPercent: string;
+  agingBuckets?: number[];
   /** The first day the books cover, once they are active. */
   booksStartDate: string | null;
   pan: string | null;

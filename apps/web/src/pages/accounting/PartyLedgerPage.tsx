@@ -1,0 +1,104 @@
+import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { PageHeader } from '@/components/shared/page-header';
+import { formatAmount } from '@/hooks/accounting/use-journal-entries';
+import { SOURCE_LABEL, usePartyLedger } from '@/hooks/accounting/use-party-reports';
+import { useCustomers } from '@/hooks/use-customers';
+import { useSuppliers } from '@/hooks/use-suppliers';
+import { cn } from '@/lib/cn';
+import { formatDate } from './AccountingHomePage';
+import { drCr } from './GeneralLedgerPage';
+import { selectClass, StatementFilterBar, StatementState } from './StatementTable';
+
+const cell = 'px-3 py-1.5 text-right tabular-nums';
+
+/** One customer's or supplier's ledger: every invoice, bill, payment, note and journal on their account, with a running balance. */
+export function PartyLedgerPage() {
+  const [params, setParams] = useSearchParams();
+  const partyType = params.get('partyType') === 'SUPPLIER' ? 'SUPPLIER' : 'CUSTOMER';
+  const partyId = params.get('partyId') ?? '';
+  const [from, setFrom] = useState(() => params.get('from') ?? '');
+  const [to, setTo] = useState(() => params.get('to') ?? '');
+  const customers = useCustomers(undefined, { fetchAll: true });
+  const { data: suppliers } = useSuppliers();
+  const { data: ledger, isLoading, isError } = usePartyLedger({ partyType, partyId, from, to });
+  const parties = partyType === 'CUSTOMER' ? (customers.data ?? []).map((c) => ({ id: c.id, name: c.customerName })) : (suppliers ?? []).map((s) => ({ id: s.id, name: s.supplierName }));
+
+  return (
+    <div>
+      <PageHeader title={ledger ? ledger.partyName : 'Party ledger'} description="Every posting to the customer's or supplier's account, with a running balance" />
+      <div className="mb-3 flex flex-wrap items-end gap-3">
+        <label className="space-y-1 text-sm">
+          <span className="block text-xs font-medium text-muted-foreground">Kind</span>
+          <select aria-label="Kind" className={cn(selectClass, 'w-36')} value={partyType} onChange={(e) => setParams({ partyType: e.target.value }, { replace: true })}>
+            <option value="CUSTOMER">Customer</option>
+            <option value="SUPPLIER">Supplier</option>
+          </select>
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className="block text-xs font-medium text-muted-foreground">{partyType === 'CUSTOMER' ? 'Customer' : 'Supplier'}</span>
+          <select aria-label="Party" className={cn(selectClass, 'w-64')} value={partyId} onChange={(e) => setParams(e.target.value ? { partyType, partyId: e.target.value } : { partyType }, { replace: true })}>
+            <option value="">Choose…</option>
+            {parties.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <StatementFilterBar from={from} to={to} onFrom={setFrom} onTo={setTo} range={ledger} />
+
+      {!partyId ? (
+        <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Choose a customer or supplier.</p>
+      ) : isError || isLoading || !ledger ? (
+        <StatementState isError={isError} isLoading={isLoading || !ledger} what="ledger" />
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+          <table className="w-full min-w-[44rem] text-sm" data-testid="party-ledger">
+            <thead className="border-b border-border text-xs text-muted-foreground">
+              <tr>
+                <th className="px-3 py-2 text-left font-medium">Date</th>
+                <th className="px-3 py-2 text-left font-medium">Document</th>
+                <th className="px-3 py-2 text-right font-medium">Debit</th>
+                <th className="px-3 py-2 text-right font-medium">Credit</th>
+                <th className="px-3 py-2 text-right font-medium">Balance</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="border-b border-border/60 text-muted-foreground">
+                <td className="px-3 py-1.5" colSpan={4}>
+                  Opening balance
+                </td>
+                <td className={cell}>{drCr(ledger.openingBalance)}</td>
+              </tr>
+              {ledger.lines.map((line) => (
+                <tr key={line.entryId} className="border-b border-border/60 last:border-0">
+                  <td className="px-3 py-1.5">{formatDate(line.postingDate)}</td>
+                  <td className="px-3 py-1.5">
+                    <span className="text-xs text-muted-foreground">{SOURCE_LABEL[line.sourceType] ?? line.sourceType}</span> <span className="font-mono text-xs">{line.reference ?? ''}</span>
+                  </td>
+                  <td className={cell}>{formatAmount(line.debit, true)}</td>
+                  <td className={cell}>{formatAmount(line.credit, true)}</td>
+                  <td className={cell}>{drCr(line.balance)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="border-t border-border bg-muted/30 font-semibold" data-testid="party-ledger-totals">
+              <tr>
+                <td className="px-3 py-2" colSpan={2}>
+                  Closing balance
+                </td>
+                <td className={cell}>{formatAmount(ledger.totals.debit)}</td>
+                <td className={cell}>{formatAmount(ledger.totals.credit)}</td>
+                <td className={cell}>{drCr(ledger.closingBalance)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default PartyLedgerPage;
