@@ -86,6 +86,7 @@ function makePrisma() {
   } as unknown as {
     user: {
       findUnique: Mock;
+      findUniqueOrThrow: Mock;
     };
     authChallenge: {
       updateMany: Mock;
