@@ -18,11 +18,11 @@ describe('PosService', () => {
     };
     const prisma: any = { $transaction: jest.fn((work: any) => work(tx)) };
     const stock: any = { resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(10)), postMovementOnce: jest.fn() };
-    const valuation: any = { postOutflow: jest.fn().mockResolvedValue({ totalCost: new Prisma.Decimal(50), unitCost: new Prisma.Decimal(50), replayed: false }) };
+    const valuation: any = { postOutflow: jest.fn().mockResolvedValue({ movement: { id: 'm1', value: new Prisma.Decimal(50) }, totalCost: new Prisma.Decimal(50), unitCost: new Prisma.Decimal(50), replayed: false }) };
     const numbers: any = { nextConfiguredShopScopedNumber: jest.fn().mockResolvedValue('SO-1'), nextConfiguredNumber: jest.fn().mockResolvedValue('RCPT-N').mockResolvedValueOnce('INV-1').mockResolvedValueOnce('RCPT-1') };
     const audit: any = { logTenant: jest.fn() };
     const subscriptions: any = { assertFeatureForShop: jest.fn() };
-    return { service: new PosService(prisma, stock, valuation, numbers, audit, subscriptions), tx, prisma, stock, valuation, audit };
+    return { service: new PosService(prisma, stock, valuation, numbers, audit, subscriptions, { post: jest.fn().mockResolvedValue(null) } as never), tx, prisma, stock, valuation, audit };
   }
 
   it('creates a GST sale, one stock issue, invoice and payment atomically', async () => {

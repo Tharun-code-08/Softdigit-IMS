@@ -21,6 +21,7 @@ import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
+import { StockVoucherService } from '../accounting/posting/stock-voucher.service';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { tryGetIdempotentResult, trySetIdempotentResult } from '../../common/utils/idempotency';
 import { CreateSalesOrderDto, CreateSalesOrderItemDto } from './dto/create-sales-order.dto';
@@ -56,6 +57,7 @@ export class SalesOrdersService {
     private readonly subscriptions: SubscriptionService,
     private readonly emailNotifications: EmailNotificationsService,
     private readonly documentEmail: DocumentEmailService,
+    private readonly stockVouchers: StockVoucherService,
   ) {}
 
   async list(user: RequestUser, query: SalesOrderListQuery = {}) {
@@ -676,7 +678,7 @@ export class SalesOrdersService {
 
       // The ledger row carries the cost consumed (COGS), never the sales
       // price: a product with no cost yet ships at zero cost.
-      await this.valuation.postOutflow(tx, {
+      const shipped = await this.valuation.postOutflow(tx, {
         type: TransactionType.GOODS_ISSUE,
         ref: so.soNumber,
         date: new Date(),
@@ -692,6 +694,22 @@ export class SalesOrdersService {
         // retries with the same payload short-circuit on the unique index.
         idempotencyKey: `so-fulfill:${so.id}:${item.id}:${item.shippedQty.toString()}`,
         userId: user.id,
+      });
+      // Books active: Dr Cost of Goods Sold / Cr Stock In Hand at the cost that left. One voucher per shipment,
+      // keyed by its stock ledger row, so a replayed shipment posts nothing twice.
+      const cost = shipped.movement.value ?? new Prisma.Decimal(0);
+      await this.stockVouchers.post(tx, {
+        shopId: so.shopId,
+        sourceType: 'SALES_ORDER_SHIPMENT',
+        sourceId: shipped.movement.id,
+        sourceEvent: 'POST',
+        reference: so.soNumber,
+        description: `Cost of goods shipped on ${so.soNumber}`,
+        createdById: user.id,
+        lines: [
+          { key: 'cost_of_goods_sold', shopId: so.shopId, amount: cost },
+          { key: 'stock_in_hand', shopId: so.shopId, amount: cost.neg() },
+        ],
       });
 
       // Recompute header fulfillmentStatus from line totals.

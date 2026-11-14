@@ -29,6 +29,7 @@ import { assertShopScope, requireCompanyId, shopListWhere } from '../../common/u
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
+import { StockVoucherService } from '../accounting/posting/stock-voucher.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { ApplyCreditNoteDto } from './dto/apply-credit-note.dto';
@@ -145,6 +146,7 @@ export class ReturnsService {
     private readonly documentEmail: DocumentEmailService,
     private readonly modules: ModuleAccessService,
     private readonly outbox: OutboxService,
+    private readonly stockVouchers: StockVoucherService,
   ) {}
 
   // -- Customer returns -----------------------------------------------------
@@ -379,10 +381,12 @@ export class ReturnsService {
         throw new ConflictException('Customer return state changed concurrently');
       }
 
+      let returnedValue = new Prisma.Decimal(0);
+      let writtenOffValue = new Prisma.Decimal(0);
       for (const line of ret.items) {
         // Returned goods come back at what they cost, not at the selling price.
         const unitCost = await this.returnUnitCost(tx, ret.shopId, line.productId);
-        await this.valuation.postInflow(tx, {
+        const back = await this.valuation.postInflow(tx, {
           type: TransactionType.GOODS_RECEIPT,
           ref: ret.returnNumber,
           date: ret.returnDate,
@@ -398,10 +402,30 @@ export class ReturnsService {
           idempotencyKey: `cust-ret:${ret.id}:${line.id}`,
           userId: user.id,
         });
+        returnedValue = returnedValue.add(back.movement.value ?? 0);
         if (line.condition === ReturnCondition.DAMAGED) {
-          await this.writeOffDamagedReturnLine(tx, ret, line, method, user.id);
+          const writtenOff = await this.writeOffDamagedReturnLine(tx, ret, line, method, user.id);
+          writtenOffValue = writtenOffValue.add(writtenOff.value);
         }
       }
+      // Books active: the stock comes back at cost against cost of goods sold (Dr Stock In Hand / Cr Cost of
+      // Goods Sold); damaged lines then leave to Stock Damage. The credit note's sales side posts in a later phase.
+      await this.stockVouchers.post(tx, {
+        shopId: ret.shopId,
+        sourceType: 'CUSTOMER_RETURN',
+        sourceId: ret.id,
+        sourceEvent: 'POST',
+        postingDate: ret.returnDate,
+        reference: ret.returnNumber,
+        description: `Customer return ${ret.returnNumber}: stock back at cost`,
+        createdById: user.id,
+        lines: [
+          { key: 'stock_in_hand', shopId: ret.shopId, amount: returnedValue },
+          { key: 'cost_of_goods_sold', shopId: ret.shopId, amount: returnedValue.neg() },
+          { key: 'stock_damage', shopId: ret.shopId, amount: writtenOffValue },
+          { key: 'stock_in_hand', shopId: ret.shopId, amount: writtenOffValue.neg() },
+        ],
+      });
 
       const creditNumber = await this.numbers.nextConfiguredNumber(tx, {
         shopId: ret.shopId,
@@ -516,7 +540,7 @@ export class ReturnsService {
         createdById: userId,
       },
     });
-    await this.valuation.postOutflow(tx, {
+    const out = await this.valuation.postOutflow(tx, {
       type: TransactionType.DAMAGE,
       ref: damageNumber,
       date: ret.returnDate,
@@ -531,7 +555,8 @@ export class ReturnsService {
       idempotencyKey: `cust-ret-dm:${ret.id}:${line.id}`,
       userId,
     });
-    return damaged;
+    /** `value`: the cost written off, which the return's voucher posts to Stock Damage. */
+    return { damaged, value: out.movement.value ?? new Prisma.Decimal(0) };
   }
 
   // -- Supplier returns -----------------------------------------------------

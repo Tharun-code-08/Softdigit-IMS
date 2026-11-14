@@ -13,6 +13,7 @@ import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
+import { StockVoucherService } from '../accounting/posting/stock-voucher.service';
 import { SubscriptionService } from '../billing/subscription.service';
 import type { CompletePosSaleDto } from './dto/complete-pos-sale.dto';
 
@@ -25,6 +26,7 @@ export class PosService {
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
     private readonly subscriptions: SubscriptionService,
+    private readonly stockVouchers: StockVoucherService,
   ) {}
 
   async completeSale(user: RequestUser, dto: CompletePosSaleDto) {
@@ -125,12 +127,29 @@ export class PosService {
       const order = { ...header, items };
 
       const costingMethod = shop.costingMethod ?? CostingMethod.AVERAGE;
+      let costOfSale = new Prisma.Decimal(0);
       for (let i = 0; i < lines.length; i += 1) {
         const line = lines[i];
         const item = items[i];
         // Stock leaves at cost (COGS); a product with no cost yet goes out at zero, never at the selling price.
-        await this.valuation.postOutflow(tx, { type: TransactionType.GOODS_ISSUE, ref: soNumber, date: saleDate, shopId, productId: line.product.id, qty: line.computed.quantity, method: costingMethod, remarks: 'POS sale', sourceType: 'POS_SALE', sourceId: order.id, sourceLineId: item.id, idempotencyKey: `pos:${order.id}:${item.id}`, userId: user.id });
+        const out = await this.valuation.postOutflow(tx, { type: TransactionType.GOODS_ISSUE, ref: soNumber, date: saleDate, shopId, productId: line.product.id, qty: line.computed.quantity, method: costingMethod, remarks: 'POS sale', sourceType: 'POS_SALE', sourceId: order.id, sourceLineId: item.id, idempotencyKey: `pos:${order.id}:${item.id}`, userId: user.id });
+        costOfSale = costOfSale.add(out.movement.value ?? 0);
       }
+      // Books active: Dr Cost of Goods Sold / Cr Stock In Hand for the sale's stock, at cost. (The sale itself, tax and
+      // payment post with the invoice and receipt in a later phase.)
+      await this.stockVouchers.post(tx, {
+        shopId,
+        sourceType: 'POS_SALE',
+        sourceId: order.id,
+        sourceEvent: 'COST_OF_SALES',
+        reference: soNumber,
+        description: `Cost of POS sale ${soNumber}`,
+        createdById: user.id,
+        lines: [
+          { key: 'cost_of_goods_sold', shopId, amount: costOfSale },
+          { key: 'stock_in_hand', shopId, amount: costOfSale.neg() },
+        ],
+      });
 
       const invoice = await tx.invoiceHeader.create({ data: { invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', createdById: user.id } });
       const payments = [] as Array<{ id: string; receiptNumber: string; amount: Prisma.Decimal; method: string | null }>;

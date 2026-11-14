@@ -27,7 +27,7 @@ function makeService(
   costingSvc = costing(),
 ) {
   const valuation = fakeStockValuation(stockSvc, costingSvc) as any;
-  return new SalesOrdersService(prisma, stockSvc, numbersSvc, auditSvc, valuation, subscriptions(), {} as any, {} as any);
+  return new SalesOrdersService(prisma, stockSvc, numbersSvc, auditSvc, valuation, subscriptions(), {} as any, {} as any, { post: jest.fn().mockResolvedValue(null) } as never);
 }
 
 function buildTx() {
