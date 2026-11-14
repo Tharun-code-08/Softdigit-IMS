@@ -7,7 +7,12 @@ describe('PosService', () => {
   function setup() {
     const tx: any = {
       idempotencyKey: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
-      shop: { findUnique: jest.fn().mockResolvedValue({ id: 'shop1', companyId: 'company1', taxId: null, costingMethod: 'AVERAGE' }) },
+      shop: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'shop1', companyId: 'company1', taxId: null, costingMethod: 'AVERAGE' }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'shop1', taxId: null, gstRegistration: null }),
+      },
+      taxRule: { findMany: jest.fn().mockResolvedValue([]) },
+      gstRegistration: { findFirst: jest.fn().mockResolvedValue(null) },
       tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ accountingCurrency: 'INR' }) },
       customer: { upsert: jest.fn().mockResolvedValue({ id: 'walkin', shopId: 'shop1', customerName: 'Walk-in customer', taxId: null, isActive: true }) },
       product: { findMany: jest.fn().mockResolvedValue([{ id: 'p1', productCode: 'SKU-1', description: 'Product', uom: 'UNIT', sellingPrice: 100, gstRate: 18, hsnCode: null, companyId: 'company1' }]) },

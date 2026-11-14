@@ -1,7 +1,8 @@
 import { GlPartyType, Prisma } from '@prisma/client';
 import { isInterStateSupply, resolveGstSupplyType } from '../../../common/utils/gst-supply-type';
 import { roundMoney } from '../../../common/utils/money';
-import type { VoucherLine } from './document-voucher.service';
+import type { TaxAccounts } from '../tax/document-tax';
+import type { AccountKey, VoucherLine } from './document-voucher.service';
 
 const ZERO = new Prisma.Decimal(0);
 const D = (v: Prisma.Decimal.Value | null | undefined) => new Prisma.Decimal(v ?? 0);
@@ -17,14 +18,20 @@ export function splitTax(taxAmount: Prisma.Decimal.Value, interState: boolean): 
   return { cgst, sgst: tax.sub(cgst), igst: ZERO, cess: ZERO };
 }
 
-/** Output-tax lines for a split (credits when sign is -1), plus the total. */
-function outputTax(shopId: string, split: GstSplit, sign: 1 | -1): { lines: VoucherLine[]; total: Prisma.Decimal } {
+/** A tax line on the document's template account for the component, else the default account. */
+export function taxLine(accounts: TaxAccounts | undefined, component: keyof TaxAccounts, key: AccountKey, shopId: string, amount: Prisma.Decimal): VoucherLine {
+  const accountId = accounts?.[component];
+  return accountId ? { accountId, shopId, amount } : { key, shopId, amount };
+}
+
+/** Output-tax lines for a split (credits when sign is -1), on the template's accounts where it has them, plus the total. */
+function outputTax(shopId: string, split: GstSplit, sign: 1 | -1, accounts?: TaxAccounts): { lines: VoucherLine[]; total: Prisma.Decimal } {
   const cess = split.cess ?? ZERO;
   const lines: VoucherLine[] = [
-    { key: 'output_cgst', shopId, amount: split.cgst.mul(sign) },
-    { key: 'output_sgst', shopId, amount: split.sgst.mul(sign) },
-    { key: 'output_igst', shopId, amount: split.igst.mul(sign) },
-    { key: 'output_cess', shopId, amount: cess.mul(sign) },
+    taxLine(accounts, 'CGST', 'output_cgst', shopId, split.cgst.mul(sign)),
+    taxLine(accounts, 'SGST', 'output_sgst', shopId, split.sgst.mul(sign)),
+    taxLine(accounts, 'IGST', 'output_igst', shopId, split.igst.mul(sign)),
+    taxLine(accounts, 'CESS', 'output_cess', shopId, cess.mul(sign)),
   ];
   return { lines, total: split.cgst.add(split.sgst).add(split.igst).add(cess) };
 }
@@ -61,10 +68,13 @@ export async function invoiceGst(
   return splitTax(invoice.taxAmount, isInterStateSupply(resolveGstSupplyType({ shopTaxId: shop?.taxId, customerTaxId: customer?.taxId })));
 }
 
-/** Invoice: Dr Debtors (customer, shop) total / Cr Output GST and Cess / Cr Sales for the rest. */
-export function invoiceLines(invoice: { shopId: string; customerId: string; totalValue: Prisma.Decimal.Value }, gst: GstSplit): VoucherLine[] {
+/**
+ * Invoice: Dr Debtors (customer, shop) total / Cr Output GST and Cess (on the
+ * accounts of the invoice's tax template, else the default ones) / Cr Sales for the rest.
+ */
+export function invoiceLines(invoice: { shopId: string; customerId: string; totalValue: Prisma.Decimal.Value }, gst: GstSplit, accounts?: TaxAccounts): VoucherLine[] {
   const total = roundMoney(D(invoice.totalValue));
-  const tax = outputTax(invoice.shopId, gst, -1);
+  const tax = outputTax(invoice.shopId, gst, -1, accounts);
   return [
     { key: 'debtors', shopId: invoice.shopId, amount: total, partyType: GlPartyType.CUSTOMER, partyId: invoice.customerId },
     ...tax.lines,
@@ -86,9 +96,9 @@ export function creditNoteLines(note: {
   sgstAmount: Prisma.Decimal.Value;
   igstAmount: Prisma.Decimal.Value;
   cessAmount?: Prisma.Decimal.Value;
-}): VoucherLine[] {
+}, accounts?: TaxAccounts): VoucherLine[] {
   const amount = roundMoney(D(note.amount));
-  const tax = outputTax(note.shopId, { cgst: D(note.cgstAmount), sgst: D(note.sgstAmount), igst: D(note.igstAmount), cess: D(note.cessAmount) }, 1);
+  const tax = outputTax(note.shopId, { cgst: D(note.cgstAmount), sgst: D(note.sgstAmount), igst: D(note.igstAmount), cess: D(note.cessAmount) }, 1, accounts);
   // Notes without a taxable value recorded put everything but the tax to sales returns.
   const taxable = D(note.taxableValue).gt(0) ? roundMoney(D(note.taxableValue)) : amount.sub(tax.total);
   return [

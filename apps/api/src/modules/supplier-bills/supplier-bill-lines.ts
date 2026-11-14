@@ -1,9 +1,11 @@
 import { BadRequestException } from '@nestjs/common';
-import { GlAccountType, GlPartyType, GlRootType, Prisma } from '@prisma/client';
+import { GlAccountType, GlPartyType, GlRootType, GstSupplyType, Prisma } from '@prisma/client';
 import { resolveGstSupplyType } from '../../common/utils/gst-supply-type';
 import { roundMoney } from '../../common/utils/money';
 import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
 import type { VoucherLine } from '../accounting/posting/document-voucher.service';
+import { taxLine } from '../accounting/posting/sales-lines';
+import type { TaxAccounts } from '../accounting/tax/document-tax';
 import { itemTaxFor, loadHsnRates } from '../accounting/tax/item-tax';
 
 const ZERO = new Prisma.Decimal(0);
@@ -79,7 +81,7 @@ const NOT_FOR_BILL_LINES = new Set<GlAccountType>([
 export async function buildBillLines(
   tx: Prisma.TransactionClient,
   args: { shopId: string; supplierId: string; items: BillLineInput[]; requireAccounts: boolean },
-): Promise<{ rows: BillLineRow[]; totals: BillTotals }> {
+): Promise<{ rows: BillLineRow[]; totals: BillTotals; supplyType: GstSupplyType }> {
   const [shop, supplier] = await Promise.all([
     tx.shop.findUnique({ where: { id: args.shopId }, select: { taxId: true, companyId: true } }),
     tx.supplier.findUnique({ where: { id: args.supplierId }, select: { taxId: true } }),
@@ -148,7 +150,7 @@ export async function buildBillLines(
       lineValue: computed.lineValue,
     };
   });
-  return { rows, totals: billTotals(rows) };
+  return { rows, totals: billTotals(rows), supplyType };
 }
 
 /** The key that records one supplier invoice number once per supplier: case, spaces and punctuation ignored. */
@@ -161,7 +163,8 @@ export function supplierInvoiceKey(supplierId: string, supplierInvoiceNumber: st
  * A bill's voucher. From a goods receipt: Dr Stock Received But Not Billed at
  * the receipt's value, the difference to Purchase Price Variance, Cr Creditors
  * at the bill total. Without one: Dr each line's account (before GST), Dr Input
- * CGST/SGST/IGST and Input Cess, Cr Creditors at the total.
+ * CGST/SGST/IGST and Input Cess (on the accounts of the bill's tax template, else
+ * the default ones), Cr Creditors at the total.
  */
 export function billVoucherLines(bill: {
   shopId: string;
@@ -174,7 +177,7 @@ export function billVoucherLines(bill: {
   totalIgst: Prisma.Decimal;
   totalCess?: Prisma.Decimal;
   items: { accountId: string | null; taxableValue: Prisma.Decimal }[];
-}): VoucherLine[] {
+}, accounts?: TaxAccounts): VoucherLine[] {
   const creditors: VoucherLine = { key: 'creditors', shopId: bill.shopId, amount: bill.totalValue.neg(), partyType: GlPartyType.SUPPLIER, partyId: bill.supplierId };
   if (bill.goodsReceiptId) {
     return [
@@ -187,10 +190,10 @@ export function billVoucherLines(bill: {
   if (missing.length) throw new BadRequestException('Every line of this bill needs the account it is charged to before it can be posted');
   return [
     ...bill.items.filter((i) => i.accountId).map((i) => ({ accountId: i.accountId!, shopId: bill.shopId, amount: i.taxableValue })),
-    { key: 'input_cgst', shopId: bill.shopId, amount: bill.totalCgst },
-    { key: 'input_sgst', shopId: bill.shopId, amount: bill.totalSgst },
-    { key: 'input_igst', shopId: bill.shopId, amount: bill.totalIgst },
-    { key: 'input_cess', shopId: bill.shopId, amount: bill.totalCess ?? ZERO },
+    taxLine(accounts, 'CGST', 'input_cgst', bill.shopId, bill.totalCgst),
+    taxLine(accounts, 'SGST', 'input_sgst', bill.shopId, bill.totalSgst),
+    taxLine(accounts, 'IGST', 'input_igst', bill.shopId, bill.totalIgst),
+    taxLine(accounts, 'CESS', 'input_cess', bill.shopId, bill.totalCess ?? ZERO),
     creditors,
   ];
 }

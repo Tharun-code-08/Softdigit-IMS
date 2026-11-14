@@ -21,6 +21,7 @@ import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateBillFromGoodsReceiptDto, CreateStandaloneSupplierBillDto, CreateSupplierBillDto } from './dto/create-supplier-bill.dto';
 import { billVoucherLines, buildBillLines, supplierInvoiceKey } from './supplier-bill-lines';
+import { documentTaxTemplate, templateAccounts } from '../accounting/tax/document-tax';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { supplierBillIssuedDefaults } from '../email-notifications/email-notifications.outbound';
 import type { SupplierBillIssuedEmailContent } from '../../common/mail/transactional-email.templates';
@@ -371,13 +372,15 @@ export class SupplierBillsService {
       assertShopScope(user, shopId);
       const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { companyId: true } });
       if (!shop?.companyId) throw new BadRequestException('Shop not linked to a company');
-      const supplier = await tx.supplier.findUnique({ where: { id: dto.supplierId }, select: { companyId: true, deletedAt: true } });
+      const supplier = await tx.supplier.findUnique({ where: { id: dto.supplierId }, select: { companyId: true, deletedAt: true, taxId: true } });
       if (!supplier || supplier.deletedAt) throw new NotFoundException('Supplier not found');
       assertSupplierInTenant(user, supplier.companyId);
       if (supplier.companyId !== shop.companyId) throw new BadRequestException('The supplier belongs to another company');
 
       const books = await tx.accountingSettings.findUnique({ where: { companyId: shop.companyId }, select: { status: true } });
-      const { rows, totals } = await buildBillLines(tx, { shopId, supplierId: dto.supplierId, items: dto.items, requireAccounts: books?.status === 'ACTIVE' });
+      const { rows, totals, supplyType } = await buildBillLines(tx, { shopId, supplierId: dto.supplierId, items: dto.items, requireAccounts: books?.status === 'ACTIVE' });
+      // The purchase tax template the rules pick for it (as its GST was charged): its accounts take the input tax.
+      const tax = await documentTaxTemplate(tx, shopId, { kind: 'PURCHASE', partyGstin: supplier.taxId, supply: supplyType });
       assertNonNegativeMoney(totals.totalValue, 'Supplier bill total');
       const invoice = this.supplierInvoice(dto.supplierId, dto);
       await this.assertInvoiceNumberFree(tx, invoice.supplierInvoiceKey, invoice.supplierInvoiceNumber);
@@ -396,6 +399,7 @@ export class SupplierBillsService {
           ...invoice,
           paidValue: new Prisma.Decimal(0),
           remarks: dto.remarks ?? null,
+          taxTemplateId: tax.templateId,
           createdById: user.id,
           items: { create: rows },
         },
@@ -426,7 +430,7 @@ export class SupplierBillsService {
         reference: created.billNumber,
         description: `Supplier bill ${created.billNumber} from ${created.supplier.supplierName}`,
         createdById: user.id,
-        lines: () => Promise.resolve(billVoucherLines(created)),
+        lines: () => Promise.resolve(billVoucherLines(created, tax.accounts)),
       });
 
       await this.audit.logTenant(
@@ -555,7 +559,7 @@ export class SupplierBillsService {
         reference: updated.billNumber,
         description: `Supplier bill ${updated.billNumber} voided${reason ? `: ${reason}` : ''}`.slice(0, 500),
         createdById: user.id,
-        lines: () => Promise.resolve(billVoucherLines(updated)),
+        lines: async () => billVoucherLines(updated, await templateAccounts(tx, updated.taxTemplateId)),
       });
 
       await this.audit.log(

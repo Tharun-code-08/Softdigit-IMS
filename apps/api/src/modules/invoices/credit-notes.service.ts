@@ -14,6 +14,7 @@ import { buildCreditNotePdfViewModel, creditNotePdfFilename, renderCreditNoteHtm
 import type { CreateCreditNoteDto, ListCreditNotesDto } from './dto/credit-note.dto';
 import { emitInvoicePaid } from './invoice-paid.event';
 import { buildInvoiceLines, totalsOf } from './invoice-lines';
+import { documentTaxTemplate, templateAccounts } from '../accounting/tax/document-tax';
 
 const detail = {
   customer: { select: { id: true, customerName: true, customerCode: true } },
@@ -59,20 +60,27 @@ export class CreditNotesService {
 
   async create(user: RequestUser, dto: CreateCreditNoteDto) {
     return this.prisma.$transaction(async (tx) => {
-      const customer = await tx.customer.findUnique({ where: { id: dto.customerId }, select: { shopId: true } });
+      const customer = await tx.customer.findUnique({ where: { id: dto.customerId }, select: { shopId: true, taxId: true } });
       if (!customer) throw new NotFoundException('Customer not found');
       let shopId = dto.shopId ?? customer.shopId;
+      let invoiceTemplateId: string | null = null;
       if (dto.invoiceId) {
-        const invoice = await tx.invoiceHeader.findUnique({ where: { id: dto.invoiceId }, select: { customerId: true, shopId: true, status: true, invoiceNumber: true } });
+        const invoice = await tx.invoiceHeader.findUnique({ where: { id: dto.invoiceId }, select: { customerId: true, shopId: true, status: true, invoiceNumber: true, taxTemplateId: true } });
         if (!invoice || invoice.customerId !== dto.customerId) throw new BadRequestException("The invoice must be this customer's");
         if (invoice.status === InvoiceStatus.VOID) throw new BadRequestException(`Invoice ${invoice.invoiceNumber} is void`);
         if (dto.shopId && dto.shopId !== invoice.shopId) throw new BadRequestException("The credit note is in the invoice's shop");
         shopId = invoice.shopId;
+        invoiceTemplateId = invoice.taxTemplateId;
       }
       if (!shopId) throw new BadRequestException('Choose the shop');
       assertShopScope(user, shopId);
 
-      const { rows } = await buildInvoiceLines(tx, { shopId, customerId: dto.customerId, items: dto.items });
+      const { rows, supplyType } = await buildInvoiceLines(tx, { shopId, customerId: dto.customerId, items: dto.items });
+      // Against an invoice, the tax is reversed on the invoice's own tax accounts (its template, else the defaults);
+      // without one, on the template the rules pick.
+      const tax = dto.invoiceId
+        ? { templateId: invoiceTemplateId, accounts: await templateAccounts(tx, invoiceTemplateId) }
+        : await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, supply: supplyType });
       const totals = totalsOf(rows);
       if (totals.totalValue.lte(0)) throw new BadRequestException('A credit note credits more than nothing');
       const creditDate = dto.creditDate ? new Date(dto.creditDate) : new Date();
@@ -90,6 +98,7 @@ export class CreditNotesService {
           sgstAmount: totals.totalSgst,
           igstAmount: totals.totalIgst,
           cessAmount: totals.totalCess,
+          taxTemplateId: tax.templateId,
           reason: dto.reason.trim(),
           remarks: dto.remarks?.trim() || null,
           createdById: user.id,
@@ -125,7 +134,7 @@ export class CreditNotesService {
         reference: note.creditNumber,
         description: `Credit note ${note.creditNumber}: ${note.reason}`.slice(0, 500),
         createdById: user.id,
-        lines: creditNoteLines(note),
+        lines: creditNoteLines(note, tax.accounts),
       });
       if (dto.invoiceId) {
         await applyCreditToInvoice(tx, { creditNoteId: note.id, invoiceId: dto.invoiceId, userId: user.id }, (invoice) => emitInvoicePaid(this.outbox, tx, invoice));
@@ -163,7 +172,7 @@ export class CreditNotesService {
         reference: note.creditNumber,
         description: `Credit note ${note.creditNumber} voided: ${why}`.slice(0, 500),
         createdById: user.id,
-        lines: creditNoteLines(note),
+        lines: creditNoteLines(note, await templateAccounts(tx, note.taxTemplateId)),
       });
       await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'CREDIT_NOTE', entityId: id, newValues: { status: 'VOID', reason: why } }, tx);
       return tx.creditNote.findUniqueOrThrow({ where: { id }, include: detail });

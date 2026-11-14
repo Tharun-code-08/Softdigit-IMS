@@ -32,6 +32,15 @@ describe('sales-order-gst (web)', () => {
     expect([gold.cgstAmount, gold.sgstAmount, gold.lineTotal]).toEqual([1500, 1500, 103000]);
   });
 
+  it('adds cess to a line and to the order totals, as the API works it out', () => {
+    // 3 × 1000 at 28% with 12% cess and ₹4.17 a unit: GST 840, cess 360 + 12.51.
+    const line = computeSalesLineGst({ quantity: 3, unitPrice: 1000, cgstPercent: 14, sgstPercent: 14, cessRate: 12, cessPerUnit: 4.17, supplyType: 'INTRA_STATE' });
+    expect([line.cgstAmount, line.sgstAmount, line.cessAmount, line.taxAmount, line.lineTotal]).toEqual([420, 420, 372.51, 1212.51, 4212.51]);
+    expect(line.taxRate).toBeCloseTo(0.28);
+    const totals = computeOrderGstTotals([line]);
+    expect([totals.totalCess, totals.totalTax, totals.grandTotal]).toEqual([372.51, 1212.51, 4212.51]);
+  });
+
   it('validates line GST by supply type', () => {
     expect(validateLineGst('INTRA_STATE', 9, 9, 0)).toBeNull();
     expect(validateLineGst('INTER_STATE', 0, 0, 18)).toBeNull();

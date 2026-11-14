@@ -3,6 +3,7 @@ import { AuditAction, CostingMethod, InvoiceStatus, Prisma, SalesOrderStatus, Tr
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope } from '../../common/utils/shop-scope';
 import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
+import { documentTaxTemplate } from '../accounting/tax/document-tax';
 import { itemTaxFor, loadHsnRates } from '../accounting/tax/item-tax';
 import { resolveGstSupplyType } from '../../common/utils/gst-supply-type';
 import { asMoney, roundMoney } from '../../common/utils/money';
@@ -162,7 +163,9 @@ export class PosService {
         ],
       });
 
-      const invoice = await tx.invoiceHeader.create({ data: { invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalCgst, totalSgst, totalIgst, totalCess, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', createdById: user.id } });
+      // The tax template the rules pick for the sale (as its GST was charged): its accounts take the tax.
+      const tax = await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, supply: supplyType });
+      const invoice = await tx.invoiceHeader.create({ data: { invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalCgst, totalSgst, totalIgst, totalCess, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', taxTemplateId: tax.templateId, createdById: user.id } });
       const payments = [] as Array<{ id: string; receiptNumber: string; amount: Prisma.Decimal; method: string | null }>;
       for (let i = 0; i < dto.payments.length; i += 1) {
         const payment = dto.payments[i];
@@ -179,7 +182,7 @@ export class PosService {
         reference: invoiceNumber,
         description: `POS invoice ${invoiceNumber}`,
         createdById: user.id,
-        lines: invoiceLines(invoice, { cgst: totalCgst, sgst: totalSgst, igst: totalIgst, cess: totalCess }),
+        lines: invoiceLines(invoice, { cgst: totalCgst, sgst: totalSgst, igst: totalIgst, cess: totalCess }, tax.accounts),
       });
       for (const payment of payments) {
         const receivedInto = await this.stockVouchers.cashOrBankAccount(tx, shopId, payment.method);

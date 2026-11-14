@@ -32,6 +32,7 @@ import { AuditService } from '../audit/audit.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { creditNoteLines } from '../accounting/posting/sales-lines';
+import { templateAccounts } from '../accounting/tax/document-tax';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { ApplyCreditNoteDto } from './dto/apply-credit-note.dto';
@@ -439,6 +440,14 @@ export class ReturnsService {
         docType: 'CN',
         date: ret.returnDate,
       });
+      // The credit note reverses the tax on the sale's own tax accounts: its invoice's template (the return's
+      // invoice, else its sales order's), else the default accounts the sale posted to.
+      const sale = ret.invoiceId
+        ? await tx.invoiceHeader.findUnique({ where: { id: ret.invoiceId }, select: { taxTemplateId: true } })
+        : ret.salesOrderId
+          ? await tx.invoiceHeader.findFirst({ where: { salesOrderId: ret.salesOrderId, status: { not: InvoiceStatus.VOID } }, select: { taxTemplateId: true } })
+          : null;
+      const saleTemplateId = sale?.taxTemplateId ?? null;
       const creditNote = await tx.creditNote.create({
         data: {
           creditNumber,
@@ -450,6 +459,7 @@ export class ReturnsService {
           status: CreditNoteStatus.ISSUED,
           amount: ret.totalValue,
           ...sumReturnGst(ret.items),
+          taxTemplateId: saleTemplateId,
           createdById: user.id,
         },
       });
@@ -464,7 +474,7 @@ export class ReturnsService {
         reference: creditNote.creditNumber,
         description: `Credit note ${creditNote.creditNumber} for return ${ret.returnNumber}`,
         createdById: user.id,
-        lines: creditNoteLines(creditNote),
+        lines: creditNoteLines(creditNote, await templateAccounts(tx, saleTemplateId)),
       });
       // A return against an invoice settles that invoice first (RET-05); any credit
       // left over stays on the credit note for another invoice or a refund.

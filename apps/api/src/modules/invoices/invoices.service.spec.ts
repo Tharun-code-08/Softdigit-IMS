@@ -26,7 +26,13 @@ function buildTx() {
     // The service creates the header, then reads it back with its lines: return what create returned.
     invoiceHeader: { create, findUniqueOrThrow: jest.fn(async () => create.mock.results.at(-1)?.value) },
     invoiceItem: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
-    shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }) },
+    shop: {
+      findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1', taxId: null }),
+      findFirst: jest.fn().mockResolvedValue({ id: 's1', taxId: null, gstRegistration: null }),
+    },
+    // No tax rules: the invoice's tax posts to the default accounts.
+    taxRule: { findMany: jest.fn().mockResolvedValue([]) },
+    gstRegistration: { findFirst: jest.fn().mockResolvedValue(null) },
     tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ accountingCurrency: 'INR' }) },
   };
 }
@@ -35,7 +41,7 @@ function makePrisma(tx: any) {
   return {
     $transaction: async (fn: (t: any) => any) => fn(tx),
     customer: {
-      findUnique: jest.fn().mockResolvedValue({ shopId: 's1' }),
+      findUnique: jest.fn().mockResolvedValue({ shopId: 's1', taxId: null }),
     },
   } as any;
 }

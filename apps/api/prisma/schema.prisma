@@ -2821,6 +2821,8 @@ model InvoiceHeader {
   totalIgst        Decimal       @default(0) @map("total_igst") @db.Decimal(14, 2)
   /// Cess on the lines (part of the tax amount, with the GST).
   totalCess        Decimal       @default(0) @map("total_cess") @db.Decimal(14, 2)
+  /// The tax template its tax posted through (picked by the tax rules).
+  taxTemplateId    String?       @map("tax_template_id") @db.Uuid
   dueDate          DateTime?     @map("due_date") @db.Date
   /// An invoice, or a debit note: a further charge on the invoice in againstInvoiceId.
   kind             InvoiceKind   @default(INVOICE)
@@ -2848,6 +2850,8 @@ model InvoiceHeader {
   paymentRequests  PaymentRequest[]
   lateFeeCharges   LateFeeCharge[]   @relation("LateFeeInvoice")
   lateFeeDebitNote LateFeeCharge?    @relation("LateFeeDebitNote")
+
+  taxTemplate TaxTemplate? @relation(fields: [taxTemplateId], references: [id], onDelete: SetNull)
 
   @@unique([shopId, invoiceNumber])
   @@index([shopId, invoiceDate])
@@ -3263,36 +3267,40 @@ model SupplierReturnImage {
 }
 
 model CreditNote {
-  id           String           @id @default(uuid()) @db.Uuid
-  creditNumber String           @map("credit_number")
-  creditDate   DateTime         @map("credit_date") @db.Date
-  shopId       String           @map("shop_id") @db.Uuid
-  customerId   String           @map("customer_id") @db.Uuid
-  invoiceId    String?          @map("invoice_id") @db.Uuid
-  returnId     String?          @unique @map("return_id") @db.Uuid
-  status       CreditNoteStatus @default(DRAFT)
+  id            String           @id @default(uuid()) @db.Uuid
+  creditNumber  String           @map("credit_number")
+  creditDate    DateTime         @map("credit_date") @db.Date
+  shopId        String           @map("shop_id") @db.Uuid
+  customerId    String           @map("customer_id") @db.Uuid
+  invoiceId     String?          @map("invoice_id") @db.Uuid
+  returnId      String?          @unique @map("return_id") @db.Uuid
+  status        CreditNoteStatus @default(DRAFT)
   /// Total credited, tax included (taxableValue + cgst + sgst + igst + cess).
-  amount       Decimal          @db.Decimal(14, 2)
+  amount        Decimal          @db.Decimal(14, 2)
   /// GST reversed by this credit note, for GST returns (GSTR-1 credit notes).
-  taxableValue Decimal          @default(0) @map("taxable_value") @db.Decimal(14, 2)
-  cgstAmount   Decimal          @default(0) @map("cgst_amount") @db.Decimal(14, 2)
-  sgstAmount   Decimal          @default(0) @map("sgst_amount") @db.Decimal(14, 2)
-  igstAmount   Decimal          @default(0) @map("igst_amount") @db.Decimal(14, 2)
-  cessAmount   Decimal          @default(0) @map("cess_amount") @db.Decimal(14, 2)
-  appliedAmt   Decimal          @default(0) @map("applied_amount") @db.Decimal(14, 2)
-  remarks      String?
+  taxableValue  Decimal          @default(0) @map("taxable_value") @db.Decimal(14, 2)
+  cgstAmount    Decimal          @default(0) @map("cgst_amount") @db.Decimal(14, 2)
+  sgstAmount    Decimal          @default(0) @map("sgst_amount") @db.Decimal(14, 2)
+  igstAmount    Decimal          @default(0) @map("igst_amount") @db.Decimal(14, 2)
+  cessAmount    Decimal          @default(0) @map("cess_amount") @db.Decimal(14, 2)
+  /// The tax template its tax posted through (picked by the tax rules).
+  taxTemplateId String?          @map("tax_template_id") @db.Uuid
+  appliedAmt    Decimal          @default(0) @map("applied_amount") @db.Decimal(14, 2)
+  remarks       String?
   /// Why the customer is credited (a credit note without a return: price adjustment, discount…).
-  reason       String?
-  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
-  createdById  String?          @map("created_by") @db.Uuid
-  updatedById  String?          @map("updated_by") @db.Uuid
+  reason        String?
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById   String?          @map("created_by") @db.Uuid
+  updatedById   String?          @map("updated_by") @db.Uuid
 
   shop     Shop             @relation(fields: [shopId], references: [id])
   customer Customer         @relation(fields: [customerId], references: [id])
   invoice  InvoiceHeader?   @relation(fields: [invoiceId], references: [id])
   return   CustomerReturn?  @relation(fields: [returnId], references: [id])
   items    CreditNoteItem[]
+
+  taxTemplate TaxTemplate? @relation(fields: [taxTemplateId], references: [id], onDelete: SetNull)
 
   @@unique([shopId, creditNumber])
   @@index([shopId, creditDate])
@@ -3377,6 +3385,8 @@ model SupplierBillHeader {
   totalIgst             Decimal            @default(0) @map("total_igst") @db.Decimal(14, 2)
   /// Cess on the lines (part of the tax amount, with the GST).
   totalCess             Decimal            @default(0) @map("total_cess") @db.Decimal(14, 2)
+  /// The tax template its tax posted through (picked by the tax rules).
+  taxTemplateId         String?            @map("tax_template_id") @db.Uuid
   /// A bill from a goods receipt: its total less the receipt's value (the supplier's prices differ).
   varianceAmount        Decimal            @default(0) @map("variance_amount") @db.Decimal(14, 2)
   remarks               String?
@@ -3393,6 +3403,8 @@ model SupplierBillHeader {
   payments          SupplierPayment[]
   paymentOrderLines PaymentOrderLine[]
   debitReturns      SupplierReturn[]
+
+  taxTemplate TaxTemplate? @relation(fields: [taxTemplateId], references: [id], onDelete: SetNull)
 
   @@unique([shopId, billNumber])
   @@index([shopId, billDate])
@@ -6967,6 +6979,10 @@ model TaxTemplate {
   category TaxCategory?      @relation(fields: [taxCategoryId], references: [id], onDelete: SetNull)
   items    TaxTemplateItem[]
   rules    TaxRule[]
+
+  invoices      InvoiceHeader[]
+  creditNotes   CreditNote[]
+  supplierBills SupplierBillHeader[]
 
   @@unique([companyId, kind, name])
   @@map("tax_templates")

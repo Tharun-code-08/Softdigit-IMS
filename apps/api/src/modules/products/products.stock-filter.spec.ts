@@ -15,6 +15,7 @@ function makeService(matchingIds: string[]) {
       count: jest.fn().mockResolvedValue(0),
     },
     shop: { findMany: jest.fn().mockResolvedValue([{ id: 'hq' }, { id: 'branch' }]) },
+    hsnCode: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const stock = { buildStockBalanceMap: jest.fn().mockResolvedValue(new Map()) };
   const service = new ProductsService(
