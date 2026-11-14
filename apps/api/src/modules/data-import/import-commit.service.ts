@@ -14,6 +14,8 @@ import { ImportContextService, chunks, type ImportJobOptions } from './import-co
 import { ImportQuotaService } from './import-quota.service';
 import { validateRows } from './import-validation';
 import { ImportValidationService } from './import-validation.service';
+import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { importedStockLines } from './import-stock-voucher';
 
 /** A deterministic problem: retrying cannot help, so the import is marked FAILED. */
 export class ImportCommitError extends Error {
@@ -63,6 +65,7 @@ export class ImportCommitService {
     private readonly subscriptions: SubscriptionService,
     private readonly quotas: ImportQuotaService,
     private readonly audit: AuditService,
+    private readonly vouchers: DocumentVoucherService,
   ) {}
 
   private progress(importJobId: string, data: Prisma.ImportJobUpdateManyMutationInput) {
@@ -322,6 +325,7 @@ export class ImportCommitService {
     const hasPlant = new Set(plants.map((p) => `${p.productId}:${p.shopId}`));
     let expectedValue = new Prisma.Decimal(0);
     let expectedQty = new Prisma.Decimal(0);
+    const posted: { shopId: string; value: Prisma.Decimal | null }[] = [];
     for (const { rowNumber, normalized: n } of rows) {
       const productId = String(n.productId);
       const shopId = String(n.shopId);
@@ -350,18 +354,34 @@ export class ImportCommitService {
         idempotencyKey: ledgerKey(job.id, rowNumber),
       });
       await this.costing.recordInflow(tx, { shopId, productId, qty, unitCost, ledgerId: entry.id, method: method.get(shopId) ?? CostingMethod.AVERAGE });
+      posted.push({ shopId, value: entry.value });
       links.push({ rowNumber, entityType: 'StockLedger', entityId: entry.id, operation: 'POSTED', reference: ref });
       expectedValue = expectedValue.add(qty.mul(unitCost).toDecimalPlaces(2));
       expectedQty = expectedQty.add(qty);
       await tick(1);
     }
+    // Books active: stock added by an import is a stock adjustment (Dr Stock In Hand / Cr Stock Adjustment per
+    // shop, at the stock ledger value), dated the day it is imported. Before activation it is part of the
+    // opening position instead (the opening-balance tool proposes it from the stock value).
+    if (posted.length) {
+      await this.vouchers.post(tx, {
+        shopId: posted[0].shopId,
+        sourceType: 'DATA_IMPORT',
+        sourceId: job.id,
+        sourceEvent: 'OPENING_STOCK',
+        reference: `IMPORT-${shortId(job.id)}`,
+        description: `Opening stock import ${shortId(job.id)} (${posted.length} rows)`,
+        createdById: actor,
+        lines: importedStockLines(posted),
+      });
+    }
     // Reconcile: the ledger holds exactly what the file says, and each product's
     // on-hand quantity equals its opening quantity (opening stock is the first movement).
-    const posted = await tx.stockLedger.aggregate({ where: { idempotencyKey: { startsWith: `import:${job.id}:` } }, _sum: { inQty: true, value: true }, _count: { _all: true } });
-    const ledgerQty = posted._sum.inQty ?? new Prisma.Decimal(0);
-    const ledgerValue = posted._sum.value ?? new Prisma.Decimal(0);
-    if (posted._count._all !== rows.length || !ledgerQty.eq(expectedQty) || !ledgerValue.eq(expectedValue)) {
-      throw new ImportCommitError('RECONCILIATION_FAILED', `Stock ledger does not match the file: ${posted._count._all} entries, quantity ${ledgerQty} (expected ${expectedQty}), value ${ledgerValue} (expected ${expectedValue})`);
+    const postedSum = await tx.stockLedger.aggregate({ where: { idempotencyKey: { startsWith: `import:${job.id}:` } }, _sum: { inQty: true, value: true }, _count: { _all: true } });
+    const ledgerQty = postedSum._sum.inQty ?? new Prisma.Decimal(0);
+    const ledgerValue = postedSum._sum.value ?? new Prisma.Decimal(0);
+    if (postedSum._count._all !== rows.length || !ledgerQty.eq(expectedQty) || !ledgerValue.eq(expectedValue)) {
+      throw new ImportCommitError('RECONCILIATION_FAILED', `Stock ledger does not match the file: ${postedSum._count._all} entries, quantity ${ledgerQty} (expected ${expectedQty}), value ${ledgerValue} (expected ${expectedValue})`);
     }
     const onHand = new Map<string, Prisma.Decimal>();
     for (const batch of chunks([...new Set(rows.map((r) => String(r.normalized.productId)))], 5_000)) {
