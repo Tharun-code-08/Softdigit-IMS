@@ -5565,6 +5565,8 @@ model AccountingSettings {
   chartTemplate        String?               @map("chart_template")
   baseCurrency         String                @default("INR") @map("base_currency")
   fiscalYearStartMonth Int                   @default(4) @map("fiscal_year_start_month")
+  /// The company's Permanent Account Number (AAAAA9999A); required before activation.
+  pan                  String?
   /// First day the books cover; set when they are activated.
   booksStartDate       DateTime?             @map("books_start_date") @db.Date
   activatedAt          DateTime?             @map("activated_at") @db.Timestamptz(6)

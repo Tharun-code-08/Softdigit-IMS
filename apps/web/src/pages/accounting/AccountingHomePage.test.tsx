@@ -14,6 +14,7 @@ vi.mock('@/store/authStore', () => ({ useAuthStore: (select: (s: unknown) => unk
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('./BooksReadiness', () => ({ BooksReadiness: () => <p>readiness checklist</p> }));
 
 const baseStatus = {
   baseCurrency: 'INR',
@@ -70,6 +71,19 @@ describe('AccountingHomePage', () => {
     expect(screen.getByText('98 accounts')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Fiscal years and periods/ })).toHaveAttribute('href', '/accounting/fiscal-years');
     expect(screen.getByText('1 fiscal year')).toBeInTheDocument();
+    expect(screen.getByText('readiness checklist')).toBeInTheDocument();
+  });
+
+  it('once active, shows when the books started and no checklist', () => {
+    statusResult.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: { ...baseStatus, books: 'ACTIVE', booksStartDate: '2026-11-14', counts: { accounts: 98, fiscalYears: 1, costCenters: 2 } },
+    });
+    renderPage();
+    expect(screen.getByTestId('accounting-books-status')).toHaveTextContent('Active');
+    expect(screen.getByText('Since 14 Nov 2026')).toBeInTheDocument();
+    expect(screen.queryByText('readiness checklist')).not.toBeInTheDocument();
   });
 
   it('shows a loading placeholder, and says so when the status cannot be loaded', () => {

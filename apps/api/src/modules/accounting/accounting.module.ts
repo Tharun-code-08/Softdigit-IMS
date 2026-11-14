@@ -13,6 +13,7 @@ import { AccountingController } from './accounting.controller';
 import { ChartOfAccountsService } from './chart/chart-of-accounts.service';
 import { CostCenterService } from './chart/cost-center.service';
 import { AccountingSetupService } from './core/accounting-setup.service';
+import { AccountingReadinessService } from './core/accounting-readiness.service';
 import { AccountingStatusService } from './core/accounting-status.service';
 import { FiscalYearService } from './periods/fiscal-year.service';
 import { LedgerPostingService } from './ledger/ledger-posting.service';
@@ -28,6 +29,7 @@ import { LedgerPostingService } from './ledger/ledger-posting.service';
   providers: [
     AccountingStatusService,
     AccountingSetupService,
+    AccountingReadinessService,
     ChartOfAccountsService,
     FiscalYearService,
     CostCenterService,
