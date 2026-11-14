@@ -633,7 +633,7 @@ model TenantUsageReceipt {
 }
 
 model TenantUsageRollup {
-  id String @id @default(uuid()) @db.Uuid
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   companyId String @map("company_id") @db.Uuid
   granularity String
   bucket DateTime @db.Timestamptz(6)
@@ -4907,8 +4907,8 @@ model FormDefinition {
   company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   versions      FormVersion[]
 
-  @@unique([companyId, moduleKey, formKey])
-  @@index([companyId, moduleKey])
+  @@unique([companyId, moduleKey, formKey], map: "form_definitions_company_module_form_key")
+  @@index([companyId, moduleKey], map: "form_definitions_company_module_idx")
   @@map("form_definitions")
 }
 
@@ -4924,8 +4924,8 @@ model FormVersion {
   sections      FormSection[]
   rules         FormRule[]
 
-  @@unique([definitionId, version])
-  @@index([definitionId, status, version])
+  @@unique([definitionId, version], map: "form_versions_definition_version_key")
+  @@index([definitionId, status, version], map: "form_versions_definition_status_version_idx")
   @@map("form_versions")
 }
 
@@ -4939,8 +4939,8 @@ model FormSection {
   version    FormVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
   fields     FormField[]
 
-  @@unique([versionId, sectionKey])
-  @@index([versionId, sortOrder])
+  @@unique([versionId, sectionKey], map: "form_sections_version_key")
+  @@index([versionId, sortOrder], map: "form_sections_version_order_idx")
   @@map("form_sections")
 }
 
@@ -4957,8 +4957,8 @@ model FormField {
   sortOrder   Int         @default(0) @map("sort_order")
   section     FormSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
 
-  @@unique([sectionId, fieldKey])
-  @@index([sectionId, sortOrder])
+  @@unique([sectionId, fieldKey], map: "form_fields_section_key")
+  @@index([sectionId, sortOrder], map: "form_fields_section_order_idx")
   @@map("form_fields")
 }
 
@@ -4971,8 +4971,8 @@ model FormRule {
   sortOrder  Int         @default(0) @map("sort_order")
   version    FormVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
 
-  @@unique([versionId, ruleKey])
-  @@index([versionId, sortOrder])
+  @@unique([versionId, ruleKey], map: "form_rules_version_key")
+  @@index([versionId, sortOrder], map: "form_rules_version_order_idx")
   @@map("form_rules")
 }
 
@@ -5029,13 +5029,13 @@ model IndustryTemplate {
   createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
   ownerCompany    Company?               @relation("IndustryTemplateOwner", fields: [ownerCompanyId], references: [id], onDelete: Cascade)
-  duplicatedFrom  IndustryTemplate?      @relation("IndustryTemplateDuplicate", fields: [duplicatedFromId], references: [id], onDelete: SetNull)
+  duplicatedFrom  IndustryTemplate?      @relation("IndustryTemplateDuplicate", fields: [duplicatedFromId], references: [id], onDelete: SetNull, map: "industry_templates_duplicate_fkey")
   duplicates      IndustryTemplate[]     @relation("IndustryTemplateDuplicate")
   versions        TemplateVersion[]
   installations   TemplateInstallation[]
 
-  @@unique([ownerCompanyId, templateKey])
-  @@index([visibility, templateKey])
+  @@unique([ownerCompanyId, templateKey], map: "industry_templates_owner_key")
+  @@index([visibility, templateKey], map: "industry_templates_visibility_key_idx")
   @@map("industry_templates")
 }
 
@@ -5049,9 +5049,11 @@ model TemplateVersion {
   publishedAt DateTime?       @map("published_at") @db.Timestamptz(6)
   template    IndustryTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
   installations TemplateInstallation[]
+  updatesFrom   TemplateUpdateHistory[] @relation("TemplateUpdateFromVersion")
+  updatesTo     TemplateUpdateHistory[] @relation("TemplateUpdateToVersion")
 
-  @@unique([templateId, version])
-  @@index([templateId, status, version])
+  @@unique([templateId, version], map: "template_versions_template_version_key")
+  @@index([templateId, status, version], map: "template_versions_status_idx")
   @@map("template_versions")
 }
 
@@ -5068,8 +5070,8 @@ model TemplateInstallation {
   version        TemplateVersion    @relation(fields: [versionId], references: [id], onDelete: Cascade)
   history        TemplateUpdateHistory[]
 
-  @@unique([companyId, templateId])
-  @@index([companyId, installedAt])
+  @@unique([companyId, templateId], map: "template_installations_company_template_key")
+  @@index([companyId, installedAt], map: "template_installations_company_time_idx")
   @@map("template_installations")
 }
 
@@ -5083,8 +5085,10 @@ model TemplateUpdateHistory {
   createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   company        Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
   installation   TemplateInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  fromVersion    TemplateVersion?   @relation("TemplateUpdateFromVersion", fields: [fromVersionId], references: [id], onDelete: SetNull)
+  toVersion      TemplateVersion    @relation("TemplateUpdateToVersion", fields: [toVersionId], references: [id], onDelete: Cascade)
 
-  @@index([companyId, createdAt])
+  @@index([companyId, createdAt], map: "template_update_history_company_time_idx")
   @@map("template_update_history")
 }
 
