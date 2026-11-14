@@ -113,5 +113,12 @@ describe('supplier bill lines', () => {
       ['creditors', '-12300.00'],
     ]);
     expect(standalone.reduce((s, l) => s.add(l.amount), D(0)).toFixed(2)).toBe('0.00');
+
+    // With a purchase tax template: its accounts take the input tax it maps; the rest goes to the defaults.
+    const templated = billVoucherLines(
+      { shopId: 's', supplierId: 'v', goodsReceiptId: null, totalValue: D(11800), varianceAmount: D(0), totalCgst: D(900), totalSgst: D(900), totalIgst: D(0), items: [{ accountId: 'rent', taxableValue: D(10000) }] },
+      { CGST: 'input-cgst-services', SGST: 'input-sgst-services' },
+    );
+    expect(templated.filter((l) => !l.amount.eq(0)).map((l) => l.key ?? l.accountId)).toEqual(['rent', 'input-cgst-services', 'input-sgst-services', 'creditors']);
   });
 });

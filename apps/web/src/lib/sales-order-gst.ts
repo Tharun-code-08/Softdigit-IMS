@@ -22,6 +22,10 @@ export type SalesLineGstInput = {
   cgstPercent: number;
   sgstPercent: number;
   igstPercent?: number;
+  /** Cess % of the taxable value. */
+  cessRate?: number;
+  /** Cess per unit of quantity. */
+  cessPerUnit?: number;
   supplyType?: GstSupplyType;
 };
 
@@ -30,8 +34,11 @@ export type SalesLineGstComputed = {
   cgstAmount: number;
   sgstAmount: number;
   igstAmount: number;
+  cessAmount: number;
+  /** GST plus cess. */
   taxAmount: number;
   lineTotal: number;
+  /** The GST rate as a fraction; cess is not in it. */
   taxRate: number;
 };
 
@@ -110,13 +117,15 @@ export function computeSalesLineGst(input: SalesLineGstInput): SalesLineGstCompu
     sgstAmount = round2(combined - cgstAmount);
   }
 
-  const taxAmount = round2(cgstAmount + sgstAmount + igstAmount);
+  // Cess as the API works it out: a % of the taxable value plus an amount per unit, rounded once.
+  const cessAmount = round2((taxable * (Number(input.cessRate) || 0)) / 100 + qty * (Number(input.cessPerUnit) || 0));
+  const taxAmount = round2(cgstAmount + sgstAmount + igstAmount + cessAmount);
   const lineTotal = round2(taxable + taxAmount);
   const taxRate = isInterStateSupply(supplyType)
     ? (Number(input.igstPercent) || 0) / 100
     : ((Number(input.cgstPercent) || 0) + (Number(input.sgstPercent) || 0)) / 100;
 
-  return { taxable, cgstAmount, sgstAmount, igstAmount, taxAmount, lineTotal, taxRate };
+  return { taxable, cgstAmount, sgstAmount, igstAmount, cessAmount, taxAmount, lineTotal, taxRate };
 }
 
 export function computeOrderGstTotals(lines: SalesLineGstComputed[]) {
@@ -124,9 +133,10 @@ export function computeOrderGstTotals(lines: SalesLineGstComputed[]) {
   const totalCgst = round2(lines.reduce((sum, line) => sum + line.cgstAmount, 0));
   const totalSgst = round2(lines.reduce((sum, line) => sum + line.sgstAmount, 0));
   const totalIgst = round2(lines.reduce((sum, line) => sum + line.igstAmount, 0));
-  const totalTax = round2(totalCgst + totalSgst + totalIgst);
+  const totalCess = round2(lines.reduce((sum, line) => sum + (line.cessAmount ?? 0), 0));
+  const totalTax = round2(totalCgst + totalSgst + totalIgst + totalCess);
   const grandTotal = round2(lines.reduce((sum, line) => sum + line.lineTotal, 0));
-  return { subtotalBeforeTax, totalCgst, totalSgst, totalIgst, totalTax, grandTotal };
+  return { subtotalBeforeTax, totalCgst, totalSgst, totalIgst, totalCess, totalTax, grandTotal };
 }
 
 /** Load CGST/SGST from persisted taxRate decimal (intra-state 50/50 split). */

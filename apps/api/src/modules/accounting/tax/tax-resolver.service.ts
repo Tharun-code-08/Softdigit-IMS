@@ -1,12 +1,12 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { RequestUser } from '../../../common/types/request-user';
-import { gstStateCodeFromTaxId } from '../../../common/utils/gst-supply-type';
 import { assertShopScope } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { componentsCharged, computeGst, type GstComponent } from '../../../common/utils/gst-engine';
+import { componentsCharged, computeGst } from '../../../common/utils/gst-engine';
+import { resolveDocumentTax } from './document-tax';
 import { itemTaxFor, loadHsnRates, type ItemTax } from './item-tax';
-import { pickRule, supplyBetween, type TaxKind } from './tax-rule-match';
+import type { TaxKind } from './tax-rule-match';
 
 type Db = Prisma.TransactionClient | PrismaService;
 export type PreviewLine = { productId?: string; hsnCode?: string; description?: string; quantity: number; unitPrice: number; discountAmount?: number; gstRate?: number };
@@ -23,50 +23,9 @@ export type PreviewInput = { kind: TaxKind; shopId: string; partyId?: string; pa
 export class TaxResolverService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** The registration, supply, rule and template for a document of this kind at this shop with this party. */
+  /** The registration, supply, rule and template for a document of this kind at this shop with this party (as documents resolve it). */
   async resolve(db: Db, companyId: string, input: { kind: TaxKind; shopId: string; partyGstin?: string | null; partyStateCode?: string | null }) {
-    const shop = await db.shop.findFirst({
-      where: { id: input.shopId, companyId },
-      select: { id: true, taxId: true, gstRegistration: { select: { id: true, gstin: true, stateCode: true, isActive: true } } },
-    });
-    if (!shop) throw new NotFoundException('Shop not found');
-    let registration = shop.gstRegistration?.isActive ? shop.gstRegistration : null;
-    if (!registration && shop.taxId) {
-      registration = await db.gstRegistration.findFirst({ where: { companyId, gstin: shop.taxId.trim().toUpperCase(), isActive: true }, select: { id: true, gstin: true, stateCode: true, isActive: true } });
-    }
-    const ownStateCode = registration?.stateCode ?? gstStateCodeFromTaxId(shop.taxId);
-    const partyGstin = input.partyGstin?.trim().toUpperCase() || null;
-    const partyStateCode = input.partyStateCode?.trim() || gstStateCodeFromTaxId(partyGstin);
-    const supply = supplyBetween(ownStateCode, partyStateCode);
-    const rules = await db.taxRule.findMany({
-      where: { companyId, kind: input.kind, isActive: true },
-      include: {
-        category: { select: { id: true, name: true } },
-        template: { include: { items: { include: { account: { select: { id: true, code: true, name: true } } } } } },
-      },
-    });
-    // A rule whose template is switched off is passed over, so the next matching rule applies.
-    const rule = pickRule(
-      rules.filter((r) => r.template.isActive),
-      { supply, partyRegistered: Boolean(partyGstin), registrationId: registration?.id ?? null, partyStateCode },
-    );
-    const template = rule?.template ?? null;
-    return {
-      registration: registration ? { id: registration.id, gstin: registration.gstin, stateCode: registration.stateCode } : null,
-      ownStateCode,
-      partyStateCode,
-      partyRegistered: Boolean(partyGstin),
-      supply,
-      rule: rule ? { id: rule.id, priority: rule.priority } : null,
-      category: rule?.category ?? null,
-      template: template
-        ? {
-            id: template.id,
-            name: template.name,
-            components: template.items.map((i) => ({ component: i.component as GstComponent, accountId: i.account.id, accountName: `${i.account.code} ${i.account.name}` })),
-          }
-        : null,
-    };
+    return resolveDocumentTax(db, companyId, input);
   }
 
   /** An item's GST, as documents work it out: the rate given on the line, else its HSN code's rate, else the product's own. */

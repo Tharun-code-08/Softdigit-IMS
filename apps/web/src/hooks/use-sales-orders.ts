@@ -14,7 +14,11 @@ export type SalesOrderItem = {
   sgstRate?: string | number;
   igstRate?: string | number;
   taxRate?: string | number;
+  /** GST plus cess. */
   taxAmount?: string | number;
+  cessRate?: string | number;
+  cessPerUnit?: string | number;
+  cessAmount?: string | number;
   lineValue: string | number;
   product?: { id: string; productCode?: string; description?: string };
 };
@@ -34,6 +38,7 @@ export type SalesOrder = {
   totalCgst?: string | number | null;
   totalSgst?: string | number | null;
   totalIgst?: string | number | null;
+  totalCess?: string | number | null;
   taxAmount?: string | number | null;
   gstSupplyType?: 'INTRA_STATE' | 'INTER_STATE';
   customer?: {
@@ -67,6 +72,8 @@ export type CreateSalesOrderPayload = {
     sgstRate?: number;
     igstRate?: number;
     taxRate?: number;
+    cessRate?: number;
+    cessPerUnit?: number;
     discountAmount?: number;
   }>;
   gstSupplyType?: 'INTRA_STATE' | 'INTER_STATE';

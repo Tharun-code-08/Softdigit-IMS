@@ -166,34 +166,31 @@ export class EwayBillsService {
       include: {
         customer: true,
         shop: true,
-        salesOrder: { select: { totalCgst: true, totalSgst: true, totalIgst: true } },
+        items: { orderBy: { lineNo: 'asc' } },
+        salesOrder: { select: { totalCgst: true, totalSgst: true, totalIgst: true, totalCess: true } },
       },
     });
     if (!invoice) throw new NotFoundException('Invoice not found');
     assertShopScope(user, invoice.shopId);
 
-    // Auto-compute a single summary item from the invoice totals (no line items on InvoiceHeader).
-    const taxable = Number(invoice.totalValue) - Number(invoice.taxAmount);
-    // Use the order's CGST/SGST/IGST split when there is one.
-    const so = invoice.salesOrder;
-    const split = so && Number(so.totalCgst) + Number(so.totalSgst) + Number(so.totalIgst) > 0
-      ? { cgst: Number(so.totalCgst), sgst: Number(so.totalSgst), igst: Number(so.totalIgst) }
-      : { cgst: 0, sgst: 0, igst: Number(invoice.taxAmount) };
-    const lineItems: EwayBillItemDto[] = [
-      {
-        productName: `Invoice ${invoice.invoiceNumber}`,
-        hsnCode: '',
-        quantity: 1,
-        unit: 'PCS',
-        taxableAmount: taxable,
-        gstRate: taxable > 0 ? (Number(invoice.taxAmount) / taxable) * 100 : 0,
-        igst: split.igst,
-        cgst: split.cgst,
-        sgst: split.sgst,
-        cess: 0,
-        total: Number(invoice.totalValue),
-      },
-    ];
+    // The invoice's own lines, with their HSN codes, GST and cess; an invoice without lines becomes one
+    // line for its total, split as the invoice records it (else its sales order).
+    const lineItems: EwayBillItemDto[] = invoice.items.length
+      ? invoice.items.map((item) => ({
+          productId: item.productId ?? undefined,
+          productName: item.description.slice(0, 200),
+          hsnCode: item.hsnCode ?? '',
+          quantity: Number(item.quantity),
+          unit: item.uom,
+          taxableAmount: Number(item.taxableValue),
+          gstRate: Number(item.gstRate),
+          cgst: Number(item.cgstAmount),
+          sgst: Number(item.sgstAmount),
+          igst: Number(item.igstAmount),
+          cess: Number(item.cessAmount),
+          total: Number(item.lineValue),
+        }))
+      : [this.summaryLine(invoice)];
 
     const summary = this.summariseItems(lineItems);
 
@@ -387,6 +384,43 @@ export class EwayBillsService {
   }
 
   // ─── Private helpers ────────────────────────────────────────────────────────
+
+  /** One line for an invoice without lines: its total, split as the invoice records it (else its sales order, else all IGST). */
+  private summaryLine(invoice: {
+    invoiceNumber: string;
+    totalValue: Prisma.Decimal;
+    taxAmount: Prisma.Decimal;
+    totalCgst: Prisma.Decimal;
+    totalSgst: Prisma.Decimal;
+    totalIgst: Prisma.Decimal;
+    totalCess: Prisma.Decimal;
+    salesOrder: { totalCgst: Prisma.Decimal; totalSgst: Prisma.Decimal; totalIgst: Prisma.Decimal; totalCess: Prisma.Decimal } | null;
+  }): EwayBillItemDto {
+    const taxable = Number(invoice.totalValue) - Number(invoice.taxAmount);
+    const own = { cgst: Number(invoice.totalCgst), sgst: Number(invoice.totalSgst), igst: Number(invoice.totalIgst), cess: Number(invoice.totalCess) };
+    const so = invoice.salesOrder;
+    const fromOrder = so ? { cgst: Number(so.totalCgst), sgst: Number(so.totalSgst), igst: Number(so.totalIgst), cess: Number(so.totalCess) } : null;
+    const split =
+      own.cgst + own.sgst + own.igst + own.cess > 0
+        ? own
+        : fromOrder && fromOrder.cgst + fromOrder.sgst + fromOrder.igst + fromOrder.cess > 0
+          ? fromOrder
+          : { cgst: 0, sgst: 0, igst: Number(invoice.taxAmount), cess: 0 };
+    const gst = split.cgst + split.sgst + split.igst;
+    return {
+      productName: `Invoice ${invoice.invoiceNumber}`,
+      hsnCode: '',
+      quantity: 1,
+      unit: 'PCS',
+      taxableAmount: taxable,
+      gstRate: taxable > 0 ? Math.round((gst / taxable) * 10000) / 100 : 0,
+      igst: split.igst,
+      cgst: split.cgst,
+      sgst: split.sgst,
+      cess: split.cess,
+      total: Number(invoice.totalValue),
+    };
+  }
 
   private mapItem(item: EwayBillItemDto) {
     return {

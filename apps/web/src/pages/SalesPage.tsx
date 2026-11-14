@@ -260,6 +260,8 @@ function orderToForm(order: SalesOrder): OrderFormState {
               igstPercent: String(
                 isInter ? igstPercent || cgstPercent + sgstPercent : igstPercent,
               ),
+              cessRate: String(Number(line.cessRate ?? 0)),
+              cessPerUnit: String(Number(line.cessPerUnit ?? 0)),
             };
           })
         : [emptySalesLine()],
@@ -470,14 +472,19 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
       deliveryAddress: useMasterAddress
         ? resolveCustomerDeliveryAddress(customer)
         : prev.deliveryAddress,
-      items: quote.items!.map((line) => ({
-        productId: line.productId,
-        quantity: String(line.quantity),
-        unitPrice: String(line.unitPrice),
-        uom: line.uom ?? 'pcs',
-        // Unknown rate (product not loaded or not set): keep the standard 18%.
-        ...lineGstPercents(products.find((p) => p.id === line.productId)?.gstRate ?? 18, quoteSupplyType),
-      })),
+      items: quote.items!.map((line) => {
+        const product = products.find((p) => p.id === line.productId);
+        return {
+          productId: line.productId,
+          quantity: String(line.quantity),
+          unitPrice: String(line.unitPrice),
+          uom: line.uom ?? 'pcs',
+          // The product's effective rate (its HSN code's, else its own) and cess; unknown (product not loaded): the standard 18%.
+          ...lineGstPercents(product?.effectiveGstRate ?? product?.gstRate ?? 18, quoteSupplyType),
+          cessRate: String(product?.effectiveCessRate ?? 0),
+          cessPerUnit: String(product?.effectiveCessPerUnit ?? 0),
+        };
+      }),
     }));
   };
 
@@ -510,6 +517,8 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
         cgstPercent: Number(line.cgstPercent),
         sgstPercent: Number(line.sgstPercent),
         igstPercent: Number(line.igstPercent),
+        cessRate: Number(line.cessRate || 0),
+        cessPerUnit: Number(line.cessPerUnit || 0),
         supplyType: gstSupplyType,
       });
       return {
@@ -521,6 +530,8 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
         sgstRate: Number(line.sgstPercent),
         igstRate: Number(line.igstPercent),
         taxRate: computed.taxRate,
+        cessRate: Number(line.cessRate || 0),
+        cessPerUnit: Number(line.cessPerUnit || 0),
       };
     });
     if (items.length === 0) {
@@ -622,6 +633,8 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
             cgstPercent: Number(line.cgstPercent),
             sgstPercent: Number(line.sgstPercent),
             igstPercent: Number(line.igstPercent),
+            cessRate: Number(line.cessRate || 0),
+            cessPerUnit: Number(line.cessPerUnit || 0),
             supplyType: gstSupplyType,
           }),
         ),

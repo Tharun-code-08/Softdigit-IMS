@@ -10,6 +10,7 @@ import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { itemTaxFor, loadHsnRates, type HsnRates } from '../accounting/tax/item-tax';
 import { DocumentNumberService } from '../stock/document-number.service';
 import type { ProductStockStatus } from './dto/list-products.dto';
 import { DocumentSeriesService } from '../document-series/document-series.service';
@@ -146,6 +147,21 @@ export class ProductsService {
       reorderQty: plant.reorderQty == null ? null : Number(plant.reorderQty),
       batchNumber: plant.batchNumber ?? null,
       expiryDate: plant.expiryDate ? plant.expiryDate.toISOString().slice(0, 10) : null,
+    };
+  }
+
+  /**
+   * The GST a document charges for the product when its line gives no rate: its
+   * HSN code's rate and cess (GST setup), else its own rate. Order and quote
+   * editors price lines with it, the same way the server prices invoices and POS sales.
+   */
+  private effectiveTax(product: { hsnCode: string | null; gstRate: Prisma.Decimal }, hsnRates: HsnRates) {
+    const tax = itemTaxFor(hsnRates, { hsnCode: product.hsnCode, productRate: product.gstRate });
+    return {
+      effectiveGstRate: tax.gstRate.toString(),
+      effectiveCessRate: tax.cessRate.toString(),
+      effectiveCessPerUnit: tax.cessPerUnit.toString(),
+      gstRateSource: tax.source,
     };
   }
 
@@ -406,7 +422,7 @@ export class ProductsService {
       : tenantShopIds && tenantShopIds.length > 0
         ? tenantShopIds
         : undefined;
-    const balances = await this.buildStockBalanceMap(this.prisma, productIds, scopedShopIds);
+    const [balances, hsnRates] = await Promise.all([this.buildStockBalanceMap(this.prisma, productIds, scopedShopIds), loadHsnRates(this.prisma, companyId)]);
     const stockByProduct = new Map<string, Record<string, number>>();
     for (const [key, balance] of balances.entries()) {
       const [productId, balanceShopId] = key.split(':');
@@ -421,6 +437,7 @@ export class ProductsService {
         const totalStock = Object.values(stockByShop).reduce((acc, n) => acc + n, 0);
         return {
           ...this.serializeProduct(product),
+          ...this.effectiveTax(product, hsnRates),
           stockByShop,
           totalStock,
           // currentStock collapses to "the filtered shop's stock" when a
@@ -607,8 +624,10 @@ export class ProductsService {
       stockByShop[balanceShopId] = balance;
     }
     const totalStock = Object.values(stockByShop).reduce((acc, n) => acc + n, 0);
+    const hsnRates = await loadHsnRates(this.prisma, product.companyId);
     return {
       ...this.serializeProduct(product),
+      ...this.effectiveTax(product, hsnRates),
       stockByShop,
       totalStock,
       currentStock: user.shopId ? stockByShop[user.shopId] ?? 0 : totalStock,

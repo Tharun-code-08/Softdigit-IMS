@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { GstSupplyType, Prisma } from '@prisma/client';
 import { resolveGstSupplyType } from '../../common/utils/gst-supply-type';
 import { roundMoney } from '../../common/utils/money';
 import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
@@ -81,7 +81,7 @@ export function totalsOf(rows: InvoiceLineRow[]): InvoiceTotals {
 export async function buildInvoiceLines(
   tx: Prisma.TransactionClient,
   args: { shopId: string; customerId: string; items: InvoiceLineInput[] },
-): Promise<{ rows: InvoiceLineRow[]; totals: InvoiceTotals }> {
+): Promise<{ rows: InvoiceLineRow[]; totals: InvoiceTotals; supplyType: GstSupplyType }> {
   const [shop, customer] = await Promise.all([
     tx.shop.findUnique({ where: { id: args.shopId }, select: { taxId: true, companyId: true } }),
     tx.customer.findUnique({ where: { id: args.customerId }, select: { taxId: true } }),
@@ -157,7 +157,7 @@ export async function buildInvoiceLines(
       lineValue: computed.lineValue,
     };
   });
-  return { rows, totals: totalsOf(rows) };
+  return { rows, totals: totalsOf(rows), supplyType };
 }
 
 /** An invoice's lines copied from its sales order (amounts recomputed from the order's own rates, cess and supply type). */

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, CreditNoteStatus, DocumentEmailTrigger, EwayBillStatus, GlPartyType, InvoiceKind, InvoiceStatus, PaymentAllocationDocType, Prisma, SalesOrderStatus } from '@prisma/client';
+import { AuditAction, CreditNoteStatus, DocumentEmailTrigger, EwayBillStatus, GlPartyType, GstSupplyType, InvoiceKind, InvoiceStatus, PaymentAllocationDocType, Prisma, SalesOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
@@ -22,6 +22,8 @@ import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { DocumentTermsService } from '../accounting/posting/document-terms.service';
 import { invoiceGst, invoiceLines } from '../accounting/posting/sales-lines';
+import { documentTaxTemplate, templateAccounts } from '../accounting/tax/document-tax';
+import { resolveGstSupplyType } from '../../common/utils/gst-supply-type';
 import { buildInvoiceLines, linesFromSalesOrder, totalsOf, type InvoiceLineRow, type InvoiceTotals } from './invoice-lines';
 
 export type InvoiceListQuery = {
@@ -108,7 +110,7 @@ export class InvoicesService {
 
     const customer = await this.prisma.customer.findUnique({
       where: { id: dto.customerId },
-      select: { shopId: true },
+      select: { shopId: true, taxId: true },
     });
     if (!customer || customer.shopId !== shopId) {
       throw new BadRequestException('Customer must belong to the selected shop');
@@ -169,8 +171,9 @@ export class InvoicesService {
       let rows: InvoiceLineRow[] = [];
       let totals: InvoiceTotals | null = null;
       let orderCurrency: string | null = null;
+      let supplyType: GstSupplyType | null = null;
       if (dto.items?.length) {
-        ({ rows, totals } = await buildInvoiceLines(tx, { shopId, customerId: dto.customerId, items: dto.items }));
+        ({ rows, totals, supplyType } = await buildInvoiceLines(tx, { shopId, customerId: dto.customerId, items: dto.items }));
       }
       if (dto.salesOrderId) {
         // Lock the order row so two concurrent invoice requests for the same
@@ -210,6 +213,7 @@ export class InvoicesService {
           totalCess: so.totalCess,
         };
         orderCurrency = so.currency;
+        supplyType = so.gstSupplyType;
       }
       if (totals && clientTotal && !clientTotal.eq(totals.totalValue)) {
         throw new BadRequestException(
@@ -239,6 +243,12 @@ export class InvoicesService {
       // An invoice is in its sales order's currency, or else the tenant's base
       // currency (the column defaults to USD, which is wrong for an INR tenant).
       const currency = orderCurrency ?? (await baseCurrencyForShop(tx, shopId));
+      // The tax template the rules pick for it (in-state or out-of-state, as its GST was charged): its accounts take the tax.
+      if (!supplyType) {
+        const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { taxId: true } });
+        supplyType = resolveGstSupplyType({ shopTaxId: shop?.taxId, customerTaxId: customer.taxId });
+      }
+      const tax = await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, supply: supplyType });
       const header = await tx.invoiceHeader.create({
         data: {
           customFields: customFieldsInput(dto.customFields),
@@ -255,6 +265,7 @@ export class InvoicesService {
           paidValue: new Prisma.Decimal(0),
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
           remarks: dto.remarks ?? null,
+          taxTemplateId: tax.templateId,
           createdById: user.id,
         },
         select: { id: true },
@@ -278,7 +289,7 @@ export class InvoicesService {
         include: { customer: true, salesOrder: true, payments: true, items: { orderBy: { lineNo: 'asc' } } },
       });
 
-      // Books active: Dr Debtors (customer) / Cr Output GST / Cr Sales, on the invoice date.
+      // Books active: Dr Debtors (customer) / Cr Output GST on its tax template's accounts / Cr Sales, on the invoice date.
       await this.vouchers.post(tx, {
         shopId: invoice.shopId,
         sourceType: 'INVOICE',
@@ -288,7 +299,7 @@ export class InvoicesService {
         reference: invoice.invoiceNumber,
         description: `${invoice.kind === InvoiceKind.DEBIT_NOTE ? 'Debit note' : 'Invoice'} ${invoice.invoiceNumber}`,
         createdById: user.id,
-        lines: async () => invoiceLines(invoice, await invoiceGst(tx, invoice)),
+        lines: async () => invoiceLines(invoice, await invoiceGst(tx, invoice), tax.accounts),
       });
       if (internal?.afterCreate) await internal.afterCreate(tx, invoice);
 
@@ -489,7 +500,7 @@ export class InvoicesService {
         reference: invoice.invoiceNumber,
         description: `Invoice ${invoice.invoiceNumber} voided: ${reason}`.slice(0, 500),
         createdById: user.id,
-        lines: async () => invoiceLines(invoice, await invoiceGst(tx, invoice)),
+        lines: async () => invoiceLines(invoice, await invoiceGst(tx, invoice), await templateAccounts(tx, invoice.taxTemplateId)),
       });
 
       await this.audit.logTenant(

@@ -36,6 +36,12 @@ export function SalesOrderGstSummary({ lines, supplyType, formatAmount }: Props)
           </div>
         </>
       )}
+      {totals.totalCess > 0 ? (
+        <div className="flex items-center justify-between text-muted-foreground">
+          <span>Cess</span>
+          <span className="tabular-nums">{formatAmount(totals.totalCess)}</span>
+        </div>
+      ) : null}
       <div className="flex items-center justify-between border-t border-border pt-2 font-semibold text-foreground">
         <span>Grand total</span>
         <span className="tabular-nums text-foreground">{formatAmount(totals.grandTotal)}</span>

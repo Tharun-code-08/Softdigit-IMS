@@ -51,6 +51,13 @@ export type Product = {
   brand?: string | null;
   taxPreference?: TaxPreference;
   gstRate?: number;
+  /** The GST a line charges when it gives no rate: the HSN code's rate (GST setup), else gstRate. */
+  effectiveGstRate?: number;
+  /** Cess % that rate carries (from the HSN code). */
+  effectiveCessRate?: number;
+  /** Cess per unit that rate carries (from the HSN code). */
+  effectiveCessPerUnit?: number;
+  gstRateSource?: 'HSN' | 'PRODUCT' | 'NONE' | 'LINE';
   purchasePrice: number;
   sellingPrice: number;
   imageUrl?: string | null;
@@ -200,6 +207,10 @@ export function normalizeProduct(payload: unknown): Product {
     taxPreference:
       product.taxPreference === 'NON_TAXABLE' ? 'NON_TAXABLE' : 'TAXABLE',
     gstRate: normalizeNumber(product.gstRate ?? 0),
+    effectiveGstRate: product.effectiveGstRate == null ? undefined : normalizeNumber(product.effectiveGstRate),
+    effectiveCessRate: product.effectiveCessRate == null ? undefined : normalizeNumber(product.effectiveCessRate),
+    effectiveCessPerUnit: product.effectiveCessPerUnit == null ? undefined : normalizeNumber(product.effectiveCessPerUnit),
+    gstRateSource: (product.gstRateSource as Product['gstRateSource']) ?? undefined,
     purchasePrice: normalizeNumber(product.purchasePrice),
     sellingPrice: normalizeNumber(product.sellingPrice),
     isActive: product.isActive !== false,

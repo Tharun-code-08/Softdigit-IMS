@@ -40,6 +40,10 @@ export type SalesLineDraft = {
   cgstPercent: string;
   sgstPercent: string;
   igstPercent: string;
+  /** Cess % of the taxable value, from the product's HSN rate. */
+  cessRate: string;
+  /** Cess per unit, from the product's HSN rate. */
+  cessPerUnit: string;
 };
 
 export function emptySalesLine(): SalesLineDraft {
@@ -51,6 +55,8 @@ export function emptySalesLine(): SalesLineDraft {
     cgstPercent: '9',
     sgstPercent: '9',
     igstPercent: '18',
+    cessRate: '0',
+    cessPerUnit: '0',
   };
 }
 
@@ -96,17 +102,23 @@ function GstPercentSelect({
   );
 }
 
-function applyProductGstToLine(
-  product: Pick<Product, 'gstRate'> | undefined,
+/**
+ * A line's GST from the product: its effective rate (the HSN code's rate and cess
+ * from GST setup, else its own rate), the way the server prices invoices and POS sales.
+ */
+export function applyProductGstToLine(
+  product: Pick<Product, 'gstRate' | 'effectiveGstRate' | 'effectiveCessRate' | 'effectiveCessPerUnit'> | undefined,
   supplyType: GstSupplyType,
 ): Partial<SalesLineDraft> {
-  const gstRate = Number(product?.gstRate ?? 0);
-  if (gstRate <= 0) return {};
+  const cess = { cessRate: String(product?.effectiveCessRate ?? 0), cessPerUnit: String(product?.effectiveCessPerUnit ?? 0) };
+  const gstRate = Number(product?.effectiveGstRate ?? product?.gstRate ?? 0);
+  if (gstRate <= 0) return cess;
   const percents = productGstRateToLinePercents(gstRate, supplyType);
   return {
     cgstPercent: String(percents.cgstPercent),
     sgstPercent: String(percents.sgstPercent),
     igstPercent: String(percents.igstPercent),
+    ...cess,
   };
 }
 
@@ -246,6 +258,8 @@ export function SalesOrderLineItemsEditor({
                 cgstPercent: Number(line.cgstPercent),
                 sgstPercent: Number(line.sgstPercent),
                 igstPercent: Number(line.igstPercent),
+                cessRate: Number(line.cessRate ?? 0),
+                cessPerUnit: Number(line.cessPerUnit ?? 0),
                 supplyType,
               });
               const product = products.find((p) => p.id === line.productId);

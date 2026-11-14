@@ -43,6 +43,25 @@ describe('sales voucher lines', () => {
     ]);
   });
 
+  it("posts tax to the tax template's accounts where it has them, and the rest to the default accounts", () => {
+    const accounts = { CGST: 'cgst-jewellery', CESS: 'cess-special' };
+    const lines = invoiceLines({ shopId: 's1', customerId: 'c1', totalValue: D(1190) }, { cgst: D(15), sgst: D(15), igst: D(0), cess: D(160) }, accounts);
+    expect(show(lines)).toEqual([
+      ['debtors', '1190.00', 'c1'],
+      ['cgst-jewellery', '-15.00', null],
+      ['output_sgst', '-15.00', null],
+      ['cess-special', '-160.00', null],
+      ['sales', '-1000.00', null],
+    ]);
+    expect(sum(lines)).toBe('0.00');
+    const note = creditNoteLines({ shopId: 's1', customerId: 'c1', amount: D(1030), taxableValue: D(1000), cgstAmount: D(15), sgstAmount: D(15), igstAmount: D(0) }, accounts);
+    expect(show(note).slice(0, 3)).toEqual([
+      ['sales_returns', '1000.00', null],
+      ['cgst-jewellery', '15.00', null],
+      ['output_sgst', '15.00', null],
+    ]);
+  });
+
   it('reverses sales and tax for a credit note, with a paisa of rounding to Round Off', () => {
     const lines = creditNoteLines({ shopId: 's1', customerId: 'c1', amount: D('118.01'), taxableValue: D(100), cgstAmount: D(9), sgstAmount: D(9), igstAmount: D(0) });
     expect(show(lines)).toEqual([
