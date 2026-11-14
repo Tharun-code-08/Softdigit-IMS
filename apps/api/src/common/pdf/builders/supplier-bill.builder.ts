@@ -21,7 +21,7 @@ export async function loadSupplierBillForPdf(prisma: PrismaService, id: string) 
       supplier: true,
       purchaseOrder: { select: { poNumber: true } },
       goodsReceipt: { select: { grNumber: true } },
-      items: { include: { product: { select: { productCode: true, description: true } } } },
+      items: { include: { product: { select: { productCode: true, description: true } } }, orderBy: { lineNo: 'asc' } },
     },
   });
   if (!bill) throw new NotFoundException('Supplier bill not found');
@@ -34,21 +34,30 @@ export async function buildSupplierBillPdfViewModel(
 ): Promise<DocumentLayoutViewModel> {
   const ctx = await loadShopCompanyContext(prisma, bill.shopId);
 
+  // Lines from a goods receipt show their product; lines of a bill without one, their own description and HSN.
   const lines = bill.items.map((item) => ({
-    code: item.product?.productCode ?? item.productId.slice(0, 8),
-    description: item.product?.description ?? '—',
+    code: item.product?.productCode ?? item.hsnCode ?? item.productId?.slice(0, 8) ?? '—',
+    description: item.description ?? item.product?.description ?? '—',
     qty: `${formatDocumentMoney(Number(item.quantity))} ${item.uom}`,
     unitPrice: formatDocumentCurrency(Number(item.unitCost)),
     amount: formatDocumentCurrency(Number(item.lineValue)),
   }));
 
-  const subtotal = bill.items.reduce((sum, item) => sum + Number(item.lineValue), 0);
+  const subtotal = Number(bill.taxableValue) || bill.items.reduce((sum, item) => sum + Number(item.taxableValue || item.lineValue), 0);
+  const taxRows = [
+    { label: 'CGST', value: Number(bill.totalCgst) },
+    { label: 'SGST', value: Number(bill.totalSgst) },
+    { label: 'IGST', value: Number(bill.totalIgst) },
+  ].filter((t) => t.value > 0);
   const grandTotal = Number(bill.totalValue);
   const paid = Number(bill.paidValue);
   const balance = Math.max(grandTotal - paid - Number(bill.debitedValue ?? 0), 0);
 
   const metaRows = [
     { label: 'Status', value: bill.status },
+    ...(bill.supplierInvoiceNumber
+      ? [{ label: 'Supplier invoice', value: `${bill.supplierInvoiceNumber}${bill.supplierInvoiceDate ? ` (${formatDocumentDate(bill.supplierInvoiceDate)})` : ''}` }]
+      : []),
     ...(bill.purchaseOrder ? [{ label: 'Purchase Order', value: bill.purchaseOrder.poNumber }] : []),
     ...(bill.goodsReceipt ? [{ label: 'Goods Receipt', value: bill.goodsReceipt.grNumber }] : []),
     ...(bill.dueDate ? [{ label: 'Due Date', value: formatDocumentDate(bill.dueDate) }] : []),
@@ -71,6 +80,7 @@ export async function buildSupplierBillPdfViewModel(
     padRowCount: Math.max(0, MIN_ROWS - lines.length),
     totals: [
       { label: 'Subtotal', value: formatDocumentCurrency(subtotal) },
+      ...taxRows.map((t) => ({ label: t.label, value: formatDocumentCurrency(t.value) })),
       { label: 'Grand Total', value: formatDocumentCurrency(grandTotal), bold: true },
       ...(paid > 0 ? [{ label: 'Paid', value: formatDocumentCurrency(paid) }] : []),
       ...(balance > 0 && paid > 0

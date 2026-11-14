@@ -26,6 +26,8 @@ export type AccountingStatus = {
   /** Payment terms documents get when neither they nor their party name any. */
   defaultCustomerTermsId: string | null;
   defaultSupplierTermsId: string | null;
+  /** A bill from a goods receipt may come to at most this % more than the receipt. */
+  overBillingPercent: string;
   /** The first day the books cover, once they are active. */
   booksStartDate: string | null;
   pan: string | null;
@@ -64,6 +66,7 @@ export class AccountingStatusService {
       paymentApprovalThreshold: settings?.paymentApprovalThreshold?.toFixed(2) ?? null,
       defaultCustomerTermsId: settings?.defaultCustomerTermsId ?? null,
       defaultSupplierTermsId: settings?.defaultSupplierTermsId ?? null,
+      overBillingPercent: settings?.overBillingPercent?.toFixed(2) ?? '0.00',
       booksStartDate: settings?.booksStartDate ? settings.booksStartDate.toISOString().slice(0, 10) : null,
       pan: settings?.pan ?? null,
       counts: { accounts, fiscalYears, costCenters },

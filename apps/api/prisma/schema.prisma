@@ -3275,6 +3275,18 @@ model SupplierBillHeader {
   paidValue        Decimal            @default(0) @map("paid_value") @db.Decimal(14, 2)
   /// Supplier returns (debit notes) applied to this bill (RET-06).
   debitedValue     Decimal            @default(0) @map("debited_value") @db.Decimal(14, 2)
+  /// The supplier's own invoice number and date, as on their invoice.
+  supplierInvoiceNumber String?       @map("supplier_invoice_number")
+  supplierInvoiceDate   DateTime?     @map("supplier_invoice_date") @db.Date
+  /// supplierId:normalised number while the bill is live (null once voided): one supplier invoice, one bill.
+  supplierInvoiceKey    String?       @unique @map("supplier_invoice_key")
+  /// Before GST; total = taxable + CGST + SGST + IGST.
+  taxableValue     Decimal            @default(0) @map("taxable_value") @db.Decimal(14, 2)
+  totalCgst        Decimal            @default(0) @map("total_cgst") @db.Decimal(14, 2)
+  totalSgst        Decimal            @default(0) @map("total_sgst") @db.Decimal(14, 2)
+  totalIgst        Decimal            @default(0) @map("total_igst") @db.Decimal(14, 2)
+  /// A bill from a goods receipt: its total less the receipt's value (the supplier's prices differ).
+  varianceAmount   Decimal            @default(0) @map("variance_amount") @db.Decimal(14, 2)
   remarks          String?
   createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -3301,14 +3313,27 @@ model SupplierBillHeader {
 model SupplierBillItem {
   id           String  @id @default(uuid()) @db.Uuid
   billHeaderId String  @map("bill_header_id") @db.Uuid
-  productId    String  @map("product_id") @db.Uuid
+  /// Set on lines from a goods receipt; a bill without one has description-only lines.
+  productId    String? @map("product_id") @db.Uuid
+  lineNo       Int?    @map("line_no")
+  description  String?
+  /// The account a line without stock is charged to (an expense or asset account).
+  accountId    String? @map("account_id") @db.Uuid
+  hsnCode      String? @map("hsn_code")
   quantity     Decimal @db.Decimal(12, 3)
   uom          String
   unitCost     Decimal @map("unit_cost") @db.Decimal(12, 2)
+  /// Combined GST % (CGST + SGST, or IGST).
+  gstRate      Decimal @default(0) @map("gst_rate") @db.Decimal(5, 2)
+  taxableValue Decimal @default(0) @map("taxable_value") @db.Decimal(14, 2)
+  cgstAmount   Decimal @default(0) @map("cgst_amount") @db.Decimal(14, 2)
+  sgstAmount   Decimal @default(0) @map("sgst_amount") @db.Decimal(14, 2)
+  igstAmount   Decimal @default(0) @map("igst_amount") @db.Decimal(14, 2)
   lineValue    Decimal @map("line_value") @db.Decimal(14, 2)
 
   header  SupplierBillHeader @relation(fields: [billHeaderId], references: [id], onDelete: Cascade)
-  product Product            @relation(fields: [productId], references: [id])
+  product Product?           @relation(fields: [productId], references: [id], onDelete: Restrict)
+  account GlAccount?         @relation(fields: [accountId], references: [id], onDelete: NoAction)
 
   @@index([billHeaderId])
   @@map("supplier_bill_items")
@@ -5663,6 +5688,8 @@ model AccountingSettings {
   defaultCustomerTermsId   String?           @map("default_customer_terms_id") @db.Uuid
   /// Terms a supplier bill gets when neither it nor its supplier names any.
   defaultSupplierTermsId   String?           @map("default_supplier_terms_id") @db.Uuid
+  /// A bill from a goods receipt may come to at most this % more than the receipt.
+  overBillingPercent       Decimal           @default(0) @map("over_billing_percent") @db.Decimal(5, 2)
   createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById          String?               @map("created_by") @db.Uuid
@@ -5812,6 +5839,7 @@ model GlAccount {
   journalEntryItems JournalEntryItem[]
   paymentEntries    PaymentEntry[]
   modesOfPayment    ModeOfPayment[]
+  supplierBillItems SupplierBillItem[]
 
   @@unique([companyId, code])
   @@unique([companyId, templateKey])

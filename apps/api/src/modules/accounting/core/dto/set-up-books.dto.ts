@@ -30,6 +30,13 @@ export class UpdateBooksSettingsDto {
   @Min(0.01)
   paymentApprovalThreshold?: number | null;
 
+  @ApiPropertyOptional({ example: 5, description: 'A bill from a goods receipt may come to at most this % more than the receipt (0 = not more)' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(100)
+  overBillingPercent?: number;
+
   @ApiPropertyOptional({ nullable: true, description: 'Payment terms invoices get when neither they nor their customer name any; null clears it' })
   @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsUUID()

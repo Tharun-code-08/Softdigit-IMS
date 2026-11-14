@@ -54,6 +54,7 @@ export class AccountingSetupService {
       if (dto.paymentApprovalThreshold !== undefined) {
         data.paymentApprovalThreshold = dto.paymentApprovalThreshold === null ? null : new Prisma.Decimal(dto.paymentApprovalThreshold);
       }
+      if (dto.overBillingPercent !== undefined) data.overBillingPercent = new Prisma.Decimal(dto.overBillingPercent);
       for (const field of ['defaultCustomerTermsId', 'defaultSupplierTermsId'] as const) {
         const value = dto[field];
         if (value === undefined) continue;
@@ -68,6 +69,7 @@ export class AccountingSetupService {
         paymentApprovalThreshold: s.paymentApprovalThreshold?.toString() ?? null,
         defaultCustomerTermsId: s.defaultCustomerTermsId,
         defaultSupplierTermsId: s.defaultSupplierTermsId,
+        overBillingPercent: s.overBillingPercent.toString(),
         pan: s.pan,
       });
       await this.audit.logTenant(

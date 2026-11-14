@@ -19,7 +19,8 @@ import { assertNonNegativeMoney, roundMoney } from '../../common/utils/money';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
-import { CreateSupplierBillDto } from './dto/create-supplier-bill.dto';
+import { CreateBillFromGoodsReceiptDto, CreateStandaloneSupplierBillDto, CreateSupplierBillDto } from './dto/create-supplier-bill.dto';
+import { billVoucherLines, buildBillLines, supplierInvoiceKey } from './supplier-bill-lines';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { supplierBillIssuedDefaults } from '../email-notifications/email-notifications.outbound';
 import type { SupplierBillIssuedEmailContent } from '../../common/mail/transactional-email.templates';
@@ -57,12 +58,29 @@ export class SupplierBillsService {
     private readonly terms: DocumentTermsService,
   ) {}
 
-  /** A bill's ledger lines: Dr Stock Received But Not Billed / Cr Creditors (supplier, shop), at the bill total. */
-  private billLines(bill: { shopId: string; supplierId: string; totalValue: Prisma.Decimal }) {
-    return [
-      { key: 'stock_received_not_billed' as const, shopId: bill.shopId, amount: bill.totalValue },
-      { key: 'creditors' as const, shopId: bill.shopId, amount: bill.totalValue.neg(), partyType: GlPartyType.SUPPLIER, partyId: bill.supplierId },
-    ];
+  /** The supplier's invoice number and date, and the key that records that number once for the supplier. */
+  private supplierInvoice(supplierId: string, dto: CreateSupplierBillDto) {
+    const supplierInvoiceNumber = dto.supplierInvoiceNumber?.trim() || null;
+    return {
+      supplierInvoiceNumber,
+      supplierInvoiceDate: dto.supplierInvoiceDate ? new Date(dto.supplierInvoiceDate) : null,
+      supplierInvoiceKey: supplierInvoiceKey(supplierId, supplierInvoiceNumber),
+    };
+  }
+
+  /** One supplier invoice number, one live bill: refuses a number this supplier's live bills already have. */
+  private async assertInvoiceNumberFree(tx: Prisma.TransactionClient, key: string | null, number: string | null) {
+    if (!key) return;
+    const existing = await tx.supplierBillHeader.findUnique({ where: { supplierInvoiceKey: key }, select: { billNumber: true } });
+    if (existing) throw new ConflictException(`Supplier invoice ${number} is already recorded as bill ${existing.billNumber}`);
+  }
+
+  /** The same, for two creates racing past the check: the unique key refuses the second. */
+  private duplicateInvoice(error: unknown, dto: CreateSupplierBillDto): never {
+    if (dto.supplierInvoiceNumber && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      throw new ConflictException(`Supplier invoice ${dto.supplierInvoiceNumber.trim()} is already recorded for this supplier`);
+    }
+    throw error;
   }
 
   async list(user: RequestUser, query: SupplierBillListQuery = {}) {
@@ -94,6 +112,8 @@ export class SupplierBillsService {
         status: true,
         totalValue: true,
         paidValue: true,
+        supplierInvoiceNumber: true,
+        supplierInvoiceDate: true,
         purchaseOrderId: true,
         goodsReceiptId: true,
         shopId: true,
@@ -113,7 +133,7 @@ export class SupplierBillsService {
         supplier: true,
         purchaseOrder: true,
         goodsReceipt: true,
-        items: { include: { product: true } },
+        items: { include: { product: true, account: { select: { id: true, code: true, name: true } } }, orderBy: { lineNo: 'asc' } },
         // Reversed payments no longer count against the bill.
         payments: { where: { reversedAt: null } },
       },
@@ -126,7 +146,7 @@ export class SupplierBillsService {
   async createFromGoodsReceipt(
     user: RequestUser,
     goodsReceiptId: string,
-    dto: CreateSupplierBillDto = {},
+    dto: CreateBillFromGoodsReceiptDto = {},
   ) {
     const bill = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'gr-bill:' + goodsReceiptId}::text))`;
@@ -185,10 +205,32 @@ export class SupplierBillsService {
       }
 
       const billDate = dto.billDate ? new Date(dto.billDate) : gr.grDate;
-      const totalValue = roundMoney(
-        gr.items.reduce((sum, item) => sum.add(item.lineValue), new Prisma.Decimal(0)),
-      );
+      // The supplier's prices where their invoice differs from the receipt; the difference is the bill's variance.
+      const costOf = new Map((dto.lineCosts ?? []).map((c) => [c.grItemId, new Prisma.Decimal(c.unitCost)]));
+      for (const grItemId of costOf.keys()) {
+        if (!gr.items.some((item) => item.id === grItemId)) throw new BadRequestException('A supplier price names a line that is not on this goods receipt');
+      }
+      const lines = gr.items.map((item) => {
+        const unitCost = costOf.get(item.id) ?? item.purchaseRate;
+        const lineValue = costOf.has(item.id) ? roundMoney(unitCost.mul(item.quantity)) : item.lineValue;
+        return { item, unitCost, lineValue };
+      });
+      const receiptValue = roundMoney(gr.items.reduce((sum, item) => sum.add(item.lineValue), new Prisma.Decimal(0)));
+      const totalValue = roundMoney(lines.reduce((sum, l) => sum.add(l.lineValue), new Prisma.Decimal(0)));
       assertNonNegativeMoney(totalValue, 'Supplier bill total');
+      const varianceAmount = roundMoney(totalValue.sub(receiptValue));
+      if (varianceAmount.gt(0)) {
+        const settings = await tx.accountingSettings.findUnique({ where: { companyId }, select: { overBillingPercent: true } });
+        const allowance = settings?.overBillingPercent ?? new Prisma.Decimal(0);
+        const ceiling = roundMoney(receiptValue.mul(allowance.add(100)).div(100));
+        if (totalValue.gt(ceiling)) {
+          throw new BadRequestException(
+            `The bill comes to ${totalValue.toFixed(2)}, more than the receipt's ${receiptValue.toFixed(2)}${allowance.gt(0) ? ` plus the ${allowance.toFixed(2)}% allowed` : ''}`,
+          );
+        }
+      }
+      const invoice = this.supplierInvoice(supplierId, dto);
+      await this.assertInvoiceNumberFree(tx, invoice.supplierInvoiceKey, invoice.supplierInvoiceNumber);
 
       const billNumber =
         dto.billNumber?.trim() ||
@@ -209,16 +251,21 @@ export class SupplierBillsService {
           goodsReceiptId: gr.id,
           status: SupplierBillStatus.ISSUED,
           totalValue,
+          taxableValue: totalValue,
+          varianceAmount,
+          ...invoice,
           paidValue: new Prisma.Decimal(0),
           remarks: dto.remarks ?? null,
           createdById: user.id,
           items: {
-            create: gr.items.map((item) => ({
+            create: lines.map(({ item, unitCost, lineValue }, index) => ({
+              lineNo: index + 1,
               productId: item.productId,
               quantity: item.quantity,
               uom: item.uom,
-              unitCost: item.purchaseRate,
-              lineValue: item.lineValue,
+              unitCost,
+              taxableValue: lineValue,
+              lineValue,
             })),
           },
         },
@@ -247,8 +294,9 @@ export class SupplierBillsService {
         bill.dueDate = scheduledDue;
       }
 
-      // Books active: the bill clears what its goods receipt put into Stock Received But Not Billed (the bill is
-      // made from the receipt's lines, so the amounts match) and records the debt to the supplier.
+      // Books active: the bill clears what its goods receipt put into Stock Received But Not Billed (at the
+      // receipt's value), any difference in the supplier's prices goes to Purchase Price Variance, and the
+      // debt to the supplier is the bill total.
       await this.vouchers.post(tx, {
         shopId: bill.shopId,
         sourceType: 'SUPPLIER_BILL',
@@ -258,7 +306,7 @@ export class SupplierBillsService {
         reference: bill.billNumber,
         description: `Supplier bill ${bill.billNumber} from ${bill.supplier.supplierName}`,
         createdById: user.id,
-        lines: this.billLines(bill),
+        lines: billVoucherLines(bill),
       });
 
       await this.audit.logTenant(
@@ -299,13 +347,100 @@ export class SupplierBillsService {
           entityId: bill.id,
           action: 'CREATE_BILL_FROM_GR',
           result: 'success',
-          detail: { goodsReceiptId: gr.id },
+          detail: { goodsReceiptId: gr.id, varianceAmount: varianceAmount.toFixed(2) },
         }),
         tx,
       );
 
       return bill;
-    });
+    }).catch((error: unknown) => this.duplicateInvoice(error, dto));
+
+    await this.autoSendSupplierBillEmail(user, bill).catch(() => undefined);
+    return bill;
+  }
+
+  /**
+   * A bill without a goods receipt (services, expenses, assets): lines charged
+   * to accounts, with input GST split by the supplier's and shop's states.
+   * Books active: Dr each line's account and Input CGST/SGST/IGST / Cr Creditors.
+   */
+  async create(user: RequestUser, dto: CreateStandaloneSupplierBillDto) {
+    const bill = await this.prisma.$transaction(async (tx) => {
+      const shopId = dto.shopId ?? user.shopId;
+      if (!shopId) throw new BadRequestException('Choose the shop the bill is for');
+      assertShopScope(user, shopId);
+      const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { companyId: true } });
+      if (!shop?.companyId) throw new BadRequestException('Shop not linked to a company');
+      const supplier = await tx.supplier.findUnique({ where: { id: dto.supplierId }, select: { companyId: true, deletedAt: true } });
+      if (!supplier || supplier.deletedAt) throw new NotFoundException('Supplier not found');
+      assertSupplierInTenant(user, supplier.companyId);
+      if (supplier.companyId !== shop.companyId) throw new BadRequestException('The supplier belongs to another company');
+
+      const books = await tx.accountingSettings.findUnique({ where: { companyId: shop.companyId }, select: { status: true } });
+      const { rows, totals } = await buildBillLines(tx, { shopId, supplierId: dto.supplierId, items: dto.items, requireAccounts: books?.status === 'ACTIVE' });
+      assertNonNegativeMoney(totals.totalValue, 'Supplier bill total');
+      const invoice = this.supplierInvoice(dto.supplierId, dto);
+      await this.assertInvoiceNumberFree(tx, invoice.supplierInvoiceKey, invoice.supplierInvoiceNumber);
+
+      const billDate = dto.billDate ? new Date(dto.billDate) : new Date();
+      const billNumber = dto.billNumber?.trim() || (await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'SBILL', date: billDate }));
+      const created = await tx.supplierBillHeader.create({
+        data: {
+          billNumber,
+          billDate,
+          dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
+          shopId,
+          supplierId: dto.supplierId,
+          status: SupplierBillStatus.ISSUED,
+          ...totals,
+          ...invoice,
+          paidValue: new Prisma.Decimal(0),
+          remarks: dto.remarks ?? null,
+          createdById: user.id,
+          items: { create: rows },
+        },
+        include: { supplier: true, purchaseOrder: true, goodsReceipt: true, items: { include: { product: true }, orderBy: { lineNo: 'asc' } } },
+      });
+
+      const scheduledDue = await this.terms.applySchedule(tx, {
+        shopId,
+        partyType: GlPartyType.SUPPLIER,
+        partyId: dto.supplierId,
+        documentType: PaymentAllocationDocType.SUPPLIER_BILL,
+        documentId: created.id,
+        documentDate: billDate,
+        total: totals.totalValue,
+        templateId: dto.paymentTermsTemplateId,
+      });
+      if (scheduledDue && !dto.dueDate) {
+        await tx.supplierBillHeader.update({ where: { id: created.id }, data: { dueDate: scheduledDue } });
+        created.dueDate = scheduledDue;
+      }
+
+      await this.vouchers.post(tx, {
+        shopId,
+        sourceType: 'SUPPLIER_BILL',
+        sourceId: created.id,
+        sourceEvent: 'POST',
+        postingDate: billDate,
+        reference: created.billNumber,
+        description: `Supplier bill ${created.billNumber} from ${created.supplier.supplierName}`,
+        createdById: user.id,
+        lines: () => Promise.resolve(billVoucherLines(created)),
+      });
+
+      await this.audit.logTenant(
+        user,
+        {
+          action: AuditAction.CREATE,
+          entityType: 'SUPPLIER_BILL',
+          entityId: created.id,
+          newValues: { billNumber: created.billNumber, supplierId: created.supplierId, totalValue: created.totalValue.toFixed(2), supplierInvoiceNumber: created.supplierInvoiceNumber, lines: rows.length },
+        },
+        tx,
+      );
+      return created;
+    }).catch((error: unknown) => this.duplicateInvoice(error, dto));
 
     await this.autoSendSupplierBillEmail(user, bill).catch(() => undefined);
     return bill;
@@ -387,6 +522,8 @@ export class SupplierBillsService {
         },
         data: {
           status: SupplierBillStatus.VOID,
+          // A voided bill no longer holds its supplier invoice number, so the invoice can be entered again.
+          supplierInvoiceKey: null,
           updatedById: user.id,
           ...(reason ? { remarks: reason } : {}),
         },
@@ -418,7 +555,7 @@ export class SupplierBillsService {
         reference: updated.billNumber,
         description: `Supplier bill ${updated.billNumber} voided${reason ? `: ${reason}` : ''}`.slice(0, 500),
         createdById: user.id,
-        lines: this.billLines(updated),
+        lines: () => Promise.resolve(billVoucherLines(updated)),
       });
 
       await this.audit.log(
