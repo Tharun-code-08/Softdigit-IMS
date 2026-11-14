@@ -1,4 +1,5 @@
 import { DocumentSeriesRestart } from '@prisma/client';
+import { DocumentSeriesService } from '../document-series/document-series.service';
 import { DocumentNumberService } from './document-number.service';
 
 describe('DocumentNumberService', () => {
@@ -154,5 +155,43 @@ describe('DocumentNumberService', () => {
       service.nextConfiguredShopScopedNumber(tx as never, { shopId: 'shop-2', docType: 'ST', date: new Date() }),
     ).resolves.toBe('ST-B002-00004');
     expect(tx.documentSequence.aggregate).not.toHaveBeenCalled();
+  });
+  it("numbers a fiscal-year series in the tenant's financial year and time zone", async () => {
+    const tx = {
+      $executeRaw: jest.fn(),
+      shop: { findUnique: jest.fn().mockResolvedValue({ shopNumber: 'HQ001', companyId: 'company-1' }) },
+      tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) },
+      documentSequence: {
+        aggregate: jest.fn().mockResolvedValue({ _max: { lastSeq: null } }),
+        upsert: jest.fn().mockResolvedValue({}),
+      },
+    };
+    const series = new DocumentSeriesService({} as never);
+    jest.spyOn(series, 'resolveEffectiveConfigInTx').mockResolvedValue({
+      docType: 'JV',
+      moduleLabel: 'Journal entry',
+      prefix: 'JV',
+      startingNumber: 1,
+      padWidth: 5,
+      restartPeriod: DocumentSeriesRestart.FISCAL_YEAR,
+      shopScoped: false,
+      enabled: true,
+      useCategoryPrefix: false,
+      isOverride: false,
+    });
+    const service = new DocumentNumberService({} as never, series);
+
+    // 02:00 IST on 1 April 2027 opens FY 2027-28, although UTC still says 31 March.
+    const number = await service.nextConfiguredNumber(tx as never, {
+      shopId: 'shop-1',
+      docType: 'JV',
+      date: new Date('2027-03-31T20:30:00.000Z'),
+    });
+
+    expect(number).toBe('JV-2027-28-00001');
+    expect(tx.tenantRegionalSettings.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { companyId: 'company-1' } }));
+    expect(tx.documentSequence.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ create: expect.objectContaining({ yearMonth: '2027-28' }) }),
+    );
   });
 });

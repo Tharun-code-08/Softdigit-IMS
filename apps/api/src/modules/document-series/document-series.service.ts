@@ -12,6 +12,16 @@ import {
   type DocumentSeriesModuleDef,
 } from './document-series.constants';
 import type { DocumentSeriesRowDto } from './dto/update-document-series.dto';
+import {
+  calendarDateIn,
+  DEFAULT_FISCAL_YEAR_START_MONTH,
+  DEFAULT_TIME_ZONE,
+  fiscalYearOf,
+  isValidTimeZone,
+} from '../../common/utils/business-date';
+
+/** Where numbering buckets come from: the tenant's time zone and fiscal year start. */
+export type SeriesCalendar = { timeZone?: string; fiscalYearStartMonth?: number };
 
 export type ResolvedDocumentSeriesConfig = {
   docType: string;
@@ -43,12 +53,30 @@ export class DocumentSeriesService {
     return user.companyId;
   }
 
-  sequenceBucket(date: Date, restartPeriod: DocumentSeriesRestart): string {
-    const y = date.getUTCFullYear();
-    const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-    if (restartPeriod === DocumentSeriesRestart.MONTHLY) return `${y}${m}`;
-    if (restartPeriod === DocumentSeriesRestart.YEARLY) return `${y}`;
+  /**
+   * The numbering bucket a document dated `date` falls in. Months and years
+   * are the tenant's own calendar (its time zone), so a document made at
+   * 02:00 IST on the 1st is numbered in the new month, not the previous one.
+   * FISCAL_YEAR restarts with the financial year, e.g. "2026-27".
+   */
+  sequenceBucket(date: Date, restartPeriod: DocumentSeriesRestart, calendar: SeriesCalendar = {}): string {
+    const local = calendarDateIn(date, calendar.timeZone ?? DEFAULT_TIME_ZONE);
+    const m = String(local.month).padStart(2, '0');
+    if (restartPeriod === DocumentSeriesRestart.MONTHLY) return `${local.year}${m}`;
+    if (restartPeriod === DocumentSeriesRestart.YEARLY) return `${local.year}`;
+    if (restartPeriod === DocumentSeriesRestart.FISCAL_YEAR) {
+      return fiscalYearOf(local, calendar.fiscalYearStartMonth ?? DEFAULT_FISCAL_YEAR_START_MONTH).label;
+    }
     return '000000';
+  }
+
+  /** The tenant's calendar for numbering: its time zone (fiscal year start comes with accounting settings). */
+  async seriesCalendar(db: Prisma.TransactionClient | PrismaService, companyId: string): Promise<SeriesCalendar> {
+    const settings = await db.tenantRegionalSettings.findUnique({
+      where: { companyId },
+      select: { timeZone: true },
+    });
+    return { timeZone: isValidTimeZone(settings?.timeZone) ? settings!.timeZone : DEFAULT_TIME_ZONE };
   }
 
   sanitizePrefix(prefix: string) {
@@ -64,11 +92,12 @@ export class DocumentSeriesService {
     config: ResolvedDocumentSeriesConfig,
     shopNumber = 'HQ001',
     date = new Date(),
+    calendar: SeriesCalendar = {},
   ): string {
     const prefix = config.shopScoped
       ? this.shopScopedPrefix(shopNumber, config.prefix)
       : this.sanitizePrefix(config.prefix);
-    const bucket = this.sequenceBucket(date, config.restartPeriod);
+    const bucket = this.sequenceBucket(date, config.restartPeriod, calendar);
     const padded = String(config.startingNumber).padStart(config.padWidth, '0');
     if (config.restartPeriod === DocumentSeriesRestart.NONE) {
       return `${prefix}-${padded}`;
@@ -228,8 +257,9 @@ export class DocumentSeriesService {
     docType: string,
     restartPeriod: DocumentSeriesRestart,
     date = new Date(),
+    calendar: SeriesCalendar = {},
   ): Promise<number | null> {
-    const bucket = this.sequenceBucket(date, restartPeriod);
+    const bucket = this.sequenceBucket(date, restartPeriod, calendar);
     const row = await this.prisma.documentSequence.findUnique({
       where: {
         docType_shopId_yearMonth: {
@@ -279,6 +309,7 @@ export class DocumentSeriesService {
       )?.id;
 
     const now = new Date();
+    const calendar = await this.seriesCalendar(this.prisma, companyId);
     return Promise.all(
       DOCUMENT_SERIES_MODULES.map(async (moduleDef) => {
         const sourceRow = shopId
@@ -289,14 +320,14 @@ export class DocumentSeriesService {
           sourceRow ?? null,
           Boolean(shopId && shopByType.has(moduleDef.docType)),
         );
-        const bucket = this.sequenceBucket(now, resolved.restartPeriod);
+        const bucket = this.sequenceBucket(now, resolved.restartPeriod, calendar);
         const currentSequence =
           previewShopId && resolved.docType !== 'PRD'
-            ? await this.currentSequenceFor(previewShopId, resolved.docType, resolved.restartPeriod, now)
+            ? await this.currentSequenceFor(previewShopId, resolved.docType, resolved.restartPeriod, now, calendar)
             : null;
         return {
           ...resolved,
-          preview: this.buildPreview(resolved, previewShopNumber, now),
+          preview: this.buildPreview(resolved, previewShopNumber, now, calendar),
           currentSequence,
           sequenceBucket: bucket,
         };
