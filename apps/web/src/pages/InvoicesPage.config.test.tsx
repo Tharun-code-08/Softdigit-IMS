@@ -25,7 +25,7 @@ beforeAll(() => {
 const mutateAsync = vi.fn();
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/use-invoices', () => ({
-  useInvoices: () => ({ data: [] }),
+  useInvoices: () => ({ data: [{ id: 'inv-1', invoiceNumber: 'INV-00001', customerId: 'cu1', status: 'ISSUED', kind: 'INVOICE', totalValue: '1180' }] }),
   useCreateInvoice: () => ({ mutateAsync, isPending: false }),
 }));
 vi.mock('@/hooks/use-customers', () => ({ useCustomers: () => ({ data: [{ id: 'cu1', customerName: 'Acme', shopId: 's1' }] }) }));
@@ -156,6 +156,19 @@ describe('InvoicesPage with organisation field config', () => {
     await user.click(screen.getByLabelText('Go over the credit limit for this invoice'));
     await user.click(screen.getByRole('button', { name: 'Create Invoice' }));
     expect(mutateAsync).toHaveBeenLastCalledWith(expect.objectContaining({ overrideCreditLimit: true }));
+  });
+
+  it('makes a debit note against one of the customer\'s invoices, with its own lines', async () => {
+    mutateAsync.mockResolvedValue({});
+    const user = userEvent.setup();
+    renderCreate();
+    await user.click(screen.getByRole('button', { name: /Debit note/ }));
+    expect(screen.queryByLabelText('Select sales order')).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Select customer'), 'cu1');
+    await user.selectOptions(screen.getByLabelText('Against invoice'), 'inv-1');
+    await user.selectOptions(screen.getByLabelText('Line 1 product'), 'p1');
+    await user.click(screen.getByRole('button', { name: 'Create Debit Note' }));
+    expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ kind: 'DEBIT_NOTE', againstInvoiceId: 'inv-1', customerId: 'cu1', items: [expect.objectContaining({ productId: 'p1' })] }));
   });
 
   it('marks mandatory fields and blocks creating without them', async () => {

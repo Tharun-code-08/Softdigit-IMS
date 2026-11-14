@@ -1,0 +1,208 @@
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { AppLayout } from '@/components/AppLayout';
+import { StatusBadge } from '@/components/StatusBadge';
+import { InvoiceLinesEditor } from '@/components/invoices/InvoiceLinesEditor';
+import { PageHeader } from '@/components/shared';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { type CreditNote, downloadCreditNotePdf, useCreateCreditNote, useCreditNotes, useVoidCreditNote } from '@/hooks/use-credit-notes';
+import { useCustomers } from '@/hooks/use-customers';
+import { useInvoices } from '@/hooks/use-invoices';
+import { type Product, useProducts } from '@/hooks/use-products';
+import { getApiErrorMessage } from '@/lib/api-error';
+import { emptyInvoiceLine, estimateInvoice, formatPaise, invoiceLinesProblem, type InvoiceLineDraft, toInvoiceItems } from '@/lib/invoice-lines';
+
+const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
+const money = (v: string | number) => Number(v ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function extractProducts(raw: unknown): Product[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw as Product[];
+  const source = raw as { items?: Product[]; data?: Product[] };
+  return source.items ?? source.data ?? [];
+}
+
+/** Credit notes: those from customer returns, and those made on their own for price adjustments and discounts. */
+export function CreditNotesPage() {
+  const { data: notes = [], isLoading } = useCreditNotes();
+  const voidNote = useVoidCreditNote();
+
+  const onVoid = (note: CreditNote) => {
+    const reason = window.prompt(`Why is ${note.creditNumber} being voided?`)?.trim();
+    if (!reason) return;
+    voidNote.mutate(
+      { id: note.id, reason },
+      {
+        onSuccess: () => toast.success(`${note.creditNumber} voided; its posting is reversed`),
+        onError: (e) => toast.error(getApiErrorMessage(e, 'Could not void the credit note')),
+      },
+    );
+  };
+
+  const onPdf = (note: CreditNote) => downloadCreditNotePdf(note.id, note.creditNumber).catch((e) => toast.error(getApiErrorMessage(e, 'Could not download the PDF')));
+
+  return (
+    <AppLayout active="Invoices">
+      <div className="space-y-6">
+        <PageHeader title="Credit notes" description="Credit from customer returns, and credit notes for price adjustments and discounts after the sale." />
+
+        <NewCreditNote />
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Credit notes</CardTitle>
+          </CardHeader>
+          <CardContent className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Number</TableHead>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Customer</TableHead>
+                  <TableHead>For</TableHead>
+                  <TableHead className="text-right">Amount</TableHead>
+                  <TableHead className="text-right">Applied</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={8}>Loading…</TableCell>
+                  </TableRow>
+                ) : notes.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={8}>No credit notes yet.</TableCell>
+                  </TableRow>
+                ) : (
+                  notes.map((note) => (
+                    <TableRow key={note.id}>
+                      <TableCell>{note.creditNumber}</TableCell>
+                      <TableCell>{new Date(note.creditDate).toLocaleDateString()}</TableCell>
+                      <TableCell>{note.customer?.customerName ?? '—'}</TableCell>
+                      <TableCell className="max-w-64 truncate">
+                        {note.return ? `Return ${note.return.returnNumber}` : note.reason ?? '—'}
+                        {note.invoice ? <span className="ml-1 text-xs text-muted-foreground">({note.invoice.invoiceNumber})</span> : null}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{money(note.amount)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{money(note.appliedAmt)}</TableCell>
+                      <TableCell>
+                        <StatusBadge status={note.status} />
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex justify-end gap-2">
+                          <Button size="sm" variant="ghost" onClick={() => onPdf(note)}>
+                            PDF
+                          </Button>
+                          {!note.returnId && note.status === 'ISSUED' && Number(note.appliedAmt) === 0 ? (
+                            <Button size="sm" variant="outline" disabled={voidNote.isPending} onClick={() => onVoid(note)}>
+                              Void
+                            </Button>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      </div>
+    </AppLayout>
+  );
+}
+
+function NewCreditNote() {
+  const { data: customers = [] } = useCustomers();
+  const { data: invoices = [] } = useInvoices();
+  const create = useCreateCreditNote();
+  const [customerId, setCustomerId] = useState('');
+  const [invoiceId, setInvoiceId] = useState('');
+  const [reason, setReason] = useState('');
+  const [lines, setLines] = useState<InvoiceLineDraft[]>([emptyInvoiceLine()]);
+  const customerShopId = customers.find((c) => c.id === customerId)?.shopId;
+  const productsQuery = useProducts({ shopId: customerShopId || undefined, isActive: true, limit: 500, page: 1 });
+  const products = extractProducts(productsQuery.data);
+  const customerInvoices = invoices.filter((inv) => inv.customerId === customerId && inv.status !== 'VOID' && inv.status !== 'DRAFT');
+  const estimate = estimateInvoice(lines);
+  const problem = !customerId ? 'Choose the customer' : reason.trim().length < 3 ? 'Say why the customer is credited' : invoiceLinesProblem(lines);
+
+  const save = () =>
+    create.mutate(
+      { customerId, invoiceId: invoiceId || undefined, reason: reason.trim(), items: toInvoiceItems(lines) },
+      {
+        onSuccess: (note) => {
+          toast.success(Number(note.appliedAmt) > 0 ? `${note.creditNumber} created and applied to the invoice` : `${note.creditNumber} created`);
+          setInvoiceId('');
+          setReason('');
+          setLines([emptyInvoiceLine()]);
+        },
+        onError: (e) => toast.error(getApiErrorMessage(e, 'Could not create the credit note')),
+      },
+    );
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>New credit note (no goods returned)</CardTitle>
+      </CardHeader>
+      <CardContent className="grid gap-4 md:grid-cols-2" data-testid="new-credit-note">
+        <div className="space-y-2">
+          <Label htmlFor="cn-customer">Customer</Label>
+          <select
+            id="cn-customer"
+            className={selectClass}
+            value={customerId}
+            onChange={(e) => {
+              setCustomerId(e.target.value);
+              setInvoiceId('');
+            }}
+          >
+            <option value="">Choose…</option>
+            {customers.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.customerName}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="cn-invoice">Against invoice (optional)</Label>
+          <select id="cn-invoice" className={selectClass} value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} disabled={!customerId}>
+            <option value="">No invoice: credit stays with the customer</option>
+            {customerInvoices.map((inv) => (
+              <option key={inv.id} value={inv.id}>
+                {inv.invoiceNumber} · {money(inv.totalValue)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-2 md:col-span-2">
+          <Label htmlFor="cn-reason">Reason</Label>
+          <Input id="cn-reason" maxLength={300} placeholder="Price agreed lower, discount after sale…" value={reason} onChange={(e) => setReason(e.target.value)} />
+        </div>
+        <div className="space-y-2 md:col-span-2">
+          <Label>What is credited</Label>
+          <InvoiceLinesEditor lines={lines} onChange={setLines} products={products} />
+          <p className="text-sm tabular-nums text-muted-foreground" data-testid="cn-estimate">
+            Credit (estimate) {formatPaise(estimate.total)}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 md:col-span-2">
+          <Button onClick={save} disabled={Boolean(problem) || create.isPending}>
+            {create.isPending ? 'Creating…' : 'Create credit note'}
+          </Button>
+          {problem ? <span className="text-sm text-muted-foreground">{problem}</span> : null}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+export default CreditNotesPage;

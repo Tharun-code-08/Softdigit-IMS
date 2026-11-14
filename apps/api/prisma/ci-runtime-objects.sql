@@ -264,7 +264,12 @@ $$ LANGUAGE plpgsql;
 
 DROP TRIGGER IF EXISTS invoice_header_posted_guard ON invoice_header;
 CREATE TRIGGER invoice_header_posted_guard BEFORE UPDATE OR DELETE ON invoice_header FOR EACH ROW
-  EXECUTE FUNCTION posted_document_guard('INVOICE', '{customer_id,shop_id,invoice_date,sales_order_id,currency,total_value,tax_amount,discount_amount,total_cgst,total_sgst,total_igst}');
+  EXECUTE FUNCTION posted_document_guard('INVOICE', '{customer_id,shop_id,invoice_date,sales_order_id,currency,total_value,tax_amount,discount_amount,total_cgst,total_sgst,total_igst,kind,against_invoice_id}');
+
+-- (latest: 20261115130000_debit_and_credit_notes)
+DROP TRIGGER IF EXISTS credit_note_items_posted_guard ON credit_note_items;
+CREATE TRIGGER credit_note_items_posted_guard BEFORE UPDATE OR DELETE ON credit_note_items FOR EACH ROW
+  EXECUTE FUNCTION posted_document_guard('CREDIT_NOTE', '{credit_note_id,quantity,unit_price,discount_amount,gst_rate,taxable_value,cgst_amount,sgst_amount,igst_amount,line_value}', 'credit_note_id');
 
 DROP TRIGGER IF EXISTS invoice_items_posted_guard ON invoice_items;
 CREATE TRIGGER invoice_items_posted_guard BEFORE UPDATE OR DELETE ON invoice_items FOR EACH ROW

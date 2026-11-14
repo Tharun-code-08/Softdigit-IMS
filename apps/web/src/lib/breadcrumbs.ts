@@ -279,6 +279,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Issue and track customer invoices.',
   },
   {
+    path: '/credit-notes',
+    buildItems: (ctx) => [homeItem(ctx), salesItem(), { label: 'Invoices', href: '/invoices' }, { label: 'Credit notes' }],
+    subtitle: () => 'Credit for returns, price adjustments and discounts.',
+  },
+  {
     path: '/payments/new',
     buildItems: (ctx) => [homeItem(ctx), salesItem(), { label: 'Payments', href: '/payments' }, { label: 'Record Payment' }],
     subtitle: () => 'Record a new payment receipt.',

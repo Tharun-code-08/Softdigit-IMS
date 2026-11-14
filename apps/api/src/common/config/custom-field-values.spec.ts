@@ -195,8 +195,9 @@ describe('custom field write routes', () => {
       for (const cls of Object.values(require(file) as Record<string, unknown>)) {
         if (typeof cls !== 'function' || Reflect.getMetadata(PATH_METADATA, cls) === undefined) continue;
         const key = Reflect.getMetadata(REQUIRES_MODULE_KEY, cls) as string | undefined;
-        // Tagged products for access, but it edits barcodes rather than product records.
-        if (!key || !(key in CUSTOM_FIELD_TABLES) || cls.name === 'BarcodesController') continue;
+        // Tagged products for access, but it edits barcodes rather than product records; credit notes share the
+        // invoices module gate but are their own records, without invoice custom fields.
+        if (!key || !(key in CUSTOM_FIELD_TABLES) || cls.name === 'BarcodesController' || cls.name === 'CreditNotesController') continue;
         const entry = found.get(key) ?? { create: 0, update: 0, unmarked: [] };
         const proto = cls.prototype as Record<string, unknown>;
         for (const name of Object.getOwnPropertyNames(proto)) {

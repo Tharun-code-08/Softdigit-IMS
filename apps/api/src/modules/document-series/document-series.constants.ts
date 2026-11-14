@@ -205,6 +205,16 @@ export const DOCUMENT_SERIES_MODULES: DocumentSeriesModuleDef[] = [
     shopScoped: false,
   },
   {
+    // Debit notes: further charges on an earlier invoice (invoices of kind DEBIT_NOTE).
+    docType: 'DN',
+    moduleLabel: 'Debit Note',
+    defaultPrefix: 'DN',
+    defaultStartingNumber: 1,
+    defaultPadWidth: 5,
+    defaultRestartPeriod: DocumentSeriesRestart.NONE,
+    shopScoped: false,
+  },
+  {
     // Payment entries (money received or paid, allocated to invoices and bills) restart each financial year.
     docType: 'PE',
     moduleLabel: 'Payment Entry',

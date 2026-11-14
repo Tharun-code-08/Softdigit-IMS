@@ -3,6 +3,8 @@ import { StockModule } from '../stock/stock.module';
 import { InvoicesController } from './invoices.controller';
 import { InvoicesService } from './invoices.service';
 import { InvoicePdfService } from './invoice-pdf.service';
+import { CreditNotesController } from './credit-notes.controller';
+import { CreditNotesService } from './credit-notes.service';
 import { BillingModule } from '../billing/billing.module';
 import { EmailNotificationsModule } from '../email-notifications/email-notifications.module';
 import { DocumentEmailModule } from '../document-email/document-email.module';
@@ -18,8 +20,8 @@ import { PrismaModule } from '../../prisma/prisma.module';
     BrandingModule,
     PrismaModule,
   ],
-  controllers: [InvoicesController],
-  providers: [InvoicesService, InvoicePdfService],
+  controllers: [InvoicesController, CreditNotesController],
+  providers: [InvoicesService, InvoicePdfService, CreditNotesService],
   exports: [InvoicesService, InvoicePdfService],
 })
 export class InvoicesModule {}
