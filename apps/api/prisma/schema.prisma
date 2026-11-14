@@ -2739,6 +2739,8 @@ model SalesOrderHeader {
   totalCgst         Decimal           @default(0) @map("total_cgst") @db.Decimal(14, 2)
   totalSgst         Decimal           @default(0) @map("total_sgst") @db.Decimal(14, 2)
   totalIgst         Decimal           @default(0) @map("total_igst") @db.Decimal(14, 2)
+  /// Cess on the lines (part of the tax amount, with the GST).
+  totalCess         Decimal           @default(0) @map("total_cess") @db.Decimal(14, 2)
   createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById       String?           @map("created_by") @db.Uuid
@@ -2773,6 +2775,10 @@ model SalesOrderItem {
   igstRate       Decimal  @default(0) @map("igst_rate") @db.Decimal(7, 4)
   taxRate        Decimal  @default(0) @map("tax_rate") @db.Decimal(7, 4)
   taxAmount      Decimal  @default(0) @map("tax_amount") @db.Decimal(14, 2)
+  /// Cess: % of the taxable value, plus an amount per unit; cessAmount is in taxAmount with the GST.
+  cessRate       Decimal  @default(0) @map("cess_rate") @db.Decimal(7, 4)
+  cessPerUnit    Decimal  @default(0) @map("cess_per_unit") @db.Decimal(14, 4)
+  cessAmount     Decimal  @default(0) @map("cess_amount") @db.Decimal(14, 2)
   lineValue      Decimal  @map("line_value") @db.Decimal(14, 2)
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -2813,6 +2819,8 @@ model InvoiceHeader {
   totalCgst        Decimal       @default(0) @map("total_cgst") @db.Decimal(14, 2)
   totalSgst        Decimal       @default(0) @map("total_sgst") @db.Decimal(14, 2)
   totalIgst        Decimal       @default(0) @map("total_igst") @db.Decimal(14, 2)
+  /// Cess on the lines (part of the tax amount, with the GST).
+  totalCess        Decimal       @default(0) @map("total_cess") @db.Decimal(14, 2)
   dueDate          DateTime?     @map("due_date") @db.Date
   /// An invoice, or a debit note: a further charge on the invoice in againstInvoiceId.
   kind             InvoiceKind   @default(INVOICE)
@@ -2869,6 +2877,10 @@ model InvoiceItem {
   cgstAmount     Decimal  @default(0) @map("cgst_amount") @db.Decimal(14, 2)
   sgstAmount     Decimal  @default(0) @map("sgst_amount") @db.Decimal(14, 2)
   igstAmount     Decimal  @default(0) @map("igst_amount") @db.Decimal(14, 2)
+  /// Cess: % of the taxable value, plus an amount per unit; cessAmount is in taxAmount with the GST.
+  cessRate       Decimal  @default(0) @map("cess_rate") @db.Decimal(7, 4)
+  cessPerUnit    Decimal  @default(0) @map("cess_per_unit") @db.Decimal(14, 4)
+  cessAmount     Decimal  @default(0) @map("cess_amount") @db.Decimal(14, 2)
   lineValue      Decimal  @map("line_value") @db.Decimal(14, 2)
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
@@ -3146,6 +3158,7 @@ model CustomerReturnItem {
   cgstAmount   Decimal         @default(0) @map("cgst_amount") @db.Decimal(14, 2)
   sgstAmount   Decimal         @default(0) @map("sgst_amount") @db.Decimal(14, 2)
   igstAmount   Decimal         @default(0) @map("igst_amount") @db.Decimal(14, 2)
+  cessAmount   Decimal         @default(0) @map("cess_amount") @db.Decimal(14, 2)
   /// Taxable value plus GST: what the customer is credited for this line.
   lineValue    Decimal         @map("line_value") @db.Decimal(14, 2)
   /// SELLABLE goes back into stock; DAMAGED is received and written off to the damaged register (RET-06).
@@ -3258,13 +3271,14 @@ model CreditNote {
   invoiceId    String?          @map("invoice_id") @db.Uuid
   returnId     String?          @unique @map("return_id") @db.Uuid
   status       CreditNoteStatus @default(DRAFT)
-  /// Total credited, GST included (taxableValue + cgst + sgst + igst).
+  /// Total credited, tax included (taxableValue + cgst + sgst + igst + cess).
   amount       Decimal          @db.Decimal(14, 2)
   /// GST reversed by this credit note, for GST returns (GSTR-1 credit notes).
   taxableValue Decimal          @default(0) @map("taxable_value") @db.Decimal(14, 2)
   cgstAmount   Decimal          @default(0) @map("cgst_amount") @db.Decimal(14, 2)
   sgstAmount   Decimal          @default(0) @map("sgst_amount") @db.Decimal(14, 2)
   igstAmount   Decimal          @default(0) @map("igst_amount") @db.Decimal(14, 2)
+  cessAmount   Decimal          @default(0) @map("cess_amount") @db.Decimal(14, 2)
   appliedAmt   Decimal          @default(0) @map("applied_amount") @db.Decimal(14, 2)
   remarks      String?
   /// Why the customer is credited (a credit note without a return: price adjustment, discount…).
@@ -3303,6 +3317,10 @@ model CreditNoteItem {
   cgstAmount     Decimal @default(0) @map("cgst_amount") @db.Decimal(14, 2)
   sgstAmount     Decimal @default(0) @map("sgst_amount") @db.Decimal(14, 2)
   igstAmount     Decimal @default(0) @map("igst_amount") @db.Decimal(14, 2)
+  /// Cess: % of the taxable value, plus an amount per unit; cessAmount is in taxAmount with the GST.
+  cessRate       Decimal @default(0) @map("cess_rate") @db.Decimal(7, 4)
+  cessPerUnit    Decimal @default(0) @map("cess_per_unit") @db.Decimal(14, 4)
+  cessAmount     Decimal @default(0) @map("cess_amount") @db.Decimal(14, 2)
   lineValue      Decimal @map("line_value") @db.Decimal(14, 2)
 
   creditNote CreditNote @relation(fields: [creditNoteId], references: [id], onDelete: Cascade)
@@ -3357,6 +3375,8 @@ model SupplierBillHeader {
   totalCgst             Decimal            @default(0) @map("total_cgst") @db.Decimal(14, 2)
   totalSgst             Decimal            @default(0) @map("total_sgst") @db.Decimal(14, 2)
   totalIgst             Decimal            @default(0) @map("total_igst") @db.Decimal(14, 2)
+  /// Cess on the lines (part of the tax amount, with the GST).
+  totalCess             Decimal            @default(0) @map("total_cess") @db.Decimal(14, 2)
   /// A bill from a goods receipt: its total less the receipt's value (the supplier's prices differ).
   varianceAmount        Decimal            @default(0) @map("variance_amount") @db.Decimal(14, 2)
   remarks               String?
@@ -3402,6 +3422,10 @@ model SupplierBillItem {
   cgstAmount   Decimal @default(0) @map("cgst_amount") @db.Decimal(14, 2)
   sgstAmount   Decimal @default(0) @map("sgst_amount") @db.Decimal(14, 2)
   igstAmount   Decimal @default(0) @map("igst_amount") @db.Decimal(14, 2)
+  /// Cess: % of the taxable value, plus an amount per unit; cessAmount is in taxAmount with the GST.
+  cessRate     Decimal @default(0) @map("cess_rate") @db.Decimal(7, 4)
+  cessPerUnit  Decimal @default(0) @map("cess_per_unit") @db.Decimal(14, 4)
+  cessAmount   Decimal @default(0) @map("cess_amount") @db.Decimal(14, 2)
   lineValue    Decimal @map("line_value") @db.Decimal(14, 2)
 
   header  SupplierBillHeader @relation(fields: [billHeaderId], references: [id], onDelete: Cascade)

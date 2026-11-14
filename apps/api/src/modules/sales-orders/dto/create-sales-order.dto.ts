@@ -9,6 +9,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -63,6 +64,19 @@ export class CreateSalesOrderItemDto {
   @Type(() => Number)
   @Min(0)
   igstRate?: number;
+
+  @ApiPropertyOptional({ description: 'Cess as a percent of the taxable value (e.g. 12)' })
+  @IsOptional()
+  @Type(() => Number)
+  @Min(0)
+  @Max(400)
+  cessRate?: number;
+
+  @ApiPropertyOptional({ description: 'Cess per unit of quantity' })
+  @IsOptional()
+  @Type(() => Number)
+  @Min(0)
+  cessPerUnit?: number;
 }
 
 export class CreateSalesOrderDto {

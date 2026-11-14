@@ -1,18 +1,18 @@
 import { GstSupplyType } from '@prisma/client';
-import { computeSalesOrderLineTotals, productGstRateToLinePercents } from '../../../common/utils/sales-order-gst';
-import { assertAllowedGstRate, componentsCharged, computeGst, computeLineGst } from './gst-engine';
+import { computeSalesOrderLineTotals, productGstRateToLinePercents } from './sales-order-gst';
+import { ALLOWED_GST_RATES, assertAllowedGstRate, componentsCharged, computeGst, computeLineGst } from './gst-engine';
 
 const INTRA = GstSupplyType.INTRA_STATE;
 const INTER = GstSupplyType.INTER_STATE;
 
 describe('GST engine', () => {
-  describe('golden: matches the sales order / invoice / POS rounding on every existing slab', () => {
+  describe('golden: matches the sales order / invoice / POS rounding on every notified rate', () => {
     // A deterministic spread of awkward amounts: fractional prices, quantities and discounts.
     const prices = [0.01, 0.99, 1.05, 3.33, 9.99, 17.5, 99.995, 123.45, 999.99, 1234.567, 10000];
     const quantities = [1, 2, 3, 7, 0.5, 1.25, 12.345];
     const discounts = [0, 0.01, 0.5];
     for (const supply of [INTRA, INTER]) {
-      for (const slab of [0, 5, 12, 18, 28]) {
+      for (const slab of ALLOWED_GST_RATES) {
         it(`${supply} at ${slab}%`, () => {
           let checked = 0;
           for (const unitPrice of prices) {
@@ -36,6 +36,19 @@ describe('GST engine', () => {
         });
       }
     }
+
+    it('and on cess, ad valorem and per unit', () => {
+      for (const supply of [INTRA, INTER]) {
+        for (const [cessRate, cessPerUnit] of [[12, 0], [0, 4.17], [65, 2.5], [290, 0]]) {
+          for (const unitPrice of prices) {
+            const percents = productGstRateToLinePercents(28, supply);
+            const legacy = computeSalesOrderLineTotals({ quantity: 3, unitPrice, cgstRate: percents.cgstPercent, sgstRate: percents.sgstPercent, igstRate: percents.igstPercent, cessRate, cessPerUnit }, supply);
+            const line = computeLineGst({ quantity: 3, unitPrice, gstRate: 28, cessRate, cessPerUnit }, supply);
+            expect([line.cess, line.tax, line.lineValue].map((d) => d.toFixed(2))).toEqual([legacy.cessAmount, legacy.taxAmount, legacy.lineValue].map((d) => d.toFixed(2)));
+          }
+        }
+      }
+    });
   });
 
   it('takes rates the slab list never allowed: 3% on gold, 0.25% on rough diamonds, 40%', () => {

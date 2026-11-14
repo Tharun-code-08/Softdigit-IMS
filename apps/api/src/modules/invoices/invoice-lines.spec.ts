@@ -2,8 +2,9 @@ import { Prisma } from '@prisma/client';
 import { buildInvoiceLines } from './invoice-lines';
 
 const D = (v: number | string) => new Prisma.Decimal(v);
+type HsnRow = { code: string; itemTaxTemplate: { name: string; gstRate: Prisma.Decimal; cessRate: Prisma.Decimal; cessPerUnit: Prisma.Decimal } | null };
 
-function tx(opts: { shopTaxId?: string; customerTaxId?: string } = {}) {
+function tx(opts: { shopTaxId?: string; customerTaxId?: string; hsn?: HsnRow[] } = {}) {
   return {
     shop: { findUnique: jest.fn().mockResolvedValue({ taxId: opts.shopTaxId ?? null, companyId: 'co-1' }) },
     customer: { findUnique: jest.fn().mockResolvedValue({ taxId: opts.customerTaxId ?? null }) },
@@ -11,10 +12,19 @@ function tx(opts: { shopTaxId?: string; customerTaxId?: string } = {}) {
       findMany: jest.fn().mockResolvedValue([
         { id: 'p1', description: 'Widget', uom: 'PCS', sellingPrice: D(100), gstRate: D(18), hsnCode: '8471', companyId: 'co-1', isActive: true },
         { id: 'p-other', description: 'Theirs', uom: 'PCS', sellingPrice: D(1), gstRate: D(0), hsnCode: null, companyId: 'co-2', isActive: true },
+        { id: 'gold', description: 'Gold chain', uom: 'GM', sellingPrice: D(6000), gstRate: D(0), hsnCode: '71131910', companyId: 'co-1', isActive: true },
+        { id: 'car', description: 'Car', uom: 'NOS', sellingPrice: D(500000), gstRate: D(28), hsnCode: '87032291', companyId: 'co-1', isActive: true },
       ]),
     },
+    hsnCode: { findMany: jest.fn().mockResolvedValue(opts.hsn ?? []) },
   };
 }
+
+const rate = (name: string, gstRate: number, cessRate = 0, cessPerUnit = 0) => ({ name, gstRate: D(gstRate), cessRate: D(cessRate), cessPerUnit: D(cessPerUnit) });
+const HSN: HsnRow[] = [
+  { code: '7113', itemTaxTemplate: rate('GST 3%', 3) },
+  { code: '8703', itemTaxTemplate: rate('GST 28% + cess', 28, 12, 100) },
+];
 
 describe('buildInvoiceLines', () => {
   it("fills lines from the product, splits GST within a state, and totals them", async () => {
@@ -40,6 +50,7 @@ describe('buildInvoiceLines', () => {
       totalCgst: '19.00',
       totalSgst: '19.00',
       totalIgst: '0.00',
+      totalCess: '0.00',
     });
   });
 
@@ -50,6 +61,57 @@ describe('buildInvoiceLines', () => {
       items: [{ productId: 'p1', quantity: 1 }],
     });
     expect([totals.totalIgst.toFixed(2), totals.totalCgst.toFixed(2), totals.totalValue.toFixed(2)]).toEqual(['18.00', '0.00', '118.00']);
+  });
+
+  it("taxes a product at its HSN code's rate (a heading covers the longer code), with cess", async () => {
+    const { rows, totals } = await buildInvoiceLines(tx({ hsn: HSN }) as never, {
+      shopId: 's1',
+      customerId: 'c1',
+      items: [
+        // Gold: the product says 0%, HSN 7113 says 3%.
+        { productId: 'gold', quantity: 10 },
+        // A car: 28% plus 12% cess plus ₹100 a unit.
+        { productId: 'car', quantity: 2 },
+        // The line's own rate wins over the HSN code's (and brings no cess).
+        { productId: 'car', quantity: 1, gstRate: 28 },
+        // A product without an HSN entry keeps its own rate.
+        { productId: 'p1', quantity: 1 },
+      ],
+    });
+    expect(rows.map((r) => [r.gstRate.toString(), r.cgstAmount.toFixed(2), r.sgstAmount.toFixed(2), r.cessAmount.toFixed(2), r.lineValue.toFixed(2)])).toEqual([
+      ['3', '900.00', '900.00', '0.00', '61800.00'],
+      ['28', '140000.00', '140000.00', '120200.00', '1400200.00'],
+      ['28', '70000.00', '70000.00', '0.00', '640000.00'],
+      ['18', '9.00', '9.00', '0.00', '118.00'],
+    ]);
+    expect(rows[1].cessRate.toString()).toBe('12');
+    expect(rows[1].cessPerUnit.toString()).toBe('100');
+    // GST 1,800 + 2,80,000 + 1,40,000 + 18 = 4,21,818, plus cess 1,20,200.
+    expect([totals.totalCess.toFixed(2), totals.taxAmount.toFixed(2)]).toEqual(['120200.00', '542018.00']);
+  });
+
+  it('takes any notified rate with exact halves, and a line may give its own cess', async () => {
+    const { rows } = await buildInvoiceLines(tx() as never, {
+      shopId: 's1',
+      customerId: 'c1',
+      items: [
+        { description: 'Rough diamond', quantity: 1, unitPrice: 1001, gstRate: 0.25 },
+        { description: 'Pan masala', quantity: 3, unitPrice: 100, gstRate: 40, cessRate: 10, cessPerUnit: 2 },
+      ],
+    });
+    // 1001 × 0.25% = 2.5025 → 2.50: CGST 1.25 (0.125%), SGST 1.25.
+    expect([rows[0].gstRate.toString(), rows[0].cgstAmount.toFixed(2), rows[0].sgstAmount.toFixed(2)]).toEqual(['0.25', '1.25', '1.25']);
+    // 300 × 40% = 120; cess 300 × 10% + 3 × 2 = 36.
+    expect([rows[1].cgstAmount.toFixed(2), rows[1].cessAmount.toFixed(2), rows[1].lineValue.toFixed(2)]).toEqual(['60.00', '36.00', '456.00']);
+  });
+
+  it('names the line for a rate that is not notified, and wants the rate with a cess', async () => {
+    await expect(buildInvoiceLines(tx() as never, { shopId: 's1', customerId: 'c1', items: [{ description: 'X', quantity: 1, unitPrice: 5, gstRate: 10 }] })).rejects.toThrow(
+      /^Line 1: Combined GST must be one of/,
+    );
+    await expect(buildInvoiceLines(tx() as never, { shopId: 's1', customerId: 'c1', items: [{ description: 'X', quantity: 1, unitPrice: 5, cessRate: 5 }] })).rejects.toThrow(
+      'Line 1: give the GST rate with the cess',
+    );
   });
 
   it("refuses another company's product, a line with neither product nor description, or no price", async () => {

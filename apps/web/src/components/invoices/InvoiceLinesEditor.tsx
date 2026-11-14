@@ -25,7 +25,9 @@ export function InvoiceLinesEditor({
       productId,
       description: product?.description ?? '',
       unitPrice: product ? String(product.sellingPrice ?? '') : '',
-      gstRate: product?.gstRate != null ? String(product.gstRate) : '',
+      // Left blank so the server applies the HSN code's rate (GST setup), else the product's own.
+      gstRate: '',
+      productGstRate: product?.gstRate != null ? String(product.gstRate) : '',
     });
   };
   const totals = estimateInvoice(lines);
@@ -79,7 +81,14 @@ export function InvoiceLinesEditor({
                   <Input aria-label={`Line ${index + 1} discount`} inputMode="decimal" className="text-right" value={line.discountAmount} onChange={(e) => set(line.key, { discountAmount: numeric(e.target.value) })} />
                 </td>
                 <td className="px-2 py-2">
-                  <Input aria-label={`Line ${index + 1} GST %`} inputMode="decimal" value={line.gstRate} onChange={(e) => set(line.key, { gstRate: numeric(e.target.value) })} />
+                  <Input
+                    aria-label={`Line ${index + 1} GST %`}
+                    inputMode="decimal"
+                    placeholder={line.productId ? 'Auto' : '0'}
+                    title="Blank: the HSN code's rate (GST setup), else the product's own"
+                    value={line.gstRate}
+                    onChange={(e) => set(line.key, { gstRate: numeric(e.target.value) })}
+                  />
                 </td>
                 <td className="px-2 py-2 pt-4 text-right tabular-nums">{formatPaise(estimateLine(line).total)}</td>
                 <td className="px-2 py-2">
@@ -112,7 +121,10 @@ export function InvoiceLinesEditor({
           <dd className="text-right font-semibold tabular-nums">{formatPaise(totals.total)}</dd>
         </dl>
       </div>
-      <p className="text-xs text-muted-foreground">The final GST and total are worked out when the invoice is saved (IGST instead of CGST + SGST for a customer in another state).</p>
+      <p className="text-xs text-muted-foreground">
+        GST % left on Auto uses the product&apos;s HSN rate and cess (GST setup), else its own rate. The final GST, cess and total are worked out when the invoice is saved (IGST
+        instead of CGST + SGST for a customer in another state).
+      </p>
     </div>
   );
 }

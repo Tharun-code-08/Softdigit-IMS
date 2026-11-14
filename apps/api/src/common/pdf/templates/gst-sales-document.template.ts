@@ -42,6 +42,8 @@ export type GstSalesDocumentViewModel = {
   cgstTotal: string;
   sgstTotal: string;
   igstTotal?: string;
+  /** Cess, shown when there is any. */
+  cessTotal?: string;
   cgstRateLabel: string;
   sgstRateLabel: string;
   igstRateLabel?: string;
@@ -288,6 +290,7 @@ const GST_SALES_DOCUMENT_TEMPLATE = Handlebars.compile(`<!doctype html>
       <tr><td>{{cgstRateLabel}}</td><td>{{cgstTotal}}</td></tr>
       <tr><td>{{sgstRateLabel}}</td><td>{{sgstTotal}}</td></tr>
       {{/if}}
+      {{#if cessTotal}}<tr><td>Cess</td><td>{{cessTotal}}</td></tr>{{/if}}
       <tr class="grand"><td>Total Due</td><td>{{totalDue}}</td></tr>
     </table>
   </div>
@@ -346,6 +349,7 @@ export function buildGstSalesDocumentHtml(model: GstSalesDocumentViewModel): str
     cgstTotal: escapeHtml(model.cgstTotal),
     sgstTotal: escapeHtml(model.sgstTotal),
     igstTotal: model.igstTotal ? escapeHtml(model.igstTotal) : undefined,
+    cessTotal: model.cessTotal ? escapeHtml(model.cessTotal) : undefined,
     cgstRateLabel: escapeHtml(model.cgstRateLabel),
     sgstRateLabel: escapeHtml(model.sgstRateLabel),
     igstRateLabel: model.igstRateLabel ? escapeHtml(model.igstRateLabel) : undefined,

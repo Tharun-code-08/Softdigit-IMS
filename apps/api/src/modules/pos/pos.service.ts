@@ -2,7 +2,8 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { AuditAction, CostingMethod, InvoiceStatus, Prisma, SalesOrderStatus, TransactionType } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope } from '../../common/utils/shop-scope';
-import { computeSalesOrderLineTotals, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
+import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
+import { itemTaxFor, loadHsnRates } from '../accounting/tax/item-tax';
 import { resolveGstSupplyType } from '../../common/utils/gst-supply-type';
 import { asMoney, roundMoney } from '../../common/utils/money';
 import { baseCurrencyFor } from '../../common/utils/base-currency';
@@ -63,23 +64,31 @@ export class PosService {
       if (!customer || customer.shopId !== shopId || !customer.isActive) throw new BadRequestException('Customer must belong to the selected shop');
 
       const productIds = [...new Set(dto.lines.map((line) => line.productId))];
-      const products = await tx.product.findMany({ where: { id: { in: productIds }, isActive: true }, select: { id: true, productCode: true, description: true, uom: true, sellingPrice: true, gstRate: true, companyId: true } });
+      const products = await tx.product.findMany({ where: { id: { in: productIds }, isActive: true }, select: { id: true, productCode: true, description: true, uom: true, sellingPrice: true, gstRate: true, hsnCode: true, companyId: true } });
       const productMap = new Map(products.map((product) => [product.id, product]));
       if (products.length !== productIds.length) throw new BadRequestException('One or more products are unavailable');
       if (products.some((product) => product.companyId && product.companyId !== shop.companyId)) throw new BadRequestException('Product belongs to a different organisation');
 
       const supplyType = resolveGstSupplyType({ shopTaxId: shop.taxId, customerTaxId: customer.taxId });
-      const lines = dto.lines.map((input) => {
+      // Each product's GST: its HSN code's rate and cess (GST setup), else its own rate.
+      const hsnRates = await loadHsnRates(tx, shop.companyId);
+      const lines = dto.lines.map((input, index) => {
         const product = productMap.get(input.productId)!;
-        const gst = productGstRateToLinePercents(Number(product.gstRate), supplyType);
-        const computed = computeSalesOrderLineTotals({
-          quantity: input.quantity,
-          unitPrice: Number(product.sellingPrice),
-          discountAmount: input.discountAmount ?? 0,
-          cgstRate: gst.cgstPercent,
-          sgstRate: gst.sgstPercent,
-          igstRate: gst.igstPercent,
-        }, supplyType);
+        const at = `Line ${index + 1} (${product.productCode})`;
+        const tax = itemTaxFor(hsnRates, { hsnCode: product.hsnCode, productRate: product.gstRate });
+        const gst = forLine(at, () => productGstRateToLinePercents(Number(tax.gstRate), supplyType));
+        const computed = forLine(at, () =>
+          computeSalesOrderLineTotals({
+            quantity: input.quantity,
+            unitPrice: Number(product.sellingPrice),
+            discountAmount: input.discountAmount ?? 0,
+            cgstRate: gst.cgstPercent,
+            sgstRate: gst.sgstPercent,
+            igstRate: gst.igstPercent,
+            cessRate: Number(tax.cessRate),
+            cessPerUnit: Number(tax.cessPerUnit),
+          }, supplyType),
+        );
         return { product, input, computed };
       });
       const total = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.lineValue), new Prisma.Decimal(0)));
@@ -88,6 +97,7 @@ export class PosService {
       const totalCgst = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.cgstAmount), new Prisma.Decimal(0)));
       const totalSgst = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.sgstAmount), new Prisma.Decimal(0)));
       const totalIgst = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.igstAmount), new Prisma.Decimal(0)));
+      const totalCess = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.cessAmount), new Prisma.Decimal(0)));
       const paid = roundMoney(dto.payments.reduce((sum, payment) => sum.add(asMoney(payment.amount)), new Prisma.Decimal(0)));
       if (!paid.eq(total)) throw new BadRequestException(`Payment total must equal invoice total (${total.toString()})`);
 
@@ -115,7 +125,7 @@ export class PosService {
           soNumber, orderDate: saleDate, customerId: customer.id, shopId, status: SalesOrderStatus.FULFILLED,
           fulfillmentStatus: 'FULL', remarks: dto.remarks ?? 'POS sale', currency, discountAmount: totalDiscount,
           taxAmount: totalTax, totalValue: total, gstSupplyType: supplyType, subtotalBeforeTax: roundMoney(total.sub(totalTax)),
-          totalCgst, totalSgst, totalIgst, createdById: user.id,
+          totalCgst, totalSgst, totalIgst, totalCess, createdById: user.id,
         },
       });
       // Lines are created one by one so each sale line keeps its own order
@@ -123,7 +133,7 @@ export class PosService {
       // discounted), and each must leave stock and be costed separately.
       const items = [] as Prisma.SalesOrderItemGetPayload<object>[];
       for (const line of lines) {
-        items.push(await tx.salesOrderItem.create({ data: { soHeaderId: header.id, productId: line.product.id, quantity: line.computed.quantity, shippedQty: line.computed.quantity, uom: line.product.uom, unitPrice: line.computed.unitPrice, discountAmount: line.computed.discountAmount, cgstRate: line.computed.cgstRate, sgstRate: line.computed.sgstRate, igstRate: line.computed.igstRate, taxRate: line.computed.taxRate, taxAmount: line.computed.taxAmount, lineValue: line.computed.lineValue, createdById: user.id } }));
+        items.push(await tx.salesOrderItem.create({ data: { soHeaderId: header.id, productId: line.product.id, quantity: line.computed.quantity, shippedQty: line.computed.quantity, uom: line.product.uom, unitPrice: line.computed.unitPrice, discountAmount: line.computed.discountAmount, cgstRate: line.computed.cgstRate, sgstRate: line.computed.sgstRate, igstRate: line.computed.igstRate, taxRate: line.computed.taxRate, taxAmount: line.computed.taxAmount, cessRate: line.computed.cessRate, cessPerUnit: line.computed.cessPerUnit, cessAmount: line.computed.cessAmount, lineValue: line.computed.lineValue, createdById: user.id } }));
       }
       const order = { ...header, items };
 
@@ -152,7 +162,7 @@ export class PosService {
         ],
       });
 
-      const invoice = await tx.invoiceHeader.create({ data: { invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalCgst, totalSgst, totalIgst, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', createdById: user.id } });
+      const invoice = await tx.invoiceHeader.create({ data: { invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalCgst, totalSgst, totalIgst, totalCess, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', createdById: user.id } });
       const payments = [] as Array<{ id: string; receiptNumber: string; amount: Prisma.Decimal; method: string | null }>;
       for (let i = 0; i < dto.payments.length; i += 1) {
         const payment = dto.payments[i];
@@ -169,7 +179,7 @@ export class PosService {
         reference: invoiceNumber,
         description: `POS invoice ${invoiceNumber}`,
         createdById: user.id,
-        lines: invoiceLines(invoice, { cgst: totalCgst, sgst: totalSgst, igst: totalIgst }),
+        lines: invoiceLines(invoice, { cgst: totalCgst, sgst: totalSgst, igst: totalIgst, cess: totalCess }),
       });
       for (const payment of payments) {
         const receivedInto = await this.stockVouchers.cashOrBankAccount(tx, shopId, payment.method);

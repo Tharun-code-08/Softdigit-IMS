@@ -17,6 +17,21 @@ describe('sales-order-gst (web)', () => {
     expect(validateIgstSlab(7)).toMatch(/IGST must be/);
   });
 
+  it('takes every notified rate (3%, 0.25%, 40%, …) with exact halves, and still refuses others', () => {
+    expect(validateGstSlab(1.5, 1.5)).toBeNull();
+    expect(validateGstSlab(0.125, 0.125)).toBeNull();
+    expect(validateGstSlab(20, 20)).toBeNull();
+    expect(validateIgstSlab(40)).toBeNull();
+    expect(validateIgstSlab(0.25)).toBeNull();
+    expect(validateIgstSlab(41)).toBe('IGST cannot exceed 40%');
+    expect(validateGstSlab(5, 5)).toMatch(/Combined GST must be one of/);
+    expect(productGstRateToLinePercents(0.25, 'INTRA_STATE')).toEqual({ cgstPercent: 0.125, sgstPercent: 0.125, igstPercent: 0 });
+    expect(productGstRateToLinePercents(3, 'INTER_STATE')).toEqual({ cgstPercent: 0, sgstPercent: 0, igstPercent: 3 });
+    expect(splitTaxRateToPercents(0.0025)).toEqual({ cgstPercent: 0.125, sgstPercent: 0.125 });
+    const gold = computeSalesLineGst({ quantity: 1, unitPrice: 100000, cgstPercent: 1.5, sgstPercent: 1.5, supplyType: 'INTRA_STATE' });
+    expect([gold.cgstAmount, gold.sgstAmount, gold.lineTotal]).toEqual([1500, 1500, 103000]);
+  });
+
   it('validates line GST by supply type', () => {
     expect(validateLineGst('INTRA_STATE', 9, 9, 0)).toBeNull();
     expect(validateLineGst('INTER_STATE', 0, 0, 18)).toBeNull();

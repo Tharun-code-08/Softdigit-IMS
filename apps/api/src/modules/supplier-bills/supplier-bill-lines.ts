@@ -1,9 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
 import { GlAccountType, GlPartyType, GlRootType, Prisma } from '@prisma/client';
-import { isInterStateSupply, resolveGstSupplyType } from '../../common/utils/gst-supply-type';
+import { resolveGstSupplyType } from '../../common/utils/gst-supply-type';
 import { roundMoney } from '../../common/utils/money';
-import { computeSalesOrderLineTotals, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
+import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
 import type { VoucherLine } from '../accounting/posting/document-voucher.service';
+import { itemTaxFor, loadHsnRates } from '../accounting/tax/item-tax';
 
 const ZERO = new Prisma.Decimal(0);
 
@@ -14,7 +15,12 @@ export type BillLineInput = {
   uom?: string;
   unitCost: number;
   discountAmount?: number;
+  /** Combined GST %; defaults to the HSN code's rate (GST setup), else 0. */
   gstRate?: number;
+  /** Cess % of the taxable value; only with gstRate (otherwise the HSN code's cess applies). */
+  cessRate?: number;
+  /** Cess per unit; only with gstRate. */
+  cessPerUnit?: number;
   hsnCode?: string;
 };
 
@@ -31,14 +37,24 @@ export type BillLineRow = {
   cgstAmount: Prisma.Decimal;
   sgstAmount: Prisma.Decimal;
   igstAmount: Prisma.Decimal;
+  cessRate: Prisma.Decimal;
+  cessPerUnit: Prisma.Decimal;
+  cessAmount: Prisma.Decimal;
   lineValue: Prisma.Decimal;
 };
 
-export type BillTotals = { totalValue: Prisma.Decimal; taxableValue: Prisma.Decimal; totalCgst: Prisma.Decimal; totalSgst: Prisma.Decimal; totalIgst: Prisma.Decimal };
+export type BillTotals = { totalValue: Prisma.Decimal; taxableValue: Prisma.Decimal; totalCgst: Prisma.Decimal; totalSgst: Prisma.Decimal; totalIgst: Prisma.Decimal; totalCess: Prisma.Decimal };
 
-export function billTotals(rows: Pick<BillLineRow, 'taxableValue' | 'cgstAmount' | 'sgstAmount' | 'igstAmount' | 'lineValue'>[]): BillTotals {
+export function billTotals(rows: Pick<BillLineRow, 'taxableValue' | 'cgstAmount' | 'sgstAmount' | 'igstAmount' | 'cessAmount' | 'lineValue'>[]): BillTotals {
   const sum = (pick: (r: (typeof rows)[number]) => Prisma.Decimal) => roundMoney(rows.reduce((s, r) => s.add(pick(r)), ZERO));
-  return { totalValue: sum((r) => r.lineValue), taxableValue: sum((r) => r.taxableValue), totalCgst: sum((r) => r.cgstAmount), totalSgst: sum((r) => r.sgstAmount), totalIgst: sum((r) => r.igstAmount) };
+  return {
+    totalValue: sum((r) => r.lineValue),
+    taxableValue: sum((r) => r.taxableValue),
+    totalCgst: sum((r) => r.cgstAmount),
+    totalSgst: sum((r) => r.sgstAmount),
+    totalIgst: sum((r) => r.igstAmount),
+    totalCess: sum((r) => r.cessAmount),
+  };
 }
 
 /** Account types a bill line may not be charged to: those other documents keep in step (stock, parties, money, tax, clearing). */
@@ -54,7 +70,8 @@ const NOT_FOR_BILL_LINES = new Set<GlAccountType>([
 ]);
 
 /**
- * The lines of a bill without a goods receipt: GST split into CGST + SGST or
+ * The lines of a bill without a goods receipt: the GST rate given on the line,
+ * else its HSN code's rate and cess (GST setup); GST split into CGST + SGST or
  * IGST by the shop's and supplier's GSTIN states, amounts worked out as for
  * sales lines. Each line is charged to an expense or asset account; once the
  * books are active every line must name one.
@@ -68,6 +85,7 @@ export async function buildBillLines(
     tx.supplier.findUnique({ where: { id: args.supplierId }, select: { taxId: true } }),
   ]);
   const supplyType = resolveGstSupplyType({ shopTaxId: shop?.taxId, customerTaxId: supplier?.taxId });
+  const hsnRates = await loadHsnRates(tx, shop?.companyId);
   const accountIds = [...new Set(args.items.map((i) => i.accountId).filter((v): v is string => Boolean(v)))];
   const accounts = accountIds.length
     ? await tx.glAccount.findMany({ where: { id: { in: accountIds }, companyId: shop?.companyId ?? undefined }, select: { id: true, name: true, rootType: true, accountType: true, isGroup: true, isActive: true, isFrozen: true } })
@@ -89,25 +107,44 @@ export async function buildBillLines(
     } else if (args.requireAccounts) {
       throw new BadRequestException(`${at}: choose the account it is charged to`);
     }
-    const gst = productGstRateToLinePercents(item.gstRate ?? 0, supplyType);
-    const computed = computeSalesOrderLineTotals(
-      { quantity: item.quantity, unitPrice: item.unitCost, discountAmount: item.discountAmount ?? 0, cgstRate: gst.cgstPercent, sgstRate: gst.sgstPercent, igstRate: gst.igstPercent },
-      supplyType,
+    if (item.gstRate === undefined && (item.cessRate !== undefined || item.cessPerUnit !== undefined)) {
+      throw new BadRequestException(`${at}: give the GST rate with the cess`);
+    }
+    const hsnCode = item.hsnCode?.trim() || null;
+    const tax = itemTaxFor(hsnRates, { lineRate: item.gstRate, lineCessRate: item.cessRate, lineCessPerUnit: item.cessPerUnit, hsnCode });
+    const gst = forLine(at, () => productGstRateToLinePercents(Number(tax.gstRate), supplyType));
+    const computed = forLine(at, () =>
+      computeSalesOrderLineTotals(
+        {
+          quantity: item.quantity,
+          unitPrice: item.unitCost,
+          discountAmount: item.discountAmount ?? 0,
+          cgstRate: gst.cgstPercent,
+          sgstRate: gst.sgstPercent,
+          igstRate: gst.igstPercent,
+          cessRate: Number(tax.cessRate),
+          cessPerUnit: Number(tax.cessPerUnit),
+        },
+        supplyType,
+      ),
     );
     if (computed.quantity.lte(0)) throw new BadRequestException(`${at}: quantity must be more than zero`);
     return {
       lineNo: index + 1,
       description,
       accountId: item.accountId ?? null,
-      hsnCode: item.hsnCode?.trim() || null,
+      hsnCode,
       quantity: computed.quantity,
       uom: (item.uom ?? 'NOS').trim() || 'NOS',
       unitCost: computed.unitPrice,
-      gstRate: new Prisma.Decimal(isInterStateSupply(supplyType) ? gst.igstPercent : gst.cgstPercent + gst.sgstPercent),
+      gstRate: computed.cgstRate.add(computed.sgstRate).add(computed.igstRate),
       taxableValue: computed.taxable,
       cgstAmount: computed.cgstAmount,
       sgstAmount: computed.sgstAmount,
       igstAmount: computed.igstAmount,
+      cessRate: computed.cessRate,
+      cessPerUnit: computed.cessPerUnit,
+      cessAmount: computed.cessAmount,
       lineValue: computed.lineValue,
     };
   });
@@ -124,7 +161,7 @@ export function supplierInvoiceKey(supplierId: string, supplierInvoiceNumber: st
  * A bill's voucher. From a goods receipt: Dr Stock Received But Not Billed at
  * the receipt's value, the difference to Purchase Price Variance, Cr Creditors
  * at the bill total. Without one: Dr each line's account (before GST), Dr Input
- * CGST/SGST/IGST, Cr Creditors at the total.
+ * CGST/SGST/IGST and Input Cess, Cr Creditors at the total.
  */
 export function billVoucherLines(bill: {
   shopId: string;
@@ -135,6 +172,7 @@ export function billVoucherLines(bill: {
   totalCgst: Prisma.Decimal;
   totalSgst: Prisma.Decimal;
   totalIgst: Prisma.Decimal;
+  totalCess?: Prisma.Decimal;
   items: { accountId: string | null; taxableValue: Prisma.Decimal }[];
 }): VoucherLine[] {
   const creditors: VoucherLine = { key: 'creditors', shopId: bill.shopId, amount: bill.totalValue.neg(), partyType: GlPartyType.SUPPLIER, partyId: bill.supplierId };
@@ -152,6 +190,7 @@ export function billVoucherLines(bill: {
     { key: 'input_cgst', shopId: bill.shopId, amount: bill.totalCgst },
     { key: 'input_sgst', shopId: bill.shopId, amount: bill.totalSgst },
     { key: 'input_igst', shopId: bill.shopId, amount: bill.totalIgst },
+    { key: 'input_cess', shopId: bill.shopId, amount: bill.totalCess ?? ZERO },
     creditors,
   ];
 }

@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { GstSupplyType, Prisma } from '@prisma/client';
-import { isInterStateSupply } from '../../../common/utils/gst-supply-type';
-import { asMoney, roundMoney } from '../../../common/utils/money';
+import { isInterStateSupply } from './gst-supply-type';
+import { asMoney, roundMoney } from './money';
 
 export const GST_COMPONENTS = ['CGST', 'SGST', 'IGST', 'CESS'] as const;
 export type GstComponent = (typeof GST_COMPONENTS)[number];

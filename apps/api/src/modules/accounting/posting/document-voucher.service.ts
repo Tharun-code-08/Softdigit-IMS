@@ -21,10 +21,12 @@ export type AccountKey =
   | 'output_cgst'
   | 'output_sgst'
   | 'output_igst'
+  | 'output_cess'
   | 'round_off'
   | 'input_cgst'
   | 'input_sgst'
-  | 'input_igst';
+  | 'input_igst'
+  | 'input_cess';
 
 export type VoucherLine = {
   /** The account by template key… */

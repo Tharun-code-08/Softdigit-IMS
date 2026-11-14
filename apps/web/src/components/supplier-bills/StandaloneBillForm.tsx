@@ -7,9 +7,9 @@ import { useShops } from '@/hooks/use-shops';
 import { estimateBillTotals, useBillAccounts, useCreateStandaloneSupplierBill } from '@/hooks/use-supplier-bills';
 import { useSuppliers } from '@/hooks/use-suppliers';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { VALID_GST_SLABS } from '@/lib/sales-order-gst';
 
 const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
-const GST_RATES = [0, 5, 12, 18, 28];
 type Line = { description: string; accountId: string; quantity: string; unitCost: string; gstRate: string; hsnCode: string };
 const blank = (): Line => ({ description: '', accountId: '', quantity: '1', unitCost: '', gstRate: '18', hsnCode: '' });
 const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -24,7 +24,8 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
   const [lines, setLines] = useState<Line[]>([blank()]);
   const needsAccounts = accounts.length > 0;
   const set = (i: number, patch: Partial<Line>) => setLines((cur) => cur.map((l, j) => (j === i ? { ...l, ...patch } : l)));
-  const totals = estimateBillTotals(lines.map((l) => ({ quantity: Number(l.quantity), unitCost: Number(l.unitCost), gstRate: Number(l.gstRate) })));
+  // A line on "HSN rate" is estimated without GST; the server takes the rate (and cess) from the HSN code.
+  const totals = estimateBillTotals(lines.map((l) => ({ quantity: Number(l.quantity), unitCost: Number(l.unitCost), gstRate: Number(l.gstRate || 0) })));
   const problem = !head.supplierId
     ? 'Choose the supplier'
     : lines.some((l) => !l.description.trim() || !(Number(l.quantity) > 0) || l.unitCost === '')
@@ -48,7 +49,7 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
           accountId: l.accountId || undefined,
           quantity: Number(l.quantity),
           unitCost: Number(l.unitCost),
-          gstRate: Number(l.gstRate),
+          ...(l.gstRate !== '' ? { gstRate: Number(l.gstRate) } : {}),
           hsnCode: l.hsnCode.trim() || undefined,
         })),
       },
@@ -147,7 +148,8 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
                   </td>
                   <td className="px-2 py-1">
                     <select aria-label={`Line ${i + 1} GST`} className={selectClass} value={l.gstRate} onChange={(e) => set(i, { gstRate: e.target.value })}>
-                      {GST_RATES.map((r) => (
+                      <option value="">HSN rate</option>
+                      {VALID_GST_SLABS.map((r) => (
                         <option key={r} value={r}>
                           {r}%
                         </option>

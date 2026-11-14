@@ -197,7 +197,7 @@ export class ReturnsService {
         status: true,
         gstSupplyType: true,
         items: {
-          select: { productId: true, quantity: true, unitPrice: true, discountAmount: true, cgstRate: true, sgstRate: true, igstRate: true },
+          select: { productId: true, quantity: true, unitPrice: true, discountAmount: true, cgstRate: true, sgstRate: true, igstRate: true, cessRate: true, cessPerUnit: true },
         },
       },
     });
@@ -208,7 +208,7 @@ export class ReturnsService {
       throw new BadRequestException('Cannot return against a draft or cancelled sales order');
     }
 
-    type SoldLine = { qty: Prisma.Decimal; maxPrice: Prisma.Decimal; cgstRate: number; sgstRate: number; igstRate: number };
+    type SoldLine = { qty: Prisma.Decimal; maxPrice: Prisma.Decimal; cgstRate: number; sgstRate: number; igstRate: number; cessRate: number; cessPerUnit: number };
     const sold = new Map<string, SoldLine>();
     for (const line of so.items) {
       const prev = sold.get(line.productId);
@@ -223,6 +223,8 @@ export class ReturnsService {
         cgstRate: prev?.cgstRate ?? Number(line.cgstRate ?? 0),
         sgstRate: prev?.sgstRate ?? Number(line.sgstRate ?? 0),
         igstRate: prev?.igstRate ?? Number(line.igstRate ?? 0),
+        cessRate: prev?.cessRate ?? Number(line.cessRate ?? 0),
+        cessPerUnit: prev?.cessPerUnit ?? Number(line.cessPerUnit ?? 0),
       });
     }
     const priorReturns = await this.prisma.customerReturnItem.groupBy({
@@ -269,8 +271,8 @@ export class ReturnsService {
     const { salesOrderId, gst } = await this.assertCustomerReturnAgainstSale(shopId, dto);
     let total = new Prisma.Decimal(0);
     const items = dto.items.map((it) => {
-      // Against a sale, GST is reversed at the rates it was charged; a return with
-      // no sale carries no GST (a GST credit note needs the original invoice).
+      // Against a sale, GST and cess are reversed at the rates they were charged; a
+      // return with no sale carries none (a GST credit note needs the original invoice).
       const rates = gst?.lines.get(it.productId);
       const t = computeSalesOrderLineTotals(
         {
@@ -279,6 +281,8 @@ export class ReturnsService {
           cgstRate: rates?.cgstRate ?? 0,
           sgstRate: rates?.sgstRate ?? 0,
           igstRate: rates?.igstRate ?? 0,
+          cessRate: rates?.cessRate ?? 0,
+          cessPerUnit: rates?.cessPerUnit ?? 0,
         },
         gst?.supplyType,
       );
@@ -295,6 +299,7 @@ export class ReturnsService {
         cgstAmount: t.cgstAmount,
         sgstAmount: t.sgstAmount,
         igstAmount: t.igstAmount,
+        cessAmount: t.cessAmount,
         lineValue: t.lineValue,
         condition: it.condition ?? ReturnCondition.SELLABLE,
       };
@@ -1426,8 +1431,8 @@ export class ReturnsService {
   }
 }
 
-/** The GST a posted return reverses, summed from its lines, for its credit note. */
-function sumReturnGst(items: Array<{ taxableValue: Prisma.Decimal; cgstAmount: Prisma.Decimal; sgstAmount: Prisma.Decimal; igstAmount: Prisma.Decimal }>) {
+/** The GST and cess a posted return reverses, summed from its lines, for its credit note. */
+function sumReturnGst(items: Array<{ taxableValue: Prisma.Decimal; cgstAmount: Prisma.Decimal; sgstAmount: Prisma.Decimal; igstAmount: Prisma.Decimal; cessAmount: Prisma.Decimal }>) {
   const add = (pick: (i: (typeof items)[number]) => Prisma.Decimal) =>
     roundMoney(items.reduce((sum, i) => sum.add(pick(i)), new Prisma.Decimal(0)));
   return {
@@ -1435,6 +1440,7 @@ function sumReturnGst(items: Array<{ taxableValue: Prisma.Decimal; cgstAmount: P
     cgstAmount: add((i) => i.cgstAmount),
     sgstAmount: add((i) => i.sgstAmount),
     igstAmount: add((i) => i.igstAmount),
+    cessAmount: add((i) => i.cessAmount),
   };
 }
 

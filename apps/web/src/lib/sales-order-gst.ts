@@ -1,14 +1,19 @@
 import type { GstSupplyType } from '@/lib/gst-supply-type';
 import { isInterStateSupply } from '@/lib/gst-supply-type';
 
-/** Valid combined GST slabs for intra-state (CGST% + SGST%) or inter-state IGST%. */
-export const VALID_GST_SLABS = [0, 5, 12, 18, 28] as const;
+/**
+ * The notified combined GST rates (intra-state CGST% + SGST%, or inter-state IGST%): the
+ * usual slabs plus 0.1/0.25% (diamonds, rough stones), 1.5/3% (gold, jewellery), 6/7.5%
+ * (specific services) and 40%. Mirrors the API's list (common/utils/gst-engine.ts).
+ */
+export const VALID_GST_SLABS = [0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 7.5, 12, 18, 28, 40] as const;
+const MAX_RATE = 40;
 
 /** Preset half-rates shown per CGST/SGST field. */
-export const GST_HALF_PRESETS = [0, 2.5, 6, 9, 14] as const;
+export const GST_HALF_PRESETS = [0, 1.5, 2.5, 6, 9, 14, 20] as const;
 
 /** Preset full rates for IGST. */
-export const GST_FULL_PRESETS = [...VALID_GST_SLABS] as const;
+export const GST_FULL_PRESETS = [0, 3, 5, 12, 18, 28, 40] as const;
 
 export type SalesLineGstInput = {
   quantity: number;
@@ -34,6 +39,13 @@ function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
+/** Rates to four places: exact for every notified rate and its half (0.125, 0.75, 3.75). */
+function round4(value: number): number {
+  return Math.round((value + Number.EPSILON) * 10000) / 10000;
+}
+
+const isNotified = (rate: number) => VALID_GST_SLABS.some((slab) => Math.abs(slab - rate) < 0.00001);
+
 export function validateGstSlab(cgstPercent: number, sgstPercent: number): string | null {
   if (!Number.isFinite(cgstPercent) || !Number.isFinite(sgstPercent)) {
     return 'CGST and SGST must be valid numbers';
@@ -41,12 +53,11 @@ export function validateGstSlab(cgstPercent: number, sgstPercent: number): strin
   if (cgstPercent < 0 || sgstPercent < 0) {
     return 'CGST and SGST cannot be negative';
   }
-  if (cgstPercent > 14 || sgstPercent > 14) {
-    return 'CGST and SGST cannot exceed 14% each';
+  if (cgstPercent > MAX_RATE / 2 || sgstPercent > MAX_RATE / 2) {
+    return `CGST and SGST cannot exceed ${MAX_RATE / 2}% each`;
   }
-  const combined = round2(cgstPercent + sgstPercent);
-  const valid = VALID_GST_SLABS.some((slab) => Math.abs(slab - combined) < 0.001);
-  if (!valid) {
+  const combined = round4(cgstPercent + sgstPercent);
+  if (!isNotified(combined)) {
     return `Combined GST must be one of ${VALID_GST_SLABS.join('%, ')}% (got ${combined}%)`;
   }
   return null;
@@ -55,9 +66,8 @@ export function validateGstSlab(cgstPercent: number, sgstPercent: number): strin
 export function validateIgstSlab(igstPercent: number): string | null {
   if (!Number.isFinite(igstPercent)) return 'IGST must be a valid number';
   if (igstPercent < 0) return 'IGST cannot be negative';
-  if (igstPercent > 28) return 'IGST cannot exceed 28%';
-  const valid = VALID_GST_SLABS.some((slab) => Math.abs(slab - igstPercent) < 0.001);
-  if (!valid) {
+  if (igstPercent > MAX_RATE) return `IGST cannot exceed ${MAX_RATE}%`;
+  if (!isNotified(igstPercent)) {
     return `IGST must be one of ${VALID_GST_SLABS.join('%, ')}% (got ${igstPercent}%)`;
   }
   return null;
@@ -121,8 +131,8 @@ export function computeOrderGstTotals(lines: SalesLineGstComputed[]) {
 
 /** Load CGST/SGST from persisted taxRate decimal (intra-state 50/50 split). */
 export function splitTaxRateToPercents(taxRate: number): { cgstPercent: number; sgstPercent: number } {
-  const combined = round2((Number(taxRate) || 0) * 100);
-  const half = round2(combined / 2);
+  const combined = round4((Number(taxRate) || 0) * 100);
+  const half = combined / 2;
   return { cgstPercent: half, sgstPercent: half };
 }
 
@@ -131,12 +141,13 @@ export function productGstRateToLinePercents(
   gstRatePercent: number,
   supplyType: GstSupplyType,
 ): { cgstPercent: number; sgstPercent: number; igstPercent: number } {
-  const combined = round2(Number(gstRatePercent) || 0);
+  const combined = round4(Number(gstRatePercent) || 0);
   if (combined <= 0) return { cgstPercent: 0, sgstPercent: 0, igstPercent: 0 };
   if (isInterStateSupply(supplyType)) {
     return { cgstPercent: 0, sgstPercent: 0, igstPercent: combined };
   }
-  const half = round2(combined / 2);
+  // Exact halves: 0.25% is 0.125% + 0.125%.
+  const half = combined / 2;
   return { cgstPercent: half, sgstPercent: half, igstPercent: 0 };
 }
 
@@ -145,7 +156,7 @@ export function convertLinePercentsForSupplyType(
   line: { cgstPercent: string; sgstPercent: string; igstPercent: string },
   supplyType: GstSupplyType,
 ): { cgstPercent: string; sgstPercent: string; igstPercent: string } {
-  const combined = round2(
+  const combined = round4(
     Number(line.igstPercent) ||
       Number(line.cgstPercent) + Number(line.sgstPercent) ||
       0,

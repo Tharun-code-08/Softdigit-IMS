@@ -137,6 +137,7 @@ export class SalesOrdersService {
     let totalCgst = new Prisma.Decimal(0);
     let totalSgst = new Prisma.Decimal(0);
     let totalIgst = new Prisma.Decimal(0);
+    let totalCess = new Prisma.Decimal(0);
 
     const lines = (items ?? []).map((item) => {
       const computed = computeSalesOrderLineTotals({ ...item, supplyType }, supplyType);
@@ -147,6 +148,7 @@ export class SalesOrdersService {
       totalCgst = totalCgst.add(computed.cgstAmount);
       totalSgst = totalSgst.add(computed.sgstAmount);
       totalIgst = totalIgst.add(computed.igstAmount);
+      totalCess = totalCess.add(computed.cessAmount);
       return {
         productId: item.productId,
         quantity: computed.quantity,
@@ -158,6 +160,9 @@ export class SalesOrdersService {
         igstRate: computed.igstRate,
         taxRate: computed.taxRate,
         taxAmount: computed.taxAmount,
+        cessRate: computed.cessRate,
+        cessPerUnit: computed.cessPerUnit,
+        cessAmount: computed.cessAmount,
         lineValue: computed.lineValue,
       };
     });
@@ -171,6 +176,7 @@ export class SalesOrdersService {
       totalCgst: roundMoney(totalCgst),
       totalSgst: roundMoney(totalSgst),
       totalIgst: roundMoney(totalIgst),
+      totalCess: roundMoney(totalCess),
       supplyType,
     };
   }
@@ -199,6 +205,7 @@ export class SalesOrdersService {
       totalCgst,
       totalSgst,
       totalIgst,
+      totalCess,
     } = this.computeLineTotals(dto.items, supplyType);
 
     // Same idempotency contract as PO create: a retried request (or an agent
@@ -255,6 +262,7 @@ export class SalesOrdersService {
           totalCgst,
           totalSgst,
           totalIgst,
+          totalCess,
           createdById: user.id,
           items: {
             create: lines.map((line) => ({
@@ -268,6 +276,9 @@ export class SalesOrdersService {
               igstRate: line.igstRate,
               taxRate: line.taxRate,
               taxAmount: line.taxAmount,
+              cessRate: line.cessRate,
+              cessPerUnit: line.cessPerUnit,
+              cessAmount: line.cessAmount,
               lineValue: line.lineValue,
               createdById: user.id,
             })),
@@ -352,6 +363,8 @@ export class SalesOrdersService {
       cgstRate: Number(line.cgstRate ?? 0),
       sgstRate: Number(line.sgstRate ?? 0),
       igstRate: Number(line.igstRate ?? 0),
+      cessRate: Number(line.cessRate ?? 0),
+      cessPerUnit: Number(line.cessPerUnit ?? 0),
     }));
     const {
       lines,
@@ -362,6 +375,7 @@ export class SalesOrdersService {
       totalCgst,
       totalSgst,
       totalIgst,
+      totalCess,
     } = this.computeLineTotals(items, supplyType);
 
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
@@ -382,6 +396,7 @@ export class SalesOrdersService {
           totalCgst,
           totalSgst,
           totalIgst,
+          totalCess,
           updatedById: user.id,
           items: {
             create: lines.map((line) => ({
@@ -395,6 +410,9 @@ export class SalesOrdersService {
               igstRate: line.igstRate,
               taxRate: line.taxRate,
               taxAmount: line.taxAmount,
+              cessRate: line.cessRate,
+              cessPerUnit: line.cessPerUnit,
+              cessAmount: line.cessAmount,
               lineValue: line.lineValue,
               createdById: user.id,
             })),

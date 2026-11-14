@@ -6,7 +6,7 @@ import { assertShopScope } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { assertBooksSetUp } from '../core/books-guards';
-import { assertAllowedGstRate, type GstComponent } from './gst-engine';
+import { assertAllowedGstRate, type GstComponent } from '../../../common/utils/gst-engine';
 import type { TaxKind } from './tax-rule-match';
 
 export const REGISTRATION_TYPES = ['REGULAR', 'COMPOSITION', 'SEZ'] as const;

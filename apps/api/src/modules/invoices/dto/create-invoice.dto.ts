@@ -41,13 +41,28 @@ export class InvoiceItemDto {
   @Min(0)
   discountAmount?: number;
 
-  @ApiPropertyOptional({ example: 18, description: "Combined GST %; defaults to the product's (0 without a product)" })
+  @ApiPropertyOptional({ example: 18, description: "Combined GST % (any notified rate: 0.25, 3, 18, 40, …); defaults to the HSN code's rate (GST setup), else the product's, else 0" })
   @IsOptional()
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Max(100)
   gstRate?: number;
+
+  @ApiPropertyOptional({ example: 12, description: "Cess % of the taxable value; only with gstRate (without one, the HSN code's cess applies)" })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 4 })
+  @Min(0)
+  @Max(400)
+  cessRate?: number;
+
+  @ApiPropertyOptional({ example: 100, description: 'Cess per unit; only with gstRate' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 4 })
+  @Min(0)
+  cessPerUnit?: number;
 
   @ApiPropertyOptional()
   @IsOptional()

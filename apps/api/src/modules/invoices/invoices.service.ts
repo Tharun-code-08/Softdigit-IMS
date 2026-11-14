@@ -207,6 +207,7 @@ export class InvoicesService {
           totalCgst: so.totalCgst,
           totalSgst: so.totalSgst,
           totalIgst: so.totalIgst,
+          totalCess: so.totalCess,
         };
         orderCurrency = so.currency;
       }

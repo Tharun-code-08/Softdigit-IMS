@@ -24,7 +24,7 @@ import { RequirePermission } from '../../../common/decorators/require-permission
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
-import { GST_COMPONENTS, type GstComponent } from './gst-engine';
+import { GST_COMPONENTS, type GstComponent } from '../../../common/utils/gst-engine';
 import { REGISTRATION_TYPES, TaxMastersService } from './tax-masters.service';
 import { TaxResolverService } from './tax-resolver.service';
 import { RULE_PARTY, RULE_SUPPLY, TAX_KINDS, type TaxKind } from './tax-rule-match';

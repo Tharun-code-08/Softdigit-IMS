@@ -48,6 +48,7 @@ export async function buildSupplierBillPdfViewModel(
     { label: 'CGST', value: Number(bill.totalCgst) },
     { label: 'SGST', value: Number(bill.totalSgst) },
     { label: 'IGST', value: Number(bill.totalIgst) },
+    { label: 'Cess', value: Number(bill.totalCess) },
   ].filter((t) => t.value > 0);
   const grandTotal = Number(bill.totalValue);
   const paid = Number(bill.paidValue);

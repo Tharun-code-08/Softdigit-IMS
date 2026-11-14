@@ -8,8 +8,8 @@ const sum = (lines: { amount: Prisma.Decimal }[]) => lines.reduce((s, l) => s.ad
 
 describe('sales voucher lines', () => {
   it('splits tax within a state into CGST and SGST, and across states into IGST', () => {
-    expect(Object.values(splitTax(D('18.01'), false)).map((v) => v.toFixed(2))).toEqual(['9.01', '9.00', '0.00']);
-    expect(Object.values(splitTax(D(18), true)).map((v) => v.toFixed(2))).toEqual(['0.00', '0.00', '18.00']);
+    expect(Object.values(splitTax(D('18.01'), false)).map((v) => v!.toFixed(2))).toEqual(['9.01', '9.00', '0.00', '0.00']);
+    expect(Object.values(splitTax(D(18), true)).map((v) => v!.toFixed(2))).toEqual(['0.00', '0.00', '18.00', '0.00']);
   });
 
   it('posts an invoice to the customer, output GST and sales, balanced', () => {
@@ -21,6 +21,26 @@ describe('sales voucher lines', () => {
       ['sales', '-100.00', null],
     ]);
     expect(sum(lines)).toBe('0.00');
+  });
+
+  it('posts the cess of an invoice to Output Cess, so sales is only the taxable value', () => {
+    // 1,000 at 28% with 12% cess: 280 GST + 120 cess.
+    const lines = invoiceLines({ shopId: 's1', customerId: 'c1', totalValue: D(1400) }, { cgst: D(140), sgst: D(140), igst: D(0), cess: D(120) });
+    expect(show(lines)).toEqual([
+      ['debtors', '1400.00', 'c1'],
+      ['output_cgst', '-140.00', null],
+      ['output_sgst', '-140.00', null],
+      ['output_cess', '-120.00', null],
+      ['sales', '-1000.00', null],
+    ]);
+    expect(sum(lines)).toBe('0.00');
+    const note = creditNoteLines({ shopId: 's1', customerId: 'c1', amount: D(1400), taxableValue: D(1000), cgstAmount: D(0), sgstAmount: D(0), igstAmount: D(280), cessAmount: D(120) });
+    expect(show(note)).toEqual([
+      ['sales_returns', '1000.00', null],
+      ['output_igst', '280.00', null],
+      ['output_cess', '120.00', null],
+      ['debtors', '-1400.00', 'c1'],
+    ]);
   });
 
   it('reverses sales and tax for a credit note, with a paisa of rounding to Round Off', () => {
@@ -49,11 +69,13 @@ describe('sales voucher lines', () => {
 
   it("uses the sales order's own GST, else splits the invoice's tax by GSTIN states", async () => {
     const tx = {
-      salesOrderHeader: { findUnique: jest.fn().mockResolvedValue({ totalCgst: D(1), totalSgst: D(1), totalIgst: D(0) }) },
+      salesOrderHeader: { findUnique: jest.fn().mockResolvedValue({ totalCgst: D(1), totalSgst: D(1), totalIgst: D(0), totalCess: D('0.5') }) },
       shop: { findUnique: jest.fn().mockResolvedValue({ taxId: '29ABCDE1234F1Z5' }) },
       customer: { findUnique: jest.fn().mockResolvedValue({ taxId: '27ABCDE1234F1Z5' }) },
     };
-    expect(await invoiceGst(tx as never, { shopId: 's1', customerId: 'c1', salesOrderId: 'so1', taxAmount: D(0) })).toEqual({ cgst: D(1), sgst: D(1), igst: D(0) });
+    expect(await invoiceGst(tx as never, { shopId: 's1', customerId: 'c1', salesOrderId: 'so1', taxAmount: D(0) })).toEqual({ cgst: D(1), sgst: D(1), igst: D(0), cess: D('0.5') });
+    // An invoice records its own split, cess included (even a cess-only one).
+    expect(await invoiceGst(tx as never, { shopId: 's1', customerId: 'c1', salesOrderId: 'so1', taxAmount: D(7), totalCess: D(7) })).toEqual({ cgst: D(0), sgst: D(0), igst: D(0), cess: D(7) });
     const inter = await invoiceGst(tx as never, { shopId: 's1', customerId: 'c1', salesOrderId: null, taxAmount: D(18) });
     expect(inter.igst.toFixed(2)).toBe('18.00');
     const none = await invoiceGst(tx as never, { shopId: 's1', customerId: 'c1', salesOrderId: null, taxAmount: D(0) });
