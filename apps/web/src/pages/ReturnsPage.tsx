@@ -43,6 +43,7 @@ import {
 } from '@/hooks/use-returns';
 import { csvDate, csvMoney, exportModuleCsv } from '@/lib/module-csv';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { supplierReturnGstNote } from '@/lib/supplier-return-gst';
 
 type DraftLine = {
   goodsReceiptItemId: string;
@@ -742,6 +743,11 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                   <div>
                     <p className="text-xs text-muted-foreground">Total</p>
                     <p className="font-medium">{formatMoney(detailReturn.totalValue)}</p>
+                    {supplierReturnGstNote(detailReturn) ? (
+                      <p className="text-xs text-muted-foreground" data-testid="supplier-return-gst">
+                        {supplierReturnGstNote(detailReturn)}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
 

@@ -240,7 +240,7 @@ export class PartyReportsService {
               SELECT r.supplier_id AS key, r.total_value - r.debited_amount AS amount
               FROM supplier_returns r JOIN shops s ON s.id = r.shop_id
               WHERE s.company_id = ${companyId}::uuid AND r.supplier_id IS NOT NULL
-                AND r.status::text IN ('POSTED', 'SUBMITTED', 'ACKNOWLEDGED', 'DONE') ${shop(Prisma.sql`r.shop_id`)} ${party(Prisma.sql`r.supplier_id`)}
+                AND r.status::text IN ('POSTED', 'ACKNOWLEDGED', 'DONE') ${shop(Prisma.sql`r.shop_id`)} ${party(Prisma.sql`r.supplier_id`)}
               UNION ALL
               SELECT pe.party_id, pe.amount - coalesce((SELECT sum(a.amount) FROM payment_entry_allocations a WHERE a.payment_entry_id = pe.id), 0)
               FROM payment_entries pe
