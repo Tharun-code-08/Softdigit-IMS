@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, InternalServerErrorException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { InventoryLot, Prisma, TransactionType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { StockValuationService } from './stock-valuation.service';
 
 // Prisma 7 no longer exposes '@prisma/client/runtime/library'; Prisma.Decimal is the public export.
 const { Decimal } = Prisma;
@@ -15,7 +16,49 @@ interface AllocationResult {
 
 @Injectable()
 export class InventoryLotService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly valuation: StockValuationService,
+  ) {}
+
+  /**
+   * Scrap a lot: its remaining quantity leaves stock at cost (average, or the
+   * FIFO layers it consumes), the same as any other write-off.
+   */
+  async scrap(
+    lot: Pick<InventoryLot, 'id' | 'lotNumber' | 'shopId' | 'productId' | 'status' | 'qtyOnHand'>,
+    userId: string,
+    reason?: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const transitioned = await tx.inventoryLot.updateMany({
+        where: { id: lot.id, status: lot.status, qtyOnHand: lot.qtyOnHand },
+        data: {
+          status: 'SCRAPPED',
+          qtyOnHand: 0,
+          scrappedAt: new Date(),
+          updatedById: userId,
+        },
+      });
+      if (transitioned.count === 0) throw new BadRequestException('Lot state changed, retry');
+
+      await this.valuation.postOutflow(tx, {
+        type: TransactionType.DAMAGE,
+        ref: `LOT-SCRAP:${lot.lotNumber}`,
+        date: new Date(),
+        shopId: lot.shopId,
+        productId: lot.productId,
+        qty: lot.qtyOnHand,
+        sourceType: 'INVENTORY_LOT',
+        sourceId: lot.id,
+        idempotencyKey: `lot-scrap:${lot.id}`,
+        userId,
+        remarks: reason,
+      });
+
+      return { success: true, scrappedQuantity: lot.qtyOnHand.toString() };
+    });
+  }
 
   /**
    * Create or increment a lot from a goods receipt line

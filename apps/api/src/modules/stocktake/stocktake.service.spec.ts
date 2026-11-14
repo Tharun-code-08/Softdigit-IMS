@@ -15,17 +15,19 @@ describe('StocktakeService', () => {
     };
     const prisma: any = { $transaction: jest.fn((work: any) => work(tx)), user: { findFirst: jest.fn().mockResolvedValue({ id: 'approver' }) }, stockCountSession: { findUnique: jest.fn() } };
     const stock: any = { resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(4)), postMovementOnce: jest.fn() };
-    const costing: any = { recordOutflow: jest.fn(), recordInflow: jest.fn() };
+    const valuation: any = { costingMethodFor: jest.fn().mockResolvedValue('AVERAGE'), postInflow: jest.fn(), postOutflow: jest.fn() };
     const numbers: any = { nextConfiguredNumber: jest.fn().mockResolvedValue('STC-1') };
     const audit: any = { logTenant: jest.fn() };
-    return { service: new StocktakeService(prisma, stock, costing, numbers, audit), prisma, tx, stock, costing };
+    return { service: new StocktakeService(prisma, stock, valuation, numbers, audit), prisma, tx, stock, valuation };
   }
 
   it('creates a snapshot without changing inventory', async () => {
-    const { service, tx, stock } = setup();
+    const { service, tx, stock, valuation } = setup();
     await service.create(counter, { approvalAssigneeId: 'approver', countType: 'FULL' } as any);
     expect(tx.stockCountSession.create).toHaveBeenCalled();
     expect(stock.postMovementOnce).not.toHaveBeenCalled();
+    expect(valuation.postInflow).not.toHaveBeenCalled();
+    expect(valuation.postOutflow).not.toHaveBeenCalled();
   });
 
   it('requires a separate approver and creates an approval record on submit', async () => {
@@ -35,12 +37,24 @@ describe('StocktakeService', () => {
     expect(tx.approvalRequest.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ referenceId: 'st1', status: 'PENDING' }) }));
   });
 
-  it('posts an approved variance exactly once through the stock ledger', async () => {
-    const { service, prisma, tx, stock } = setup();
+  it('posts a surplus at the current average cost through the stock ledger', async () => {
+    const { service, prisma, tx, valuation } = setup();
     prisma.stockCountSession.findUnique.mockResolvedValue({ id: 'st1', shopId: 'shop1', companyId: 'company1', status: 'APPROVED', startedById: counter.id, approvalAssigneeId: approver.id, approvalId: 'approval1', sessionNumber: 'STC-1', items: [{ id: 'item1', productId: 'p1', expectedQty: new Prisma.Decimal(4), countedQty: new Prisma.Decimal(5), varianceReason: 'Found stock' }] });
     tx.stockCountSession.findUnique.mockResolvedValue({ id: 'st1', shopId: 'shop1', status: 'APPROVED', sessionNumber: 'STC-1', items: [{ id: 'item1', productId: 'p1', expectedQty: new Prisma.Decimal(4), countedQty: new Prisma.Decimal(5), varianceReason: 'Found stock' }] });
     await service.post(approver, 'st1');
-    expect(stock.postMovementOnce).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ type: 'ADJUSTMENT', inQty: expect.anything(), sourceType: 'STOCKTAKE' }));
+    expect(valuation.postInflow).toHaveBeenCalledWith(tx, expect.objectContaining({ type: 'ADJUSTMENT', qty: new Prisma.Decimal(1), unitCost: new Prisma.Decimal(10), sourceType: 'STOCKTAKE', idempotencyKey: 'stocktake:st1:item1' }));
+    expect(valuation.postOutflow).not.toHaveBeenCalled();
     expect(tx.stockCountSession.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'POSTED' }) }));
+  });
+
+  it("posts a shortfall at cost using the shop's own costing method", async () => {
+    const { service, prisma, tx, valuation } = setup();
+    valuation.costingMethodFor.mockResolvedValue('FIFO');
+    const items = [{ id: 'item1', productId: 'p1', expectedQty: new Prisma.Decimal(5), countedQty: new Prisma.Decimal(3), varianceReason: 'Missing' }];
+    prisma.stockCountSession.findUnique.mockResolvedValue({ id: 'st1', shopId: 'shop1', companyId: 'company1', status: 'APPROVED', startedById: counter.id, approvalAssigneeId: approver.id, approvalId: 'approval1', sessionNumber: 'STC-1', items });
+    tx.stockCountSession.findUnique.mockResolvedValue({ id: 'st1', shopId: 'shop1', status: 'APPROVED', sessionNumber: 'STC-1', items });
+    await service.post(approver, 'st1');
+    expect(valuation.postOutflow).toHaveBeenCalledWith(tx, expect.objectContaining({ type: 'ADJUSTMENT', qty: new Prisma.Decimal(2), method: 'FIFO', sourceType: 'STOCKTAKE' }));
+    expect(valuation.postInflow).not.toHaveBeenCalled();
   });
 });

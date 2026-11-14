@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, PurchaseOrderStatus, TaxPreference, TransactionType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -7,6 +8,7 @@ import { assertCompanyId } from '../../common/utils/assert-company-id';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { StockService } from '../stock/stock.service';
+import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { DocumentSeriesService } from '../document-series/document-series.service';
 import { SubscriptionService } from '../billing/subscription.service';
@@ -64,6 +66,7 @@ export class ProductsService {
     private readonly series: DocumentSeriesService,
     private readonly images: ProductImageStorageService,
     private readonly audit: AuditService,
+    private readonly valuation: StockValuationService,
   ) {}
 
   /**
@@ -423,16 +426,13 @@ export class ProductsService {
 
       for (const plant of dto.plants) {
         if (Number(plant.openingStock ?? 0) > 0) {
-          await this.stock.postMovement(tx, {
-            type: TransactionType.OPENING,
+          await this.postOpeningStock(tx, user, {
             ref: `OPENING-${product.productCode}-${plant.shopId.slice(0, 8)}`,
-            date: new Date(),
             shopId: plant.shopId,
             productId: product.id,
-            inQty: Number(plant.openingStock),
-            outQty: 0,
+            qty: Number(plant.openingStock),
+            unitCost: product.purchasePrice,
             remarks: this.openingStockRemarks(plant),
-            userId: user.id,
           });
         }
       }
@@ -791,16 +791,13 @@ export class ProductsService {
 
         for (const incoming of newAssignments) {
           if (Number(incoming.openingStock ?? 0) > 0) {
-            await this.stock.postMovement(tx, {
-              type: TransactionType.OPENING,
+            await this.postOpeningStock(tx, user, {
               ref: `OPENING-${updated.productCode}-${incoming.shopId.slice(0, 8)}`,
-              date: new Date(),
               shopId: incoming.shopId,
               productId: id,
-              inQty: Number(incoming.openingStock),
-              outQty: 0,
+              qty: Number(incoming.openingStock),
+              unitCost: updated.purchasePrice,
               remarks: this.openingStockRemarks(incoming),
-              userId: user.id,
             });
           }
         }
@@ -1257,16 +1254,13 @@ export class ProductsService {
         });
 
         if (Number(row.openingStock ?? 0) > 0) {
-          await this.stock.postMovement(tx, {
-            type: TransactionType.OPENING,
+          await this.postOpeningStock(tx, user, {
             ref: `BULK-IMPORT-${productCode}-${shop.id.slice(0, 8)}`,
-            date: new Date(),
             shopId: shop.id,
             productId: created.id,
-            inQty: Number(row.openingStock ?? 0),
-            outQty: 0,
+            qty: Number(row.openingStock ?? 0),
+            unitCost: created.purchasePrice,
             remarks: this.openingStockRemarks(row),
-            userId: user.id,
           });
         }
 
@@ -1413,6 +1407,7 @@ export class ProductsService {
         shopId: shop.id,
         currentStock,
         targetStock: Number(row.openingStock ?? 0),
+        unitCost: new Prisma.Decimal(row.purchasePrice),
       });
     }
 
@@ -1474,6 +1469,8 @@ export class ProductsService {
       shopId: string;
       currentStock: number;
       targetStock: number;
+      /** Cost of stock added (the row's purchase price); removed stock leaves at its book cost. */
+      unitCost: Prisma.Decimal;
     },
   ) {
     const delta = Number(args.targetStock) - Number(args.currentStock);
@@ -1481,15 +1478,45 @@ export class ProductsService {
       return;
     }
 
-    await this.stock.postMovement(tx, {
-      type: delta > 0 ? TransactionType.OPENING : TransactionType.GOODS_ISSUE,
+    const movement = {
       ref: `BULK-SYNC-${args.productCode}-${args.shopId.slice(0, 8)}-${Date.now()}`,
       date: new Date(),
       shopId: args.shopId,
       productId: args.productId,
-      inQty: delta > 0 ? delta : 0,
-      outQty: delta < 0 ? Math.abs(delta) : 0,
+      qty: Math.abs(delta),
       remarks: 'Bulk import stock sync',
+      // Each sync is a new movement, never a replay of an earlier one.
+      idempotencyKey: `bulk-sync:${args.productId}:${args.shopId}:${randomUUID()}`,
+      userId: user.id,
+    };
+    if (delta > 0) {
+      await this.valuation.postInflow(tx, { ...movement, type: TransactionType.OPENING, unitCost: args.unitCost });
+    } else {
+      await this.valuation.postOutflow(tx, { ...movement, type: TransactionType.GOODS_ISSUE });
+    }
+  }
+
+  /**
+   * Opening stock enters at the product's purchase price and updates the
+   * shop's average cost (and FIFO layers), so later receipts average against
+   * a real cost instead of zero.
+   */
+  private async postOpeningStock(
+    tx: Prisma.TransactionClient,
+    user: RequestUser,
+    args: { ref: string; shopId: string; productId: string; qty: number; unitCost: Prisma.Decimal; remarks: string },
+  ) {
+    await this.valuation.postInflow(tx, {
+      type: TransactionType.OPENING,
+      ref: args.ref,
+      date: new Date(),
+      shopId: args.shopId,
+      productId: args.productId,
+      qty: args.qty,
+      unitCost: args.unitCost,
+      remarks: args.remarks,
+      // Each opening entry is a new movement, never a replay of an earlier one.
+      idempotencyKey: `opening:${args.productId}:${args.shopId}:${randomUUID()}`,
       userId: user.id,
     });
   }

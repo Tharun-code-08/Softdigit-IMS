@@ -5,14 +5,14 @@ import { assertShopScope } from '../../common/utils/shop-scope';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { CostingService } from '../stock/costing.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
+import { StockValuationService } from '../stock/stock-valuation.service';
 import type { CreateStocktakeDto, RejectStocktakeDto, UpdateStocktakeItemDto } from './dto/stocktake.dto';
 
 @Injectable()
 export class StocktakeService {
-  constructor(private readonly prisma: PrismaService, private readonly stock: StockService, private readonly costing: CostingService, private readonly numbers: DocumentNumberService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly stock: StockService, private readonly valuation: StockValuationService, private readonly numbers: DocumentNumberService, private readonly audit: AuditService) {}
 
   async create(user: RequestUser, dto: CreateStocktakeDto) {
     const shopId = user.shopId;
@@ -89,17 +89,23 @@ export class StocktakeService {
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
       const locked = await tx.stockCountSession.findUnique({ where: { id: sessionId }, include: { items: true } });
       if (!locked || locked.status !== StockCountStatus.APPROVED) { if (locked?.status === StockCountStatus.POSTED) return locked; throw new ConflictException('Stocktake status changed'); }
+      // Variances are valued with the shop's own costing method: a shortfall
+      // consumes FIFO layers in a FIFO shop, and a surplus comes in at the
+      // current average cost.
+      const method = await this.valuation.costingMethodFor(tx, locked.shopId);
+      const postedAt = new Date();
       for (const item of locked.items) {
         const expected = item.expectedQty ?? new Prisma.Decimal(0);
         const variance = new Prisma.Decimal(item.countedQty).sub(expected);
         if (variance.eq(0)) continue;
-        const positive = variance.gt(0);
         const qty = variance.abs();
-        const summary = await tx.stockSummary.findUnique({ where: { shopId_productId: { shopId: locked.shopId, productId: item.productId } }, select: { avgCost: true } });
-        const unitCost = summary?.avgCost ?? new Prisma.Decimal(0);
-        if (!positive) await this.costing.recordOutflow(tx, { shopId: locked.shopId, productId: item.productId, qty, method: 'AVERAGE' });
-        await this.stock.postMovementOnce(tx, { type: TransactionType.ADJUSTMENT, ref: locked.sessionNumber, date: new Date(), shopId: locked.shopId, productId: item.productId, inQty: positive ? qty : 0, outQty: positive ? 0 : qty, unitRate: unitCost, remarks: item.varianceReason ?? 'Approved stocktake variance', sourceType: 'STOCKTAKE', sourceId: locked.id, sourceLineId: item.id, idempotencyKey: `stocktake:${locked.id}:${item.id}`, userId: user.id });
-        if (positive) await this.costing.recordInflow(tx, { shopId: locked.shopId, productId: item.productId, qty, unitCost, method: 'AVERAGE' });
+        const movement = { type: TransactionType.ADJUSTMENT, ref: locked.sessionNumber, date: postedAt, shopId: locked.shopId, productId: item.productId, qty, method, remarks: item.varianceReason ?? 'Approved stocktake variance', sourceType: 'STOCKTAKE', sourceId: locked.id, sourceLineId: item.id, idempotencyKey: `stocktake:${locked.id}:${item.id}`, userId: user.id };
+        if (variance.gt(0)) {
+          const summary = await tx.stockSummary.findUnique({ where: { shopId_productId: { shopId: locked.shopId, productId: item.productId } }, select: { avgCost: true } });
+          await this.valuation.postInflow(tx, { ...movement, unitCost: summary?.avgCost ?? new Prisma.Decimal(0) });
+        } else {
+          await this.valuation.postOutflow(tx, movement);
+        }
       }
       return tx.stockCountSession.update({ where: { id: locked.id }, data: { status: StockCountStatus.POSTED, postedAt: new Date() }, include: { items: true } });
     });
