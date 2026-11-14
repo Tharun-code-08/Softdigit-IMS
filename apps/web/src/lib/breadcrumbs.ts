@@ -344,6 +344,21 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Operating, investing and financing activities.',
   },
   {
+    path: '/accounting/payment-entries/new',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Payment entries', href: '/accounting/payment-entries' }, { label: 'New' }],
+    subtitle: () => 'Posts now; allocate to open invoices or bills, the rest is an advance.',
+  },
+  {
+    path: '/accounting/payment-entries/:id',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Payment entries', href: '/accounting/payment-entries' }, { label: 'Entry' }],
+    subtitle: () => 'Allocations can be unreconciled; an entry with nothing allocated can be cancelled.',
+  },
+  {
+    path: '/accounting/payment-entries',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Payment entries' }],
+    subtitle: () => 'Money received and paid, and what is left to allocate.',
+  },
+  {
     path: '/accounting',
     buildItems: (ctx) => [homeItem(ctx), { label: 'Accounting' }],
     subtitle: () => 'Chart of accounts, journals, ledgers and financial statements.',

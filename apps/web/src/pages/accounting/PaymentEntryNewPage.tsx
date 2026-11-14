@@ -1,0 +1,236 @@
+import { useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { toast } from 'sonner';
+import { PageHeader } from '@/components/shared/page-header';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { useAccountingStatus, useGlAccounts } from '@/hooks/accounting/use-accounting-status';
+import { formatAmount, useJournalApprovers } from '@/hooks/accounting/use-journal-entries';
+import {
+  allocateOldestFirst,
+  allocationsFrom,
+  PAYMENT_METHODS,
+  type PaymentEntryType,
+  sumAmounts,
+  useCreatePaymentEntry,
+  useOutstanding,
+} from '@/hooks/accounting/use-payment-entries';
+import { useCustomers } from '@/hooks/use-customers';
+import { useShops } from '@/hooks/use-shops';
+import { useSuppliers } from '@/hooks/use-suppliers';
+import { getApiErrorMessage } from '@/lib/api-error';
+import { AllocationTable } from './AllocationTable';
+import { selectClass } from './StatementTable';
+
+const field = 'space-y-1 text-sm';
+const caption = 'text-xs font-medium text-muted-foreground';
+
+/** Record money received from a customer or paid to a supplier, and allocate it to open invoices or bills. */
+export function PaymentEntryNewPage() {
+  const [params, setParams] = useSearchParams();
+  const paymentType: PaymentEntryType = params.get('type') === 'PAY' ? 'PAY' : 'RECEIVE';
+  const receiving = paymentType === 'RECEIVE';
+  const navigate = useNavigate();
+
+  const [partyId, setPartyId] = useState('');
+  const [shopId, setShopId] = useState('');
+  const [postingDate, setPostingDate] = useState('');
+  const [method, setMethod] = useState<string>('Cash');
+  const [accountId, setAccountId] = useState('');
+  const [amount, setAmount] = useState('');
+  const [reference, setReference] = useState('');
+  const [remarks, setRemarks] = useState('');
+  const [approverId, setApproverId] = useState('');
+  const [allocated, setAllocated] = useState<Record<string, string>>({});
+
+  const customers = useCustomers(undefined, { fetchAll: true });
+  const { data: suppliers } = useSuppliers();
+  const { data: shops } = useShops();
+  const { data: accounts } = useGlAccounts();
+  const { data: status } = useAccountingStatus();
+  const { data: outstanding, isLoading: loadingOpen } = useOutstanding(paymentType, partyId);
+  const create = useCreatePaymentEntry();
+
+  const parties = receiving
+    ? (customers.data ?? []).map((c) => ({ id: c.id, name: c.customerName }))
+    : (suppliers ?? []).map((s) => ({ id: s.id, name: s.supplierName }));
+  const moneyAccounts = useMemo(
+    () => (accounts ?? []).filter((a) => !a.isGroup && a.isActive && !a.isFrozen && (a.accountType === 'CASH' || a.accountType === 'BANK')),
+    [accounts],
+  );
+  const documents = outstanding?.documents ?? [];
+  const allocations = allocationsFrom(documents, allocated);
+  const total = Number(amount) || 0;
+  const allocatedTotal = sumAmounts(allocations.map((a) => a.amount));
+  const left = sumAmounts([total, -allocatedTotal]);
+  const threshold = status?.paymentApprovalThreshold ? Number(status.paymentApprovalThreshold) : null;
+  const needsApprover = threshold !== null && total >= threshold;
+  const { data: approvers } = useJournalApprovers(needsApprover);
+  const overOpen = documents.some((d) => Number(allocated[d.documentId] ?? 0) > Number(d.open));
+  const canSave = Boolean(partyId) && total > 0 && left >= 0 && !overOpen && (!needsApprover || Boolean(approverId)) && !create.isPending;
+
+  const switchType = (type: PaymentEntryType) => {
+    setParams({ type }, { replace: true });
+    setPartyId('');
+    setAllocated({});
+  };
+
+  const save = () =>
+    create.mutate(
+      {
+        paymentType,
+        partyId,
+        shopId: shopId || undefined,
+        postingDate: postingDate || undefined,
+        method,
+        accountId: accountId || undefined,
+        amount: total,
+        reference: reference.trim() || undefined,
+        remarks: remarks.trim() || undefined,
+        allocations,
+        approverId: needsApprover ? approverId : undefined,
+      },
+      {
+        onSuccess: (entry) => {
+          toast.success(entry.status === 'PENDING_APPROVAL' ? `${entry.entryNumber} sent for approval` : `${entry.entryNumber} posted`);
+          navigate(`/accounting/payment-entries/${entry.id}`);
+        },
+        onError: (error) => toast.error(getApiErrorMessage(error, 'Could not record the payment')),
+      },
+    );
+
+  return (
+    <div>
+      <PageHeader
+        title={receiving ? 'Receive payment' : 'Pay supplier'}
+        description={receiving ? 'Money from a customer, allocated to their open invoices; the rest is an advance' : 'Money to a supplier, allocated to their open bills; the rest is an advance'}
+      />
+
+      <div className="mb-4 flex gap-2" role="group" aria-label="Kind of payment">
+        {(['RECEIVE', 'PAY'] as const).map((type) => (
+          <Button key={type} variant={paymentType === type ? 'default' : 'outline'} size="sm" aria-pressed={paymentType === type} onClick={() => switchType(type)}>
+            {type === 'RECEIVE' ? 'Received from a customer' : 'Paid to a supplier'}
+          </Button>
+        ))}
+      </div>
+
+      <div className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-3">
+        <label className={field}>
+          <span className={caption}>{receiving ? 'Customer' : 'Supplier'}</span>
+          <select
+            aria-label={receiving ? 'Customer' : 'Supplier'}
+            className={selectClass}
+            value={partyId}
+            onChange={(e) => {
+              setPartyId(e.target.value);
+              setAllocated({});
+            }}
+          >
+            <option value="">Choose…</option>
+            {parties.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={field}>
+          <span className={caption}>Amount</span>
+          <Input aria-label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} />
+        </label>
+        <label className={field}>
+          <span className={caption}>Date</span>
+          <Input type="date" aria-label="Date" value={postingDate} onChange={(e) => setPostingDate(e.target.value)} />
+        </label>
+        <label className={field}>
+          <span className={caption}>Method</span>
+          <select aria-label="Method" className={selectClass} value={method} onChange={(e) => setMethod(e.target.value)}>
+            {PAYMENT_METHODS.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={field}>
+          <span className={caption}>{receiving ? 'Received into' : 'Paid from'}</span>
+          <select aria-label="Account" className={selectClass} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+            <option value="">{method === 'Cash' ? 'Cash (default)' : 'First bank account (default)'}</option>
+            {moneyAccounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.code} {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={field}>
+          <span className={caption}>Shop</span>
+          <select aria-label="Shop" className={selectClass} value={shopId} onChange={(e) => setShopId(e.target.value)}>
+            <option value="">{receiving ? "The customer's shop" : 'Your shop'}</option>
+            {(shops ?? []).map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.shopName}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={field}>
+          <span className={caption}>Reference</span>
+          <Input aria-label="Reference" placeholder="Cheque no., UTR…" maxLength={100} value={reference} onChange={(e) => setReference(e.target.value)} />
+        </label>
+        <label className={`${field} sm:col-span-2`}>
+          <span className={caption}>Remarks</span>
+          <Input aria-label="Remarks" maxLength={500} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
+        </label>
+      </div>
+
+      {partyId ? (
+        <section className="mt-5 space-y-3" aria-labelledby="allocate-heading">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="allocate-heading" className="font-semibold">
+              {receiving ? 'Open invoices' : 'Open bills'}
+            </h2>
+            <Button variant="outline" size="sm" disabled={!total || documents.length === 0} onClick={() => setAllocated(allocateOldestFirst(documents, total))}>
+              Allocate oldest first
+            </Button>
+          </div>
+          {loadingOpen ? (
+            <div className="h-24 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading open documents" />
+          ) : (
+            <AllocationTable documents={documents} amounts={allocated} onChange={(id, value) => setAllocated((cur) => ({ ...cur, [id]: value }))} />
+          )}
+          <p className="text-sm" data-testid="allocation-summary">
+            Allocated {formatAmount(allocatedTotal)} of {formatAmount(total)} ·{' '}
+            {left < 0 ? <span className="text-destructive">{formatAmount(-left)} more than the amount</span> : <span>{formatAmount(left)} left as an advance</span>}
+          </p>
+          {overOpen ? <p className="text-sm text-destructive">An allocation is more than that document has open.</p> : null}
+        </section>
+      ) : null}
+
+      {needsApprover ? (
+        <label className={`${field} mt-5 block max-w-sm`}>
+          <span className={caption}>Approver (payments of {formatAmount(threshold!)} or more need someone else's approval)</span>
+          <select aria-label="Approver" className={selectClass} value={approverId} onChange={(e) => setApproverId(e.target.value)}>
+            <option value="">Choose an approver…</option>
+            {(approvers ?? []).map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+
+      <div className="mt-5 flex gap-2">
+        <Button onClick={save} disabled={!canSave}>
+          {create.isPending ? 'Saving…' : needsApprover ? 'Send for approval' : receiving ? 'Record receipt' : 'Record payment'}
+        </Button>
+        <Button variant="ghost" onClick={() => navigate('/accounting/payment-entries')}>
+          Back
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export default PaymentEntryNewPage;

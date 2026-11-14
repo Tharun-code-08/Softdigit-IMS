@@ -87,6 +87,8 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/accounting/reports/profit-and-loss': { page: 'Profit and Loss', module: 'Accounting' },
   '/accounting/reports/balance-sheet': { page: 'Balance Sheet', module: 'Accounting' },
   '/accounting/reports/cash-flow': { page: 'Cash Flow', module: 'Accounting' },
+  '/accounting/payment-entries': { page: 'Payment Entries', module: 'Accounting' },
+  '/accounting/payment-entries/new': { page: 'New Payment Entry', module: 'Accounting' },
   '/accounting/opening-balances': { page: 'Opening Balances', module: 'Accounting' },
   '/payments/new': { page: 'New Payment', module: 'Sales & Finance' },
   '/eway-bills': { page: 'E-way bill', module: 'Sales & Finance' },
