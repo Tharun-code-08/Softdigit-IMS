@@ -60,7 +60,7 @@ export class ConfirmUnitCostDto {
 @ApiBearerAuth()
 @RequiresModule('accounting')
 @Controller('accounting/opening-balances')
-export class OpeningBalancesController {
+export class AccountingOpeningBalancesController {
   constructor(private readonly opening: OpeningBalancesService) {}
 
   @RequirePermission('accounting:read')
