@@ -1,4 +1,5 @@
 ﻿import { NotFoundException } from '@nestjs/common';
+import { formatPlaceOfSupply } from '../../utils/gst-states';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
   documentPdfFilename,
@@ -116,8 +117,9 @@ export async function buildInvoicePdfViewModel(
   const hasGstSplit = (totalCgst + totalSgst + totalIgst) > 0;
   const totalCess = Number(invoice.totalCess) > 0 ? Number(invoice.totalCess) : so ? Number(so.totalCess) : 0;
 
+  // The state it was supplied to ("Karnataka (29)"); an invoice from before places of supply were kept shows in- or out-of-state.
   const gstSupplyType = so?.gstSupplyType ?? (totalIgst > 0 ? 'INTER_STATE' : 'INTRA_STATE');
-  const placeOfSupplyLabel = gstSupplyType === 'INTER_STATE' ? 'Inter-State' : 'Intra-State';
+  const placeOfSupplyLabel = formatPlaceOfSupply(invoice.placeOfSupply) ?? (gstSupplyType === 'INTER_STATE' ? 'Inter-State' : 'Intra-State');
   const debitNote = invoice.kind === 'DEBIT_NOTE';
 
   const metaRows = [

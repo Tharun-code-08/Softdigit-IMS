@@ -1,8 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
 import { GlAccountType, GlPartyType, GlRootType, GstSupplyType, Prisma } from '@prisma/client';
 import { GST_COMPONENTS, type GstComponent } from '../../common/utils/gst-engine';
-import { gstStateCodeFromTaxId, resolveGstSupplyType } from '../../common/utils/gst-supply-type';
+import { gstStateCodeFromTaxId } from '../../common/utils/gst-supply-type';
 import { roundMoney } from '../../common/utils/money';
+import { partyGstStateCode, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
 import type { AccountKey, VoucherLine } from '../accounting/posting/document-voucher.service';
 import { taxLine } from '../accounting/posting/sales-lines';
@@ -154,12 +155,13 @@ export async function buildBillLines(
   args: { shopId: string; supplierId: string; items: BillLineInput[]; requireAccounts: boolean; reverseCharge?: boolean },
 ): Promise<{ rows: BillLineRow[]; totals: BillTotals; supplyType: GstSupplyType; supplierRegistered: boolean }> {
   const [shop, supplier] = await Promise.all([
-    tx.shop.findUnique({ where: { id: args.shopId }, select: { taxId: true, companyId: true } }),
-    tx.supplier.findUnique({ where: { id: args.supplierId }, select: { taxId: true } }),
+    tx.shop.findUnique({ where: { id: args.shopId }, select: { taxId: true, companyId: true, gstRegistration: { select: { stateCode: true } } } }),
+    tx.supplier.findUnique({ where: { id: args.supplierId }, select: { taxId: true, state: true } }),
   ]);
   const reverseCharge = Boolean(args.reverseCharge);
   const supplierRegistered = supplierIsRegistered(supplier?.taxId);
-  const supplyType = resolveGstSupplyType({ shopTaxId: shop?.taxId, customerTaxId: supplier?.taxId });
+  // In-state or out-of-state: the shop's GST state against the supplier's (its GSTIN's, else its address's).
+  const supplyType = supplyTypeFor(shopGstStateCode(shop), partyGstStateCode(supplier));
   const hsnRates = await loadHsnRates(tx, shop?.companyId);
   const accountIds = [...new Set(args.items.map((i) => i.accountId).filter((v): v is string => Boolean(v)))];
   const accounts = accountIds.length
@@ -268,7 +270,11 @@ export async function buildReceiptBillLines(
   args: {
     companyId: string;
     shopTaxId?: string | null;
+    /** The state of the shop's GST registration, used when the shop has no GSTIN of its own. */
+    shopRegistrationState?: string | null;
     supplierTaxId?: string | null;
+    /** The state in the supplier's address, used when it has no GSTIN. */
+    supplierState?: string | null;
     reverseCharge?: boolean;
     items: ReceiptBillItem[];
     lines?: ReceiptBillLineInput[];
@@ -276,7 +282,10 @@ export async function buildReceiptBillLines(
 ): Promise<{ rows: ReceiptBillRow[]; totals: BillTotals; supplyType: GstSupplyType; supplierRegistered: boolean; receiptValue: Prisma.Decimal; varianceAmount: Prisma.Decimal }> {
   const reverseCharge = Boolean(args.reverseCharge);
   const supplierRegistered = supplierIsRegistered(args.supplierTaxId);
-  const supplyType = resolveGstSupplyType({ shopTaxId: args.shopTaxId, customerTaxId: args.supplierTaxId });
+  const supplyType = supplyTypeFor(
+    shopGstStateCode({ taxId: args.shopTaxId, gstRegistration: args.shopRegistrationState ? { stateCode: args.shopRegistrationState } : null }),
+    partyGstStateCode({ taxId: args.supplierTaxId, state: args.supplierState }),
+  );
   const given = new Map<string, ReceiptBillLineInput>();
   for (const line of args.lines ?? []) {
     if (!args.items.some((item) => item.id === line.grItemId)) throw new BadRequestException('A bill line names a line that is not on this goods receipt');

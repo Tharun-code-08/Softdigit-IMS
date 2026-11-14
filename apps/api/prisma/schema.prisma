@@ -2735,6 +2735,8 @@ model SalesOrderHeader {
   taxAmount         Decimal           @default(0) @map("tax_amount") @db.Decimal(14, 2)
   totalValue        Decimal?          @map("total_value") @db.Decimal(14, 2)
   gstSupplyType     GstSupplyType     @default(INTRA_STATE) @map("gst_supply_type")
+  /// Place of supply: the GST state code (29, 33, …) the goods go to; null before slice 4.2b.
+  placeOfSupply     String?           @map("place_of_supply") @db.VarChar(2)
   subtotalBeforeTax Decimal           @default(0) @map("subtotal_before_tax") @db.Decimal(14, 2)
   totalCgst         Decimal           @default(0) @map("total_cgst") @db.Decimal(14, 2)
   totalSgst         Decimal           @default(0) @map("total_sgst") @db.Decimal(14, 2)
@@ -2823,6 +2825,8 @@ model InvoiceHeader {
   totalCess        Decimal       @default(0) @map("total_cess") @db.Decimal(14, 2)
   /// The tax template its tax posted through (picked by the tax rules).
   taxTemplateId    String?       @map("tax_template_id") @db.Uuid
+  /// Place of supply: the GST state code (29, 33, …) it was supplied to, which decided CGST + SGST or IGST; null before slice 4.2b.
+  placeOfSupply    String?       @map("place_of_supply") @db.VarChar(2)
   dueDate          DateTime?     @map("due_date") @db.Date
   /// An invoice, or a debit note: a further charge on the invoice in againstInvoiceId.
   kind             InvoiceKind   @default(INVOICE)

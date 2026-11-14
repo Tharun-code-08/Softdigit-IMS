@@ -23,7 +23,8 @@ import { DocumentVoucherService } from '../accounting/posting/document-voucher.s
 import { DocumentTermsService } from '../accounting/posting/document-terms.service';
 import { invoiceGst, invoiceLines } from '../accounting/posting/sales-lines';
 import { documentTaxTemplate, templateAccounts } from '../accounting/tax/document-tax';
-import { resolveGstSupplyType } from '../../common/utils/gst-supply-type';
+import { formatPlaceOfSupply } from '../../common/utils/gst-states';
+import { parsePlaceOfSupply, placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { buildInvoiceLines, linesFromSalesOrder, totalsOf, type InvoiceLineRow, type InvoiceTotals } from './invoice-lines';
 
 export type InvoiceListQuery = {
@@ -94,6 +95,17 @@ export class InvoicesService {
     return { data: items, meta };
   }
 
+  /** The place of supply for this customer (as given, else from them, else the shop's state) and the GST it means. */
+  private async supplyOf(tx: Prisma.TransactionClient, shopId: string, customerId: string, given: string | null, overTheCounter: boolean) {
+    const [shop, customer] = await Promise.all([
+      tx.shop.findUnique({ where: { id: shopId }, select: { taxId: true, gstRegistration: { select: { stateCode: true } } } }),
+      tx.customer.findUnique({ where: { id: customerId }, select: { taxId: true, state: true } }),
+    ]);
+    const shopState = shopGstStateCode(shop);
+    const placeOfSupply = placeOfSupplyFor({ given, customer, shopState, overTheCounter });
+    return { placeOfSupply, supplyType: supplyTypeFor(shopState, placeOfSupply) };
+  }
+
   /**
    * `internal` is for other services, never the HTTP body: skip the credit limit (a late fee on debt already
    * owed), and run more work in the same transaction once the invoice is posted (it rolls back with it).
@@ -119,12 +131,15 @@ export class InvoicesService {
     if (dto.items?.length && dto.salesOrderId) {
       throw new BadRequestException('Give either the invoice lines or a sales order, not both');
     }
+    // Where it is supplied: as given, else (below) from the customer. A debit note is supplied where its invoice was.
+    let givenPlace = parsePlaceOfSupply(dto.placeOfSupply);
+    let overTheCounter = false;
     // A debit note charges more on an earlier invoice of the same customer and shop, with its own lines.
     const debitNote = dto.kind === InvoiceKind.DEBIT_NOTE;
     if (debitNote) {
       if (!dto.againstInvoiceId) throw new BadRequestException('A debit note names the invoice it charges on');
       if (!dto.items?.length || dto.salesOrderId) throw new BadRequestException('A debit note needs its own lines (not a sales order)');
-      const original = await this.prisma.invoiceHeader.findUnique({ where: { id: dto.againstInvoiceId }, select: { customerId: true, shopId: true, status: true, kind: true } });
+      const original = await this.prisma.invoiceHeader.findUnique({ where: { id: dto.againstInvoiceId }, select: { customerId: true, shopId: true, status: true, kind: true, placeOfSupply: true } });
       if (!original || original.customerId !== dto.customerId || original.shopId !== shopId) {
         throw new BadRequestException("The debit note's invoice must be the same customer's, in the same shop");
       }
@@ -132,6 +147,12 @@ export class InvoicesService {
       if (original.status === InvoiceStatus.VOID || original.status === InvoiceStatus.DRAFT) {
         throw new BadRequestException(`That invoice is ${original.status.toLowerCase()}`);
       }
+      if (givenPlace && original.placeOfSupply && givenPlace !== original.placeOfSupply) {
+        throw new BadRequestException(`A debit note is supplied where its invoice was (${formatPlaceOfSupply(original.placeOfSupply)})`);
+      }
+      // An invoice from before places of supply were kept was taxed by GSTINs alone: the over-the-counter rule.
+      overTheCounter = !givenPlace && !original.placeOfSupply;
+      givenPlace = givenPlace ?? original.placeOfSupply;
     } else if (dto.againstInvoiceId) {
       throw new BadRequestException('Only a debit note names an earlier invoice');
     }
@@ -172,8 +193,15 @@ export class InvoicesService {
       let totals: InvoiceTotals | null = null;
       let orderCurrency: string | null = null;
       let supplyType: GstSupplyType | null = null;
+      let placeOfSupply: string | null = null;
       if (dto.items?.length) {
-        ({ rows, totals, supplyType } = await buildInvoiceLines(tx, { shopId, customerId: dto.customerId, items: dto.items }));
+        ({ rows, totals, supplyType, placeOfSupply } = await buildInvoiceLines(tx, {
+          shopId,
+          customerId: dto.customerId,
+          items: dto.items,
+          placeOfSupply: givenPlace,
+          overTheCounter,
+        }));
       }
       if (dto.salesOrderId) {
         // Lock the order row so two concurrent invoice requests for the same
@@ -214,6 +242,12 @@ export class InvoicesService {
         };
         orderCurrency = so.currency;
         supplyType = so.gstSupplyType;
+        // Supplied where the order is; an order from before places of supply were kept was taxed by GSTINs alone.
+        const fromOrder = so.placeOfSupply ?? (await this.supplyOf(tx, shopId, dto.customerId, null, true)).placeOfSupply;
+        if (givenPlace && givenPlace !== fromOrder) {
+          throw new BadRequestException(`An invoice for a sales order is supplied where the order is (${formatPlaceOfSupply(fromOrder) ?? 'its shop'})`);
+        }
+        placeOfSupply = fromOrder;
       }
       if (totals && clientTotal && !clientTotal.eq(totals.totalValue)) {
         throw new BadRequestException(
@@ -245,10 +279,9 @@ export class InvoicesService {
       const currency = orderCurrency ?? (await baseCurrencyForShop(tx, shopId));
       // The tax template the rules pick for it (in-state or out-of-state, as its GST was charged): its accounts take the tax.
       if (!supplyType) {
-        const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { taxId: true } });
-        supplyType = resolveGstSupplyType({ shopTaxId: shop?.taxId, customerTaxId: customer.taxId });
+        ({ supplyType, placeOfSupply } = await this.supplyOf(tx, shopId, dto.customerId, givenPlace, overTheCounter));
       }
-      const tax = await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, supply: supplyType });
+      const tax = await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, partyStateCode: placeOfSupply, supply: supplyType });
       const header = await tx.invoiceHeader.create({
         data: {
           customFields: customFieldsInput(dto.customFields),
@@ -266,6 +299,7 @@ export class InvoicesService {
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
           remarks: dto.remarks ?? null,
           taxTemplateId: tax.templateId,
+          placeOfSupply,
           createdById: user.id,
         },
         select: { id: true },

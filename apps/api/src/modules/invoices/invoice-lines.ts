@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { GstSupplyType, Prisma } from '@prisma/client';
-import { resolveGstSupplyType } from '../../common/utils/gst-supply-type';
 import { roundMoney } from '../../common/utils/money';
+import { placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
 import { itemTaxFor, loadHsnRates } from '../accounting/tax/item-tax';
 
@@ -75,18 +75,29 @@ export function totalsOf(rows: InvoiceLineRow[]): InvoiceTotals {
  * An invoice's lines from what the client sent: product defaults (description,
  * unit, selling price, HSN) where a field is left out; the GST rate given on the
  * line, else the HSN code's rate and cess (GST setup), else the product's rate;
- * GST split by the shop's and customer's GSTIN states; amounts worked out the
- * same way as a sales order's and a POS sale's.
+ * GST split CGST + SGST or IGST by the shop's state against the place of supply
+ * (as given, else the customer's GSTIN state, else the state in their address,
+ * else the shop's own); amounts worked out the same way as a sales order's and a
+ * POS sale's.
  */
 export async function buildInvoiceLines(
   tx: Prisma.TransactionClient,
-  args: { shopId: string; customerId: string; items: InvoiceLineInput[] },
-): Promise<{ rows: InvoiceLineRow[]; totals: InvoiceTotals; supplyType: GstSupplyType }> {
+  args: {
+    shopId: string;
+    customerId: string;
+    items: InvoiceLineInput[];
+    placeOfSupply?: string | null;
+    /** Supplied over the counter: an unregistered buyer's address does not move the place of supply. */
+    overTheCounter?: boolean;
+  },
+): Promise<{ rows: InvoiceLineRow[]; totals: InvoiceTotals; supplyType: GstSupplyType; placeOfSupply: string | null }> {
   const [shop, customer] = await Promise.all([
-    tx.shop.findUnique({ where: { id: args.shopId }, select: { taxId: true, companyId: true } }),
-    tx.customer.findUnique({ where: { id: args.customerId }, select: { taxId: true } }),
+    tx.shop.findUnique({ where: { id: args.shopId }, select: { taxId: true, companyId: true, gstRegistration: { select: { stateCode: true } } } }),
+    tx.customer.findUnique({ where: { id: args.customerId }, select: { taxId: true, state: true } }),
   ]);
-  const supplyType = resolveGstSupplyType({ shopTaxId: shop?.taxId, customerTaxId: customer?.taxId });
+  const shopState = shopGstStateCode(shop);
+  const placeOfSupply = placeOfSupplyFor({ given: args.placeOfSupply, customer, shopState, overTheCounter: args.overTheCounter });
+  const supplyType = supplyTypeFor(shopState, placeOfSupply);
   const productIds = [...new Set(args.items.map((i) => i.productId).filter((v): v is string => Boolean(v)))];
   const [products, hsnRates] = await Promise.all([
     productIds.length
@@ -157,7 +168,7 @@ export async function buildInvoiceLines(
       lineValue: computed.lineValue,
     };
   });
-  return { rows, totals: totalsOf(rows), supplyType };
+  return { rows, totals: totalsOf(rows), supplyType, placeOfSupply };
 }
 
 /** An invoice's lines copied from its sales order (amounts recomputed from the order's own rates, cess and supply type). */

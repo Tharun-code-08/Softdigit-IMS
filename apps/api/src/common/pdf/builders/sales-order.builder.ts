@@ -1,4 +1,5 @@
 ﻿import { NotFoundException } from '@nestjs/common';
+import { formatPlaceOfSupply } from '../../utils/gst-states';
 import { GstSupplyType } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { isInterStateSupply } from '../../utils/gst-supply-type';
@@ -152,7 +153,7 @@ export async function buildSalesOrderPdfViewModel(
     documentDate: formatDocumentDate(order.orderDate),
     terms: parsedRemarks.paymentTerms,
     customerPoNumber: parsedRemarks.customerPoNumber ?? order.salesQuotation?.quoteNumber,
-    placeOfSupply: order.customer ? placeOfSupplyFromCustomer(order.customer) : undefined,
+    placeOfSupply: formatPlaceOfSupply(order.placeOfSupply) ?? (order.customer ? placeOfSupplyFromCustomer(order.customer) : undefined),
     supplyTypeLabel: isInterState ? 'Inter-state supply (IGST)' : 'Intra-state supply (CGST + SGST)',
     isInterState,
     companyName: ctx.companyName,

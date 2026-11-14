@@ -10,6 +10,7 @@ import {
   IsString,
   IsUUID,
   Max,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -119,10 +120,20 @@ export class CreateSalesOrderDto {
   @Type(() => Number)
   fxRateUsed?: number;
 
-  @ApiPropertyOptional({ enum: GstSupplyType, description: 'Auto-derived from GSTIN when omitted' })
+  @ApiPropertyOptional({ enum: GstSupplyType, description: 'Derived from the place of supply when omitted; with a place of supply, must agree with it' })
   @IsOptional()
   @IsEnum(GstSupplyType)
   gstSupplyType?: GstSupplyType;
+
+  @ApiPropertyOptional({
+    example: '33',
+    description:
+      "Place of supply: the GST state code the goods go to (01 to 38, or 97). Defaults to the customer's GSTIN state, else the state in their address, else the shop's own",
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2)
+  placeOfSupply?: string;
 
   @ApiProperty({ type: [CreateSalesOrderItemDto] })
   @IsArray()

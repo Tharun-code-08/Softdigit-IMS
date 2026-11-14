@@ -156,7 +156,7 @@ export class SupplierBillsService {
         items: { include: { product: { select: { productCode: true, description: true, hsnCode: true, gstRate: true } } } },
         purchaseOrder: true,
         supplierBills: { select: { id: true, status: true } },
-        shop: { select: { id: true, companyId: true, taxId: true } },
+        shop: { select: { id: true, companyId: true, taxId: true, gstRegistration: { select: { stateCode: true } } } },
       },
     });
     if (!gr) throw new NotFoundException('Goods receipt not found');
@@ -177,11 +177,11 @@ export class SupplierBillsService {
       throw new BadRequestException('Shop not linked to a company');
     }
 
-    let supplier: { id: string; supplierName: string; taxId: string | null };
+    let supplier: { id: string; supplierName: string; taxId: string | null; state: string | null };
     if (dto.supplierId) {
       const found = await tx.supplier.findUnique({
         where: { id: dto.supplierId },
-        select: { id: true, companyId: true, supplierName: true, taxId: true },
+        select: { id: true, companyId: true, supplierName: true, taxId: true, state: true },
       });
       if (!found) throw new NotFoundException('Supplier not found');
       assertSupplierInTenant(user, found.companyId);
@@ -194,7 +194,7 @@ export class SupplierBillsService {
           deletedAt: null,
           supplierName: { equals: supplierName, mode: 'insensitive' },
         },
-        select: { id: true, supplierName: true, taxId: true },
+        select: { id: true, supplierName: true, taxId: true, state: true },
       });
       if (!found) {
         throw new BadRequestException(
@@ -211,7 +211,9 @@ export class SupplierBillsService {
     const built = await buildReceiptBillLines(tx, {
       companyId,
       shopTaxId: gr.shop.taxId,
+      shopRegistrationState: gr.shop.gstRegistration?.stateCode,
       supplierTaxId: supplier.taxId,
+      supplierState: supplier.state,
       reverseCharge,
       items: gr.items,
       lines: dto.lines ?? dto.lineCosts,

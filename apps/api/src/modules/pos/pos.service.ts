@@ -5,7 +5,7 @@ import { assertShopScope } from '../../common/utils/shop-scope';
 import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
 import { documentTaxTemplate } from '../accounting/tax/document-tax';
 import { itemTaxFor, loadHsnRates } from '../accounting/tax/item-tax';
-import { resolveGstSupplyType } from '../../common/utils/gst-supply-type';
+import { placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { asMoney, roundMoney } from '../../common/utils/money';
 import { baseCurrencyFor } from '../../common/utils/base-currency';
 import { getIdempotentResult, setIdempotentResult } from '../../common/utils/idempotency';
@@ -51,7 +51,7 @@ export class PosService {
         if (replay) return { invoice: replay, replayed: true };
       }
 
-      const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { id: true, companyId: true, taxId: true, costingMethod: true } });
+      const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { id: true, companyId: true, taxId: true, costingMethod: true, gstRegistration: { select: { stateCode: true } } } });
       if (!shop) throw new NotFoundException('Shop not found');
       // The sale, its invoice and receipts are in the tenant's base currency.
       const currency = await baseCurrencyFor(tx, shop.companyId);
@@ -70,7 +70,10 @@ export class PosService {
       if (products.length !== productIds.length) throw new BadRequestException('One or more products are unavailable');
       if (products.some((product) => product.companyId && product.companyId !== shop.companyId)) throw new BadRequestException('Product belongs to a different organisation');
 
-      const supplyType = resolveGstSupplyType({ shopTaxId: shop.taxId, customerTaxId: customer.taxId });
+      // Sold over the counter: supplied at the shop, unless the buyer is registered elsewhere (their GSTIN state).
+      const shopState = shopGstStateCode(shop);
+      const placeOfSupply = placeOfSupplyFor({ customer, shopState, overTheCounter: true });
+      const supplyType = supplyTypeFor(shopState, placeOfSupply);
       // Each product's GST: its HSN code's rate and cess (GST setup), else its own rate.
       const hsnRates = await loadHsnRates(tx, shop.companyId);
       const lines = dto.lines.map((input, index) => {
@@ -125,7 +128,7 @@ export class PosService {
         data: {
           soNumber, orderDate: saleDate, customerId: customer.id, shopId, status: SalesOrderStatus.FULFILLED,
           fulfillmentStatus: 'FULL', remarks: dto.remarks ?? 'POS sale', currency, discountAmount: totalDiscount,
-          taxAmount: totalTax, totalValue: total, gstSupplyType: supplyType, subtotalBeforeTax: roundMoney(total.sub(totalTax)),
+          taxAmount: totalTax, totalValue: total, gstSupplyType: supplyType, placeOfSupply, subtotalBeforeTax: roundMoney(total.sub(totalTax)),
           totalCgst, totalSgst, totalIgst, totalCess, createdById: user.id,
         },
       });
@@ -164,8 +167,8 @@ export class PosService {
       });
 
       // The tax template the rules pick for the sale (as its GST was charged): its accounts take the tax.
-      const tax = await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, supply: supplyType });
-      const invoice = await tx.invoiceHeader.create({ data: { invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalCgst, totalSgst, totalIgst, totalCess, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', taxTemplateId: tax.templateId, createdById: user.id } });
+      const tax = await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, partyStateCode: placeOfSupply, supply: supplyType });
+      const invoice = await tx.invoiceHeader.create({ data: { invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalCgst, totalSgst, totalIgst, totalCess, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', taxTemplateId: tax.templateId, placeOfSupply, createdById: user.id } });
       const payments = [] as Array<{ id: string; receiptNumber: string; amount: Prisma.Decimal; method: string | null }>;
       for (let i = 0; i < dto.payments.length; i += 1) {
         const payment = dto.payments[i];

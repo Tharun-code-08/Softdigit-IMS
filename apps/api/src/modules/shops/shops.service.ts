@@ -95,6 +95,8 @@ export class ShopsService {
         shopNumber: true,
         shopName: true,
         taxId: true,
+        // Its GST state when it has no GSTIN of its own (the place-of-supply pickers compare against it).
+        gstRegistration: { select: { stateCode: true } },
         address: true,
         contactPerson: true,
         mobile: true,

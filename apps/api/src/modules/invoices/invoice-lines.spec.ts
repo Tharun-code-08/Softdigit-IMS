@@ -4,10 +4,10 @@ import { buildInvoiceLines } from './invoice-lines';
 const D = (v: number | string) => new Prisma.Decimal(v);
 type HsnRow = { code: string; itemTaxTemplate: { name: string; gstRate: Prisma.Decimal; cessRate: Prisma.Decimal; cessPerUnit: Prisma.Decimal } | null };
 
-function tx(opts: { shopTaxId?: string; customerTaxId?: string; hsn?: HsnRow[] } = {}) {
+function tx(opts: { shopTaxId?: string; customerTaxId?: string; customerState?: string; hsn?: HsnRow[] } = {}) {
   return {
-    shop: { findUnique: jest.fn().mockResolvedValue({ taxId: opts.shopTaxId ?? null, companyId: 'co-1' }) },
-    customer: { findUnique: jest.fn().mockResolvedValue({ taxId: opts.customerTaxId ?? null }) },
+    shop: { findUnique: jest.fn().mockResolvedValue({ taxId: opts.shopTaxId ?? null, companyId: 'co-1', gstRegistration: null }) },
+    customer: { findUnique: jest.fn().mockResolvedValue({ taxId: opts.customerTaxId ?? null, state: opts.customerState ?? null }) },
     product: {
       findMany: jest.fn().mockResolvedValue([
         { id: 'p1', description: 'Widget', uom: 'PCS', sellingPrice: D(100), gstRate: D(18), hsnCode: '8471', companyId: 'co-1', isActive: true },
@@ -61,6 +61,23 @@ describe('buildInvoiceLines', () => {
       items: [{ productId: 'p1', quantity: 1 }],
     });
     expect([totals.totalIgst.toFixed(2), totals.totalCgst.toFixed(2), totals.totalValue.toFixed(2)]).toEqual(['18.00', '0.00', '118.00']);
+  });
+
+  it("supplies an unregistered buyer where their address is: out of state is IGST, unless over the counter or given", async () => {
+    const items = [{ productId: 'p1', quantity: 1 }];
+    const shipped = await buildInvoiceLines(tx({ shopTaxId: '29ABCDE1234F1Z5', customerState: 'Tamil Nadu' }) as never, { shopId: 's1', customerId: 'c1', items });
+    expect([shipped.placeOfSupply, shipped.supplyType, shipped.totals.totalIgst.toFixed(2)]).toEqual(['33', 'INTER_STATE', '18.00']);
+
+    const counter = await buildInvoiceLines(tx({ shopTaxId: '29ABCDE1234F1Z5', customerState: 'Tamil Nadu' }) as never, { shopId: 's1', customerId: 'c1', items, overTheCounter: true });
+    expect([counter.placeOfSupply, counter.supplyType, counter.totals.totalCgst.toFixed(2)]).toEqual(['29', 'INTRA_STATE', '9.00']);
+
+    // A place of supply given wins over the customer's GSTIN state.
+    const given = await buildInvoiceLines(tx({ shopTaxId: '29ABCDE1234F1Z5', customerTaxId: '27ABCDE1234F1Z5' }) as never, { shopId: 's1', customerId: 'c1', items, placeOfSupply: '29' });
+    expect([given.placeOfSupply, given.supplyType]).toEqual(['29', 'INTRA_STATE']);
+
+    // No GSTIN and no address state: supplied at the shop (as before).
+    const local = await buildInvoiceLines(tx({ shopTaxId: '29ABCDE1234F1Z5' }) as never, { shopId: 's1', customerId: 'c1', items });
+    expect([local.placeOfSupply, local.supplyType]).toEqual(['29', 'INTRA_STATE']);
   });
 
   it("taxes a product at its HSN code's rate (a heading covers the longer code), with cess", async () => {

@@ -67,8 +67,9 @@ import {
 } from '@/components/sales/SalesOrderLineItemsEditor';
 import type { Customer } from '@/hooks/use-customers';
 import { resolveCustomerDeliveryAddress } from '@/lib/customer-address';
-import { resolveGstSupplyType, supplyTypeLabel } from '@/lib/gst-supply-type';
 import type { GstSupplyType } from '@/lib/gst-supply-type';
+import { defaultPlaceOfSupply, supplyTypeForPlace } from '@/lib/gst-states';
+import { PlaceOfSupplySelect } from '@/components/sales/PlaceOfSupplySelect';
 import {
   computeSalesLineGst,
   convertLinePercentsForSupplyType,
@@ -107,6 +108,8 @@ type OrderFormState = {
   paymentTerms: string;
   deliveryAddress: string;
   notes: string;
+  /** A GST state code chosen for the place of supply; '' follows the customer. */
+  placeOfSupply: string;
   items: SalesLineDraft[];
 };
 
@@ -117,6 +120,7 @@ const emptyForm = (): OrderFormState => ({
   paymentTerms: 'Net 30',
   deliveryAddress: '',
   notes: '',
+  placeOfSupply: '',
   items: [emptySalesLine()],
 });
 
@@ -238,6 +242,7 @@ function orderToForm(order: SalesOrder): OrderFormState {
     paymentTerms,
     deliveryAddress,
     notes,
+    placeOfSupply: order.placeOfSupply ?? '',
     items:
       order.items && order.items.length > 0
         ? order.items.map((line) => {
@@ -363,25 +368,30 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
   const activeShopId = editingId && editingOrder?.shopId ? editingOrder.shopId : resolvedShopId;
   const activeShop = shops.find((s) => s.id === activeShopId);
 
-  const gstSupplyType: GstSupplyType = useMemo(() => {
-    const customer = selectedCustomer ?? customers.find((c) => c.id === form.customerId);
-    return resolveGstSupplyType({
-      shopTaxId: activeShop?.taxId,
-      customerTaxId: customer?.taxId,
-    });
-  }, [activeShop?.taxId, selectedCustomer, customers, form.customerId]);
+  // Supplied where chosen, else to the customer (their GSTIN state, else their address's, else the plant's own):
+  // that decides CGST + SGST or IGST.
+  const currentCustomer = selectedCustomer ?? customers.find((c) => c.id === form.customerId);
+  const placeOfSupply = form.placeOfSupply || defaultPlaceOfSupply(currentCustomer, activeShop);
+  const gstSupplyType: GstSupplyType = useMemo(() => supplyTypeForPlace(activeShop, placeOfSupply), [activeShop, placeOfSupply]);
+
+  const handlePlaceOfSupplyChange = (code: string) => {
+    const nextSupplyType = supplyTypeForPlace(activeShop, code || defaultPlaceOfSupply(currentCustomer, activeShop));
+    setForm((prev) => ({
+      ...prev,
+      placeOfSupply: code,
+      items: prev.items.map((line) => ({ ...line, ...convertLinePercentsForSupplyType(line, nextSupplyType) })),
+    }));
+  };
 
   const handleCustomerChange = (customerId: string, customer?: Customer) => {
     const resolved = customer ?? customers.find((c) => c.id === customerId) ?? null;
     setSelectedCustomer(resolved);
-    const nextSupplyType = resolveGstSupplyType({
-      shopTaxId: activeShop?.taxId,
-      customerTaxId: resolved?.taxId,
-    });
+    const nextSupplyType = supplyTypeForPlace(activeShop, defaultPlaceOfSupply(resolved, activeShop));
     setForm((prev) => ({
       ...prev,
       customerId,
       quotationId: '',
+      placeOfSupply: '',
       deliveryAddress:
         useMasterAddress && customerId
           ? resolveCustomerDeliveryAddress(resolved)
@@ -460,13 +470,11 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
     const customer = customers.find((c) => c.id === quote.customerId);
     setSelectedCustomer(customer ?? null);
     // Each line takes its product's GST rate, split for this customer's supply type.
-    const quoteSupplyType = resolveGstSupplyType({
-      shopTaxId: activeShop?.taxId,
-      customerTaxId: customer?.taxId,
-    });
+    const quoteSupplyType = supplyTypeForPlace(activeShop, defaultPlaceOfSupply(customer, activeShop));
     setForm((prev) => ({
       ...prev,
       quotationId: quoteId,
+      placeOfSupply: '',
       customerId: quote.customerId,
       expectedDate: quote.validUntil ? quote.validUntil.slice(0, 10) : prev.expectedDate,
       deliveryAddress: useMasterAddress
@@ -552,6 +560,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
       expectedDate: fields.isHidden('expectedDate') ? undefined : form.expectedDate || undefined,
       remarks: fields.isHidden('remarks') ? undefined : remarks,
       gstSupplyType,
+      placeOfSupply: placeOfSupply ?? undefined,
       items,
     };
     if (mode === 'create') {
@@ -725,7 +734,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
         />
       )}
 
-      <p className="text-xs font-medium text-muted-foreground">{supplyTypeLabel(gstSupplyType)}</p>
+      <PlaceOfSupplySelect id="so-place-of-supply-quick" value={placeOfSupply} automatic={!form.placeOfSupply} supplyType={gstSupplyType} onChange={handlePlaceOfSupplyChange} />
 
       <SalesOrderLineItemsEditor
         items={form.items}
@@ -1077,7 +1086,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
               />
             )}
 
-            <p className="text-xs font-medium text-muted-foreground">{supplyTypeLabel(gstSupplyType)}</p>
+            <PlaceOfSupplySelect id="so-place-of-supply" value={placeOfSupply} automatic={!form.placeOfSupply} supplyType={gstSupplyType} onChange={handlePlaceOfSupplyChange} />
 
             <SalesOrderLineItemsEditor
               items={form.items}

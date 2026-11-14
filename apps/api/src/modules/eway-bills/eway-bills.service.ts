@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { partyGstStateCode, shopGstStateCode } from '../../common/utils/place-of-supply';
 import { EwayBillStatus, EwayDocumentType, EwaySubType, EwayTransactionType, EwayVehicleType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
@@ -208,6 +209,7 @@ export class EwayBillsService {
         documentNumber: invoice.invoiceNumber,
         documentDate: invoice.invoiceDate,
         fromGstin: invoice.shop.taxId ?? null,
+        fromStateCode: shopGstStateCode(invoice.shop),
         fromName: invoice.shop.shopName,
         fromAddress1: invoice.shop.address ?? null,
         toGstin: invoice.customer.taxId ?? null,
@@ -215,7 +217,8 @@ export class EwayBillsService {
         toAddress1: invoice.customer.street ?? null,
         toPlace: invoice.customer.city ?? null,
         toPincode: invoice.customer.postalCode ?? null,
-        toStateCode: invoice.customer.state ?? null,
+        // Where the goods go: the invoice's place of supply, else the customer's GST state.
+        toStateCode: invoice.placeOfSupply ?? partyGstStateCode(invoice.customer),
         transporterGstin: dto.transporterGstin ?? null,
         transporterName: dto.transporterName ?? null,
         transportMode: dto.transportMode ?? 'ROAD',

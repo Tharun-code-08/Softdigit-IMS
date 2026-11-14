@@ -30,6 +30,8 @@ function buildTx() {
       findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1', taxId: null }),
       findFirst: jest.fn().mockResolvedValue({ id: 's1', taxId: null, gstRegistration: null }),
     },
+    // The place of supply comes from the customer: unregistered, no state, so the shop's own.
+    customer: { findUnique: jest.fn().mockResolvedValue({ taxId: null, state: null }) },
     // No tax rules: the invoice's tax posts to the default accounts.
     taxRule: { findMany: jest.fn().mockResolvedValue([]) },
     gstRegistration: { findFirst: jest.fn().mockResolvedValue(null) },

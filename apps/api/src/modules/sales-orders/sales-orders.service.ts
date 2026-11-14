@@ -14,7 +14,8 @@ import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { asMoney, roundMoney } from '../../common/utils/money';
 import { baseCurrencyForShop, normalizeCurrencyCode } from '../../common/utils/base-currency';
-import { resolveGstSupplyType } from '../../common/utils/gst-supply-type';
+import { formatPlaceOfSupply } from '../../common/utils/gst-states';
+import { parsePlaceOfSupply, placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { computeSalesOrderLineTotals } from '../../common/utils/sales-order-gst';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { AuditService } from '../audit/audit.service';
@@ -113,17 +114,24 @@ export class SalesOrdersService {
   private async resolveSupplyType(
     shopId: string,
     customerId: string,
-    override?: GstSupplyType,
-  ): Promise<GstSupplyType> {
-    if (override) return override;
+    given: { placeOfSupply?: string | null; supplyType?: GstSupplyType; gstinsOnly?: boolean },
+  ): Promise<{ supplyType: GstSupplyType; placeOfSupply: string | null }> {
     const [shop, customer] = await Promise.all([
-      this.prisma.shop.findUnique({ where: { id: shopId }, select: { taxId: true } }),
-      this.prisma.customer.findUnique({ where: { id: customerId }, select: { taxId: true } }),
+      this.prisma.shop.findUnique({ where: { id: shopId }, select: { taxId: true, gstRegistration: { select: { stateCode: true } } } }),
+      this.prisma.customer.findUnique({ where: { id: customerId }, select: { taxId: true, state: true } }),
     ]);
-    return resolveGstSupplyType({
-      shopTaxId: shop?.taxId,
-      customerTaxId: customer?.taxId,
-    });
+    // Supplied where it is given, else to the customer's GSTIN state, else the state in their address, else the shop's.
+    // (An order from before places of supply were kept was taxed by GSTINs alone: the over-the-counter rule.)
+    const shopState = shopGstStateCode(shop);
+    const placeOfSupply = placeOfSupplyFor({ given: given.placeOfSupply, customer, shopState, overTheCounter: given.gstinsOnly });
+    const derived = supplyTypeFor(shopState, placeOfSupply);
+    if (given.placeOfSupply && given.supplyType && given.supplyType !== derived) {
+      throw new BadRequestException(
+        `Supplied to ${formatPlaceOfSupply(placeOfSupply)}, this is ${derived === GstSupplyType.INTER_STATE ? 'an out-of-state (IGST)' : 'an in-state (CGST + SGST)'} supply`,
+      );
+    }
+    // A supply type given without a place of supply is kept as it is (earlier clients chose it from GSTINs).
+    return { placeOfSupply, supplyType: given.placeOfSupply ? derived : (given.supplyType ?? derived) };
   }
 
   private computeLineTotals(
@@ -195,7 +203,10 @@ export class SalesOrdersService {
     }
 
     const orderDate = dto.orderDate ? new Date(dto.orderDate) : new Date();
-    const supplyType = await this.resolveSupplyType(shopId, dto.customerId, dto.gstSupplyType);
+    const { supplyType, placeOfSupply } = await this.resolveSupplyType(shopId, dto.customerId, {
+      placeOfSupply: parsePlaceOfSupply(dto.placeOfSupply),
+      supplyType: dto.gstSupplyType,
+    });
     const {
       lines,
       total,
@@ -258,6 +269,7 @@ export class SalesOrdersService {
           taxAmount: totalTax,
           totalValue: total,
           gstSupplyType: supplyType,
+          placeOfSupply,
           subtotalBeforeTax,
           totalCgst,
           totalSgst,
@@ -348,11 +360,12 @@ export class SalesOrdersService {
         throw new BadRequestException('Customer must belong to the selected shop');
       }
     }
-    const supplyType = await this.resolveSupplyType(
-      so.shopId,
-      customerId,
-      dto.gstSupplyType ?? so.gstSupplyType,
-    );
+    // Kept where it was supplied unless a new place (or supply type) is given.
+    const { supplyType, placeOfSupply } = await this.resolveSupplyType(so.shopId, customerId, {
+      placeOfSupply: dto.placeOfSupply !== undefined ? parsePlaceOfSupply(dto.placeOfSupply) : so.placeOfSupply,
+      supplyType: dto.gstSupplyType ?? (dto.placeOfSupply !== undefined ? undefined : so.gstSupplyType),
+      gstinsOnly: dto.placeOfSupply === undefined && !so.placeOfSupply,
+    });
     const items = dto.items ?? so.items.map((line) => ({
       productId: line.productId,
       quantity: Number(line.quantity),
@@ -392,6 +405,7 @@ export class SalesOrdersService {
           taxAmount: totalTax,
           totalValue: total,
           gstSupplyType: supplyType,
+          placeOfSupply,
           subtotalBeforeTax,
           totalCgst,
           totalSgst,
