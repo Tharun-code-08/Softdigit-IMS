@@ -1,21 +1,38 @@
+import { Link } from 'react-router-dom';
+import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { EmptyState } from '@/components/shared/empty-state';
+import { Button } from '@/components/ui/button';
 import { Wallet } from '@/components/ui/icons';
-import { useAccountingStatus } from '@/hooks/accounting/use-accounting-status';
+import { useAccountingStatus, useSetUpBooks } from '@/hooks/accounting/use-accounting-status';
+import { getApiErrorMessage } from '@/lib/api-error';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-function formatDate(isoDate: string): string {
-  const [y, m, d] = isoDate.split('-').map(Number);
+export function formatDate(isoDate: string): string {
+  const [y, m, d] = isoDate.slice(0, 10).split('-').map(Number);
   return `${d} ${MONTHS[m - 1]?.slice(0, 3)} ${y}`;
 }
 
+const BOOKS_LABEL = { NOT_SET_UP: 'Not set up', SETTING_UP: 'Being set up', ACTIVE: 'Active' } as const;
+
 /**
- * Accounting home. Until the books are set up and activated it says where
- * they stand: the company's base currency and current fiscal year.
+ * Accounting home: where the books stand, the way to set them up, and links to
+ * the chart of accounts and fiscal years once they exist.
  */
 export function AccountingHomePage() {
   const { data: status, isLoading, isError } = useAccountingStatus();
+  const user = useAuthStore((s) => s.user);
+  const canAdminister = hasPermission(user, 'accounting:close');
+  const setUp = useSetUpBooks();
+
+  const runSetUp = () =>
+    setUp.mutate(undefined, {
+      onSuccess: (result) => toast.success(`Books set up: ${result.accounts} accounts, fiscal year ${result.fiscalYear}`),
+      onError: (error) => toast.error(getApiErrorMessage(error, 'Could not set up the books')),
+    });
 
   return (
     <div>
@@ -43,15 +60,39 @@ export function AccountingHomePage() {
             </div>
             <div className="rounded-xl border border-border bg-card p-4">
               <dt className="text-xs font-medium text-muted-foreground">Books</dt>
-              <dd className="mt-1 text-lg font-semibold">Not set up</dd>
+              <dd className="mt-1 text-lg font-semibold" data-testid="accounting-books-status">{BOOKS_LABEL[status.books]}</dd>
             </div>
           </dl>
 
-          <EmptyState
-            icon={Wallet}
-            title="Your books are not set up yet"
-            description="Setting up the books comes next: a chart of accounts, fiscal years and periods, then opening balances. Until the books are activated, nothing is posted from your invoices, bills, payments or stock."
-          />
+          {status.books === 'NOT_SET_UP' ? (
+            <EmptyState
+              icon={Wallet}
+              title="Your books are not set up yet"
+              description="Setting up creates a standard Indian chart of accounts (GST, TDS and stock accounts), the current fiscal year with monthly periods, and a cost center for each shop. Nothing is posted from your invoices, bills, payments or stock until the books are activated."
+              action={
+                canAdminister ? (
+                  <Button onClick={runSetUp} disabled={setUp.isPending}>
+                    {setUp.isPending ? 'Setting up…' : 'Set up books'}
+                  </Button>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Ask an owner, admin or accountant to set up the books.</p>
+                )
+              }
+            />
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Link to="/accounting/chart" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Chart of accounts</p>
+                <p className="text-sm text-muted-foreground">{status.counts.accounts} accounts</p>
+              </Link>
+              <Link to="/accounting/fiscal-years" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Fiscal years and periods</p>
+                <p className="text-sm text-muted-foreground">
+                  {status.counts.fiscalYears} fiscal {status.counts.fiscalYears === 1 ? 'year' : 'years'}
+                </p>
+              </Link>
+            </div>
+          )}
         </div>
       )}
     </div>

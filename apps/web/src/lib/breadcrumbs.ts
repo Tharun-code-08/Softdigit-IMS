@@ -73,6 +73,7 @@ const inventoryItem = (): BreadcrumbItem => ({ label: 'Inventory', href: '/produ
 const procurementItem = (): BreadcrumbItem => ({ label: 'Procurement', href: '/rfqs' });
 const salesItem = (): BreadcrumbItem => ({ label: 'Sales', href: '/sales' });
 const reportsItem = (): BreadcrumbItem => ({ label: 'Reports', href: '/reports' });
+const accountingItem = (): BreadcrumbItem => ({ label: 'Accounting', href: '/accounting' });
 const settingsItem = (): BreadcrumbItem => ({ label: 'Settings', href: '/settings' });
 
 export const breadcrumbRoutes: BreadcrumbRoute[] = [
@@ -286,6 +287,21 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     path: '/payments',
     buildItems: (ctx) => [homeItem(ctx), salesItem(), { label: 'Payments' }],
     subtitle: () => 'Track inbound customer payments.',
+  },
+  {
+    path: '/accounting/chart',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Chart of accounts' }],
+    subtitle: () => 'Groups hold accounts; postings go to accounts, never to groups.',
+  },
+  {
+    path: '/accounting/fiscal-years',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Fiscal years' }],
+    subtitle: () => 'Monthly periods; a locked period takes no postings dated in it.',
+  },
+  {
+    path: '/accounting',
+    buildItems: (ctx) => [homeItem(ctx), { label: 'Accounting' }],
+    subtitle: () => 'Chart of accounts, journals, ledgers and financial statements.',
   },
   {
     path: '/reports',

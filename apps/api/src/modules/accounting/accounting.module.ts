@@ -1,7 +1,12 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../prisma/prisma.module';
+import { AuditModule } from '../audit/audit.module';
 import { AccountingController } from './accounting.controller';
+import { ChartOfAccountsService } from './chart/chart-of-accounts.service';
+import { CostCenterService } from './chart/cost-center.service';
+import { AccountingSetupService } from './core/accounting-setup.service';
 import { AccountingStatusService } from './core/accounting-status.service';
+import { FiscalYearService } from './periods/fiscal-year.service';
 
 /**
  * Accounting: chart of accounts, journals, the general ledger and financial
@@ -9,9 +14,9 @@ import { AccountingStatusService } from './core/accounting-status.service';
  * books post nothing until a company activates them.
  */
 @Module({
-  imports: [PrismaModule],
+  imports: [PrismaModule, AuditModule],
   controllers: [AccountingController],
-  providers: [AccountingStatusService],
-  exports: [AccountingStatusService],
+  providers: [AccountingStatusService, AccountingSetupService, ChartOfAccountsService, FiscalYearService, CostCenterService],
+  exports: [AccountingStatusService, ChartOfAccountsService, FiscalYearService],
 })
 export class AccountingModule {}

@@ -1,28 +1,116 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 
+export type BooksStatus = 'NOT_SET_UP' | 'SETTING_UP' | 'ACTIVE';
+
 /** Where a company's books stand (GET /accounting/status). */
 export type AccountingStatus = {
-  books: 'NOT_SET_UP';
+  books: BooksStatus;
   baseCurrency: string;
   timeZone: string;
   fiscalYearStartMonth: number;
   currentFiscalYear: { label: string; start: string; end: string };
+  chartTemplate: string | null;
+  counts: { accounts: number; fiscalYears: number; costCenters: number };
 };
+
+export type GlAccount = {
+  id: string;
+  code: string;
+  name: string;
+  parentId: string | null;
+  rootType: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
+  accountType: string | null;
+  isGroup: boolean;
+  isFrozen: boolean;
+  isActive: boolean;
+  templateKey: string | null;
+};
+
+export type AccountingPeriod = { id: string; periodNumber: number; name: string; startDate: string; endDate: string; status: 'OPEN' | 'LOCKED' | 'CLOSED' };
+export type FiscalYear = { id: string; label: string; startDate: string; endDate: string; isClosed: boolean; periods: AccountingPeriod[] };
 
 export const accountingKeys = {
   all: ['accounting'] as const,
   status: (tenant: string) => [...accountingKeys.all, 'status', tenant] as const,
+  accounts: (tenant: string) => [...accountingKeys.all, 'accounts', tenant] as const,
+  fiscalYears: (tenant: string) => [...accountingKeys.all, 'fiscal-years', tenant] as const,
 };
 
+const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+
+function useTenant() {
+  return useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
+}
+
 export function useAccountingStatus() {
-  const tenant = useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
+  const tenant = useTenant();
   return useQuery({
     queryKey: accountingKeys.status(tenant),
-    queryFn: async () => {
-      const res = await api.get('/accounting/status');
-      return (res.data?.data ?? res.data) as AccountingStatus;
-    },
+    queryFn: async () => unwrap<AccountingStatus>(await api.get('/accounting/status')),
   });
+}
+
+export function useGlAccounts(enabled = true) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: accountingKeys.accounts(tenant),
+    queryFn: async () => unwrap<GlAccount[]>(await api.get('/accounting/accounts')),
+    enabled,
+  });
+}
+
+export function useFiscalYears(enabled = true) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: accountingKeys.fiscalYears(tenant),
+    queryFn: async () => unwrap<FiscalYear[]>(await api.get('/accounting/fiscal-years')),
+    enabled,
+  });
+}
+
+export function useSetUpBooks() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => unwrap<{ accounts: number; fiscalYear: string; costCenters: number }>(await api.post('/accounting/setup', {})),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: accountingKeys.all }),
+  });
+}
+
+export function useCreateFiscalYear() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => unwrap<FiscalYear>(await api.post('/accounting/fiscal-years', {})),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: accountingKeys.all }),
+  });
+}
+
+export function useSetPeriodStatus() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (args: { periodId: string; status: 'OPEN' | 'LOCKED' }) =>
+      unwrap<AccountingPeriod>(await api.patch(`/accounting/periods/${args.periodId}`, { status: args.status })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: accountingKeys.all }),
+  });
+}
+
+/** The chart as a depth-first list (each account followed by its children, in code order) with its depth. */
+export function chartTree(accounts: GlAccount[]): { account: GlAccount; depth: number }[] {
+  const children = new Map<string | null, GlAccount[]>();
+  for (const account of accounts) {
+    const list = children.get(account.parentId) ?? [];
+    list.push(account);
+    children.set(account.parentId, list);
+  }
+  for (const list of children.values()) list.sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+  const out: { account: GlAccount; depth: number }[] = [];
+  const visit = (parentId: string | null, depth: number) => {
+    for (const account of children.get(parentId) ?? []) {
+      out.push({ account, depth });
+      visit(account.id, depth + 1);
+    }
+  };
+  visit(null, 0);
+  return out;
 }
