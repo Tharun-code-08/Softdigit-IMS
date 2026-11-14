@@ -19,6 +19,8 @@ import { formatEmailDate, formatEmailMoney } from '../../common/mail/email-forma
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
+import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { invoiceGst, invoiceLines } from '../accounting/posting/sales-lines';
 
 export type InvoiceListQuery = {
   cf?: string;
@@ -40,6 +42,7 @@ export class InvoicesService {
     private readonly subscriptions: SubscriptionService,
     private readonly emailNotifications: EmailNotificationsService,
     private readonly documentEmail: DocumentEmailService,
+    private readonly vouchers: DocumentVoucherService,
   ) {}
 
   async list(user: RequestUser, query: InvoiceListQuery = {}) {
@@ -186,6 +189,19 @@ export class InvoicesService {
           createdById: user.id,
         },
         include: { customer: true, salesOrder: true, payments: true },
+      });
+
+      // Books active: Dr Debtors (customer) / Cr Output GST / Cr Sales, on the invoice date.
+      await this.vouchers.post(tx, {
+        shopId: invoice.shopId,
+        sourceType: 'INVOICE',
+        sourceId: invoice.id,
+        sourceEvent: 'POST',
+        postingDate: invoice.invoiceDate,
+        reference: invoice.invoiceNumber,
+        description: `Invoice ${invoice.invoiceNumber}`,
+        createdById: user.id,
+        lines: async () => invoiceLines(invoice, await invoiceGst(tx, invoice)),
       });
 
       await this.audit.logTenant(
@@ -372,6 +388,20 @@ export class InvoicesService {
         data: { status: InvoiceStatus.VOID, voidedAt: new Date(), voidedById: user.id, voidReason: reason, updatedById: user.id },
       });
       if (voided.count === 0) throw new ConflictException('Invoice changed while voiding; refresh and retry');
+
+      // Books active: the invoice's voucher is reversed (dated today); an invoice from before the books is undone
+      // against the opening balance instead.
+      await this.vouchers.reverseOrMirror(tx, {
+        shopId: invoice.shopId,
+        sourceType: 'INVOICE',
+        sourceId: invoice.id,
+        originalEvent: 'POST',
+        event: 'VOID',
+        reference: invoice.invoiceNumber,
+        description: `Invoice ${invoice.invoiceNumber} voided: ${reason}`.slice(0, 500),
+        createdById: user.id,
+        lines: async () => invoiceLines(invoice, await invoiceGst(tx, invoice)),
+      });
 
       await this.audit.logTenant(
         user,
