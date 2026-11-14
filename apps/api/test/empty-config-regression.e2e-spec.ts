@@ -39,6 +39,9 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
   { field: 'voidedAt', value: null, on: (row) => 'invoiceNumber' in row },
   { field: 'voidedById', value: null, on: (row) => 'invoiceNumber' in row },
   { field: 'voidReason', value: null, on: (row) => 'invoiceNumber' in row },
+  // The session user reports their onboarding stage (Google-first onboarding,
+  // PR 1). DONE for an existing user with nothing left to set up.
+  { field: 'onboardingStage', value: 'DONE', on: (row) => 'permissions' in row && 'isPlatformAdmin' in row },
 ];
 
 /**
