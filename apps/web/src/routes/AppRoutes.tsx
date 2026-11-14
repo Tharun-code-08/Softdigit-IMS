@@ -114,6 +114,7 @@ const FormStudioPage = lazyPage(() => import('@/pages/FormStudioPage'), 'FormStu
 const ToolsPage = lazyPage(() => import('@/pages/ToolsPage'), 'ToolsPage');
 const AuthStatusPage = lazyPage(() => import('@/pages/AuthStatusPage'), 'AuthStatusPage');
 const GoogleOnboardingPage = lazyPage(() => import('@/pages/GoogleOnboardingPage'), 'GoogleOnboardingPage');
+const SecuritySetupPage = lazyPage(() => import('@/pages/SecuritySetupPage'), 'SecuritySetupPage');
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
@@ -124,6 +125,8 @@ function Protected({ children }: { children: React.ReactNode }) {
     return <PageFallback />;
   }
   if (!token || !user) return <Navigate to="/login" replace state={{ from: window.location.pathname + window.location.search }} />;
+  // Owners/admins without two-step verification set it up before anything else (the API enforces it too).
+  if (user.onboardingStage === 'SECURITY') return <Navigate to="/security-setup" replace />;
   // Every module page: a module the organisation's config switched off is not reachable by URL either.
   return <FeatureGate module={moduleKeyForPath(pathname)}>{children}</FeatureGate>;
 }
@@ -162,7 +165,7 @@ function AuthRoute({ children }: { children: React.ReactNode }) {
 
 export function AppRoutes() {
   const user = useAuthStore((s) => s.user);
-  const { data: subscription } = useSubscription(Boolean(user));
+  const { data: subscription } = useSubscription(Boolean(user) && (user?.onboardingStage ?? 'DONE') === 'DONE');
   const location = useLocation();
 
   useEffect(() => {
@@ -212,6 +215,7 @@ export function AppRoutes() {
           <Route path="/returns/acknowledge"     element={<AuthRoute><ReturnAcknowledgementPage /></AuthRoute>} />
           <Route path="/supplier-delete/confirm" element={<AuthRoute><SupplierDeleteConfirmPage /></AuthRoute>} />
           <Route path="/invite/accept"           element={<AuthRoute><InviteAcceptPage /></AuthRoute>} />
+          <Route path="/security-setup"          element={<AuthRoute><SecuritySetupPage /></AuthRoute>} />
           {/* Legal pages are linked from signup, so they must exist on the app host too. */}
           <Route path="/privacy"      element={<AuthRoute><PrivacyPolicyPage /></AuthRoute>} />
           <Route path="/terms"        element={<AuthRoute><TermsOfServicePage /></AuthRoute>} />

@@ -34,7 +34,10 @@ function makeConfig(overrides: Record<string, unknown> = {}): ConfigService {
 
 function makePrisma() {
   const tx = {
-    user: { update: jest.fn() },
+    user: {
+      update: jest.fn(),
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ onboardingStage: 'DONE', securityReturnStage: null }),
+    },
     authChallenge: { update: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     userBackupCode: {
       deleteMany: jest.fn(),
@@ -50,6 +53,8 @@ function makePrisma() {
   return {
     user: {
       findUnique: jest.fn(),
+      // Role lookup for the owner/admin MFA policy; staff by default.
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ role: { name: 'SALES' } }),
     },
     authChallenge: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -411,6 +416,78 @@ describe('MfaService', () => {
         data: { revokedAt: expect.any(Date) },
       }),
     );
+  });
+
+  it.each(['OWNER', 'ADMIN'])('refuses to turn MFA off for an %s', async (role) => {
+    const prisma = makePrisma();
+    const svc = new MfaService(prisma as never, makeConfig(), makeAuth() as never);
+    const encrypted = (svc as unknown as { encryptSecret: (value: string) => string }).encryptSecret('JBSWY3DPEHPK3PXP');
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'user-1',
+      email: 'owner@example.com',
+      isActive: true,
+      mfaEnabled: true,
+      mfaMethod: 'TOTP',
+      mfaEnrolledAt: new Date('2026-05-25T10:00:00.000Z'),
+      mfaSecretEncrypted: encrypted,
+    });
+    prisma.user.findUniqueOrThrow.mockResolvedValue({ role: { name: role } });
+
+    await expect(svc.disableAccountMfa('user-1', { code: '123456' })).rejects.toThrow('must keep two-step verification on');
+    expect(prisma.__tx.user.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an existing owner', 'DONE', 'DONE'],
+    ['a new owner in onboarding', 'SETUP', 'SETUP'],
+    ['a user with no saved return stage', null, 'DONE'],
+  ])('returns %s held at SECURITY to their saved stage when enrollment completes', async (_label, saved, expected) => {
+    const prisma = makePrisma();
+    const svc = new MfaService(prisma as never, makeConfig({ MFA_BACKUP_CODE_COUNT: 4 }), makeAuth() as never);
+    const encrypted = (svc as unknown as { encryptSecret: (value: string) => string }).encryptSecret('JBSWY3DPEHPK3PXP');
+    prisma.authChallenge.findFirst.mockResolvedValue({
+      id: 'challenge-account-3',
+      userId: 'user-1',
+      purpose: 'SIGNUP_MFA_ENROLL',
+      tokenHash: 'hash',
+      totpSecretEncrypted: encrypted,
+      attemptCount: 0,
+      expiresAt: new Date('2026-05-25T10:15:00.000Z'),
+      consumedAt: null,
+      createdAt: new Date('2026-05-25T10:00:00.000Z'),
+      user: { id: 'user-1', email: 'owner@example.com', isActive: true, mfaEnabled: false, mfaSecretEncrypted: null },
+    });
+    prisma.__tx.user.findUniqueOrThrow.mockResolvedValue({ onboardingStage: 'SECURITY', securityReturnStage: saved });
+
+    await svc.verifyAccountEnrollment('user-1', { token: 'challenge-token', code: '123456' });
+
+    expect(prisma.__tx.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ mfaEnabled: true, onboardingStage: expected, securityReturnStage: null }),
+      }),
+    );
+  });
+
+  it('leaves the stage alone when an enrolling user is not held at SECURITY', async () => {
+    const prisma = makePrisma();
+    const svc = new MfaService(prisma as never, makeConfig({ MFA_BACKUP_CODE_COUNT: 4 }), makeAuth() as never);
+    const encrypted = (svc as unknown as { encryptSecret: (value: string) => string }).encryptSecret('JBSWY3DPEHPK3PXP');
+    prisma.authChallenge.findFirst.mockResolvedValue({
+      id: 'challenge-account-4',
+      userId: 'user-1',
+      purpose: 'SIGNUP_MFA_ENROLL',
+      tokenHash: 'hash',
+      totpSecretEncrypted: encrypted,
+      attemptCount: 0,
+      expiresAt: new Date('2026-05-25T10:15:00.000Z'),
+      consumedAt: null,
+      createdAt: new Date('2026-05-25T10:00:00.000Z'),
+      user: { id: 'user-1', email: 'staff@example.com', isActive: true, mfaEnabled: false, mfaSecretEncrypted: null },
+    });
+
+    await svc.verifyAccountEnrollment('user-1', { token: 'challenge-token', code: '123456' });
+
+    expect(prisma.__tx.user.update.mock.calls[0][0].data).not.toHaveProperty('onboardingStage');
   });
 
   it('accepts a backup code once and consumes it during login verification', async () => {

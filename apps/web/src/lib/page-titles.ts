@@ -34,6 +34,7 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/forgot-password': { page: 'Forgot Password' },
   '/reset-password': { page: 'Reset Password' },
   '/invite/accept': { page: 'Accept Invite' },
+  '/security-setup': { page: 'Two-step Verification' },
   '/supplier-portal/submit': { page: 'Supplier Portal Submit' },
   '/quotation-portal/review': { page: 'Quotation Review' },
   '/returns/acknowledge': { page: 'Return Acknowledgement' },

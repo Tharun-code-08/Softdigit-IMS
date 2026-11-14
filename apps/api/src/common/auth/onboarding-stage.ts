@@ -1,0 +1,63 @@
+import { OnboardingStage, RoleName } from '@prisma/client';
+
+/** Roles that must use an authenticator app unless MFA_REQUIRED_ROLES says otherwise. */
+const DEFAULT_MFA_REQUIRED_ROLES: readonly RoleName[] = [RoleName.OWNER, RoleName.ADMIN];
+
+/**
+ * Roles that must enrol an authenticator before using the workspace.
+ * MFA_REQUIRED_ROLES (comma separated role names) overrides the default; an
+ * empty value turns the requirement off (used by the e2e suite, whose fixtures
+ * sign in as owners without MFA).
+ */
+export function mfaRequiredRoles(raw: string | undefined = process.env.MFA_REQUIRED_ROLES): Set<RoleName> {
+  if (raw === undefined) return new Set(DEFAULT_MFA_REQUIRED_ROLES);
+  const known = new Set<string>(Object.values(RoleName));
+  return new Set(
+    raw
+      .split(',')
+      .map((name) => name.trim().toUpperCase())
+      .filter((name): name is RoleName => known.has(name)),
+  );
+}
+
+export function mfaRequiredFor(role: RoleName, raw?: string): boolean {
+  return mfaRequiredRoles(raw).has(role);
+}
+
+type StageUser = {
+  role: { name: RoleName } | RoleName;
+  mfaEnabled: boolean;
+  onboardingStage: OnboardingStage;
+};
+
+const roleOf = (user: StageUser): RoleName => (typeof user.role === 'string' ? user.role : user.role.name);
+
+/** A user who must enrol an authenticator before their stage allows anything else. */
+export function needsSecuritySetup(user: StageUser, raw?: string): boolean {
+  return !user.mfaEnabled && mfaRequiredFor(roleOf(user), raw);
+}
+
+/**
+ * The stage update that sends a user to SECURITY, remembering where they came
+ * from so enrollment returns them there (an existing owner goes back to DONE,
+ * never into new-company setup). Null when no change is needed.
+ */
+export function securityStageUpdate(
+  user: StageUser & { securityReturnStage?: OnboardingStage | null },
+  raw?: string,
+): { onboardingStage: OnboardingStage; securityReturnStage: OnboardingStage } | null {
+  if (!needsSecuritySetup(user, raw) || user.onboardingStage === OnboardingStage.SECURITY) return null;
+  return { onboardingStage: OnboardingStage.SECURITY, securityReturnStage: user.onboardingStage };
+}
+
+/** The stage update applied when a user at SECURITY finishes enrolling. */
+export function stageAfterSecurity(user: {
+  onboardingStage: OnboardingStage;
+  securityReturnStage?: OnboardingStage | null;
+}): { onboardingStage: OnboardingStage; securityReturnStage: null } | null {
+  if (user.onboardingStage !== OnboardingStage.SECURITY) return null;
+  return { onboardingStage: user.securityReturnStage ?? OnboardingStage.DONE, securityReturnStage: null };
+}
+
+/** Error code returned (403) when a route is not available at the caller's stage. */
+export const ONBOARDING_INCOMPLETE = 'ONBOARDING_INCOMPLETE';

@@ -1096,6 +1096,12 @@ model TrustedMfaDevice {
 
 model User {
   onboardingRequired Boolean    @default(false) @map("onboarding_required")
+  /// Where this user is in first-run onboarding; the API only serves the routes allowed for it
+  /// (OnboardingAccessGuard). Per user because a user belongs to one workspace today; move it to
+  /// a membership row if users ever join several workspaces.
+  onboardingStage     OnboardingStage  @default(DONE) @map("onboarding_stage")
+  /// The stage to return to once a user sent to SECURITY finishes authenticator enrollment.
+  securityReturnStage OnboardingStage? @map("security_return_stage")
   oauthAccounts      OAuthAccount[]
   signupIntents      SignupIntent[]
   id                 String     @id @default(uuid()) @db.Uuid
@@ -1168,6 +1174,16 @@ model User {
 
   @@index([deletedAt])
   @@map("users")
+}
+
+/// First-run onboarding stages, in order. DONE is normal access.
+enum OnboardingStage {
+  PROFILE
+  COMPANY
+  PLAN
+  SECURITY
+  SETUP
+  DONE
 }
 
 enum SignupIntentStatus {

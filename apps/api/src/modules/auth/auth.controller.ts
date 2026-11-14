@@ -24,6 +24,7 @@ import { randomUUID } from 'crypto';
 import { RoleName } from '@prisma/client';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
+import { AllowDuringOnboarding } from '../../common/decorators/onboarding-stage.decorator';
 import { SystemAccess } from '../../common/decorators/system-access.decorator';
 import { CSRF_COOKIE_NAME, CsrfGuard } from '../../common/guards/csrf.guard';
 import { LoginLockoutService } from '../../common/guards/login-rate-limit.guard';
@@ -420,6 +421,18 @@ export class AuthController {
     refreshCookieValue: string;
     user: unknown;
   }) {
+    // The apps have no enrollment screen: an owner/admin who still has to set up
+    // two-step verification does it in the web app first. Their tokens are not
+    // handed out, so older app versions show this message instead of a session
+    // that every request would refuse.
+    if ((result.user as { onboardingStage?: string } | null)?.onboardingStage === 'SECURITY') {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'ONBOARDING_INCOMPLETE',
+        details: { stage: 'SECURITY' },
+        message: 'Set up two-step verification in the SoftdigitIMS web app, then sign in here again.',
+      });
+    }
     return {
       accessToken: result.accessToken,
       refreshToken: result.refreshCookieValue,
@@ -481,6 +494,7 @@ export class AuthController {
     return this.mobileAuthResponse(result);
   }
 
+  @AllowDuringOnboarding()
   @Post('mobile/logout')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Mobile: revoke refresh session' })
@@ -524,6 +538,7 @@ export class AuthController {
   }
 
   @UseGuards(CsrfGuard)
+  @AllowDuringOnboarding()
   @Post('logout')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Revoke the current refresh token and clear cookies' })
@@ -541,6 +556,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @AllowDuringOnboarding()
   @Get('me')
   @ApiOperation({ summary: 'Return the current session user' })
   async me(@CurrentUser() user: RequestUser) {
@@ -548,6 +564,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @AllowDuringOnboarding()
   @Get('mfa/status')
   @ApiOperation({ summary: 'Return the current user MFA status' })
   async mfaStatus(@CurrentUser() user: RequestUser) {
@@ -555,6 +572,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @AllowDuringOnboarding()
   @Post('mfa/settings/enroll/start')
   @ApiOperation({ summary: 'Start authenticator setup for the current user from settings' })
   async mfaSettingsEnrollStart(@CurrentUser() user: RequestUser, @Req() req: Request) {
@@ -562,6 +580,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @AllowDuringOnboarding()
   @Post('mfa/settings/enroll/verify')
   @ApiOperation({ summary: 'Verify authenticator setup for the current user and issue backup codes' })
   async mfaSettingsEnrollVerify(

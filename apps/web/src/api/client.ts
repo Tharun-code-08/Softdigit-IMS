@@ -154,6 +154,17 @@ api.interceptors.response.use(
     }
     const original = error.config as InternalAxiosRequestConfig & { __isRetry?: boolean };
 
+    // The API holds owners/admins without two-step verification at the SECURITY
+    // stage and refuses everything else; send them to the setup page.
+    const failure = error.response?.data?.error as { code?: string; details?: { stage?: string } } | undefined;
+    if (status === 403 && failure?.code === 'ONBOARDING_INCOMPLETE' && failure.details?.stage === 'SECURITY') {
+      const { user, setUser } = useAuthStore.getState();
+      if (user && user.onboardingStage !== 'SECURITY') setUser({ ...user, onboardingStage: 'SECURITY' });
+      if (typeof window !== 'undefined' && window.location.pathname !== '/security-setup') {
+        window.location.assign('/security-setup');
+      }
+    }
+
     if (status === 401 && !original?.__isRetry && requestHadAuthorization(original) && !isPublicAuthEndpoint(original)) {
       original.__isRetry = true;
       try {

@@ -43,6 +43,8 @@ export type AuthUser = {
   isPlatformAdmin?: boolean;
   shop?: AuthShop | null;
   avatarUrl?: string | null;
+  /** First-run onboarding stage from the API; anything but DONE limits what the API serves. */
+  onboardingStage?: 'PROFILE' | 'COMPANY' | 'PLAN' | 'SECURITY' | 'SETUP' | 'DONE';
 };
 
 type AuthState = {
