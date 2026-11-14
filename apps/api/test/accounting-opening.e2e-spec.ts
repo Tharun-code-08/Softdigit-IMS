@@ -84,8 +84,8 @@ describe('Opening balances (e2e)', () => {
         prisma.supplierReturn.create({
           data: { returnNumber: `SR-OPEN-${n}-${Date.now()}`, returnDate: new Date(), shopId: ctx.shopId, supplierName: supplier.supplierName, supplierId, goodsReceiptId, status: 'POSTED', totalValue: total },
         });
-      await ret('billed', 20, ctx.supplierId, billed); // reduces what is owed: 200 − 20 = 180
-      await ret('unbilled', 40, ctx.supplierId, unbilled); // reduces received-not-billed: 200 − 40 = 160
+      await ret('billed', 20, ctx.supplierId, billed); // reduces what is owed
+      await ret('unbilled', 40, ctx.supplierId, unbilled); // owed back by the supplier too (the bill will credit them in full): 200 − 20 − 40 = 140
       await ret('anon', 15, null, billed); // no supplier recorded: reported, not opened
     });
 
@@ -115,8 +115,8 @@ describe('Opening balances (e2e)', () => {
     expect(section(p, 'STOCK').lines).toEqual([expect.objectContaining({ accountCode: '1161', shopId: ctx.shopId, debit: '500.00', credit: '0.00' })]);
     expect(section(p, 'RECEIVABLES').lines).toEqual([expect.objectContaining({ partyId: ctx.customerId, debit: '170.00', credit: '0.00' })]);
     expect(section(p, 'RECEIVABLES').lines[0].detail).toContain('unapplied credit 30.00');
-    expect(section(p, 'PAYABLES').lines).toEqual([expect.objectContaining({ partyId: ctx.supplierId, debit: '0.00', credit: '180.00' })]);
-    expect(section(p, 'RECEIVED_NOT_BILLED').lines).toEqual([expect.objectContaining({ accountCode: '2121', debit: '0.00', credit: '160.00' })]);
+    expect(section(p, 'PAYABLES').lines).toEqual([expect.objectContaining({ partyId: ctx.supplierId, debit: '0.00', credit: '140.00' })]);
+    expect(section(p, 'RECEIVED_NOT_BILLED').lines).toEqual([expect.objectContaining({ accountCode: '2121', debit: '0.00', credit: '200.00' })]);
     expect(p.unattributedReturns).toEqual([expect.objectContaining({ amount: '15.00' })]);
     expect(p.unvaluedStock).toEqual([expect.objectContaining({ productId: bare.id, quantity: '4' })]);
 
@@ -145,7 +145,7 @@ describe('Opening balances (e2e)', () => {
 
     for (const entry of second.created) ok(await api.post(`/api/v1/accounting/journal-entries/${entry.id}/submit`).send({}), 201);
     p = await proposal();
-    // Temporary Opening holds the other side of every opening: 550 + 170 − 180 − 160 = 380 Cr.
+    // Temporary Opening holds the other side of every opening: 550 + 170 − 140 − 200 = 380 Cr.
     expect(p.temporaryOpening.balance).toBe('-380.00');
     expect(p.sections.every((s) => s.locked)).toBe(true);
     const again = ok<Drafts>(await api.post('/api/v1/accounting/opening-balances/drafts').send({ sections: ['STOCK'] }), 201);
@@ -169,7 +169,7 @@ describe('Opening balances (e2e)', () => {
     expect(tb.balanced).toBe(true);
     const closingOf = (code: string) => tb.rows.find((r) => r.code === code)?.closing;
     expect(closingOf('1161')).toEqual({ debit: '550.00', credit: '0.00' });
-    expect(closingOf('2121')).toEqual({ debit: '0.00', credit: '160.00' });
+    expect(closingOf('2121')).toEqual({ debit: '0.00', credit: '200.00' });
     expect(closingOf('1401')).toEqual({ debit: '0.00', credit: '0.00' });
 
     // Read-only for someone without accounting:post; nothing after activation.

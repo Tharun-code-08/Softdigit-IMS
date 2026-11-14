@@ -14,7 +14,7 @@ import { DocumentAlreadyPostedException, InsufficientStockException } from '../.
 import { AuditService } from '../audit/audit.service';
 import { buildTransferStockAudit } from '../../common/state-machines/inventory-audit';
 import type { CreateStockTransferDto } from './dto/create-stock-transfer.dto';
-import { StockVoucherService } from '../accounting/posting/stock-voucher.service';
+import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import type { ListStockTransfersDto } from './dto/list-stock-transfers.dto';
 
 type StockTransferListRow = Prisma.StockTransferHeaderGetPayload<{
@@ -33,7 +33,7 @@ export class StockTransfersService {
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
     private readonly valuation: StockValuationService,
-    private readonly stockVouchers: StockVoucherService,
+    private readonly stockVouchers: DocumentVoucherService,
   ) {}
 
   private serializeListRow(row: StockTransferListRow) {

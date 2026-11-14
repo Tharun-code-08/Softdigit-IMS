@@ -19,7 +19,7 @@ describe('SupplierBillsService.createFromGoodsReceipt', () => {
       { log: jest.fn() } as any,
       { nextConfiguredNumber: jest.fn().mockResolvedValue('SBILL-001') } as any,
       {} as any,
-      { sendSupplierBillEmail: jest.fn() } as any,
+      { sendSupplierBillEmail: jest.fn() } as any, { post: jest.fn().mockResolvedValue(null), reverseOrMirror: jest.fn().mockResolvedValue(null), cashOrBankAccount: jest.fn().mockResolvedValue(null) } as never,
     );
 
     return { service, tx };
@@ -101,7 +101,7 @@ describe('SupplierBillsService.voidBill', () => {
       { log: jest.fn() } as any,
       {} as any,
       {} as any,
-      {} as any,
+      {} as any, { post: jest.fn().mockResolvedValue(null), reverseOrMirror: jest.fn().mockResolvedValue(null), cashOrBankAccount: jest.fn().mockResolvedValue(null) } as never,
     );
 
     return { service, prisma, tx };
@@ -121,6 +121,10 @@ describe('SupplierBillsService.voidBill', () => {
     tx.supplierBillHeader.updateMany.mockResolvedValue({ count: 1 });
     tx.supplierBillHeader.findUniqueOrThrow.mockResolvedValue({
       id: 'bill-1',
+      billNumber: 'SB-1',
+      shopId: 'shop-1',
+      supplierId: 'sup-1',
+      totalValue: new Prisma.Decimal(100),
       status: SupplierBillStatus.VOID,
     });
 

@@ -21,7 +21,7 @@ import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
-import { StockVoucherService } from '../accounting/posting/stock-voucher.service';
+import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { tryGetIdempotentResult, trySetIdempotentResult } from '../../common/utils/idempotency';
 import { CreateSalesOrderDto, CreateSalesOrderItemDto } from './dto/create-sales-order.dto';
@@ -57,7 +57,7 @@ export class SalesOrdersService {
     private readonly subscriptions: SubscriptionService,
     private readonly emailNotifications: EmailNotificationsService,
     private readonly documentEmail: DocumentEmailService,
-    private readonly stockVouchers: StockVoucherService,
+    private readonly stockVouchers: DocumentVoucherService,
   ) {}
 
   async list(user: RequestUser, query: SalesOrderListQuery = {}) {

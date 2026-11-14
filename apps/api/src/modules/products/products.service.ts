@@ -9,7 +9,7 @@ import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
-import { StockVoucherService } from '../accounting/posting/stock-voucher.service';
+import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import type { ProductStockStatus } from './dto/list-products.dto';
 import { DocumentSeriesService } from '../document-series/document-series.service';
@@ -69,7 +69,7 @@ export class ProductsService {
     private readonly images: ProductImageStorageService,
     private readonly audit: AuditService,
     private readonly valuation: StockValuationService,
-    private readonly stockVouchers: StockVoucherService,
+    private readonly stockVouchers: DocumentVoucherService,
   ) {}
 
   /**

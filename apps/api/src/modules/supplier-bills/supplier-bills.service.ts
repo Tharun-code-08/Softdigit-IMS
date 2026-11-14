@@ -4,7 +4,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { AuditAction, DocumentEmailTrigger, Prisma, SupplierBillStatus } from '@prisma/client';
+import { AuditAction, DocumentEmailTrigger, GlPartyType, Prisma, SupplierBillStatus } from '@prisma/client';
+import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertCompanyId } from '../../common/utils/assert-company-id';
@@ -51,7 +52,16 @@ export class SupplierBillsService {
     private readonly numbers: DocumentNumberService,
     private readonly emailNotifications: EmailNotificationsService,
     private readonly documentEmail: DocumentEmailService,
+    private readonly vouchers: DocumentVoucherService,
   ) {}
+
+  /** A bill's ledger lines: Dr Stock Received But Not Billed / Cr Creditors (supplier, shop), at the bill total. */
+  private billLines(bill: { shopId: string; supplierId: string; totalValue: Prisma.Decimal }) {
+    return [
+      { key: 'stock_received_not_billed' as const, shopId: bill.shopId, amount: bill.totalValue },
+      { key: 'creditors' as const, shopId: bill.shopId, amount: bill.totalValue.neg(), partyType: GlPartyType.SUPPLIER, partyId: bill.supplierId },
+    ];
+  }
 
   async list(user: RequestUser, query: SupplierBillListQuery = {}) {
     const take = clampTake(query.take);
@@ -218,6 +228,20 @@ export class SupplierBillsService {
         },
       });
 
+      // Books active: the bill clears what its goods receipt put into Stock Received But Not Billed (the bill is
+      // made from the receipt's lines, so the amounts match) and records the debt to the supplier.
+      await this.vouchers.post(tx, {
+        shopId: bill.shopId,
+        sourceType: 'SUPPLIER_BILL',
+        sourceId: bill.id,
+        sourceEvent: 'POST',
+        postingDate: bill.billDate,
+        reference: bill.billNumber,
+        description: `Supplier bill ${bill.billNumber} from ${bill.supplier.supplierName}`,
+        createdById: user.id,
+        lines: this.billLines(bill),
+      });
+
       await this.audit.logTenant(
         user,
         {
@@ -362,6 +386,20 @@ export class SupplierBillsService {
           goodsReceipt: true,
           items: { include: { product: true } },
         },
+      });
+
+      // Books active: the bill's voucher is reversed (dated today); a bill from before the books is undone
+      // against the opening balance instead (Dr Creditors / Cr Stock Received But Not Billed).
+      await this.vouchers.reverseOrMirror(tx, {
+        shopId: updated.shopId,
+        sourceType: 'SUPPLIER_BILL',
+        sourceId: updated.id,
+        originalEvent: 'POST',
+        event: 'VOID',
+        reference: updated.billNumber,
+        description: `Supplier bill ${updated.billNumber} voided${reason ? `: ${reason}` : ''}`.slice(0, 500),
+        createdById: user.id,
+        lines: this.billLines(updated),
       });
 
       await this.audit.log(

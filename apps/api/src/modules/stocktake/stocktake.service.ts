@@ -8,7 +8,7 @@ import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
-import { StockVoucherService } from '../accounting/posting/stock-voucher.service';
+import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import type { CreateStocktakeDto, RejectStocktakeDto, UpdateStocktakeItemDto } from './dto/stocktake.dto';
 
 @Injectable()
@@ -19,7 +19,7 @@ export class StocktakeService {
     private readonly valuation: StockValuationService,
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
-    private readonly stockVouchers: StockVoucherService,
+    private readonly stockVouchers: DocumentVoucherService,
   ) {}
 
   async create(user: RequestUser, dto: CreateStocktakeDto) {

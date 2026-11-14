@@ -80,7 +80,7 @@ const TITLES: Record<OpeningSectionKey, { title: string; description: string }> 
   RECEIVED_NOT_BILLED: {
     title: 'Received, not yet billed',
     description:
-      'Goods receipts with no live supplier bill (less goods returned from them), credited to Stock Received But Not Billed. Leave this out if supplier bills are not recorded in the system.',
+      'Goods receipts with no live supplier bill (less goods returned from them with no supplier recorded), credited to Stock Received But Not Billed. Leave this out if supplier bills are not recorded in the system.',
   },
 };
 
@@ -348,13 +348,16 @@ export class OpeningBalancesService {
     const unattributedReturns: OpeningProposal['unattributedReturns'] = [];
     for (const r of returns) {
       const amount = D(r.undebited);
-      if (r.goods_receipt_id && unbilled.has(r.goods_receipt_id)) {
-        const cur = receivedByShop.get(r.shop_id)!;
-        cur.value = cur.value.sub(amount);
-        continue;
-      }
+      // A return naming its supplier is owed back by that supplier, even before the goods were billed: the bill,
+      // when it comes, credits the supplier in full (the same rule the supplier return voucher follows). Only a
+      // return with no supplier recorded reduces received-not-billed instead.
       if (!r.supplier_id) {
-        unattributedReturns.push({ returnId: r.id, returnNumber: r.return_number, shopName: shopName.get(r.shop_id) ?? '', supplierName: r.supplier_name, amount: money(amount) });
+        if (r.goods_receipt_id && unbilled.has(r.goods_receipt_id)) {
+          const cur = receivedByShop.get(r.shop_id)!;
+          cur.value = cur.value.sub(amount);
+        } else {
+          unattributedReturns.push({ returnId: r.id, returnNumber: r.return_number, shopName: shopName.get(r.shop_id) ?? '', supplierName: r.supplier_name, amount: money(amount) });
+        }
         continue;
       }
       const key = `${r.shop_id}:${r.supplier_id}`;
