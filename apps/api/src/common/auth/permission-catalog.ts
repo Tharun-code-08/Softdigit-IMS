@@ -39,6 +39,13 @@ export const SYSTEM_PERMISSIONS = [
   'api:manage',
   'billing:manage',
   'vendor_portal:access',
+  'accounting:read',
+  'accounting:post',
+  'accounting:approve',
+  'accounting:close',
+  'accounting:bank',
+  'accounting:tax',
+  'accounting:report',
 ] as const;
 
 export type SystemPermission = (typeof SYSTEM_PERMISSIONS)[number];

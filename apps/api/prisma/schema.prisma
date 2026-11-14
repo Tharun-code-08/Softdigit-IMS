@@ -17,6 +17,8 @@ enum RoleName {
   VIEWER
   VENDOR
   SHOP_USER
+  /// Company-wide finance role: books, payments, banking, tax and reports.
+  ACCOUNTANT
 }
 
 enum DocumentStatus {
