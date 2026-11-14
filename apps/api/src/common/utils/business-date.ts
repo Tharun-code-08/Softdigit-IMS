@@ -1,0 +1,86 @@
+/**
+ * Business dates: the calendar date a tenant is living in, not the UTC date.
+ *
+ * Document dates (`@db.Date` columns), numbering buckets and accounting
+ * periods must follow the tenant's own calendar. Taking the UTC date of
+ * `new Date()` puts a sale made at 02:00 IST on 1 April into 31 March, which
+ * is the wrong month, the wrong numbering bucket and the wrong fiscal year.
+ */
+
+export const DEFAULT_TIME_ZONE = 'Asia/Kolkata';
+/** India's financial year runs April to March. */
+export const DEFAULT_FISCAL_YEAR_START_MONTH = 4;
+
+export type CalendarDate = { year: number; month: number; day: number };
+
+export type FiscalYear = {
+  /** Calendar year the fiscal year starts in (2026 for 2026-27). */
+  startYear: number;
+  /** Calendar year it ends in; equal to startYear when it starts in January. */
+  endYear: number;
+  /** First day, as a UTC-midnight date. */
+  start: Date;
+  /** Last day, as a UTC-midnight date. */
+  end: Date;
+  /** "2026-27", or "2026" for a January-December year. */
+  label: string;
+};
+
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/** True when `timeZone` is an IANA zone this runtime knows. */
+export function isValidTimeZone(timeZone: string | null | undefined): timeZone is string {
+  if (!timeZone) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function formatterFor(timeZone: string): Intl.DateTimeFormat {
+  const zone = isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE;
+  let formatter = formatters.get(zone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+    });
+    formatters.set(zone, formatter);
+  }
+  return formatter;
+}
+
+/** The calendar date of `instant` in `timeZone` (an unknown zone falls back to the default). */
+export function calendarDateIn(instant: Date, timeZone: string = DEFAULT_TIME_ZONE): CalendarDate {
+  const parts = formatterFor(timeZone).formatToParts(instant);
+  const pick = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value);
+  return { year: pick('year'), month: pick('month'), day: pick('day') };
+}
+
+/** A calendar date as the UTC-midnight `Date` that Prisma writes to a `@db.Date` column. */
+export function toDateOnly(date: CalendarDate): Date {
+  return new Date(Date.UTC(date.year, date.month - 1, date.day));
+}
+
+/** Today's (or `instant`'s) business date for a tenant, ready for a `@db.Date` column. */
+export function businessDate(instant: Date = new Date(), timeZone: string = DEFAULT_TIME_ZONE): Date {
+  return toDateOnly(calendarDateIn(instant, timeZone));
+}
+
+/** The fiscal year a calendar date falls in, for a year starting in `startMonth` (1-12). */
+export function fiscalYearOf(date: CalendarDate, startMonth: number = DEFAULT_FISCAL_YEAR_START_MONTH): FiscalYear {
+  if (!Number.isInteger(startMonth) || startMonth < 1 || startMonth > 12) {
+    throw new RangeError(`Fiscal year start month must be 1-12, got ${startMonth}`);
+  }
+  const startYear = date.month >= startMonth ? date.year : date.year - 1;
+  const endYear = startMonth === 1 ? startYear : startYear + 1;
+  const start = new Date(Date.UTC(startYear, startMonth - 1, 1));
+  // The day before the next fiscal year starts.
+  const end = new Date(Date.UTC(startYear + 1, startMonth - 1, 0));
+  const label = startMonth === 1 ? String(startYear) : `${startYear}-${String(endYear % 100).padStart(2, '0')}`;
+  return { startYear, endYear, start, end, label };
+}

@@ -51,6 +51,52 @@ describe('DocumentSeriesService', () => {
     expect(service.sequenceBucket(date, DocumentSeriesRestart.NONE)).toBe('000000');
   });
 
+  it("buckets by the tenant's calendar, not the UTC date", () => {
+    // 02:00 IST on 1 April 2027 is still 31 March in UTC.
+    const earlyIstApril = new Date('2027-03-31T20:30:00.000Z');
+    expect(service.sequenceBucket(earlyIstApril, DocumentSeriesRestart.MONTHLY, { timeZone: 'Asia/Kolkata' })).toBe('202704');
+    expect(service.sequenceBucket(earlyIstApril, DocumentSeriesRestart.MONTHLY, { timeZone: 'UTC' })).toBe('202703');
+    // With no calendar given, the default zone (IST) applies.
+    expect(service.sequenceBucket(earlyIstApril, DocumentSeriesRestart.MONTHLY)).toBe('202704');
+  });
+
+  it('restarts a fiscal-year series with the financial year', () => {
+    expect(service.sequenceBucket(new Date('2027-03-31T12:00:00Z'), DocumentSeriesRestart.FISCAL_YEAR)).toBe('2026-27');
+    expect(service.sequenceBucket(new Date('2027-03-31T20:30:00Z'), DocumentSeriesRestart.FISCAL_YEAR)).toBe('2027-28');
+    expect(
+      service.sequenceBucket(new Date('2027-03-31T12:00:00Z'), DocumentSeriesRestart.FISCAL_YEAR, { fiscalYearStartMonth: 1 }),
+    ).toBe('2027');
+  });
+
+  it('previews a fiscal-year number', () => {
+    const preview = service.buildPreview(
+      {
+        docType: 'JV',
+        moduleLabel: 'Journal entry',
+        prefix: 'JV',
+        startingNumber: 1,
+        padWidth: 5,
+        restartPeriod: DocumentSeriesRestart.FISCAL_YEAR,
+        shopScoped: false,
+        enabled: true,
+        useCategoryPrefix: false,
+        isOverride: false,
+      },
+      'HQ001',
+      new Date('2026-11-14T06:00:00Z'),
+    );
+    expect(preview).toBe('JV-2026-27-00001');
+  });
+
+  it("reads the tenant's time zone, falling back to the default for an unknown zone", async () => {
+    const db = { tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'America/New_York' }) } };
+    expect(await service.seriesCalendar(db as never, 'co-1')).toEqual({ timeZone: 'America/New_York' });
+    db.tenantRegionalSettings.findUnique.mockResolvedValue({ timeZone: 'Mars/Olympus' });
+    expect(await service.seriesCalendar(db as never, 'co-1')).toEqual({ timeZone: 'Asia/Kolkata' });
+    db.tenantRegionalSettings.findUnique.mockResolvedValue(null);
+    expect(await service.seriesCalendar(db as never, 'co-1')).toEqual({ timeZone: 'Asia/Kolkata' });
+  });
+
   it('merges shop override over company default', async () => {
     const prisma = {
       documentSeriesConfig: {

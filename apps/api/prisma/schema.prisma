@@ -2336,6 +2336,8 @@ enum DocumentSeriesRestart {
   NONE
   MONTHLY
   YEARLY
+  /// Restarts with the tenant's financial year (April-March in India).
+  FISCAL_YEAR
 }
 
 model DocumentSeriesConfig {

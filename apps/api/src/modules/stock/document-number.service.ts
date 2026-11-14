@@ -145,7 +145,12 @@ export class DocumentNumberService {
       };
     },
   ) {
-    const bucket = this.series.sequenceBucket(params.date, params.config.restartPeriod);
+    // Monthly, yearly and fiscal-year buckets follow the tenant's calendar.
+    const calendar =
+      params.config.restartPeriod === DocumentSeriesRestart.NONE
+        ? {}
+        : await this.series.seriesCalendar(tx, params.companyId);
+    const bucket = this.series.sequenceBucket(params.date, params.config.restartPeriod, calendar);
     // A plant-scoped series (ST-<plant>-00001) counts per plant. A flat series
     // (SO-00001) counts per organisation, so two plants never issue the same
     // number; the counter is the highest value across the organisation's plants.

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 
-export type DocumentSeriesRestart = 'NONE' | 'MONTHLY' | 'YEARLY';
+export type DocumentSeriesRestart = 'NONE' | 'MONTHLY' | 'YEARLY' | 'FISCAL_YEAR';
 
 export type DocumentSeriesRow = {
   docType: string;
