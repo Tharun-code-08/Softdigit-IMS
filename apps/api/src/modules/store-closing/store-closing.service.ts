@@ -5,6 +5,7 @@ import { assertShopScope } from '../../common/utils/shop-scope';
 import { asMoney, roundMoney } from '../../common/utils/money';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import type { CreateClosingDto, RejectClosingDto, SubmitClosingDto } from './dto/store-closing.dto';
 
 function day(value?: string) { const date = value ? new Date(value) : new Date(); date.setUTCHours(0, 0, 0, 0); return date; }
@@ -12,7 +13,11 @@ function nextDay(date: Date) { const end = new Date(date); end.setUTCDate(end.ge
 
 @Injectable()
 export class StoreClosingService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly vouchers: DocumentVoucherService,
+  ) {}
 
   async create(user: RequestUser, dto: CreateClosingDto) {
     const shopId = user.shopId;
@@ -45,7 +50,24 @@ export class StoreClosingService {
 
   async reject(user: RequestUser, id: string, dto: RejectClosingDto) { if (!['OWNER', 'ADMIN'].includes(String(user.role))) throw new ForbiddenException('Only an owner or admin may reject a closing'); const session = await this.get(user, id); if (session.status !== StoreClosingStatus.PENDING_APPROVAL) throw new BadRequestException('Closing is not awaiting approval'); return this.prisma.storeClosingSession.update({ where: { id }, data: { status: StoreClosingStatus.REJECTED, rejectedAt: new Date(), rejectionReason: dto.reason } }); }
 
-  async complete(user: RequestUser, id: string) { const session = await this.get(user, id); if (session.status === StoreClosingStatus.COMPLETED) return session; if (session.status !== StoreClosingStatus.APPROVED) throw new BadRequestException('Only an approved closing can be finalized'); return this.prisma.$transaction(async (tx) => { const updated = await tx.storeClosingSession.updateMany({ where: { id, status: StoreClosingStatus.APPROVED }, data: { status: StoreClosingStatus.COMPLETED, completedAt: new Date() } }); if (updated.count !== 1) throw new ConflictException('Closing was finalized concurrently'); return tx.storeClosingSession.findUniqueOrThrow({ where: { id } }); }); }
+  async complete(user: RequestUser, id: string) { const session = await this.get(user, id); if (session.status === StoreClosingStatus.COMPLETED) return session; if (session.status !== StoreClosingStatus.APPROVED) throw new BadRequestException('Only an approved closing can be finalized'); return this.prisma.$transaction(async (tx) => { const updated = await tx.storeClosingSession.updateMany({ where: { id, status: StoreClosingStatus.APPROVED }, data: { status: StoreClosingStatus.COMPLETED, completedAt: new Date() } }); if (updated.count !== 1) throw new ConflictException('Closing was finalized concurrently');
+      // Books active: only the cash variance posts (the sales and refunds behind the expected cash already posted
+      // with their invoices and receipts). Cash over: Dr Cash / Cr Cash Short/Over; cash short: the reverse.
+      const variance = asMoney(session.variance);
+      await this.vouchers.post(tx, {
+        shopId: session.shopId,
+        sourceType: 'STORE_CLOSING',
+        sourceId: session.id,
+        sourceEvent: 'COMPLETE',
+        postingDate: session.closingDate,
+        description: `Store closing cash ${variance.gte(0) ? 'over' : 'short'}${session.varianceReason ? `: ${session.varianceReason}` : ''}`.slice(0, 500),
+        createdById: user.id,
+        lines: [
+          { key: 'cash', shopId: session.shopId, amount: variance },
+          { key: 'cash_short_over', shopId: session.shopId, amount: variance.neg() },
+        ],
+      });
+      return tx.storeClosingSession.findUniqueOrThrow({ where: { id } }); }); }
 
   private async get(user: RequestUser, id: string) { const session = await this.prisma.storeClosingSession.findUnique({ where: { id } }); if (!session) throw new NotFoundException('Store closing session not found'); assertShopScope(user, session.shopId); return session; }
 }

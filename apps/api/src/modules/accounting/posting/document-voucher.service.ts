@@ -14,6 +14,7 @@ export type AccountKey =
   | 'creditors'
   | 'debtors'
   | 'cash'
+  | 'cash_short_over'
   | 'purchase_variance'
   | 'sales'
   | 'sales_returns'
