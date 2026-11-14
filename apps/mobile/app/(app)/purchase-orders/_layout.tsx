@@ -12,8 +12,8 @@ export default function PurchaseOrdersLayout() {
         headerTintColor: colors.text,
       }}
     >
-      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Purchase Orders' }} />
-      <Stack.Screen name="[id]" options={{ title: 'Purchase Order' }} />
+      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Purchase orders' }} />
+      <Stack.Screen name="[id]" options={{ title: 'Purchase order' }} />
     </Stack>
   );
 }

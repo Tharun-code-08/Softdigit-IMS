@@ -73,48 +73,105 @@ export function Muted({ children, style }: { children: React.ReactNode; style?: 
   return <Text style={[styles.muted, style]}>{children}</Text>;
 }
 
+/**
+ * Buttons, one per role:
+ * - primary: the main action on a screen (filled indigo)
+ * - secondary: equally useful, less prominent (outlined)
+ * - ghost: lightweight or navigational ("View details")
+ * - danger: delete, cancel or irreversible (filled red)
+ * Height 48 (44 for sm), radius 8, 15/600 text, optional leading icon.
+ */
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
+
 export function Button({
   label,
   onPress,
   variant = 'primary',
   size = 'md',
+  icon,
   disabled,
   loading,
+  fullWidth = true,
+  accessibilityLabel,
 }: {
   label: string;
   onPress: () => void;
-  variant?: 'primary' | 'secondary' | 'danger';
+  variant?: ButtonVariant;
   size?: 'sm' | 'md' | 'lg';
+  icon?: keyof typeof Ionicons.glyphMap;
   disabled?: boolean;
   loading?: boolean;
+  /** false sizes the button to its content (for toolbars and headers). */
+  fullWidth?: boolean;
+  accessibilityLabel?: string;
 }) {
+  const fg =
+    variant === 'primary' || variant === 'danger'
+      ? variant === 'danger'
+        ? '#FFFFFF'
+        : colors.onPrimary
+      : variant === 'ghost'
+        ? colors.primaryText
+        : colors.text;
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled || loading}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled: !!(disabled || loading), busy: !!loading }}
       style={({ pressed }) => [
         styles.button,
+        !fullWidth && styles.buttonInline,
         size === 'sm' && styles.buttonSm,
         size === 'lg' && styles.buttonLg,
         variant === 'secondary' && styles.buttonSecondary,
+        variant === 'ghost' && styles.buttonGhost,
         variant === 'danger' && styles.buttonDanger,
         (disabled || loading) && styles.buttonDisabled,
-        pressed && !disabled && styles.buttonPressed,
+        pressed && !disabled && (variant === 'ghost' ? styles.buttonGhostPressed : styles.buttonPressed),
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={variant === 'secondary' ? colors.text : colors.onPrimary} />
+        <ActivityIndicator color={fg} />
       ) : (
-        <Text
-          style={[
-            styles.buttonText,
-            size === 'sm' && styles.buttonTextSm,
-            variant === 'secondary' && styles.buttonTextSecondary,
-          ]}
-        >
-          {label}
-        </Text>
+        <View style={styles.buttonInner}>
+          {icon ? <Ionicons name={icon} size={18} color={fg} /> : null}
+          <Text style={[styles.buttonText, size === 'sm' && styles.buttonTextSm, { color: fg }]}>{label}</Text>
+        </View>
       )}
+    </Pressable>
+  );
+}
+
+/** Square 44dp icon button for compact actions (search, filter, scan, more). */
+export function IconButton({
+  icon,
+  onPress,
+  accessibilityLabel,
+  variant = 'outlined',
+  badge,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  onPress: () => void;
+  accessibilityLabel: string;
+  variant?: 'outlined' | 'plain';
+  badge?: number;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={4}
+      accessibilityRole="button"
+      accessibilityLabel={badge ? `${accessibilityLabel}, ${badge} new` : accessibilityLabel}
+      style={({ pressed }) => [styles.iconButton, variant === 'plain' && styles.iconButtonPlain, pressed && styles.iconButtonPressed]}
+    >
+      <Ionicons name={icon} size={20} color={colors.text} />
+      {badge ? (
+        <View style={styles.iconBadge}>
+          <Text style={styles.iconBadgeText}>{badge > 99 ? '99+' : badge}</Text>
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -359,30 +416,56 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     marginBottom: spacing.md,
   },
-  title: { fontSize: typography.size['2xl'], fontWeight: '700', color: colors.text, marginBottom: spacing.xs, letterSpacing: -0.2 },
+  title: { fontSize: typography.size['2xl'], fontWeight: '700', color: colors.text, marginBottom: spacing.xs },
   // Top margin separates a section heading from whatever sits above it (chips, hints, fields).
-  subtitle: { fontSize: 17, fontWeight: '600', color: colors.text, marginTop: spacing.md, marginBottom: spacing.sm },
-  muted: { fontSize: 14, lineHeight: 20, color: colors.muted },
+  subtitle: { fontSize: typography.size.lg, fontWeight: '600', color: colors.text, marginTop: spacing.md, marginBottom: spacing.sm },
+  muted: { fontSize: typography.size.sm, lineHeight: 18, color: colors.muted },
   button: {
     backgroundColor: colors.primary,
-    paddingVertical: 12,
-    paddingHorizontal: spacing.base,
+    paddingHorizontal: spacing.lg,
     borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
-    // Comfortable touch target (accessibility guidance: at least 44-48dp).
-    minHeight: 50,
+    minHeight: 48,
     marginTop: spacing.sm,
   },
+  buttonInline: { alignSelf: 'flex-start', marginTop: 0 },
+  buttonInner: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   buttonSecondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
+  buttonGhost: { backgroundColor: 'transparent', paddingHorizontal: spacing.md },
+  buttonGhostPressed: { backgroundColor: colors.primaryLight },
   buttonDanger: { backgroundColor: colors.dangerSolid },
-  buttonSm: { paddingVertical: 8, paddingHorizontal: spacing.md, marginTop: 0, minHeight: 44 },
-  buttonLg: { paddingVertical: spacing.base, paddingHorizontal: spacing.lg, minHeight: 56 },
+  buttonSm: { paddingHorizontal: spacing.base, marginTop: 0, minHeight: 44 },
+  buttonLg: { minHeight: 52 },
   buttonDisabled: { opacity: 0.5 },
-  buttonPressed: { opacity: 0.9, transform: [{ scale: 0.98 }] },
-  buttonText: { color: colors.onPrimary, fontWeight: '600', fontSize: typography.size.md },
-  buttonTextSm: { fontSize: 14 },
-  buttonTextSecondary: { color: colors.text },
+  buttonPressed: { opacity: 0.88 },
+  buttonText: { fontWeight: '600', fontSize: typography.size.md },
+  buttonTextSm: { fontSize: typography.size.base },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconButtonPlain: { borderWidth: 0, backgroundColor: 'transparent' },
+  iconButtonPressed: { backgroundColor: colors.pressed },
+  iconBadge: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 3,
+    backgroundColor: colors.dangerSolid,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconBadgeText: { color: '#FFFFFF', fontSize: 9, fontWeight: '700' },
   input: {
     borderWidth: 1,
     borderColor: colors.border,
@@ -404,11 +487,11 @@ const styles = StyleSheet.create({
   revealButton: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 48, alignItems: 'center', justifyContent: 'center' },
   badge: {
     alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radius.full,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.sm,
   },
-  badgeText: { fontSize: 12, fontWeight: '700', letterSpacing: 0.3 },
+  badgeText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.3 },
   empty: { paddingVertical: spacing['2xl'], paddingHorizontal: spacing.xl, alignItems: 'center' },
   emptyTitle: { fontSize: typography.size.lg, fontWeight: '600', color: colors.text, marginTop: spacing.base, textAlign: 'center' },
   emptyMessage: { fontSize: 14, lineHeight: 20, color: colors.muted, marginTop: spacing.sm, textAlign: 'center', maxWidth: 300 },
@@ -425,7 +508,7 @@ const styles = StyleSheet.create({
   kpiPressed: { backgroundColor: colors.pressed, transform: [{ scale: 0.98 }] },
   kpiHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   kpiLabel: { flex: 1, fontSize: 13, fontWeight: '500', color: colors.muted },
-  kpiValue: { fontSize: typography.size['2xl'], fontWeight: '700', color: colors.text, marginTop: 10, letterSpacing: -0.3 },
+  kpiValue: { fontSize: typography.size['3xl'], fontWeight: '700', color: colors.text, marginTop: spacing.sm, letterSpacing: -0.3 },
   kpiCaption: { fontSize: 12, color: colors.muted, marginTop: 2 },
   rowWrap: {
     backgroundColor: colors.card,
@@ -441,5 +524,5 @@ const styles = StyleSheet.create({
   rowRight: { marginLeft: spacing.sm },
   rowChevron: { marginLeft: spacing.xs },
   rowTitle: { fontSize: typography.size.md, fontWeight: '600', color: colors.text },
-  rowSubtitle: { fontSize: 14, lineHeight: 20, color: colors.muted, marginTop: 2 },
+  rowSubtitle: { fontSize: typography.size.sm, lineHeight: 18, color: colors.muted, marginTop: 2 },
 });

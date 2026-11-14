@@ -17,12 +17,15 @@ export function DonutChart({
   centerValue,
   size = 176,
   thickness = 24,
+  layout = 'stacked',
 }: {
   segments: Segment[];
   centerLabel: string;
   centerValue: string;
   size?: number;
   thickness?: number;
+  /** side: legend to the right of the ring (compact). */
+  layout?: 'stacked' | 'side';
 }) {
   const total = segments.reduce((sum, s) => sum + Math.max(0, s.value), 0);
   const merged = mergeSmall(segments, total);
@@ -33,7 +36,7 @@ export function DonutChart({
 
   return (
     <View
-      style={styles.donutWrap}
+      style={layout === 'side' ? styles.donutWrapSide : styles.donutWrap}
       accessible
       accessibilityLabel={`${centerLabel} ${centerValue}. ${merged
         .map((s) => `${s.label} ${s.value}, ${pct(s.value, total)}`)
@@ -74,7 +77,7 @@ export function DonutChart({
           </Text>
         </View>
       </View>
-      <View style={styles.legend}>
+      <View style={layout === 'side' ? styles.legendSide : styles.legend}>
         {merged.map((s, i) => (
           <View key={s.label} style={styles.legendRow}>
             <View style={[styles.legendDot, { backgroundColor: s.color ?? chartColors[i % chartColors.length] }]} />
@@ -198,9 +201,11 @@ function mergeSmall(segments: Segment[], total: number): Segment[] {
 
 const styles = StyleSheet.create({
   donutWrap: { alignItems: 'center' },
+  donutWrapSide: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
+  legendSide: { flex: 1, gap: spacing.sm },
   donutCenter: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
   donutCenterLabel: { fontSize: 12, color: colors.muted, fontWeight: '500' },
-  donutCenterValue: { fontSize: typography.size['3xl'], fontWeight: '800', color: colors.text, letterSpacing: -0.5 },
+  donutCenterValue: { fontSize: typography.size['2xl'], fontWeight: '700', color: colors.text },
   legend: { alignSelf: 'stretch', marginTop: spacing.base, gap: spacing.sm },
   legendRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   legendDot: { width: 10, height: 10, borderRadius: 5 },

@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { View, TextInput, Pressable, StyleSheet } from 'react-native';
+import { View, TextInput, Pressable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, spacing, typography } from '@/theme';
 import { useDebounce } from '@/hooks/use-debounce';
@@ -9,10 +9,12 @@ export function SearchBar({
   placeholder = 'Search…',
   onSearch,
   debounceMs = SEARCH.DEBOUNCE_MS,
+  style,
 }: {
   placeholder?: string;
   onSearch: (term: string) => void;
   debounceMs?: number;
+  style?: StyleProp<ViewStyle>;
 }) {
   const [text, setText] = useState('');
   const debouncedText = useDebounce(text, debounceMs);
@@ -33,7 +35,7 @@ export function SearchBar({
   }, [onSearch]);
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, style]}>
       {/* Decorative: hidden from screen readers, which otherwise stop on it first. */}
       <Ionicons
         name="search-outline"
@@ -69,7 +71,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 10,
+    borderRadius: 8,
+    minHeight: 44,
     paddingHorizontal: spacing.md,
     marginBottom: spacing.md,
   },

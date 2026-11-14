@@ -12,9 +12,9 @@ export default function StockTransfersLayout() {
         headerTintColor: colors.text,
       }}
     >
-      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Stock Transfers' }} />
-      <Stack.Screen name="new" options={{ title: 'New Transfer' }} />
-      <Stack.Screen name="[id]" options={{ title: 'Stock Transfer' }} />
+      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Stock transfers' }} />
+      <Stack.Screen name="new" options={{ title: 'New transfer' }} />
+      <Stack.Screen name="[id]" options={{ title: 'Stock transfer' }} />
     </Stack>
   );
 }

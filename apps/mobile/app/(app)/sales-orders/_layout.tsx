@@ -12,8 +12,8 @@ export default function SalesOrdersLayout() {
         headerTintColor: colors.text,
       }}
     >
-      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Sales Orders' }} />
-      <Stack.Screen name="[id]" options={{ title: 'Sales Order' }} />
+      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Sales orders' }} />
+      <Stack.Screen name="[id]" options={{ title: 'Sales order' }} />
     </Stack>
   );
 }

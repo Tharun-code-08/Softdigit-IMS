@@ -12,7 +12,7 @@ export default function BarcodePrintLayout() {
         headerTintColor: colors.text,
       }}
     >
-      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Print Labels' }} />
+      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Print labels' }} />
     </Stack>
   );
 }

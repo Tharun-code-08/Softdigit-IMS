@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react';
-import { FlatList, RefreshControl, View, StyleSheet } from 'react-native';
-import { Link, router } from 'expo-router';
+import { FlatList, RefreshControl, StyleSheet } from 'react-native';
+import { Link, router, Stack } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
-import { FAB } from '@/components/FAB';
 import { hasPermission } from '@/lib/permissions';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
@@ -10,9 +9,10 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { useGoodsReceiptsInfinite, type GRFilters } from '@/hooks/use-goods-receipts';
 import { useAuthStore } from '@/store/authStore';
 import { defaultShopId } from '@/lib/shop-scope';
-import { EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
+import { EmptyState, ListRow, Screen, IconCircle, Button } from '@/components/ui';
 import { formatCurrency, formatDate, humanizeCode } from '@/lib/format';
 import { spacing } from '@/theme';
+import { FilterChips } from '@/components/FilterChips';
 
 const STATUS_TABS = ['ALL', 'DRAFT', 'POSTED', 'CANCELLED'] as const;
 
@@ -33,18 +33,16 @@ export default function GoodsReceiptsScreen() {
 
   return (
     <PermissionGate permission="goods_receipt:read">
+      {/* A labelled header button instead of a floating "+". */}
+      <Stack.Screen
+        options={{
+          headerRight: hasPermission(user, 'goods_receipt:create')
+            ? () => <Button label="New receipt" icon="add" size="sm" fullWidth={false} onPress={() => router.push('/goods-receipts/new')} />
+            : undefined,
+        }}
+      />
       <Screen style={styles.screen}>
-        <View style={styles.tabs}>
-          {STATUS_TABS.map((tab) => (
-            <StatusBadge
-              key={tab}
-              status={tab === 'ALL' ? 'default' : tab}
-              label={tab}
-              onPress={() => setStatusFilter(tab)}
-              active={statusFilter === tab}
-            />
-          ))}
-        </View>
+        <FilterChips options={[...STATUS_TABS]} value={statusFilter} onChange={(v) => setStatusFilter(v as typeof statusFilter)} />
         {query.isLoading ? (
           <ListSkeleton />
         ) : query.isError ? (
@@ -65,7 +63,7 @@ export default function GoodsReceiptsScreen() {
             renderItem={({ item }) => (
               <Link href={`/goods-receipts/${item.id}`} asChild>
                 <ListRow
-                  left={<IconCircle name="enter-outline" tone="success" size={40} />}
+                  left={<IconCircle name="enter-outline" tone="default" size={40} />}
                   title={`${item.grNumber} · ${item.supplierName}`}
                   subtitle={`${formatDate(item.grDate)} · ${humanizeCode(item.receiptSource)} · ${formatCurrency(item.totalValue)}`}
                   right={<StatusBadge status={item.status} />}
@@ -74,9 +72,6 @@ export default function GoodsReceiptsScreen() {
             )}
           />
         )}
-        {hasPermission(user, 'goods_receipt:create') ? (
-          <FAB onPress={() => router.push('/goods-receipts/new')} />
-        ) : null}
       </Screen>
     </PermissionGate>
   );

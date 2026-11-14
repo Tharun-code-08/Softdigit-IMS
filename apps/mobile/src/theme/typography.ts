@@ -1,14 +1,17 @@
-/** Type scale. Body text is 15, secondary 14, captions 12-13. */
+/**
+ * Type scale: page title 22, section heading 17, card title 15, body 14,
+ * secondary 12-13, KPI numbers 26.
+ */
 export const typography = {
   size: {
     xs: 12,
     sm: 13,
-    base: 15,
-    md: 16,
-    lg: 18,
+    base: 14,
+    md: 15,
+    lg: 17,
     xl: 20,
-    '2xl': 24,
-    '3xl': 28,
+    '2xl': 22,
+    '3xl': 26,
   },
   weight: {
     normal: '400' as const,
@@ -23,11 +26,11 @@ export const typography = {
   },
 } as const;
 
-/** Corner radii. */
+/** Corner radii: badges 6, buttons and inputs 8, cards 12, dialogs and sheets 16. */
 export const radius = {
-  sm: 8,
-  md: 12,
-  lg: 20,
-  xl: 24,
+  sm: 6,
+  md: 8,
+  lg: 12,
+  xl: 16,
   full: 999,
 } as const;

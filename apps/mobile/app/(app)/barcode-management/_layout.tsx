@@ -12,7 +12,7 @@ export default function BarcodeManagementLayout() {
         headerTintColor: colors.text,
       }}
     >
-      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Barcode Mappings' }} />
+      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Barcode mappings' }} />
     </Stack>
   );
 }

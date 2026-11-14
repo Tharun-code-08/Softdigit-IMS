@@ -1,18 +1,18 @@
 import { useMemo, useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
-import { Link, router, type Href } from 'expo-router';
+import { FlatList, RefreshControl, StyleSheet } from 'react-native';
+import { Link, router, type Href, Stack } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { ListFooterLoader } from '@/components/ListFooterLoader';
 import { StatusBadge } from '@/components/StatusBadge';
-import { FAB } from '@/components/FAB';
-import { EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
+import { EmptyState, ListRow, Screen, IconCircle, Button } from '@/components/ui';
 import { useStockTransfersInfinite } from '@/hooks/use-stock-movements';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { formatDate } from '@/lib/format';
 import { spacing } from '@/theme';
+import { FilterChips } from '@/components/FilterChips';
 
 const STATUS_TABS = ['ALL', 'DRAFT', 'POSTED'] as const;
 
@@ -25,18 +25,16 @@ export default function StockTransfersScreen() {
 
   return (
     <PermissionGate permission="stock_transfer:read">
+      {/* A labelled header button instead of a floating "+". */}
+      <Stack.Screen
+        options={{
+          headerRight: canCreate
+            ? () => <Button label="New transfer" icon="add" size="sm" fullWidth={false} onPress={() => router.push('/stock-transfers/new' as Href)} />
+            : undefined,
+        }}
+      />
       <Screen style={styles.screen}>
-        <View style={styles.tabs}>
-          {STATUS_TABS.map((tab) => (
-            <StatusBadge
-              key={tab}
-              status={tab === 'ALL' ? 'default' : tab}
-              label={tab}
-              onPress={() => setStatusFilter(tab)}
-              active={statusFilter === tab}
-            />
-          ))}
-        </View>
+        <FilterChips options={[...STATUS_TABS]} value={statusFilter} onChange={(v) => setStatusFilter(v as typeof statusFilter)} />
         {query.isLoading ? (
           <ListSkeleton />
         ) : query.isError ? (
@@ -62,7 +60,7 @@ export default function StockTransfersScreen() {
             renderItem={({ item }) => (
               <Link href={`/stock-transfers/${item.id}` as Href} asChild>
                 <ListRow
-                  left={<IconCircle name="swap-horizontal-outline" tone="primary" size={40} />}
+                  left={<IconCircle name="swap-horizontal-outline" tone="default" size={40} />}
                   title={item.transferNumber}
                   subtitle={[
                     `${item.fromShop?.shopName ?? '?'} → ${item.toShop?.shopName ?? '?'}`,
@@ -77,9 +75,6 @@ export default function StockTransfersScreen() {
             )}
           />
         )}
-        {canCreate ? (
-          <FAB label="New stock transfer" onPress={() => router.push('/stock-transfers/new' as Href)} />
-        ) : null}
       </Screen>
     </PermissionGate>
   );

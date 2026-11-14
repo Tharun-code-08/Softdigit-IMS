@@ -1,3 +1,4 @@
+import { FilterChips } from '@/components/FilterChips';
 import { useState, useMemo } from 'react';
 import { FlatList, View, Pressable, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -74,26 +75,15 @@ export default function NotificationsScreen() {
       </View>
 
       {/* Filter tabs */}
-      <View style={styles.filters}>
-        <FilterButton
-          label="All"
-          active={filter === 'all'}
-          count={notifications.length}
-          onPress={() => setFilter('all')}
-        />
-        <FilterButton
-          label="Unread"
-          active={filter === 'unread'}
-          count={unreadCount}
-          onPress={() => setFilter('unread')}
-        />
-        <FilterButton
-          label="Critical"
-          active={filter === 'critical'}
-          count={filterNotifications({ priority: 'critical' }).length}
-          onPress={() => setFilter('critical')}
-        />
-      </View>
+      <FilterChips
+        value={filter}
+        onChange={(v) => setFilter(v as FilterType)}
+        options={[
+          { value: 'all', label: notifications.length ? `All (${notifications.length})` : 'All' },
+          { value: 'unread', label: unreadCount ? `Unread (${unreadCount})` : 'Unread' },
+          { value: 'critical', label: 'Critical' },
+        ]}
+      />
 
       {/* Mark all as read button */}
       {unreadCount > 0 && (
@@ -171,31 +161,6 @@ export default function NotificationsScreen() {
   );
 }
 
-function FilterButton({
-  label,
-  active,
-  count,
-  onPress,
-}: {
-  label: string;
-  active: boolean;
-  count: number;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      style={[styles.filterButton, active && styles.filterButtonActive]}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityState={{ selected: !!active }}
-    >
-      <Badge
-        label={`${label}${count > 0 ? ` (${count})` : ''}`}
-        tone={active ? 'primary' : 'default'}
-      />
-    </Pressable>
-  );
-}
 
 const styles = StyleSheet.create({
   screen: { paddingBottom: 0 },
