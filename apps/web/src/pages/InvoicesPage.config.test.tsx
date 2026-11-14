@@ -45,6 +45,9 @@ vi.mock('@/components/shared', async (importOriginal) => ({
   ),
 }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock('@/hooks/accounting/use-payment-terms', () => ({
+  usePaymentTerms: () => ({ data: [{ id: 't-30', name: 'Net 30', isActive: true, items: [] }, { id: 't-old', name: 'Old', isActive: false, items: [] }] }),
+}));
 
 function withInvoiceConfig(config: Partial<MeConfig['modules'][string]['config']>) {
   useAuthStore.getState().setSession('tok', { id: 'u1', email: 'u@e.com', name: 'U', role: 'OWNER', shopId: 's1', companyId: 'c1', permissions: [] });
@@ -135,6 +138,24 @@ describe('InvoicesPage with organisation field config', () => {
     expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ salesOrderId: 'so1', customerId: 'cu1' }));
     expect(mutateAsync.mock.calls[0][0]).not.toHaveProperty('items');
     salesOrders.splice(0, salesOrders.length);
+  });
+
+  it('sends the chosen payment terms, and lets an approver go over a credit limit', async () => {
+    useAuthStore.getState().setSession('tok', { id: 'u1', email: 'u@e.com', name: 'U', role: 'OWNER', shopId: 's1', companyId: 'c1', permissions: ['accounting:approve'] });
+    const overLimit = { response: { status: 409, data: { error: { message: 'This invoice takes Acme to 2100.00 owed, over their credit limit of 2000.00' } } } };
+    mutateAsync.mockRejectedValueOnce(overLimit).mockResolvedValueOnce({});
+    const user = userEvent.setup();
+    renderCreate();
+    await user.selectOptions(screen.getByLabelText('Select customer'), 'cu1');
+    await user.selectOptions(screen.getByLabelText('Line 1 product'), 'p1');
+    await user.selectOptions(await screen.findByLabelText('Payment terms'), 't-30');
+    await user.click(screen.getByRole('button', { name: 'Create Invoice' }));
+    expect(mutateAsync).toHaveBeenLastCalledWith(expect.objectContaining({ paymentTermsTemplateId: 't-30', overrideCreditLimit: undefined }));
+    expect(screen.getByRole('alert')).toHaveTextContent('over their credit limit of 2000.00');
+    expect(toast.error).not.toHaveBeenCalled();
+    await user.click(screen.getByLabelText('Go over the credit limit for this invoice'));
+    await user.click(screen.getByRole('button', { name: 'Create Invoice' }));
+    expect(mutateAsync).toHaveBeenLastCalledWith(expect.objectContaining({ overrideCreditLimit: true }));
   });
 
   it('marks mandatory fields and blocks creating without them', async () => {

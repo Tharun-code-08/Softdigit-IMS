@@ -117,6 +117,14 @@ export function AccountingHomePage() {
                   <p className="text-sm text-muted-foreground">Money received and paid, advances and allocations</p>
                 </Link>
               ) : null}
+              <Link to="/accounting/payment-terms" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Payment terms</p>
+                <p className="text-sm text-muted-foreground">When invoices and bills fall due</p>
+              </Link>
+              <Link to="/accounting/modes-of-payment" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Modes of payment</p>
+                <p className="text-sm text-muted-foreground">The account each payment method uses</p>
+              </Link>
               <Link to="/accounting/reports/trial-balance" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                 <p className="font-semibold">Trial balance</p>
                 <p className="text-sm text-muted-foreground">Every account's balance; debits equal credits</p>

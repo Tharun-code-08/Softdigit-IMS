@@ -359,6 +359,16 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Money received and paid, and what is left to allocate.',
   },
   {
+    path: '/accounting/payment-terms',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Payment terms' }],
+    subtitle: () => 'When invoices and bills fall due, and who gets which terms.',
+  },
+  {
+    path: '/accounting/modes-of-payment',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Modes of payment' }],
+    subtitle: () => 'Which account each payment method moves money through.',
+  },
+  {
     path: '/accounting',
     buildItems: (ctx) => [homeItem(ctx), { label: 'Accounting' }],
     subtitle: () => 'Chart of accounts, journals, ledgers and financial statements.',

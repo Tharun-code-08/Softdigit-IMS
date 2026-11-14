@@ -16,6 +16,8 @@ export type AccountingStatus = {
   journalApprovalThreshold: string | null;
   /** Payment entries of at least this need approval by someone else; null means none do. */
   paymentApprovalThreshold: string | null;
+  defaultCustomerTermsId: string | null;
+  defaultSupplierTermsId: string | null;
   /** The first day the books cover, once they are active. */
   booksStartDate: string | null;
   pan: string | null;
@@ -127,7 +129,13 @@ export function useActivateBooks() {
 export function useUpdateBooksSettings() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { pan?: string | null; journalApprovalThreshold?: number | null; paymentApprovalThreshold?: number | null }) =>
+    mutationFn: async (input: {
+      pan?: string | null;
+      journalApprovalThreshold?: number | null;
+      paymentApprovalThreshold?: number | null;
+      defaultCustomerTermsId?: string | null;
+      defaultSupplierTermsId?: string | null;
+    }) =>
       unwrap<unknown>(await api.patch('/accounting/settings', input)),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: accountingKeys.all }),
   });

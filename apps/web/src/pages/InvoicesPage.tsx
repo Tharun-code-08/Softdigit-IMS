@@ -28,6 +28,9 @@ import { emptyInvoiceLine, invoiceLinesProblem, toInvoiceItems } from '@/lib/inv
 import { csvDate, csvMoney, exportModuleCsv } from '@/lib/module-csv';
 import { formatCustomerOption, formatSalesOrderOption } from '@/lib/document-display';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
+import { usePaymentTerms } from '@/hooks/accounting/use-payment-terms';
 import { fieldLabel, missingFieldsMessage, visibleCsvColumns } from '@/lib/module-field-ui';
 
 const FIELD_LABELS: Record<string, string> = { dueDate: 'Due Date', remarks: 'Remarks' };
@@ -46,6 +49,7 @@ const emptyForm = () => ({
   customerId: '',
   salesOrderId: '',
   dueDate: '',
+  paymentTermsTemplateId: '',
   remarks: '',
   lines: [emptyInvoiceLine()],
 });
@@ -73,6 +77,12 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
   const customerShopId = linkedOrder?.shopId ?? customers.find((c) => c.id === form.customerId)?.shopId;
   const productsQuery = useProducts({ shopId: customerShopId || undefined, isActive: true, limit: 500, page: 1 });
   const products = extractProducts(productsQuery.data);
+  // Payment terms (accounting): an empty list for a company without it, so the picker stays hidden.
+  const { data: allTerms = [] } = usePaymentTerms({ quiet: true });
+  const terms = allTerms.filter((t) => t.isActive);
+  const canOverrideCredit = hasPermission(useAuthStore((s) => s.user), 'accounting:approve');
+  const [creditProblem, setCreditProblem] = useState<string | null>(null);
+  const [overrideCredit, setOverrideCredit] = useState(false);
 
   const onCreate = async () => {
     if (!form.customerId) {
@@ -100,9 +110,13 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
         ...(form.salesOrderId ? { salesOrderId: form.salesOrderId } : { items: toInvoiceItems(form.lines) }),
         dueDate: fields.isHidden('dueDate') ? undefined : form.dueDate || undefined,
         remarks: fields.isHidden('remarks') ? undefined : form.remarks || undefined,
+        paymentTermsTemplateId: form.paymentTermsTemplateId || undefined,
+        overrideCreditLimit: creditProblem && overrideCredit ? true : undefined,
         ...customFieldForm.payload(),
       });
       toast.success('Invoice created');
+      setCreditProblem(null);
+      setOverrideCredit(false);
       if (createOnly) {
         navigate('/invoices');
       } else {
@@ -111,7 +125,13 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
       }
     } catch (err: unknown) {
       if (customFieldForm.showApiErrors(err)) return;
-      toast.error(getApiErrorMessage(err, 'Failed to create invoice'));
+      const message = getApiErrorMessage(err, 'Failed to create invoice');
+      // Over the customer's credit limit: say so on the form, where an approver can choose to go over it.
+      if (/credit limit/i.test(message)) {
+        setCreditProblem(message);
+        return;
+      }
+      toast.error(message);
     }
   };
 
@@ -191,6 +211,37 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
             />
           </div>
         )}
+        {terms.length ? (
+          <div className="space-y-2">
+            <Label htmlFor="invoice-terms">Payment terms</Label>
+            <select
+              id="invoice-terms"
+              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+              value={form.paymentTermsTemplateId}
+              onChange={(e) => setForm((p) => ({ ...p, paymentTermsTemplateId: e.target.value }))}
+            >
+              <option value="">The customer&apos;s usual terms</option>
+              {terms.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
+        {creditProblem ? (
+          <div role="alert" className="space-y-2 rounded-md border border-amber-300/60 bg-amber-50 p-3 text-sm text-amber-900 md:col-span-2 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+            <p>{creditProblem}</p>
+            {canOverrideCredit ? (
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={overrideCredit} onChange={(e) => setOverrideCredit(e.target.checked)} />
+                Go over the credit limit for this invoice
+              </label>
+            ) : (
+              <p>Ask someone who approves accounting entries, or take a payment first.</p>
+            )}
+          </div>
+        ) : null}
         {!fields.isHidden('remarks') && (
           <div className="space-y-2 md:col-span-2">
             <Label htmlFor="invoice-remarks">{fieldLabel('Remarks', fields.isRequired('remarks'))}</Label>

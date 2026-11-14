@@ -48,6 +48,7 @@ export type OutstandingDocument = {
   documentId: string;
   documentNumber: string;
   date: string;
+  dueDate: string | null;
   shopId: string;
   total: string;
   open: string;
