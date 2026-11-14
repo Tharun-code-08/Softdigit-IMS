@@ -13,6 +13,10 @@ const KEEP_ADMIN_EMAILS = ['admin@retailims.com'];
  * Keeps roles, the default HQ shop shell, and configured admin user(s).
  */
 async function purgeBusinessData(prisma: PrismaClient) {
+  // Books first: with no active books, posted documents are deletable again (the
+  // posted-document guards only protect a company whose books are active). The
+  // ledger itself is append-only; it goes with the companies below (FK cascade).
+  await prisma.accountingSettings.deleteMany();
   await prisma.creditNote.deleteMany();
   await prisma.customerReturnItem.deleteMany();
   await prisma.customerReturn.deleteMany();

@@ -194,6 +194,15 @@ export class AllExceptionsFilter implements ExceptionFilter {
       const raisedInsufficientStock =
         (exception.code === 'P0001' || cause.originalCode === 'P0001') &&
         `${exception.message} ${cause.message ?? ''}`.includes('INSUFFICIENT_STOCK_DB');
+      // A ledger guard in the database (posted document frozen, locked period, ...): say which, not "database error".
+      const ledger = /ACCOUNTING_([A-Z_]+): ([^\n"]+)/.exec(`${exception.message} ${cause.message ?? ''}`);
+      if (ledger) {
+        const conflict = ['POSTED_DOCUMENT', 'PERIOD_NOT_OPEN', 'NO_PERIOD', 'BEFORE_BOOKS_START', 'LEDGER_IMMUTABLE'].includes(ledger[1]);
+        return response.status(conflict ? 409 : 400).json({
+          success: false,
+          error: { code: `ACCOUNTING_${ledger[1]}`, message: ledger[2].trim(), requestId },
+        });
+      }
       if (raisedInsufficientStock) {
         return response.status(422).json({
           success: false,

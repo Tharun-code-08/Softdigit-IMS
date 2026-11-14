@@ -210,6 +210,11 @@ export class TenantBackupService {
     // This legacy implementation deletes before restoring and cannot prove
     // statutory retention or legal-hold safety for a populated target.
     const target = await this.prisma.company.findUniqueOrThrow({ where: { id: companyId } });
+    // A replace deletes and recreates invoices with new ids, which would orphan their ledger vouchers.
+    const books = await this.prisma.accountingSettings.findUnique({ where: { companyId }, select: { status: true } });
+    if (books?.status === 'ACTIVE') {
+      throw new BadRequestException('The company keeps its books in the app; a replacing restore would break the ledger and is refused');
+    }
     if (target.isActive || await this.prisma.shop.count({ where: { companyId } }) || await this.prisma.supplier.count({ where: { companyId } }) || await this.prisma.product.count({ where: { companyId } })) {
       throw new BadRequestException('Restore requires an isolated inactive and empty recovery target; active tenant replacement is prohibited');
     }
