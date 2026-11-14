@@ -169,6 +169,13 @@ describe('bills from goods receipts', () => {
 
     const rcm = await buildReceiptBillLines(hsnDb(), { companyId: 'co', shopTaxId: '29AAAAA0000A1Z5', supplierTaxId: null, reverseCharge: true, items });
     expect(rcm.totals).toMatchObject({ taxableValue: D(300), totalCgst: D(27), totalSgst: D(27), totalValue: D(300) });
+
+    // Without a GSTIN, the supplier's address says where it is: out of state is IGST.
+    const away = await buildReceiptBillLines(hsnDb(), { companyId: 'co', shopTaxId: '29AAAAA0000A1Z5', supplierTaxId: null, supplierState: 'Maharashtra', reverseCharge: true, items });
+    expect([away.supplyType, away.totals.totalIgst.toFixed(2), away.totals.totalCgst.toFixed(2)]).toEqual(['INTER_STATE', '54.00', '0.00']);
+    // A shop without a GSTIN of its own takes its GST registration's state.
+    const registered = await buildReceiptBillLines(hsnDb(), { companyId: 'co', shopTaxId: null, shopRegistrationState: '27', supplierTaxId: null, supplierState: 'Maharashtra', reverseCharge: true, items });
+    expect(registered.supplyType).toBe('INTRA_STATE');
   });
 
   it('refuses a line that is not on the receipt, a line given twice, and cess without a rate', async () => {

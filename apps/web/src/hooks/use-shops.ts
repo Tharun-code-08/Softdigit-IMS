@@ -7,6 +7,8 @@ export type Shop = {
   shopNumber: string;
   shopName: string;
   taxId?: string | null;
+  /** The shop's GST registration (GST setup): its state is the shop's when it has no GSTIN of its own. */
+  gstRegistration?: { stateCode: string } | null;
   address: string;
   contactPerson: string;
   mobile: string;

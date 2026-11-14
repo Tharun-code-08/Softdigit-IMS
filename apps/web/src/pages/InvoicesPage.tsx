@@ -31,6 +31,9 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { usePaymentTerms } from '@/hooks/accounting/use-payment-terms';
+import { useShops } from '@/hooks/use-shops';
+import { PlaceOfSupplySelect } from '@/components/sales/PlaceOfSupplySelect';
+import { defaultPlaceOfSupply, supplyTypeForPlace } from '@/lib/gst-states';
 import { fieldLabel, missingFieldsMessage, visibleCsvColumns } from '@/lib/module-field-ui';
 
 const FIELD_LABELS: Record<string, string> = { dueDate: 'Due Date', remarks: 'Remarks' };
@@ -63,6 +66,8 @@ const emptyForm = () => ({
   dueDate: '',
   paymentTermsTemplateId: '',
   remarks: '',
+  /** A GST state code chosen for the place of supply; '' follows the customer. */
+  placeOfSupply: '',
   lines: [emptyInvoiceLine()],
 });
 
@@ -96,6 +101,12 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
   const [creditProblem, setCreditProblem] = useState<string | null>(null);
   const [overrideCredit, setOverrideCredit] = useState(false);
   const debitNote = form.kind === 'DEBIT_NOTE';
+  // An invoice with its own lines is supplied where chosen, else to the customer; one for a sales order, or a
+  // debit note, is supplied where its order or invoice was.
+  const { data: shops = [] } = useShops();
+  const invoiceShop = shops.find((s) => s.id === customerShopId);
+  const ownLines = !debitNote && !linkedOrder;
+  const placeOfSupply = form.placeOfSupply || defaultPlaceOfSupply(customers.find((c) => c.id === form.customerId), invoiceShop);
   // A debit note charges on one of this customer's live invoices (not on another debit note).
   const chargeable = invoices.filter((inv) => inv.customerId === form.customerId && inv.kind !== 'DEBIT_NOTE' && inv.status !== 'VOID' && inv.status !== 'DRAFT');
 
@@ -128,6 +139,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
         // A sales order brings its own lines and total; otherwise the lines entered (the server works out GST and total).
         ...(form.salesOrderId && !debitNote ? { salesOrderId: form.salesOrderId } : { items: toInvoiceItems(form.lines) }),
         ...(debitNote ? { kind: 'DEBIT_NOTE' as const, againstInvoiceId: form.againstInvoiceId } : {}),
+        ...(ownLines && form.placeOfSupply ? { placeOfSupply: form.placeOfSupply } : {}),
         dueDate: fields.isHidden('dueDate') ? undefined : form.dueDate || undefined,
         remarks: fields.isHidden('remarks') ? undefined : form.remarks || undefined,
         paymentTermsTemplateId: form.paymentTermsTemplateId || undefined,
@@ -196,7 +208,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
           <DocumentReferenceSelect
             items={customers}
             value={form.customerId}
-            onValueChange={(customerId) => setForm((p) => ({ ...p, customerId }))}
+            onValueChange={(customerId) => setForm((p) => ({ ...p, customerId, placeOfSupply: '' }))}
             getValue={(customer) => customer.id}
             getLabel={(customer) => formatCustomerOption(customer)}
             placeholder="Select customer"
@@ -245,11 +257,22 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
               {linkedOrder.totalValue != null ? ` (${Number(linkedOrder.totalValue).toLocaleString('en-IN', { minimumFractionDigits: 2 })})` : ''}.
             </p>
           ) : (
-            <InvoiceLinesEditor
-              lines={form.lines}
-              onChange={(next) => setForm((p) => ({ ...p, lines: typeof next === 'function' ? next(p.lines) : next }))}
-              products={products}
-            />
+            <>
+              {ownLines && form.customerId ? (
+                <PlaceOfSupplySelect
+                  id="invoice-place-of-supply"
+                  value={placeOfSupply}
+                  automatic={!form.placeOfSupply}
+                  supplyType={supplyTypeForPlace(invoiceShop, placeOfSupply)}
+                  onChange={(code) => setForm((p) => ({ ...p, placeOfSupply: code }))}
+                />
+              ) : null}
+              <InvoiceLinesEditor
+                lines={form.lines}
+                onChange={(next) => setForm((p) => ({ ...p, lines: typeof next === 'function' ? next(p.lines) : next }))}
+                products={products}
+              />
+            </>
           )}
         </div>
         {!fields.isHidden('dueDate') && (

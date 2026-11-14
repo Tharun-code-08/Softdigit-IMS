@@ -27,6 +27,7 @@ import { CustomFieldFilters } from '@/components/shared/custom-field-filters';
 import { CustomFieldCells, CustomFieldHeads, CustomFieldsSection, CustomFieldValuesList } from '@/components/shared/custom-fields-section';
 import { useCustomFieldFilters, useCustomFieldForm } from '@/hooks/use-custom-fields';
 import { Input } from '@/components/ui/input';
+import { GstStateInput } from '@/components/shared/GstStateInput';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -410,8 +411,8 @@ function SupplierFormFields({
             <Input value={form.city} onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))} />
           </div>
           <div className="space-y-2">
-            <Label>State / province</Label>
-            <Input value={form.state} onChange={(e) => setForm((p) => ({ ...p, state: e.target.value }))} />
+            <Label htmlFor="supplier-state">State / province</Label>
+            <GstStateInput id="supplier-state" value={form.state} taxId={form.taxId} onChange={(state) => setForm((p) => ({ ...p, state }))} />
           </div>
           <div className="space-y-2">
             <Label>ZIP / postal code</Label>

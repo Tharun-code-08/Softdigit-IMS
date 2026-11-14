@@ -41,6 +41,8 @@ export type SalesOrder = {
   totalCess?: string | number | null;
   taxAmount?: string | number | null;
   gstSupplyType?: 'INTRA_STATE' | 'INTER_STATE';
+  /** Place of supply: the GST state code the goods go to. */
+  placeOfSupply?: string | null;
   customer?: {
     id: string;
     customerCode?: string;
@@ -77,6 +79,7 @@ export type CreateSalesOrderPayload = {
     discountAmount?: number;
   }>;
   gstSupplyType?: 'INTRA_STATE' | 'INTER_STATE';
+  placeOfSupply?: string;
 };
 
 export type UpdateSalesOrderPayload = Partial<CreateSalesOrderPayload>;

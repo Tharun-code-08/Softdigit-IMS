@@ -9,6 +9,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { CreateSalesOrderItemDto } from './create-sales-order.dto';
@@ -38,10 +39,16 @@ export class UpdateSalesOrderDto {
   @IsString()
   remarks?: string;
 
-  @ApiPropertyOptional({ enum: GstSupplyType, description: 'Auto-derived from GSTIN when omitted' })
+  @ApiPropertyOptional({ enum: GstSupplyType, description: 'Kept from the order when omitted; with a place of supply, must agree with it' })
   @IsOptional()
   @IsEnum(GstSupplyType)
   gstSupplyType?: GstSupplyType;
+
+  @ApiPropertyOptional({ example: '33', description: 'Place of supply: the GST state code the goods go to (01 to 38, or 97); kept from the order when omitted' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2)
+  placeOfSupply?: string;
 
   @ApiPropertyOptional({ type: [CreateSalesOrderItemDto] })
   @IsOptional()

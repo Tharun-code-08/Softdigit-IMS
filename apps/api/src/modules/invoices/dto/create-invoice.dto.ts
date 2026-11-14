@@ -138,6 +138,16 @@ export class CreateInvoiceDto {
   @IsUUID()
   againstInvoiceId?: string;
 
+  @ApiPropertyOptional({
+    example: '33',
+    description:
+      "Place of supply: the GST state code the goods go to (01 to 38, or 97). Defaults to the customer's GSTIN state, else the state in their address, else the shop's own; an invoice for a sales order, or a debit note, takes its order's or invoice's",
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2)
+  placeOfSupply?: string;
+
   @ApiPropertyOptional({ description: 'Go over the customer credit limit (needs accounting:approve)' })
   @IsOptional()
   @IsBoolean()

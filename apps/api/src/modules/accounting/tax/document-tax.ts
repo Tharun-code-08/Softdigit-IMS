@@ -97,15 +97,16 @@ export async function templateAccounts(db: Pick<Prisma.TransactionClient, 'taxTe
 /**
  * The template and accounts for a document: a sales or purchase document's own
  * rule, or nothing when the company has no tax rules (posting then uses the
- * default tax accounts, as before tax templates existed).
+ * default tax accounts, as before tax templates existed). A sale's place of
+ * supply is the party state its rules match on (else the party's GSTIN state).
  */
 export async function documentTaxTemplate(
   db: Db,
   shopId: string,
-  input: { kind: TaxKind; partyGstin?: string | null; supply: GstSupplyType },
+  input: { kind: TaxKind; partyGstin?: string | null; partyStateCode?: string | null; supply: GstSupplyType },
 ): Promise<{ templateId: string | null; accounts: TaxAccounts }> {
   const shop = await db.shop.findUnique({ where: { id: shopId }, select: { companyId: true } });
   if (!shop?.companyId) return { templateId: null, accounts: {} };
-  const tax = await resolveDocumentTax(db, shop.companyId, { kind: input.kind, shopId, partyGstin: input.partyGstin, supply: input.supply });
+  const tax = await resolveDocumentTax(db, shop.companyId, { kind: input.kind, shopId, partyGstin: input.partyGstin, partyStateCode: input.partyStateCode, supply: input.supply });
   return { templateId: tax.template?.id ?? null, accounts: tax.accounts };
 }

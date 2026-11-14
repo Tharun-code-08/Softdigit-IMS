@@ -64,23 +64,33 @@ export class CreditNotesService {
       if (!customer) throw new NotFoundException('Customer not found');
       let shopId = dto.shopId ?? customer.shopId;
       let invoiceTemplateId: string | null = null;
+      let invoicePlace: string | null = null;
       if (dto.invoiceId) {
-        const invoice = await tx.invoiceHeader.findUnique({ where: { id: dto.invoiceId }, select: { customerId: true, shopId: true, status: true, invoiceNumber: true, taxTemplateId: true } });
+        const invoice = await tx.invoiceHeader.findUnique({ where: { id: dto.invoiceId }, select: { customerId: true, shopId: true, status: true, invoiceNumber: true, taxTemplateId: true, placeOfSupply: true } });
         if (!invoice || invoice.customerId !== dto.customerId) throw new BadRequestException("The invoice must be this customer's");
         if (invoice.status === InvoiceStatus.VOID) throw new BadRequestException(`Invoice ${invoice.invoiceNumber} is void`);
         if (dto.shopId && dto.shopId !== invoice.shopId) throw new BadRequestException("The credit note is in the invoice's shop");
         shopId = invoice.shopId;
         invoiceTemplateId = invoice.taxTemplateId;
+        invoicePlace = invoice.placeOfSupply;
       }
       if (!shopId) throw new BadRequestException('Choose the shop');
       assertShopScope(user, shopId);
 
-      const { rows, supplyType } = await buildInvoiceLines(tx, { shopId, customerId: dto.customerId, items: dto.items });
+      // Against an invoice, credited where the invoice was supplied (an invoice from before places of supply were
+      // kept was taxed by GSTINs alone: the over-the-counter rule); without one, where the customer is.
+      const { rows, supplyType, placeOfSupply } = await buildInvoiceLines(tx, {
+        shopId,
+        customerId: dto.customerId,
+        items: dto.items,
+        placeOfSupply: invoicePlace,
+        overTheCounter: Boolean(dto.invoiceId) && !invoicePlace,
+      });
       // Against an invoice, the tax is reversed on the invoice's own tax accounts (its template, else the defaults);
       // without one, on the template the rules pick.
       const tax = dto.invoiceId
         ? { templateId: invoiceTemplateId, accounts: await templateAccounts(tx, invoiceTemplateId) }
-        : await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, supply: supplyType });
+        : await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, partyStateCode: placeOfSupply, supply: supplyType });
       const totals = totalsOf(rows);
       if (totals.totalValue.lte(0)) throw new BadRequestException('A credit note credits more than nothing');
       const creditDate = dto.creditDate ? new Date(dto.creditDate) : new Date();

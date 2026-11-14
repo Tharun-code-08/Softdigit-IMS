@@ -41,6 +41,8 @@ export type CreateInvoicePayload = {
   paymentTermsTemplateId?: string;
   /** Go over the customer's credit limit (needs accounting:approve). */
   overrideCreditLimit?: boolean;
+  /** Place of supply (a GST state code); left out, the server takes the customer's. */
+  placeOfSupply?: string;
   /** DEBIT_NOTE: a further charge on againstInvoiceId (lines required). */
   kind?: 'INVOICE' | 'DEBIT_NOTE';
   againstInvoiceId?: string;
