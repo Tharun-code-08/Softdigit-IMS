@@ -9,12 +9,12 @@ describe('StoreClosingService', () => {
       },
       paymentReceipt: { findMany: jest.fn().mockResolvedValue([{ method: 'CASH', amount: 50 }]) },
     };
-    const service = new StoreClosingService(prisma, {} as any);
+    const service = new StoreClosingService(prisma, {} as any, { post: jest.fn().mockResolvedValue(null) } as never);
     await expect(service.submit(user, 'close1', { actualCash: 1 } as any)).rejects.toThrow('discrepancy reason');
   });
 
   it('prevents non-admin approval', async () => {
-    const service = new StoreClosingService({} as any, {} as any);
+    const service = new StoreClosingService({} as any, {} as any, { post: jest.fn().mockResolvedValue(null) } as never);
     await expect(service.approve(user, 'close1')).rejects.toThrow('Only an owner or admin');
   });
 });
