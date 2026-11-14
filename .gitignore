@@ -56,5 +56,8 @@ Thumbs.db
 *.temp
 .*-backup-*/
 
+# Packaged desktop installers and verification screenshots
+desktop-build/
+
 # Local validation builds (never deployed)
 apps/api/.validation-build/
