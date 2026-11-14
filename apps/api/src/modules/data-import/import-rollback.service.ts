@@ -7,6 +7,8 @@ import { CostingService } from '../stock/costing.service';
 import { StockService } from '../stock/stock.service';
 import { chunks, type ImportJobOptions } from './import-context.service';
 import { COMPLETED_STATUSES } from './import-state';
+import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { importedStockLines } from './import-stock-voucher';
 
 type Db = Prisma.TransactionClient | PrismaService;
 
@@ -89,6 +91,7 @@ export class ImportRollbackService {
     private readonly costing: CostingService,
     private readonly ledger: OpeningBalanceLedgerService,
     private readonly audit: AuditService,
+    private readonly vouchers: DocumentVoucherService,
   ) {}
 
   private async links(db: Db, jobId: string, entityType: string) {
@@ -389,6 +392,21 @@ export class ImportRollbackService {
       value = value.add(entry.value ?? 0);
     }
     await this.markReversed(tx, job.id, 'StockLedger', [], reversal);
+    // Books active: undo the import's stock voucher (dated today); an import from before the books is undone
+    // against the opening balance instead (Dr Stock Adjustment / Cr Stock In Hand).
+    const imported = links.map((l) => byId.get(l.entityId)).filter((e): e is NonNullable<typeof e> => Boolean(e));
+    if (imported.length) {
+      await this.vouchers.reverseOrMirror(tx, {
+        shopId: imported[0].shopId,
+        sourceType: 'DATA_IMPORT',
+        sourceId: job.id,
+        originalEvent: 'OPENING_STOCK',
+        event: 'ROLLBACK',
+        description: `Rollback of opening stock import ${job.id.slice(0, 8)}`,
+        createdById: actorId,
+        lines: importedStockLines(imported),
+      });
+    }
     // The import's net effect on the ledger is now zero.
     const net = await tx.stockLedger.aggregate({ where: { OR: [{ idempotencyKey: { startsWith: `import:${job.id}:` } }, { idempotencyKey: { startsWith: `import-reversal:${job.id}:` } }] }, _sum: { inQty: true, outQty: true } });
     if (!(net._sum.inQty ?? new Prisma.Decimal(0)).eq(net._sum.outQty ?? new Prisma.Decimal(0))) {
