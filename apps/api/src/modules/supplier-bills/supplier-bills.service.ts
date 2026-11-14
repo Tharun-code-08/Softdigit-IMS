@@ -102,7 +102,8 @@ export class SupplierBillsService {
         purchaseOrder: true,
         goodsReceipt: true,
         items: { include: { product: true } },
-        payments: true,
+        // Reversed payments no longer count against the bill.
+        payments: { where: { reversedAt: null } },
       },
     });
     if (!bill) throw new NotFoundException('Supplier bill not found');

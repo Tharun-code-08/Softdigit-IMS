@@ -36,7 +36,7 @@ export async function buildSupplierPaymentPdfViewModel(
   // Paid total as of this payment (it and every earlier one), not today's
   // running total, so a reprint shows what was true when it was issued.
   const paidUpTo = await prisma.supplierPayment.aggregate({
-    where: { supplierBillId: bill.id, createdAt: { lte: payment.createdAt } },
+    where: { supplierBillId: bill.id, createdAt: { lte: payment.createdAt }, reversedAt: null },
     _sum: { amount: true },
   });
   const paidAfter = Number(paidUpTo._sum.amount ?? payment.amount);

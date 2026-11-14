@@ -233,3 +233,69 @@ describe('InvoicesService.create', () => {
     expect(tx.invoiceHeader.create.mock.calls[0][0].data.invoiceNumber).toBe('CUSTOM-1');
   });
 });
+
+describe('InvoicesService.voidInvoice', () => {
+  const issued = {
+    id: 'inv-1',
+    invoiceNumber: 'INV-1',
+    shopId: 's1',
+    status: InvoiceStatus.ISSUED,
+    totalValue: new Prisma.Decimal('100.00'),
+    paidValue: new Prisma.Decimal('0.00'),
+    creditedValue: new Prisma.Decimal('0.00'),
+  };
+
+  function setup(invoice: Record<string, unknown> | null = issued, counts = { eway: 0, credit: 0 }, updated = 1) {
+    const tx = {
+      invoiceHeader: {
+        findUnique: jest.fn().mockResolvedValue(invoice),
+        updateMany: jest.fn().mockResolvedValue({ count: updated }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ ...invoice, status: InvoiceStatus.VOID }),
+      },
+      ewayBill: { count: jest.fn().mockResolvedValue(counts.eway) },
+      creditNote: { count: jest.fn().mockResolvedValue(counts.credit) },
+    };
+    const audit = auditFactory();
+    const service = makeInvoicesService({ $transaction: async (fn: (t: any) => any) => fn(tx) }, audit);
+    return { service, tx, audit };
+  }
+
+  it('voids an unpaid invoice, keeping it with the reason, and audits it', async () => {
+    const { service, tx, audit } = setup();
+    const result = await service.voidInvoice(adminUser, 'inv-1', { reason: '  Wrong customer  ' });
+    expect(result.status).toBe(InvoiceStatus.VOID);
+    expect(tx.invoiceHeader.updateMany).toHaveBeenCalledWith({
+      where: { id: 'inv-1', status: InvoiceStatus.ISSUED, paidValue: issued.paidValue, creditedValue: issued.creditedValue },
+      data: expect.objectContaining({ status: InvoiceStatus.VOID, voidedById: 'user-admin', voidReason: 'Wrong customer', voidedAt: expect.any(Date) }),
+    });
+    expect(audit.logTenant.mock.calls[0][1]).toEqual(expect.objectContaining({ entityType: 'INVOICE', entityId: 'inv-1', newValues: expect.objectContaining({ status: InvoiceStatus.VOID }) }));
+  });
+
+  it('refuses a paid, partly paid or credited invoice', async () => {
+    for (const invoice of [
+      { ...issued, status: InvoiceStatus.PAID, paidValue: new Prisma.Decimal('100.00') },
+      { ...issued, status: InvoiceStatus.PARTIALLY_PAID, paidValue: new Prisma.Decimal('10.00') },
+      { ...issued, creditedValue: new Prisma.Decimal('5.00') },
+    ]) {
+      const { service, tx } = setup(invoice);
+      await expect(service.voidInvoice(adminUser, 'inv-1', { reason: 'mistake' })).rejects.toBeInstanceOf(BadRequestException);
+      expect(tx.invoiceHeader.updateMany).not.toHaveBeenCalled();
+    }
+  });
+
+  it('refuses an invoice with a live e-way bill or a credit note', async () => {
+    await expect(setup(issued, { eway: 1, credit: 0 }).service.voidInvoice(adminUser, 'inv-1', { reason: 'mistake' })).rejects.toThrow(/e-way bill/);
+    await expect(setup(issued, { eway: 0, credit: 1 }).service.voidInvoice(adminUser, 'inv-1', { reason: 'mistake' })).rejects.toThrow(/credit notes/);
+  });
+
+  it('reports an already void invoice, a missing one, and a concurrent payment', async () => {
+    await expect(setup({ ...issued, status: InvoiceStatus.VOID }).service.voidInvoice(adminUser, 'inv-1', { reason: 'mistake' })).rejects.toBeInstanceOf(ConflictException);
+    await expect(setup(null).service.voidInvoice(adminUser, 'inv-1', { reason: 'mistake' })).rejects.toBeInstanceOf(NotFoundException);
+    await expect(setup(issued, { eway: 0, credit: 0 }, 0).service.voidInvoice(adminUser, 'inv-1', { reason: 'mistake' })).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('requires a real reason', async () => {
+    const { service } = setup();
+    await expect(service.voidInvoice(adminUser, 'inv-1', { reason: '  a ' })).rejects.toBeInstanceOf(BadRequestException);
+  });
+});

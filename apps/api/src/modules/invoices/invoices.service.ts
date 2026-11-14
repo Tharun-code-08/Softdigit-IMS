@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, DocumentEmailTrigger, InvoiceStatus, Prisma, SalesOrderStatus } from '@prisma/client';
+import { AuditAction, CreditNoteStatus, DocumentEmailTrigger, EwayBillStatus, InvoiceStatus, Prisma, SalesOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
@@ -10,6 +10,7 @@ import { tryGetIdempotentResult, trySetIdempotentResult } from '../../common/uti
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateInvoiceDto } from './dto/create-invoice.dto';
+import { VoidInvoiceDto } from './dto/void-invoice.dto';
 import { SubscriptionService } from '../billing/subscription.service';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { invoiceCreatedDefaults } from '../email-notifications/email-notifications.outbound';
@@ -335,5 +336,59 @@ export class InvoicesService {
     assertShopScope(user, invoice.shopId);
     await this.subscriptions.assertFeatureForShop(invoice.shopId, 'invoices');
     return invoice;
+  }
+
+  /**
+   * Void an issued invoice that nothing has settled. The invoice is kept with
+   * status VOID and the reason; its sales order can then be invoiced again.
+   * An invoice that has been paid or credited is corrected with a credit note
+   * instead, and one with a live e-way bill needs that cancelled first.
+   */
+  async voidInvoice(user: RequestUser, id: string, dto: VoidInvoiceDto) {
+    const reason = dto.reason.trim();
+    if (reason.length < 3) throw new BadRequestException('A reason of at least 3 characters is required');
+
+    return this.prisma.$transaction(async (tx) => {
+      const invoice = await tx.invoiceHeader.findUnique({ where: { id } });
+      if (!invoice) throw new NotFoundException('Invoice not found');
+      assertShopScope(user, invoice.shopId);
+      await this.subscriptions.assertFeatureForShop(invoice.shopId, 'invoices');
+
+      if (invoice.status === InvoiceStatus.VOID) throw new ConflictException('Invoice is already void');
+      if (invoice.status !== InvoiceStatus.ISSUED || !asMoney(invoice.paidValue).eq(0) || !asMoney(invoice.creditedValue).eq(0)) {
+        throw new BadRequestException('Only an unpaid, uncredited invoice can be voided; issue a credit note instead');
+      }
+      const [liveEwayBills, liveCreditNotes] = await Promise.all([
+        tx.ewayBill.count({ where: { invoiceId: id, status: EwayBillStatus.GENERATED } }),
+        tx.creditNote.count({ where: { invoiceId: id, status: { not: CreditNoteStatus.VOID } } }),
+      ]);
+      if (liveEwayBills > 0) throw new BadRequestException('Cancel the invoice\'s e-way bill before voiding it');
+      if (liveCreditNotes > 0) throw new BadRequestException('The invoice has credit notes; it cannot be voided');
+
+      // Guarded on the state just checked, so a payment that lands meanwhile
+      // makes this fail instead of voiding a paid invoice.
+      const voided = await tx.invoiceHeader.updateMany({
+        where: { id, status: InvoiceStatus.ISSUED, paidValue: invoice.paidValue, creditedValue: invoice.creditedValue },
+        data: { status: InvoiceStatus.VOID, voidedAt: new Date(), voidedById: user.id, voidReason: reason, updatedById: user.id },
+      });
+      if (voided.count === 0) throw new ConflictException('Invoice changed while voiding; refresh and retry');
+
+      await this.audit.logTenant(
+        user,
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'INVOICE',
+          entityId: id,
+          oldValues: { status: invoice.status },
+          newValues: { status: InvoiceStatus.VOID, invoiceNumber: invoice.invoiceNumber, reason },
+        },
+        tx,
+      );
+
+      return tx.invoiceHeader.findUniqueOrThrow({
+        where: { id },
+        include: { customer: true, salesOrder: true, payments: true },
+      });
+    });
   }
 }

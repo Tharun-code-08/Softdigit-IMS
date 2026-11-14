@@ -5,6 +5,7 @@ import { RequirePermission } from '../../common/decorators/require-permission.de
 import type { RequestUser } from '../../common/types/request-user';
 import { CreateInvoiceDto } from './dto/create-invoice.dto';
 import { ListInvoicesDto } from './dto/list-invoices.dto';
+import { VoidInvoiceDto } from './dto/void-invoice.dto';
 import { InvoicesService } from './invoices.service';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { ModuleFields, ModuleFieldsWrite } from '../../common/config/module-fields.interceptor';
@@ -53,6 +54,17 @@ export class InvoicesController {
     @Query('resend') resend?: string,
   ) {
     return this.invoices.sendToCustomer(user, id, { resend: resend === 'true' });
+  }
+
+  @RequirePermission('shop:write')
+  @Post(':id/void')
+  @ApiOperation({ summary: 'Void an unpaid, uncredited invoice (kept with status VOID)' })
+  voidInvoice(
+    @CurrentUser() user: RequestUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: VoidInvoiceDto,
+  ) {
+    return this.invoices.voidInvoice(user, id, dto);
   }
 
   @RequirePermission('shop:read')

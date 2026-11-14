@@ -2000,7 +2000,7 @@ COALESCE(
         SELECT COUNT(*)::bigint as count FROM (
           SELECT c.id
           FROM customers c
-          JOIN invoice_header ih ON ih.customer_id = c.id AND ih.shop_id = ANY(${shopArray}) AND ih.status::text <> 'CANCELLED'
+          JOIN invoice_header ih ON ih.customer_id = c.id AND ih.shop_id = ANY(${shopArray}) AND ih.status::text NOT IN ('DRAFT', 'VOID')
           WHERE c.is_active = true
           ${filters.customer_name ? Prisma.sql`AND c.customer_name ILIKE ${'%' + filters.customer_name + '%'}` : Prisma.empty}
           GROUP BY c.id
@@ -2036,7 +2036,7 @@ COALESCE(
             COUNT(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < NOW() AND (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) > 0 THEN 1 END)::int as overdue_invoice_count,
             COALESCE(AVG(EXTRACT(DAY FROM NOW() - ih.invoice_date)), 0)::int as avg_payment_days
           FROM customers c
-          JOIN invoice_header ih ON ih.customer_id = c.id AND ih.shop_id = ANY(${shopArray}) AND ih.status::text <> 'CANCELLED'
+          JOIN invoice_header ih ON ih.customer_id = c.id AND ih.shop_id = ANY(${shopArray}) AND ih.status::text NOT IN ('DRAFT', 'VOID')
           WHERE c.is_active = true
           ${filters.customer_name ? Prisma.sql`AND c.customer_name ILIKE ${'%' + filters.customer_name + '%'}` : Prisma.empty}
           GROUP BY c.id, c.customer_name
@@ -2071,7 +2071,7 @@ COALESCE(
             SUM(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < NOW() THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as overdue_amount,
             COALESCE(AVG(EXTRACT(DAY FROM NOW() - ih.invoice_date)), 0)::int as avg_payment_days
           FROM customers c
-          JOIN invoice_header ih ON ih.customer_id = c.id AND ih.shop_id = ANY(${shopArray}) AND ih.status::text <> 'CANCELLED'
+          JOIN invoice_header ih ON ih.customer_id = c.id AND ih.shop_id = ANY(${shopArray}) AND ih.status::text NOT IN ('DRAFT', 'VOID')
           WHERE c.is_active = true
           GROUP BY c.id
           HAVING SUM(ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) > 0
