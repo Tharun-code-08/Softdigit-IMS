@@ -34,6 +34,9 @@ import { CollectionsController } from './collections/collections.controller';
 import { CollectionsService } from './collections/collections.service';
 import { StatementsModule } from '../statements/statements.module';
 import { InvoicesModule } from '../invoices/invoices.module';
+import { TaxController } from './tax/tax.controller';
+import { TaxMastersService } from './tax/tax-masters.service';
+import { TaxResolverService } from './tax/tax-resolver.service';
 import { LateFeesController } from './collections/late-fees.controller';
 import { LateFeesService } from './collections/late-fees.service';
 import { PaymentOrdersController } from './payment-entries/payment-orders.controller';
@@ -58,6 +61,7 @@ import { TermsService } from './terms/terms.service';
     CollectionsController,
     LateFeesController,
     PaymentOrdersController,
+    TaxController,
   ],
   providers: [
     PaymentEntryService,
@@ -65,6 +69,8 @@ import { TermsService } from './terms/terms.service';
     CollectionsService,
     LateFeesService,
     PaymentOrdersService,
+    TaxMastersService,
+    TaxResolverService,
     PaymentEntryApprovalHandler,
     OpeningBalancesService,
     LedgerHealthService,
@@ -83,7 +89,7 @@ import { TermsService } from './terms/terms.service';
     FinancialStatementsService,
     PartyReportsService,
   ],
-  exports: [AccountingStatusService, ChartOfAccountsService, FiscalYearService, AccountingPostingModule],
+  exports: [AccountingStatusService, ChartOfAccountsService, FiscalYearService, AccountingPostingModule, TaxResolverService],
 })
 export class AccountingModule implements OnModuleInit {
   constructor(

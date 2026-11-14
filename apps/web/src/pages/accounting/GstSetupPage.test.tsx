@@ -1,0 +1,132 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { GstSetupPage } from './GstSetupPage';
+
+const mutates = {
+  seed: vi.fn(),
+  registration: vi.fn(),
+  updateRegistration: vi.fn(),
+  shop: vi.fn(),
+  rate: vi.fn(),
+  hsn: vi.fn(),
+  updateHsn: vi.fn(),
+  deleteHsn: vi.fn(),
+  importHsn: vi.fn(),
+  rule: vi.fn(),
+  deleteRule: vi.fn(),
+  preview: vi.fn(),
+};
+const overview = {
+  registrations: [
+    { id: 'r-ka', gstin: '29AAACW1234K1Z5', stateCode: '29', legalName: 'Welsolved Pvt Ltd', tradeName: null, registrationType: 'REGULAR', isDefault: true, isActive: true, shops: [{ id: 's1', name: 'Main Store' }] },
+    { id: 'r-tn', gstin: '33AAACW1234K1Z1', stateCode: '33', legalName: null, tradeName: null, registrationType: 'REGULAR', isDefault: false, isActive: true, shops: [] },
+  ],
+  shops: [
+    { id: 's1', shopName: 'Main Store', taxId: '29AAACW1234K1Z5', gstRegistrationId: 'r-ka' },
+    { id: 's2', shopName: 'Chennai', taxId: null, gstRegistrationId: null },
+  ],
+  itemTaxTemplates: [
+    { id: 't3', name: 'GST 3%', gstRate: '3', cessRate: '0', cessPerUnit: '0', isActive: true, hsnCodes: 1 },
+    { id: 't28', name: 'GST 28% + cess', gstRate: '28', cessRate: '12', cessPerUnit: '100', isActive: true, hsnCodes: 0 },
+  ],
+  hsnCodes: [{ id: 'h1', code: '7113', description: 'Jewellery', isService: false, itemTaxTemplateId: 't3', itemTaxTemplateName: 'GST 3%' }],
+  categories: [{ id: 'c1', name: 'In-State', description: null }],
+  templates: [
+    { id: 'out-in', name: 'Output GST In-State', kind: 'SALES', categoryName: 'In-State', isActive: true, components: [{ component: 'CGST', accountId: 'a1', accountName: '2131 Output Tax CGST' }] },
+    { id: 'in-in', name: 'Input GST In-State', kind: 'PURCHASE', categoryName: 'In-State', isActive: true, components: [{ component: 'CGST', accountId: 'a2', accountName: '1171 Input Tax CGST' }] },
+  ],
+  rules: [{ id: 'rule1', kind: 'SALES', priority: 10, supply: 'INTRA_STATE', partyRegistered: 'ANY', partyStateCode: null, registrationGstin: null, templateName: 'Output GST In-State', categoryName: 'In-State', isActive: true }],
+};
+vi.mock('@/hooks/accounting/use-gst', () => ({
+  ALLOWED_GST_RATES: [0, 0.25, 3, 5, 12, 18, 28, 40],
+  useGstOverview: () => ({ data: overview, isLoading: false }),
+  useSeedGstDefaults: () => ({ mutate: mutates.seed, isPending: false }),
+  useCreateRegistration: () => ({ mutate: mutates.registration, isPending: false }),
+  useUpdateRegistration: () => ({ mutate: mutates.updateRegistration, isPending: false }),
+  useSetShopRegistration: () => ({ mutate: mutates.shop, isPending: false }),
+  useCreateItemTaxTemplate: () => ({ mutate: mutates.rate, isPending: false }),
+  useCreateHsn: () => ({ mutate: mutates.hsn, isPending: false }),
+  useUpdateHsn: () => ({ mutate: mutates.updateHsn, isPending: false }),
+  useDeleteHsn: () => ({ mutate: mutates.deleteHsn, isPending: false }),
+  useImportHsn: () => ({ mutate: mutates.importHsn, isPending: false }),
+  useCreateRule: () => ({ mutate: mutates.rule, isPending: false }),
+  useDeleteRule: () => ({ mutate: mutates.deleteRule, isPending: false }),
+  useTaxPreview: () => ({ mutate: mutates.preview, isPending: false }),
+}));
+vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
+vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
+vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1' } }) }));
+vi.mock('@/lib/permissions', () => ({ hasPermission: () => true }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+const renderPage = () =>
+  render(
+    <MemoryRouter>
+      <GstSetupPage />
+    </MemoryRouter>,
+  );
+
+describe('GstSetupPage', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('adds a GSTIN, links a shop to one, and makes another the default', () => {
+    renderPage();
+    expect(screen.getByTestId('gst-registrations')).toHaveTextContent('Main Store');
+    const form = screen.getByTestId('add-registration');
+    const add = within(form).getByRole('button', { name: 'Add GSTIN' });
+    fireEvent.change(within(form).getByLabelText('New GSTIN'), { target: { value: '27aaacw1234k1z9' } });
+    fireEvent.change(within(form).getByLabelText('Legal name'), { target: { value: 'Welsolved Mumbai' } });
+    fireEvent.click(add);
+    expect(mutates.registration).toHaveBeenCalledWith({ gstin: '27AAACW1234K1Z9', legalName: 'Welsolved Mumbai', registrationType: 'REGULAR' }, expect.anything());
+    fireEvent.change(screen.getByLabelText('GSTIN for Chennai'), { target: { value: 'r-tn' } });
+    expect(mutates.shop).toHaveBeenCalledWith({ shopId: 's2', gstRegistrationId: 'r-tn' }, expect.anything());
+    fireEvent.click(within(screen.getByTestId('gst-registrations')).getByRole('button', { name: 'Make default' }));
+    expect(mutates.updateRegistration).toHaveBeenCalledWith({ id: 'r-tn', isDefault: true }, expect.anything());
+  });
+
+  it('adds a rate with cess, an HSN code at a rate, and imports codes from products', () => {
+    renderPage();
+    expect(screen.getByTestId('gst-rates')).toHaveTextContent('GST 28% + cess');
+    const rate = screen.getByTestId('add-rate');
+    fireEvent.change(within(rate).getByLabelText('Rate name'), { target: { value: 'GST 28% + 15% cess' } });
+    fireEvent.change(within(rate).getByLabelText('GST rate'), { target: { value: '28' } });
+    fireEvent.change(within(rate).getByLabelText('Cess rate'), { target: { value: '15' } });
+    fireEvent.click(within(rate).getByRole('button', { name: 'Add rate' }));
+    expect(mutates.rate).toHaveBeenCalledWith({ name: 'GST 28% + 15% cess', gstRate: 28, cessRate: 15, cessPerUnit: undefined }, expect.anything());
+
+    const hsn = screen.getByTestId('add-hsn');
+    fireEvent.change(within(hsn).getByLabelText('New HSN code'), { target: { value: '8703a' } });
+    fireEvent.change(within(hsn).getByLabelText('HSN rate'), { target: { value: 't28' } });
+    fireEvent.click(within(hsn).getByRole('button', { name: 'Add code' }));
+    expect(mutates.hsn).toHaveBeenCalledWith({ code: '8703', description: undefined, itemTaxTemplateId: 't28' }, expect.anything());
+    fireEvent.change(screen.getByLabelText('Rate for 7113'), { target: { value: '' } });
+    expect(mutates.updateHsn).toHaveBeenCalledWith({ id: 'h1', itemTaxTemplateId: null }, expect.anything());
+    fireEvent.click(screen.getByRole('button', { name: 'Add codes from products' }));
+    expect(mutates.importHsn).toHaveBeenCalled();
+  });
+
+  it('adds a rule with only templates of its kind, and previews the tax', () => {
+    renderPage();
+    const form = screen.getByTestId('add-rule');
+    const template = within(form).getByLabelText('Rule template');
+    expect(within(template).queryByText('Input GST In-State')).toBeNull();
+    fireEvent.change(within(form).getByLabelText('Rule party'), { target: { value: 'UNREGISTERED' } });
+    fireEvent.change(template, { target: { value: 'out-in' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Add rule' }));
+    expect(mutates.rule).toHaveBeenCalledWith(
+      { kind: 'SALES', priority: 5, supply: 'ANY', partyRegistered: 'UNREGISTERED', partyStateCode: null, taxTemplateId: 'out-in' },
+      expect.anything(),
+    );
+
+    const preview = screen.getByTestId('gst-preview-form');
+    fireEvent.change(within(preview).getByLabelText('Preview party state'), { target: { value: '33' } });
+    fireEvent.change(within(preview).getByLabelText('Preview HSN'), { target: { value: '7113' } });
+    fireEvent.change(within(preview).getByLabelText('Preview price'), { target: { value: '100000' } });
+    fireEvent.click(within(preview).getByRole('button', { name: 'Work out the tax' }));
+    expect(mutates.preview).toHaveBeenCalledWith(
+      { kind: 'SALES', shopId: 's1', partyGstin: undefined, partyStateCode: '33', lines: [{ hsnCode: '7113', quantity: 1, unitPrice: 100000 }] },
+      expect.anything(),
+    );
+  });
+});
