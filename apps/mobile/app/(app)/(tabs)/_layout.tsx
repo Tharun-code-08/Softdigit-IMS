@@ -6,6 +6,7 @@ import { useAuthStore } from '@/store/authStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { hasPermission } from '@/lib/permissions';
 import { colors } from '@/theme';
+import { FloatingTabBar, type TabBarProps } from '@/components/FloatingTabBar';
 
 export default function TabsLayout() {
   const user = useAuthStore((s) => s.user);
@@ -18,6 +19,7 @@ export default function TabsLayout() {
 
   return (
     <Tabs
+      tabBar={(props: TabBarProps) => <FloatingTabBar {...props} />}
       screenOptions={{
         headerStyle: { backgroundColor: colors.card },
         headerTintColor: colors.text,
@@ -41,7 +43,9 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: 'Home',
-          tabBarIcon: ({ color, size }) => <Ionicons name="home-outline" size={size} color={color} />,
+          // Home draws its own greeting header.
+          headerShown: false,
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'home' : 'home-outline'} size={size} color={color} />,
         }}
       />
       <Tabs.Screen
@@ -50,7 +54,7 @@ export default function TabsLayout() {
           headerShown: false,
           title: 'Products',
           href: showProducts ? undefined : null,
-          tabBarIcon: ({ color, size }) => <Ionicons name="cube-outline" size={size} color={color} />,
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'cube' : 'cube-outline'} size={size} color={color} />,
         }}
       />
       <Tabs.Screen
@@ -59,14 +63,14 @@ export default function TabsLayout() {
           headerShown: false,
           title: 'Issues',
           href: showGi ? undefined : null,
-          tabBarIcon: ({ color, size }) => <Ionicons name="exit-outline" size={size} color={color} />,
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'exit' : 'exit-outline'} size={size} color={color} />,
         }}
       />
       <Tabs.Screen
         name="notifications"
         options={{
           title: 'Notifications',
-          tabBarIcon: ({ color, size }) => <Ionicons name="notifications-outline" size={size} color={color} />,
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'notifications' : 'notifications-outline'} size={size} color={color} />,
           tabBarBadge: unreadCount > 0 ? unreadCount : undefined,
         }}
       />
@@ -75,7 +79,7 @@ export default function TabsLayout() {
         options={{
           title: 'Alerts',
           href: showAlerts ? undefined : null,
-          tabBarIcon: ({ color, size }) => <Ionicons name="alert-circle-outline" size={size} color={color} />,
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'alert-circle' : 'alert-circle-outline'} size={size} color={color} />,
         }}
       />
     </Tabs>
