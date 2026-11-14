@@ -21,6 +21,11 @@ export type DashboardSummary = {
   transactionsPriorPeriod: number;
   /** Last six months, oldest first. */
   monthlyMovement: Array<{ month: string; receipts: number; issues: number }>;
+  /** Product count per category. */
+  categoryBreakdown: Array<{ category: string; count: number }>;
+  /** Products with the highest stock value. */
+  topProducts: Array<{ id: string; productCode: string; description: string; stockValue: number; currentStock: number }>;
+  recentGoodsReceipts: Array<{ id: string; grNumber: string; grDate: string; supplier?: string; totalValue?: number; status: string }>;
   lowStockProducts: Array<{
     id: string;
     productCode: string;
@@ -51,6 +56,9 @@ const EMPTY: DashboardSummary = {
   pendingSO: 0,
   transactionsPriorPeriod: 0,
   monthlyMovement: [],
+  categoryBreakdown: [],
+  topProducts: [],
+  recentGoodsReceipts: [],
   lowStockProducts: [],
   recentGoodsIssues: [],
 };
@@ -85,6 +93,24 @@ function normalizeSummary(raw: unknown): DashboardSummary {
           receipts: Number(m.receipts ?? 0) || 0,
           issues: Number(m.issues ?? 0) || 0,
         }))
+      : [],
+    categoryBreakdown: Array.isArray(o.categoryBreakdown)
+      ? (o.categoryBreakdown as Record<string, unknown>[]).map((c) => ({
+          category: String(c.category ?? 'Uncategorised') || 'Uncategorised',
+          count: Number(c.count ?? 0) || 0,
+        }))
+      : [],
+    topProducts: Array.isArray(o.topProducts)
+      ? (o.topProducts as Record<string, unknown>[]).map((t) => ({
+          id: String(t.id ?? ''),
+          productCode: String(t.productCode ?? ''),
+          description: String(t.description ?? ''),
+          stockValue: Number(t.stockValue ?? 0) || 0,
+          currentStock: Number(t.currentStock ?? 0) || 0,
+        }))
+      : [],
+    recentGoodsReceipts: Array.isArray(o.recentGoodsReceipts)
+      ? (o.recentGoodsReceipts as DashboardSummary['recentGoodsReceipts'])
       : [],
     lowStockProducts: Array.isArray(o.lowStockProducts)
       ? (o.lowStockProducts as DashboardSummary['lowStockProducts'])

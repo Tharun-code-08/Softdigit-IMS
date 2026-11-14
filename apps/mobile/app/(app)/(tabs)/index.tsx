@@ -1,11 +1,14 @@
+import { useMemo } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Link, router, type Href } from 'expo-router';
+import { Link, router, useNavigation, type Href } from 'expo-router';
+import { DrawerActions } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '@/store/authStore';
 import { useDashboard, type DashboardSummary } from '@/hooks/use-dashboard';
 import { hasPermission } from '@/lib/permissions';
-import { PermissionGate } from '@/components/PermissionGate';
-import { Badge, Card, EmptyState, IconCircle, KpiTile, ListRow, Screen, type Tone } from '@/components/ui';
+import { Card, EmptyState, IconCircle, KpiTile, ListRow, Screen, type Tone } from '@/components/ui';
+import { ColumnChart, DonutChart, HBarChart } from '@/components/charts';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { StatusBadge } from '@/components/StatusBadge';
 import { haptics } from '@/lib/haptics';
@@ -26,51 +29,99 @@ const QUICK_ACTIONS: QuickAction[] = [
   { label: 'Transfer', icon: 'swap-horizontal-outline', tone: 'primary', route: '/stock-transfers/new', permission: 'stock_transfer:create' },
 ];
 
-function greeting(now = new Date()): string {
-  const h = now.getHours();
-  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-}
+/** Whole rupees with Indian grouping, for compact chart labels. */
+const rupees = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
 
 export default function HomeScreen() {
   const user = useAuthStore((s) => s.user);
+  const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const query = useDashboard();
   const canViewReports = hasPermission(user, 'report:view');
   const data = query.data;
   const actions = QUICK_ACTIONS.filter((a) => hasPermission(user, a.permission));
   const firstName = user?.name?.split(' ')[0] ?? 'there';
+  const activity = useMemo(() => recentActivity(data), [data]);
 
   return (
     <Screen style={styles.screen}>
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.base }]}
         refreshControl={<RefreshControl refreshing={query.isFetching} onRefresh={query.onRefresh} tintColor={colors.primary} />}
       >
-        {/* Brand header with the headline number. */}
-        <View style={styles.hero}>
-          <Text style={styles.heroGreeting}>{`${greeting()}, ${firstName}`}</Text>
-          <View style={styles.heroShopRow}>
-            <Ionicons name="business-outline" size={14} color={colors.onPrimary} style={styles.heroDim} />
-            <Text style={[styles.heroMeta, styles.heroDim]}>{user?.shop?.shopName ?? 'Warehouse'}</Text>
+        {/* Greeting with the menu behind the avatar, as in the references. */}
+        <View style={styles.header}>
+          <View style={styles.headerText}>
+            <Text style={styles.hello}>Hello,</Text>
+            <Text style={styles.name} numberOfLines={1}>
+              {firstName}
+            </Text>
+            <Text style={styles.subtitle}>Here is your stock today.</Text>
           </View>
-          {canViewReports && data ? (
-            <>
-              <Text style={[styles.heroLabel, styles.heroDim]}>Stock value</Text>
-              <Text style={styles.heroValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-                {formatCurrency(data.totalStockValue)}
-              </Text>
-              <Text style={[styles.heroMeta, styles.heroDim]}>
-                {`${data.totalProducts} products · ${data.totalWarehouses} warehouse${data.totalWarehouses === 1 ? '' : 's'}`}
-                {query.lastUpdated ? ` · updated ${formatTimeAgo(query.lastUpdated)}` : ''}
-              </Text>
-            </>
-          ) : null}
-          {query.isDirty ? (
-            <Pressable onPress={() => void query.onRefresh()} style={styles.heroPill} accessibilityRole="button">
-              <Ionicons name="refresh" size={14} color={colors.onPrimary} />
-              <Text style={styles.heroPillText}>New activity — tap to refresh</Text>
-            </Pressable>
-          ) : null}
+          <Pressable
+            onPress={() => navigation.dispatch(DrawerActions.openDrawer())}
+            style={({ pressed }) => [styles.avatarButton, pressed && styles.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel="Open navigation menu"
+          >
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>{firstName.charAt(0).toUpperCase()}</Text>
+            </View>
+            <Ionicons name="grid-outline" size={16} color={colors.text} />
+          </Pressable>
         </View>
+
+        <Pressable
+          onPress={() => router.push('/search' as Href)}
+          style={({ pressed }) => [styles.search, pressed && styles.searchPressed]}
+          accessibilityRole="search"
+          accessibilityLabel="Search products, customers and suppliers"
+        >
+          <Text style={styles.searchText}>Search products, customers…</Text>
+          <Ionicons name="search" size={18} color={colors.muted} />
+        </Pressable>
+
+        {canViewReports && data ? (
+          <View style={styles.hero}>
+            <View style={styles.heroTop}>
+              <View style={styles.heroChip}>
+                <View style={styles.heroDot} />
+                <Text style={styles.heroChipText}>Overview</Text>
+              </View>
+              <Text style={styles.heroDate}>{formatDate(new Date().toISOString())}</Text>
+            </View>
+            <Text style={styles.heroHeadline}>
+              {'Stock worth '}
+              <Text style={styles.heroHighlight}>{formatCurrency(data.totalStockValue)}</Text>
+              {` across ${data.totalProducts} products`}
+            </Text>
+            <Link href="/reports" asChild>
+              <Pressable hitSlop={8} accessibilityRole="link" style={styles.heroLink}>
+                <Text style={styles.heroLinkText}>See reports</Text>
+                <Ionicons name="chevron-forward" size={14} color="#FFFFFF" />
+              </Pressable>
+            </Link>
+          </View>
+        ) : null}
+
+        {canViewReports && data && data.monthlyMovement.length > 0 ? (
+          <View style={styles.grid}>
+            <TrendCard
+              label="Goods issued"
+              icon="exit-outline"
+              tone="warning"
+              months={data.monthlyMovement.map((m) => m.issues)}
+              onPress={() => router.push('/goods-issues' as Href)}
+            />
+            <TrendCard
+              label="Goods received"
+              icon="enter-outline"
+              tone="success"
+              months={data.monthlyMovement.map((m) => m.receipts)}
+              onPress={() => router.push('/goods-receipts' as Href)}
+            />
+          </View>
+        ) : null}
 
         {actions.length > 0 ? (
           <View style={styles.actions}>
@@ -144,167 +195,252 @@ export default function HomeScreen() {
               />
             </View>
 
-            {data.monthlyMovement.length > 0 ? <MovementChart months={data.monthlyMovement} /> : null}
+            {data.categoryBreakdown.length > 0 ? (
+              <Card style={styles.chartCard}>
+                <CardTitle title="Products by category" subtitle="How your catalogue is spread" />
+                <DonutChart
+                  segments={data.categoryBreakdown.map((c) => ({ label: c.category, value: c.count }))}
+                  centerLabel="Products"
+                  centerValue={String(data.totalProducts)}
+                />
+              </Card>
+            ) : null}
 
-            <SectionTitle title="Low stock" action={data.lowStockProducts.length > 0 ? { label: 'See all', href: '/alerts' } : undefined} />
-            {data.lowStockProducts.length === 0 ? (
-              <Card style={styles.okCard}>
-                <IconCircle name="checkmark-circle-outline" tone="success" size={36} />
-                <Text style={styles.okText}>Every product is above its minimum level.</Text>
+            {data.topProducts.length > 0 ? (
+              <Card style={styles.chartCard}>
+                <CardTitle title="Top stock value" subtitle="Where most of your money sits" />
+                <HBarChart
+                  items={data.topProducts.slice(0, 5).map((p) => ({
+                    label: p.productCode,
+                    sublabel: `${p.currentStock} in stock`,
+                    value: p.stockValue,
+                  }))}
+                  format={rupees}
+                />
+              </Card>
+            ) : null}
+
+            {data.monthlyMovement.length > 0 ? (
+              <Card style={styles.chartCard}>
+                <CardTitle title="Stock movement" subtitle="Documents posted per month" />
+                <ColumnChart
+                  periods={data.monthlyMovement.map((m) => m.month.slice(0, 3))}
+                  series={[
+                    { label: 'Receipts', color: colors.chart1, values: data.monthlyMovement.map((m) => m.receipts) },
+                    { label: 'Issues', color: colors.chart3, values: data.monthlyMovement.map((m) => m.issues) },
+                  ]}
+                />
+              </Card>
+            ) : null}
+
+            <SectionTitle title="Recent activity" />
+            {activity.length === 0 ? (
+              <Card>
+                <Text style={styles.muted}>No receipts or issues yet.</Text>
               </Card>
             ) : (
               <View style={styles.listCard}>
-                {data.lowStockProducts.slice(0, 5).map((p) => (
-                  <Link key={p.id} href={`/products/${p.id}`} asChild>
+                {activity.map((a) => (
+                  <Link key={a.key} href={a.href as Href} asChild>
                     <ListRow
-                      left={<IconCircle name="cube-outline" tone="danger" size={36} />}
-                      title={p.productCode}
-                      subtitle={p.description}
-                      right={<Badge label={stockLabel(p)} tone="danger" />}
+                      left={<IconCircle name={a.icon} tone={a.tone} size={40} />}
+                      title={a.title}
+                      subtitle={a.subtitle}
+                      right={<StatusBadge status={a.status} />}
                     />
                   </Link>
                 ))}
               </View>
             )}
-
-            <PermissionGate permission="goods_issue:read">
-              <SectionTitle title="Recent goods issues" action={{ label: 'See all', href: '/goods-issues' }} />
-              {data.recentGoodsIssues.length === 0 ? (
-                <Card>
-                  <Text style={styles.okText}>No goods issues yet.</Text>
-                </Card>
-              ) : (
-                <View style={styles.listCard}>
-                  {/* Newest first; the API returns them oldest first. */}
-                  {[...data.recentGoodsIssues]
-                    .sort((a, b) => b.giNumber.localeCompare(a.giNumber))
-                    .slice(0, 5)
-                    .map((gi) => (
-                      <Link key={gi.id} href={`/goods-issues/${gi.id}`} asChild>
-                        <ListRow
-                          left={<IconCircle name="exit-outline" tone="warning" size={36} />}
-                          title={gi.giNumber}
-                          subtitle={[formatDate(gi.giDate), gi.issueReason ?? gi.shop?.shopName].filter(Boolean).join(' · ')}
-                          right={<StatusBadge status={gi.status} />}
-                        />
-                      </Link>
-                    ))}
-                </View>
-              )}
-            </PermissionGate>
           </>
         )}
       </ScrollView>
+      {/* Solid strip behind the status bar so scrolled content never collides with the clock. */}
+      <View pointerEvents="none" style={[styles.statusShade, { height: insets.top }]} />
     </Screen>
   );
 }
 
-function stockLabel(p: DashboardSummary['lowStockProducts'][number]): string {
-  const current = p.currentStock ?? 0;
-  return p.minStockLevel != null ? `${current} / min ${p.minStockLevel}` : `${current} left`;
+/** This month's count with the change from last month. */
+function TrendCard({
+  label,
+  icon,
+  tone,
+  months,
+  onPress,
+}: {
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  tone: Tone;
+  months: number[];
+  onPress: () => void;
+}) {
+  const current = months[months.length - 1] ?? 0;
+  const previous = months[months.length - 2] ?? 0;
+  const change = previous > 0 ? Math.round(((current - previous) / previous) * 100) : null;
+  const up = change == null ? current > 0 : change >= 0;
+  const trendText =
+    change == null ? (current > 0 ? 'New this month' : 'None yet this month') : `${change >= 0 ? '+' : ''}${change}% from last month`;
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.trendCard, pressed && styles.actionPressed]}
+      accessibilityRole="button"
+      accessibilityLabel={`${label} this month: ${current}. ${trendText}`}
+    >
+      <View style={styles.trendHeader}>
+        <IconCircle name={icon} tone={tone} size={30} />
+        <Text style={styles.trendLabel} numberOfLines={1}>
+          {label}
+        </Text>
+      </View>
+      <Text style={styles.trendValue}>{current}</Text>
+      <View style={styles.trendRow}>
+        <Ionicons
+          name={up ? 'trending-up' : 'trending-down'}
+          size={14}
+          color={current === 0 && change == null ? colors.muted : up ? colors.success : colors.danger}
+        />
+        <Text style={styles.trendText} numberOfLines={1}>
+          {trendText}
+        </Text>
+      </View>
+    </Pressable>
+  );
 }
 
-function SectionTitle({ title, action }: { title: string; action?: { label: string; href: string } }) {
+function CardTitle({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
-    <View style={styles.sectionRow}>
-      <Text style={styles.sectionTitle} accessibilityRole="header">
+    <View style={styles.cardTitleWrap}>
+      <Text style={styles.cardTitle} accessibilityRole="header">
         {title}
       </Text>
-      {action ? (
-        <Link href={action.href as Href} asChild>
-          <Pressable hitSlop={8} accessibilityRole="link">
-            <Text style={styles.sectionAction}>{action.label}</Text>
-          </Pressable>
-        </Link>
-      ) : null}
+      {subtitle ? <Text style={styles.cardSubtitle}>{subtitle}</Text> : null}
     </View>
   );
 }
 
-/** Six months of receipts vs issues as paired bars (no chart library needed). */
-function MovementChart({ months }: { months: DashboardSummary['monthlyMovement'] }) {
-  const max = Math.max(1, ...months.flatMap((m) => [m.receipts, m.issues]));
-  const total = months.reduce((sum, m) => sum + m.receipts + m.issues, 0);
+function SectionTitle({ title }: { title: string }) {
   return (
-    <Card style={styles.chartCard}>
-      <View style={styles.chartHeader}>
-        <Text style={styles.chartTitle}>Stock movement</Text>
-        <View style={styles.legend}>
-          <View style={[styles.legendDot, { backgroundColor: colors.success }]} />
-          <Text style={styles.legendText}>Receipts</Text>
-          <View style={[styles.legendDot, { backgroundColor: colors.warning }]} />
-          <Text style={styles.legendText}>Issues</Text>
-        </View>
-      </View>
-      <View
-        style={styles.chart}
-        accessible
-        accessibilityLabel={`Stock movement, last ${months.length} months: ${months
-          .map((m) => `${m.month}, ${m.receipts} receipts and ${m.issues} issues`)
-          .join('; ')}`}
-      >
-        {months.map((m) => (
-          <View key={m.month} style={styles.chartColumn}>
-            <View style={styles.chartBars}>
-              <View style={[styles.bar, { height: barHeight(m.receipts, max), backgroundColor: colors.success }]} />
-              <View style={[styles.bar, { height: barHeight(m.issues, max), backgroundColor: colors.warning }]} />
-            </View>
-            <Text style={styles.chartLabel}>{m.month.slice(0, 3)}</Text>
-          </View>
-        ))}
-      </View>
-      {total === 0 ? <Text style={styles.chartEmpty}>No receipts or issues in the last six months.</Text> : null}
-    </Card>
+    <Text style={styles.sectionTitle} accessibilityRole="header">
+      {title}
+    </Text>
   );
 }
 
-/** Bar height as a percentage; zero draws nothing, any value stays visible. */
-function barHeight(value: number, max: number): `${number}%` | 0 {
-  return value > 0 ? `${Math.max(4, (value / max) * 100)}%` : 0;
-}
+type Activity = {
+  key: string;
+  href: string;
+  title: string;
+  subtitle: string;
+  status: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  tone: Tone;
+  date: string;
+};
 
-function formatTimeAgo(timestamp: number): string {
-  const seconds = Math.floor((Date.now() - timestamp) / 1000);
-  const minutes = Math.floor(seconds / 60);
-  const hours = Math.floor(minutes / 60);
-  if (seconds < 60) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
+/** Latest receipts and issues together, newest first. */
+function recentActivity(data?: DashboardSummary): Activity[] {
+  if (!data) return [];
+  const issues: Activity[] = data.recentGoodsIssues.map((gi) => ({
+    key: `gi-${gi.id}`,
+    href: `/goods-issues/${gi.id}`,
+    title: gi.giNumber,
+    subtitle: ['Issue', formatDate(gi.giDate), gi.issueReason].filter(Boolean).join(' · '),
+    status: gi.status,
+    icon: 'exit-outline',
+    tone: 'warning',
+    date: `${gi.giDate}|${gi.giNumber}`,
+  }));
+  const receipts: Activity[] = data.recentGoodsReceipts.map((gr) => ({
+    key: `gr-${gr.id}`,
+    href: `/goods-receipts/${gr.id}`,
+    title: gr.grNumber,
+    subtitle: ['Receipt', formatDate(gr.grDate), gr.supplier].filter(Boolean).join(' · '),
+    status: gr.status,
+    icon: 'enter-outline',
+    tone: 'success',
+    date: `${gr.grDate}|${gr.grNumber}`,
+  }));
+  return [...issues, ...receipts].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
 }
 
 const styles = StyleSheet.create({
   screen: { padding: 0 },
-  content: { padding: spacing.base, paddingBottom: spacing['2xl'] },
-  hero: {
-    backgroundColor: colors.primary,
-    borderRadius: radius.xl,
-    padding: spacing.lg,
-    marginBottom: spacing.base,
-  },
-  heroGreeting: { color: colors.onPrimary, fontSize: typography.size.xl, fontWeight: '700' },
-  heroShopRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing.xs },
-  heroDim: { opacity: 0.8 },
-  heroLabel: { color: colors.onPrimary, fontSize: 13, fontWeight: '500', marginTop: spacing.lg },
-  heroValue: { color: colors.onPrimary, fontSize: 34, fontWeight: '800', letterSpacing: -0.5, marginTop: 2 },
-  heroMeta: { color: colors.onPrimary, fontSize: 13, marginTop: 2 },
-  heroPill: {
+  statusShade: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: colors.bg },
+  content: { paddingHorizontal: spacing.base, paddingBottom: spacing['2xl'] },
+  pressed: { opacity: 0.8 },
+  header: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: spacing.base },
+  headerText: { flex: 1 },
+  hello: { fontSize: typography.size['2xl'], fontWeight: '600', color: colors.text },
+  name: { fontSize: typography.size['3xl'], fontWeight: '800', color: colors.text, letterSpacing: -0.5, marginTop: -2 },
+  subtitle: { fontSize: 14, color: colors.muted, marginTop: 2 },
+  avatarButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    alignSelf: 'flex-start',
-    marginTop: spacing.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
+    padding: 4,
+    paddingRight: 10,
     borderRadius: radius.full,
-    backgroundColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  heroPillText: { color: colors.onPrimary, fontSize: 13, fontWeight: '600' },
-  actions: {
+  avatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { fontSize: 17, fontWeight: '700', color: colors.primaryText },
+  search: {
     flexDirection: 'row',
-    gap: spacing.sm,
-    marginBottom: spacing.sm,
+    alignItems: 'center',
+    minHeight: 50,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.base,
   },
+  searchPressed: { backgroundColor: colors.pressed },
+  searchText: { flex: 1, fontSize: 15, color: colors.muted },
+  hero: { backgroundColor: colors.hero, borderRadius: radius.xl, padding: spacing.lg, marginBottom: spacing.md },
+  heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  heroChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  heroDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
+  heroChipText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
+  heroDate: { color: 'rgba(255,255,255,0.7)', fontSize: 12 },
+  heroHeadline: { color: '#FFFFFF', fontSize: 22, fontWeight: '700', lineHeight: 30, marginTop: spacing.md },
+  heroHighlight: { color: colors.accent },
+  heroLink: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: spacing.md, alignSelf: 'flex-start', minHeight: 32 },
+  heroLinkText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
+  grid: { flexDirection: 'row', gap: spacing.md, marginBottom: spacing.md },
+  trendCard: {
+    flex: 1,
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 14,
+  },
+  trendHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  trendLabel: { flex: 1, fontSize: 13, fontWeight: '500', color: colors.muted },
+  trendValue: { fontSize: 30, fontWeight: '800', color: colors.text, marginTop: 10, letterSpacing: -0.5 },
+  trendRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  trendText: { flex: 1, fontSize: 12, color: colors.muted },
+  actions: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.xs },
   action: {
     flex: 1,
     alignItems: 'center',
@@ -317,44 +453,11 @@ const styles = StyleSheet.create({
   },
   actionPressed: { backgroundColor: colors.pressed, transform: [{ scale: 0.97 }] },
   actionLabel: { fontSize: 12, fontWeight: '600', color: colors.text, textAlign: 'center', paddingHorizontal: 2 },
-  grid: { flexDirection: 'row', gap: spacing.md, marginBottom: spacing.md },
-  sectionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: spacing.lg,
-    marginBottom: spacing.sm,
-  },
-  sectionTitle: { fontSize: 17, fontWeight: '700', color: colors.text },
-  sectionAction: { fontSize: 14, fontWeight: '600', color: colors.primaryText },
-  listCard: {
-    borderRadius: radius.lg,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  okCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  okText: { flex: 1, fontSize: 14, color: colors.muted },
-  chartCard: { marginTop: spacing.xs },
-  chartHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.md },
-  chartTitle: { fontSize: 15, fontWeight: '600', color: colors.text },
-  legend: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  legendDot: { width: 8, height: 8, borderRadius: 4, marginLeft: 6 },
-  legendText: { fontSize: 12, color: colors.muted },
-  chart: { flexDirection: 'row', alignItems: 'flex-end', height: 120, gap: spacing.sm },
-  chartColumn: { flex: 1, alignItems: 'center', height: '100%' },
-  chartBars: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 3,
-    width: '100%',
-    justifyContent: 'center',
-    // Baseline, so empty months read as zero rather than missing.
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  bar: { width: 9, borderRadius: 3 },
-  chartLabel: { fontSize: 11, color: colors.muted, marginTop: 6 },
-  chartEmpty: { fontSize: 12, color: colors.muted, textAlign: 'center', marginTop: spacing.sm },
+  sectionTitle: { fontSize: 18, fontWeight: '700', color: colors.text, marginTop: spacing.lg, marginBottom: spacing.sm },
+  chartCard: { padding: spacing.lg },
+  cardTitleWrap: { marginBottom: spacing.base },
+  cardTitle: { fontSize: 16, fontWeight: '700', color: colors.text },
+  cardSubtitle: { fontSize: 13, color: colors.muted, marginTop: 2 },
+  listCard: { borderRadius: radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: colors.border },
+  muted: { fontSize: 14, color: colors.muted },
 });

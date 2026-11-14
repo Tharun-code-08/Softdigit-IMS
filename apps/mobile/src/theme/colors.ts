@@ -15,7 +15,7 @@ const light = {
   primaryLight: '#ECECFB',
   primaryText: '#2D2BB8',
   onPrimary: '#FFFFFF',
-  bg: '#F4F5F9',
+  bg: '#F1F2F8',
   card: '#FFFFFF',
   cardAlt: '#F8F9FC',
   pressed: '#EEF0F6',
@@ -35,6 +35,17 @@ const light = {
   infoLight: '#DFE9FD',
   overlay: 'rgba(15, 23, 42, 0.5)',
   shadow: '#0F172A',
+  /** Deep brand surface for highlight cards. */
+  hero: '#1C1A63',
+  /** Warm accent for highlighted figures and chart series. */
+  accent: '#F5A524',
+  accentLight: '#FEF3DC',
+  chart1: '#2D2BB8',
+  chart2: '#8B89F5',
+  chart3: '#F5A524',
+  chart4: '#14B8A6',
+  chart5: '#EC4899',
+  chart6: '#38BDF8',
 } as const;
 
 type Palette = { readonly [K in keyof typeof light]: string };
@@ -65,6 +76,15 @@ const dark: Palette = {
   infoLight: '#142A4B',
   overlay: 'rgba(0, 0, 0, 0.6)',
   shadow: '#000000',
+  hero: '#22206B',
+  accent: '#FBBF24',
+  accentLight: '#3A2E12',
+  chart1: '#6461EC',
+  chart2: '#A7A5FF',
+  chart3: '#FBBF24',
+  chart4: '#2DD4BF',
+  chart5: '#F472B6',
+  chart6: '#7DD3FC',
 };
 
 export const isDark = Appearance.getColorScheme() === 'dark';
