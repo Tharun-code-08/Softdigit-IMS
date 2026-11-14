@@ -106,7 +106,7 @@ export function billLineTax(
  * into CGST + SGST or IGST. Worked out as one unit at that value, so the GST is on exactly that value,
  * with the cess per unit taken over the real quantity.
  */
-function taxOnValue(at: string, taxable: Prisma.Decimal, quantity: Prisma.Decimal, tax: ItemTax, supplyType: GstSupplyType) {
+export function taxOnValue(at: string, taxable: Prisma.Decimal, quantity: Prisma.Decimal, tax: ItemTax, supplyType: GstSupplyType) {
   const gst = forLine(at, () => productGstRateToLinePercents(Number(tax.gstRate), supplyType));
   const computed = forLine(at, () =>
     computeSalesOrderLineTotals(
@@ -358,10 +358,10 @@ type BillTaxItem = TaxedLine & { accountId: string | null; taxableValue: Prisma.
 
 type ByComponent = Record<GstComponent, Prisma.Decimal>;
 
-const INPUT_KEYS: Record<GstComponent, AccountKey> = { CGST: 'input_cgst', SGST: 'input_sgst', IGST: 'input_igst', CESS: 'input_cess' };
+export const INPUT_KEYS: Record<GstComponent, AccountKey> = { CGST: 'input_cgst', SGST: 'input_sgst', IGST: 'input_igst', CESS: 'input_cess' };
 /** Reverse charge has no cess ledgers of its own: its cess posts to the input and output cess accounts. */
-const RCM_INPUT_KEYS: Record<GstComponent, AccountKey> = { CGST: 'input_cgst_rcm', SGST: 'input_sgst_rcm', IGST: 'input_igst_rcm', CESS: 'input_cess' };
-const RCM_OUTPUT_KEYS: Record<GstComponent, AccountKey> = { CGST: 'output_cgst_rcm', SGST: 'output_sgst_rcm', IGST: 'output_igst_rcm', CESS: 'output_cess' };
+export const RCM_INPUT_KEYS: Record<GstComponent, AccountKey> = { CGST: 'input_cgst_rcm', SGST: 'input_sgst_rcm', IGST: 'input_igst_rcm', CESS: 'input_cess' };
+export const RCM_OUTPUT_KEYS: Record<GstComponent, AccountKey> = { CGST: 'output_cgst_rcm', SGST: 'output_sgst_rcm', IGST: 'output_igst_rcm', CESS: 'output_cess' };
 
 function itemTax(item: TaxedLine): ByComponent {
   return { CGST: item.cgstAmount ?? ZERO, SGST: item.sgstAmount ?? ZERO, IGST: item.igstAmount ?? ZERO, CESS: item.cessAmount ?? ZERO };

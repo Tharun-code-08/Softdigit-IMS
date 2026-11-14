@@ -7,7 +7,6 @@ import {
   CreditNoteStatus,
   DocumentEmailTrigger,
   DocumentStatus,
-  GlPartyType,
   InvoiceStatus,
   Prisma,
   ReturnCondition,
@@ -33,6 +32,7 @@ import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { creditNoteLines } from '../accounting/posting/sales-lines';
 import { templateAccounts } from '../accounting/tax/document-tax';
+import { supplierReturnAmounts, supplierReturnVoucherLines } from '../supplier-bills/supplier-return-lines';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { ApplyCreditNoteDto } from './dto/apply-credit-note.dto';
@@ -606,6 +606,55 @@ export class ReturnsService {
     return ret;
   }
 
+  /**
+   * What a return's lines are worth to the supplier: priced as the receipt's bill priced them (the supplier's
+   * price, the GST charged, whether its input tax was claimed, reverse charge), else at the receipt's prices with
+   * GST at the items' rates. Also the bill's tax template, whose accounts give the input tax back.
+   */
+  private async priceSupplierReturn(
+    tx: Prisma.TransactionClient,
+    args: {
+      shopId: string;
+      supplierId: string | null;
+      goodsReceiptId: string | null;
+      items: { goodsReceiptItemId: string | null; productId: string; quantity: Prisma.Decimal.Value; unitCost: Prisma.Decimal.Value }[];
+    },
+  ) {
+    const [shop, supplier, bill, products] = await Promise.all([
+      tx.shop.findUnique({ where: { id: args.shopId }, select: { companyId: true, taxId: true, gstRegistration: { select: { stateCode: true } } } }),
+      args.supplierId ? tx.supplier.findUnique({ where: { id: args.supplierId }, select: { taxId: true, state: true } }) : null,
+      // With no supplier recorded the return posts to Stock Received But Not Billed, without GST: no bill applies.
+      args.supplierId && args.goodsReceiptId
+        ? tx.supplierBillHeader.findFirst({
+            where: { goodsReceiptId: args.goodsReceiptId, status: { not: SupplierBillStatus.VOID } },
+            orderBy: { createdAt: 'desc' },
+            select: {
+              taxTemplateId: true,
+              reverseCharge: true,
+              totalIgst: true,
+              items: { select: { grItemId: true, productId: true, unitCost: true, gstRate: true, cessRate: true, cessPerUnit: true, itcEligible: true } },
+            },
+          })
+        : null,
+      tx.product.findMany({ where: { id: { in: [...new Set(args.items.map((i) => i.productId))] } }, select: { id: true, hsnCode: true, gstRate: true } }),
+    ]);
+    const productOf = new Map(products.map((p) => [p.id, p]));
+    const priced = await supplierReturnAmounts(tx, {
+      companyId: shop?.companyId ?? null,
+      shop,
+      supplier,
+      bill,
+      items: args.items.map((item) => ({
+        goodsReceiptItemId: item.goodsReceiptItemId,
+        productId: item.productId,
+        quantity: new Prisma.Decimal(item.quantity),
+        unitCost: new Prisma.Decimal(item.unitCost),
+        product: productOf.get(item.productId) ?? null,
+      })),
+    });
+    return { ...priced, taxTemplateId: bill?.taxTemplateId ?? null };
+  }
+
   private async resolveSupplierDraftData(
     tx: Prisma.TransactionClient,
     user: RequestUser,
@@ -757,12 +806,15 @@ export class ReturnsService {
       };
     });
 
+    // Priced as the receipt's bill priced these goods (else at the receipt's prices), with their GST.
+    const priced = await this.priceSupplierReturn(tx, { shopId: goodsReceipt.shopId, supplierId: supplier.id, goodsReceiptId: goodsReceipt.id, items });
     return {
       goodsReceipt,
       supplier,
       supplierName,
-      total: roundMoney(total),
-      items,
+      total: priced.totals.totalValue,
+      totals: priced.totals,
+      items: items.map((item, index) => ({ ...item, ...priced.rows[index] })),
     };
   }
 
@@ -791,7 +843,7 @@ export class ReturnsService {
           remarks: dto.remarks?.trim() || null,
           internalCcEmail: dto.internalCcEmail?.trim() || null,
           status: ReturnStatus.DRAFT,
-          totalValue: draft.total,
+          ...draft.totals,
           createdById: user.id,
           items: { create: draft.items },
         },
@@ -880,7 +932,7 @@ export class ReturnsService {
             dto.internalCcEmail ??
             existing.internalCcEmail ??
             null,
-          totalValue: draft.total,
+          ...draft.totals,
           updatedById: user.id,
           items: { create: draft.items },
         },
@@ -1174,13 +1226,24 @@ export class ReturnsService {
       });
       stockValue = stockValue.add(out.movement.value ?? 0);
     }
-    // The goods have left: the return is a debit note against the supplier's bill (RET-06).
-    await applyDebitToSupplierBill(tx, ret, userId);
+    // What the return is worth, worked out again now that the goods have left: the supplier's bill prices and GST
+    // for them (else the receipt's prices, GST at the items' rates), so the debit matches what the bill charged.
+    const priced = await this.priceSupplierReturn(tx, { shopId: ret.shopId, supplierId: ret.supplierId, goodsReceiptId: ret.goodsReceiptId, items: ret.items });
+    await tx.supplierReturn.update({
+      where: { id: ret.id },
+      data: {
+        ...priced.totals,
+        items: { update: ret.items.map((item, index) => ({ where: { id: item.id }, data: priced.rows[index] })) },
+      },
+    });
+    // The goods have left: the return is a debit note against the supplier's bill (RET-06), GST included.
+    await applyDebitToSupplierBill(tx, { ...ret, totalValue: priced.totals.totalValue }, userId);
 
-    // Books active: the supplier owes the return back at their price (Dr Creditors, whether or not a bill took
-    // it yet: a bill that comes later credits them in full), the stock leaves at cost (Cr Stock In Hand), and the
-    // difference is a purchase variance. With no supplier recorded the return reduces Stock Received But Not Billed.
-    const supplierPrice = roundMoney(new Prisma.Decimal(ret.totalValue));
+    // Books active: the supplier owes the return back (Dr Creditors, whether or not a bill took it yet: a bill that
+    // comes later credits them in full), the stock leaves at cost (Cr Stock In Hand), the input tax the bill claimed
+    // is given up (on its tax accounts; under reverse charge both RCM sides reverse), and the difference is a
+    // purchase variance. With no supplier recorded the return reduces Stock Received But Not Billed.
+    const accounts = priced.taxTemplateId ? await templateAccounts(tx, priced.taxTemplateId) : undefined;
     await this.stockVouchers.post(tx, {
       shopId: ret.shopId,
       sourceType: 'SUPPLIER_RETURN',
@@ -1190,13 +1253,7 @@ export class ReturnsService {
       reference: ret.returnNumber,
       description: `Supplier return ${ret.returnNumber} to ${ret.supplierName}`,
       createdById: userId,
-      lines: [
-        ret.supplierId
-          ? { key: 'creditors', shopId: ret.shopId, amount: supplierPrice, partyType: GlPartyType.SUPPLIER, partyId: ret.supplierId }
-          : { key: 'stock_received_not_billed', shopId: ret.shopId, amount: supplierPrice },
-        { key: 'stock_in_hand', shopId: ret.shopId, amount: stockValue.neg() },
-        { key: 'purchase_variance', shopId: ret.shopId, amount: stockValue.sub(supplierPrice) },
-      ],
+      lines: supplierReturnVoucherLines({ shopId: ret.shopId, supplierId: ret.supplierId, ...priced.totals, items: priced.rows }, stockValue, accounts),
     });
   }
 

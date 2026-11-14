@@ -121,7 +121,10 @@ function makeBaseReturn(status: ReturnStatus = ReturnStatus.DRAFT) {
 function makeService() {
   const tx = {
     goodsReceiptHeader: { findUnique: jest.fn() },
-    supplier: { findFirst: jest.fn() },
+    // Pricing a return reads the supplier's GST state, the receipt's bill (none here) and the products' rates.
+    supplier: { findFirst: jest.fn(), findUnique: jest.fn().mockResolvedValue({ taxId: null, state: null }) },
+    product: { findMany: jest.fn().mockResolvedValue([]) },
+    hsnCode: { findMany: jest.fn().mockResolvedValue([]) },
     supplierReturn: {
       findUnique: jest.fn(),
       findFirst: jest.fn(),
@@ -139,7 +142,7 @@ function makeService() {
       delete: jest.fn(),
     },
     shop: { findUnique: jest.fn() },
-    supplierBillHeader: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    supplierBillHeader: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
   } as any;
 
   const prisma = {

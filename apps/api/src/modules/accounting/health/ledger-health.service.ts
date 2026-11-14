@@ -151,11 +151,12 @@ export class LedgerHealthService {
       SELECT b.supplier_id::text AS key, sum(b.total_value - b.paid_value - b.debited_value) AS amount
       FROM supplier_bill_header b JOIN shops s ON s.id = b.shop_id
       WHERE s.company_id = ${companyId}::uuid AND b.status::text NOT IN ('DRAFT', 'VOID') GROUP BY b.supplier_id`);
+    // Returns whose stock has left (a submitted return has posted nothing until the supplier acknowledges it).
     const undebitedReturns = await db.$queryRaw<{ key: string; amount: Prisma.Decimal }[]>(Prisma.sql`
       SELECT r.supplier_id::text AS key, sum(r.total_value - r.debited_amount) AS amount
       FROM supplier_returns r JOIN shops s ON s.id = r.shop_id
       WHERE s.company_id = ${companyId}::uuid AND r.supplier_id IS NOT NULL
-        AND r.status::text IN ('POSTED', 'SUBMITTED', 'ACKNOWLEDGED', 'DONE') GROUP BY r.supplier_id`);
+        AND r.status::text IN ('POSTED', 'ACKNOWLEDGED', 'DONE') GROUP BY r.supplier_id`);
     const payable = toMap(openBills);
     for (const r of undebitedReturns) payable.set(r.key, (payable.get(r.key) ?? new Prisma.Decimal(0)).sub(D(r.amount)));
     for (const a of await this.unallocatedAdvances(db, companyId, 'PAY')) payable.set(a.key, (payable.get(a.key) ?? new Prisma.Decimal(0)).sub(D(a.amount)));

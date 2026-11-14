@@ -16,8 +16,8 @@ export type OpeningSectionKey = (typeof OPENING_SECTIONS)[number];
 /** Lines per generated entry, leaving room for the Temporary Opening line (journal entries take up to 500). */
 export const LINES_PER_ENTRY = 400;
 
-/** Return states in which the goods have left the shop. */
-const RETURN_LEFT = ['POSTED', 'SUBMITTED', 'ACKNOWLEDGED', 'DONE'];
+/** Return states in which the goods have left the shop (a submitted return posts when the supplier acknowledges it). */
+const RETURN_LEFT = ['POSTED', 'ACKNOWLEDGED', 'DONE'];
 /** Bill states that are a real liability (a draft is not yet). */
 const BILL_LIVE = ['ISSUED', 'PARTIALLY_PAID', 'PAID'];
 

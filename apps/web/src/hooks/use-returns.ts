@@ -61,7 +61,16 @@ export type SupplierReturn = {
   remarks?: string | null;
   internalCcEmail?: string | null;
   status: SupplierReturnStatus;
+  /** What the supplier owes back: the goods at their billed prices plus the GST on them (before GST under reverse charge). */
   totalValue: string | number;
+  /** The goods' value before GST (0 on returns from before GST was kept). */
+  taxableValue?: string | number;
+  totalCgst?: string | number;
+  totalSgst?: string | number;
+  totalIgst?: string | number;
+  totalCess?: string | number;
+  /** Returned against a reverse-charge bill: its GST is reversed by us, not refunded by the supplier. */
+  reverseCharge?: boolean;
   submittedAt?: string | null;
   acknowledgedAt?: string | null;
   emailSentAt?: string | null;

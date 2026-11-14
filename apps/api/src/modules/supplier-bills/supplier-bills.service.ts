@@ -318,7 +318,8 @@ export class SupplierBillsService {
           remarks: dto.remarks ?? null,
           createdById: user.id,
           items: {
-            create: rows.map(({ grItemId: _grItemId, receiptRate: _receiptRate, rateSource: _rateSource, ...row }) => row),
+            // Each line keeps the receipt line it bills, so a return of those goods takes its price and GST.
+            create: rows.map(({ receiptRate: _receiptRate, rateSource: _rateSource, ...row }) => row),
           },
         },
         include: {

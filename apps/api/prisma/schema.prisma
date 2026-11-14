@@ -2018,6 +2018,7 @@ model GoodsReceiptItem {
   storageLocation StorageLocation?     @relation(fields: [storageLocationId], references: [id])
   returnItems     SupplierReturnItem[]
   lots            InventoryLot[]
+  billItems       SupplierBillItem[]
 
   @@index([grHeaderId])
   @@index([productId])
@@ -3196,7 +3197,16 @@ model SupplierReturn {
   brandingSnapshot Json?        @map("branding_snapshot")
   templateVersion  Int          @default(1) @map("template_version")
   status           ReturnStatus @default(DRAFT)
+  /// What the supplier owes back: the lines' value plus their GST (before GST under reverse charge).
   totalValue       Decimal      @default(0) @map("total_value") @db.Decimal(14, 2)
+  /// The lines' value before GST, at the supplier's prices (0 on returns from before slice 4.2c).
+  taxableValue     Decimal      @default(0) @map("taxable_value") @db.Decimal(14, 2)
+  totalCgst        Decimal      @default(0) @map("total_cgst") @db.Decimal(14, 2)
+  totalSgst        Decimal      @default(0) @map("total_sgst") @db.Decimal(14, 2)
+  totalIgst        Decimal      @default(0) @map("total_igst") @db.Decimal(14, 2)
+  totalCess        Decimal      @default(0) @map("total_cess") @db.Decimal(14, 2)
+  /// Returned against a reverse-charge bill: its GST comes back off the RCM accounts, not from the supplier.
+  reverseCharge    Boolean      @default(false) @map("reverse_charge")
   /// Debit note: how much of totalValue was set against supplierBillId when stock left (RET-06).
   debitedAmount    Decimal      @default(0) @map("debited_amount") @db.Decimal(14, 2)
   supplierBillId   String?      @map("supplier_bill_id") @db.Uuid
@@ -3236,8 +3246,20 @@ model SupplierReturnItem {
   quantity           Decimal                   @db.Decimal(12, 3)
   grnQuantity        Decimal?                  @map("grn_quantity") @db.Decimal(12, 3)
   uom                String
+  /// The supplier's price: the bill's for the receipt line, else the receipt's.
   unitCost           Decimal                   @map("unit_cost") @db.Decimal(12, 2)
+  /// Before GST.
   lineValue          Decimal                   @map("line_value") @db.Decimal(14, 2)
+  /// The GST the bill charged on it (combined %), and its amounts on the line value.
+  gstRate            Decimal                   @default(0) @map("gst_rate") @db.Decimal(5, 2)
+  cgstAmount         Decimal                   @default(0) @map("cgst_amount") @db.Decimal(14, 2)
+  sgstAmount         Decimal                   @default(0) @map("sgst_amount") @db.Decimal(14, 2)
+  igstAmount         Decimal                   @default(0) @map("igst_amount") @db.Decimal(14, 2)
+  cessRate           Decimal                   @default(0) @map("cess_rate") @db.Decimal(7, 4)
+  cessPerUnit        Decimal                   @default(0) @map("cess_per_unit") @db.Decimal(14, 4)
+  cessAmount         Decimal                   @default(0) @map("cess_amount") @db.Decimal(14, 2)
+  /// Its input tax was claimed on the bill (so the return gives it up); blocked credit was a cost instead.
+  itcEligible        Boolean                   @default(true) @map("itc_eligible")
   reasonCode         SupplierReturnReasonCode? @map("reason_code")
 
   header           SupplierReturn        @relation(fields: [returnId], references: [id], onDelete: Cascade)
@@ -3448,12 +3470,16 @@ model SupplierBillItem {
   lineValue    Decimal @map("line_value") @db.Decimal(14, 2)
   /// Its input tax can be claimed; when not (blocked credit), the tax is part of the line's cost.
   itcEligible  Boolean @default(true) @map("itc_eligible")
+  /// The goods-receipt line it bills (a bill from a receipt): a return of those goods takes its price and GST.
+  grItemId     String? @map("gr_item_id") @db.Uuid
 
   header  SupplierBillHeader @relation(fields: [billHeaderId], references: [id], onDelete: Cascade)
   product Product?           @relation(fields: [productId], references: [id], onDelete: Restrict)
   account GlAccount?         @relation(fields: [accountId], references: [id], onDelete: NoAction)
+  grItem  GoodsReceiptItem?  @relation(fields: [grItemId], references: [id], onDelete: SetNull)
 
   @@index([billHeaderId])
+  @@index([grItemId])
   @@map("supplier_bill_items")
 }
 
