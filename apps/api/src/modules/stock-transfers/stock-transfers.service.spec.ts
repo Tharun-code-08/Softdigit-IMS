@@ -55,11 +55,11 @@ function makeService(tx: ReturnType<typeof buildTx>) {
   const audit = { log: jest.fn(), logTenant: jest.fn(), logPlatform: jest.fn() } as any;
 
   const valuation = {
-    postOutflow: jest.fn().mockResolvedValue({ totalCost: new Prisma.Decimal('10.01'), unitCost: new Prisma.Decimal('5.005'), replayed: false }),
-    postInflow: jest.fn(),
+    postOutflow: jest.fn().mockResolvedValue({ movement: { value: new Prisma.Decimal('10.01') }, totalCost: new Prisma.Decimal('10.01'), unitCost: new Prisma.Decimal('5.005'), replayed: false }),
+    postInflow: jest.fn().mockResolvedValue({ movement: { value: new Prisma.Decimal('10.01') } }),
   } as any;
 
-  const service = new StockTransfersService(prisma, stock, numbers, audit, valuation);
+  const service = new StockTransfersService(prisma, stock, numbers, audit, valuation, { post: jest.fn().mockResolvedValue(null) } as never);
   return { service, prisma, tx, stock, audit, numbers, valuation };
 }
 

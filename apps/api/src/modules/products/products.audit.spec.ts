@@ -108,7 +108,7 @@ function makeHarness() {
     {} as never,
     {} as never,
     audit as never,
-    { postInflow: jest.fn(), postOutflow: jest.fn() } as never,
+    { postInflow: jest.fn(), postOutflow: jest.fn() } as never, { post: jest.fn().mockResolvedValue(null) } as never,
   );
 
   return { service, prisma, tx: mockTx, stock, audit } as {

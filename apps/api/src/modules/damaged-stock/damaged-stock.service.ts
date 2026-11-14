@@ -12,6 +12,7 @@ import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentAlreadyPostedException, InsufficientStockException } from '../../common/exceptions/domain.exceptions';
 import { AuditService } from '../audit/audit.service';
 import { buildStockAdjustmentAudit } from '../../common/state-machines/inventory-audit';
+import { StockVoucherService } from '../accounting/posting/stock-voucher.service';
 
 @Injectable()
 export class DamagedStockService {
@@ -21,6 +22,7 @@ export class DamagedStockService {
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
     private readonly valuation: StockValuationService,
+    private readonly stockVouchers: StockVoucherService,
   ) {}
 
   private async available(tx: Prisma.TransactionClient, shopId: string, productId: string) {
@@ -184,7 +186,7 @@ export class DamagedStockService {
       }
 
       // Written-off stock leaves at its cost (consumes FIFO layers too).
-      await this.valuation.postOutflow(tx, {
+      const out = await this.valuation.postOutflow(tx, {
         type: TransactionType.DAMAGE,
         ref: fresh.damageNumber,
         date: fresh.damageDate,
@@ -195,6 +197,22 @@ export class DamagedStockService {
         sourceId: fresh.id,
         idempotencyKey: `dm:${fresh.id}`,
         userId: user.id,
+      });
+      // Books active: Dr Stock Damage / Cr Stock In Hand, at the cost that left.
+      const value = out.movement.value ?? new Prisma.Decimal(0);
+      await this.stockVouchers.post(tx, {
+        shopId: fresh.shopId,
+        sourceType: 'DAMAGED_STOCK',
+        sourceId: fresh.id,
+        sourceEvent: 'POST',
+        postingDate: fresh.damageDate,
+        reference: fresh.damageNumber,
+        description: `Damaged stock ${fresh.damageNumber}${fresh.reason ? `: ${fresh.reason}` : ''}`.slice(0, 500),
+        createdById: user.id,
+        lines: [
+          { key: 'stock_damage', shopId: fresh.shopId, amount: value },
+          { key: 'stock_in_hand', shopId: fresh.shopId, amount: value.neg() },
+        ],
       });
 
       // Capture after quantity for audit

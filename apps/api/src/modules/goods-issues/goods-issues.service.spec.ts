@@ -54,7 +54,7 @@ function makeService(tx: ReturnType<typeof buildTx>) {
     recordOutflow: jest.fn().mockResolvedValue({ totalCost: new Prisma.Decimal('24.6'), unitCost: new Prisma.Decimal('12.3') }),
   } as any;
   const valuation = fakeStockValuation(stock, costing, 'FIFO') as any;
-  const service = new GoodsIssuesService(prisma, stock, numbers, audit, inventoryLots, notifications, valuation);
+  const service = new GoodsIssuesService(prisma, stock, numbers, audit, inventoryLots, notifications, valuation, { post: jest.fn().mockResolvedValue(null) } as never);
   return { service, prisma, tx, stock, audit, inventoryLots, notifications, costing };
 }
 

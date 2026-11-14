@@ -8,11 +8,19 @@ import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
+import { StockVoucherService } from '../accounting/posting/stock-voucher.service';
 import type { CreateStocktakeDto, RejectStocktakeDto, UpdateStocktakeItemDto } from './dto/stocktake.dto';
 
 @Injectable()
 export class StocktakeService {
-  constructor(private readonly prisma: PrismaService, private readonly stock: StockService, private readonly valuation: StockValuationService, private readonly numbers: DocumentNumberService, private readonly audit: AuditService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly stock: StockService,
+    private readonly valuation: StockValuationService,
+    private readonly numbers: DocumentNumberService,
+    private readonly audit: AuditService,
+    private readonly stockVouchers: StockVoucherService,
+  ) {}
 
   async create(user: RequestUser, dto: CreateStocktakeDto) {
     const shopId = user.shopId;
@@ -94,6 +102,8 @@ export class StocktakeService {
       // current average cost.
       const method = await this.valuation.costingMethodFor(tx, locked.shopId);
       const postedAt = new Date();
+      // Net book value the count added (surpluses) less what it removed (shortfalls).
+      let netValue = new Prisma.Decimal(0);
       for (const item of locked.items) {
         const expected = item.expectedQty ?? new Prisma.Decimal(0);
         const variance = new Prisma.Decimal(item.countedQty).sub(expected);
@@ -102,11 +112,27 @@ export class StocktakeService {
         const movement = { type: TransactionType.ADJUSTMENT, ref: locked.sessionNumber, date: postedAt, shopId: locked.shopId, productId: item.productId, qty, method, remarks: item.varianceReason ?? 'Approved stocktake variance', sourceType: 'STOCKTAKE', sourceId: locked.id, sourceLineId: item.id, idempotencyKey: `stocktake:${locked.id}:${item.id}`, userId: user.id };
         if (variance.gt(0)) {
           const summary = await tx.stockSummary.findUnique({ where: { shopId_productId: { shopId: locked.shopId, productId: item.productId } }, select: { avgCost: true } });
-          await this.valuation.postInflow(tx, { ...movement, unitCost: summary?.avgCost ?? new Prisma.Decimal(0) });
+          const gained = await this.valuation.postInflow(tx, { ...movement, unitCost: summary?.avgCost ?? new Prisma.Decimal(0) });
+          netValue = netValue.add(gained.movement.value ?? 0);
         } else {
-          await this.valuation.postOutflow(tx, movement);
+          const lost = await this.valuation.postOutflow(tx, movement);
+          netValue = netValue.sub(lost.movement.value ?? 0);
         }
       }
+      // Books active: a net surplus is Dr Stock In Hand / Cr Stock Adjustment; a net shortfall the reverse.
+      await this.stockVouchers.post(tx, {
+        shopId: locked.shopId,
+        sourceType: 'STOCKTAKE',
+        sourceId: locked.id,
+        sourceEvent: 'POST',
+        reference: locked.sessionNumber,
+        description: `Stocktake ${locked.sessionNumber} variances`,
+        createdById: user.id,
+        lines: [
+          { key: 'stock_in_hand', shopId: locked.shopId, amount: netValue },
+          { key: 'stock_adjustment', shopId: locked.shopId, amount: netValue.neg() },
+        ],
+      });
       return tx.stockCountSession.update({ where: { id: locked.id }, data: { status: StockCountStatus.POSTED, postedAt: new Date() }, include: { items: true } });
     });
   }

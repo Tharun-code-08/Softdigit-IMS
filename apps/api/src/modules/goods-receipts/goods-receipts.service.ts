@@ -14,6 +14,7 @@ import { assertNotFuture } from '../../common/utils/date-guards';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { CostingService } from '../stock/costing.service';
+import { StockVoucherService } from '../accounting/posting/stock-voucher.service';
 import { DocumentAlreadyPostedException } from '../../common/exceptions/domain.exceptions';
 import { AuditService } from '../audit/audit.service';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
@@ -46,6 +47,7 @@ export class GoodsReceiptsService {
     private readonly documentEmail: DocumentEmailService,
     private readonly notifications: NotificationService,
     private readonly outbox: OutboxService,
+    private readonly stockVouchers: StockVoucherService,
   ) {}
 
   private async assertStorageLocationsForShop(
@@ -551,10 +553,12 @@ export class GoodsReceiptsService {
       }
 
       let total = new Prisma.Decimal(0);
+      // What the stock ledger recorded, which the ledger voucher posts (never recomputed).
+      let stockValue = new Prisma.Decimal(0);
       for (const line of fresh.items) {
         const beforeQty = beforeQtyMap.get(line.productId) ?? 0;
 
-        await this.stock.postMovementOnce(tx, {
+        const movement = await this.stock.postMovementOnce(tx, {
           type: TransactionType.GOODS_RECEIPT,
           ref: fresh.grNumber,
           date: fresh.grDate,
@@ -575,6 +579,7 @@ export class GoodsReceiptsService {
             .filter(Boolean)
             .join(' ') || undefined,
         });
+        stockValue = stockValue.add(movement.value ?? 0);
 
         // Capture after quantity for audit
         const afterSummary = await tx.stockSummary.findUnique({
@@ -632,6 +637,22 @@ export class GoodsReceiptsService {
       if (transitioned.count === 0) {
         throw new DocumentAlreadyPostedException();
       }
+
+      // Books active: Dr Stock In Hand / Cr Stock Received But Not Billed (cleared when the bill is posted).
+      await this.stockVouchers.post(tx, {
+        shopId: fresh.shopId,
+        sourceType: 'GOODS_RECEIPT',
+        sourceId: fresh.id,
+        sourceEvent: 'POST',
+        postingDate: fresh.grDate,
+        reference: fresh.grNumber,
+        description: `Goods receipt ${fresh.grNumber} from ${fresh.supplierName}`,
+        createdById: user.id,
+        lines: [
+          { key: 'stock_in_hand', shopId: fresh.shopId, amount: stockValue },
+          { key: 'stock_received_not_billed', shopId: fresh.shopId, amount: stockValue.neg() },
+        ],
+      });
 
       const posted = await tx.goodsReceiptHeader.findUniqueOrThrow({
         where: { id },

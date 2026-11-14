@@ -16,7 +16,7 @@ import { AccountingSetupService } from './core/accounting-setup.service';
 import { AccountingReadinessService } from './core/accounting-readiness.service';
 import { AccountingStatusService } from './core/accounting-status.service';
 import { FiscalYearService } from './periods/fiscal-year.service';
-import { LedgerPostingService } from './ledger/ledger-posting.service';
+import { AccountingPostingModule } from './posting/accounting-posting.module';
 import { OpeningBalancesController } from './opening/opening-balances.controller';
 import { OpeningBalancesService } from './opening/opening-balances.service';
 
@@ -26,7 +26,7 @@ import { OpeningBalancesService } from './opening/opening-balances.service';
  * books post nothing until a company activates them.
  */
 @Module({
-  imports: [PrismaModule, AuditModule, ApprovalsModule, StockModule],
+  imports: [PrismaModule, AuditModule, ApprovalsModule, StockModule, AccountingPostingModule],
   controllers: [AccountingController, JournalEntriesController, AccountingReportsController, OpeningBalancesController],
   providers: [
     OpeningBalancesService,
@@ -36,12 +36,11 @@ import { OpeningBalancesService } from './opening/opening-balances.service';
     ChartOfAccountsService,
     FiscalYearService,
     CostCenterService,
-    LedgerPostingService,
     JournalEntryService,
     JournalEntryApprovalHandler,
     AccountingReportsService,
   ],
-  exports: [AccountingStatusService, ChartOfAccountsService, FiscalYearService, LedgerPostingService],
+  exports: [AccountingStatusService, ChartOfAccountsService, FiscalYearService, AccountingPostingModule],
 })
 export class AccountingModule implements OnModuleInit {
   constructor(

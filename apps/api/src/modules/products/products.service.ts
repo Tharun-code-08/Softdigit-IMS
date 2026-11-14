@@ -9,6 +9,7 @@ import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
+import { StockVoucherService } from '../accounting/posting/stock-voucher.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import type { ProductStockStatus } from './dto/list-products.dto';
 import { DocumentSeriesService } from '../document-series/document-series.service';
@@ -68,6 +69,7 @@ export class ProductsService {
     private readonly images: ProductImageStorageService,
     private readonly audit: AuditService,
     private readonly valuation: StockValuationService,
+    private readonly stockVouchers: StockVoucherService,
   ) {}
 
   /**
@@ -1557,11 +1559,26 @@ export class ProductsService {
       idempotencyKey: `bulk-sync:${args.productId}:${args.shopId}:${randomUUID()}`,
       userId: user.id,
     };
-    if (delta > 0) {
-      await this.valuation.postInflow(tx, { ...movement, type: TransactionType.OPENING, unitCost: args.unitCost });
-    } else {
-      await this.valuation.postOutflow(tx, { ...movement, type: TransactionType.GOODS_ISSUE });
-    }
+    const result =
+      delta > 0
+        ? await this.valuation.postInflow(tx, { ...movement, type: TransactionType.OPENING, unitCost: args.unitCost })
+        : await this.valuation.postOutflow(tx, { ...movement, type: TransactionType.GOODS_ISSUE });
+    // Books active: the change is a stock adjustment (stock up: Dr Stock In Hand / Cr Stock Adjustment; down: the reverse).
+    const value = result.movement.value ?? new Prisma.Decimal(0);
+    const signed = delta > 0 ? value : value.neg();
+    await this.stockVouchers.post(tx, {
+      shopId: args.shopId,
+      sourceType: 'STOCK_MOVEMENT',
+      sourceId: result.movement.id,
+      sourceEvent: 'BULK_SYNC',
+      reference: movement.ref,
+      description: `Bulk import stock sync for ${args.productCode}`,
+      createdById: user.id,
+      lines: [
+        { key: 'stock_in_hand', shopId: args.shopId, amount: signed },
+        { key: 'stock_adjustment', shopId: args.shopId, amount: signed.neg() },
+      ],
+    });
   }
 
   /**
@@ -1574,7 +1591,7 @@ export class ProductsService {
     user: RequestUser,
     args: { ref: string; shopId: string; productId: string; qty: number; unitCost: Prisma.Decimal; remarks: string },
   ) {
-    await this.valuation.postInflow(tx, {
+    const inflow = await this.valuation.postInflow(tx, {
       type: TransactionType.OPENING,
       ref: args.ref,
       date: new Date(),
@@ -1586,6 +1603,22 @@ export class ProductsService {
       // Each opening entry is a new movement, never a replay of an earlier one.
       idempotencyKey: `opening:${args.productId}:${args.shopId}:${randomUUID()}`,
       userId: user.id,
+    });
+    // Books active: stock added outside a receipt is a stock adjustment (Dr Stock In Hand / Cr Stock Adjustment).
+    // Before activation it is part of the opening position instead (see the opening-balance tool).
+    const value = inflow.movement.value ?? new Prisma.Decimal(0);
+    await this.stockVouchers.post(tx, {
+      shopId: args.shopId,
+      sourceType: 'STOCK_MOVEMENT',
+      sourceId: inflow.movement.id,
+      sourceEvent: 'OPENING_STOCK',
+      reference: args.ref,
+      description: args.remarks,
+      createdById: user.id,
+      lines: [
+        { key: 'stock_in_hand', shopId: args.shopId, amount: value },
+        { key: 'stock_adjustment', shopId: args.shopId, amount: value.neg() },
+      ],
     });
   }
 

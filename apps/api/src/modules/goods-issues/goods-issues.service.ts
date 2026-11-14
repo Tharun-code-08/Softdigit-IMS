@@ -17,6 +17,7 @@ import { DocumentAlreadyPostedException, InsufficientStockException } from '../.
 import { AuditService } from '../audit/audit.service';
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
+import { goodsIssueAccount, StockVoucherService } from '../accounting/posting/stock-voucher.service';
 
 type Line = { productId: string; quantity: number; uom: string };
 
@@ -37,6 +38,7 @@ export class GoodsIssuesService {
     private readonly inventoryLots: InventoryLotService,
     private readonly notifications: NotificationService,
     private readonly valuation: StockValuationService,
+    private readonly stockVouchers: StockVoucherService,
   ) {}
 
   private serializeListRow(row: GoodsIssueListRow) {
@@ -308,8 +310,9 @@ export class GoodsIssuesService {
 
       // Issued stock leaves at its cost (average, or FIFO layers consumed).
       const method = await this.valuation.costingMethodFor(tx, fresh.shopId);
+      let issuedValue = new Prisma.Decimal(0);
       for (const line of fresh.items) {
-        await this.valuation.postOutflow(tx, {
+        const out = await this.valuation.postOutflow(tx, {
           type: TransactionType.GOODS_ISSUE,
           ref: fresh.giNumber,
           date: fresh.giDate,
@@ -323,6 +326,7 @@ export class GoodsIssuesService {
           idempotencyKey: `gi:${fresh.id}:${line.id}`,
           userId: user.id,
         });
+        issuedValue = issuedValue.add(out.movement.value ?? 0);
         await this.inventoryLots.consumeFifo(
           tx,
           fresh.shopId,
@@ -330,6 +334,24 @@ export class GoodsIssuesService {
           new Prisma.Decimal(line.quantity),
         );
       }
+
+      // Books active: the issue type's account (sales order → cost of goods sold, damage → stock damage,
+      // anything else → stock adjustment) / Cr Stock In Hand, at the cost that left.
+      const issueType = fresh.issueType ?? fresh.issueReason;
+      await this.stockVouchers.post(tx, {
+        shopId: fresh.shopId,
+        sourceType: 'GOODS_ISSUE',
+        sourceId: fresh.id,
+        sourceEvent: 'POST',
+        postingDate: fresh.giDate,
+        reference: fresh.giNumber,
+        description: `Goods issue ${fresh.giNumber} (${issueType})`,
+        createdById: user.id,
+        lines: [
+          { key: goodsIssueAccount(issueType), shopId: fresh.shopId, amount: issuedValue },
+          { key: 'stock_in_hand', shopId: fresh.shopId, amount: issuedValue.neg() },
+        ],
+      });
 
       const posted = await tx.goodsIssueHeader.findUniqueOrThrow({
         where: { id },
