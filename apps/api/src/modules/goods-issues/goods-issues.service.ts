@@ -12,6 +12,7 @@ import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { InventoryLotService } from '../stock/inventory-lot.service';
+import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentAlreadyPostedException, InsufficientStockException } from '../../common/exceptions/domain.exceptions';
 import { AuditService } from '../audit/audit.service';
 import { customFieldsInput } from '../../common/config/custom-field-values';
@@ -35,6 +36,7 @@ export class GoodsIssuesService {
     private readonly audit: AuditService,
     private readonly inventoryLots: InventoryLotService,
     private readonly notifications: NotificationService,
+    private readonly valuation: StockValuationService,
   ) {}
 
   private serializeListRow(row: GoodsIssueListRow) {
@@ -304,15 +306,17 @@ export class GoodsIssuesService {
         throw new DocumentAlreadyPostedException();
       }
 
+      // Issued stock leaves at its cost (average, or FIFO layers consumed).
+      const method = await this.valuation.costingMethodFor(tx, fresh.shopId);
       for (const line of fresh.items) {
-        await this.stock.postMovementOnce(tx, {
+        await this.valuation.postOutflow(tx, {
           type: TransactionType.GOODS_ISSUE,
           ref: fresh.giNumber,
           date: fresh.giDate,
           shopId: fresh.shopId,
           productId: line.productId,
-          inQty: 0,
-          outQty: line.quantity,
+          qty: line.quantity,
+          method,
           sourceType: 'GOODS_ISSUE',
           sourceId: fresh.id,
           sourceLineId: line.id,

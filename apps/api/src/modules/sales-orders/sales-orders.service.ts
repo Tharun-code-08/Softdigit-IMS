@@ -18,8 +18,8 @@ import { computeSalesOrderLineTotals } from '../../common/utils/sales-order-gst'
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
-import { CostingService } from '../stock/costing.service';
 import { StockService } from '../stock/stock.service';
+import { StockValuationService } from '../stock/stock-valuation.service';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { tryGetIdempotentResult, trySetIdempotentResult } from '../../common/utils/idempotency';
 import { CreateSalesOrderDto, CreateSalesOrderItemDto } from './dto/create-sales-order.dto';
@@ -51,7 +51,7 @@ export class SalesOrdersService {
     private readonly stock: StockService,
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
-    private readonly costing: CostingService,
+    private readonly valuation: StockValuationService,
     private readonly subscriptions: SubscriptionService,
     private readonly emailNotifications: EmailNotificationsService,
     private readonly documentEmail: DocumentEmailService,
@@ -671,24 +671,16 @@ export class SalesOrdersService {
         throw new ConflictException('Sales order line was modified concurrently');
       }
 
-      // Consume cost layers / read avg cost so the ledger row reflects real
-      // COGS rather than the sales price.
-      const { unitCost } = await this.costing.recordOutflow(tx, {
-        shopId: so.shopId,
-        productId: item.productId,
-        qty: requestedQty,
-        method,
-      });
-
-      await this.stock.postMovementOnce(tx, {
+      // The ledger row carries the cost consumed (COGS), never the sales
+      // price: a product with no cost yet ships at zero cost.
+      await this.valuation.postOutflow(tx, {
         type: TransactionType.GOODS_ISSUE,
         ref: so.soNumber,
         date: new Date(),
         shopId: so.shopId,
         productId: item.productId,
-        inQty: 0,
-        outQty: requestedQty,
-        unitRate: unitCost.gt(0) ? unitCost : item.unitPrice,
+        qty: requestedQty,
+        method,
         remarks: 'Sales order fulfillment',
         sourceType: 'SALES_ORDER',
         sourceId: so.id,

@@ -28,7 +28,7 @@ import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { assertShopScope, requireCompanyId, shopListWhere } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { CostingService } from '../stock/costing.service';
+import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { ApplyCreditNoteDto } from './dto/apply-credit-note.dto';
@@ -134,7 +134,7 @@ export class ReturnsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly stock: StockService,
-    private readonly costing: CostingService,
+    private readonly valuation: StockValuationService,
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
     private readonly config: ConfigService,
@@ -379,28 +379,21 @@ export class ReturnsService {
       for (const line of ret.items) {
         // Returned goods come back at what they cost, not at the selling price.
         const unitCost = await this.returnUnitCost(tx, ret.shopId, line.productId);
-        await this.stock.postMovementOnce(tx, {
+        await this.valuation.postInflow(tx, {
           type: TransactionType.GOODS_RECEIPT,
           ref: ret.returnNumber,
           date: ret.returnDate,
           shopId: ret.shopId,
           productId: line.productId,
-          inQty: Number(line.quantity),
-          outQty: 0,
-          unitRate: Number(unitCost),
+          qty: new Prisma.Decimal(line.quantity),
+          unitCost,
+          method,
           remarks: 'Customer return',
           sourceType: 'CUSTOMER_RETURN',
           sourceId: ret.id,
           sourceLineId: line.id,
           idempotencyKey: `cust-ret:${ret.id}:${line.id}`,
           userId: user.id,
-        });
-        await this.costing.recordInflow(tx, {
-          shopId: ret.shopId,
-          productId: line.productId,
-          qty: new Prisma.Decimal(line.quantity),
-          unitCost,
-          method,
         });
         if (line.condition === ReturnCondition.DAMAGED) {
           await this.writeOffDamagedReturnLine(tx, ret, line, method, user.id);
@@ -514,21 +507,14 @@ export class ReturnsService {
         createdById: userId,
       },
     });
-    const { unitCost } = await this.costing.recordOutflow(tx, {
-      shopId: ret.shopId,
-      productId: line.productId,
-      qty: new Prisma.Decimal(line.quantity),
-      method,
-    });
-    await this.stock.postMovementOnce(tx, {
+    await this.valuation.postOutflow(tx, {
       type: TransactionType.DAMAGE,
       ref: damageNumber,
       date: ret.returnDate,
       shopId: ret.shopId,
       productId: line.productId,
-      inQty: 0,
-      outQty: Number(line.quantity),
-      unitRate: Number(unitCost),
+      qty: new Prisma.Decimal(line.quantity),
+      method,
       remarks: `Damaged on customer return ${ret.returnNumber}`,
       sourceType: 'CUSTOMER_RETURN',
       sourceId: ret.id,
@@ -1104,21 +1090,16 @@ export class ReturnsService {
     const method = shop?.costingMethod ?? CostingMethod.AVERAGE;
 
     for (const line of ret.items) {
-      const { unitCost } = await this.costing.recordOutflow(tx, {
-        shopId: ret.shopId,
-        productId: line.productId,
-        qty: new Prisma.Decimal(line.quantity),
-        method,
-      });
-      await this.stock.postMovementOnce(tx, {
+      // Leaves at the cost it carries in stock; any difference from the
+      // supplier's price is a purchase variance, not a stock value.
+      await this.valuation.postOutflow(tx, {
         type: TransactionType.GOODS_ISSUE,
         ref: ret.returnNumber,
         date: ret.returnDate,
         shopId: ret.shopId,
         productId: line.productId,
-        inQty: 0,
-        outQty: Number(line.quantity),
-        unitRate: unitCost.gt(0) ? unitCost : new Prisma.Decimal(line.unitCost),
+        qty: new Prisma.Decimal(line.quantity),
+        method,
         remarks,
         sourceType: 'SUPPLIER_RETURN',
         sourceId: ret.id,

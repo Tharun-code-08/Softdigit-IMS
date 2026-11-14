@@ -158,6 +158,7 @@ describe('ProductsService bulk workflow', () => {
     const series = {
       resolveEffectiveConfigInTx: jest.fn().mockResolvedValue({ useCategoryPrefix: true }),
     };
+    const valuation = { postInflow: jest.fn(), postOutflow: jest.fn() };
     const service = new ProductsService(
       prisma as never,
       stock as never,
@@ -166,6 +167,7 @@ describe('ProductsService bulk workflow', () => {
       series as never,
       {} as never,
       { log: jest.fn() } as never,
+      valuation as never,
     );
 
     const result = await service.bulkUpsert(makeUser(), {
@@ -202,6 +204,7 @@ describe('ProductsService bulk workflow', () => {
     );
     expect(prisma.__tx.product.create).not.toHaveBeenCalled();
     expect(stock.postMovement).not.toHaveBeenCalled();
+    expect(valuation.postInflow).not.toHaveBeenCalled();
   });
 
   it("refuses to update another tenant's product that shares the SKU", async () => {
@@ -215,6 +218,7 @@ describe('ProductsService bulk workflow', () => {
     prisma.__tx.stockSummary.findMany.mockResolvedValue([]);
     prisma.__tx.stockLedger.groupBy.mockResolvedValue([]);
     const stock = { postMovement: jest.fn(), buildStockBalanceMap: jest.fn().mockResolvedValue(new Map()) };
+    const valuation = { postInflow: jest.fn(), postOutflow: jest.fn() };
     const service = new ProductsService(
       prisma as never,
       stock as never,
@@ -223,6 +227,7 @@ describe('ProductsService bulk workflow', () => {
       {} as never,
       {} as never,
       { log: jest.fn() } as never,
+      valuation as never,
     );
 
     const result = await service.bulkUpsert(makeUser(), {
@@ -247,6 +252,7 @@ describe('ProductsService bulk workflow', () => {
     expect(prisma.__tx.product.update).not.toHaveBeenCalled();
     expect(prisma.__tx.product.create).not.toHaveBeenCalled();
     expect(stock.postMovement).not.toHaveBeenCalled();
+    expect(valuation.postInflow).not.toHaveBeenCalled();
   });
 
   it('updates an existing SKU and synchronizes stock during commit mode', async () => {
@@ -272,6 +278,7 @@ describe('ProductsService bulk workflow', () => {
       ),
     };
     const subscriptions = { assertSkuLimit: jest.fn().mockResolvedValue(undefined) };
+    const valuation = { postInflow: jest.fn(), postOutflow: jest.fn() };
     const service = new ProductsService(
       prisma as never,
       stock as never,
@@ -280,6 +287,7 @@ describe('ProductsService bulk workflow', () => {
       {} as never,
       {} as never,
       { log: jest.fn() } as never,
+      valuation as never,
     );
 
     const result = await service.bulkUpsert(makeUser(), {
@@ -309,22 +317,25 @@ describe('ProductsService bulk workflow', () => {
     );
     expect(prisma.__tx.product.update).toHaveBeenCalled();
     expect(prisma.__tx.productPlant.update).toHaveBeenCalled();
-    expect(stock.postMovement).toHaveBeenCalledWith(
+    // Synced-up stock enters at the row's purchase price, so it carries a value.
+    expect(valuation.postInflow).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
         type: TransactionType.OPENING,
         productId: 'prod-1',
         shopId: 'shop-1',
-        inQty: 3,
-        outQty: 0,
+        qty: 3,
+        unitCost: new Prisma.Decimal(10),
       }),
     );
+    expect(valuation.postOutflow).not.toHaveBeenCalled();
   });
 
   it('returns a structured delete-blocking error when product history exists', async () => {
     const prisma = makePrisma();
     const stock = { postMovement: jest.fn() };
     const subscriptions = { assertSkuLimit: jest.fn() };
+    const valuation = { postInflow: jest.fn(), postOutflow: jest.fn() };
     const service = new ProductsService(
       prisma as never,
       stock as never,
@@ -333,6 +344,7 @@ describe('ProductsService bulk workflow', () => {
       {} as never,
       {} as never,
       { log: jest.fn() } as never,
+      valuation as never,
     );
 
     jest.spyOn(service, 'get').mockResolvedValue(

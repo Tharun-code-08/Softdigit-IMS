@@ -9,7 +9,7 @@ import { assertNotFuture } from '../../common/utils/date-guards';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
-import { CostingService } from '../stock/costing.service';
+import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentAlreadyPostedException, InsufficientStockException } from '../../common/exceptions/domain.exceptions';
 import { AuditService } from '../audit/audit.service';
 import { buildTransferStockAudit } from '../../common/state-machines/inventory-audit';
@@ -31,7 +31,7 @@ export class StockTransfersService {
     private readonly stock: StockService,
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
-    private readonly costing: CostingService,
+    private readonly valuation: StockValuationService,
   ) {}
 
   private serializeListRow(row: StockTransferListRow) {
@@ -343,54 +343,40 @@ export class StockTransfersService {
         const qty = new Prisma.Decimal(line.quantity);
         // Stock leaves the source at its cost and arrives at the destination
         // at that same cost, so both plants' valuation stays right.
-        const { unitCost } = await this.costing.recordOutflow(tx, {
-          shopId: fresh.fromShopId,
-          productId: line.productId,
-          qty,
-          method: methodOf(fresh.fromShopId),
-        });
-        // The destination needs a product/plant row to show and reorder it.
-        await tx.productPlant.createMany({
-          data: [{ productId: line.productId, shopId: fresh.toShopId, createdById: user.id }],
-          skipDuplicates: true,
-        });
-
-        await this.stock.postMovementOnce(tx, {
+        const out = await this.valuation.postOutflow(tx, {
           type: TransactionType.STOCK_TRANSFER_OUT,
           ref: fresh.transferNumber,
           date: fresh.transferDate,
           shopId: fresh.fromShopId,
           productId: line.productId,
-          inQty: 0,
-          outQty: line.quantity,
-          unitRate: Number(unitCost),
+          qty,
+          method: methodOf(fresh.fromShopId),
           sourceType: 'STOCK_TRANSFER',
           sourceId: fresh.id,
           sourceLineId: line.id,
           idempotencyKey: `st:out:${fresh.id}:${line.id}`,
           userId: user.id,
         });
-        await this.stock.postMovementOnce(tx, {
+        // The destination needs a product/plant row to show and reorder it.
+        await tx.productPlant.createMany({
+          data: [{ productId: line.productId, shopId: fresh.toShopId, createdById: user.id }],
+          skipDuplicates: true,
+        });
+        // Arrives at the exact cost that left the source (4-decimal unit cost).
+        await this.valuation.postInflow(tx, {
           type: TransactionType.STOCK_TRANSFER_IN,
           ref: fresh.transferNumber,
           date: fresh.transferDate,
           shopId: fresh.toShopId,
           productId: line.productId,
-          inQty: line.quantity,
-          outQty: 0,
-          unitRate: Number(unitCost),
+          qty,
+          unitCost: qty.gt(0) ? out.totalCost.div(qty) : out.unitCost,
+          method: methodOf(fresh.toShopId),
           sourceType: 'STOCK_TRANSFER',
           sourceId: fresh.id,
           sourceLineId: line.id,
           idempotencyKey: `st:in:${fresh.id}:${line.id}`,
           userId: user.id,
-        });
-        await this.costing.recordInflow(tx, {
-          shopId: fresh.toShopId,
-          productId: line.productId,
-          qty,
-          unitCost,
-          method: methodOf(fresh.toShopId),
         });
 
         // Capture after quantities for audit

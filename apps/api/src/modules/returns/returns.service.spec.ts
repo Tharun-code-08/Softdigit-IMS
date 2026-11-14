@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, ReturnStatus, SupplierReturnReasonCode } from '@prisma/client';
 import { ReturnsService } from './returns.service';
+import { fakeStockValuation } from '../stock/stock-valuation.fake-spec';
 
 function makeBaseReturn(status: ReturnStatus = ReturnStatus.DRAFT) {
   return {
@@ -178,7 +179,7 @@ function makeService() {
   const service = new ReturnsService(
     prisma,
     stock,
-    costing,
+    fakeStockValuation(stock, costing) as any,
     numbers,
     audit,
     config,

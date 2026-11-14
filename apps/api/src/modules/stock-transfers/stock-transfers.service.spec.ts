@@ -54,13 +54,13 @@ function makeService(tx: ReturnType<typeof buildTx>) {
   } as any;
   const audit = { log: jest.fn(), logTenant: jest.fn(), logPlatform: jest.fn() } as any;
 
-  const costing = {
-    recordOutflow: jest.fn().mockResolvedValue({ totalCost: new Prisma.Decimal(50), unitCost: new Prisma.Decimal(5) }),
-    recordInflow: jest.fn(),
+  const valuation = {
+    postOutflow: jest.fn().mockResolvedValue({ totalCost: new Prisma.Decimal('10.01'), unitCost: new Prisma.Decimal('5.005'), replayed: false }),
+    postInflow: jest.fn(),
   } as any;
 
-  const service = new StockTransfersService(prisma, stock, numbers, audit, costing);
-  return { service, prisma, tx, stock, audit, numbers, costing };
+  const service = new StockTransfersService(prisma, stock, numbers, audit, valuation);
+  return { service, prisma, tx, stock, audit, numbers, valuation };
 }
 
 describe('StockTransfersService', () => {
@@ -130,7 +130,7 @@ describe('StockTransfersService', () => {
 
   it('posts a draft transfer with OUT and IN stock movements', async () => {
     const tx = buildTx();
-    const { service, tx: transaction, stock, audit, costing } = makeService(tx);
+    const { service, tx: transaction, audit, valuation } = makeService(tx);
     const header = {
       id: 'st-1',
       transferNumber: 'ST-202605-00001',
@@ -171,29 +171,25 @@ describe('StockTransfersService', () => {
     const posted = await service.post(orgAdmin, 'st-1');
 
     expect(posted.status).toBe(DocumentStatus.POSTED);
-    expect(stock.postMovementOnce).toHaveBeenCalledTimes(2);
-    // Cost leaves the source and arrives at the destination at the same rate.
-    expect(costing.recordOutflow).toHaveBeenCalledWith(transaction, expect.objectContaining({ shopId: 'shop-1' }));
-    expect(costing.recordInflow).toHaveBeenCalledWith(
+    expect(valuation.postOutflow).toHaveBeenCalledWith(
       transaction,
-      expect.objectContaining({ shopId: 'shop-2', unitCost: new Prisma.Decimal(5) }),
-    );
-    expect(stock.postMovementOnce).toHaveBeenCalledWith(
-      expect.anything(),
       expect.objectContaining({
         type: TransactionType.STOCK_TRANSFER_OUT,
         shopId: 'shop-1',
         productId: 'prod-1',
-        outQty: new Prisma.Decimal(2),
+        qty: new Prisma.Decimal(2),
       }),
     );
-    expect(stock.postMovementOnce).toHaveBeenCalledWith(
-      expect.anything(),
+    // The destination receives exactly the value that left the source:
+    // 10.01 / 2, not the 2-decimal unit rate.
+    expect(valuation.postInflow).toHaveBeenCalledWith(
+      transaction,
       expect.objectContaining({
         type: TransactionType.STOCK_TRANSFER_IN,
         shopId: 'shop-2',
         productId: 'prod-1',
-        inQty: new Prisma.Decimal(2),
+        qty: new Prisma.Decimal(2),
+        unitCost: new Prisma.Decimal('5.005'),
       }),
     );
     expect(audit.logTenant).toHaveBeenCalledTimes(1);

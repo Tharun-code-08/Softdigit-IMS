@@ -1,6 +1,7 @@
 import { DocumentStatus, Prisma, RoleName, TransactionType } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { GoodsIssuesService } from './goods-issues.service';
+import { fakeStockValuation } from '../stock/stock-valuation.fake-spec';
 
 const orgAdmin: RequestUser = {
   id: 'user-admin',
@@ -49,8 +50,12 @@ function makeService(tx: ReturnType<typeof buildTx>) {
   const inventoryLots = { consumeFifo: jest.fn() } as any;
 
   const notifications = { create: jest.fn() } as any;
-  const service = new GoodsIssuesService(prisma, stock, numbers, audit, inventoryLots, notifications);
-  return { service, prisma, tx, stock, audit, inventoryLots, notifications };
+  const costing = {
+    recordOutflow: jest.fn().mockResolvedValue({ totalCost: new Prisma.Decimal('24.6'), unitCost: new Prisma.Decimal('12.3') }),
+  } as any;
+  const valuation = fakeStockValuation(stock, costing, 'FIFO') as any;
+  const service = new GoodsIssuesService(prisma, stock, numbers, audit, inventoryLots, notifications, valuation);
+  return { service, prisma, tx, stock, audit, inventoryLots, notifications, costing };
 }
 
 describe('GoodsIssuesService', () => {
@@ -165,7 +170,7 @@ describe('GoodsIssuesService', () => {
 
   it('posts a draft goods issue and records stock movement once', async () => {
     const tx = buildTx();
-    const { service, tx: transaction, stock, audit, inventoryLots } = makeService(tx);
+    const { service, tx: transaction, stock, audit, inventoryLots, costing } = makeService(tx);
     const header = {
       id: 'gi-1',
       giNumber: 'GI-202605-00001',
@@ -213,9 +218,16 @@ describe('GoodsIssuesService', () => {
         shopId: 'shop-1',
         productId: 'prod-1',
         outQty: new Prisma.Decimal(2),
+        // Issued stock now leaves at cost (it used to carry no value at all).
+        unitRate: new Prisma.Decimal('12.3'),
+        value: new Prisma.Decimal('24.6'),
         sourceType: 'GOODS_ISSUE',
         sourceId: 'gi-1',
       }),
+    );
+    expect(costing.recordOutflow).toHaveBeenCalledWith(
+      transaction,
+      expect.objectContaining({ shopId: 'shop-1', productId: 'prod-1', method: 'FIFO' }),
     );
     expect(inventoryLots.consumeFifo).toHaveBeenCalledTimes(1);
     expect(audit.logTenant).toHaveBeenCalledTimes(1);
