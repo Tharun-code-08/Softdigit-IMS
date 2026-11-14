@@ -67,7 +67,12 @@ export function actionError(a: unknown): string | null {
   return null;
 }
 
-function assertValidPolicy(input: Partial<PolicyInput>, creating: boolean): void {
+/**
+ * `scope` is the scope the policy will have once written: the one given, else
+ * 'dunning' on create or the stored scope on update. Its facts are what the
+ * condition is checked against.
+ */
+function assertValidPolicy(input: Partial<PolicyInput>, creating: boolean, scope: string): void {
   if (creating && (typeof input.name !== 'string' || !input.name.trim())) {
     throw new BadRequestException('Policy name is required');
   }
@@ -81,8 +86,8 @@ function assertValidPolicy(input: Partial<PolicyInput>, creating: boolean): void
   if (creating || input.condition !== undefined) {
     const err = conditionError(input.condition);
     if (err) throw new BadRequestException(`Invalid policy condition: ${err}`);
-    if (isPolicyScope(input.scope ?? 'dunning')) {
-      const issues = conditionIssues(input.scope as PolicyScope, input.condition);
+    if (isPolicyScope(scope)) {
+      const issues = conditionIssues(scope as PolicyScope, input.condition);
       if (issues.length) throw new BadRequestException({ code: 'POLICY_INVALID', details: issues });
     }
   }
@@ -143,7 +148,7 @@ export class PolicyService {
   }
 
   async create(companyId: string, input: PolicyInput) {
-    assertValidPolicy(input, true);
+    assertValidPolicy(input, true, input.scope ?? 'dunning');
     const row = await this.prisma.notificationPolicy.create({
       data: {
         companyId,
@@ -162,7 +167,7 @@ export class PolicyService {
   async update(companyId: string, id: string, input: Partial<PolicyInput>) {
     const existing = await this.prisma.notificationPolicy.findFirst({ where: { id, companyId, scope: { not: FEATURE_FLAG_SCOPE } } });
     if (!existing) throw new NotFoundException('Policy not found');
-    assertValidPolicy(input, false);
+    assertValidPolicy(input, false, input.scope ?? existing.scope);
     const row = await this.prisma.notificationPolicy.update({
       where: { id },
       data: {

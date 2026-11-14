@@ -74,6 +74,9 @@ describe('PolicyService rules and cache', () => {
       notificationPolicy: {
         findMany: jest.fn(async () => rows),
         create: jest.fn(async ({ data }: { data: unknown }) => data),
+        // A stored purchase-order policy, for updates.
+        findFirst: jest.fn(async () => ({ id: 'p-po', scope: 'purchaseOrder' })),
+        update: jest.fn(async ({ data }: { data: unknown }) => data),
       },
     };
     const service = new PolicyService(prisma as unknown as PrismaService, redis as unknown as Redis);
@@ -102,6 +105,22 @@ describe('PolicyService rules and cache', () => {
     expect((await service.decide(COMPANY, 'dunning', { daysOverdue: 45 })).matched).toEqual(['p-high']);
     await expect(service.create(COMPANY, { name: 'new', condition: pred, action: {} })).resolves.toBeDefined();
     expect(prisma.notificationPolicy.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks a new policy without a scope against the dunning facts', async () => {
+    const { service, prisma } = setup();
+    await expect(service.create(COMPANY, { name: 'dunning default', condition: pred, action: {} })).resolves.toBeDefined();
+    // riskScore is a purchase-order fact, not a dunning one.
+    await expect(service.create(COMPANY, { name: 'wrong scope', condition: { fact: 'riskScore', op: 'gt', value: 70 }, action: {} })).rejects.toThrow(BadRequestException);
+    expect(prisma.notificationPolicy.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks an updated condition against the policy's own scope when none is sent", async () => {
+    const { service, prisma } = setup();
+    await expect(service.update(COMPANY, 'p-po', { condition: { fact: 'riskScore', op: 'gt', value: 70 } })).resolves.toBeDefined();
+    // daysOverdue is a dunning fact, not a purchase-order one.
+    await expect(service.update(COMPANY, 'p-po', { condition: pred })).rejects.toThrow(BadRequestException);
+    expect(prisma.notificationPolicy.update).toHaveBeenCalledTimes(1);
   });
 
   it('refuses an oversized condition on create', async () => {
