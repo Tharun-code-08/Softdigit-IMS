@@ -145,9 +145,10 @@ describe('Row-level security coverage (e2e)', () => {
       prisma.companySetting.create({ data: { companyId: b.companyId, key: 'rls-probe', value: 'b' } }),
     );
 
-    // B sees its own rows.
+    // B sees its own rows. The probe is counted by key: the background storage scan
+    // (StorageInventoryService) may add its own setting for a new company meanwhile.
     expect(await asTenant(b.companyId, () => prisma.productPlant.count({ where: { shopId: b.shopId } }))).toBeGreaterThan(0);
-    expect(await asTenant(b.companyId, () => prisma.companySetting.count({ where: { companyId: b.companyId } }))).toBe(1);
+    expect(await asTenant(b.companyId, () => prisma.companySetting.count({ where: { companyId: b.companyId, key: 'rls-probe' } }))).toBe(1);
 
     // A cannot see them, even when asking by B's ids.
     expect(await asTenant(a.companyId, () => prisma.productPlant.count({ where: { shopId: b.shopId } }))).toBe(0);

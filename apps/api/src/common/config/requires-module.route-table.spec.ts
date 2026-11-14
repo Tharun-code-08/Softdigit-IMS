@@ -45,12 +45,15 @@ const EXEMPT: Record<string, string> = {
   BackupController: 'data portability must stay reachable',
   ExportController: 'exports across modules',
   DocumentsController: 'PDF documents across modules',
+  DocumentDesignController: 'PDF designs across document kinds, like DocumentsController; DocumentDesignService requires a tenant administrator',
+  FormStudioController: 'form designs for any customisable module (owner/admin); FormStudioService checks the module supports visual forms',
   AlertsController: 'stock alerts across modules',
   InventoryLotsController: 'lot data used by receipts, issues and reports',
   InventoryHealthController: 'inventory checks across modules',
   DamagedStockController: 'no registry module yet',
   // Tenant onboarding (E21) configures the modules, so it must stay reachable whatever they are set to.
   OnboardingController: 'tenant setup that turns modules on and off',
+  IndustryTemplateController: 'installs module configuration into the config draft, like onboarding (owner/admin)',
   DataImportController: 'imports across modules; DataImportService checks each import domain\'s module',
   OpeningBalancesController: 'opening balances across customers, suppliers, cash and bank',
   // WhatsApp assistant has its own settings and plan gate.
