@@ -10,8 +10,9 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { VALID_GST_SLABS } from '@/lib/sales-order-gst';
 
 const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
-type Line = { description: string; accountId: string; quantity: string; unitCost: string; gstRate: string; hsnCode: string };
-const blank = (): Line => ({ description: '', accountId: '', quantity: '1', unitCost: '', gstRate: '18', hsnCode: '' });
+/** itc: the line's input tax can be claimed (unticked for blocked credit, which is charged to its account). */
+type Line = { description: string; accountId: string; quantity: string; unitCost: string; gstRate: string; hsnCode: string; itc: boolean };
+const blank = (): Line => ({ description: '', accountId: '', quantity: '1', unitCost: '', gstRate: '18', hsnCode: '', itc: true });
 const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** A bill without a goods receipt: services, expenses or assets, each line charged to an account, with GST. */
@@ -21,11 +22,16 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
   const { data: accounts = [] } = useBillAccounts();
   const create = useCreateStandaloneSupplierBill();
   const [head, setHead] = useState({ supplierId: '', shopId: defaultShopId ?? '', billDate: '', supplierInvoiceNumber: '', supplierInvoiceDate: '', dueDate: '', remarks: '' });
+  const [reverseCharge, setReverseCharge] = useState(false);
   const [lines, setLines] = useState<Line[]>([blank()]);
   const needsAccounts = accounts.length > 0;
   const set = (i: number, patch: Partial<Line>) => setLines((cur) => cur.map((l, j) => (j === i ? { ...l, ...patch } : l)));
-  // A line on "HSN rate" is estimated without GST; the server takes the rate (and cess) from the HSN code.
-  const totals = estimateBillTotals(lines.map((l) => ({ quantity: Number(l.quantity), unitCost: Number(l.unitCost), gstRate: Number(l.gstRate || 0) })));
+  // A line on "Auto" is estimated without GST; the server takes the rate (and cess) from the HSN code when the
+  // supplier has a GSTIN or the bill is reverse charge.
+  const totals = estimateBillTotals(
+    lines.map((l) => ({ quantity: Number(l.quantity), unitCost: Number(l.unitCost), gstRate: Number(l.gstRate || 0) })),
+    { reverseCharge },
+  );
   const problem = !head.supplierId
     ? 'Choose the supplier'
     : lines.some((l) => !l.description.trim() || !(Number(l.quantity) > 0) || l.unitCost === '')
@@ -44,6 +50,7 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
         supplierInvoiceDate: head.supplierInvoiceDate || undefined,
         dueDate: head.dueDate || undefined,
         remarks: head.remarks.trim() || undefined,
+        ...(reverseCharge ? { reverseCharge: true } : {}),
         items: lines.map((l) => ({
           description: l.description.trim(),
           accountId: l.accountId || undefined,
@@ -51,12 +58,14 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
           unitCost: Number(l.unitCost),
           ...(l.gstRate !== '' ? { gstRate: Number(l.gstRate) } : {}),
           hsnCode: l.hsnCode.trim() || undefined,
+          ...(l.itc ? {} : { itcEligible: false }),
         })),
       },
       {
         onSuccess: (bill) => {
           toast.success(`Supplier bill ${bill.billNumber} created`);
           setHead((h) => ({ ...h, supplierInvoiceNumber: '', supplierInvoiceDate: '', dueDate: '', remarks: '' }));
+          setReverseCharge(false);
           setLines([blank()]);
           onCreated?.();
         },
@@ -107,10 +116,17 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
         </div>
       </div>
 
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-0.5 h-4 w-4" checked={reverseCharge} onChange={(e) => setReverseCharge(e.target.checked)} />
+        <span>
+          Reverse charge <span className="text-muted-foreground">(you pay the GST to the government; the supplier is owed the value before GST)</span>
+        </span>
+      </label>
+
       <div className="space-y-2">
         <Label>Lines</Label>
         <div className="overflow-x-auto rounded-md border border-border">
-          <table className="w-full min-w-[52rem] text-sm">
+          <table className="w-full min-w-[56rem] text-sm">
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
                 <th className="px-2 py-2 font-medium">Description</th>
@@ -119,6 +135,7 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
                 <th className="w-28 px-2 py-2 font-medium">Price</th>
                 <th className="w-24 px-2 py-2 font-medium">GST %</th>
                 <th className="w-24 px-2 py-2 font-medium">HSN/SAC</th>
+                <th className="w-20 px-2 py-2 text-center font-medium">Claim input tax</th>
                 <th className="w-16 px-2 py-2" />
               </tr>
             </thead>
@@ -147,8 +164,14 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
                     <Input aria-label={`Line ${i + 1} price`} inputMode="decimal" value={l.unitCost} onChange={(e) => set(i, { unitCost: e.target.value.replace(/[^0-9.]/g, '') })} />
                   </td>
                   <td className="px-2 py-1">
-                    <select aria-label={`Line ${i + 1} GST`} className={selectClass} value={l.gstRate} onChange={(e) => set(i, { gstRate: e.target.value })}>
-                      <option value="">HSN rate</option>
+                    <select
+                      aria-label={`Line ${i + 1} GST`}
+                      title="Auto: the HSN code's rate when the supplier has a GSTIN or the bill is reverse charge; otherwise none"
+                      className={selectClass}
+                      value={l.gstRate}
+                      onChange={(e) => set(i, { gstRate: e.target.value })}
+                    >
+                      <option value="">Auto</option>
                       {VALID_GST_SLABS.map((r) => (
                         <option key={r} value={r}>
                           {r}%
@@ -158,6 +181,9 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
                   </td>
                   <td className="px-2 py-1">
                     <Input aria-label={`Line ${i + 1} HSN`} maxLength={20} value={l.hsnCode} onChange={(e) => set(i, { hsnCode: e.target.value })} />
+                  </td>
+                  <td className="px-2 py-1 text-center">
+                    <input type="checkbox" aria-label={`Line ${i + 1} claim input tax`} className="h-4 w-4" checked={l.itc} onChange={(e) => set(i, { itc: e.target.checked })} />
                   </td>
                   <td className="px-2 py-1 text-right">
                     {lines.length > 1 ? (
@@ -176,7 +202,9 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
             Add line
           </Button>
           <p className="text-sm tabular-nums" data-testid="standalone-bill-totals">
-            Before GST {money(totals.taxable)} · GST {money(totals.gst)} · Total (estimate) {money(totals.total)}
+            {reverseCharge
+              ? `Before GST ${money(totals.taxable)} · GST you pay under reverse charge ${money(totals.gst)} · Payable to the supplier (estimate) ${money(totals.payable)}`
+              : `Before GST ${money(totals.taxable)} · GST ${money(totals.gst)} · Total (estimate) ${money(totals.total)}`}
           </p>
         </div>
       </div>

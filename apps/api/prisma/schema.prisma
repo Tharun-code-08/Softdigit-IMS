@@ -3387,7 +3387,9 @@ model SupplierBillHeader {
   totalCess             Decimal            @default(0) @map("total_cess") @db.Decimal(14, 2)
   /// The tax template its tax posted through (picked by the tax rules).
   taxTemplateId         String?            @map("tax_template_id") @db.Uuid
-  /// A bill from a goods receipt: its total less the receipt's value (the supplier's prices differ).
+  /// Reverse charge: the buyer pays the GST to the government, so totalValue (owed to the supplier) is the value before GST.
+  reverseCharge         Boolean            @default(false) @map("reverse_charge")
+  /// A bill from a goods receipt: its value before GST less the receipt's value (the supplier's prices differ).
   varianceAmount        Decimal            @default(0) @map("variance_amount") @db.Decimal(14, 2)
   remarks               String?
   createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -3438,7 +3440,10 @@ model SupplierBillItem {
   cessRate     Decimal @default(0) @map("cess_rate") @db.Decimal(7, 4)
   cessPerUnit  Decimal @default(0) @map("cess_per_unit") @db.Decimal(14, 4)
   cessAmount   Decimal @default(0) @map("cess_amount") @db.Decimal(14, 2)
+  /// Owed to the supplier for the line: before GST on a reverse-charge bill, else with it.
   lineValue    Decimal @map("line_value") @db.Decimal(14, 2)
+  /// Its input tax can be claimed; when not (blocked credit), the tax is part of the line's cost.
+  itcEligible  Boolean @default(true) @map("itc_eligible")
 
   header  SupplierBillHeader @relation(fields: [billHeaderId], references: [id], onDelete: Cascade)
   product Product?           @relation(fields: [productId], references: [id], onDelete: Restrict)

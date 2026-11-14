@@ -31,9 +31,21 @@ export class SupplierBillsController {
     return this.supplierBills.create(user, dto);
   }
 
+  @RequirePermission('shop:read')
+  @Post('from-gr/:grId/preview')
+  @ApiOperation({ summary: 'Work out a bill from a posted goods receipt without saving it: its lines with GST, totals and variance' })
+  @ApiResponse({ status: 409, description: 'Goods receipt has already been billed.' })
+  previewFromGoodsReceipt(
+    @CurrentUser() user: RequestUser,
+    @Param('grId', new ParseUUIDPipe()) grId: string,
+    @Body() dto: CreateBillFromGoodsReceiptDto,
+  ) {
+    return this.supplierBills.previewFromGoodsReceipt(user, grId, dto);
+  }
+
   @RequirePermission('shop:write')
   @Post('from-gr/:grId')
-  @ApiOperation({ summary: "Create a supplier bill from a posted goods receipt, optionally at the supplier's own prices" })
+  @ApiOperation({ summary: "Create a supplier bill from a posted goods receipt, optionally at the supplier's own prices, with input GST" })
   @ApiResponse({ status: 409, description: "Goods receipt has already been billed, or the supplier's invoice number is already recorded." })
   createFromGoodsReceipt(
     @CurrentUser() user: RequestUser,

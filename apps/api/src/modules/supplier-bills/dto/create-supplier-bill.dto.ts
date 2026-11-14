@@ -4,6 +4,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsDateString,
   IsNumber,
   IsOptional,
@@ -57,28 +58,74 @@ export class CreateSupplierBillDto {
   @IsOptional()
   @IsString()
   remarks?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Reverse charge: you pay the GST to the government, not the supplier. The supplier is owed the value before GST; the tax posts to Input RCM and Output RCM.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  reverseCharge?: boolean;
 }
 
-/** The supplier's price for one goods-receipt line, when their invoice differs from the receipt. */
-export class BillLineCostDto {
+/** One goods-receipt line on its bill: the supplier's price where their invoice differs from the receipt, and the GST they charged. */
+export class ReceiptBillLineDto {
   @ApiProperty()
   @IsUUID()
   grItemId!: string;
 
-  @ApiProperty({ example: 31.5 })
+  @ApiPropertyOptional({ example: 31.5, description: "The supplier's price, where it differs from the receipt's; the difference posts to Purchase Price Variance" })
+  @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
-  unitCost!: number;
+  unitCost?: number;
+
+  @ApiPropertyOptional({
+    example: 18,
+    description:
+      "Combined GST % (any notified rate). Defaults to the product's HSN code rate, else its own rate, when the supplier has a GSTIN or the bill is reverse charge; otherwise 0",
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(40)
+  gstRate?: number;
+
+  @ApiPropertyOptional({ example: 12, description: 'Cess % of the value before GST; only with gstRate' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 4 })
+  @Min(0)
+  @Max(400)
+  cessRate?: number;
+
+  @ApiPropertyOptional({ example: 100, description: 'Cess per unit; only with gstRate' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 4 })
+  @Min(0)
+  cessPerUnit?: number;
+
+  @ApiPropertyOptional({ description: 'The input tax can be claimed (default). False for blocked credit: the tax posts to Purchase Price Variance, a cost' })
+  @IsOptional()
+  @IsBoolean()
+  itcEligible?: boolean;
 }
 
 export class CreateBillFromGoodsReceiptDto extends CreateSupplierBillDto {
-  @ApiPropertyOptional({ type: [BillLineCostDto], description: "The supplier's prices where they differ from the receipt; the difference posts to Purchase Price Variance" })
+  @ApiPropertyOptional({ type: [ReceiptBillLineDto], description: "Per receipt line: the supplier's price where it differs, the GST they charged, and whether its input tax can be claimed" })
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(500)
   @ValidateNested({ each: true })
-  @Type(() => BillLineCostDto)
-  lineCosts?: BillLineCostDto[];
+  @Type(() => ReceiptBillLineDto)
+  lines?: ReceiptBillLineDto[];
+
+  @ApiPropertyOptional({ type: [ReceiptBillLineDto], description: 'The earlier name for lines (give one or the other)', deprecated: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @ValidateNested({ each: true })
+  @Type(() => ReceiptBillLineDto)
+  lineCosts?: ReceiptBillLineDto[];
 }
 
 /** One line of a bill without a goods receipt: a service, an expense or an asset, charged to an account. */
@@ -118,7 +165,8 @@ export class SupplierBillLineDto {
 
   @ApiPropertyOptional({
     example: 18,
-    description: "Combined GST % (any notified rate); split into CGST + SGST or IGST by the supplier and shop GSTIN states. Defaults to the HSN code's rate (GST setup), else 0",
+    description:
+      "Combined GST % (any notified rate); split into CGST + SGST or IGST by the supplier and shop GSTIN states. Defaults to the HSN code's rate (GST setup) when the supplier has a GSTIN or the bill is reverse charge; otherwise 0",
   })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -144,6 +192,11 @@ export class SupplierBillLineDto {
   @IsString()
   @MaxLength(20)
   hsnCode?: string;
+
+  @ApiPropertyOptional({ description: "The input tax can be claimed (default). False for blocked credit: the tax is charged to the line's account" })
+  @IsOptional()
+  @IsBoolean()
+  itcEligible?: boolean;
 }
 
 export class CreateStandaloneSupplierBillDto extends CreateSupplierBillDto {

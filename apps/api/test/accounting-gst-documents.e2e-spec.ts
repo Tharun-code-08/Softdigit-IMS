@@ -115,7 +115,9 @@ describe('GST on documents (e2e)', () => {
     expect([Number(fromOrder.totalValue), Number(fromOrder.totalCess), Number(fromOrder.items[0].cessAmount)]).toEqual([700100, 60100, 60100]);
     expect(await bal('output_cess')).toBe('-60100.00');
 
-    // A supplier bill line with only an HSN code takes its rate and cess; cess goes to Input Cess.
+    // A registered supplier's bill line with only an HSN code takes its rate and cess; cess goes to Input Cess.
+    // (A supplier without a GSTIN charges no GST unless the line gives a rate: 4.2a.)
+    await asSystem(() => prisma.supplier.update({ where: { id: ctx.supplierId }, data: { taxId: '29AABCT1332L1ZA' } }));
     const bill = ok<{ totalValue: string; totalCess: string }>(
       await api.post('/api/v1/supplier-bills').send({
         supplierId: ctx.supplierId,

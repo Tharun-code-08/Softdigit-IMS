@@ -20,6 +20,8 @@ export type SupplierBill = {
   /** The supplier's own invoice number and date. */
   supplierInvoiceNumber?: string | null;
   supplierInvoiceDate?: string | null;
+  /** Reverse charge: the buyer pays the GST, so totalValue is the value before GST. */
+  reverseCharge?: boolean;
 };
 
 export type SupplierBillFilters = {
@@ -38,8 +40,18 @@ export type CreateSupplierBillPayload = {
   supplierInvoiceNumber?: string;
   supplierInvoiceDate?: string;
   paymentTermsTemplateId?: string;
-  /** The supplier's prices where they differ from the goods receipt. */
-  lineCosts?: { grItemId: string; unitCost: number }[];
+  /** Reverse charge: you pay the GST to the government; the supplier is owed the value before GST. */
+  reverseCharge?: boolean;
+  /** Per goods-receipt line: the supplier's price where it differs, the GST they charged, and blocked credit. */
+  lines?: ReceiptBillLinePayload[];
+};
+
+/** One goods-receipt line on its bill; anything left out takes the receipt's price and the line's own GST rate. */
+export type ReceiptBillLinePayload = {
+  grItemId: string;
+  unitCost?: number;
+  gstRate?: number;
+  itcEligible?: boolean;
 };
 
 /** One line of a bill without a goods receipt. */
@@ -51,13 +63,70 @@ export type SupplierBillLinePayload = {
   unitCost: number;
   gstRate?: number;
   hsnCode?: string;
+  /** Sent as false for blocked credit (the tax is charged to the line's account). */
+  itcEligible?: boolean;
 };
 
-export type CreateStandaloneBillPayload = Omit<CreateSupplierBillPayload, 'lineCosts'> & {
+export type CreateStandaloneBillPayload = Omit<CreateSupplierBillPayload, 'lines'> & {
   supplierId: string;
   shopId?: string;
   items: SupplierBillLinePayload[];
 };
+
+type Money = string | number;
+
+/** A bill from a goods receipt as the server would create it (nothing saved). */
+export type ReceiptBillPreview = {
+  goodsReceiptId: string;
+  grNumber: string;
+  supplier: { id: string; supplierName: string; taxId: string | null; registered: boolean };
+  supplyType: 'INTRA_STATE' | 'INTER_STATE';
+  reverseCharge: boolean;
+  receiptValue: Money;
+  varianceAmount: Money;
+  overBilling: { allowancePercent: Money; ceiling: Money; message: string } | null;
+  lines: {
+    lineNo: number;
+    grItemId: string;
+    productId: string;
+    productCode: string | null;
+    description: string | null;
+    quantity: Money;
+    uom: string;
+    receiptRate: Money;
+    unitCost: Money;
+    gstRate: Money;
+    /** Where the rate came from: given on the line, the HSN code, the product, or none. */
+    rateSource: 'LINE' | 'HSN' | 'PRODUCT' | 'NONE';
+    hsnCode: string | null;
+    taxableValue: Money;
+    cgstAmount: Money;
+    sgstAmount: Money;
+    igstAmount: Money;
+    cessAmount: Money;
+    lineValue: Money;
+    itcEligible: boolean;
+  }[];
+  totals: { totalValue: Money; taxableValue: Money; totalCgst: Money; totalSgst: Money; totalIgst: Money; totalCess: Money };
+  taxTotal: Money;
+  blockedTax: Money;
+  reverseChargeTax: Money;
+};
+
+/** The bill a goods receipt would make with these choices, worked out by the server (lines, GST, totals, variance). */
+export function useReceiptBillPreview(grId: string, payload: Pick<CreateSupplierBillPayload, 'reverseCharge' | 'lines'>) {
+  return useQuery({
+    queryKey: [...keys.all, 'preview', grId, payload],
+    queryFn: async () => {
+      const res = await api.post(`/supplier-bills/from-gr/${grId}/preview`, payload);
+      return (res.data?.data ?? res.data) as ReceiptBillPreview;
+    },
+    enabled: Boolean(grId),
+    retry: false,
+    // While a change is being worked out, keep showing the same receipt's last figures (never another receipt's).
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[2] === grId ? previous : undefined),
+  });
+}
 
 const keys = {
   all: ['supplier-bills'] as const,
@@ -133,8 +202,11 @@ export function useBillAccounts() {
   });
 }
 
-/** Rough totals of bill lines before saving (the server splits GST into CGST + SGST or IGST). */
-export function estimateBillTotals(lines: { quantity: number; unitCost: number; gstRate: number }[]) {
+/**
+ * Rough totals of bill lines before saving (the server splits GST into CGST + SGST or IGST). Under reverse
+ * charge the supplier is owed the value before GST (payable), and the GST is yours to pay.
+ */
+export function estimateBillTotals(lines: { quantity: number; unitCost: number; gstRate: number }[], options: { reverseCharge?: boolean } = {}) {
   const paise = lines.reduce(
     (acc, l) => {
       const taxable = Math.round((Number(l.quantity) || 0) * (Number(l.unitCost) || 0) * 100);
@@ -142,7 +214,8 @@ export function estimateBillTotals(lines: { quantity: number; unitCost: number; 
     },
     { taxable: 0, gst: 0 },
   );
-  return { taxable: paise.taxable / 100, gst: paise.gst / 100, total: (paise.taxable + paise.gst) / 100 };
+  const total = (paise.taxable + paise.gst) / 100;
+  return { taxable: paise.taxable / 100, gst: paise.gst / 100, total, payable: options.reverseCharge ? paise.taxable / 100 : total };
 }
 
 export function useCreateStandaloneSupplierBill() {

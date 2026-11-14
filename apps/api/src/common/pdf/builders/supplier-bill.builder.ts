@@ -35,20 +35,25 @@ export async function buildSupplierBillPdfViewModel(
   const ctx = await loadShopCompanyContext(prisma, bill.shopId);
 
   // Lines from a goods receipt show their product; lines of a bill without one, their own description and HSN.
+  // Each line's amount is before GST (the GST follows in the totals), with its GST rate when the bill has GST.
+  const withGst = bill.items.some((item) => Number(item.gstRate) > 0);
   const lines = bill.items.map((item) => ({
     code: item.product?.productCode ?? item.hsnCode ?? item.productId?.slice(0, 8) ?? '—',
     description: item.description ?? item.product?.description ?? '—',
     qty: `${formatDocumentMoney(Number(item.quantity))} ${item.uom}`,
     unitPrice: formatDocumentCurrency(Number(item.unitCost)),
-    amount: formatDocumentCurrency(Number(item.lineValue)),
+    amount: formatDocumentCurrency(Number(item.taxableValue) || Number(item.lineValue)),
+    extra: withGst ? `${Number(item.gstRate)}%` : undefined,
   }));
 
   const subtotal = Number(bill.taxableValue) || bill.items.reduce((sum, item) => sum + Number(item.taxableValue || item.lineValue), 0);
+  // Under reverse charge the GST is shown but not added: the buyer pays it to the government.
+  const taxLabel = (label: string) => (bill.reverseCharge ? `${label} (reverse charge)` : label);
   const taxRows = [
-    { label: 'CGST', value: Number(bill.totalCgst) },
-    { label: 'SGST', value: Number(bill.totalSgst) },
-    { label: 'IGST', value: Number(bill.totalIgst) },
-    { label: 'Cess', value: Number(bill.totalCess) },
+    { label: taxLabel('CGST'), value: Number(bill.totalCgst) },
+    { label: taxLabel('SGST'), value: Number(bill.totalSgst) },
+    { label: taxLabel('IGST'), value: Number(bill.totalIgst) },
+    { label: taxLabel('Cess'), value: Number(bill.totalCess) },
   ].filter((t) => t.value > 0);
   const grandTotal = Number(bill.totalValue);
   const paid = Number(bill.paidValue);
@@ -56,6 +61,7 @@ export async function buildSupplierBillPdfViewModel(
 
   const metaRows = [
     { label: 'Status', value: bill.status },
+    ...(bill.reverseCharge ? [{ label: 'Reverse charge', value: 'Yes: GST payable by the recipient' }] : []),
     ...(bill.supplierInvoiceNumber
       ? [{ label: 'Supplier invoice', value: `${bill.supplierInvoiceNumber}${bill.supplierInvoiceDate ? ` (${formatDocumentDate(bill.supplierInvoiceDate)})` : ''}` }]
       : []),
@@ -76,13 +82,13 @@ export async function buildSupplierBillPdfViewModel(
     partyLines: bill.supplier ? supplierPartyLines(bill.supplier) : [],
     metaRows,
     lines,
-    showExtraColumn: false,
-    extraColumnHeader: '',
+    showExtraColumn: withGst,
+    extraColumnHeader: withGst ? 'GST' : '',
     padRowCount: Math.max(0, MIN_ROWS - lines.length),
     totals: [
       { label: 'Subtotal', value: formatDocumentCurrency(subtotal) },
       ...taxRows.map((t) => ({ label: t.label, value: formatDocumentCurrency(t.value) })),
-      { label: 'Grand Total', value: formatDocumentCurrency(grandTotal), bold: true },
+      { label: bill.reverseCharge ? 'Payable to Supplier' : 'Grand Total', value: formatDocumentCurrency(grandTotal), bold: true },
       ...(paid > 0 ? [{ label: 'Paid', value: formatDocumentCurrency(paid) }] : []),
       ...(balance > 0 && paid > 0
         ? [{ label: 'Balance Due', value: formatDocumentCurrency(balance), bold: true }]
