@@ -493,6 +493,13 @@ model Company {
   integrationLinks     IntegrationLink[]
   supportSessionActions SupportSessionAction[]
 
+  // Accounting (books)
+  accountingSettings AccountingSettings?
+  glAccounts         GlAccount[]
+  fiscalYears        FiscalYear[]
+  accountingPeriods  AccountingPeriod[]
+  costCenters        CostCenter[]
+
   @@map("companies")
 }
 
@@ -841,6 +848,8 @@ model Shop {
 
   // Enterprise Configuration
   tenantModuleConfigs TenantModuleConfig[]
+
+  costCenters CostCenter[]
 
   @@map("shops")
 }
@@ -5471,4 +5480,178 @@ model ExtensionAuditEvent {
   @@index([companyId, extensionId, createdAt])
   @@index([tenantExtensionId, createdAt])
   @@map("extension_audit_events")
+}
+
+// ---------------------------------------------------------------------------
+// Accounting: books master data (accounting roadmap slice 1.2)
+// ---------------------------------------------------------------------------
+
+enum AccountingBooksStatus {
+  /// Chart, fiscal year and cost centers exist; nothing posts yet.
+  SETTING_UP
+  /// Books are live: documents post to the ledger (slice 1.5).
+  ACTIVE
+}
+
+enum GlRootType {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+}
+
+/// What an account is used for; drives default-account mapping and validation.
+enum GlAccountType {
+  BANK
+  CASH
+  RECEIVABLE
+  PAYABLE
+  STOCK
+  STOCK_RECEIVED_NOT_BILLED
+  STOCK_ADJUSTMENT
+  COST_OF_GOODS_SOLD
+  EXPENSES_INCLUDED_IN_VALUATION
+  TAX
+  ROUND_OFF
+  TEMPORARY
+  FIXED_ASSET
+  ACCUMULATED_DEPRECIATION
+  DEPRECIATION
+  CAPITAL_WORK_IN_PROGRESS
+  ASSET_RECEIVED_NOT_BILLED
+  CHARGEABLE
+  INCOME_ACCOUNT
+  EXPENSE_ACCOUNT
+  EQUITY
+}
+
+enum AccountingPeriodStatus {
+  OPEN
+  /// No postings dated in it; can be reopened.
+  LOCKED
+  /// Closed at year end; cannot be reopened.
+  CLOSED
+}
+
+/// One row per company once it starts setting up its books.
+model AccountingSettings {
+  companyId            String                @id @map("company_id") @db.Uuid
+  status               AccountingBooksStatus @default(SETTING_UP)
+  /// The chart template the books were seeded from (e.g. INDIA_STANDARD).
+  chartTemplate        String?               @map("chart_template")
+  baseCurrency         String                @default("INR") @map("base_currency")
+  fiscalYearStartMonth Int                   @default(4) @map("fiscal_year_start_month")
+  /// First day the books cover; set when they are activated.
+  booksStartDate       DateTime?             @map("books_start_date") @db.Date
+  activatedAt          DateTime?             @map("activated_at") @db.Timestamptz(6)
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById          String?               @map("created_by") @db.Uuid
+  updatedById          String?               @map("updated_by") @db.Uuid
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("accounting_settings")
+}
+
+/// Chart of accounts. Groups hold accounts; only non-group accounts are posted to.
+model GlAccount {
+  id          String         @id @default(uuid()) @db.Uuid
+  companyId   String         @map("company_id") @db.Uuid
+  code        String
+  name        String
+  parentId    String?        @map("parent_id") @db.Uuid
+  rootType    GlRootType     @map("root_type")
+  accountType GlAccountType? @map("account_type")
+  isGroup     Boolean        @default(false) @map("is_group")
+  /// Null means the company's base currency.
+  currency    String?
+  isFrozen    Boolean        @default(false) @map("is_frozen")
+  isActive    Boolean        @default(true) @map("is_active")
+  /// Stable key from the chart template (e.g. "debtors"), used to map default accounts.
+  templateKey String?        @map("template_key")
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById String?        @map("created_by") @db.Uuid
+  updatedById String?        @map("updated_by") @db.Uuid
+
+  company  Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  parent   GlAccount?  @relation("GlAccountTree", fields: [parentId], references: [id], onDelete: NoAction)
+  children GlAccount[] @relation("GlAccountTree")
+
+  @@unique([companyId, code])
+  @@unique([companyId, templateKey])
+  @@index([companyId, parentId])
+  @@map("gl_accounts")
+}
+
+model FiscalYear {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  /// "2026-27", or "2026" for a January-December year.
+  label       String
+  startDate   DateTime @map("start_date") @db.Date
+  endDate     DateTime @map("end_date") @db.Date
+  isClosed    Boolean  @default(false) @map("is_closed")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById String?  @map("created_by") @db.Uuid
+  updatedById String?  @map("updated_by") @db.Uuid
+
+  company Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  periods AccountingPeriod[]
+
+  @@unique([companyId, label])
+  @@unique([companyId, startDate])
+  @@map("fiscal_years")
+}
+
+/// Monthly accounting period within a fiscal year; postings are refused in a locked or closed period.
+model AccountingPeriod {
+  id           String                 @id @default(uuid()) @db.Uuid
+  companyId    String                 @map("company_id") @db.Uuid
+  fiscalYearId String                 @map("fiscal_year_id") @db.Uuid
+  periodNumber Int                    @map("period_number")
+  /// "Apr 2026"
+  name         String
+  startDate    DateTime               @map("start_date") @db.Date
+  endDate      DateTime               @map("end_date") @db.Date
+  status       AccountingPeriodStatus @default(OPEN)
+  createdAt    DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById  String?                @map("created_by") @db.Uuid
+  updatedById  String?                @map("updated_by") @db.Uuid
+
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fiscalYear FiscalYear @relation(fields: [fiscalYearId], references: [id], onDelete: Cascade)
+
+  @@unique([fiscalYearId, periodNumber])
+  @@index([companyId, startDate])
+  @@map("accounting_periods")
+}
+
+/// Cost centers for profit-centre reporting; by default one per shop under a company group.
+model CostCenter {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  code        String
+  name        String
+  parentId    String?  @map("parent_id") @db.Uuid
+  isGroup     Boolean  @default(false) @map("is_group")
+  shopId      String?  @map("shop_id") @db.Uuid
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById String?  @map("created_by") @db.Uuid
+  updatedById String?  @map("updated_by") @db.Uuid
+
+  company  Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  parent   CostCenter?  @relation("CostCenterTree", fields: [parentId], references: [id], onDelete: NoAction)
+  children CostCenter[] @relation("CostCenterTree")
+  shop     Shop?        @relation(fields: [shopId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, code])
+  @@index([companyId, parentId])
+  @@map("cost_centers")
 }

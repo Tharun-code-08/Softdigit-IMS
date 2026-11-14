@@ -32,6 +32,8 @@ const GoodsIssueCreatePage = lazyPage(
 const PurchaseOrdersPage = lazyPage(() => import('@/pages/PurchaseOrdersPage'), 'PurchaseOrdersPage');
 const ReportsPage = lazyPage(() => import('@/pages/ReportsPage'), 'ReportsPage');
 const AccountingHomePage = lazyPage(() => import('@/pages/accounting/AccountingHomePage'), 'AccountingHomePage');
+const ChartOfAccountsPage = lazyPage(() => import('@/pages/accounting/ChartOfAccountsPage'), 'ChartOfAccountsPage');
+const FiscalYearsPage = lazyPage(() => import('@/pages/accounting/FiscalYearsPage'), 'FiscalYearsPage');
 const StatementsPage = lazyPage(() => import('@/pages/StatementsPage'), 'StatementsPage');
 const EnterpriseReportsPage = lazyPage(() => import('@/pages/EnterpriseReportsPage'), 'EnterpriseReportsPage');
 const WorkflowEnginePage = lazyPage(() => import('@/pages/WorkflowEnginePage'), 'WorkflowEnginePage');
@@ -478,6 +480,26 @@ export function AppRoutes() {
               <Protected>
                 <TrialFeatureGate subscription={subscription} feature="accounting">
                   <AccountingHomePage />
+                </TrialFeatureGate>
+              </Protected>
+            }
+          />
+          <Route
+            path="/accounting/chart"
+            element={
+              <Protected>
+                <TrialFeatureGate subscription={subscription} feature="accounting">
+                  <ChartOfAccountsPage />
+                </TrialFeatureGate>
+              </Protected>
+            }
+          />
+          <Route
+            path="/accounting/fiscal-years"
+            element={
+              <Protected>
+                <TrialFeatureGate subscription={subscription} feature="accounting">
+                  <FiscalYearsPage />
                 </TrialFeatureGate>
               </Protected>
             }
