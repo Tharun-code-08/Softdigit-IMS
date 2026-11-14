@@ -22,6 +22,11 @@ export class CreateSupplierBillDto {
   @IsDateString()
   dueDate?: string;
 
+  @ApiPropertyOptional({ description: "Payment terms for the schedule; defaults to the supplier's, then the company's" })
+  @IsOptional()
+  @IsUUID()
+  paymentTermsTemplateId?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

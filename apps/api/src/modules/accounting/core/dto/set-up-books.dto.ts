@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { AccountingPeriodStatus } from '@prisma/client';
-import { IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, Min, ValidateIf } from 'class-validator';
+import { IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, Min, ValidateIf } from 'class-validator';
 
 export class SetUpBooksDto {
   @ApiPropertyOptional({ default: 'INDIA_STANDARD', enum: ['INDIA_STANDARD'] })
@@ -29,6 +29,16 @@ export class UpdateBooksSettingsDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
   paymentApprovalThreshold?: number | null;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Payment terms invoices get when neither they nor their customer name any; null clears it' })
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @IsUUID()
+  defaultCustomerTermsId?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Payment terms supplier bills get when neither they nor their supplier name any; null clears it' })
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @IsUUID()
+  defaultSupplierTermsId?: string | null;
 
   @ApiPropertyOptional({ nullable: true, example: 'AAACW1234K', description: "The company's PAN; null clears it" })
   @ValidateIf((_, value) => value !== null && value !== undefined)

@@ -4,8 +4,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { AuditAction, DocumentEmailTrigger, GlPartyType, Prisma, SupplierBillStatus } from '@prisma/client';
+import { AuditAction, DocumentEmailTrigger, GlPartyType, PaymentAllocationDocType, Prisma, SupplierBillStatus } from '@prisma/client';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { DocumentTermsService } from '../accounting/posting/document-terms.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertCompanyId } from '../../common/utils/assert-company-id';
@@ -53,6 +54,7 @@ export class SupplierBillsService {
     private readonly emailNotifications: EmailNotificationsService,
     private readonly documentEmail: DocumentEmailService,
     private readonly vouchers: DocumentVoucherService,
+    private readonly terms: DocumentTermsService,
   ) {}
 
   /** A bill's ledger lines: Dr Stock Received But Not Billed / Cr Creditors (supplier, shop), at the bill total. */
@@ -227,6 +229,23 @@ export class SupplierBillsService {
           items: { include: { product: true } },
         },
       });
+
+      // Its payment schedule from its terms (named here, else the supplier's, else the company's); the last
+      // instalment is its due date unless one was given.
+      const scheduledDue = await this.terms.applySchedule(tx, {
+        shopId: bill.shopId,
+        partyType: GlPartyType.SUPPLIER,
+        partyId: bill.supplierId,
+        documentType: PaymentAllocationDocType.SUPPLIER_BILL,
+        documentId: bill.id,
+        documentDate: bill.billDate,
+        total: bill.totalValue,
+        templateId: dto.paymentTermsTemplateId,
+      });
+      if (scheduledDue && !dto.dueDate) {
+        await tx.supplierBillHeader.update({ where: { id: bill.id }, data: { dueDate: scheduledDue } });
+        bill.dueDate = scheduledDue;
+      }
 
       // Books active: the bill clears what its goods receipt put into Stock Received But Not Billed (the bill is
       // made from the receipt's lines, so the amounts match) and records the debt to the supplier.

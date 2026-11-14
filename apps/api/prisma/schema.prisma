@@ -529,6 +529,10 @@ model Company {
   glSnapshotWatermark GlSnapshotWatermark?
   paymentEntries      PaymentEntry[]
   paymentEntryAllocations PaymentEntryAllocation[]
+  paymentTermsTemplates   PaymentTermsTemplate[]
+  paymentSchedules        PaymentSchedule[]
+  partyFinanceProfiles    PartyFinanceProfile[]
+  modesOfPayment          ModeOfPayment[]
   journalEntryItems  JournalEntryItem[]
 
   @@map("companies")
@@ -5655,14 +5659,129 @@ model AccountingSettings {
   journalApprovalThreshold Decimal?          @map("journal_approval_threshold") @db.Decimal(16, 2)
   /// Payment entries of at least this amount need approval by someone else; null means none do.
   paymentApprovalThreshold Decimal?          @map("payment_approval_threshold") @db.Decimal(16, 2)
+  /// Terms an invoice gets when neither it nor its customer names any.
+  defaultCustomerTermsId   String?           @map("default_customer_terms_id") @db.Uuid
+  /// Terms a supplier bill gets when neither it nor its supplier names any.
+  defaultSupplierTermsId   String?           @map("default_supplier_terms_id") @db.Uuid
   createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById          String?               @map("created_by") @db.Uuid
   updatedById          String?               @map("updated_by") @db.Uuid
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  defaultCustomerTerms PaymentTermsTemplate? @relation("DefaultCustomerTerms", fields: [defaultCustomerTermsId], references: [id], onDelete: SetNull)
+  defaultSupplierTerms PaymentTermsTemplate? @relation("DefaultSupplierTerms", fields: [defaultSupplierTermsId], references: [id], onDelete: SetNull)
 
   @@map("accounting_settings")
+}
+
+enum PaymentTermsDueBasis {
+  /// Credit days counted from the document date.
+  DAYS_AFTER_DOCUMENT
+  /// Credit days counted from the last day of the document's month.
+  DAYS_AFTER_MONTH_END
+}
+
+enum ModeOfPaymentType {
+  CASH
+  BANK
+  GENERAL
+}
+
+/// How a document's total falls due: one or more portions, each with its credit days.
+model PaymentTermsTemplate {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  name        String
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById String?  @map("created_by") @db.Uuid
+  updatedById String?  @map("updated_by") @db.Uuid
+
+  company                 Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  items                   PaymentTermsTemplateItem[]
+  schedules               PaymentSchedule[]
+  partyProfiles           PartyFinanceProfile[]
+  defaultForCustomersOf   AccountingSettings[]       @relation("DefaultCustomerTerms")
+  defaultForSuppliersOf   AccountingSettings[]       @relation("DefaultSupplierTerms")
+
+  @@unique([companyId, name])
+  @@map("payment_terms_templates")
+}
+
+model PaymentTermsTemplateItem {
+  id             String               @id @default(uuid()) @db.Uuid
+  templateId     String               @map("template_id") @db.Uuid
+  lineNo         Int                  @map("line_no")
+  description    String?
+  portionPercent Decimal              @map("portion_percent") @db.Decimal(7, 4)
+  dueBasis       PaymentTermsDueBasis @default(DAYS_AFTER_DOCUMENT) @map("due_basis")
+  creditDays     Int                  @default(0) @map("credit_days")
+
+  template PaymentTermsTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([templateId, lineNo])
+  @@map("payment_terms_template_items")
+}
+
+/// The due dates and amounts an invoice or supplier bill was given by its payment terms.
+model PaymentSchedule {
+  id             String                   @id @default(uuid()) @db.Uuid
+  companyId      String                   @map("company_id") @db.Uuid
+  documentType   PaymentAllocationDocType @map("document_type")
+  documentId     String                   @map("document_id") @db.Uuid
+  templateId     String?                  @map("template_id") @db.Uuid
+  lineNo         Int                      @map("line_no")
+  description    String?
+  dueDate        DateTime                 @map("due_date") @db.Date
+  portionPercent Decimal                  @map("portion_percent") @db.Decimal(7, 4)
+  amount         Decimal                  @db.Decimal(14, 2)
+  createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company  Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  template PaymentTermsTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@unique([documentType, documentId, lineNo])
+  @@index([companyId, dueDate])
+  @@map("payment_schedules")
+}
+
+/// A customer's or supplier's finance defaults (for now, the payment terms their documents get).
+model PartyFinanceProfile {
+  id                     String      @id @default(uuid()) @db.Uuid
+  companyId              String      @map("company_id") @db.Uuid
+  partyType              GlPartyType @map("party_type")
+  partyId                String      @map("party_id") @db.Uuid
+  paymentTermsTemplateId String?     @map("payment_terms_template_id") @db.Uuid
+  updatedAt              DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedById            String?     @map("updated_by") @db.Uuid
+
+  company              Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  paymentTermsTemplate PaymentTermsTemplate? @relation(fields: [paymentTermsTemplateId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, partyType, partyId])
+  @@map("party_finance_profiles")
+}
+
+/// A payment method as typed on receipts and payments (Cash, UPI, Card…) and the account it moves money through.
+model ModeOfPayment {
+  id          String            @id @default(uuid()) @db.Uuid
+  companyId   String            @map("company_id") @db.Uuid
+  name        String
+  type        ModeOfPaymentType
+  accountId   String?           @map("account_id") @db.Uuid
+  isActive    Boolean           @default(true) @map("is_active")
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById String?           @map("created_by") @db.Uuid
+  updatedById String?           @map("updated_by") @db.Uuid
+
+  company Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  account GlAccount? @relation(fields: [accountId], references: [id], onDelete: NoAction)
+
+  @@unique([companyId, name])
+  @@map("modes_of_payment")
 }
 
 /// Chart of accounts. Groups hold accounts; only non-group accounts are posted to.
@@ -5692,6 +5811,7 @@ model GlAccount {
   entries  GlEntry[]
   journalEntryItems JournalEntryItem[]
   paymentEntries    PaymentEntry[]
+  modesOfPayment    ModeOfPayment[]
 
   @@unique([companyId, code])
   @@unique([companyId, templateKey])
