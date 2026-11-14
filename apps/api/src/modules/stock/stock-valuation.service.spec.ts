@@ -14,8 +14,10 @@ function setup() {
       statements.push(sql);
       return 0;
     }),
+    $executeRaw: jest.fn().mockResolvedValue(1),
     shop: { findUnique: jest.fn().mockResolvedValue({ costingMethod: 'FIFO' }) },
     stockLedger: { findUnique: jest.fn() },
+    stockSummary: { findUnique: jest.fn().mockResolvedValue({ currentStock: D(10), stockValue: D('100.00') }) },
   };
   const stock: any = { postMovement: jest.fn(async (_tx: unknown, payload: any) => ({ id: 'ledger-1', ...payload })) };
   const costing: any = {
@@ -41,16 +43,50 @@ describe('StockValuationService', () => {
     const result = await service.postOutflow(tx, { ...base, qty: 3 });
 
     expect(costing.recordOutflow).toHaveBeenCalledWith(tx, expect.objectContaining({ shopId: 'shop-1', qty: D(3), method: 'FIFO' }));
-    expect(stock.postMovement).toHaveBeenCalledWith(tx, expect.objectContaining({ inQty: 0, outQty: D(3), unitRate: D('10.01'), value: D('30.0300'), idempotencyKey: 'gi:1:1' }));
+    expect(stock.postMovement).toHaveBeenCalledWith(tx, expect.objectContaining({ inQty: 0, outQty: D(3), unitRate: D('10.01'), value: D('30.03'), idempotencyKey: 'gi:1:1' }));
     expect(result).toEqual(expect.objectContaining({ totalCost: D('30.03'), replayed: false }));
     expect(statements).toEqual(['SAVEPOINT sp_costed_movement', 'RELEASE SAVEPOINT sp_costed_movement']);
   });
 
   it("uses the caller's costing method without looking up the shop", async () => {
-    const { service, tx, costing } = setup();
+    const { service, tx } = setup();
     await service.postOutflow(tx, { ...base, qty: 1, method: 'AVERAGE' });
     expect(tx.shop.findUnique).not.toHaveBeenCalled();
-    expect(costing.recordOutflow).toHaveBeenCalledWith(tx, expect.objectContaining({ method: 'AVERAGE' }));
+  });
+
+  it('AVERAGE: takes a proportional share of the book value, under the ledger lock', async () => {
+    const { service, tx, stock, costing } = setup();
+    tx.stockSummary.findUnique.mockResolvedValue({ currentStock: D(3), stockValue: D('30.02') });
+    const result = await service.postOutflow(tx, { ...base, qty: 1, method: 'AVERAGE' });
+    expect(tx.$executeRaw).toHaveBeenCalled();
+    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.stockSummary.findUnique.mock.invocationCallOrder[0]);
+    expect(costing.recordOutflow).not.toHaveBeenCalled();
+    // 30.02 × 1/3 = 10.0067 -> 10.01
+    expect(result.totalCost).toEqual(D('10.01'));
+    expect(stock.postMovement).toHaveBeenCalledWith(tx, expect.objectContaining({ value: D('10.01') }));
+  });
+
+  it('AVERAGE: the outflow that empties stock takes the remaining book value, so no rounding is left behind', async () => {
+    const { service, tx } = setup();
+    // 1 @ 10.00 + 2 @ 10.01 sold one at a time: the last unit takes what is left.
+    tx.stockSummary.findUnique.mockResolvedValue({ currentStock: D(1), stockValue: D('10.01') });
+    const result = await service.postOutflow(tx, { ...base, qty: 1, method: 'AVERAGE' });
+    expect(result.totalCost).toEqual(D('10.01'));
+  });
+
+  it('FIFO: the outflow that empties stock takes the remaining book value, not the layer cost', async () => {
+    const { service, tx, costing } = setup();
+    tx.stockSummary.findUnique.mockResolvedValue({ currentStock: D(3), stockValue: D('30.04') });
+    const result = await service.postOutflow(tx, { ...base, qty: 3, method: 'FIFO' });
+    expect(costing.recordOutflow).toHaveBeenCalled();
+    expect(result.totalCost).toEqual(D('30.04'));
+  });
+
+  it('never takes out more than the book value holds', async () => {
+    const { service, tx } = setup();
+    tx.stockSummary.findUnique.mockResolvedValue({ currentStock: D(10), stockValue: D('5.00') });
+    const result = await service.postOutflow(tx, { ...base, qty: 3, method: 'FIFO' });
+    expect(result.totalCost).toEqual(D('5.00'));
   });
 
   it('on a replayed key rolls the savepoint back (undoing consumed layers) and returns the existing row', async () => {
