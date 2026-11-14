@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { goodsIssueAccount, netLines, StockVoucherService } from './stock-voucher.service';
+import { goodsIssueAccount, netLines, DocumentVoucherService } from './document-voucher.service';
 
 const D = (v: number | string) => new Prisma.Decimal(v);
 
@@ -14,7 +14,7 @@ function setup(books: { status: string } | null, accounts = [
     tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) },
   };
   const ledger = { post: jest.fn().mockResolvedValue({ voucher: { id: 'v1' }, replayed: false }) };
-  return { tx, ledger, service: new StockVoucherService(ledger as never) };
+  return { tx, ledger, service: new DocumentVoucherService(ledger as never) };
 }
 
 const receipt = (amount: number) => ({
@@ -30,7 +30,7 @@ const receipt = (amount: number) => ({
   ],
 });
 
-describe('StockVoucherService', () => {
+describe('DocumentVoucherService', () => {
   it('posts nothing while the books are not active', async () => {
     for (const books of [null, { status: 'SETTING_UP' }]) {
       const { tx, ledger, service } = setup(books);

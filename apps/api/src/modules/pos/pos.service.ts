@@ -13,7 +13,7 @@ import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
-import { StockVoucherService } from '../accounting/posting/stock-voucher.service';
+import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { SubscriptionService } from '../billing/subscription.service';
 import type { CompletePosSaleDto } from './dto/complete-pos-sale.dto';
 
@@ -26,7 +26,7 @@ export class PosService {
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
     private readonly subscriptions: SubscriptionService,
-    private readonly stockVouchers: StockVoucherService,
+    private readonly stockVouchers: DocumentVoucherService,
   ) {}
 
   async completeSale(user: RequestUser, dto: CompletePosSaleDto) {

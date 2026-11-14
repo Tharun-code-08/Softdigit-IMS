@@ -23,7 +23,7 @@ describe('SupplierPaymentsService.reverse', () => {
       { log: jest.fn(), logTenant: jest.fn(), logPlatform: jest.fn() } as any,
       {} as any,
       {} as any,
-      {} as any,
+      {} as any, { post: jest.fn().mockResolvedValue(null), reverseOrMirror: jest.fn().mockResolvedValue(null), cashOrBankAccount: jest.fn().mockResolvedValue(null) } as never,
     );
 
     return { service, tx };

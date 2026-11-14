@@ -17,7 +17,7 @@ import { DocumentAlreadyPostedException, InsufficientStockException } from '../.
 import { AuditService } from '../audit/audit.service';
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
-import { goodsIssueAccount, StockVoucherService } from '../accounting/posting/stock-voucher.service';
+import { goodsIssueAccount, DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 
 type Line = { productId: string; quantity: number; uom: string };
 
@@ -38,7 +38,7 @@ export class GoodsIssuesService {
     private readonly inventoryLots: InventoryLotService,
     private readonly notifications: NotificationService,
     private readonly valuation: StockValuationService,
-    private readonly stockVouchers: StockVoucherService,
+    private readonly stockVouchers: DocumentVoucherService,
   ) {}
 
   private serializeListRow(row: GoodsIssueListRow) {

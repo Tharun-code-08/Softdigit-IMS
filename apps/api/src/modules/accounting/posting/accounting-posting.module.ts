@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { LedgerPostingService } from '../ledger/ledger-posting.service';
-import { StockVoucherService } from './stock-voucher.service';
+import { DocumentVoucherService } from './document-voucher.service';
 
 /**
  * What business documents need to post to the ledger, with no dependencies of
@@ -8,7 +8,7 @@ import { StockVoucherService } from './stock-voucher.service';
  * import it without importing the whole accounting module.
  */
 @Module({
-  providers: [LedgerPostingService, StockVoucherService],
-  exports: [LedgerPostingService, StockVoucherService],
+  providers: [LedgerPostingService, DocumentVoucherService],
+  exports: [LedgerPostingService, DocumentVoucherService],
 })
 export class AccountingPostingModule {}

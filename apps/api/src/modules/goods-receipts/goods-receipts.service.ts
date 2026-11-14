@@ -14,7 +14,7 @@ import { assertNotFuture } from '../../common/utils/date-guards';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { CostingService } from '../stock/costing.service';
-import { StockVoucherService } from '../accounting/posting/stock-voucher.service';
+import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { DocumentAlreadyPostedException } from '../../common/exceptions/domain.exceptions';
 import { AuditService } from '../audit/audit.service';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
@@ -47,7 +47,7 @@ export class GoodsReceiptsService {
     private readonly documentEmail: DocumentEmailService,
     private readonly notifications: NotificationService,
     private readonly outbox: OutboxService,
-    private readonly stockVouchers: StockVoucherService,
+    private readonly stockVouchers: DocumentVoucherService,
   ) {}
 
   private async assertStorageLocationsForShop(

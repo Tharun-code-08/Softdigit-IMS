@@ -1,6 +1,7 @@
 import { supplierBillOpenBalance } from '../../common/utils/invoice-balance';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, DocumentEmailTrigger, Prisma, SupplierBillStatus } from '@prisma/client';
+import { AuditAction, DocumentEmailTrigger, GlPartyType, Prisma, SupplierBillStatus } from '@prisma/client';
+import { DocumentVoucherService, type VoucherLine } from '../accounting/posting/document-voucher.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
@@ -33,7 +34,22 @@ export class SupplierPaymentsService {
     private readonly numbers: DocumentNumberService,
     private readonly emailNotifications: EmailNotificationsService,
     private readonly documentEmail: DocumentEmailService,
+    private readonly vouchers: DocumentVoucherService,
   ) {}
+
+  /** A payment's ledger lines: Dr Creditors (the bill's supplier, shop) / Cr Cash or the bank account, or null when the books are not active. */
+  private async paymentLines(
+    tx: Prisma.TransactionClient,
+    payment: { shopId: string; amount: Prisma.Decimal; method: string | null },
+    supplierId: string,
+  ): Promise<VoucherLine[] | null> {
+    const paidFrom = await this.vouchers.cashOrBankAccount(tx, payment.shopId, payment.method);
+    if (!paidFrom) return null;
+    return [
+      { key: 'creditors', shopId: payment.shopId, amount: payment.amount, partyType: GlPartyType.SUPPLIER, partyId: supplierId },
+      { ...paidFrom, shopId: payment.shopId, amount: payment.amount.neg() },
+    ];
+  }
 
   async list(
     user: RequestUser,
@@ -163,6 +179,22 @@ export class SupplierPaymentsService {
         include: { supplierBill: { include: { supplier: true } }, shop: true },
       });
 
+      // Books active: Dr Creditors (supplier) / Cr Cash or Bank, on the payment date.
+      const lines = await this.paymentLines(tx, payment, bill.supplierId);
+      if (lines) {
+        await this.vouchers.post(tx, {
+          shopId: payment.shopId,
+          sourceType: 'SUPPLIER_PAYMENT',
+          sourceId: payment.id,
+          sourceEvent: 'POST',
+          postingDate: payment.paymentDate,
+          reference: payment.paymentNumber,
+          description: `Payment ${payment.paymentNumber} to ${payment.supplierBill.supplier.supplierName} for ${bill.billNumber}`,
+          createdById: user.id,
+          lines,
+        });
+      }
+
       await this.audit.logTenant(
         user,
         {
@@ -281,6 +313,23 @@ export class SupplierPaymentsService {
         data: { reversedAt: new Date(), reversedById: user.id, reversalReason: reason, updatedById: user.id },
       });
       if (reversed.count === 0) throw new ConflictException('Supplier payment is already reversed');
+
+      // Books active: the payment's voucher is reversed (dated today); a payment from before the books is undone
+      // against the opening balance instead (Dr Cash or Bank / Cr Creditors).
+      const lines = await this.paymentLines(tx, payment, bill.supplierId);
+      if (lines) {
+        await this.vouchers.reverseOrMirror(tx, {
+          shopId: payment.shopId,
+          sourceType: 'SUPPLIER_PAYMENT',
+          sourceId: payment.id,
+          originalEvent: 'POST',
+          event: 'REVERSE',
+          reference: payment.paymentNumber,
+          description: `Payment ${payment.paymentNumber} reversed${reason ? `: ${reason}` : ''}`.slice(0, 500),
+          createdById: user.id,
+          lines,
+        });
+      }
 
       if (newStatus !== bill.status) {
         await this.audit.log(

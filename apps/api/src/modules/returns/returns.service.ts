@@ -7,6 +7,7 @@ import {
   CreditNoteStatus,
   DocumentEmailTrigger,
   DocumentStatus,
+  GlPartyType,
   InvoiceStatus,
   Prisma,
   ReturnCondition,
@@ -29,7 +30,7 @@ import { assertShopScope, requireCompanyId, shopListWhere } from '../../common/u
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
-import { StockVoucherService } from '../accounting/posting/stock-voucher.service';
+import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { ApplyCreditNoteDto } from './dto/apply-credit-note.dto';
@@ -146,7 +147,7 @@ export class ReturnsService {
     private readonly documentEmail: DocumentEmailService,
     private readonly modules: ModuleAccessService,
     private readonly outbox: OutboxService,
-    private readonly stockVouchers: StockVoucherService,
+    private readonly stockVouchers: DocumentVoucherService,
   ) {}
 
   // -- Customer returns -----------------------------------------------------
@@ -1123,10 +1124,11 @@ export class ReturnsService {
     });
     const method = shop?.costingMethod ?? CostingMethod.AVERAGE;
 
+    let stockValue = new Prisma.Decimal(0);
     for (const line of ret.items) {
       // Leaves at the cost it carries in stock; any difference from the
       // supplier's price is a purchase variance, not a stock value.
-      await this.valuation.postOutflow(tx, {
+      const out = await this.valuation.postOutflow(tx, {
         type: TransactionType.GOODS_ISSUE,
         ref: ret.returnNumber,
         date: ret.returnDate,
@@ -1141,9 +1143,32 @@ export class ReturnsService {
         idempotencyKey: `sup-ret:${ret.id}:${line.id}`,
         userId,
       });
+      stockValue = stockValue.add(out.movement.value ?? 0);
     }
     // The goods have left: the return is a debit note against the supplier's bill (RET-06).
     await applyDebitToSupplierBill(tx, ret, userId);
+
+    // Books active: the supplier owes the return back at their price (Dr Creditors, whether or not a bill took
+    // it yet: a bill that comes later credits them in full), the stock leaves at cost (Cr Stock In Hand), and the
+    // difference is a purchase variance. With no supplier recorded the return reduces Stock Received But Not Billed.
+    const supplierPrice = roundMoney(new Prisma.Decimal(ret.totalValue));
+    await this.stockVouchers.post(tx, {
+      shopId: ret.shopId,
+      sourceType: 'SUPPLIER_RETURN',
+      sourceId: ret.id,
+      sourceEvent: 'POST',
+      postingDate: ret.returnDate,
+      reference: ret.returnNumber,
+      description: `Supplier return ${ret.returnNumber} to ${ret.supplierName}`,
+      createdById: userId,
+      lines: [
+        ret.supplierId
+          ? { key: 'creditors', shopId: ret.shopId, amount: supplierPrice, partyType: GlPartyType.SUPPLIER, partyId: ret.supplierId }
+          : { key: 'stock_received_not_billed', shopId: ret.shopId, amount: supplierPrice },
+        { key: 'stock_in_hand', shopId: ret.shopId, amount: stockValue.neg() },
+        { key: 'purchase_variance', shopId: ret.shopId, amount: stockValue.sub(supplierPrice) },
+      ],
+    });
   }
 
   async postSupplierReturn(user: RequestUser, id: string) {

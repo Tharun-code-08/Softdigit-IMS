@@ -2,7 +2,7 @@ import { Injectable, BadRequestException, InternalServerErrorException } from '@
 import { InventoryLot, Prisma, TransactionType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StockValuationService } from './stock-valuation.service';
-import { StockVoucherService } from '../accounting/posting/stock-voucher.service';
+import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 
 // Prisma 7 no longer exposes '@prisma/client/runtime/library'; Prisma.Decimal is the public export.
 const { Decimal } = Prisma;
@@ -20,7 +20,7 @@ export class InventoryLotService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly valuation: StockValuationService,
-    private readonly stockVouchers: StockVoucherService,
+    private readonly stockVouchers: DocumentVoucherService,
   ) {}
 
   /**
