@@ -178,7 +178,7 @@ describe('Platform config admin API (e2e)', () => {
     const drafts = unwrap<{ modules: { key: string; draft: { revision: number } | null; shops: unknown[] }[] }>(
       (await admin().get(`${base}/draft/modules`).expect(200)).body,
     );
-    expect(drafts.modules).toHaveLength(29);
+    expect(drafts.modules).toHaveLength(30);
     const poSchema = (drafts.modules.find((m) => m.key === 'purchase-orders') as unknown as { configSchema: { properties: Record<string, { items?: { enum?: string[] } }> } }).configSchema;
     expect(poSchema.properties.mandatoryFields.items?.enum).toContain('remarks');
     expect(poSchema.properties).toHaveProperty('label');

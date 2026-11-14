@@ -69,7 +69,7 @@ describe('TenantConfigModule in AppModule (e2e)', () => {
 
   it('boots with every config provider available', () => {
     if (!enabled) return;
-    expect(app.get(ModuleRegistryService).all()).toHaveLength(29);
+    expect(app.get(ModuleRegistryService).all()).toHaveLength(30);
   });
 
   it('draft edits are validated, revision-checked, and only go live on publish', async () => {

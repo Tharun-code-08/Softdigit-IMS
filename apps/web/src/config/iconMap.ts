@@ -28,6 +28,9 @@ import {
   Receipt,         // Supplier Bills — billing document
   HandCoins,       // Supplier Payments — hand-off of cash to vendor
 
+  // Accounting
+  Wallet,          // Accounting    — the books / money held
+
   // Sales & Finance
   ScrollText,      // Sales Quotations — quote / estimate scroll
   ShoppingCart,    // Sales          — sales order / cart
@@ -89,6 +92,9 @@ export const menuIcons = {
   ewayBills: Route,
   payments: Banknote,
 
+  // Accounting
+  accounting: Wallet,
+
   // Operations & Warehouse
   stockTransfers: ArrowLeftRight,
   warehouseOps: Warehouse,
@@ -145,6 +151,7 @@ export const iconColors = {
   invoices: 'text-blue-600 dark:text-blue-400',
   ewayBills: 'text-purple-600 dark:text-purple-400',
   payments: 'text-amber-600 dark:text-amber-400',
+  accounting: 'text-teal-600 dark:text-teal-400',
   stockTransfers: 'text-slate-600 dark:text-slate-400',
   warehouseOps: 'text-cyan-600 dark:text-cyan-400',
   reports: 'text-indigo-600 dark:text-indigo-400',
