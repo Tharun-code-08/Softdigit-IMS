@@ -8,6 +8,7 @@ describe('PosService', () => {
     const tx: any = {
       idempotencyKey: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
       shop: { findUnique: jest.fn().mockResolvedValue({ id: 'shop1', companyId: 'company1', taxId: null, costingMethod: 'AVERAGE' }) },
+      tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ accountingCurrency: 'INR' }) },
       customer: { upsert: jest.fn().mockResolvedValue({ id: 'walkin', shopId: 'shop1', customerName: 'Walk-in customer', taxId: null, isActive: true }) },
       product: { findMany: jest.fn().mockResolvedValue([{ id: 'p1', productCode: 'SKU-1', description: 'Product', uom: 'UNIT', sellingPrice: 100, gstRate: 18, companyId: 'company1' }]) },
       salesOrderHeader: { create: jest.fn().mockResolvedValue({ id: 'so1', soNumber: 'SO-1' }) },
@@ -30,6 +31,11 @@ describe('PosService', () => {
     expect(prisma.$transaction).toHaveBeenCalled();
     expect(tx.salesOrderHeader.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ totalValue: expect.anything(), status: 'FULFILLED' }) }));
     expect(valuation.postOutflow).toHaveBeenCalledTimes(1);
+    // Order, invoice and receipt carry the tenant's base currency.
+    expect(tx.tenantRegionalSettings.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { companyId: 'company1' } }));
+    expect(tx.salesOrderHeader.create.mock.calls[0][0].data.currency).toBe('INR');
+    expect(tx.invoiceHeader.create.mock.calls[0][0].data.currency).toBe('INR');
+    expect(tx.paymentReceipt.create.mock.calls[0][0].data.currency).toBe('INR');
     expect(valuation.postOutflow).toHaveBeenCalledWith(tx, expect.objectContaining({ type: 'GOODS_ISSUE', qty: expect.anything(), sourceType: 'POS_SALE', sourceLineId: 'line1', idempotencyKey: 'pos:so1:line1' }));
     expect(valuation.postOutflow.mock.calls[0][1]).not.toHaveProperty('unitRate');
     expect(result.invoice.invoiceNumber).toBe('INV-1');

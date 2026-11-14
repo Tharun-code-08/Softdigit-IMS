@@ -286,6 +286,8 @@ describe('PaymentsService.create', () => {
           totalValue: new Prisma.Decimal('100.00'),
           paidValue: new Prisma.Decimal('20.00'),
           creditedValue: new Prisma.Decimal('0.00'),
+          currency: 'AED',
+          fxRateUsed: new Prisma.Decimal('22.5'),
         }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
@@ -307,5 +309,9 @@ describe('PaymentsService.create', () => {
     const updateArg = tx.invoiceHeader.updateMany.mock.calls[0][0];
     expect(updateArg.data.status).toBe(InvoiceStatus.PARTIALLY_PAID);
     expect(new Prisma.Decimal(updateArg.data.paidValue).toFixed(2)).toBe('50.00');
+    // The receipt is in the paid invoice's currency, not the column's USD default.
+    const receipt = tx.paymentReceipt.create.mock.calls[0][0].data;
+    expect(receipt.currency).toBe('AED');
+    expect(receipt.fxRateUsed).toEqual(new Prisma.Decimal('22.5'));
   });
 });

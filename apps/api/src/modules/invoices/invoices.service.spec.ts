@@ -23,6 +23,8 @@ function buildTx() {
     $queryRaw: jest.fn().mockResolvedValue([]),
     salesOrderHeader: { findUnique: jest.fn() },
     invoiceHeader: { create: jest.fn() },
+    shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }) },
+    tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ accountingCurrency: 'INR' }) },
   };
 }
 
@@ -201,6 +203,8 @@ describe('InvoicesService.create', () => {
     expect(data.invoiceNumber).toBe('INV-202605-00001');
     expect(data.status).toBe(InvoiceStatus.ISSUED);
     expect(new Prisma.Decimal(data.totalValue).toFixed(2)).toBe('10.00');
+    // A manual invoice is in the tenant's base currency, not the column's USD default.
+    expect(data.currency).toBe('INR');
     expect(audit.logTenant).toHaveBeenCalledTimes(1);
     expect(audit.logTenant.mock.calls[0][2]).toBe(tx);
     expect(created.id).toBe('inv-1');
