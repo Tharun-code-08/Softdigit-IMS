@@ -1,3 +1,4 @@
+import { BullModule } from '@nestjs/bullmq';
 import { Module, OnModuleInit } from '@nestjs/common';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { AuditModule } from '../audit/audit.module';
@@ -19,6 +20,9 @@ import { FiscalYearService } from './periods/fiscal-year.service';
 import { AccountingPostingModule } from './posting/accounting-posting.module';
 import { OpeningBalancesController } from './opening/opening-balances.controller';
 import { OpeningBalancesService } from './opening/opening-balances.service';
+import { LedgerHealthController } from './health/ledger-health.controller';
+import { LEDGER_HEALTH_QUEUE, LedgerHealthProcessor, LedgerHealthScheduler } from './health/ledger-health.jobs';
+import { LedgerHealthService } from './health/ledger-health.service';
 
 /**
  * Accounting: chart of accounts, journals, the general ledger and financial
@@ -26,10 +30,13 @@ import { OpeningBalancesService } from './opening/opening-balances.service';
  * books post nothing until a company activates them.
  */
 @Module({
-  imports: [PrismaModule, AuditModule, ApprovalsModule, StockModule, AccountingPostingModule],
-  controllers: [AccountingController, JournalEntriesController, AccountingReportsController, OpeningBalancesController],
+  imports: [PrismaModule, AuditModule, ApprovalsModule, StockModule, AccountingPostingModule, BullModule.registerQueue({ name: LEDGER_HEALTH_QUEUE })],
+  controllers: [AccountingController, JournalEntriesController, AccountingReportsController, OpeningBalancesController, LedgerHealthController],
   providers: [
     OpeningBalancesService,
+    LedgerHealthService,
+    LedgerHealthScheduler,
+    LedgerHealthProcessor,
     AccountingStatusService,
     AccountingSetupService,
     AccountingReadinessService,

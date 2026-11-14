@@ -9,6 +9,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { BooksReadiness } from './BooksReadiness';
+import { LedgerHealthCard } from './LedgerHealthCard';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -69,6 +70,7 @@ export function AccountingHomePage() {
           </dl>
 
           {status.books === 'SETTING_UP' ? <BooksReadiness canAdminister={canAdminister} /> : null}
+          {status.books === 'ACTIVE' ? <LedgerHealthCard canRun={canAdminister} /> : null}
 
           {status.books === 'NOT_SET_UP' ? (
             <EmptyState
