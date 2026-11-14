@@ -524,6 +524,7 @@ model Company {
   glVouchers         GlVoucher[]
   glEntries          GlEntry[]
   journalEntries     JournalEntry[]
+  ledgerHealthRuns   LedgerHealthRun[]
   journalEntryItems  JournalEntryItem[]
 
   @@map("companies")
@@ -5863,6 +5864,24 @@ enum JournalEntryStatus {
   POSTED
   /// Reversed in the ledger (reversalVoucherId); kept, never deleted.
   CANCELLED
+}
+
+/// One run of the ledger health check (nightly or on demand): what it checked and what it found.
+model LedgerHealthRun {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  /// SCHEDULED or MANUAL.
+  trigger   String
+  /// OK or ISSUES.
+  status    String
+  checks    Json
+  ranAt     DateTime @default(now()) @map("ran_at") @db.Timestamptz(6)
+  ranBy     String?  @map("ran_by") @db.Uuid
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, ranAt])
+  @@map("ledger_health_runs")
 }
 
 /// A journal entry made by a person. Drafts can be edited or deleted; once posted it is cancelled by a reversing voucher.

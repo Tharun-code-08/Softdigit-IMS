@@ -138,6 +138,33 @@ export function useCreateGlAccount() {
   });
 }
 
+export type LedgerHealthCheck = {
+  key: string;
+  title: string;
+  ok: boolean;
+  detail: string;
+  differences: { label: string; ledger: string; documents: string; difference: string }[];
+};
+export type LedgerHealthRun = { id: string; status: 'OK' | 'ISSUES'; trigger: 'SCHEDULED' | 'MANUAL'; ranAt: string; checks: LedgerHealthCheck[] };
+
+/** Recent ledger health runs, newest first (GET /accounting/health). */
+export function useLedgerHealth(enabled = true) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...accountingKeys.all, 'health', tenant],
+    queryFn: async () => unwrap<LedgerHealthRun[]>(await api.get('/accounting/health')),
+    enabled,
+  });
+}
+
+export function useRunLedgerHealth() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => unwrap<LedgerHealthRun>(await api.post('/accounting/health/run', {})),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: accountingKeys.all }),
+  });
+}
+
 /** The next free numeric code under a group: one more than its highest child's, or the group's code + 1. */
 export function nextChildCode(accounts: GlAccount[], parent: GlAccount): string {
   const codes = accounts.filter((a) => a.parentId === parent.id).map((a) => Number(a.code)).filter(Number.isFinite);

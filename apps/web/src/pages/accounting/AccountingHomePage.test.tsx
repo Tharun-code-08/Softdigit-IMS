@@ -15,6 +15,7 @@ vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], 
 vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('./BooksReadiness', () => ({ BooksReadiness: () => <p>readiness checklist</p> }));
+vi.mock('./LedgerHealthCard', () => ({ LedgerHealthCard: () => <p>ledger health</p> }));
 
 const baseStatus = {
   baseCurrency: 'INR',
@@ -84,6 +85,7 @@ describe('AccountingHomePage', () => {
     expect(screen.getByTestId('accounting-books-status')).toHaveTextContent('Active');
     expect(screen.getByText('Since 14 Nov 2026')).toBeInTheDocument();
     expect(screen.queryByText('readiness checklist')).not.toBeInTheDocument();
+    expect(screen.getByText('ledger health')).toBeInTheDocument();
   });
 
   it('shows a loading placeholder, and says so when the status cannot be loaded', () => {
