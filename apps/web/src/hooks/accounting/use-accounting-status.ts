@@ -18,6 +18,8 @@ export type AccountingStatus = {
   paymentApprovalThreshold: string | null;
   defaultCustomerTermsId: string | null;
   defaultSupplierTermsId: string | null;
+  /** A bill from a goods receipt may come to at most this % more than the receipt. */
+  overBillingPercent: string;
   /** The first day the books cover, once they are active. */
   booksStartDate: string | null;
   pan: string | null;
@@ -135,6 +137,7 @@ export function useUpdateBooksSettings() {
       paymentApprovalThreshold?: number | null;
       defaultCustomerTermsId?: string | null;
       defaultSupplierTermsId?: string | null;
+      overBillingPercent?: number;
     }) =>
       unwrap<unknown>(await api.patch('/accounting/settings', input)),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: accountingKeys.all }),

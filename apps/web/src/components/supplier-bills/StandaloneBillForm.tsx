@@ -1,0 +1,194 @@
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { useShops } from '@/hooks/use-shops';
+import { estimateBillTotals, useBillAccounts, useCreateStandaloneSupplierBill } from '@/hooks/use-supplier-bills';
+import { useSuppliers } from '@/hooks/use-suppliers';
+import { getApiErrorMessage } from '@/lib/api-error';
+
+const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
+const GST_RATES = [0, 5, 12, 18, 28];
+type Line = { description: string; accountId: string; quantity: string; unitCost: string; gstRate: string; hsnCode: string };
+const blank = (): Line => ({ description: '', accountId: '', quantity: '1', unitCost: '', gstRate: '18', hsnCode: '' });
+const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** A bill without a goods receipt: services, expenses or assets, each line charged to an account, with GST. */
+export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId?: string; onCreated?: () => void }) {
+  const { data: suppliers = [] } = useSuppliers();
+  const { data: shops = [] } = useShops();
+  const { data: accounts = [] } = useBillAccounts();
+  const create = useCreateStandaloneSupplierBill();
+  const [head, setHead] = useState({ supplierId: '', shopId: defaultShopId ?? '', billDate: '', supplierInvoiceNumber: '', supplierInvoiceDate: '', dueDate: '', remarks: '' });
+  const [lines, setLines] = useState<Line[]>([blank()]);
+  const needsAccounts = accounts.length > 0;
+  const set = (i: number, patch: Partial<Line>) => setLines((cur) => cur.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const totals = estimateBillTotals(lines.map((l) => ({ quantity: Number(l.quantity), unitCost: Number(l.unitCost), gstRate: Number(l.gstRate) })));
+  const problem = !head.supplierId
+    ? 'Choose the supplier'
+    : lines.some((l) => !l.description.trim() || !(Number(l.quantity) > 0) || l.unitCost === '')
+      ? 'Every line needs a description, a quantity and a price'
+      : needsAccounts && lines.some((l) => !l.accountId)
+        ? 'Choose the account each line is charged to'
+        : null;
+
+  const save = () =>
+    create.mutate(
+      {
+        supplierId: head.supplierId,
+        shopId: head.shopId || undefined,
+        billDate: head.billDate || undefined,
+        supplierInvoiceNumber: head.supplierInvoiceNumber.trim() || undefined,
+        supplierInvoiceDate: head.supplierInvoiceDate || undefined,
+        dueDate: head.dueDate || undefined,
+        remarks: head.remarks.trim() || undefined,
+        items: lines.map((l) => ({
+          description: l.description.trim(),
+          accountId: l.accountId || undefined,
+          quantity: Number(l.quantity),
+          unitCost: Number(l.unitCost),
+          gstRate: Number(l.gstRate),
+          hsnCode: l.hsnCode.trim() || undefined,
+        })),
+      },
+      {
+        onSuccess: (bill) => {
+          toast.success(`Supplier bill ${bill.billNumber} created`);
+          setHead((h) => ({ ...h, supplierInvoiceNumber: '', supplierInvoiceDate: '', dueDate: '', remarks: '' }));
+          setLines([blank()]);
+          onCreated?.();
+        },
+        onError: (e) => toast.error(getApiErrorMessage(e, 'Failed to create supplier bill')),
+      },
+    );
+
+  return (
+    <div className="space-y-4" data-testid="standalone-bill-form">
+      <div className="grid gap-4 md:grid-cols-3">
+        <div className="space-y-2">
+          <Label htmlFor="sb-supplier">Supplier</Label>
+          <select id="sb-supplier" className={selectClass} value={head.supplierId} onChange={(e) => setHead((h) => ({ ...h, supplierId: e.target.value }))}>
+            <option value="">Choose…</option>
+            {suppliers.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.supplierName}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="sb-shop">Shop</Label>
+          <select id="sb-shop" className={selectClass} value={head.shopId} onChange={(e) => setHead((h) => ({ ...h, shopId: e.target.value }))}>
+            <option value="">Your shop</option>
+            {shops.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.shopName}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="sb-date">Bill date</Label>
+          <Input id="sb-date" type="date" value={head.billDate} onChange={(e) => setHead((h) => ({ ...h, billDate: e.target.value }))} />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="sb-inv">Supplier&apos;s invoice no.</Label>
+          <Input id="sb-inv" maxLength={60} value={head.supplierInvoiceNumber} onChange={(e) => setHead((h) => ({ ...h, supplierInvoiceNumber: e.target.value }))} />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="sb-inv-date">Supplier&apos;s invoice date</Label>
+          <Input id="sb-inv-date" type="date" value={head.supplierInvoiceDate} onChange={(e) => setHead((h) => ({ ...h, supplierInvoiceDate: e.target.value }))} />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="sb-due">Due date</Label>
+          <Input id="sb-due" type="date" value={head.dueDate} onChange={(e) => setHead((h) => ({ ...h, dueDate: e.target.value }))} />
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <Label>Lines</Label>
+        <div className="overflow-x-auto rounded-md border border-border">
+          <table className="w-full min-w-[52rem] text-sm">
+            <thead className="border-b border-border text-left text-xs text-muted-foreground">
+              <tr>
+                <th className="px-2 py-2 font-medium">Description</th>
+                {needsAccounts ? <th className="px-2 py-2 font-medium">Charged to</th> : null}
+                <th className="w-20 px-2 py-2 font-medium">Qty</th>
+                <th className="w-28 px-2 py-2 font-medium">Price</th>
+                <th className="w-24 px-2 py-2 font-medium">GST %</th>
+                <th className="w-24 px-2 py-2 font-medium">HSN/SAC</th>
+                <th className="w-16 px-2 py-2" />
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((l, i) => (
+                <tr key={i} className="border-b border-border/60 last:border-0">
+                  <td className="px-2 py-1">
+                    <Input aria-label={`Line ${i + 1} description`} value={l.description} maxLength={300} onChange={(e) => set(i, { description: e.target.value })} />
+                  </td>
+                  {needsAccounts ? (
+                    <td className="px-2 py-1">
+                      <select aria-label={`Line ${i + 1} account`} className={selectClass} value={l.accountId} onChange={(e) => set(i, { accountId: e.target.value })}>
+                        <option value="">Choose…</option>
+                        {accounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.code} {a.name}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  ) : null}
+                  <td className="px-2 py-1">
+                    <Input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={l.quantity} onChange={(e) => set(i, { quantity: e.target.value.replace(/[^0-9.]/g, '') })} />
+                  </td>
+                  <td className="px-2 py-1">
+                    <Input aria-label={`Line ${i + 1} price`} inputMode="decimal" value={l.unitCost} onChange={(e) => set(i, { unitCost: e.target.value.replace(/[^0-9.]/g, '') })} />
+                  </td>
+                  <td className="px-2 py-1">
+                    <select aria-label={`Line ${i + 1} GST`} className={selectClass} value={l.gstRate} onChange={(e) => set(i, { gstRate: e.target.value })}>
+                      {GST_RATES.map((r) => (
+                        <option key={r} value={r}>
+                          {r}%
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="px-2 py-1">
+                    <Input aria-label={`Line ${i + 1} HSN`} maxLength={20} value={l.hsnCode} onChange={(e) => set(i, { hsnCode: e.target.value })} />
+                  </td>
+                  <td className="px-2 py-1 text-right">
+                    {lines.length > 1 ? (
+                      <Button size="sm" variant="ghost" onClick={() => setLines((cur) => cur.filter((_, j) => j !== i))}>
+                        Remove
+                      </Button>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Button size="sm" variant="outline" onClick={() => setLines((cur) => [...cur, blank()])}>
+            Add line
+          </Button>
+          <p className="text-sm tabular-nums" data-testid="standalone-bill-totals">
+            Before GST {money(totals.taxable)} · GST {money(totals.gst)} · Total (estimate) {money(totals.total)}
+          </p>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="sb-remarks">Remarks</Label>
+        <Input id="sb-remarks" value={head.remarks} onChange={(e) => setHead((h) => ({ ...h, remarks: e.target.value }))} />
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button onClick={save} disabled={Boolean(problem) || create.isPending}>
+          {create.isPending ? 'Creating…' : 'Create bill'}
+        </Button>
+        {problem ? <span className="text-sm text-muted-foreground">{problem}</span> : null}
+      </div>
+    </div>
+  );
+}

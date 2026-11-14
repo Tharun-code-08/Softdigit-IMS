@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
-import { CreateSupplierBillDto } from './dto/create-supplier-bill.dto';
+import { CreateBillFromGoodsReceiptDto, CreateStandaloneSupplierBillDto } from './dto/create-supplier-bill.dto';
 import { ListSupplierBillsDto } from './dto/list-supplier-bills.dto';
 import { VoidSupplierBillDto } from './dto/void-supplier-bill.dto';
 import { SupplierBillsService } from './supplier-bills.service';
@@ -24,13 +24,21 @@ export class SupplierBillsController {
   }
 
   @RequirePermission('shop:write')
+  @Post()
+  @ApiOperation({ summary: 'Create a supplier bill without a goods receipt (services, expenses, assets), with input GST' })
+  @ApiResponse({ status: 409, description: "The supplier's invoice number is already recorded." })
+  create(@CurrentUser() user: RequestUser, @Body() dto: CreateStandaloneSupplierBillDto) {
+    return this.supplierBills.create(user, dto);
+  }
+
+  @RequirePermission('shop:write')
   @Post('from-gr/:grId')
-  @ApiOperation({ summary: 'Create a supplier bill from a posted goods receipt' })
-  @ApiResponse({ status: 409, description: 'Goods receipt has already been billed.' })
+  @ApiOperation({ summary: "Create a supplier bill from a posted goods receipt, optionally at the supplier's own prices" })
+  @ApiResponse({ status: 409, description: "Goods receipt has already been billed, or the supplier's invoice number is already recorded." })
   createFromGoodsReceipt(
     @CurrentUser() user: RequestUser,
     @Param('grId', new ParseUUIDPipe()) grId: string,
-    @Body() dto: CreateSupplierBillDto,
+    @Body() dto: CreateBillFromGoodsReceiptDto,
   ) {
     return this.supplierBills.createFromGoodsReceipt(user, grId, dto);
   }

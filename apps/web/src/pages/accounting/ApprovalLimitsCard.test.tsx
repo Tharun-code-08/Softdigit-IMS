@@ -20,7 +20,7 @@ describe('ApprovalLimitsCard', () => {
     fireEvent.change(screen.getByLabelText('Payment approval limit'), { target: { value: '50000' } });
     fireEvent.change(screen.getByLabelText('Journal approval limit'), { target: { value: '' } });
     fireEvent.click(save);
-    expect(mutate).toHaveBeenCalledWith({ journalApprovalThreshold: null, paymentApprovalThreshold: 50000 }, expect.anything());
+    expect(mutate).toHaveBeenCalledWith({ journalApprovalThreshold: null, paymentApprovalThreshold: 50000, overBillingPercent: 0 }, expect.anything());
   });
 
   it('only shows the limits to someone who cannot change them', () => {
