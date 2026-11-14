@@ -204,6 +204,7 @@ export class TaxMastersService {
       const existing = await tx.gstRegistration.findFirst({ where: { id, companyId } });
       if (!existing) throw new NotFoundException('GST registration not found');
       if (dto.isActive === false && existing.isDefault) throw new BadRequestException('Make another registration the default first');
+      if (dto.isDefault && !(dto.isActive ?? existing.isActive)) throw new BadRequestException('Only an active registration can be the default');
       if (dto.isDefault) await tx.gstRegistration.updateMany({ where: { companyId, isDefault: true, id: { not: id } }, data: { isDefault: false } });
       if (dto.isDefault === false && existing.isDefault) throw new BadRequestException('Make another registration the default instead');
       return tx.gstRegistration.update({

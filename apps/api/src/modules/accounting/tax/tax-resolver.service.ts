@@ -46,8 +46,12 @@ export class TaxResolverService {
         template: { include: { items: { include: { account: { select: { id: true, code: true, name: true } } } } } },
       },
     });
-    const rule = pickRule(rules, { supply, partyRegistered: Boolean(partyGstin), registrationId: registration?.id ?? null, partyStateCode });
-    const template = rule?.template.isActive ? rule.template : null;
+    // A rule whose template is switched off is passed over, so the next matching rule applies.
+    const rule = pickRule(
+      rules.filter((r) => r.template.isActive),
+      { supply, partyRegistered: Boolean(partyGstin), registrationId: registration?.id ?? null, partyStateCode },
+    );
+    const template = rule?.template ?? null;
     return {
       registration: registration ? { id: registration.id, gstin: registration.gstin, stateCode: registration.stateCode } : null,
       ownStateCode,

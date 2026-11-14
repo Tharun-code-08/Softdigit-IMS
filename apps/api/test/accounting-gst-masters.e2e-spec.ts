@@ -83,7 +83,11 @@ describe('GST masters (e2e)', () => {
     const ka = ok<{ id: string; stateCode: string; isDefault: boolean }>(await api.post('/api/v1/accounting/tax/registrations').send({ gstin: karnataka.toLowerCase(), legalName: 'Welsolved Pvt Ltd' }));
     expect(ka).toMatchObject({ stateCode: '29', isDefault: true });
     expect((await api.post('/api/v1/accounting/tax/registrations').send({ gstin: karnataka })).status).toBe(409);
-    ok(await api.post('/api/v1/accounting/tax/registrations').send({ gstin: tamilNadu }));
+    const tn = ok<{ id: string }>(await api.post('/api/v1/accounting/tax/registrations').send({ gstin: tamilNadu }));
+    // An inactive registration cannot become the default, and the default cannot be switched off.
+    ok(await api.patch(`/api/v1/accounting/tax/registrations/${tn.id}`).send({ isActive: false }));
+    expect((await api.patch(`/api/v1/accounting/tax/registrations/${tn.id}`).send({ isDefault: true })).status).toBe(400);
+    expect((await api.patch(`/api/v1/accounting/tax/registrations/${ka.id}`).send({ isActive: false })).status).toBe(400);
     // The shop sells under the Karnataka GSTIN, which becomes its own.
     ok(await api.patch(`/api/v1/accounting/tax/shops/${ctx.shopId}/registration`).send({ gstRegistrationId: ka.id }));
     expect((await system(() => prisma.shop.findUniqueOrThrow({ where: { id: ctx.shopId }, select: { taxId: true } }))).taxId).toBe(karnataka);
@@ -127,6 +131,9 @@ describe('GST masters (e2e)', () => {
     ok(await api.post('/api/v1/accounting/tax/rules').send({ kind: 'SALES', priority: 5, supply: 'INTRA_STATE', partyRegistered: 'UNREGISTERED', taxTemplateId: b2c.id }));
     const walkIn = ok<Preview>(await preview({ lines: [{ hsnCode: '8703', quantity: 1, unitPrice: 1000 }] }));
     expect(walkIn).toMatchObject({ supply: 'INTRA_STATE', template: { name: 'B2C Output' }, missingComponents: ['CESS'] });
+    // Switch that template off: its rule is passed over and the in-state rule applies again.
+    ok(await api.patch(`/api/v1/accounting/tax/templates/${b2c.id}`).send({ isActive: false }));
+    expect(ok<Preview>(await preview({ lines: [{ hsnCode: '8703', quantity: 1, unitPrice: 1000 }] }))).toMatchObject({ template: { name: 'Output GST In-State' }, missingComponents: [] });
 
     // Purchases from the Tamil Nadu supplier: input IGST.
     await system(() => prisma.supplier.update({ where: { id: ctx.supplierId }, data: { taxId: gstin('33AAFCS5678M1Z') } }));
