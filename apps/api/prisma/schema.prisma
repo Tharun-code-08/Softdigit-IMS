@@ -5823,6 +5823,8 @@ model JournalEntry {
   approverId        String?            @map("approver_id") @db.Uuid
   rejectionReason   String?            @map("rejection_reason")
   cancelReason      String?            @map("cancel_reason")
+  /// Set when a tool made the entry (e.g. OPENING:STOCK:1 from the opening-balance tool); null for entries made by hand.
+  generatedBy       String?            @map("generated_by")
   submittedAt       DateTime?          @map("submitted_at") @db.Timestamptz(6)
   submittedById     String?            @map("submitted_by") @db.Uuid
   postedAt          DateTime?          @map("posted_at") @db.Timestamptz(6)
@@ -5838,6 +5840,7 @@ model JournalEntry {
 
   @@unique([companyId, entryNumber])
   @@index([companyId, status, postingDate])
+  @@index([companyId, generatedBy])
   @@map("journal_entry_header")
 }
 

@@ -59,7 +59,7 @@ describe('BooksReadiness', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add bank account' }));
     expect(createMutate).toHaveBeenCalledWith({ parentId: 'g-bank', code: '1121', name: 'HDFC Current', accountType: 'BANK' }, expect.anything());
 
-    expect(within(screen.getByTestId('readiness-opening_balances')).getByRole('link', { name: 'New opening entry' })).toHaveAttribute('href', '/accounting/journals/new');
+    expect(within(screen.getByTestId('readiness-opening_balances')).getByRole('link', { name: 'Open opening balances' })).toHaveAttribute('href', '/accounting/opening-balances');
   });
 
   it('activates after confirmation once every blocker passes', () => {

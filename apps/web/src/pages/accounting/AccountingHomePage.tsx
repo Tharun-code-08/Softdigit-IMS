@@ -97,6 +97,12 @@ export function AccountingHomePage() {
                   {status.counts.fiscalYears} fiscal {status.counts.fiscalYears === 1 ? 'year' : 'years'}
                 </p>
               </Link>
+              {status.books === 'SETTING_UP' ? (
+                <Link to="/accounting/opening-balances" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                  <p className="font-semibold">Opening balances</p>
+                  <p className="text-sm text-muted-foreground">Stock, customers and suppliers, proposed from your documents</p>
+                </Link>
+              ) : null}
               <Link to="/accounting/journals" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                 <p className="font-semibold">Journal entries</p>
                 <p className="text-sm text-muted-foreground">Manual postings, with approval above a threshold</p>

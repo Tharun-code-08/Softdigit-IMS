@@ -85,30 +85,47 @@ export class JournalEntryService {
   async create(user: RequestUser, companyId: string, dto: SaveJournalEntryDto): Promise<JournalEntryWithItems> {
     return this.run(async (tx) => {
       await assertBooksSetUp(tx, companyId);
-      const postingDate = dto.postingDate ? dateOnly(dto.postingDate) : await this.today(tx, companyId);
-      const lines = await this.checkLines(tx, companyId, dto.lines);
-      const entryNumber = await this.nextNumber(tx, companyId, postingDate);
-      const entry = await tx.journalEntry.create({
-        data: {
-          companyId,
-          entryNumber,
-          entryType: dto.entryType ?? JournalEntryType.JOURNAL,
-          postingDate,
-          reference: dto.reference?.trim() || null,
-          remarks: dto.remarks?.trim() || null,
-          ...this.totals(lines),
-          createdById: user.id,
-          items: { create: this.itemRows(companyId, lines) },
-        },
-        include: withItems,
-      });
-      await this.audit.logTenant(
-        user,
-        { action: AuditAction.CREATE, entityType: 'JOURNAL_ENTRY', entityId: entry.id, newValues: { entryNumber, total: entry.totalDebit.toString() } },
-        tx,
-      );
-      return entry;
+      return this.createDraftInTx(tx, user, companyId, dto);
     });
+  }
+
+  /** Save a draft inside the caller's transaction; `generatedBy` marks drafts a tool made. */
+  async createDraftInTx(
+    tx: Prisma.TransactionClient,
+    user: RequestUser,
+    companyId: string,
+    dto: SaveJournalEntryDto,
+    generatedBy: string | null = null,
+  ): Promise<JournalEntryWithItems> {
+    const postingDate = dto.postingDate ? dateOnly(dto.postingDate) : await this.today(tx, companyId);
+    const lines = await this.checkLines(tx, companyId, dto.lines);
+    const entryNumber = await this.nextNumber(tx, companyId, postingDate);
+    const entry = await tx.journalEntry.create({
+      data: {
+        companyId,
+        entryNumber,
+        entryType: dto.entryType ?? JournalEntryType.JOURNAL,
+        postingDate,
+        reference: dto.reference?.trim() || null,
+        remarks: dto.remarks?.trim() || null,
+        generatedBy,
+        ...this.totals(lines),
+        createdById: user.id,
+        items: { create: this.itemRows(companyId, lines) },
+      },
+      include: withItems,
+    });
+    await this.audit.logTenant(
+      user,
+      {
+        action: AuditAction.CREATE,
+        entityType: 'JOURNAL_ENTRY',
+        entityId: entry.id,
+        newValues: { entryNumber, total: entry.totalDebit.toString(), ...(generatedBy ? { generatedBy } : {}) },
+      },
+      tx,
+    );
+    return entry;
   }
 
   async update(user: RequestUser, companyId: string, id: string, dto: SaveJournalEntryDto): Promise<JournalEntryWithItems> {
@@ -298,13 +315,19 @@ export class JournalEntryService {
     if (costCenterIds.length && (await tx.costCenter.count({ where: { companyId, id: { in: costCenterIds }, isGroup: false } })) !== costCenterIds.length) {
       throw new BadRequestException('A line names a cost center outside this company, or a cost-center group');
     }
+    // One query per party type, not per line: generated entries can have hundreds of lines.
+    const wanted = (type: GlPartyType) => [...new Set(lines.filter((l) => l.partyId && l.partyType === type).map((l) => l.partyId!))];
+    const customerIds = wanted(GlPartyType.CUSTOMER);
+    const supplierIds = wanted(GlPartyType.SUPPLIER);
+    const [customers, suppliers] = await Promise.all([
+      customerIds.length ? tx.customer.findMany({ where: { id: { in: customerIds }, shop: { companyId } }, select: { id: true } }) : [],
+      supplierIds.length ? tx.supplier.findMany({ where: { id: { in: supplierIds }, companyId }, select: { id: true } }) : [],
+    ]);
+    const known = new Set([...customers, ...suppliers].map((p) => p.id));
     for (const [index, line] of lines.entries()) {
-      if (!line.partyId) continue;
-      const found =
-        line.partyType === GlPartyType.CUSTOMER
-          ? await tx.customer.count({ where: { id: line.partyId, shop: { companyId } } })
-          : await tx.supplier.count({ where: { id: line.partyId, companyId } });
-      if (!found) throw new BadRequestException(`Line ${index + 1}: ${line.partyType?.toLowerCase()} not found in this company`);
+      if (line.partyId && !known.has(line.partyId)) {
+        throw new BadRequestException(`Line ${index + 1}: ${line.partyType?.toLowerCase()} not found in this company`);
+      }
     }
     return lines;
   }

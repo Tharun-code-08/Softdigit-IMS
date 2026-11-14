@@ -84,6 +84,7 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/accounting/journals/new': { page: 'New Journal Entry', module: 'Accounting' },
   '/accounting/reports/trial-balance': { page: 'Trial Balance', module: 'Accounting' },
   '/accounting/reports/general-ledger': { page: 'General Ledger', module: 'Accounting' },
+  '/accounting/opening-balances': { page: 'Opening Balances', module: 'Accounting' },
   '/payments/new': { page: 'New Payment', module: 'Sales & Finance' },
   '/eway-bills': { page: 'E-way bill', module: 'Sales & Finance' },
   '/eway-bills/new': { page: 'New E-way bill', module: 'Sales & Finance' },
