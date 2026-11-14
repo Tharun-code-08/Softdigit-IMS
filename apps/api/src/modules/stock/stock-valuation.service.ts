@@ -59,12 +59,7 @@ export class StockValuationService {
     const key = base.idempotencyKey ?? `${base.type}:${base.ref}:${base.productId}:0:${qty.toString()}`;
 
     return this.inSavepoint(tx, key, async () => {
-      const { totalCost, unitCost } = await this.costing.recordOutflow(tx, {
-        shopId: base.shopId,
-        productId: base.productId,
-        qty,
-        method,
-      });
+      const { totalCost, unitCost } = await this.outflowCost(tx, base.shopId, base.productId, qty, method);
       const movement = await this.stock.postMovement(tx, {
         ...base,
         idempotencyKey: key,
@@ -107,6 +102,54 @@ export class StockValuationService {
       });
       return { movement, totalCost, unitCost, replayed: false };
     });
+  }
+
+  /**
+   * What an outflow takes out of the shop's book value (stock_summary.stock_value).
+   *
+   * - AVERAGE: a proportional share of the book value, so the average never
+   *   drifts from value ÷ quantity.
+   * - FIFO: the cost of the layers consumed.
+   * - Either way, the outflow that empties the stock takes whatever book value
+   *   is left, so value reaches exactly zero with the quantity and rounding
+   *   never accumulates.
+   *
+   * Takes the same per-(shop, product) advisory lock as the stock_ledger
+   * trigger, so the balance and value read here cannot change before the
+   * ledger row is inserted.
+   */
+  private async outflowCost(
+    tx: Prisma.TransactionClient,
+    shopId: string,
+    productId: string,
+    qty: Prisma.Decimal,
+    method: CostingMethod,
+  ): Promise<{ totalCost: Prisma.Decimal; unitCost: Prisma.Decimal }> {
+    if (qty.lte(0)) return { totalCost: ZERO, unitCost: ZERO };
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${shopId}::text || ':' || ${productId}::text))`;
+    const summary = await tx.stockSummary.findUnique({
+      where: { shopId_productId: { shopId, productId } },
+      select: { currentStock: true, stockValue: true },
+    });
+    const onHand = summary?.currentStock ?? ZERO;
+    const bookValue = summary?.stockValue ?? ZERO;
+    const emptiesStock = onHand.gt(0) && qty.gte(onHand);
+
+    let totalCost: Prisma.Decimal;
+    if (method === CostingMethod.FIFO) {
+      const consumed = await this.costing.recordOutflow(tx, { shopId, productId, qty, method });
+      totalCost = emptiesStock ? bookValue : roundMoney(consumed.totalCost);
+    } else if (emptiesStock) {
+      totalCost = bookValue;
+    } else if (onHand.gt(0)) {
+      totalCost = roundMoney(bookValue.mul(qty).div(onHand));
+    } else {
+      totalCost = ZERO;
+    }
+    // Never take out more than the book value holds, nor a negative amount.
+    if (totalCost.gt(bookValue)) totalCost = Prisma.Decimal.max(bookValue, ZERO);
+    if (totalCost.lt(0)) totalCost = ZERO;
+    return { totalCost, unitCost: totalCost.div(qty) };
   }
 
   private async inSavepoint(

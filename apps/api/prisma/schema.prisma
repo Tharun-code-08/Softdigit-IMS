@@ -2128,6 +2128,8 @@ model StockSummary {
   productId      String   @map("product_id") @db.Uuid
   currentStock   Decimal  @map("current_stock") @db.Decimal(12, 3)
   avgCost        Decimal  @default(0) @map("avg_cost") @db.Decimal(14, 4)
+  /// Book value of the stock on hand: running sum of stock_ledger.value, kept by the ledger trigger.
+  stockValue     Decimal  @default(0) @map("stock_value") @db.Decimal(16, 2)
   lastMovementAt DateTime @map("last_movement_at") @db.Timestamptz(6)
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
