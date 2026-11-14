@@ -34,6 +34,8 @@ describe('AccountingStatusService', () => {
       chartTemplate: null,
       journalApprovalThreshold: null,
       paymentApprovalThreshold: null,
+      defaultCustomerTermsId: null,
+      defaultSupplierTermsId: null,
       booksStartDate: null,
       pan: null,
       counts: { accounts: 0, fiscalYears: 0, costCenters: 0 },

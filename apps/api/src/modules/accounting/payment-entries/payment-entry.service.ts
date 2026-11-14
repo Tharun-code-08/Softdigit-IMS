@@ -99,13 +99,14 @@ export class PaymentEntryService {
             await this.prisma.invoiceHeader.findMany({
               where: { customerId: partyId, shop: { companyId }, status: { in: [InvoiceStatus.ISSUED, InvoiceStatus.PARTIALLY_PAID] } },
               orderBy: [{ invoiceDate: 'asc' }, { createdAt: 'asc' }],
-              select: { id: true, invoiceNumber: true, invoiceDate: true, shopId: true, totalValue: true, paidValue: true, creditedValue: true },
+              select: { id: true, invoiceNumber: true, invoiceDate: true, dueDate: true, shopId: true, totalValue: true, paidValue: true, creditedValue: true },
             })
           ).map((i) => ({
             documentType: PaymentAllocationDocType.INVOICE,
             documentId: i.id,
             documentNumber: i.invoiceNumber,
             date: i.invoiceDate,
+            dueDate: i.dueDate,
             shopId: i.shopId,
             total: i.totalValue.toFixed(2),
             open: invoiceOpenBalance(i).toFixed(2),
@@ -114,13 +115,14 @@ export class PaymentEntryService {
             await this.prisma.supplierBillHeader.findMany({
               where: { supplierId: partyId, shop: { companyId }, status: { in: [SupplierBillStatus.ISSUED, SupplierBillStatus.PARTIALLY_PAID] } },
               orderBy: [{ billDate: 'asc' }, { createdAt: 'asc' }],
-              select: { id: true, billNumber: true, billDate: true, shopId: true, totalValue: true, paidValue: true, debitedValue: true },
+              select: { id: true, billNumber: true, billDate: true, dueDate: true, shopId: true, totalValue: true, paidValue: true, debitedValue: true },
             })
           ).map((b) => ({
             documentType: PaymentAllocationDocType.SUPPLIER_BILL,
             documentId: b.id,
             documentNumber: b.billNumber,
             date: b.billDate,
+            dueDate: b.dueDate,
             shopId: b.shopId,
             total: b.totalValue.toFixed(2),
             open: supplierBillOpenBalance(b).toFixed(2),

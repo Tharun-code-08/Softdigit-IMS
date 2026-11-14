@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, CreditNoteStatus, DocumentEmailTrigger, EwayBillStatus, InvoiceStatus, Prisma, SalesOrderStatus } from '@prisma/client';
+import { AuditAction, CreditNoteStatus, DocumentEmailTrigger, EwayBillStatus, GlPartyType, InvoiceStatus, PaymentAllocationDocType, Prisma, SalesOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
@@ -20,6 +20,7 @@ import { DocumentEmailService } from '../document-email/document-email.service';
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { DocumentTermsService } from '../accounting/posting/document-terms.service';
 import { invoiceGst, invoiceLines } from '../accounting/posting/sales-lines';
 import { buildInvoiceLines, linesFromSalesOrder, totalsOf, type InvoiceLineRow, type InvoiceTotals } from './invoice-lines';
 
@@ -44,6 +45,7 @@ export class InvoicesService {
     private readonly emailNotifications: EmailNotificationsService,
     private readonly documentEmail: DocumentEmailService,
     private readonly vouchers: DocumentVoucherService,
+    private readonly terms: DocumentTermsService,
   ) {}
 
   async list(user: RequestUser, query: InvoiceListQuery = {}) {
@@ -187,6 +189,14 @@ export class InvoicesService {
         );
       }
       const amounts = totals ?? { totalValue: clientTotal! };
+      // Books active: refused if it takes the customer past their credit limit (unless an approver overrides).
+      const credit = await this.terms.assertWithinCreditLimit(tx, {
+        shopId,
+        customerId: dto.customerId,
+        amount: amounts.totalValue,
+        override: dto.overrideCreditLimit,
+        user,
+      });
 
       const invoiceNumber =
         dto.invoiceNumber?.trim() ||
@@ -218,6 +228,19 @@ export class InvoicesService {
         select: { id: true },
       });
       if (rows.length) await tx.invoiceItem.createMany({ data: rows.map((row) => ({ ...row, invoiceId: header.id })) });
+      // Its payment schedule from its terms (named here, else the customer's, else the company's); the last
+      // instalment is its due date unless one was given.
+      const scheduledDue = await this.terms.applySchedule(tx, {
+        shopId,
+        partyType: GlPartyType.CUSTOMER,
+        partyId: dto.customerId,
+        documentType: PaymentAllocationDocType.INVOICE,
+        documentId: header.id,
+        documentDate: invoiceDate,
+        total: amounts.totalValue,
+        templateId: dto.paymentTermsTemplateId,
+      });
+      if (scheduledDue && !dto.dueDate) await tx.invoiceHeader.update({ where: { id: header.id }, data: { dueDate: scheduledDue } });
       const invoice = await tx.invoiceHeader.findUniqueOrThrow({
         where: { id: header.id },
         include: { customer: true, salesOrder: true, payments: true, items: { orderBy: { lineNo: 'asc' } } },
@@ -247,6 +270,7 @@ export class InvoicesService {
             customerId: invoice.customerId,
             totalValue: invoice.totalValue.toString(),
             salesOrderId: invoice.salesOrderId,
+            ...(credit.overridden ? { creditLimitOverridden: true } : {}),
           },
         },
         tx,

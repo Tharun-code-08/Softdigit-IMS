@@ -19,7 +19,7 @@ describe('SupplierBillsService.createFromGoodsReceipt', () => {
       { log: jest.fn() } as any,
       { nextConfiguredNumber: jest.fn().mockResolvedValue('SBILL-001') } as any,
       {} as any,
-      { sendSupplierBillEmail: jest.fn() } as any, { post: jest.fn().mockResolvedValue(null), reverseOrMirror: jest.fn().mockResolvedValue(null), cashOrBankAccount: jest.fn().mockResolvedValue(null) } as never,
+      { sendSupplierBillEmail: jest.fn() } as any, { post: jest.fn().mockResolvedValue(null), reverseOrMirror: jest.fn().mockResolvedValue(null), cashOrBankAccount: jest.fn().mockResolvedValue(null) } as never, { applySchedule: jest.fn().mockResolvedValue(null), assertWithinCreditLimit: jest.fn().mockResolvedValue({ overridden: false }) } as never,
     );
 
     return { service, tx };
@@ -101,7 +101,7 @@ describe('SupplierBillsService.voidBill', () => {
       { log: jest.fn() } as any,
       {} as any,
       {} as any,
-      {} as any, { post: jest.fn().mockResolvedValue(null), reverseOrMirror: jest.fn().mockResolvedValue(null), cashOrBankAccount: jest.fn().mockResolvedValue(null) } as never,
+      {} as any, { post: jest.fn().mockResolvedValue(null), reverseOrMirror: jest.fn().mockResolvedValue(null), cashOrBankAccount: jest.fn().mockResolvedValue(null) } as never, { applySchedule: jest.fn().mockResolvedValue(null), assertWithinCreditLimit: jest.fn().mockResolvedValue({ overridden: false }) } as never,
     );
 
     return { service, prisma, tx };

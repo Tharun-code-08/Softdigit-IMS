@@ -182,10 +182,22 @@ export class DocumentVoucherService {
     });
   }
 
-  /** The account money moved through: Cash for cash, otherwise the company's first active bank account (by code). */
+  /**
+   * The account money moved through: the account of the company's mode of
+   * payment with that name (e.g. UPI → its clearing bank account), else Cash
+   * for cash, otherwise the company's first active bank account (by code).
+   */
   async cashOrBankAccount(tx: Prisma.TransactionClient, shopId: string, method: string | null | undefined): Promise<Pick<VoucherLine, 'key' | 'accountId'> | null> {
     const companyId = await this.activeCompany(tx, shopId);
     if (!companyId) return null;
+    const name = method?.trim();
+    if (name) {
+      const mode = await tx.modeOfPayment.findFirst({
+        where: { companyId, isActive: true, name: { equals: name, mode: 'insensitive' }, account: { isActive: true, isFrozen: false, isGroup: false } },
+        select: { accountId: true },
+      });
+      if (mode?.accountId) return { accountId: mode.accountId };
+    }
     if (paidInCash(method)) return { key: 'cash' };
     const bank = await tx.glAccount.findFirst({
       where: { companyId, accountType: GlAccountType.BANK, rootType: GlRootType.ASSET, isGroup: false, isActive: true, isFrozen: false },

@@ -14,6 +14,7 @@ import { AuditService } from '../../audit/audit.service';
 import { CHART_TEMPLATES, ChartOfAccountsService } from '../chart/chart-of-accounts.service';
 import { CostCenterService } from '../chart/cost-center.service';
 import { FiscalYearService } from '../periods/fiscal-year.service';
+import { TermsService } from '../terms/terms.service';
 import { assertBooksSetUp, lockBooksConfig } from './books-guards';
 import type { SetUpBooksDto, UpdateBooksSettingsDto } from './dto/set-up-books.dto';
 
@@ -38,6 +39,7 @@ export class AccountingSetupService {
     private readonly chart: ChartOfAccountsService,
     private readonly fiscalYears: FiscalYearService,
     private readonly costCenters: CostCenterService,
+    private readonly terms: TermsService,
   ) {}
 
   /** Change the books' settings: the journal approval threshold and the company PAN. Omitted fields stay. */
@@ -52,11 +54,20 @@ export class AccountingSetupService {
       if (dto.paymentApprovalThreshold !== undefined) {
         data.paymentApprovalThreshold = dto.paymentApprovalThreshold === null ? null : new Prisma.Decimal(dto.paymentApprovalThreshold);
       }
+      for (const field of ['defaultCustomerTermsId', 'defaultSupplierTermsId'] as const) {
+        const value = dto[field];
+        if (value === undefined) continue;
+        if (value !== null) await this.terms.activeTemplate(tx, companyId, value);
+        const relation = field === 'defaultCustomerTermsId' ? 'defaultCustomerTerms' : 'defaultSupplierTerms';
+        data[relation] = value === null ? { disconnect: true } : { connect: { id: value } };
+      }
       if (dto.pan !== undefined) data.pan = dto.pan === null ? null : dto.pan.trim().toUpperCase();
       const updated = await tx.accountingSettings.update({ where: { companyId }, data });
       const audited = (s: typeof before) => ({
         journalApprovalThreshold: s.journalApprovalThreshold?.toString() ?? null,
         paymentApprovalThreshold: s.paymentApprovalThreshold?.toString() ?? null,
+        defaultCustomerTermsId: s.defaultCustomerTermsId,
+        defaultSupplierTermsId: s.defaultSupplierTermsId,
         pan: s.pan,
       });
       await this.audit.logTenant(
@@ -108,6 +119,8 @@ export class AccountingSetupService {
         const current = fiscalYearOf(calendarDateIn(now, timeZone), fiscalYearStartMonth);
         const fiscalYear = await this.fiscalYears.createInTx(tx, companyId, current.startYear, fiscalYearStartMonth, user.id);
         const costCenters = await this.costCenters.seedForShops(tx, companyId, user.id);
+        // Starting payment terms (Net 15/30/45, …) and a Cash mode of payment.
+        await this.terms.seedDefaults(tx, companyId, user.id);
 
         await this.audit.logTenant(
           user,

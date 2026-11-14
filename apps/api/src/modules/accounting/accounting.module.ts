@@ -28,6 +28,8 @@ import { LedgerHealthService } from './health/ledger-health.service';
 import { PaymentEntriesController } from './payment-entries/payment-entries.controller';
 import { PaymentEntryApprovalHandler } from './payment-entries/payment-entry-approval.handler';
 import { PaymentEntryService } from './payment-entries/payment-entry.service';
+import { TermsController } from './terms/terms.controller';
+import { TermsService } from './terms/terms.service';
 
 /**
  * Accounting: chart of accounts, journals, the general ledger and financial
@@ -43,9 +45,11 @@ import { PaymentEntryService } from './payment-entries/payment-entry.service';
     AccountingOpeningBalancesController,
     LedgerHealthController,
     PaymentEntriesController,
+    TermsController,
   ],
   providers: [
     PaymentEntryService,
+    TermsService,
     PaymentEntryApprovalHandler,
     OpeningBalancesService,
     LedgerHealthService,

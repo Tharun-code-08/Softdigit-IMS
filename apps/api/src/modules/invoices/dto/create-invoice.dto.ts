@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { CustomFieldsProperty } from '../../../common/config/custom-field-values';
 
 export class InvoiceItemDto {
@@ -107,6 +107,16 @@ export class CreateInvoiceDto {
   @IsOptional()
   @IsDateString()
   dueDate?: string;
+
+  @ApiPropertyOptional({ description: "Payment terms for the schedule; defaults to the customer's, then the company's" })
+  @IsOptional()
+  @IsUUID()
+  paymentTermsTemplateId?: string;
+
+  @ApiPropertyOptional({ description: 'Go over the customer credit limit (needs accounting:approve)' })
+  @IsOptional()
+  @IsBoolean()
+  overrideCreditLimit?: boolean;
 
   @ApiPropertyOptional()
   @IsOptional()
