@@ -1,0 +1,120 @@
+import type { Dispatch, SetStateAction } from 'react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import type { Product } from '@/hooks/use-products';
+import { emptyInvoiceLine, estimateInvoice, estimateLine, formatPaise, type InvoiceLineDraft } from '@/lib/invoice-lines';
+
+const selectClass =
+  'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';
+
+/** Invoice lines: a product (or a description), quantity, price, discount and GST %, with a running preview of the totals. */
+export function InvoiceLinesEditor({
+  lines,
+  onChange,
+  products,
+}: {
+  lines: InvoiceLineDraft[];
+  /** A state setter: changes are applied to the latest lines, so quick successive edits never overwrite each other. */
+  onChange: Dispatch<SetStateAction<InvoiceLineDraft[]>>;
+  products: Product[];
+}) {
+  const set = (key: number, patch: Partial<InvoiceLineDraft>) => onChange((current) => current.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const pickProduct = (key: number, productId: string) => {
+    const product = products.find((p) => p.id === productId);
+    set(key, {
+      productId,
+      description: product?.description ?? '',
+      unitPrice: product ? String(product.sellingPrice ?? '') : '',
+      gstRate: product?.gstRate != null ? String(product.gstRate) : '',
+    });
+  };
+  const totals = estimateInvoice(lines);
+  const numeric = (v: string) => v.replace(/[^\d.]/g, '');
+
+  return (
+    <div className="space-y-2">
+      <div className="overflow-x-auto rounded-lg border border-border">
+        <table className="w-full min-w-[52rem] text-sm">
+          <thead className="border-b border-border text-left text-xs text-muted-foreground">
+            <tr>
+              <th className="px-2 py-2 font-medium">Product or description</th>
+              <th className="w-20 px-2 py-2 font-medium">Qty</th>
+              <th className="w-28 px-2 py-2 font-medium">Unit price</th>
+              <th className="w-24 px-2 py-2 font-medium">Discount</th>
+              <th className="w-20 px-2 py-2 font-medium">GST %</th>
+              <th className="w-28 px-2 py-2 text-right font-medium">Amount</th>
+              <th className="w-10 px-2 py-2">
+                <span className="sr-only">Remove</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((line, index) => (
+              <tr key={line.key} className="border-b border-border/60 align-top last:border-0">
+                <td className="px-2 py-2">
+                  <select aria-label={`Line ${index + 1} product`} className={selectClass} value={line.productId} onChange={(e) => pickProduct(line.key, e.target.value)}>
+                    <option value="">No product (service or other)</option>
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.productCode} · {p.description}
+                      </option>
+                    ))}
+                  </select>
+                  <Input
+                    aria-label={`Line ${index + 1} description`}
+                    className="mt-1 h-8 text-xs"
+                    placeholder={line.productId ? 'Description (optional)' : 'Description'}
+                    maxLength={300}
+                    value={line.description}
+                    onChange={(e) => set(line.key, { description: e.target.value })}
+                  />
+                </td>
+                <td className="px-2 py-2">
+                  <Input aria-label={`Line ${index + 1} quantity`} inputMode="decimal" value={line.quantity} onChange={(e) => set(line.key, { quantity: numeric(e.target.value) })} />
+                </td>
+                <td className="px-2 py-2">
+                  <Input aria-label={`Line ${index + 1} unit price`} inputMode="decimal" className="text-right" value={line.unitPrice} onChange={(e) => set(line.key, { unitPrice: numeric(e.target.value) })} />
+                </td>
+                <td className="px-2 py-2">
+                  <Input aria-label={`Line ${index + 1} discount`} inputMode="decimal" className="text-right" value={line.discountAmount} onChange={(e) => set(line.key, { discountAmount: numeric(e.target.value) })} />
+                </td>
+                <td className="px-2 py-2">
+                  <Input aria-label={`Line ${index + 1} GST %`} inputMode="decimal" value={line.gstRate} onChange={(e) => set(line.key, { gstRate: numeric(e.target.value) })} />
+                </td>
+                <td className="px-2 py-2 pt-4 text-right tabular-nums">{formatPaise(estimateLine(line).total)}</td>
+                <td className="px-2 py-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Remove line ${index + 1}`}
+                    disabled={lines.length <= 1}
+                    onClick={() => onChange((current) => current.filter((l) => l.key !== line.key))}
+                  >
+                    ×
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <Button type="button" variant="outline" size="sm" onClick={() => onChange((current) => [...current, emptyInvoiceLine()])}>
+          Add line
+        </Button>
+        <dl className="grid grid-cols-[auto_auto] gap-x-6 text-sm" data-testid="invoice-estimate">
+          <dt className="text-muted-foreground">Taxable value</dt>
+          <dd className="text-right tabular-nums">{formatPaise(totals.taxable)}</dd>
+          <dt className="text-muted-foreground">GST</dt>
+          <dd className="text-right tabular-nums">{formatPaise(totals.tax)}</dd>
+          <dt className="font-semibold">Total (estimate)</dt>
+          <dd className="text-right font-semibold tabular-nums">{formatPaise(totals.total)}</dd>
+        </dl>
+      </div>
+      <p className="text-xs text-muted-foreground">The final GST and total are worked out when the invoice is saved (IGST instead of CGST + SGST for a customer in another state).</p>
+    </div>
+  );
+}
+
+export default InvoiceLinesEditor;

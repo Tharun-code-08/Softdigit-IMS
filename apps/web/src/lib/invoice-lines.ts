@@ -1,0 +1,75 @@
+/** A line being entered on the invoice form (strings, as typed). */
+export type InvoiceLineDraft = {
+  key: number;
+  productId: string;
+  description: string;
+  quantity: string;
+  unitPrice: string;
+  discountAmount: string;
+  gstRate: string;
+};
+
+/** What the API takes for a line (`POST /invoices` `items`). */
+export type InvoiceLinePayload = {
+  productId?: string;
+  description?: string;
+  quantity: number;
+  unitPrice?: number;
+  discountAmount?: number;
+  gstRate?: number;
+};
+
+let nextKey = 1;
+export const emptyInvoiceLine = (): InvoiceLineDraft => ({ key: nextKey++, productId: '', description: '', quantity: '1', unitPrice: '', discountAmount: '', gstRate: '' });
+
+const paise = (n: number) => Math.round(n * 100);
+
+/**
+ * A preview of a line's amounts in paise, the way the server works them out
+ * (GST on the price less discount, rounded once). The server's figures are
+ * final: it also decides IGST versus CGST + SGST from the GSTINs.
+ */
+export function estimateLine(line: Pick<InvoiceLineDraft, 'quantity' | 'unitPrice' | 'discountAmount' | 'gstRate'>) {
+  const quantity = Number(line.quantity) || 0;
+  const taxable = Math.max(paise(quantity * (Number(line.unitPrice) || 0)) - paise(Number(line.discountAmount) || 0), 0);
+  const tax = Math.round((taxable * (Number(line.gstRate) || 0)) / 100);
+  return { taxable, tax, total: taxable + tax };
+}
+
+export function estimateInvoice(lines: InvoiceLineDraft[]) {
+  return lines.reduce(
+    (sum, line) => {
+      const e = estimateLine(line);
+      return { taxable: sum.taxable + e.taxable, tax: sum.tax + e.tax, total: sum.total + e.total };
+    },
+    { taxable: 0, tax: 0, total: 0 },
+  );
+}
+
+/** Lines with something in them, as the API takes them; a field left blank is left to the product's default. */
+export function toInvoiceItems(lines: InvoiceLineDraft[]): InvoiceLinePayload[] {
+  const num = (v: string) => (v.trim() === '' ? undefined : Number(v));
+  return lines
+    .filter((l) => l.productId || l.description.trim())
+    .map((l) => ({
+      ...(l.productId ? { productId: l.productId } : {}),
+      ...(l.description.trim() ? { description: l.description.trim() } : {}),
+      quantity: Number(l.quantity) || 0,
+      ...(num(l.unitPrice) !== undefined ? { unitPrice: num(l.unitPrice) } : {}),
+      ...(num(l.discountAmount) !== undefined ? { discountAmount: num(l.discountAmount) } : {}),
+      ...(num(l.gstRate) !== undefined ? { gstRate: num(l.gstRate) } : {}),
+    }));
+}
+
+/** The first problem that stops the lines being sent, or null. */
+export function invoiceLinesProblem(lines: InvoiceLineDraft[]): string | null {
+  const used = lines.filter((l) => l.productId || l.description.trim());
+  if (!used.length) return 'Add at least one line';
+  for (const [i, l] of used.entries()) {
+    if (!(Number(l.quantity) > 0)) return `Line ${i + 1}: enter a quantity`;
+    if (!l.productId && l.unitPrice.trim() === '') return `Line ${i + 1}: enter a unit price`;
+  }
+  return null;
+}
+
+export const formatPaise = (p: number) => (p / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
