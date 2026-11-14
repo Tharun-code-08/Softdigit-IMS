@@ -285,12 +285,12 @@ CREATE TRIGGER credit_notes_posted_guard BEFORE UPDATE OR DELETE ON credit_notes
 
 DROP TRIGGER IF EXISTS supplier_bill_header_posted_guard ON supplier_bill_header;
 CREATE TRIGGER supplier_bill_header_posted_guard BEFORE UPDATE OR DELETE ON supplier_bill_header FOR EACH ROW
-  EXECUTE FUNCTION posted_document_guard('SUPPLIER_BILL', '{supplier_id,shop_id,bill_date,goods_receipt_id,total_value,taxable_value,total_cgst,total_sgst,total_igst,total_cess,tax_template_id,variance_amount}');
+  EXECUTE FUNCTION posted_document_guard('SUPPLIER_BILL', '{supplier_id,shop_id,bill_date,goods_receipt_id,total_value,taxable_value,total_cgst,total_sgst,total_igst,total_cess,tax_template_id,variance_amount,reverse_charge}');
 
--- (latest: 20261115120000_standalone_supplier_bills)
+-- (latest: 20261120100000_purchase_gst)
 DROP TRIGGER IF EXISTS supplier_bill_items_posted_guard ON supplier_bill_items;
 CREATE TRIGGER supplier_bill_items_posted_guard BEFORE UPDATE OR DELETE ON supplier_bill_items FOR EACH ROW
-  EXECUTE FUNCTION posted_document_guard('SUPPLIER_BILL', '{bill_header_id,account_id,taxable_value,cgst_amount,sgst_amount,igst_amount,cess_amount,line_value}', 'bill_header_id');
+  EXECUTE FUNCTION posted_document_guard('SUPPLIER_BILL', '{bill_header_id,account_id,taxable_value,cgst_amount,sgst_amount,igst_amount,cess_amount,line_value,itc_eligible}', 'bill_header_id');
 
 DROP TRIGGER IF EXISTS supplier_payments_posted_guard ON supplier_payments;
 CREATE TRIGGER supplier_payments_posted_guard BEFORE UPDATE OR DELETE ON supplier_payments FOR EACH ROW

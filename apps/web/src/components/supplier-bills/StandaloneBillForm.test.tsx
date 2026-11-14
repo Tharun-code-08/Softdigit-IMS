@@ -15,7 +15,11 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 describe('estimateBillTotals', () => {
   it('adds GST per line in paise', () => {
-    expect(estimateBillTotals([{ quantity: 1, unitCost: 10000, gstRate: 18 }, { quantity: 3, unitCost: 33.33, gstRate: 5 }])).toEqual({ taxable: 10099.99, gst: 1805, total: 11904.99 });
+    expect(estimateBillTotals([{ quantity: 1, unitCost: 10000, gstRate: 18 }, { quantity: 3, unitCost: 33.33, gstRate: 5 }])).toEqual({ taxable: 10099.99, gst: 1805, total: 11904.99, payable: 11904.99 });
+  });
+
+  it('owes the supplier the value before GST under reverse charge', () => {
+    expect(estimateBillTotals([{ quantity: 1, unitCost: 10000, gstRate: 18 }], { reverseCharge: true })).toEqual({ taxable: 10000, gst: 1800, total: 11800, payable: 10000 });
   });
 });
 
@@ -40,6 +44,26 @@ describe('StandaloneBillForm', () => {
         shopId: 's-1',
         supplierInvoiceNumber: 'CP/77',
         items: [{ description: 'Electricity, October', accountId: 'rent', quantity: 1, unitCost: 4200, gstRate: 18, hsnCode: undefined }],
+      }),
+      expect.anything(),
+    );
+    expect(mutate.mock.calls[0][0]).not.toHaveProperty('reverseCharge');
+  });
+
+  it('sends reverse charge and a line whose input tax cannot be claimed', () => {
+    render(<StandaloneBillForm defaultShopId="s-1" />);
+    fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
+    fireEvent.change(screen.getByLabelText('Line 1 description'), { target: { value: 'Legal fees' } });
+    fireEvent.change(screen.getByLabelText('Line 1 price'), { target: { value: '10000' } });
+    fireEvent.change(screen.getByLabelText('Line 1 account'), { target: { value: 'rent' } });
+    fireEvent.click(screen.getByLabelText(/^Reverse charge/));
+    fireEvent.click(screen.getByLabelText('Line 1 claim input tax'));
+    expect(screen.getByTestId('standalone-bill-totals')).toHaveTextContent('GST you pay under reverse charge 1,800.00 · Payable to the supplier (estimate) 10,000.00');
+    fireEvent.click(screen.getByRole('button', { name: 'Create bill' }));
+    expect(mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reverseCharge: true,
+        items: [{ description: 'Legal fees', accountId: 'rent', quantity: 1, unitCost: 10000, gstRate: 18, hsnCode: undefined, itcEligible: false }],
       }),
       expect.anything(),
     );

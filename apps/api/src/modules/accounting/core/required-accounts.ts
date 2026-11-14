@@ -28,6 +28,13 @@ export const REQUIRED_ACCOUNT_KEYS = [
   'input_sgst',
   'input_igst',
   'input_cess',
+  // Reverse charge: the buyer's own GST liability, and the input credit it earns.
+  'output_cgst_rcm',
+  'output_sgst_rcm',
+  'output_igst_rcm',
+  'input_cgst_rcm',
+  'input_sgst_rcm',
+  'input_igst_rcm',
   'round_off',
   'cash_short_over',
   'customer_advances',

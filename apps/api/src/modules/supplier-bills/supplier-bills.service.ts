@@ -20,7 +20,7 @@ import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateBillFromGoodsReceiptDto, CreateStandaloneSupplierBillDto, CreateSupplierBillDto } from './dto/create-supplier-bill.dto';
-import { billVoucherLines, buildBillLines, supplierInvoiceKey } from './supplier-bill-lines';
+import { billVoucherLines, blockedInputTax, buildBillLines, buildReceiptBillLines, supplierInvoiceKey } from './supplier-bill-lines';
 import { documentTaxTemplate, templateAccounts } from '../accounting/tax/document-tax';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { supplierBillIssuedDefaults } from '../email-notifications/email-notifications.outbound';
@@ -144,6 +144,134 @@ export class SupplierBillsService {
     return bill;
   }
 
+  /**
+   * A bill from a goods receipt, worked out without saving it: the supplier, the lines with their GST,
+   * the totals, the variance against the receipt and the over-billing check, and the purchase tax
+   * template. createFromGoodsReceipt saves exactly this, and previewFromGoodsReceipt returns it.
+   */
+  private async receiptBill(tx: Prisma.TransactionClient, user: RequestUser, goodsReceiptId: string, dto: CreateBillFromGoodsReceiptDto) {
+    const gr = await tx.goodsReceiptHeader.findUnique({
+      where: { id: goodsReceiptId },
+      include: {
+        items: { include: { product: { select: { productCode: true, description: true, hsnCode: true, gstRate: true } } } },
+        purchaseOrder: true,
+        supplierBills: { select: { id: true, status: true } },
+        shop: { select: { id: true, companyId: true, taxId: true } },
+      },
+    });
+    if (!gr) throw new NotFoundException('Goods receipt not found');
+    assertShopScope(user, gr.shopId);
+
+    assertGrAction(gr.status, GrAction.CREATE_BILL);
+
+    if (await grHasOpenBill(tx, gr.id)) {
+      throw new ConflictException('This goods receipt has already been billed');
+    }
+
+    if (!gr.items.length) {
+      throw new BadRequestException('Goods receipt has no line items');
+    }
+
+    const companyId = gr.shop.companyId;
+    if (!companyId) {
+      throw new BadRequestException('Shop not linked to a company');
+    }
+
+    let supplier: { id: string; supplierName: string; taxId: string | null };
+    if (dto.supplierId) {
+      const found = await tx.supplier.findUnique({
+        where: { id: dto.supplierId },
+        select: { id: true, companyId: true, supplierName: true, taxId: true },
+      });
+      if (!found) throw new NotFoundException('Supplier not found');
+      assertSupplierInTenant(user, found.companyId);
+      supplier = found;
+    } else {
+      const supplierName = gr.supplierName.trim();
+      const found = await tx.supplier.findFirst({
+        where: {
+          companyId,
+          deletedAt: null,
+          supplierName: { equals: supplierName, mode: 'insensitive' },
+        },
+        select: { id: true, supplierName: true, taxId: true },
+      });
+      if (!found) {
+        throw new BadRequestException(
+          `Supplier "${supplierName}" not found. Provide supplierId in the request body.`,
+        );
+      }
+      supplier = found;
+    }
+
+    if (dto.lines && dto.lineCosts) throw new BadRequestException('Give lines or lineCosts, not both');
+    const reverseCharge = Boolean(dto.reverseCharge);
+    // Each receipt line at the supplier's price where it differs (the difference is the bill's variance), with the
+    // GST they charged: given on the line, else the product's HSN code rate or its own, when the supplier is registered.
+    const built = await buildReceiptBillLines(tx, {
+      companyId,
+      shopTaxId: gr.shop.taxId,
+      supplierTaxId: supplier.taxId,
+      reverseCharge,
+      items: gr.items,
+      lines: dto.lines ?? dto.lineCosts,
+    });
+    assertNonNegativeMoney(built.totals.totalValue, 'Supplier bill total');
+
+    // Over-billing compares values before GST: the supplier's prices may exceed the receipt's by the allowance.
+    let overBilling: { allowancePercent: Prisma.Decimal; ceiling: Prisma.Decimal; message: string } | null = null;
+    if (built.varianceAmount.gt(0)) {
+      const settings = await tx.accountingSettings.findUnique({ where: { companyId }, select: { overBillingPercent: true } });
+      const allowance = settings?.overBillingPercent ?? new Prisma.Decimal(0);
+      const ceiling = roundMoney(built.receiptValue.mul(allowance.add(100)).div(100));
+      if (built.totals.taxableValue.gt(ceiling)) {
+        overBilling = {
+          allowancePercent: allowance,
+          ceiling,
+          message: `The bill comes to ${built.totals.taxableValue.toFixed(2)} before GST, more than the receipt's ${built.receiptValue.toFixed(2)}${allowance.gt(0) ? ` plus the ${allowance.toFixed(2)}% allowed` : ''}`,
+        };
+      }
+    }
+
+    // The purchase tax template the rules pick for it (as its GST was charged): its accounts take the input tax.
+    // Reverse-charge tax posts to the Input and Output RCM accounts instead, so no template applies.
+    const tax = reverseCharge
+      ? { templateId: null, accounts: {} }
+      : await documentTaxTemplate(tx, gr.shopId, { kind: 'PURCHASE', partyGstin: supplier.taxId, supply: built.supplyType });
+    return { gr, companyId, supplier, reverseCharge, ...built, overBilling, tax };
+  }
+
+  /** A bill from a goods receipt as it would be created, without saving it: the bill form shows its lines and totals. */
+  async previewFromGoodsReceipt(user: RequestUser, goodsReceiptId: string, dto: CreateBillFromGoodsReceiptDto = {}) {
+    return this.prisma.$transaction(async (tx) => {
+      const draft = await this.receiptBill(tx, user, goodsReceiptId, dto);
+      const productOf = new Map(draft.gr.items.map((item) => [item.id, item.product]));
+      const taxTotal = roundMoney(draft.totals.totalCgst.add(draft.totals.totalSgst).add(draft.totals.totalIgst).add(draft.totals.totalCess));
+      const blocked = blockedInputTax(draft.rows);
+      return {
+        goodsReceiptId: draft.gr.id,
+        grNumber: draft.gr.grNumber,
+        supplier: { id: draft.supplier.id, supplierName: draft.supplier.supplierName, taxId: draft.supplier.taxId, registered: draft.supplierRegistered },
+        supplyType: draft.supplyType,
+        reverseCharge: draft.reverseCharge,
+        receiptValue: draft.receiptValue,
+        varianceAmount: draft.varianceAmount,
+        overBilling: draft.overBilling,
+        lines: draft.rows.map((row) => ({
+          ...row,
+          productCode: productOf.get(row.grItemId)?.productCode ?? null,
+          description: productOf.get(row.grItemId)?.description ?? null,
+        })),
+        totals: draft.totals,
+        taxTotal,
+        /** Input tax the lines cannot claim (blocked credit): a cost. */
+        blockedTax: roundMoney(blocked.CGST.add(blocked.SGST).add(blocked.IGST).add(blocked.CESS)),
+        /** Under reverse charge: the GST you pay the government (not the supplier). */
+        reverseChargeTax: draft.reverseCharge ? taxTotal : new Prisma.Decimal(0),
+      };
+    });
+  }
+
   async createFromGoodsReceipt(
     user: RequestUser,
     goodsReceiptId: string,
@@ -152,84 +280,12 @@ export class SupplierBillsService {
     const bill = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'gr-bill:' + goodsReceiptId}::text))`;
 
-      const gr = await tx.goodsReceiptHeader.findUnique({
-        where: { id: goodsReceiptId },
-        include: {
-          items: true,
-          purchaseOrder: true,
-          supplierBills: { select: { id: true, status: true } },
-          shop: { select: { id: true, companyId: true } },
-        },
-      });
-      if (!gr) throw new NotFoundException('Goods receipt not found');
-      assertShopScope(user, gr.shopId);
-
-      assertGrAction(gr.status, GrAction.CREATE_BILL);
-
-      if (await grHasOpenBill(tx, gr.id)) {
-        throw new ConflictException('This goods receipt has already been billed');
-      }
-
-      if (!gr.items.length) {
-        throw new BadRequestException('Goods receipt has no line items');
-      }
-
-      const companyId = gr.shop.companyId;
-      if (!companyId) {
-        throw new BadRequestException('Shop not linked to a company');
-      }
-
-      let supplierId = dto.supplierId;
-      if (supplierId) {
-        const supplier = await tx.supplier.findUnique({
-          where: { id: supplierId },
-          select: { companyId: true },
-        });
-        if (!supplier) throw new NotFoundException('Supplier not found');
-        assertSupplierInTenant(user, supplier.companyId);
-      } else {
-        const supplierName = gr.supplierName.trim();
-        const supplier = await tx.supplier.findFirst({
-          where: {
-            companyId,
-            deletedAt: null,
-            supplierName: { equals: supplierName, mode: 'insensitive' },
-          },
-          select: { id: true },
-        });
-        if (!supplier) {
-          throw new BadRequestException(
-            `Supplier "${supplierName}" not found. Provide supplierId in the request body.`,
-          );
-        }
-        supplierId = supplier.id;
-      }
+      const draft = await this.receiptBill(tx, user, goodsReceiptId, dto);
+      const { gr, supplier, rows, totals, varianceAmount, reverseCharge, tax } = draft;
+      if (draft.overBilling) throw new BadRequestException(draft.overBilling.message);
+      const supplierId = supplier.id;
 
       const billDate = dto.billDate ? new Date(dto.billDate) : gr.grDate;
-      // The supplier's prices where their invoice differs from the receipt; the difference is the bill's variance.
-      const costOf = new Map((dto.lineCosts ?? []).map((c) => [c.grItemId, new Prisma.Decimal(c.unitCost)]));
-      for (const grItemId of costOf.keys()) {
-        if (!gr.items.some((item) => item.id === grItemId)) throw new BadRequestException('A supplier price names a line that is not on this goods receipt');
-      }
-      const lines = gr.items.map((item) => {
-        const unitCost = costOf.get(item.id) ?? item.purchaseRate;
-        const lineValue = costOf.has(item.id) ? roundMoney(unitCost.mul(item.quantity)) : item.lineValue;
-        return { item, unitCost, lineValue };
-      });
-      const receiptValue = roundMoney(gr.items.reduce((sum, item) => sum.add(item.lineValue), new Prisma.Decimal(0)));
-      const totalValue = roundMoney(lines.reduce((sum, l) => sum.add(l.lineValue), new Prisma.Decimal(0)));
-      assertNonNegativeMoney(totalValue, 'Supplier bill total');
-      const varianceAmount = roundMoney(totalValue.sub(receiptValue));
-      if (varianceAmount.gt(0)) {
-        const settings = await tx.accountingSettings.findUnique({ where: { companyId }, select: { overBillingPercent: true } });
-        const allowance = settings?.overBillingPercent ?? new Prisma.Decimal(0);
-        const ceiling = roundMoney(receiptValue.mul(allowance.add(100)).div(100));
-        if (totalValue.gt(ceiling)) {
-          throw new BadRequestException(
-            `The bill comes to ${totalValue.toFixed(2)}, more than the receipt's ${receiptValue.toFixed(2)}${allowance.gt(0) ? ` plus the ${allowance.toFixed(2)}% allowed` : ''}`,
-          );
-        }
-      }
       const invoice = this.supplierInvoice(supplierId, dto);
       await this.assertInvoiceNumberFree(tx, invoice.supplierInvoiceKey, invoice.supplierInvoiceNumber);
 
@@ -251,30 +307,23 @@ export class SupplierBillsService {
           purchaseOrderId: gr.purchaseOrderId,
           goodsReceiptId: gr.id,
           status: SupplierBillStatus.ISSUED,
-          totalValue,
-          taxableValue: totalValue,
+          ...totals,
           varianceAmount,
+          reverseCharge,
+          taxTemplateId: tax.templateId,
           ...invoice,
           paidValue: new Prisma.Decimal(0),
           remarks: dto.remarks ?? null,
           createdById: user.id,
           items: {
-            create: lines.map(({ item, unitCost, lineValue }, index) => ({
-              lineNo: index + 1,
-              productId: item.productId,
-              quantity: item.quantity,
-              uom: item.uom,
-              unitCost,
-              taxableValue: lineValue,
-              lineValue,
-            })),
+            create: rows.map(({ grItemId: _grItemId, receiptRate: _receiptRate, rateSource: _rateSource, ...row }) => row),
           },
         },
         include: {
           supplier: true,
           purchaseOrder: true,
           goodsReceipt: true,
-          items: { include: { product: true } },
+          items: { include: { product: true }, orderBy: { lineNo: 'asc' } },
         },
       });
 
@@ -296,8 +345,9 @@ export class SupplierBillsService {
       }
 
       // Books active: the bill clears what its goods receipt put into Stock Received But Not Billed (at the
-      // receipt's value), any difference in the supplier's prices goes to Purchase Price Variance, and the
-      // debt to the supplier is the bill total.
+      // receipt's value), any difference in the supplier's prices goes to Purchase Price Variance, its input
+      // tax to the input accounts (blocked credit to the variance; reverse charge to Input/Output RCM), and
+      // the debt to the supplier is the bill total.
       await this.vouchers.post(tx, {
         shopId: bill.shopId,
         sourceType: 'SUPPLIER_BILL',
@@ -307,7 +357,7 @@ export class SupplierBillsService {
         reference: bill.billNumber,
         description: `Supplier bill ${bill.billNumber} from ${bill.supplier.supplierName}`,
         createdById: user.id,
-        lines: billVoucherLines(bill),
+        lines: billVoucherLines(bill, tax.accounts),
       });
 
       await this.audit.logTenant(
@@ -320,6 +370,8 @@ export class SupplierBillsService {
             billNumber: bill.billNumber,
             supplierId: bill.supplierId,
             totalValue: bill.totalValue.toString(),
+            taxableValue: bill.taxableValue.toString(),
+            reverseCharge: bill.reverseCharge,
             goodsReceiptId: bill.goodsReceiptId,
             purchaseOrderId: bill.purchaseOrderId,
             status: bill.status,
@@ -364,6 +416,8 @@ export class SupplierBillsService {
    * A bill without a goods receipt (services, expenses, assets): lines charged
    * to accounts, with input GST split by the supplier's and shop's states.
    * Books active: Dr each line's account and Input CGST/SGST/IGST / Cr Creditors.
+   * Blocked credit is charged to the line's account; under reverse charge the
+   * tax goes to Input RCM / Output RCM and the supplier is owed the value before GST.
    */
   async create(user: RequestUser, dto: CreateStandaloneSupplierBillDto) {
     const bill = await this.prisma.$transaction(async (tx) => {
@@ -378,9 +432,19 @@ export class SupplierBillsService {
       if (supplier.companyId !== shop.companyId) throw new BadRequestException('The supplier belongs to another company');
 
       const books = await tx.accountingSettings.findUnique({ where: { companyId: shop.companyId }, select: { status: true } });
-      const { rows, totals, supplyType } = await buildBillLines(tx, { shopId, supplierId: dto.supplierId, items: dto.items, requireAccounts: books?.status === 'ACTIVE' });
+      const reverseCharge = Boolean(dto.reverseCharge);
+      const { rows, totals, supplyType } = await buildBillLines(tx, {
+        shopId,
+        supplierId: dto.supplierId,
+        items: dto.items,
+        requireAccounts: books?.status === 'ACTIVE',
+        reverseCharge,
+      });
       // The purchase tax template the rules pick for it (as its GST was charged): its accounts take the input tax.
-      const tax = await documentTaxTemplate(tx, shopId, { kind: 'PURCHASE', partyGstin: supplier.taxId, supply: supplyType });
+      // Reverse-charge tax posts to the Input and Output RCM accounts instead, so no template applies.
+      const tax = reverseCharge
+        ? { templateId: null, accounts: {} }
+        : await documentTaxTemplate(tx, shopId, { kind: 'PURCHASE', partyGstin: supplier.taxId, supply: supplyType });
       assertNonNegativeMoney(totals.totalValue, 'Supplier bill total');
       const invoice = this.supplierInvoice(dto.supplierId, dto);
       await this.assertInvoiceNumberFree(tx, invoice.supplierInvoiceKey, invoice.supplierInvoiceNumber);
@@ -400,6 +464,7 @@ export class SupplierBillsService {
           paidValue: new Prisma.Decimal(0),
           remarks: dto.remarks ?? null,
           taxTemplateId: tax.templateId,
+          reverseCharge,
           createdById: user.id,
           items: { create: rows },
         },

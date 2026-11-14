@@ -26,7 +26,13 @@ export type AccountKey =
   | 'input_cgst'
   | 'input_sgst'
   | 'input_igst'
-  | 'input_cess';
+  | 'input_cess'
+  | 'output_cgst_rcm'
+  | 'output_sgst_rcm'
+  | 'output_igst_rcm'
+  | 'input_cgst_rcm'
+  | 'input_sgst_rcm'
+  | 'input_igst_rcm';
 
 export type VoucherLine = {
   /** The account by template key… */

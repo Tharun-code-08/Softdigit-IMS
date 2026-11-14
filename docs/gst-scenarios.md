@@ -9,7 +9,8 @@ outside the product, or built, before a tenant relies on them.
 
 | Rule | Behaviour | Code | Test |
 |---|---|---|---|
-| Rates | Only the GST slabs 0, 5, 12, 18 and 28%. CGST and SGST each 0 to 14%, IGST 0 to 28%; anything else is refused. | `common/utils/sales-order-gst.ts` (`validateGstSlab`, `validateIgstSlab`) | `sales-order-gst.spec.ts` |
+| Rates | Any notified rate: 0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 7.5, 12, 18, 28 and 40%. In-state the rate is split exactly in half (0.25% is 0.125% + 0.125%); anything else is refused. A line without a rate takes its HSN code's rate (GST setup), else the product's own. | `common/utils/gst-engine.ts` (`ALLOWED_GST_RATES`), `common/utils/sales-order-gst.ts` (`validateGstSlab`, `validateIgstSlab`), `accounting/tax/item-tax.ts` | `gst-engine.spec.ts`, `sales-order-gst.spec.ts` |
+| Cess | A % of the taxable value plus an amount per unit, from the HSN code's rate or given with the line's rate; part of the line's tax, posted to the cess accounts. | `computeSalesOrderLineTotals` | `sales-order-gst.spec.ts`, `accounting-purchase-gst.e2e-spec.ts` |
 | Taxable value | Quantity × unit price, minus the line discount. Prices are **exclusive** of GST. | `computeSalesOrderLineTotals` | `sales-order-gst.spec.ts` |
 | Rounding | The line's combined GST is rounded once to the paisa; CGST is rounded from the taxable value and SGST is the rest, so CGST + SGST always equals the line tax. | same | `customer-return-validation.spec.ts` (3 × 33.33 at 5%), `ret04-gst-summary.e2e-spec.ts` (3 × 33.33 at 18% = 18.00) |
 | Place of supply | From the first two digits (state code) of the store's and the customer's GSTINs: same state → CGST + SGST, different states → IGST. | `common/utils/gst-supply-type.ts` | `gst-supply-type.spec.ts`, `ret04-gst-summary.e2e-spec.ts` (TN → TN, TN → MH) |
@@ -17,6 +18,9 @@ outside the product, or built, before a tenant relies on them.
 | GSTIN | 15 characters, a valid state code, the PAN pattern and the GSTN check character. | `common/utils/gstin.ts` | `gstin.spec.ts` (published samples) |
 | Credit notes | A customer return against an invoice reverses GST at that invoice line's rates and place of supply; the credit note records taxable value, CGST, SGST and IGST, and its amount includes GST. The return price is capped at the post-discount price. | `returns.service.ts` | `customer-return-validation.spec.ts`, `ret01` (400 + 24 + 24), `ret04` (IGST reversal) |
 | GST summary | `GET /reports/gst-summary?from&to&shop_id`: outward supplies by rate, HSN and B2B/B2C, GST reversed by credit notes, and the net. It lists invoices whose header tax differs from their lines, invoices with no lines, and customer tax IDs that aren't valid GSTINs (reported as B2C). | `reports/gst-summary.service.ts` | `ret04-gst-summary.e2e-spec.ts` (reconciles to invoices and credit notes to the paisa) |
+| Purchase GST | A supplier bill line takes the rate given on it. Otherwise it takes its item's rate (the HSN code's, else the product's own) when the supplier has a GSTIN or the bill is reverse charge; a supplier without a GSTIN charges none. Bills from goods receipts work the GST out on the receipt's line values; where the supplier's prices differ, the difference is a purchase price variance, and over-billing is judged before GST. The split follows the shop's and supplier's GSTIN states. | `supplier-bills/supplier-bill-lines.ts` (`billLineTax`, `buildReceiptBillLines`) | `supplier-bill-lines.spec.ts`, `accounting-purchase-gst.e2e-spec.ts` |
+| Input tax credit | Input CGST, SGST, IGST and cess post to the input tax accounts (the purchase tax template's, else the defaults). A line marked as blocked credit carries its tax as cost: on its expense or asset account, or for goods already received, on Purchase Price Variance (the stock was valued at the receipt). | `billVoucherLines` | same |
+| Reverse charge | A bill marked reverse charge owes the supplier the value before GST. Its GST posts Dr Input RCM / Cr Output RCM (CGST, SGST and IGST; cess on the ordinary cess accounts), and the bill PDF shows it without adding it to the total. | same, `common/pdf/builders/supplier-bill.builder.ts` | same |
 
 ## Not supported (exclusions)
 
@@ -27,9 +31,10 @@ outside the product, or built, before a tenant relies on them.
 | Invoice cancellation or amendment | No API cancels or amends an invoice. A `VOID` status exists and is excluded from the summary, but nothing sets it today; there's no amendment document and no e-invoice (IRN) cancellation. | Corrections need a credit note (via a return), or handling outside the product. |
 | Debit notes | Not produced. | Upward price revisions after invoicing aren't captured. |
 | Returns without an invoice | Credited without GST. | A GST credit note needs the original invoice; returns should name it. |
-| Purchase-side GST (input tax credit) | Supplier bills aren't summarised for GST. | GSTR-2B reconciliation is out of scope. |
+| GSTR-2B matching of input tax | Supplier bills carry their input tax (above), but nothing matches it against GSTR-2B, and the GST summary covers outward supplies only. | Input credit is taken as booked; reconcile against GSTR-2B outside the product. |
+| GST on returns to suppliers | A supplier return is valued at the supplier's price before GST and set against the bill without its GST. | The GST share of a returned line stays on the bill and in input tax until handled by journal. |
 | E-invoicing (IRN, QR), GSTR file formats | Not generated. The summary is a basis for preparing GSTR-1/3B, not a filing. | Filing is done in the GST portal or a GSP tool. |
-| Reverse charge, composition scheme, SEZ/export (zero-rated), cess | Not modelled. | Tenants under these need separate handling. |
+| Composition scheme, SEZ/export (zero-rated) | Not modelled. | Tenants under these need separate handling. |
 | Manual invoices with no sales order | Have header totals only; listed under `invoicesWithoutLines` and not in rate/HSN totals. | Use sales orders or POS for GST-reportable sales. |
 
 ## Sign-off
