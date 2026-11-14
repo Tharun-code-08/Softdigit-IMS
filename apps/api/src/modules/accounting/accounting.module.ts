@@ -7,6 +7,7 @@ import { CostCenterService } from './chart/cost-center.service';
 import { AccountingSetupService } from './core/accounting-setup.service';
 import { AccountingStatusService } from './core/accounting-status.service';
 import { FiscalYearService } from './periods/fiscal-year.service';
+import { LedgerPostingService } from './ledger/ledger-posting.service';
 
 /**
  * Accounting: chart of accounts, journals, the general ledger and financial
@@ -16,7 +17,7 @@ import { FiscalYearService } from './periods/fiscal-year.service';
 @Module({
   imports: [PrismaModule, AuditModule],
   controllers: [AccountingController],
-  providers: [AccountingStatusService, AccountingSetupService, ChartOfAccountsService, FiscalYearService, CostCenterService],
-  exports: [AccountingStatusService, ChartOfAccountsService, FiscalYearService],
+  providers: [AccountingStatusService, AccountingSetupService, ChartOfAccountsService, FiscalYearService, CostCenterService, LedgerPostingService],
+  exports: [AccountingStatusService, ChartOfAccountsService, FiscalYearService, LedgerPostingService],
 })
 export class AccountingModule {}

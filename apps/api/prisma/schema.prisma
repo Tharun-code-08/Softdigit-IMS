@@ -499,6 +499,8 @@ model Company {
   fiscalYears        FiscalYear[]
   accountingPeriods  AccountingPeriod[]
   costCenters        CostCenter[]
+  glVouchers         GlVoucher[]
+  glEntries          GlEntry[]
 
   @@map("companies")
 }
@@ -850,6 +852,7 @@ model Shop {
   tenantModuleConfigs TenantModuleConfig[]
 
   costCenters CostCenter[]
+  glEntries   GlEntry[]
 
   @@map("shops")
 }
@@ -5579,6 +5582,7 @@ model GlAccount {
   company  Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
   parent   GlAccount?  @relation("GlAccountTree", fields: [parentId], references: [id], onDelete: NoAction)
   children GlAccount[] @relation("GlAccountTree")
+  entries  GlEntry[]
 
   @@unique([companyId, code])
   @@unique([companyId, templateKey])
@@ -5625,6 +5629,7 @@ model AccountingPeriod {
 
   company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
   fiscalYear FiscalYear @relation(fields: [fiscalYearId], references: [id], onDelete: Cascade)
+  vouchers   GlVoucher[]
 
   @@unique([fiscalYearId, periodNumber])
   @@index([companyId, startDate])
@@ -5649,9 +5654,99 @@ model CostCenter {
   company  Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
   parent   CostCenter?  @relation("CostCenterTree", fields: [parentId], references: [id], onDelete: NoAction)
   children CostCenter[] @relation("CostCenterTree")
+  entries  GlEntry[]
   shop     Shop?        @relation(fields: [shopId], references: [id], onDelete: SetNull)
 
   @@unique([companyId, code])
   @@index([companyId, parentId])
   @@map("cost_centers")
+}
+
+// ---------------------------------------------------------------------------
+// Accounting: the general ledger (accounting roadmap slice 1.3)
+// Append-only: database triggers refuse UPDATE, DELETE and TRUNCATE, check
+// every voucher balances at commit, and refuse postings outside open periods.
+// ---------------------------------------------------------------------------
+
+enum GlVoucherType {
+  /// A journal entry made by a person.
+  JOURNAL
+  /// Opening balances at books start.
+  OPENING
+  /// Posted by a business document (goods receipt, invoice, payment, ...).
+  SYSTEM
+  /// Year-end closing of income and expense to retained earnings.
+  PERIOD_CLOSING
+}
+
+enum GlPartyType {
+  CUSTOMER
+  SUPPLIER
+}
+
+/// A balanced set of ledger lines from one business event. Never edited: a correction is a reversing voucher.
+model GlVoucher {
+  id                String        @id @default(uuid()) @db.Uuid
+  companyId         String        @map("company_id") @db.Uuid
+  voucherType       GlVoucherType @map("voucher_type")
+  /// What posted it: JOURNAL_ENTRY, GOODS_RECEIPT, INVOICE, ...
+  sourceType        String        @map("source_type")
+  sourceId          String        @map("source_id") @db.Uuid
+  /// Which event of the source: POST, VOID, REVERSE, ...
+  sourceEvent       String        @map("source_event")
+  /// Document number shown to people (journal number, invoice number, ...).
+  reference         String?
+  postingDate       DateTime      @map("posting_date") @db.Date
+  /// Set by the database to the open period containing the posting date.
+  periodId          String?       @map("period_id") @db.Uuid
+  description       String?
+  /// The voucher this one reverses; a voucher can be reversed once.
+  reversesVoucherId String?       @unique @map("reverses_voucher_id") @db.Uuid
+  /// Transaction that created the voucher; lines may only be added in it.
+  createdTxid       BigInt        @default(dbgenerated("txid_current()")) @map("created_txid")
+  /// Global posting order, for balance snapshots and audit.
+  seq               BigInt        @unique @default(autoincrement())
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById       String?       @map("created_by") @db.Uuid
+
+  company   Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  period    AccountingPeriod? @relation(fields: [periodId], references: [id], onDelete: NoAction)
+  reverses  GlVoucher?        @relation("GlVoucherReversal", fields: [reversesVoucherId], references: [id], onDelete: NoAction)
+  reversal  GlVoucher?        @relation("GlVoucherReversal")
+  entries   GlEntry[]
+
+  @@unique([companyId, sourceType, sourceId, sourceEvent])
+  @@index([companyId, postingDate])
+  @@map("gl_vouchers")
+}
+
+/// One debit or credit line of a voucher.
+model GlEntry {
+  id           String       @id @default(uuid()) @db.Uuid
+  companyId    String       @map("company_id") @db.Uuid
+  voucherId    String       @map("voucher_id") @db.Uuid
+  accountId    String       @map("account_id") @db.Uuid
+  /// Branch dimension: required on income, expense, stock, tax and party lines.
+  shopId       String?      @map("shop_id") @db.Uuid
+  costCenterId String?      @map("cost_center_id") @db.Uuid
+  partyType    GlPartyType? @map("party_type")
+  partyId      String?      @map("party_id") @db.Uuid
+  debit        Decimal      @default(0) @db.Decimal(16, 2)
+  credit       Decimal      @default(0) @db.Decimal(16, 2)
+  /// Copied from the voucher so ledger reads need no join.
+  postingDate  DateTime     @map("posting_date") @db.Date
+  remarks      String?
+  seq          BigInt       @unique @default(autoincrement())
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  voucher    GlVoucher   @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  account    GlAccount   @relation(fields: [accountId], references: [id], onDelete: NoAction)
+  shop       Shop?       @relation(fields: [shopId], references: [id], onDelete: NoAction)
+  costCenter CostCenter? @relation(fields: [costCenterId], references: [id], onDelete: NoAction)
+
+  @@index([companyId, accountId, postingDate])
+  @@index([companyId, partyType, partyId, postingDate])
+  @@index([voucherId])
+  @@map("gl_entries")
 }
