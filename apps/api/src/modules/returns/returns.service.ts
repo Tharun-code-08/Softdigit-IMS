@@ -42,6 +42,8 @@ import { UploadSupplierReturnImageDto } from './dto/upload-supplier-return-image
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { returnNoticeDefaults } from '../email-notifications/email-notifications.outbound';
 import { DocumentEmailService } from '../document-email/document-email.service';
+import { OutboxService } from '../../common/event-platform/outbox.service';
+import { emitInvoicePaid, type SettledInvoice } from '../invoices/invoice-paid.event';
 
 const supplierReturnInclude = Prisma.validator<Prisma.SupplierReturnInclude>()({
   shop: {
@@ -142,6 +144,7 @@ export class ReturnsService {
     private readonly emailNotifications: EmailNotificationsService,
     private readonly documentEmail: DocumentEmailService,
     private readonly modules: ModuleAccessService,
+    private readonly outbox: OutboxService,
   ) {}
 
   // -- Customer returns -----------------------------------------------------
@@ -422,7 +425,9 @@ export class ReturnsService {
       // A return against an invoice settles that invoice first (RET-05); any credit
       // left over stays on the credit note for another invoice or a refund.
       if (ret.invoiceId) {
-        await applyCreditToInvoice(tx, { creditNoteId: creditNote.id, invoiceId: ret.invoiceId, userId: user.id });
+        await applyCreditToInvoice(tx, { creditNoteId: creditNote.id, invoiceId: ret.invoiceId, userId: user.id }, (invoice) =>
+          emitInvoicePaid(this.outbox, tx, invoice),
+        );
       }
 
       await this.audit.logTenant(
@@ -452,12 +457,16 @@ export class ReturnsService {
     if (!note) throw new NotFoundException('Credit note not found');
     assertShopScope(user, note.shopId);
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
-      const applied = await applyCreditToInvoice(tx, {
-        creditNoteId,
-        invoiceId: dto.invoiceId,
-        userId: user.id,
-        amount: dto.amount === undefined ? undefined : roundMoney(new Prisma.Decimal(dto.amount)),
-      });
+      const applied = await applyCreditToInvoice(
+        tx,
+        {
+          creditNoteId,
+          invoiceId: dto.invoiceId,
+          userId: user.id,
+          amount: dto.amount === undefined ? undefined : roundMoney(new Prisma.Decimal(dto.amount)),
+        },
+        (invoice) => emitInvoicePaid(this.outbox, tx, invoice),
+      );
       if (applied.lte(0)) throw new BadRequestException('The invoice has no open balance to settle');
       await this.audit.logTenant(
         user,
@@ -1374,6 +1383,8 @@ function sumReturnGst(items: Array<{ taxableValue: Prisma.Decimal; cgstAmount: P
 export async function applyCreditToInvoice(
   tx: Prisma.TransactionClient,
   args: { creditNoteId: string; invoiceId: string; userId: string; amount?: Prisma.Decimal },
+  /** Called inside the transaction when this credit settles the invoice in full. */
+  onSettled?: (invoice: SettledInvoice) => Promise<void>,
 ): Promise<Prisma.Decimal> {
   const note = await tx.creditNote.findUniqueOrThrow({ where: { id: args.creditNoteId } });
   if (note.status === CreditNoteStatus.VOID) throw new BadRequestException('Cannot apply a voided credit note');
@@ -1408,6 +1419,7 @@ export async function applyCreditToInvoice(
     },
   });
   if (inv.count !== 1 || cn.count !== 1) throw new ConflictException('Invoice or credit note changed concurrently; retry');
+  if (settled && onSettled) await onSettled(invoice);
   return applied;
 }
 
