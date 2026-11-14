@@ -211,7 +211,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  tabChipActive: { borderColor: colors.primary, backgroundColor: '#eef2ff' },
+  tabChipActive: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
   tabText: { fontSize: 14, color: colors.muted },
   tabTextActive: { color: colors.primary, fontWeight: '600' },
 });

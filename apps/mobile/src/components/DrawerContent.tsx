@@ -1,3 +1,4 @@
+import { humanizeCode } from '@/lib/format';
 import { View, Text, StyleSheet, Pressable, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, type Href } from 'expo-router';
@@ -98,7 +99,7 @@ export function DrawerContent({ onClose }: { onClose?: () => void }) {
         </View>
         <Text style={styles.name} numberOfLines={1}>{user?.name ?? 'User'}</Text>
         <Text style={styles.email} numberOfLines={1}>{user?.email ?? ''}</Text>
-        {user?.role ? <Text style={styles.role}>{user.role}</Text> : null}
+        {user?.role ? <Text style={styles.role}>{humanizeCode(user.role)}</Text> : null}
         {user?.shop?.shopName ? <Text style={styles.shop} numberOfLines={1}>{user.shop.shopName}</Text> : null}
       </View>
 
@@ -167,7 +168,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   avatarText: {
-    color: '#FFFFFF',
+    color: colors.onPrimary,
     fontSize: typography.size.lg,
     fontWeight: typography.weight.bold as '700',
   },

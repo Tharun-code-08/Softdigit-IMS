@@ -24,6 +24,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { colors, spacing, typography } from '@/theme';
 import { formatCurrency } from '@/lib/format';
 import { showToast } from '@/components/Toast';
+import { confirmAlert } from '@/components/ConfirmSheet';
 
 const TYPE_LABELS: Record<ApprovalType, string> = {
   GOODS_RECEIPT: 'Goods receipt',
@@ -65,7 +66,7 @@ export default function ApprovalsScreen() {
   }
 
   function onApprove(approval: ApprovalRequest) {
-    Alert.alert('Approve', `Approve ${nameOf(approval)}?`, [
+    confirmAlert('Approve', `Approve ${nameOf(approval)}?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Approve',
@@ -334,7 +335,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     padding: spacing.lg,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: colors.overlay,
   },
   modalCard: {
     backgroundColor: colors.card,

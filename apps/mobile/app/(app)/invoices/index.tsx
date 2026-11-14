@@ -6,7 +6,7 @@ import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { ListFooterLoader } from '@/components/ListFooterLoader';
 import { StatusBadge } from '@/components/StatusBadge';
-import { EmptyState, ListRow, Screen } from '@/components/ui';
+import { EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
 import { invoiceBalance, useInvoicesInfinite, type InvoiceStatus } from '@/hooks/use-master-data';
 import { formatDate, formatMoney } from '@/lib/format';
 import { spacing } from '@/theme';
@@ -66,6 +66,7 @@ export default function InvoicesScreen() {
               return (
                 <Link href={`/invoices/${item.id}` as Href} asChild>
                   <ListRow
+                    left={<IconCircle name="receipt-outline" tone="primary" size={40} />}
                     title={`${item.invoiceNumber} · ${item.customer?.customerName ?? 'Customer'}`}
                     subtitle={[
                       formatDate(item.invoiceDate),

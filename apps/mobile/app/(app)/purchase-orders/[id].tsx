@@ -16,6 +16,7 @@ import { formatDate, formatMoney } from '@/lib/format';
 import { Button, Card, Muted, Screen, Title } from '@/components/ui';
 import { spacing } from '@/theme';
 import { showToast } from '@/components/Toast';
+import { confirmAlert } from '@/components/ConfirmSheet';
 
 export default function PurchaseOrderDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -28,7 +29,7 @@ export default function PurchaseOrderDetailScreen() {
 
   function onConfirm() {
     if (!id) return;
-    Alert.alert('Confirm PO', 'Mark this purchase order as confirmed?', [
+    confirmAlert('Confirm PO', 'Mark this purchase order as confirmed?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Confirm',
@@ -46,7 +47,7 @@ export default function PurchaseOrderDetailScreen() {
 
   function onCancel() {
     if (!id) return;
-    Alert.alert('Cancel PO', 'This cannot be undone. Continue?', [
+    confirmAlert('Cancel PO', 'This cannot be undone. Continue?', [
       { text: 'Back', style: 'cancel' },
       {
         text: 'Cancel PO',

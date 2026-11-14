@@ -5,7 +5,7 @@ import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { FAB } from '@/components/FAB';
-import { EmptyState, ListRow, Screen } from '@/components/ui';
+import { EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
 import { useCustomerReturns } from '@/hooks/use-customer-returns';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
@@ -34,6 +34,7 @@ export default function CustomerReturnsScreen() {
             renderItem={({ item }) => (
               <Link href={`/returns/${item.id}` as Href} asChild>
                 <ListRow
+                  left={<IconCircle name="return-down-back-outline" tone="info" size={40} />}
                   title={`${item.returnNumber} · ${item.customer?.customerName ?? 'Customer'}`}
                   subtitle={[formatDate(item.returnDate), formatCurrency(item.totalValue), item.reason]
                     .filter(Boolean)

@@ -354,7 +354,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  chipActive: { borderColor: colors.primary, backgroundColor: '#eef2ff' },
+  chipActive: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
   chipText: { fontSize: 14, color: colors.text, textTransform: 'capitalize' },
   toggleRow: {
     flexDirection: 'row',
@@ -369,7 +369,8 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 2,
     marginTop: spacing.sm,
-    backgroundColor: '#fff',
+    // Looks like the printed sheet: white paper in both themes.
+    backgroundColor: '#ffffff',
     padding: 4,
     borderWidth: 1,
     borderColor: colors.border,

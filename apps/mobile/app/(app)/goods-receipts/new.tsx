@@ -599,7 +599,7 @@ const styles = StyleSheet.create({
     marginRight: 8,
     marginBottom: 8,
   },
-  chipActive: { borderColor: colors.primary, backgroundColor: '#eef2ff' },
+  chipActive: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
   chipText: { fontSize: 14, color: colors.text },
   error: { color: colors.danger, marginBottom: spacing.md },
   lineRow: { flexDirection: 'row', gap: spacing.md },

@@ -9,6 +9,7 @@ import { useBarcodeList, useDeleteBarcode } from '@/hooks/use-barcodes';
 import { Screen, ListRow, EmptyState, Badge, colors } from '@/components/ui';
 import { spacing } from '@/theme';
 import { showToast } from '@/components/Toast';
+import { confirmAlert } from '@/components/ConfirmSheet';
 
 export default function BarcodeManagementScreen() {
   const [search, setSearch] = useState('');
@@ -23,7 +24,7 @@ export default function BarcodeManagementScreen() {
   const deleteBarcode = useDeleteBarcode();
 
   const confirmDelete = (item: any) => {
-    Alert.alert(
+    confirmAlert(
       'Delete barcode mapping',
       `Are you sure you want to delete the barcode ${item.barcode} mapped to ${item.product.description}?`,
       [

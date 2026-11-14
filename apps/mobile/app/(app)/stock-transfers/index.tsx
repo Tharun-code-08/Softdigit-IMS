@@ -7,7 +7,7 @@ import { ErrorState } from '@/components/ErrorState';
 import { ListFooterLoader } from '@/components/ListFooterLoader';
 import { StatusBadge } from '@/components/StatusBadge';
 import { FAB } from '@/components/FAB';
-import { EmptyState, ListRow, Screen } from '@/components/ui';
+import { EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
 import { useStockTransfersInfinite } from '@/hooks/use-stock-movements';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
@@ -62,6 +62,7 @@ export default function StockTransfersScreen() {
             renderItem={({ item }) => (
               <Link href={`/stock-transfers/${item.id}` as Href} asChild>
                 <ListRow
+                  left={<IconCircle name="swap-horizontal-outline" tone="primary" size={40} />}
                   title={item.transferNumber}
                   subtitle={[
                     `${item.fromShop?.shopName ?? '?'} → ${item.toShop?.shopName ?? '?'}`,

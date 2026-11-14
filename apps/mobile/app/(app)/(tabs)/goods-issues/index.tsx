@@ -10,7 +10,7 @@ import { ListFooterLoader } from '@/components/ListFooterLoader';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { defaultShopId } from '@/lib/shop-scope';
-import { Badge, EmptyState, ListRow, Screen, colors } from '@/components/ui';
+import { Badge, EmptyState, ListRow, Screen, colors, IconCircle } from '@/components/ui';
 
 export default function GoodsIssuesScreen() {
   const user = useAuthStore((s) => s.user);
@@ -49,6 +49,7 @@ export default function GoodsIssuesScreen() {
           renderItem={({ item }) => (
             <Link href={`/goods-issues/${item.id}`} asChild>
               <ListRow
+                left={<IconCircle name="exit-outline" tone="warning" size={40} />}
                 title={item.giNumber}
                 subtitle={`${item.shop?.shopName ?? ''} · ${item.issueReason}`}
                 right={

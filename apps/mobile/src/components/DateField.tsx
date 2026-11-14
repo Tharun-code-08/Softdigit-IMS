@@ -81,7 +81,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: 10,
     paddingHorizontal: 12,
-    backgroundColor: '#fff',
+    backgroundColor: colors.card,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
