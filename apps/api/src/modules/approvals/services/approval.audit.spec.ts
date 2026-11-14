@@ -1,6 +1,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { AuditAction, ApprovalStatus } from '@prisma/client';
 import { ApprovalService } from './approval.service';
+import { ApprovalHandlerRegistry } from './approval-handler.registry';
 
 type Mock = jest.Mock;
 
@@ -33,7 +34,11 @@ function makeApproval(overrides: Record<string, unknown> = {}) {
 
 function makeHarness() {
   const mockTx = {
-    approvalRequest: { update: jest.fn() },
+    approvalRequest: {
+      update: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUniqueOrThrow: jest.fn().mockResolvedValue(makeApproval()),
+    },
     approvalEscalation: { create: jest.fn() },
   };
 
@@ -58,6 +63,7 @@ function makeHarness() {
     prisma as never,
     notificationService as never,
     audit as never,
+    new ApprovalHandlerRegistry(),
   );
 
   return { service, prisma, tx: mockTx, audit } as {
