@@ -85,4 +85,42 @@ describe('Stocktake create (e2e)', () => {
     );
     expect(Number(adjustment?.inQty)).toBe(3);
   });
+  it('decided from the approvals inbox, concurrent approvals decide it once and move the stocktake once', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const approver = await addUser(a.shopId, 'inbox');
+    const counter = authed(app, a.token);
+    const approverApi = authed(app, (await login(app, approver.email, APPROVER_PASSWORD)).accessToken);
+
+    const session = unwrap<{ id: string; items: { id: string; expectedQty: string }[] }>(
+      (await counter.post('/api/v1/stocktakes').send({ approvalAssigneeId: approver.id, productIds: [a.productId] }).expect(201)).body,
+    );
+    const [item] = session.items;
+    await counter.patch(`/api/v1/stocktakes/${session.id}/items/${item.id}`).send({ countedQty: Number(item.expectedQty) + 1, varianceReason: 'found one' }).expect(200);
+    const submitted = unwrap<{ approvalId: string }>((await counter.post(`/api/v1/stocktakes/${session.id}/submit`).expect(201)).body);
+
+    // Five approvals of the same request at once, through the generic inbox route.
+    const results = await Promise.all(
+      [1, 2, 3, 4, 5].map(() => approverApi.post(`/api/v1/approvals/${submitted.approvalId}/approve`).send({})),
+    );
+    // The usage guard can refuse a burst with 503 "request was not executed"
+    // (it never reaches the approval); those are not decisions, so leave them out.
+    const executed = results.filter(
+      (r) => !(r.status === 503 && JSON.stringify(r.body).includes('request was not executed')),
+    );
+    const statuses = executed.map((r) => r.status).sort();
+    expect(statuses.filter((s) => s === 200)).toHaveLength(1);
+    // The losers get a conflict (or the pre-check's "already APPROVED"), never a second decision.
+    expect(statuses.every((s) => [200, 400, 409].includes(s))).toBe(true);
+
+    const [request, stocktake] = await TenantContext.runWithSystemAccess(() =>
+      Promise.all([
+        prisma.approvalRequest.findUniqueOrThrow({ where: { id: submitted.approvalId } }),
+        prisma.stockCountSession.findUniqueOrThrow({ where: { id: session.id } }),
+      ]),
+    );
+    expect(request.status).toBe('APPROVED');
+    expect(stocktake.status).toBe('APPROVED');
+    expect(stocktake.approvedById).toBe(approver.id);
+  });
 });

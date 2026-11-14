@@ -3,6 +3,7 @@ import {
   Logger,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -19,11 +20,11 @@ import {
   ApprovalStatus,
   ApprovalComment,
   ApprovalType,
-  StockCountStatus,
 } from '@prisma/client';
 import { NotificationService } from '../../notifications/services';
 import { AlertType, NotificationPriority, NotificationModule } from '@prisma/client';
 import { AuditService } from '../../audit/audit.service';
+import { ApprovalHandlerRegistry } from './approval-handler.registry';
 import {
   buildApproveAudit,
   buildRejectAudit,
@@ -41,6 +42,7 @@ export class ApprovalService {
     private readonly prisma: PrismaService,
     private readonly notificationService: NotificationService,
     private readonly audit: AuditService,
+    private readonly handlers: ApprovalHandlerRegistry,
   ) {}
 
   /**
@@ -201,16 +203,14 @@ export class ApprovalService {
     // Update approval status and write the audit row in one transaction so
     // the state change and its audit trail commit or roll back together.
     const updated = await this.prisma.$transaction(async (tx) => {
-      if (approval.approvalType === ApprovalType.INVENTORY_ADJUSTMENT) {
-        await this.applyToStocktake(tx, approvalId, approverId, { status: 'APPROVED' });
-      }
-      const result = await tx.approvalRequest.update({
-        where: { id: approvalId },
-        data: {
-          status: ApprovalStatus.APPROVED,
-          approvedAt: new Date(),
-        },
-      });
+      // Decide only a request that is still PENDING. A concurrent decision waits
+      // on this row and then finds it decided, so it fails instead of running the
+      // document's handler a second time.
+      await this.claimPending(tx, approvalId, { status: ApprovalStatus.APPROVED, approvedAt: new Date() });
+      await this.handlers
+        .get(approval.approvalType as ApprovalType)
+        ?.onApproved?.(tx, { request: approval, approverId, companyId });
+      const result = await tx.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } });
 
       await this.audit.log(
         buildApproveAudit({
@@ -283,20 +283,18 @@ export class ApprovalService {
 
     // Update approval status and write the audit row in one transaction.
     const updated = await this.prisma.$transaction(async (tx) => {
-      if (approval.approvalType === ApprovalType.INVENTORY_ADJUSTMENT) {
-        await this.applyToStocktake(tx, approvalId, approverId, {
-          status: 'REJECTED',
-          reason: dto.rejectionReason,
-        });
-      }
-      const result = await tx.approvalRequest.update({
-        where: { id: approvalId },
-        data: {
-          status: ApprovalStatus.REJECTED,
-          rejectionReason: dto.rejectionReason,
-          rejectedAt: new Date(),
-        },
+      await this.claimPending(tx, approvalId, {
+        status: ApprovalStatus.REJECTED,
+        rejectionReason: dto.rejectionReason,
+        rejectedAt: new Date(),
       });
+      await this.handlers.get(approval.approvalType as ApprovalType)?.onRejected?.(tx, {
+        request: approval,
+        approverId,
+        companyId,
+        reason: dto.rejectionReason,
+      });
+      const result = await tx.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } });
 
       await this.audit.log(
         buildRejectAudit({
@@ -497,42 +495,21 @@ export class ApprovalService {
    * Get pending approvals for reporting/dashboard
    */
   /**
-   * Stocktakes raise their own INVENTORY_ADJUSTMENT approval request. Deciding
-   * that request from the inbox must move the stocktake as well; otherwise it
-   * stays PENDING_APPROVAL for good, because its own approve/reject then finds
-   * the request already processed and it can no longer be resubmitted.
-   * Applies the same self-approval rule as StocktakeService.approve.
+   * Move a PENDING request to its decision. Throws Conflict when it is no
+   * longer PENDING (decided concurrently), which rolls back the transaction.
    */
-  private async applyToStocktake(
+  private async claimPending(
     tx: Prisma.TransactionClient,
     approvalId: string,
-    approverId: string,
-    decision: { status: 'APPROVED' } | { status: 'REJECTED'; reason: string },
+    data: Prisma.ApprovalRequestUpdateManyMutationInput,
   ): Promise<void> {
-    const session = await tx.stockCountSession.findFirst({
-      where: { approvalId, status: StockCountStatus.PENDING_APPROVAL },
-      select: { id: true, startedById: true },
+    const claimed = await tx.approvalRequest.updateMany({
+      where: { id: approvalId, status: ApprovalStatus.PENDING },
+      data,
     });
-    if (!session) return;
-    if (decision.status === 'APPROVED') {
-      if (session.startedById === approverId) {
-        throw new BadRequestException('Self-approval is not allowed');
-      }
-      await tx.stockCountSession.update({
-        where: { id: session.id },
-        data: { status: StockCountStatus.APPROVED, approvedById: approverId, approvedAt: new Date() },
-      });
-      return;
+    if (claimed.count !== 1) {
+      throw new ConflictException('This approval request was already decided');
     }
-    await tx.stockCountSession.update({
-      where: { id: session.id },
-      data: {
-        status: StockCountStatus.REJECTED,
-        rejectedById: approverId,
-        rejectedAt: new Date(),
-        rejectionReason: decision.reason,
-      },
-    });
   }
 
   async getPendingApprovalsCount(companyId: string): Promise<number> {
