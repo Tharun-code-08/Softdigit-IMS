@@ -15,6 +15,7 @@ import { CHART_TEMPLATES, ChartOfAccountsService } from '../chart/chart-of-accou
 import { CostCenterService } from '../chart/cost-center.service';
 import { FiscalYearService } from '../periods/fiscal-year.service';
 import { TermsService } from '../terms/terms.service';
+import { TaxMastersService } from '../tax/tax-masters.service';
 import { parseBuckets } from '../reports/aging-rules';
 import { assertBooksSetUp, lockBooksConfig } from './books-guards';
 import type { SetUpBooksDto, UpdateBooksSettingsDto } from './dto/set-up-books.dto';
@@ -41,6 +42,7 @@ export class AccountingSetupService {
     private readonly fiscalYears: FiscalYearService,
     private readonly costCenters: CostCenterService,
     private readonly terms: TermsService,
+    private readonly tax: TaxMastersService,
   ) {}
 
   /** Change the books' settings: the journal approval threshold and the company PAN. Omitted fields stay. */
@@ -130,6 +132,8 @@ export class AccountingSetupService {
         const costCenters = await this.costCenters.seedForShops(tx, companyId, user.id);
         // Starting payment terms (Net 15/30/45, …) and a Cash mode of payment.
         await this.terms.seedDefaults(tx, companyId, user.id);
+        // GST masters: registrations from the shops' GSTINs, the notified rates, in-state and out-of-state templates and rules.
+        await this.tax.seedInTx(tx, companyId, user.id);
 
         await this.audit.logTenant(
           user,

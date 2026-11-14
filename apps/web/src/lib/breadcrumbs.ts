@@ -374,6 +374,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Pay several supplier bills in one go.',
   },
   {
+    path: '/accounting/gst',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup' }],
+    subtitle: () => 'GSTINs, rates, HSN codes and tax rules.',
+  },
+  {
     path: '/accounting/reports/aging',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Aging' }],
     subtitle: () => 'Open invoices and bills by how overdue they are.',

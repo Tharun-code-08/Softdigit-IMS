@@ -539,6 +539,13 @@ model Company {
   lateFeeCharges          LateFeeCharge[]
   paymentOrders           PaymentOrder[]
   paymentOrderLines       PaymentOrderLine[]
+  gstRegistrations        GstRegistration[]
+  itemTaxTemplates        ItemTaxTemplate[]
+  hsnCodes                HsnCode[]
+  taxCategories           TaxCategory[]
+  taxTemplates            TaxTemplate[]
+  taxTemplateItems        TaxTemplateItem[]
+  taxRules                TaxRule[]
   journalEntryItems       JournalEntryItem[]
 
   @@map("companies")
@@ -846,6 +853,8 @@ model Shop {
   shopNumber         String        @unique @map("shop_number")
   shopName           String        @map("shop_name")
   taxId              String?       @map("tax_id")
+  /// The GST registration the shop sells under (its GSTIN).
+  gstRegistrationId  String?       @map("gst_registration_id") @db.Uuid
   address            String
   contactPerson      String        @map("contact_person")
   mobile             String
@@ -861,6 +870,7 @@ model Shop {
   updatedById        String?       @map("updated_by") @db.Uuid
 
   company               Company?                  @relation(fields: [companyId], references: [id])
+  gstRegistration       GstRegistration?          @relation(fields: [gstRegistrationId], references: [id], onDelete: SetNull)
   brandingProfile       BrandingProfile?          @relation("ShopBrandingProfile", fields: [brandingProfileId], references: [id])
   users                 User[]
   invitations           UserInvitation[]
@@ -905,6 +915,7 @@ model Shop {
   glEntries      GlEntry[]
   paymentEntries PaymentEntry[]
 
+  @@index([gstRegistrationId])
   @@map("shops")
 }
 
@@ -5912,6 +5923,7 @@ model GlAccount {
   paymentEntries    PaymentEntry[]
   modesOfPayment    ModeOfPayment[]
   supplierBillItems SupplierBillItem[]
+  taxTemplateItems  TaxTemplateItem[]
 
   @@unique([companyId, code])
   @@unique([companyId, templateKey])
@@ -6832,4 +6844,149 @@ model PaymentOrderLine {
   @@unique([orderId, supplierBillId])
   @@index([supplierBillId])
   @@map("payment_order_lines")
+}
+
+/// A GSTIN of the company; shops sell under one. GST is per registration, not per shop.
+model GstRegistration {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId        String   @map("company_id") @db.Uuid
+  gstin            String
+  /// The first two digits of the GSTIN.
+  stateCode        String   @map("state_code")
+  legalName        String?  @map("legal_name")
+  tradeName        String?  @map("trade_name")
+  /// REGULAR, COMPOSITION or SEZ.
+  registrationType String   @default("REGULAR") @map("registration_type")
+  address          String?
+  isDefault        Boolean  @default(false) @map("is_default")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById      String?  @map("created_by") @db.Uuid
+  updatedById      String?  @map("updated_by") @db.Uuid
+
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shops    Shop[]
+  taxRules TaxRule[]
+
+  @@unique([companyId, gstin])
+  @@map("gst_registrations")
+}
+
+/// A GST rate as data (0.25%, 3%, 18%, 40%, …), with cess ad valorem and per unit.
+model ItemTaxTemplate {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  name        String
+  /// Combined GST %: split CGST/SGST in-state, all IGST out-of-state.
+  gstRate     Decimal  @map("gst_rate") @db.Decimal(7, 4)
+  cessRate    Decimal  @default(0) @map("cess_rate") @db.Decimal(7, 4)
+  cessPerUnit Decimal  @default(0) @map("cess_per_unit") @db.Decimal(14, 4)
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  hsnCodes HsnCode[]
+
+  @@unique([companyId, name])
+  @@map("item_tax_templates")
+}
+
+/// An HSN (goods) or SAC (services, 99…) code and the GST rate it carries.
+model HsnCode {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId         String   @map("company_id") @db.Uuid
+  code              String
+  description       String?
+  itemTaxTemplateId String?  @map("item_tax_template_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company         Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  itemTaxTemplate ItemTaxTemplate? @relation(fields: [itemTaxTemplateId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, code])
+  @@map("hsn_codes")
+}
+
+/// How a document is taxed: In-State, Out-of-State, Export, …
+model TaxCategory {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  name        String
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company   Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  templates TaxTemplate[]
+  rules     TaxRule[]
+
+  @@unique([companyId, name])
+  @@map("tax_categories")
+}
+
+/// Which GST components a sales or purchase document charges, and the account each posts to.
+model TaxTemplate {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId     String   @map("company_id") @db.Uuid
+  name          String
+  /// SALES or PURCHASE.
+  kind          String
+  taxCategoryId String?  @map("tax_category_id") @db.Uuid
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company  Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  category TaxCategory?      @relation(fields: [taxCategoryId], references: [id], onDelete: SetNull)
+  items    TaxTemplateItem[]
+  rules    TaxRule[]
+
+  @@unique([companyId, kind, name])
+  @@map("tax_templates")
+}
+
+/// One component of a tax template (CGST, SGST, IGST or CESS) and its account.
+model TaxTemplateItem {
+  id         String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId  String @map("company_id") @db.Uuid
+  templateId String @map("template_id") @db.Uuid
+  component  String
+  accountId  String @map("account_id") @db.Uuid
+
+  company  Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  template TaxTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  account  GlAccount   @relation(fields: [accountId], references: [id], onDelete: NoAction)
+
+  @@unique([templateId, component])
+  @@map("tax_template_items")
+}
+
+/// Picks a document's tax template: the lowest priority whose conditions all match.
+model TaxRule {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId         String   @map("company_id") @db.Uuid
+  /// SALES or PURCHASE.
+  kind              String
+  priority          Int      @default(100)
+  /// ANY, INTRA_STATE or INTER_STATE.
+  supply            String   @default("ANY")
+  /// ANY, REGISTERED (the party has a GSTIN) or UNREGISTERED.
+  partyRegistered   String   @default("ANY") @map("party_registered")
+  gstRegistrationId String?  @map("gst_registration_id") @db.Uuid
+  partyStateCode    String?  @map("party_state_code")
+  taxCategoryId     String?  @map("tax_category_id") @db.Uuid
+  taxTemplateId     String   @map("tax_template_id") @db.Uuid
+  isActive          Boolean  @default(true) @map("is_active")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company      Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  registration GstRegistration? @relation(fields: [gstRegistrationId], references: [id], onDelete: Cascade)
+  category     TaxCategory?     @relation(fields: [taxCategoryId], references: [id], onDelete: SetNull)
+  template     TaxTemplate      @relation(fields: [taxTemplateId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, kind, priority])
+  @@map("tax_rules")
 }
