@@ -123,6 +123,11 @@ describe('Journal entries and ledger reports (e2e)', () => {
     const staff = await addUser(ctx, RoleName.WAREHOUSE_STAFF, 'staff');
     expect((await api.post(`/api/v1/accounting/journal-entries/${big.id}/submit`).send({ approverId: staff.user.id })).status).toBe(400);
     const accountant = await addUser(ctx, RoleName.ACCOUNTANT, 'acct');
+    // The approver picker lists who holds accounting:approve, never the caller or a warehouse user.
+    const approvers = unwrap<{ id: string; role: string }[]>((await api.get('/api/v1/accounting/journal-entries/approvers').expect(200)).body);
+    expect(approvers.map((a) => a.id)).toContain(accountant.user.id);
+    expect(approvers.map((a) => a.id)).not.toContain(staff.user.id);
+    expect(approvers.map((a) => a.id)).not.toContain(ctx.user.id);
     const pending = unwrap<Entry>((await api.post(`/api/v1/accounting/journal-entries/${big.id}/submit`).send({ approverId: accountant.user.id }).expect(201)).body);
     expect(pending.status).toBe('PENDING_APPROVAL');
     expect(await vouchers()).toBe(2); // the rent voucher and its reversal; nothing posted yet for the sale

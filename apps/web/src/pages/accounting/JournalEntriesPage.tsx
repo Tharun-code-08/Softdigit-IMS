@@ -1,0 +1,111 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { PageHeader } from '@/components/shared/page-header';
+import { Button } from '@/components/ui/button';
+import { formatAmount, useJournalEntries, type JournalEntryStatus } from '@/hooks/accounting/use-journal-entries';
+import { cn } from '@/lib/cn';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
+import { formatDate } from './AccountingHomePage';
+
+export const ENTRY_STATUS_LABEL: Record<JournalEntryStatus, string> = {
+  DRAFT: 'Draft',
+  PENDING_APPROVAL: 'Waiting for approval',
+  POSTED: 'Posted',
+  CANCELLED: 'Cancelled',
+};
+export const ENTRY_STATUS_CLASS: Record<JournalEntryStatus, string> = {
+  DRAFT: 'bg-slate-100 text-slate-700 dark:bg-muted dark:text-slate-300',
+  PENDING_APPROVAL: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
+  POSTED: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
+  CANCELLED: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300',
+};
+
+const FILTERS: { value: JournalEntryStatus | undefined; label: string }[] = [
+  { value: undefined, label: 'All' },
+  { value: 'DRAFT', label: 'Drafts' },
+  { value: 'PENDING_APPROVAL', label: 'Waiting for approval' },
+  { value: 'POSTED', label: 'Posted' },
+  { value: 'CANCELLED', label: 'Cancelled' },
+];
+
+/** Journal entries, newest first, filtered by status. */
+export function JournalEntriesPage() {
+  const [status, setStatus] = useState<JournalEntryStatus | undefined>(undefined);
+  const { data: entries, isLoading, isError } = useJournalEntries(status);
+  const canPost = hasPermission(useAuthStore((s) => s.user), 'accounting:post');
+
+  return (
+    <div>
+      <PageHeader title="Journal entries" description="Manual postings to the ledger; a posted entry is cancelled by its reversal">
+        {canPost ? (
+          <Button asChild>
+            <Link to="/accounting/journals/new">New journal entry</Link>
+          </Button>
+        ) : null}
+      </PageHeader>
+
+      <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter by status">
+        {FILTERS.map((filter) => (
+          <button
+            key={filter.label}
+            type="button"
+            aria-pressed={status === filter.value}
+            onClick={() => setStatus(filter.value)}
+            className={cn(
+              'rounded-full border px-3 py-1 text-sm transition-colors',
+              status === filter.value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card hover:bg-accent',
+            )}
+          >
+            {filter.label}
+          </button>
+        ))}
+      </div>
+
+      {isError ? (
+        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+          Could not load the journal entries.
+        </p>
+      ) : isLoading ? (
+        <div className="h-48 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading journal entries" />
+      ) : !entries || entries.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+          {status ? 'No journal entries with this status.' : 'No journal entries yet.'}
+        </p>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+          <table className="w-full text-sm">
+            <thead className="border-b border-border text-left text-xs text-muted-foreground">
+              <tr>
+                <th className="px-4 py-2 font-medium">Number</th>
+                <th className="px-4 py-2 font-medium">Date</th>
+                <th className="px-4 py-2 font-medium">Remarks</th>
+                <th className="px-4 py-2 font-medium">Status</th>
+                <th className="px-4 py-2 text-right font-medium">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map((entry) => (
+                <tr key={entry.id} className="border-b border-border/60 last:border-0 hover:bg-accent/40">
+                  <td className="px-4 py-2 font-mono text-xs">
+                    <Link to={`/accounting/journals/${entry.id}`} className="text-primary hover:underline">
+                      {entry.entryNumber}
+                    </Link>
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-2">{formatDate(entry.postingDate)}</td>
+                  <td className="max-w-md truncate px-4 py-2 text-muted-foreground">{entry.remarks || entry.reference || '—'}</td>
+                  <td className="px-4 py-2">
+                    <span className={cn('rounded px-2 py-0.5 text-xs font-medium', ENTRY_STATUS_CLASS[entry.status])}>{ENTRY_STATUS_LABEL[entry.status]}</span>
+                  </td>
+                  <td className="px-4 py-2 text-right tabular-nums">{formatAmount(entry.totalDebit)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default JournalEntriesPage;

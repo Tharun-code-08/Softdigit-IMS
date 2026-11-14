@@ -23,6 +23,13 @@ export class JournalEntriesController {
     return this.journals.list(requireCompanyId(user), query);
   }
 
+  @RequirePermission('accounting:post')
+  @Get('approvers')
+  @ApiOperation({ summary: 'Who can approve journal entries (accounting:approve), other than you' })
+  approvers(@CurrentUser() user: RequestUser) {
+    return this.journals.approvers(requireCompanyId(user), user.id);
+  }
+
   @RequirePermission('accounting:read')
   @Get(':id')
   @ApiOperation({ summary: 'A journal entry with its lines' })
