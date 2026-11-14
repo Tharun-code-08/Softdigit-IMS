@@ -155,6 +155,9 @@ export default function NotificationsScreen() {
                   <Pressable
                     style={styles.deleteButton}
                     onPress={() => onDeleteNotification(item.id)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete notification: ${item.title}`}
                   >
                     <Ionicons name="close" size={20} color={colors.muted} />
                   </Pressable>

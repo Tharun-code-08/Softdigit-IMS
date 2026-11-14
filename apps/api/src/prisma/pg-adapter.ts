@@ -9,5 +9,8 @@ export function createPgAdapter(connectionString = process.env.DATABASE_URL): Pr
   if (!connectionString) {
     throw new Error('DATABASE_URL is not set');
   }
-  return new PrismaPg({ connectionString });
+  // Prisma's PG adapter serializes Date parameters without a zone. Pin every
+  // pooled session to UTC so timestamptz writes and raw SQL windows agree even
+  // when the database host's default zone is Asia/Calcutta (or another locale).
+  return new PrismaPg({ connectionString, options: '-c timezone=UTC' });
 }

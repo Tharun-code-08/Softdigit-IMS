@@ -42,6 +42,15 @@ describe('JobFailureService', () => {
     expect(data.attempts).toBe(5);
     expect(data.data).toEqual({ foo: 'bar' });
   });
+  it('keeps recovery metadata while removing credentials from payloads and diagnostics', async () => {
+    const create = jest.fn().mockResolvedValue({ id: 'safe-failure' });
+    const service = new JobFailureService(fakePrisma(create));
+    await service.record(fakeJob({ data: { referenceId: 'opaque-id', headers: { Authorization: 'Bearer should-never-persist' }, apiKey: 'secret-key' } }), new Error('Request failed with Authorization: Bearer should-never-persist'));
+    const saved = create.mock.calls[0][0].data;
+    expect(saved.data).toEqual({ referenceId: 'opaque-id', headers: { Authorization: '[REDACTED]' }, apiKey: '[REDACTED]' });
+    expect(saved.errorMsg).toBe('[REDACTED]'); expect(saved.stack).toBe('[REDACTED]');
+    expect(JSON.stringify(saved)).not.toContain('should-never-persist');
+  });
 
   it('treats `attempts: undefined` as 1', async () => {
     const create = jest.fn().mockResolvedValue({ id: 'jf-2' });

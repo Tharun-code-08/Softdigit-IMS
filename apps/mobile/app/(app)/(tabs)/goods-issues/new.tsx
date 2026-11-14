@@ -14,7 +14,7 @@ import { useAuthStore } from '@/store/authStore';
 import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useDebounce } from '@/hooks/use-debounce';
-import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, Title, colors } from '@/components/ui';
+import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, Title, colors, KeyboardAvoider } from '@/components/ui';
 import { localDateString } from '@/lib/local-date';
 import { parseQuantity } from '@/lib/quantity';
 import { draftKey } from '@/lib/form-draft';
@@ -199,6 +199,7 @@ export default function NewGoodsIssueScreen() {
   return (
     <PermissionGate permission="goods_issue:create">
       <Screen>
+        <KeyboardAvoider resetKey={scannerOpen}>
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <Title>New goods issue</Title>
           {draft.restored ? (
@@ -278,10 +279,26 @@ export default function NewGoodsIssueScreen() {
           />
           {!shopId ? (
             <EmptyState message="Select a shop first." />
+          ) : productSearch.trim().length === 0 ? (
+            // Listing every product here pushed "Save draft" far below the lines.
+            <Muted style={{ marginBottom: 12 }}>Type a product code or name, or scan a barcode.</Muted>
           ) : (productsQuery.data?.items ?? []).length === 0 ? (
-            <EmptyState message={productsQuery.isLoading ? 'Loading…' : 'No products.'} />
+            <EmptyState
+              message={
+                productsQuery.isLoading
+                  ? 'Loading…'
+                  : productsQuery.data?.fromSaved
+                    ? 'Offline — no product saved on this device matches.'
+                    : productsQuery.isError
+                      ? 'Could not search products.'
+                      : 'No products.'
+              }
+            />
           ) : (
             <View>
+              {productsQuery.data?.fromSaved ? (
+                <Muted style={{ marginBottom: 8 }}>Offline — showing products saved on this device.</Muted>
+              ) : null}
               {(productsQuery.data?.items ?? []).map((item) => (
                 <Pressable key={item.id} onPress={() => addLine(item)} style={styles.productPick}>
                   <ProductImage uri={item.thumbnailUrl} category={item.category} size={36} />
@@ -296,6 +313,7 @@ export default function NewGoodsIssueScreen() {
 
           <Button label="Save draft" onPress={onSave} loading={createGi.isPending} />
         </ScrollView>
+        </KeyboardAvoider>
 
         <BarcodeScanner
           visible={scannerOpen}

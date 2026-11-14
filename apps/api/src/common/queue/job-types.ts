@@ -28,6 +28,7 @@ export enum QueueName {
 }
 
 export interface JobPayload {
+  correlationId?: string;
   tenantId: string;
   userId: string;
   documentType: DocumentType;

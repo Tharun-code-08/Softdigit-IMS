@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { CompaniesListView } from './CompaniesPage';
 import { PlantsListView } from './PlantsPage';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { formResolver } from '@/lib/form-resolver';
 import { z } from 'zod';
@@ -1622,6 +1622,7 @@ export function SettingsPage() {
               title="Settings"
               description="Your profile, organisation, locations and workspace preferences."
             />
+            {isAdmin && <Link className="text-sm underline" to="/settings/usage">Organisation usage and quotas</Link>}
           </CardContent>
         </Card>
 

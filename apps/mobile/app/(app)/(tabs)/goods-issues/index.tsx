@@ -63,7 +63,12 @@ export default function GoodsIssuesScreen() {
           )}
         />
         {canCreate ? (
-          <Pressable style={styles.fab} onPress={() => router.push('/goods-issues/new')}>
+          <Pressable
+            style={styles.fab}
+            onPress={() => router.push('/goods-issues/new')}
+            accessibilityRole="button"
+            accessibilityLabel="New goods issue"
+          >
             <Ionicons name="add" size={28} color="#fff" />
           </Pressable>
         ) : null}

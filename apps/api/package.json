@@ -24,6 +24,7 @@
     "test:watch": "jest --config ./jest.config.js --watch",
     "test:cov": "jest --config ./jest.config.js --coverage",
     "test:e2e": "jest --config ./test/jest-e2e.json",
+    "test:e2e:usage": "jest --config ./test/jest-usage-http.cjs --runInBand",
     "test:e2e:workflows": "jest --config ./test/jest-e2e.json --testPathPatterns test/workflows --runInBand --forceExit",
     "test:e2e:concurrent-gr": "jest --config ./test/jest-e2e.json --testPathPatterns phase2-concurrent-gr --runInBand",
     "test:load:config": "node --expose-gc node_modules/jest/bin/jest.js --config ./test/jest-load.json --runInBand",

@@ -23,6 +23,7 @@ const SETTINGS_TAB_LABELS: Record<string, string> = {
 const SETTINGS_SECTION_LABELS: Record<string, string> = {
   'transaction-number-series': 'Transaction Number Series',
   'email-notifications': 'Email Notifications',
+  extensions: 'Extensions',
 };
 
 const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
@@ -117,6 +118,10 @@ function resolveDynamicRoute(pathname: string): RouteTitleMeta | null {
   }
   if (/^\/sales\/[^/]+$/.test(pathname)) {
     return { page: 'Sales Order', module: 'Sales & Finance' };
+  }
+  // Tenant extension screens (#196); the page sets the screen title itself.
+  if (pathname.startsWith('/extensions/')) {
+    return { page: 'Extension', module: 'Extensions' };
   }
   return null;
 }

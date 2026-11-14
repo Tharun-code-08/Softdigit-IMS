@@ -1,4 +1,5 @@
-import { Logger } from '@nestjs/common';
+import { Logger, ServiceUnavailableException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import type { ThrottlerStorage } from '@nestjs/throttler';
 import type Redis from 'ioredis';
 
@@ -49,8 +50,10 @@ export class ThrottlerRedisStorage implements ThrottlerStorage {
     blockDuration: number,
     throttlerName: string,
   ): Promise<ThrottlerStorageRecord> {
-    const hitsKey = `throttle:${throttlerName}:${key}`;
-    const blockKey = `throttle:${throttlerName}:blocked:${key}`;
+    // Both Lua keys share a Redis Cluster hash slot; never include raw IP/user data.
+    const slot = createHash('sha256').update(`${throttlerName}:${key}`).digest('hex');
+    const hitsKey = `throttle:{${slot}}:hits`;
+    const blockKey = `throttle:{${slot}}:blocked`;
     const blockMs = blockDuration > 0 ? blockDuration : ttl;
 
     let result: [number, number, number];
@@ -64,10 +67,9 @@ export class ThrottlerRedisStorage implements ThrottlerStorage {
       String(limit),
       String(blockMs),
     )) as [number, number, number];
-    } catch (err) {
-      // Fail open: a Redis outage must not turn every request into a 500.
-      this.logger.warn(`Throttler storage unavailable, skipping rate limit: ${(err as Error).message}`);
-      return { totalHits: 0, timeToExpire: 0, isBlocked: false, timeToBlockExpire: 0 };
+    } catch {
+      this.logger.warn('Throttler storage unavailable; protected traffic is temporarily unavailable');
+      throw new ServiceUnavailableException({ code: 'RATE_LIMIT_UNAVAILABLE', message: 'Rate-limit service unavailable; retry later' });
     }
 
     const totalHits = result[0];

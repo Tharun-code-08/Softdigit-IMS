@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { QueryClient } from '@tanstack/react-query';
+import type { Product } from '@/hooks/use-products';
+import {
+  findSavedProductByCode,
+  isNetworkError,
+  savedProductList,
+  savedProducts,
+  searchSavedProducts,
+} from './saved-products';
+
+const product = (productCode: string, description: string, isActive = true): Product => ({
+  id: `id-${productCode}`,
+  productCode,
+  description,
+  uom: 'PCS',
+  category: 'Grocery',
+  purchasePrice: 1,
+  sellingPrice: 2,
+  isActive,
+});
+const page = (items: Product[]) => ({ items, meta: { total: items.length, page: 1, limit: 30, totalPages: 1 } });
+
+function clientWithSavedLists() {
+  const client = new QueryClient();
+  client.setQueryData(['products', 'list', { limit: 30 }], page([product('TEA-001', 'Ceylon Tea 500g'), product('OIL-01', 'Sunflower Oil')]));
+  client.setQueryData(['products', 'list', { limit: 30 }, 'infinite'], {
+    pages: [page([product('TEA-001', 'Ceylon Tea 500g'), product('SUGAR-1', 'White Sugar 1kg', false)])],
+    pageParams: [1],
+  });
+  client.setQueryData(['products', 'detail', 'x'], product('NOT-LISTED', 'Detail only'));
+  return client;
+}
+
+describe('saved products', () => {
+  it('collects products from plain and paged lists once each, ignoring details', () => {
+    const codes = savedProducts(clientWithSavedLists()).map((p) => p.productCode).sort();
+    expect(codes).toEqual(['OIL-01', 'SUGAR-1', 'TEA-001']);
+  });
+
+  it('searches code and description, optionally active only', () => {
+    const client = clientWithSavedLists();
+    expect(searchSavedProducts(client, 'tea').map((p) => p.productCode)).toEqual(['TEA-001']);
+    expect(searchSavedProducts(client, 'sugar').map((p) => p.productCode)).toEqual(['SUGAR-1']);
+    expect(searchSavedProducts(client, 'sugar', { activeOnly: true })).toEqual([]);
+    expect(searchSavedProducts(client, '', { limit: 2 })).toHaveLength(2);
+  });
+
+  it('finds a product by exact code, case-insensitive', () => {
+    const client = clientWithSavedLists();
+    expect(findSavedProductByCode(client, ' tea-001 ')?.id).toBe('id-TEA-001');
+    expect(findSavedProductByCode(client, 'TEA')).toBeUndefined();
+    expect(findSavedProductByCode(client, '')).toBeUndefined();
+  });
+
+  it('builds a single-page list flagged as saved', () => {
+    const list = savedProductList(clientWithSavedLists(), 'oil');
+    expect(list.fromSaved).toBe(true);
+    expect(list.items.map((p) => p.productCode)).toEqual(['OIL-01']);
+    expect(list.meta).toMatchObject({ total: 1, page: 1, totalPages: 1 });
+  });
+});
+
+describe('isNetworkError', () => {
+  it('is true only for request errors without a response', () => {
+    expect(isNetworkError({ isAxiosError: true })).toBe(true);
+    expect(isNetworkError({ isAxiosError: true, response: { status: 500 } })).toBe(false);
+    expect(isNetworkError(new Error('boom'))).toBe(false);
+    expect(isNetworkError(null)).toBe(false);
+  });
+});

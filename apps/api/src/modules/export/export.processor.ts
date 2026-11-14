@@ -9,6 +9,9 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { JobFailureService } from '../../common/queues/job-failure.service';
 import { MetricsService } from '../../common/observability/metrics.service';
 import { runJobAsCompany } from '../../common/tenant/job-tenant';
+import { TenantStorageService } from '../../common/observability/tenant-storage.service';
+import { TenantContext } from '../../common/tenant/tenant-context';
+import { randomUUID } from 'node:crypto';
 
 type ExportJob = { type: 'po-pdf'; purchaseOrderId: string };
 
@@ -22,6 +25,7 @@ export class ExportProcessor extends WorkerHost {
     private readonly failures: JobFailureService,
     private readonly metrics: MetricsService,
     private readonly documentPdf: DocumentPdfService,
+    private readonly accounting: TenantStorageService,
   ) {
     super();
   }
@@ -65,9 +69,15 @@ export class ExportProcessor extends WorkerHost {
 
     if (job.data.type === 'po-pdf') {
       const pdfResult = await this.documentPdf.renderPurchaseOrderPdfById(job.data.purchaseOrderId);
-      const outPath = path.join(dir, pdfResult.filename);
-      await fs.writeFile(outPath, pdfResult.buffer);
-      return { downloadUrl: `/api/v1/export/files/${pdfResult.filename}`, fileName: pdfResult.filename };
+      const companyId = TenantContext.get()?.companyId;
+      if (!companyId) throw new Error('Tenant scope required for export storage');
+      const fileName = `${randomUUID()}.pdf`;
+      const key = `tenant-${companyId}/purchase-orders/${job.data.purchaseOrderId}/${fileName}`;
+      const outPath = path.join(dir, key);
+      await fs.mkdir(path.dirname(outPath), { recursive: true });
+      const cleanup = async () => { try { await fs.unlink(outPath); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; } };
+      await this.accounting.store(companyId, TenantStorageService.localKind('exports', dir), key, pdfResult.buffer, () => fs.writeFile(outPath, pdfResult.buffer), cleanup);
+      return { downloadUrl: `/api/v1/export/files/${job.data.purchaseOrderId}/${fileName}`, fileName: pdfResult.filename };
     }
 
     this.logger.warn(`Unknown job type: ${JSON.stringify(job.data)}`);

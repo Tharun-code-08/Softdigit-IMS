@@ -1,7 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
+
+const INTERNAL_PREFIXES = ['tenant-quota-', 'tenant-rate-', 'tenant-operational-alerts-', 'tenant-usage-', 'storage-ledger-'];
 
 @Injectable()
 export class CompanySettingsService {
@@ -10,13 +12,14 @@ export class CompanySettingsService {
   async list(user: RequestUser) {
     const companyId = requireCompanyId(user);
     return this.prisma.companySetting.findMany({
-      where: { companyId },
+      where: { companyId, AND: INTERNAL_PREFIXES.map((prefix) => ({ NOT: { key: { startsWith: prefix } } })) },
       orderBy: { key: 'asc' },
     });
   }
 
   async get(user: RequestUser, key: string) {
     const companyId = requireCompanyId(user);
+    this.assertPublicKey(key);
     const setting = await this.prisma.companySetting.findUnique({
       where: { companyId_key: { companyId, key } },
     });
@@ -28,11 +31,16 @@ export class CompanySettingsService {
 
   async upsert(user: RequestUser, key: string, value: string) {
     const companyId = requireCompanyId(user);
+    this.assertPublicKey(key);
     return this.prisma.companySetting.upsert({
       where: { companyId_key: { companyId, key } },
       create: { companyId, key, value },
       update: { value },
     });
+  }
+
+  private assertPublicKey(key: string) {
+    if (INTERNAL_PREFIXES.some((prefix) => key.startsWith(prefix))) throw new ForbiddenException('This setting is managed by the server or an audited platform administrator');
   }
 
   async getSetting(companyId: string, key: string): Promise<string | null> {

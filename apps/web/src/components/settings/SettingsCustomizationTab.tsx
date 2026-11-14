@@ -4,8 +4,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { TransactionNumberSeriesSection } from '@/components/settings/TransactionNumberSeriesSection';
 import { EmailNotificationsSection } from '@/components/settings/EmailNotificationsSection';
 import { BarcodeSettingsSection } from '@/components/settings/BarcodeSettingsSection';
+import { ExtensionsSection } from '@/components/settings/extensions/ExtensionsSection';
 
-const CUSTOMIZATION_SECTIONS = ['transaction-number-series', 'email-notifications', 'barcode-settings'] as const;
+const CUSTOMIZATION_SECTIONS = ['transaction-number-series', 'email-notifications', 'barcode-settings', 'extensions'] as const;
 type CustomizationSection = (typeof CUSTOMIZATION_SECTIONS)[number];
 
 function isCustomizationSection(value: string | null): value is CustomizationSection {
@@ -35,6 +36,7 @@ export function SettingsCustomizationTab() {
         <TabsTrigger value="transaction-number-series">Transaction Number Series</TabsTrigger>
         <TabsTrigger value="email-notifications">Email Notifications</TabsTrigger>
         <TabsTrigger value="barcode-settings">Barcode Settings</TabsTrigger>
+        <TabsTrigger value="extensions">Extensions</TabsTrigger>
       </TabsList>
       <TabsContent value="transaction-number-series">
         <TransactionNumberSeriesSection />
@@ -44,6 +46,9 @@ export function SettingsCustomizationTab() {
       </TabsContent>
       <TabsContent value="barcode-settings">
         <BarcodeSettingsSection />
+      </TabsContent>
+      <TabsContent value="extensions">
+        <ExtensionsSection />
       </TabsContent>
     </Tabs>
   );

@@ -25,7 +25,7 @@ import { asMoney, roundMoney } from '../../common/utils/money';
 import { computeSalesOrderLineTotals } from '../../common/utils/sales-order-gst';
 import { invoiceOpenBalance, supplierBillOpenBalance } from '../../common/utils/invoice-balance';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
-import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
+import { assertShopScope, requireCompanyId, shopListWhere } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CostingService } from '../stock/costing.service';
@@ -870,7 +870,7 @@ export class ReturnsService {
       throw new BadRequestException('Selected return item does not belong to this return order');
     }
 
-    const stored = await this.returnImages.store(id, file);
+    const stored = await this.returnImages.store(id, file, requireCompanyId(user));
     return this.prisma.supplierReturnImage.create({
       data: {
         returnId: id,
@@ -896,7 +896,7 @@ export class ReturnsService {
     if (!image) throw new NotFoundException('Return image not found');
 
     await this.prisma.supplierReturnImage.delete({ where: { id: image.id } });
-    await this.returnImages.remove(image.filePath);
+    await this.returnImages.remove(image.filePath, requireCompanyId(user));
     return { deleted: true, id: image.id };
   }
 

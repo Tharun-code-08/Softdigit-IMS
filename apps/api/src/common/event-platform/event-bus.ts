@@ -1,5 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { EventEnvelope } from './event-envelope';
+import { TenantUsageService } from '../observability/tenant-usage.service';
 
 /**
  * A platform consumer. Consumers are independent and idempotent (they must
@@ -21,6 +22,7 @@ export interface EventConsumer {
  */
 @Injectable()
 export class EventBus {
+  constructor(@Optional() private readonly usage?: TenantUsageService) {}
   private readonly logger = new Logger(EventBus.name);
   private readonly consumerNames = new Set<string>();
   // Index: eventType → consumers that handle it. Built at registration so
@@ -56,7 +58,8 @@ export class EventBus {
       this.index.set(envelope.eventType, targets);
     }
     for (const consumer of targets) {
-      await consumer.handle(envelope);
+      if (!this.usage) await consumer.handle(envelope);
+      else await this.usage.trackOperation({ companyId: envelope.companyId, key: `event:${envelope.eventId}:${consumer.name}`, category: consumer.name.includes('connector') ? 'integration' : consumer.name.includes('workflow') || consumer.name === 'notification-engine' ? 'workflow' : 'job', jobType: consumer.name, correlationId: envelope.correlationId, actorId: envelope.actorId, retry: (envelope.deliveryAttempt ?? 1) > 1, terminalAttempt: envelope.maxDeliveryAttempts !== undefined && (envelope.deliveryAttempt ?? 1) >= envelope.maxDeliveryAttempts }, () => consumer.handle(envelope));
     }
   }
 }

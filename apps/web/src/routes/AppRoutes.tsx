@@ -34,6 +34,7 @@ const ReportsPage = lazyPage(() => import('@/pages/ReportsPage'), 'ReportsPage')
 const StatementsPage = lazyPage(() => import('@/pages/StatementsPage'), 'StatementsPage');
 const EnterpriseReportsPage = lazyPage(() => import('@/pages/EnterpriseReportsPage'), 'EnterpriseReportsPage');
 const WorkflowEnginePage = lazyPage(() => import('@/pages/WorkflowEnginePage'), 'WorkflowEnginePage');
+const ExtensionScreenPage = lazyPage(() => import('@/pages/ExtensionScreenPage'), 'ExtensionScreenPage');
 const BarcodePrintPage = lazyPage(() => import('@/pages/BarcodePrintPage'), 'BarcodePrintPage');
 const CompaniesPage = lazyPage(() => import('@/pages/CompaniesPage'), 'CompaniesPage');
 const PlantsPage = lazyPage(() => import('@/pages/PlantsPage'), 'PlantsPage');
@@ -100,6 +101,7 @@ const PlatformSubscriptionsPage = lazyPage(
   'PlatformSubscriptionsPage',
 );
 const SettingsPage = lazyPage(() => import('@/pages/SettingsPage'), 'SettingsPage');
+const TenantUsagePage = lazyPage(() => import('@/pages/TenantUsagePage'), 'TenantUsagePage');
 const SupportAccessPage = lazyPage(() => import('@/pages/SupportAccessPage'), 'SupportAccessPage');
 const RegionalSettingsPage = lazyPage(() => import('@/pages/RegionalSettingsPage'), 'RegionalSettingsPage');
 const OnboardingPage = lazyPage(() => import('@/pages/OnboardingPage'), 'OnboardingPage');
@@ -473,7 +475,10 @@ export function AppRoutes() {
           <Route path="/reports/enterprise" element={<Protected><TrialFeatureGate subscription={subscription} feature="reports"><EnterpriseReportsPage /></TrialFeatureGate></Protected>} />
           <Route path="/workflow-engine" element={<Protected><AdminOnly><WorkflowEnginePage /></AdminOnly></Protected>} />
           <Route path="/settings" element={<Protected><SettingsPage /></Protected>} />
+          {/* Tenant extension screens (#196): the API authorises every screen and record. */}
+          <Route path="/extensions/:extensionId/:screenKey" element={<Protected><ExtensionScreenPage /></Protected>} />
           <Route path="/settings/regional" element={<Protected><AdminOnly><RegionalSettingsPage /></AdminOnly></Protected>} />
+          <Route path="/settings/usage" element={<Protected><AdminOnly><TenantUsagePage /></AdminOnly></Protected>} />
           <Route path="/settings/support-access" element={<Protected><SupportAccessPage /></Protected>} />
           {/* Tenant onboarding and data imports (E21). The API enforces every permission; these only route. */}
           <Route path="/onboarding" element={<Protected><OnboardingPage /></Protected>} />

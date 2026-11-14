@@ -13,6 +13,7 @@ import type { Queue } from 'bullmq';
 import { randomUUID } from 'node:crypto';
 import { ModuleAccessService } from '../../common/config/module-access.service';
 import { StorageService } from '../../common/storage/storage.service';
+import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { isShopScopedRole, requireCompanyId } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -183,8 +184,9 @@ export class DataImportService {
     }
 
     const id = randomUUID();
-    const storageKey = `imports/${companyId}/${id}/source.${kind}`;
-    await this.storage.writeBuffer(storageKey, input.file.buffer, { contentType: 'application/octet-stream' });
+    // Inside the tenant's storage namespace, so it is metered against the tenant's storage quota.
+    const storageKey = `tenant-${companyId}/imports/${id}/source.${kind}`;
+    await this.storage.writeBuffer(storageKey, input.file.buffer, { contentType: 'application/octet-stream', companyId });
     const options: ImportJobOptions = {
       defaultShopId: input.defaultShopId ?? null,
       effectiveDate: input.effectiveDate ?? null,
@@ -490,9 +492,14 @@ export class DataImportService {
 
   async deleteSourceFile(job: Pick<ImportJob, 'id' | 'companyId' | 'storageKey' | 'fileDeletedAt'>) {
     if (!job.storageKey || job.fileDeletedAt) return;
+    const storageKey = job.storageKey;
     try {
-      await this.storage.deleteObject(job.storageKey);
-      await this.prisma.importJob.updateMany({ where: { id: job.id, companyId: job.companyId }, data: { fileDeletedAt: new Date() } });
+      // As the owning company: storage accounting needs the tenant, and the
+      // maintenance sweep calls this with system access.
+      await TenantContext.run({ companyId: job.companyId, inRLSTx: false, systemAccess: false }, async () => {
+        await this.storage.deleteObject(storageKey);
+        await this.prisma.importJob.updateMany({ where: { id: job.id, companyId: job.companyId }, data: { fileDeletedAt: new Date() } });
+      });
     } catch (err) {
       this.logger.warn(`Could not delete import file for ${job.id}: ${(err as Error).message}`);
     }

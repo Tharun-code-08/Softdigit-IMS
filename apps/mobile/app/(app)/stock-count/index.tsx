@@ -1,82 +1,87 @@
 import { FlatList, RefreshControl, StyleSheet } from 'react-native';
-import { useRouter } from 'expo-router';
+import { Link, router, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
-import { FAB } from '@/components/FAB';
-import { useCreateStockCountSession, useStockCountSessions } from '@/hooks/use-stock-count';
-import { getApiErrorMessage } from '@/lib/api-error';
-import { EmptyState, ListRow, Muted, Screen, Title } from '@/components/ui';
+import { ListSkeleton } from '@/components/ListSkeleton';
+import { ErrorState } from '@/components/ErrorState';
 import { StatusBadge } from '@/components/StatusBadge';
-import { colors, spacing } from '@/theme';
+import { FAB } from '@/components/FAB';
+import { EmptyState, ListRow, Screen } from '@/components/ui';
+import { countProgress, isCountable, useStocktakes, type Stocktake } from '@/hooks/use-stock-count';
+import { useAuthStore } from '@/store/authStore';
+import { hasPermission } from '@/lib/permissions';
+import { formatDate } from '@/lib/format';
 
-export default function StockCountHome() {
-  const router = useRouter();
-  const query = useStockCountSessions();
-  const createSession = useCreateStockCountSession();
-  const sessions = query.data ?? [];
+const TYPE_LABEL: Record<string, string> = {
+  FULL: 'Full count',
+  CYCLE: 'Cycle count',
+  CATEGORY: 'Category',
+  PRODUCT: 'Selected products',
+};
 
-  const openSession = (sessionId: string) => {
-    router.push({ pathname: '/stock-count/[sessionId]', params: { sessionId } });
-  };
+/** Counting happens on the count screen; everything after submit is on the review screen. */
+function target(stocktake: Stocktake): Href {
+  return (
+    isCountable(stocktake.status) ? `/stock-count/${stocktake.id}` : `/stock-count/${stocktake.id}/review`
+  ) as Href;
+}
 
-  const handleNewSession = () => {
-    createSession.mutate(undefined, {
-      onSuccess: (session) => openSession(session.id),
-    });
-  };
-
-  const listHeader = (
-    <>
-      <Title>Stock Count</Title>
-      <Muted style={styles.hint}>Count shelf stock and post adjustments.</Muted>
-      {query.isError ? (
-        <Muted style={styles.error}>{getApiErrorMessage(query.error, 'Could not load sessions.')}</Muted>
-      ) : null}
-      {createSession.isError ? (
-        <Muted style={styles.error}>{getApiErrorMessage(createSession.error, 'Could not create a session.')}</Muted>
-      ) : null}
-    </>
-  );
+export default function StockCountListScreen() {
+  const user = useAuthStore((s) => s.user);
+  const query = useStocktakes();
+  // Starting a count means choosing an approver, which needs the user list.
+  const canStart = hasPermission(user, 'shop:write') && hasPermission(user, 'user:manage');
 
   return (
-    <PermissionGate permission="product:read">
-      <Screen>
-        <FlatList
-          data={sessions}
-          keyExtractor={(item) => item.id}
-          refreshControl={
-            <RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />
-          }
-          ListHeaderComponent={listHeader}
-          ListEmptyComponent={
-            <EmptyState
-              icon="clipboard-outline"
-              message={
-                query.isLoading
-                  ? 'Loading…'
-                  : query.isError
-                    ? 'Sessions could not be loaded.'
-                    : 'No sessions yet. Tap + to start counting.'
-              }
-            />
-          }
-          renderItem={({ item }) => (
-            <ListRow
-              title={`Session ${item.id.slice(0, 8)}`}
-              subtitle={new Date(item.createdAt).toLocaleString()}
-              right={<StatusBadge status={item.status} />}
-              onPress={() => openSession(item.id)}
-            />
-          )}
-          contentContainerStyle={styles.list}
-        />
-        <FAB onPress={handleNewSession} />
+    <PermissionGate permission="shop:read">
+      <Screen style={styles.screen}>
+        {query.isLoading ? (
+          <ListSkeleton />
+        ) : query.isError ? (
+          <ErrorState message="Could not load stock counts." onRetry={() => query.refetch()} />
+        ) : (
+          <FlatList
+            data={query.data ?? []}
+            keyExtractor={(item) => item.id}
+            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+            ListEmptyComponent={
+              <EmptyState
+                icon="clipboard-outline"
+                message={
+                  canStart
+                    ? 'No stock counts yet. Start one with the + button.'
+                    : 'No stock counts yet. Counts are started from the web app.'
+                }
+              />
+            }
+            renderItem={({ item }) => {
+              const progress = countProgress(item.items);
+              const mine = item.approvalAssigneeId === user?.id && item.status === 'PENDING_APPROVAL';
+              return (
+                <Link href={target(item)} asChild>
+                  <ListRow
+                    title={`${item.sessionNumber} · ${TYPE_LABEL[item.countType] ?? item.countType}${
+                      item.categoryFilter ? ` (${item.categoryFilter})` : ''
+                    }`}
+                    subtitle={[
+                      formatDate(item.createdAt),
+                      `${progress.counted}/${progress.total} counted`,
+                      mine ? 'waiting for your approval' : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    right={<StatusBadge status={item.status} label={item.status.replace(/_/g, ' ')} />}
+                  />
+                </Link>
+              );
+            }}
+          />
+        )}
+        {canStart ? <FAB label="Start a stock count" onPress={() => router.push('/stock-count/new' as Href)} /> : null}
       </Screen>
     </PermissionGate>
   );
 }
 
 const styles = StyleSheet.create({
-  hint: { marginBottom: spacing.md },
-  error: { color: colors.danger, marginBottom: spacing.md },
-  list: { paddingBottom: 96 },
+  screen: { paddingBottom: 0 },
 });

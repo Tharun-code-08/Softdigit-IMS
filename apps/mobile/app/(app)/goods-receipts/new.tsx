@@ -16,7 +16,7 @@ import { useAuthStore } from '@/store/authStore';
 import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useDebounce } from '@/hooks/use-debounce';
-import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, Title, colors } from '@/components/ui';
+import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, Title, colors, KeyboardAvoider } from '@/components/ui';
 import { spacing } from '@/theme';
 import { isValidDateString, localDateString } from '@/lib/local-date';
 import { draftKey } from '@/lib/form-draft';
@@ -358,6 +358,7 @@ export default function NewGoodsReceiptScreen() {
   return (
     <PermissionGate permission="goods_receipt:create">
       <Screen>
+        <KeyboardAvoider resetKey={scannerOpen}>
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <Title>{po ? `Receive against ${po.poNumber}` : 'New goods receipt'}</Title>
           {draft.restored ? (
@@ -518,9 +519,22 @@ export default function NewGoodsReceiptScreen() {
               {!shopId ? (
                 <EmptyState message="Select a shop first." />
               ) : productSearch.trim().length === 0 ? null : (productsQuery.data?.items ?? []).length === 0 ? (
-                <EmptyState message={productsQuery.isLoading ? 'Loading…' : 'No products.'} />
+                <EmptyState
+                  message={
+                    productsQuery.isLoading
+                      ? 'Loading…'
+                      : productsQuery.data?.fromSaved
+                        ? 'Offline — no product saved on this device matches.'
+                        : productsQuery.isError
+                          ? 'Could not search products.'
+                          : 'No products.'
+                  }
+                />
               ) : (
                 <View>
+                  {productsQuery.data?.fromSaved ? (
+                    <Muted style={{ marginBottom: 8 }}>Offline — showing products saved on this device.</Muted>
+                  ) : null}
                   {(productsQuery.data?.items ?? []).map((item) => (
                     <Pressable key={item.id} onPress={() => addLine(item)} style={styles.productPick}>
                       <ProductImage uri={item.thumbnailUrl} category={item.category} size={36} />
@@ -542,6 +556,7 @@ export default function NewGoodsReceiptScreen() {
             disabled={!poReceivable}
           />
         </ScrollView>
+        </KeyboardAvoider>
 
         <BarcodeScanner
           visible={scannerOpen}

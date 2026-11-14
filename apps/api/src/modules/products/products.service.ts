@@ -548,14 +548,14 @@ export class ProductsService {
   async setImage(user: RequestUser, id: string, file: Express.Multer.File) {
     // get() applies tenant/shop scoping and throws NotFound on miss.
     const product = await this.get(user, id);
-    const stored = await this.images.store(id, file);
+    const stored = await this.images.store(id, file, requireCompanyId(user));
     const updated = await this.prisma.product.update({
       where: { id },
       data: { imageUrl: stored.imageUrl, thumbnailUrl: stored.thumbnailUrl },
       include: PRODUCT_INCLUDE,
     });
     // Old files are orphaned once the record points elsewhere; remove them.
-    await this.images.remove([product.imageUrl, product.thumbnailUrl]);
+    await this.images.remove([product.imageUrl, product.thumbnailUrl], requireCompanyId(user));
     return this.serializeProduct(updated);
   }
 
@@ -566,7 +566,7 @@ export class ProductsService {
       data: { imageUrl: null, thumbnailUrl: null },
       include: PRODUCT_INCLUDE,
     });
-    await this.images.remove([product.imageUrl, product.thumbnailUrl]);
+    await this.images.remove([product.imageUrl, product.thumbnailUrl], requireCompanyId(user));
     return this.serializeProduct(updated);
   }
 

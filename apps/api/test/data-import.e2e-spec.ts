@@ -70,7 +70,8 @@ describeDb('Data imports (e2e)', () => {
   /** Upload, accept the suggested mapping and wait for validation. */
   async function staged(api: Api, domain: string, file: Buffer, name: string, opts: { defaultShopId?: string; mapping?: Record<string, number | null> } = {}) {
     const res = await upload(api, domain, file, name, { defaultShopId: opts.defaultShopId });
-    expect(res.status).toBe(201);
+    // The body is in the expectation so a refusal says why.
+    expect({ status: res.status, error: res.status === 201 ? undefined : res.body?.error }).toEqual({ status: 201, error: undefined });
     const uploaded = unwrap<Job>(res.body);
     expect(uploaded.status).toBe(ImportStatus.MAPPING_REQUIRED);
     const mapped = await api.put(`/api/v1/imports/${uploaded.id}/mapping`).send({ mapping: opts.mapping ?? uploaded.mapping, defaultShopId: opts.defaultShopId });

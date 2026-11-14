@@ -18,9 +18,11 @@ import type { UserPreferences } from '../../common/config/user-preference.schema
 import { planAllowsFeature } from '../../common/plans/plan-config';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
+import { ExtensionRuntimeService } from '../extensions/extension-runtime.service';
 
 export type MeSidebarLink = {
-  key: ModuleKey;
+  /** A module key, or `ext:<extension>:<menu>` for a tenant extension's entry (#196). */
+  key: ModuleKey | `ext:${string}`;
   label: string;
   path: string;
   icon: string;
@@ -57,6 +59,7 @@ export class MeConfigService {
     private readonly resolver: ConfigResolverService,
     private readonly registry: ModuleRegistryService,
     private readonly preferences: UserPreferenceService,
+    private readonly extensions: ExtensionRuntimeService,
   ) {}
 
   /** Everything the client needs to render for this user, plus a strong ETag over it. */
@@ -68,10 +71,12 @@ export class MeConfigService {
     });
     if (!company) throw new NotFoundException('Company not found');
 
-    const [config, preferences, regionalOverride] = await Promise.all([
+    const [config, preferences, regionalOverride, extensionLinks] = await Promise.all([
       this.resolver.resolve({ shopId: user.shopId }),
       this.preferences.get(user.id),
       this.preferences.getRegional(user.id),
+      // Enabled tenant extensions' entries, already filtered by this user's permissions.
+      this.extensions.sidebarLinks(user),
     ]);
     const permissions = new Set(user.permissions);
     const isOrgAdmin = ORG_ADMIN_ROLES.has(user.role);
@@ -114,18 +119,22 @@ export class MeConfigService {
     const sidebar = SIDEBAR_SECTIONS.map(({ id, title }) => ({
       id,
       title,
-      children: MODULE_KEYS.filter((key) => visible.has(key) && MODULE_REGISTRY[key].sidebarSection === id).map(
-        (key): MeSidebarLink => {
-          const mod = MODULE_REGISTRY[key];
-          return {
-            key,
-            label: modules[key].label,
-            path: mod.sidebarPath,
-            icon: mod.sidebarIcon,
-            locked: mod.planGate !== null && !planAllowsFeature(company.subscriptionPlan, mod.planGate),
-          };
-        },
-      ),
+      children: [
+        ...MODULE_KEYS.filter((key) => visible.has(key) && MODULE_REGISTRY[key].sidebarSection === id).map(
+          (key): MeSidebarLink => {
+            const mod = MODULE_REGISTRY[key];
+            return {
+              key,
+              label: modules[key].label,
+              path: mod.sidebarPath,
+              icon: mod.sidebarIcon,
+              locked: mod.planGate !== null && !planAllowsFeature(company.subscriptionPlan, mod.planGate),
+            };
+          },
+        ),
+        // Extension entries follow the section's modules.
+        ...extensionLinks.filter((entry) => entry.section === id).map((entry): MeSidebarLink => ({ ...entry.link, key: entry.link.key as `ext:${string}` })),
+      ],
     })).filter((section) => section.children.length > 0);
 
     const policy = company.regionalSettings ?? { locale: 'en-IN', timeZone: 'Asia/Kolkata', accountingCurrency: 'INR', dateStyle: 'medium', numberStyle: 'decimal' };

@@ -6,8 +6,10 @@ import {
   DeleteObjectCommand,
   HeadObjectCommand,
   GetObjectCommand,
+  ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { createHash } from 'node:crypto';
 import type { StorageProvider, StoragePublicUrlOptions, StorageWriteResult, StorageWriteOptions } from './storage-provider';
 
 @Injectable()
@@ -45,6 +47,11 @@ export class S3Provider implements StorageProvider {
     return this.s3Client;
   }
 
+  async listObjects(cursor?: string, limit = 10) {
+    const page = await this.getClient().send(new ListObjectsV2Command({ Bucket: this.bucket, ContinuationToken: cursor, MaxKeys: Math.min(1000, Math.max(1, limit)) }));
+    return { keys: (page.Contents ?? []).flatMap((row) => row.Key && !row.Key.endsWith('/') ? [row.Key] : []), nextCursor: page.IsTruncated ? page.NextContinuationToken : undefined };
+  }
+
   async writeBuffer(
     assetKey: string,
     buffer: Buffer,
@@ -65,6 +72,20 @@ export class S3Provider implements StorageProvider {
       return { assetKey, bytes: buffer.length, url };
     } catch (error) {
       this.logger.error(`Failed to write to S3: ${error.message}`, error);
+      throw error;
+    }
+  }
+
+async inspectObject(assetKey: string): Promise<{ bytes: number; checksum: string } | null> {
+    try {
+      const response = await this.getClient().send(new GetObjectCommand({ Bucket: this.bucket, Key: assetKey }));
+      if (!response.Body) throw new Error('Storage inspection returned no body');
+      const digest = createHash('sha256'); let bytes = 0;
+      for await (const part of response.Body as AsyncIterable<Uint8Array>) { bytes += part.byteLength; digest.update(part); }
+      return { bytes, checksum: digest.digest('hex') };
+    } catch (error) {
+      const failure = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+      if (failure.name === 'NoSuchKey' || failure.$metadata?.httpStatusCode === 404) return null;
       throw error;
     }
   }

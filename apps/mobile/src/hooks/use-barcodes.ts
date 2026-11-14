@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { productKeys } from '@/lib/query-keys';
+import { queryClient } from '@/lib/query-client';
+import { findSavedProductByCode, isNetworkError } from '@/lib/saved-products';
 
 /** Product shape returned by GET /barcodes/lookup (LOOKUP_PRODUCT_SELECT on the API). */
 export type ScannedProduct = {
@@ -25,11 +27,22 @@ export type BarcodeLookupResult =
  * falls back to a productCode match for products without registered barcodes.
  */
 export async function lookupBarcode(code: string, shopId?: string): Promise<BarcodeLookupResult> {
-  const res = await api.get('/barcodes/lookup', {
-    params: { code, source: 'CAMERA', ...(shopId ? { shopId } : {}) },
-  });
-  const data = unwrapData<Record<string, unknown>>(res.data) as unknown as BarcodeLookupResult;
-  return data;
+  try {
+    const res = await api.get('/barcodes/lookup', {
+      params: { code, source: 'CAMERA', ...(shopId ? { shopId } : {}) },
+    });
+    const data = unwrapData<Record<string, unknown>>(res.data) as unknown as BarcodeLookupResult;
+    return data;
+  } catch (err) {
+    // Offline: match the code against product codes saved on the device, as
+    // the server does for products without a registered barcode. Registered
+    // barcodes are not stored locally, so those still need the server.
+    if (isNetworkError(err)) {
+      const product = findSavedProductByCode(queryClient, code);
+      if (product) return { found: true, barcode: code, duplicate: false, product };
+    }
+    throw err;
+  }
 }
 
 /** Attach an additional barcode to an existing product (multi-barcode support). */

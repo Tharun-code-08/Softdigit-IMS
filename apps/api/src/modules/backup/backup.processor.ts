@@ -75,9 +75,10 @@ export class BackupProcessor extends WorkerHost {
     });
 
     try {
-      const payload = await this.tenantBackup.exportCompany(backupJob.companyId);
-      const buffer = this.tenantBackup.serializeBackup(payload);
+      const existing = await this.backupService.existingJobArtifact(backupJob.companyId, backupJob.id);
+      const buffer = existing?.buffer ?? this.tenantBackup.serializeBackup(await this.tenantBackup.exportCompany(backupJob.companyId));
       const fileName = `tenant-${backupJob.companyId.slice(0, 8)}-${backupJob.id}.imsbackup`;
+      const artifact = await this.backupService.persistBackupArtifact({ companyId: backupJob.companyId, backupJobId: backupJob.id, provider: backupJob.provider, buffer, fileName });
       let driveFileId: string | undefined;
 
       if (backupJob.provider === BackupProvider.GOOGLE_DRIVE) {
@@ -100,14 +101,7 @@ export class BackupProcessor extends WorkerHost {
         }
       }
 
-      await this.backupService.persistBackupArtifact({
-        companyId: backupJob.companyId,
-        backupJobId: backupJob.id,
-        provider: backupJob.provider,
-        buffer,
-        fileName,
-        driveFileId,
-      });
+      if (driveFileId) await this.prisma.backupArtifact.update({ where: { id: artifact.id }, data: { driveFileId } });
 
       if (backupJob.provider === BackupProvider.EMAIL) {
         if (!this.mail.isConfigured()) {

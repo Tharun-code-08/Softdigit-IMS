@@ -1,2 +1,101 @@
-import { ResourceScreen } from '@/components/ResourceScreen';
-export default function Screen() { return <ResourceScreen resource="invoices" detail />; }
+import { RefreshControl, ScrollView } from 'react-native';
+import { Link, useLocalSearchParams, type Href } from 'expo-router';
+import { PermissionGate } from '@/components/PermissionGate';
+import { DetailSkeleton } from '@/components/DetailSkeleton';
+import { ErrorState } from '@/components/ErrorState';
+import { DetailField } from '@/components/DetailField';
+import { StatusBadge } from '@/components/StatusBadge';
+import { Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
+import { invoiceBalance, useInvoice } from '@/hooks/use-master-data';
+import { formatDate, formatMoney } from '@/lib/format';
+
+export default function InvoiceDetailScreen() {
+  const params = useLocalSearchParams<{ id: string | string[] }>();
+  const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
+  const query = useInvoice(id);
+  const invoice = query.data;
+  const money = (value: number | undefined) => formatMoney(value ?? 0, invoice?.currency);
+  const overdue =
+    !!invoice?.dueDate &&
+    invoice.status !== 'PAID' &&
+    invoice.status !== 'VOID' &&
+    new Date(invoice.dueDate).getTime() < Date.now();
+
+  return (
+    <PermissionGate permission="shop:read">
+      <Screen>
+        {query.isLoading ? (
+          <DetailSkeleton />
+        ) : query.isError || !invoice ? (
+          <ErrorState message="Could not load this invoice." onRetry={() => query.refetch()} />
+        ) : (
+          <ScrollView
+            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+          >
+            <Title>{invoice.invoiceNumber}</Title>
+            <StatusBadge status={invoice.status} />
+
+            <Card>
+              <DetailField label="Invoice date" value={formatDate(invoice.invoiceDate)} />
+              <DetailField label={overdue ? 'Due date (overdue)' : 'Due date'} value={formatDate(invoice.dueDate)} />
+              {invoice.currency ? <DetailField label="Currency" value={invoice.currency} /> : null}
+            </Card>
+
+            <Subtitle>Amounts</Subtitle>
+            <Card>
+              {invoice.discountAmount ? <DetailField label="Discount" value={money(invoice.discountAmount)} /> : null}
+              {invoice.taxAmount ? <DetailField label="Tax" value={money(invoice.taxAmount)} /> : null}
+              <DetailField label="Total" value={money(invoice.totalValue)} />
+              <DetailField label="Paid" value={money(invoice.paidValue)} />
+              {invoice.creditedValue ? <DetailField label="Credited" value={money(invoice.creditedValue)} /> : null}
+              <DetailField label="Balance due" value={money(invoiceBalance(invoice))} />
+            </Card>
+
+            {invoice.customer ? (
+              <>
+                <Subtitle>Customer</Subtitle>
+                <Link href={`/customers/${invoice.customer.id}` as Href} asChild>
+                  <ListRow title={invoice.customer.customerName} subtitle={invoice.customer.customerCode ?? ''} />
+                </Link>
+              </>
+            ) : null}
+
+            {invoice.salesOrderId ? (
+              <>
+                <Subtitle>Sales order</Subtitle>
+                <Link href={`/sales-orders/${invoice.salesOrderId}` as Href} asChild>
+                  <ListRow title={invoice.salesOrder?.soNumber ?? 'View sales order'} subtitle="Open the order this invoice bills" />
+                </Link>
+              </>
+            ) : null}
+
+            <Subtitle>Payments</Subtitle>
+            {invoice.payments && invoice.payments.length > 0 ? (
+              invoice.payments.map((payment) => (
+                <Card key={payment.id}>
+                  <DetailField label={formatDate(payment.paymentDate)} value={money(payment.amount)} />
+                  {payment.method || payment.reference ? (
+                    <Muted>{[payment.method, payment.reference].filter(Boolean).join(' · ')}</Muted>
+                  ) : null}
+                </Card>
+              ))
+            ) : (
+              <Card>
+                <Muted>No payments recorded.</Muted>
+              </Card>
+            )}
+
+            {invoice.remarks ? (
+              <>
+                <Subtitle>Remarks</Subtitle>
+                <Card>
+                  <Muted>{invoice.remarks}</Muted>
+                </Card>
+              </>
+            ) : null}
+          </ScrollView>
+        )}
+      </Screen>
+    </PermissionGate>
+  );
+}
