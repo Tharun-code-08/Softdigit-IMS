@@ -6,6 +6,7 @@ import { DetailField } from '@/components/DetailField';
 import { ErrorState } from '@/components/ErrorState';
 import { colors, spacing } from '@/theme';
 import { getActiveDevices, revokeDevice, logoutAllDevices, type RegisteredDevice } from '@/lib/device-info';
+import { showToast } from '@/components/Toast';
 
 export default function ActiveDevicesScreen() {
   const [devices, setDevices] = useState<RegisteredDevice[]>([]);
@@ -53,9 +54,9 @@ export default function ActiveDevicesScreen() {
             try {
               await revokeDevice(device.deviceId);
               await loadDevices();
-              Alert.alert('Success', 'Device revoked');
+              showToast('Device signed out');
             } catch {
-              Alert.alert('Error', 'Could not revoke device');
+              Alert.alert('Not signed out', 'Could not sign out that device. Try again.');
             }
           },
         },
@@ -76,9 +77,9 @@ export default function ActiveDevicesScreen() {
             try {
               await logoutAllDevices();
               await loadDevices();
-              Alert.alert('Success', 'Logged out from all other devices');
+              showToast('Signed out of all other devices');
             } catch {
-              Alert.alert('Error', 'Could not logout from all devices');
+              Alert.alert('Not signed out', 'Could not sign out the other devices. Try again.');
             }
           },
         },

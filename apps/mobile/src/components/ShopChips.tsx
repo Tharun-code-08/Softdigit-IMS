@@ -2,6 +2,46 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Shop } from '@/hooks/use-shops';
 import { colors, spacing, typography } from '@/theme';
 
+/** Single-choice chips that wrap onto more lines, so every option stays visible. */
+export function ChoiceChips<T extends string>({
+  options,
+  value,
+  onChange,
+  disabled,
+  style,
+}: {
+  options: ReadonlyArray<{ value: T; label: string }>;
+  value: T | '';
+  onChange: (value: T) => void;
+  disabled?: boolean;
+  style?: object;
+}) {
+  return (
+    <View style={[styles.row, style]} accessibilityRole="radiogroup">
+      {options.map((option) => {
+        const selected = option.value === value;
+        return (
+          <Pressable
+            key={option.value}
+            disabled={disabled}
+            onPress={() => onChange(option.value)}
+            style={({ pressed }) => [
+              styles.chip,
+              selected && styles.chipSelected,
+              pressed && !selected && styles.chipPressed,
+              disabled && styles.chipDisabled,
+            ]}
+            accessibilityRole="radio"
+            accessibilityState={{ selected, disabled }}
+          >
+            <Text style={[styles.text, selected && styles.textSelected]}>{option.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 /** Single-choice row of shop chips. `exclude` hides one shop (e.g. the transfer's source). */
 export function ShopChips({
   shops,
@@ -19,28 +59,17 @@ export function ShopChips({
   const visible = shops.filter((shop) => shop.id !== exclude);
   if (visible.length === 0) return <Text style={styles.empty}>No other shop available.</Text>;
   return (
-    <View style={styles.row} accessibilityRole="radiogroup">
-      {visible.map((shop) => {
-        const selected = shop.id === value;
-        return (
-          <Pressable
-            key={shop.id}
-            disabled={disabled}
-            onPress={() => onChange(shop.id)}
-            style={[styles.chip, selected && styles.chipSelected, disabled && styles.chipDisabled]}
-            accessibilityRole="radio"
-            accessibilityState={{ selected, disabled }}
-          >
-            <Text style={[styles.text, selected && styles.textSelected]}>{shop.shopName}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
+    <ChoiceChips
+      options={visible.map((shop) => ({ value: shop.id, label: shop.shopName }))}
+      value={value}
+      onChange={onChange}
+      disabled={disabled}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md },
   chip: {
     minHeight: 44,
     paddingHorizontal: spacing.base,
@@ -51,8 +80,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
   },
   chipSelected: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
+  chipPressed: { backgroundColor: colors.borderLight },
   chipDisabled: { opacity: 0.6 },
   text: { fontSize: typography.size.base, color: colors.text },
   textSelected: { color: colors.primary, fontWeight: typography.weight.semibold as '600' },
-  empty: { color: colors.muted, fontSize: typography.size.base },
+  empty: { color: colors.muted, fontSize: typography.size.base, marginBottom: spacing.md },
 });

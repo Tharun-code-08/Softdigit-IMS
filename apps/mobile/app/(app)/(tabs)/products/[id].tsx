@@ -1,5 +1,7 @@
 import { ScrollView, RefreshControl, View, StyleSheet } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { DetailSkeleton } from '@/components/DetailSkeleton';
+import { ErrorState } from '@/components/ErrorState';
 import { PermissionGate } from '@/components/PermissionGate';
 import { useProduct, resolveProductStock } from '@/hooks/use-products';
 import { useProductBarcodes } from '@/hooks/use-barcodes';
@@ -10,8 +12,9 @@ import { useAuthStore } from '@/store/authStore';
 import { defaultShopId } from '@/lib/shop-scope';
 import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { Badge, Button, Card, EmptyState, Muted, Screen, Subtitle, Title } from '@/components/ui';
-import { formatCurrency } from '@/lib/format';
+import { Badge, Button, Card, Muted, Screen, Subtitle, Title } from '@/components/ui';
+import { formatCurrency, formatDate, humanizeCode } from '@/lib/format';
+import { DetailField } from '@/components/DetailField';
 import { spacing } from '@/theme';
 
 export default function ProductDetailScreen() {
@@ -41,9 +44,9 @@ export default function ProductDetailScreen() {
           refreshControl={<RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />}
         >
           {query.isError ? (
-            <EmptyState message={getApiErrorMessage(query.error, 'Could not load product.')} />
+            <ErrorState message={getApiErrorMessage(query.error, 'Could not load product.')} onRetry={() => query.refetch()} />
           ) : query.isLoading || !product ? (
-            <EmptyState message="Loading product…" />
+            <DetailSkeleton />
           ) : (
             <>
               <View style={styles.hero}>
@@ -59,12 +62,14 @@ export default function ProductDetailScreen() {
                 </View>
               </View>
               <Card>
-                <Subtitle>Stock</Subtitle>
-                <Badge label={`${stock} ${product.uom}`} tone={stock < 1 ? 'warning' : 'success'} />
-                <Muted>Category: {product.category}</Muted>
-                <Muted>Unit: {product.uom}</Muted>
-                <Muted>Selling price: {formatCurrency(product.sellingPrice)}</Muted>
-                <Muted>Purchase price: {formatCurrency(product.purchasePrice)}</Muted>
+                <View style={styles.stockRow}>
+                  <Subtitle>Stock</Subtitle>
+                  <Badge label={`${stock} ${product.uom}`} tone={stock < 1 ? 'warning' : 'success'} />
+                </View>
+                <DetailField label="Category" value={product.category} />
+                <DetailField label="Unit" value={product.uom} />
+                <DetailField label="Selling price" value={formatCurrency(product.sellingPrice)} />
+                <DetailField label="Purchase price" value={formatCurrency(product.purchasePrice)} />
               </Card>
               {stockBreakdown.length > 0 ? (
                 <Card>
@@ -127,14 +132,14 @@ export default function ProductDetailScreen() {
                     movements.map((m) => (
                       <View key={m.id} style={styles.movementRow}>
                         <View style={styles.movementMain}>
-                          <Muted>{`${m.transactionDate.slice(0, 10)} · ${m.transactionType}`}</Muted>
+                          <Muted>{`${formatDate(m.transactionDate)} · ${humanizeCode(m.transactionType)}`}</Muted>
                           {m.referenceNumber ? <Muted>{m.referenceNumber}</Muted> : null}
                         </View>
                         <Badge
                           label={m.inQty > 0 ? `+${m.inQty}` : `-${m.outQty}`}
                           tone={m.inQty > 0 ? 'success' : 'danger'}
                         />
-                        <Muted>{`bal ${m.balanceQty}`}</Muted>
+                        <Muted>{`Balance ${m.balanceQty}`}</Muted>
                       </View>
                     ))
                   )}

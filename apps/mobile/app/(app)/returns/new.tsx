@@ -4,6 +4,7 @@ import { router, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ProductPicker } from '@/components/ProductPicker';
 import { CustomerPicker } from '@/components/CustomerPicker';
+import { LineHeader } from '@/components/LineHeader';
 import { ShopChips } from '@/components/ShopChips';
 import { Button, Card, Input, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
 import { useShops } from '@/hooks/use-shops';
@@ -17,6 +18,7 @@ import { formatCurrency } from '@/lib/format';
 import { localDateString } from '@/lib/local-date';
 import { parseQuantity } from '@/lib/quantity';
 import { colors, spacing, typography } from '@/theme';
+import { showToast } from '@/components/Toast';
 
 type Line = {
   productId: string;
@@ -105,6 +107,7 @@ export default function NewCustomerReturnScreen() {
           condition: l.condition,
         })),
       });
+      showToast('Return saved as draft');
       router.replace(`/returns/${created.id}` as Href);
     } catch (err) {
       Alert.alert('Could not save', getApiErrorMessage(err));
@@ -136,11 +139,14 @@ export default function NewCustomerReturnScreen() {
             <Subtitle>{`Returned items (${lines.length})`}</Subtitle>
             {lines.map((line) => (
               <Card key={line.productId}>
-                <Muted>{line.label}</Muted>
+                <LineHeader
+                  title={line.label}
+                  onRemove={() => setLines((prev) => prev.filter((l) => l.productId !== line.productId))}
+                />
                 <View style={styles.row}>
                   <View style={styles.field}>
-                    <Muted>{`Qty (${line.uom})`}</Muted>
                     <Input
+                      label={`Quantity (${line.uom})`}
                       keyboardType="decimal-pad"
                       value={line.quantity}
                       onChangeText={(quantity) => update(line.productId, { quantity })}
@@ -148,8 +154,8 @@ export default function NewCustomerReturnScreen() {
                     />
                   </View>
                   <View style={styles.field}>
-                    <Muted>Unit price</Muted>
                     <Input
+                      label="Unit price"
                       keyboardType="decimal-pad"
                       value={line.unitPrice}
                       onChangeText={(unitPrice) => update(line.productId, { unitPrice })}
@@ -173,12 +179,6 @@ export default function NewCustomerReturnScreen() {
                     );
                   })}
                 </View>
-                <Button
-                  label="Remove"
-                  variant="secondary"
-                  size="sm"
-                  onPress={() => setLines((prev) => prev.filter((l) => l.productId !== line.productId))}
-                />
               </Card>
             ))}
             {lines.length > 0 ? <Muted style={styles.total}>{`Refund value: ${formatCurrency(total)}`}</Muted> : null}

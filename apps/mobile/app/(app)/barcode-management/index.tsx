@@ -8,6 +8,7 @@ import { ErrorState } from '@/components/ErrorState';
 import { useBarcodeList, useDeleteBarcode } from '@/hooks/use-barcodes';
 import { Screen, ListRow, EmptyState, Badge, colors } from '@/components/ui';
 import { spacing } from '@/theme';
+import { showToast } from '@/components/Toast';
 
 export default function BarcodeManagementScreen() {
   const [search, setSearch] = useState('');
@@ -33,6 +34,7 @@ export default function BarcodeManagementScreen() {
           onPress: async () => {
             try {
               await deleteBarcode.mutateAsync(item.id);
+              showToast('Barcode removed');
               refetch();
             } catch {
               Alert.alert('Error', 'Failed to delete barcode mapping.');

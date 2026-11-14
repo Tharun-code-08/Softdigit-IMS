@@ -23,6 +23,7 @@ import {
 import { getApiErrorMessage } from '@/lib/api-error';
 import { colors, spacing, typography } from '@/theme';
 import { formatCurrency } from '@/lib/format';
+import { showToast } from '@/components/Toast';
 
 const TYPE_LABELS: Record<ApprovalType, string> = {
   GOODS_RECEIPT: 'Goods receipt',
@@ -71,6 +72,7 @@ export default function ApprovalsScreen() {
         onPress: async () => {
           try {
             await approve.mutateAsync(approval.id);
+            showToast('Approved');
           } catch (err) {
             Alert.alert('Not approved', getApiErrorMessage(err, 'Could not approve this request.'));
           }
@@ -93,6 +95,7 @@ export default function ApprovalsScreen() {
     }
     try {
       await reject.mutateAsync({ id: rejecting.id, rejectionReason });
+      showToast('Rejected');
       setRejecting(null);
     } catch (err) {
       Alert.alert('Not rejected', getApiErrorMessage(err, 'Could not reject this request.'));

@@ -15,6 +15,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDate, formatMoney } from '@/lib/format';
 import { Button, Card, Muted, Screen, Title } from '@/components/ui';
 import { spacing } from '@/theme';
+import { showToast } from '@/components/Toast';
 
 export default function PurchaseOrderDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -34,8 +35,9 @@ export default function PurchaseOrderDetailScreen() {
         onPress: async () => {
           try {
             await confirmPO.mutateAsync(id);
+            showToast('Purchase order confirmed');
           } catch (err) {
-            Alert.alert('Failed', getApiErrorMessage(err));
+            Alert.alert('Not confirmed', getApiErrorMessage(err));
           }
         },
       },
@@ -52,8 +54,9 @@ export default function PurchaseOrderDetailScreen() {
         onPress: async () => {
           try {
             await cancelPO.mutateAsync(id);
+            showToast('Purchase order cancelled');
           } catch (err) {
-            Alert.alert('Failed', getApiErrorMessage(err));
+            Alert.alert('Not cancelled', getApiErrorMessage(err));
           }
         },
       },

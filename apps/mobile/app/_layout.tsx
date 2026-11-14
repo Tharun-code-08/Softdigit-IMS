@@ -8,6 +8,7 @@ import { asyncStoragePersister, queryClient } from '@/lib/query-client';
 import { useAuthStore } from '@/store/authStore';
 import { colors } from '@/theme';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { ToastHost } from '@/components/Toast';
 import { installGlobalErrorHandlers } from '@/lib/error-reporting';
 
 // Before anything renders, so errors during startup are captured too.
@@ -56,6 +57,7 @@ export default function RootLayout() {
           <Stack.Screen name="(app)" />
         </Stack>
       </ErrorBoundary>
+      <ToastHost />
     </PersistQueryClientProvider>
   );
 }

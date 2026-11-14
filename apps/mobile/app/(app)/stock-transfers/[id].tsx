@@ -12,6 +12,7 @@ import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDate } from '@/lib/format';
+import { showToast } from '@/components/Toast';
 
 export default function StockTransferDetailScreen() {
   const params = useLocalSearchParams<{ id: string | string[] }>();
@@ -37,6 +38,7 @@ export default function StockTransferDetailScreen() {
           onPress: async () => {
             try {
               await post.mutateAsync(transfer.id);
+              showToast('Transfer posted. Stock moved.');
             } catch (err) {
               Alert.alert('Not posted', getApiErrorMessage(err, 'Could not post this transfer.'));
             }

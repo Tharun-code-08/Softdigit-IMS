@@ -8,6 +8,7 @@ import { useApprovers, useCreateStocktake, type CountType } from '@/hooks/use-st
 import { useAuthStore } from '@/store/authStore';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { colors, spacing, typography } from '@/theme';
+import { showToast } from '@/components/Toast';
 
 const TYPES: { key: CountType; label: string; hint: string }[] = [
   { key: 'FULL', label: 'Full count', hint: 'Every product stocked at your shop.' },
@@ -43,6 +44,7 @@ export default function NewStockCountScreen() {
         remarks: remarks.trim() || undefined,
         counterId: user.id,
       });
+      showToast('Count started');
       router.replace(`/stock-count/${created.id}` as Href);
     } catch (err) {
       Alert.alert('Could not start', getApiErrorMessage(err));

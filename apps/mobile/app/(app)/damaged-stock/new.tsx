@@ -14,6 +14,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { localDateString } from '@/lib/local-date';
 import { parseQuantity } from '@/lib/quantity';
 import { colors, spacing, typography } from '@/theme';
+import { showToast } from '@/components/Toast';
 
 const REASONS = ['Broken', 'Expired', 'Leaking', 'Water damage', 'Other'];
 
@@ -63,6 +64,7 @@ export default function NewDamagedStockScreen() {
         reason: finalReason,
         remarks: remarks.trim() || undefined,
       });
+      showToast('Damage report saved as draft');
       router.replace(`/damaged-stock/${report.id}` as Href);
     } catch (err) {
       Alert.alert('Could not save', getApiErrorMessage(err));

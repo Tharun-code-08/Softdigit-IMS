@@ -1,12 +1,18 @@
-import { Alert, ScrollView, RefreshControl } from 'react-native';
+import { Alert, ScrollView, RefreshControl, StyleSheet, Text } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
+import { DetailSkeleton } from '@/components/DetailSkeleton';
+import { ErrorState } from '@/components/ErrorState';
 import { PermissionGate } from '@/components/PermissionGate';
 import { useGoodsIssue, usePostGoodsIssue } from '@/hooks/use-goods-issues';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { Badge, Button, Card, EmptyState, Muted, Screen, Subtitle, Title } from '@/components/ui';
+import { Button, Card, Muted, Screen, Subtitle, Title } from '@/components/ui';
+import { StatusBadge } from '@/components/StatusBadge';
+import { DetailField } from '@/components/DetailField';
+import { colors } from '@/theme';
 import { formatDate } from '@/lib/format';
+import { showToast } from '@/components/Toast';
 
 export default function GoodsIssueDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -25,9 +31,10 @@ export default function GoodsIssueDetailScreen() {
         onPress: async () => {
           try {
             await postGi.mutateAsync(id);
+            showToast('Goods issue posted. Stock updated.');
             query.refetch();
           } catch (err) {
-            Alert.alert('Failed', getApiErrorMessage(err));
+            Alert.alert('Not posted', getApiErrorMessage(err));
           }
         },
       },
@@ -39,27 +46,25 @@ export default function GoodsIssueDetailScreen() {
       <Screen>
         <ScrollView refreshControl={<RefreshControl refreshing={query.isFetching} onRefresh={() => query.refetch()} />}>
           {query.isError ? (
-            <EmptyState message={getApiErrorMessage(query.error, 'Could not load goods issue.')} />
+            <ErrorState message={getApiErrorMessage(query.error, 'Could not load goods issue.')} onRetry={() => query.refetch()} />
           ) : query.isLoading || !gi ? (
-            <EmptyState message="Loading…" />
+            <DetailSkeleton />
           ) : (
             <>
               <Title>{gi.giNumber}</Title>
-              <Badge label={gi.status} tone={gi.status === 'POSTED' ? 'success' : 'warning'} />
+              <StatusBadge status={gi.status} />
               <Card>
-                <Muted>Date: {formatDate(gi.giDate)}</Muted>
-                <Muted>Shop: {gi.shop?.shopName ?? gi.shopId}</Muted>
-                <Muted>Reason: {gi.issueReason}</Muted>
-                {gi.remarks ? <Muted>Remarks: {gi.remarks}</Muted> : null}
+                <DetailField label="Date" value={formatDate(gi.giDate)} />
+                <DetailField label="Shop" value={gi.shop?.shopName ?? gi.shopId} />
+                <DetailField label="Reason" value={gi.issueReason} />
+                {gi.remarks ? <DetailField label="Remarks" value={gi.remarks} /> : null}
               </Card>
               <Subtitle>Lines ({gi.items.length})</Subtitle>
               {gi.items.map((line) => (
                 <Card key={line.id}>
-                  <Muted>{line.product.productCode}</Muted>
+                  <Text style={styles.code}>{line.product.productCode}</Text>
                   <Muted>{line.product.description}</Muted>
-                  <Muted>
-                    Qty {line.quantity} {line.uom}
-                  </Muted>
+                  <DetailField label="Quantity" value={`${line.quantity} ${line.uom}`} />
                 </Card>
               ))}
               {gi.status === 'DRAFT' && canPost ? (
@@ -72,3 +77,7 @@ export default function GoodsIssueDetailScreen() {
     </PermissionGate>
   );
 }
+
+const styles = StyleSheet.create({
+  code: { fontSize: 15, fontWeight: '600', color: colors.text },
+});

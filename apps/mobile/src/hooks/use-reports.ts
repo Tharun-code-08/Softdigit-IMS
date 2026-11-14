@@ -128,7 +128,11 @@ export function useProfitabilityReport(shopId?: string, days = 90) {
             lossMakingProducts: 0,
             unprofitableValue: 0,
           },
-        items: Array.isArray(data?.items) ? data.items : [],
+        // The API sends marginPercentage; keep margin for older responses.
+        items: (Array.isArray(data?.items) ? data.items : []).map((item) => {
+          const raw = item as ProfitabilityItem & { marginPercentage?: number };
+          return { ...raw, margin: Number(raw.margin ?? raw.marginPercentage ?? 0) };
+        }),
       } as ProfitabilityResult;
     },
     staleTime: QUERY_STALE_TIME.lists,
