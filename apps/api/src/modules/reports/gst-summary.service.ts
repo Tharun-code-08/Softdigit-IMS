@@ -6,39 +6,45 @@ import { roundMoney } from '../../common/utils/money';
 import { assertShopScope, isShopScopedRole, shopListWhere } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 
-type Tax = { taxable: number; cgst: number; sgst: number; igst: number };
-const zero = (): Tax => ({ taxable: 0, cgst: 0, sgst: 0, igst: 0 });
+type Tax = { taxable: number; cgst: number; sgst: number; igst: number; cess: number };
+const zero = (): Tax => ({ taxable: 0, cgst: 0, sgst: 0, igst: 0, cess: 0 });
 const add = (into: Tax, t: Tax) => {
   into.taxable += t.taxable;
   into.cgst += t.cgst;
   into.sgst += t.sgst;
   into.igst += t.igst;
+  into.cess += t.cess;
 };
+/** Rounded figures; `tax` is the GST (CGST + SGST + IGST), cess is reported beside it. */
 const round = (t: Tax): Tax & { tax: number } => {
   const r = (n: number) => Number(roundMoney(new Prisma.Decimal(n)));
-  const out = { taxable: r(t.taxable), cgst: r(t.cgst), sgst: r(t.sgst), igst: r(t.igst) };
+  const out = { taxable: r(t.taxable), cgst: r(t.cgst), sgst: r(t.sgst), igst: r(t.igst), cess: r(t.cess) };
   return { ...out, tax: r(out.cgst + out.sgst + out.igst) };
 };
 
 /**
- * Split a stored sales line into taxable value and CGST/SGST/IGST the way
- * computeSalesOrderLineTotals did when the line was priced: the combined tax was
- * rounded once and CGST rounded from the taxable value, SGST taking the rest.
+ * Split a stored sales line into taxable value, CGST/SGST/IGST and cess the way
+ * computeSalesOrderLineTotals did when the line was priced: the line's tax is
+ * its GST plus its cess; the GST was rounded once and CGST rounded from the
+ * taxable value, SGST taking the rest.
  */
 export function splitLineTax(line: {
   lineValue: Prisma.Decimal.Value;
   taxAmount: Prisma.Decimal.Value;
   cgstRate: Prisma.Decimal.Value;
   igstRate: Prisma.Decimal.Value;
+  cessAmount?: Prisma.Decimal.Value;
 }): Tax {
+  const cess = new Prisma.Decimal(line.cessAmount ?? 0);
   const tax = new Prisma.Decimal(line.taxAmount);
+  const gst = tax.sub(cess);
   const taxable = new Prisma.Decimal(line.lineValue).sub(tax);
   if (new Prisma.Decimal(line.igstRate).gt(0)) {
-    return { taxable: Number(taxable), cgst: 0, sgst: 0, igst: Number(tax) };
+    return { taxable: Number(taxable), cgst: 0, sgst: 0, igst: Number(gst), cess: Number(cess) };
   }
   let cgst = roundMoney(taxable.mul(line.cgstRate).div(100));
-  if (cgst.gt(tax)) cgst = tax;
-  return { taxable: Number(taxable), cgst: Number(cgst), sgst: Number(tax.sub(cgst)), igst: 0 };
+  if (cgst.gt(gst)) cgst = gst;
+  return { taxable: Number(taxable), cgst: Number(cgst), sgst: Number(gst.sub(cgst)), igst: 0, cess: Number(cess) };
 }
 
 /**
@@ -81,6 +87,7 @@ export class GstSummaryService {
                 quantity: true,
                 lineValue: true,
                 taxAmount: true,
+                cessAmount: true,
                 cgstRate: true,
                 sgstRate: true,
                 igstRate: true,
@@ -93,7 +100,7 @@ export class GstSummaryService {
     });
     const credits = await this.prisma.creditNote.findMany({
       where: { ...shopWhere, creditDate: { gte: start, lte: end }, status: { not: CreditNoteStatus.VOID } },
-      select: { amount: true, taxableValue: true, cgstAmount: true, sgstAmount: true, igstAmount: true },
+      select: { amount: true, taxableValue: true, cgstAmount: true, sgstAmount: true, igstAmount: true, cessAmount: true },
     });
 
     const outward = zero();
@@ -121,7 +128,8 @@ export class GstSummaryService {
       let lineTax = 0;
       for (const line of lines) {
         const t = splitLineTax(line);
-        lineTax += t.cgst + t.sgst + t.igst;
+        // The header's tax amount is GST plus cess, so the lines' must be too.
+        lineTax += t.cgst + t.sgst + t.igst + t.cess;
         add(outward, t);
         add(isB2b ? b2b : b2c, t);
         const rate = Number(new Prisma.Decimal(line.cgstRate).add(line.sgstRate).add(line.igstRate));
@@ -139,13 +147,14 @@ export class GstSummaryService {
 
     const reversed = zero();
     for (const c of credits) {
-      add(reversed, { taxable: Number(c.taxableValue), cgst: Number(c.cgstAmount), sgst: Number(c.sgstAmount), igst: Number(c.igstAmount) });
+      add(reversed, { taxable: Number(c.taxableValue), cgst: Number(c.cgstAmount), sgst: Number(c.sgstAmount), igst: Number(c.igstAmount), cess: Number(c.cessAmount) });
     }
     const net: Tax = {
       taxable: outward.taxable - reversed.taxable,
       cgst: outward.cgst - reversed.cgst,
       sgst: outward.sgst - reversed.sgst,
       igst: outward.igst - reversed.igst,
+      cess: outward.cess - reversed.cess,
     };
 
     return {

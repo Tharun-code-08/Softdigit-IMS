@@ -4,7 +4,7 @@ import { billVoucherLines, buildBillLines, supplierInvoiceKey } from './supplier
 const D = (n: number) => new Prisma.Decimal(n);
 
 /** A transaction stub: the shop and supplier GSTINs decide CGST+SGST or IGST. */
-function fakeTx(shopGstin: string, supplierGstin: string | null) {
+function fakeTx(shopGstin: string, supplierGstin: string | null, hsn: { code: string; itemTaxTemplate: Record<string, unknown> }[] = []) {
   const accounts = [
     { id: 'rent', name: 'Office Rent', rootType: 'EXPENSE', accountType: 'EXPENSE_ACCOUNT', isGroup: false, isActive: true, isFrozen: false },
     { id: 'furniture', name: 'Furniture', rootType: 'ASSET', accountType: 'FIXED_ASSET', isGroup: false, isActive: true, isFrozen: false },
@@ -14,6 +14,7 @@ function fakeTx(shopGstin: string, supplierGstin: string | null) {
     shop: { findUnique: jest.fn().mockResolvedValue({ taxId: shopGstin, companyId: 'co' }) },
     supplier: { findUnique: jest.fn().mockResolvedValue({ taxId: supplierGstin }) },
     glAccount: { findMany: jest.fn(({ where }: { where: { id: { in: string[] } } }) => Promise.resolve(accounts.filter((a) => where.id.in.includes(a.id)))) },
+    hsnCode: { findMany: jest.fn().mockResolvedValue(hsn) },
   } as never;
 }
 
@@ -36,6 +37,27 @@ describe('supplier bill lines', () => {
       items: [{ description: 'Chairs', accountId: 'furniture', quantity: 4, unitCost: 2500, gstRate: 12 }],
     });
     expect(across.totals).toMatchObject({ taxableValue: D(10000), totalIgst: D(1200), totalCgst: D(0), totalValue: D(11200) });
+  });
+
+  it("takes a line's rate from its HSN code when none is given, cess included", async () => {
+    const hsn = [{ code: '8703', itemTaxTemplate: { name: 'GST 28% + cess', gstRate: D(28), cessRate: D(12), cessPerUnit: D(100) } }];
+    const { rows, totals } = await buildBillLines(fakeTx('29AAAAA0000A1Z5', '29BBBBB0000B1Z5', hsn), {
+      shopId: 's',
+      supplierId: 'v',
+      requireAccounts: true,
+      items: [
+        { description: 'Company car', accountId: 'furniture', quantity: 1, unitCost: 500000, hsnCode: '87032291' },
+        { description: 'Rent', accountId: 'rent', quantity: 1, unitCost: 10000, gstRate: 18, hsnCode: '997212' },
+      ],
+    });
+    expect(rows.map((r) => [r.gstRate.toString(), r.cgstAmount.toFixed(2), r.cessAmount.toFixed(2), r.lineValue.toFixed(2)])).toEqual([
+      ['28', '70000.00', '60100.00', '700100.00'],
+      ['18', '900.00', '0.00', '11800.00'],
+    ]);
+    expect(totals.totalCess.toFixed(2)).toBe('60100.00');
+    await expect(
+      buildBillLines(fakeTx('29AAAAA0000A1Z5', null), { shopId: 's', supplierId: 'v', requireAccounts: false, items: [{ description: 'X', quantity: 1, unitCost: 10, gstRate: 7 }] }),
+    ).rejects.toThrow(/^Line 1: Combined GST must be one of/);
   });
 
   it('refuses stock, party or money accounts, and a missing account once the books are active', async () => {
@@ -74,11 +96,12 @@ describe('supplier bill lines', () => {
       shopId: 's',
       supplierId: 'v',
       goodsReceiptId: null,
-      totalValue: D(11800),
+      totalValue: D(12300),
       varianceAmount: D(0),
       totalCgst: D(900),
       totalSgst: D(900),
       totalIgst: D(0),
+      totalCess: D(500),
       items: [{ accountId: 'rent', taxableValue: D(10000) }],
     });
     expect(standalone.map((l) => [l.key ?? l.accountId, l.amount.toFixed(2)])).toEqual([
@@ -86,7 +109,8 @@ describe('supplier bill lines', () => {
       ['input_cgst', '900.00'],
       ['input_sgst', '900.00'],
       ['input_igst', '0.00'],
-      ['creditors', '-11800.00'],
+      ['input_cess', '500.00'],
+      ['creditors', '-12300.00'],
     ]);
     expect(standalone.reduce((s, l) => s.add(l.amount), D(0)).toFixed(2)).toBe('0.00');
   });

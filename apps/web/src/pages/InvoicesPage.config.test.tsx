@@ -117,8 +117,9 @@ describe('InvoicesPage with organisation field config', () => {
     expect(mutateAsync).toHaveBeenCalledWith(
       expect.objectContaining({
         customerId: 'cu1',
+        // The GST rate is left to the server: the product's HSN rate (GST setup), else its own 18%.
         items: [
-          { productId: 'p1', description: 'Widget', quantity: 2, unitPrice: 100, gstRate: 18 },
+          { productId: 'p1', description: 'Widget', quantity: 2, unitPrice: 100 },
           { description: 'Delivery', quantity: 1, unitPrice: 50 },
         ],
       }),

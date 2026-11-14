@@ -6,7 +6,10 @@ export type InvoiceLineDraft = {
   quantity: string;
   unitPrice: string;
   discountAmount: string;
+  /** Typed only to override; blank leaves it to the server (the HSN code's rate, else the product's). */
   gstRate: string;
+  /** The picked product's own GST %, used for the estimate while gstRate is blank. */
+  productGstRate: string;
 };
 
 /** What the API takes for a line (`POST /invoices` `items`). */
@@ -20,19 +23,21 @@ export type InvoiceLinePayload = {
 };
 
 let nextKey = 1;
-export const emptyInvoiceLine = (): InvoiceLineDraft => ({ key: nextKey++, productId: '', description: '', quantity: '1', unitPrice: '', discountAmount: '', gstRate: '' });
+export const emptyInvoiceLine = (): InvoiceLineDraft => ({ key: nextKey++, productId: '', description: '', quantity: '1', unitPrice: '', discountAmount: '', gstRate: '', productGstRate: '' });
 
 const paise = (n: number) => Math.round(n * 100);
 
 /**
  * A preview of a line's amounts in paise, the way the server works them out
- * (GST on the price less discount, rounded once). The server's figures are
- * final: it also decides IGST versus CGST + SGST from the GSTINs.
+ * (GST on the price less discount, rounded once), at the rate typed or else the
+ * product's own. The server's figures are final: it may take the rate and cess
+ * from the HSN code (GST setup), and decides IGST versus CGST + SGST from the GSTINs.
  */
-export function estimateLine(line: Pick<InvoiceLineDraft, 'quantity' | 'unitPrice' | 'discountAmount' | 'gstRate'>) {
+export function estimateLine(line: Pick<InvoiceLineDraft, 'quantity' | 'unitPrice' | 'discountAmount' | 'gstRate'> & { productGstRate?: string }) {
   const quantity = Number(line.quantity) || 0;
   const taxable = Math.max(paise(quantity * (Number(line.unitPrice) || 0)) - paise(Number(line.discountAmount) || 0), 0);
-  const tax = Math.round((taxable * (Number(line.gstRate) || 0)) / 100);
+  const rate = line.gstRate.trim() !== '' ? line.gstRate : (line.productGstRate ?? '');
+  const tax = Math.round((taxable * (Number(rate) || 0)) / 100);
   return { taxable, tax, total: taxable + tax };
 }
 

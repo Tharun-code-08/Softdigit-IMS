@@ -1,8 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { resolveGstSupplyType, isInterStateSupply } from '../../common/utils/gst-supply-type';
+import { resolveGstSupplyType } from '../../common/utils/gst-supply-type';
 import { roundMoney } from '../../common/utils/money';
-import { computeSalesOrderLineTotals, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
+import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
+import { itemTaxFor, loadHsnRates } from '../accounting/tax/item-tax';
 
 export type InvoiceLineInput = {
   productId?: string;
@@ -11,8 +12,12 @@ export type InvoiceLineInput = {
   uom?: string;
   unitPrice?: number;
   discountAmount?: number;
-  /** Combined GST % (e.g. 18); defaults to the product's. */
+  /** Combined GST % (e.g. 18, 3, 0.25); defaults to the HSN code's rate, else the product's. */
   gstRate?: number;
+  /** Cess % of the taxable value; only with gstRate (otherwise the HSN code's cess applies). */
+  cessRate?: number;
+  /** Cess per unit; only with gstRate. */
+  cessPerUnit?: number;
   hsnCode?: string;
 };
 
@@ -30,16 +35,21 @@ export type InvoiceLineRow = {
   cgstAmount: Prisma.Decimal;
   sgstAmount: Prisma.Decimal;
   igstAmount: Prisma.Decimal;
+  cessRate: Prisma.Decimal;
+  cessPerUnit: Prisma.Decimal;
+  cessAmount: Prisma.Decimal;
   lineValue: Prisma.Decimal;
 };
 
 export type InvoiceTotals = {
   totalValue: Prisma.Decimal;
+  /** GST plus cess. */
   taxAmount: Prisma.Decimal;
   discountAmount: Prisma.Decimal;
   totalCgst: Prisma.Decimal;
   totalSgst: Prisma.Decimal;
   totalIgst: Prisma.Decimal;
+  totalCess: Prisma.Decimal;
 };
 
 const ZERO = new Prisma.Decimal(0);
@@ -49,21 +59,24 @@ export function totalsOf(rows: InvoiceLineRow[]): InvoiceTotals {
   const totalCgst = sum((r) => r.cgstAmount);
   const totalSgst = sum((r) => r.sgstAmount);
   const totalIgst = sum((r) => r.igstAmount);
+  const totalCess = sum((r) => r.cessAmount);
   return {
     totalValue: sum((r) => r.lineValue),
-    taxAmount: roundMoney(totalCgst.add(totalSgst).add(totalIgst)),
+    taxAmount: roundMoney(totalCgst.add(totalSgst).add(totalIgst).add(totalCess)),
     discountAmount: sum((r) => r.discountAmount),
     totalCgst,
     totalSgst,
     totalIgst,
+    totalCess,
   };
 }
 
 /**
  * An invoice's lines from what the client sent: product defaults (description,
- * unit, selling price, GST rate, HSN) where a field is left out, GST split by
- * the shop's and customer's GSTIN states, amounts computed the same way as a
- * sales order's and a POS sale's.
+ * unit, selling price, HSN) where a field is left out; the GST rate given on the
+ * line, else the HSN code's rate and cess (GST setup), else the product's rate;
+ * GST split by the shop's and customer's GSTIN states; amounts worked out the
+ * same way as a sales order's and a POS sale's.
  */
 export async function buildInvoiceLines(
   tx: Prisma.TransactionClient,
@@ -75,12 +88,15 @@ export async function buildInvoiceLines(
   ]);
   const supplyType = resolveGstSupplyType({ shopTaxId: shop?.taxId, customerTaxId: customer?.taxId });
   const productIds = [...new Set(args.items.map((i) => i.productId).filter((v): v is string => Boolean(v)))];
-  const products = productIds.length
-    ? await tx.product.findMany({
-        where: { id: { in: productIds } },
-        select: { id: true, description: true, uom: true, sellingPrice: true, gstRate: true, hsnCode: true, companyId: true, isActive: true },
-      })
-    : [];
+  const [products, hsnRates] = await Promise.all([
+    productIds.length
+      ? tx.product.findMany({
+          where: { id: { in: productIds } },
+          select: { id: true, description: true, uom: true, sellingPrice: true, gstRate: true, hsnCode: true, companyId: true, isActive: true },
+        })
+      : [],
+    loadHsnRates(tx, shop?.companyId),
+  ]);
   const productOf = new Map(products.map((p) => [p.id, p]));
 
   const rows = args.items.map((item, index): InvoiceLineRow => {
@@ -93,41 +109,58 @@ export async function buildInvoiceLines(
     if (!description) throw new BadRequestException(`${at}: give a product or a description`);
     const unitPrice = item.unitPrice ?? (product ? Number(product.sellingPrice) : undefined);
     if (unitPrice === undefined) throw new BadRequestException(`${at}: give a unit price`);
-    const gstRate = item.gstRate ?? (product ? Number(product.gstRate) : 0);
-    const gst = productGstRateToLinePercents(gstRate, supplyType);
-    const computed = computeSalesOrderLineTotals(
-      {
-        quantity: item.quantity,
-        unitPrice,
-        discountAmount: item.discountAmount ?? 0,
-        cgstRate: gst.cgstPercent,
-        sgstRate: gst.sgstPercent,
-        igstRate: gst.igstPercent,
-      },
-      supplyType,
+    if (item.gstRate === undefined && (item.cessRate !== undefined || item.cessPerUnit !== undefined)) {
+      throw new BadRequestException(`${at}: give the GST rate with the cess`);
+    }
+    const hsnCode = (item.hsnCode ?? product?.hsnCode ?? '').trim() || null;
+    const tax = itemTaxFor(hsnRates, {
+      lineRate: item.gstRate,
+      lineCessRate: item.cessRate,
+      lineCessPerUnit: item.cessPerUnit,
+      hsnCode,
+      productRate: product ? product.gstRate : undefined,
+    });
+    const gst = forLine(at, () => productGstRateToLinePercents(Number(tax.gstRate), supplyType));
+    const computed = forLine(at, () =>
+      computeSalesOrderLineTotals(
+        {
+          quantity: item.quantity,
+          unitPrice,
+          discountAmount: item.discountAmount ?? 0,
+          cgstRate: gst.cgstPercent,
+          sgstRate: gst.sgstPercent,
+          igstRate: gst.igstPercent,
+          cessRate: Number(tax.cessRate),
+          cessPerUnit: Number(tax.cessPerUnit),
+        },
+        supplyType,
+      ),
     );
     if (computed.quantity.lte(0)) throw new BadRequestException(`${at}: quantity must be more than zero`);
     return {
       lineNo: index + 1,
       productId: product?.id ?? null,
       description,
-      hsnCode: (item.hsnCode ?? product?.hsnCode ?? '').trim() || null,
+      hsnCode,
       quantity: computed.quantity,
       uom: (item.uom ?? product?.uom ?? 'NOS').trim(),
       unitPrice: computed.unitPrice,
       discountAmount: computed.discountAmount,
-      gstRate: new Prisma.Decimal(isInterStateSupply(supplyType) ? gst.igstPercent : gst.cgstPercent + gst.sgstPercent),
+      gstRate: computed.cgstRate.add(computed.sgstRate).add(computed.igstRate),
       taxableValue: computed.taxable,
       cgstAmount: computed.cgstAmount,
       sgstAmount: computed.sgstAmount,
       igstAmount: computed.igstAmount,
+      cessRate: computed.cessRate,
+      cessPerUnit: computed.cessPerUnit,
+      cessAmount: computed.cessAmount,
       lineValue: computed.lineValue,
     };
   });
   return { rows, totals: totalsOf(rows) };
 }
 
-/** An invoice's lines copied from its sales order (amounts recomputed from the order's own rates and supply type). */
+/** An invoice's lines copied from its sales order (amounts recomputed from the order's own rates, cess and supply type). */
 export async function linesFromSalesOrder(tx: Prisma.TransactionClient, salesOrderId: string): Promise<InvoiceLineRow[]> {
   const so = await tx.salesOrderHeader.findUniqueOrThrow({
     where: { id: salesOrderId },
@@ -142,6 +175,8 @@ export async function linesFromSalesOrder(tx: Prisma.TransactionClient, salesOrd
         cgstRate: Number(item.cgstRate),
         sgstRate: Number(item.sgstRate),
         igstRate: Number(item.igstRate),
+        cessRate: Number(item.cessRate),
+        cessPerUnit: Number(item.cessPerUnit),
       },
       so.gstSupplyType,
     );
@@ -154,11 +189,14 @@ export async function linesFromSalesOrder(tx: Prisma.TransactionClient, salesOrd
       uom: item.uom,
       unitPrice: computed.unitPrice,
       discountAmount: computed.discountAmount,
-      gstRate: new Prisma.Decimal(Number(item.cgstRate) + Number(item.sgstRate) + Number(item.igstRate)),
+      gstRate: new Prisma.Decimal(item.cgstRate).add(item.sgstRate).add(item.igstRate),
       taxableValue: computed.taxable,
       cgstAmount: computed.cgstAmount,
       sgstAmount: computed.sgstAmount,
       igstAmount: computed.igstAmount,
+      cessRate: computed.cessRate,
+      cessPerUnit: computed.cessPerUnit,
+      cessAmount: computed.cessAmount,
       lineValue: computed.lineValue,
     };
   });

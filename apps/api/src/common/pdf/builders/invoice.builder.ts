@@ -13,6 +13,8 @@ import {
 import { customerPartyLines, loadShopCompanyContext } from './shop-company';
 
 const MIN_ROWS = 8;
+/** A GST rate as printed: 18%, 3%, 0.25%. */
+const ratePct = (percent: number) => `${Number(percent.toFixed(3))}%`;
 
 export async function loadInvoiceForPdf(prisma: PrismaService, id: string) {
   const invoice = await prisma.invoiceHeader.findUnique({
@@ -28,6 +30,7 @@ export async function loadInvoiceForPdf(prisma: PrismaService, id: string) {
           totalCgst: true,
           totalSgst: true,
           totalIgst: true,
+          totalCess: true,
           items: {
             include: {
               product: { select: { productCode: true, description: true, hsnCode: true } },
@@ -51,8 +54,9 @@ export async function buildInvoicePdfViewModel(
   const soItems = invoice.salesOrder?.items ?? [];
   // The invoice's own lines (invoices and debit notes made with lines), else its sales order's, else its total.
   const ownLines = invoice.items.map((item) => {
-    const gst = Number(item.cgstAmount) + Number(item.sgstAmount) + Number(item.igstAmount);
-    const rate = Number(item.gstRate) > 0 ? ` (${Number(item.gstRate).toFixed(0)}%)` : '';
+    const cess = Number(item.cessAmount);
+    const gst = Number(item.cgstAmount) + Number(item.sgstAmount) + Number(item.igstAmount) + cess;
+    const rate = Number(item.gstRate) > 0 ? ` (${ratePct(Number(item.gstRate))}${cess > 0 ? ' + cess' : ''})` : cess > 0 ? ' (cess)' : '';
     return {
       code: item.product?.productCode ?? '—',
       description: [item.description, item.hsnCode ? `HSN: ${item.hsnCode}` : null].filter(Boolean).join(' | '),
@@ -67,7 +71,8 @@ export async function buildInvoicePdfViewModel(
     : soItems.length > 0
       ? soItems.map((item) => {
           const hsn = item.product?.hsnCode?.trim();
-          const taxRatePct = Number(item.taxRate) > 0 ? ` (${Number(item.taxRate).toFixed(0)}%)` : '';
+          // The order line's tax rate is a fraction (0.18 for 18%).
+          const taxRatePct = Number(item.taxRate) > 0 ? ` (${ratePct(Number(item.taxRate) * 100)}${Number(item.cessAmount) > 0 ? ' + cess' : ''})` : '';
           return {
             code: item.product?.productCode ?? item.productId.slice(0, 8),
             description: [
@@ -109,6 +114,7 @@ export async function buildInvoicePdfViewModel(
   const totalSgst = headerGst > 0 ? Number(invoice.totalSgst) : so ? Number(so.totalSgst) : 0;
   const totalIgst = headerGst > 0 ? Number(invoice.totalIgst) : so ? Number(so.totalIgst) : 0;
   const hasGstSplit = (totalCgst + totalSgst + totalIgst) > 0;
+  const totalCess = Number(invoice.totalCess) > 0 ? Number(invoice.totalCess) : so ? Number(so.totalCess) : 0;
 
   const gstSupplyType = so?.gstSupplyType ?? (totalIgst > 0 ? 'INTER_STATE' : 'INTRA_STATE');
   const placeOfSupplyLabel = gstSupplyType === 'INTER_STATE' ? 'Inter-State' : 'Intra-State';
@@ -152,6 +158,9 @@ export async function buildInvoicePdfViewModel(
         : []),
       ...(hasGstSplit && totalIgst > 0
         ? [{ label: 'IGST', value: formatDocumentCurrency(totalIgst, currency) }]
+        : []),
+      ...(hasGstSplit && totalCess > 0
+        ? [{ label: 'Cess', value: formatDocumentCurrency(totalCess, currency) }]
         : []),
       ...(!hasGstSplit
         ? [{ label: 'Tax', value: formatDocumentCurrency(tax, currency) }]

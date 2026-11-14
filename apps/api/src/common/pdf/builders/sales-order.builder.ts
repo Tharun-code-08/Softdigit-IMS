@@ -88,13 +88,15 @@ export async function buildSalesOrderPdfViewModel(
   const lines = order.items.map((item) => {
     const taxAmount = Number(item.taxAmount);
     const lineBase = Number(item.lineValue) - taxAmount;
+    // The line's tax is GST plus cess; only the GST is split across CGST/SGST/IGST.
+    const gstAmount = taxAmount - Number(item.cessAmount ?? 0);
     const cgstRate = Number(item.cgstRate ?? 0);
     const sgstRate = Number(item.sgstRate ?? 0);
     const igstRate = Number(item.igstRate ?? 0);
     const rateSum = cgstRate + sgstRate;
-    const cgstAmount = isInterState || rateSum <= 0 ? 0 : (taxAmount * cgstRate) / rateSum;
-    const sgstAmount = isInterState ? 0 : taxAmount - cgstAmount;
-    const igstAmount = isInterState ? taxAmount : 0;
+    const cgstAmount = isInterState || rateSum <= 0 ? 0 : (gstAmount * cgstRate) / rateSum;
+    const sgstAmount = isInterState ? 0 : gstAmount - cgstAmount;
+    const igstAmount = isInterState ? gstAmount : 0;
 
     return {
       description: item.product?.description ?? '—',
@@ -119,9 +121,11 @@ export async function buildSalesOrderPdfViewModel(
   const computedTotal = subtotal + tax;
   const grandTotal = storedTotal != null && storedTotal > 0 ? storedTotal : computedTotal;
 
-  const cgstTotal = Number(order.totalCgst ?? 0) || (isInterState ? 0 : tax / 2);
-  const sgstTotal = Number(order.totalSgst ?? 0) || (isInterState ? 0 : tax / 2);
-  const igstTotal = Number(order.totalIgst ?? 0) || (isInterState ? tax : 0);
+  const cessTotal = Number(order.totalCess ?? 0);
+  const gstTax = tax - cessTotal;
+  const cgstTotal = Number(order.totalCgst ?? 0) || (isInterState ? 0 : gstTax / 2);
+  const sgstTotal = Number(order.totalSgst ?? 0) || (isInterState ? 0 : gstTax / 2);
+  const igstTotal = Number(order.totalIgst ?? 0) || (isInterState ? gstTax : 0);
 
   const dominantIntra = order.items.find(
     (item) => Number(item.cgstRate) > 0 || Number(item.sgstRate) > 0,
@@ -162,6 +166,7 @@ export async function buildSalesOrderPdfViewModel(
     cgstTotal: formatDocumentAmount(cgstTotal),
     sgstTotal: formatDocumentAmount(sgstTotal),
     igstTotal: formatDocumentAmount(igstTotal),
+    cessTotal: cessTotal > 0 ? formatDocumentAmount(cessTotal) : undefined,
     cgstRateLabel: halfRate > 0 ? `CGST ${formatDocumentMoney(halfRate)}%` : 'CGST',
     sgstRateLabel: halfRate > 0 ? `SGST ${formatDocumentMoney(halfRate)}%` : 'SGST',
     igstRateLabel: igstRateDominant > 0 ? `IGST ${formatDocumentMoney(igstRateDominant)}%` : 'IGST',

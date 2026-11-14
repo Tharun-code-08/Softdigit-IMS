@@ -23,7 +23,8 @@ export async function buildCreditNotePdfViewModel(prisma: PrismaService, id: str
   });
   if (!note) throw new NotFoundException('Credit note not found');
   const ctx = await loadShopCompanyContext(prisma, note.shopId);
-  const gst = Number(note.cgstAmount) + Number(note.sgstAmount) + Number(note.igstAmount);
+  // The tax reversed: GST and cess.
+  const gst = Number(note.cgstAmount) + Number(note.sgstAmount) + Number(note.igstAmount) + Number(note.cessAmount);
 
   const lines = note.items.length
     ? note.items.map((item) => ({
@@ -31,7 +32,7 @@ export async function buildCreditNotePdfViewModel(prisma: PrismaService, id: str
         description: [item.description, item.hsnCode ? `HSN: ${item.hsnCode}` : null].filter(Boolean).join(' | '),
         qty: `${formatDocumentMoney(Number(item.quantity))} ${item.uom}`,
         unitPrice: formatDocumentCurrency(Number(item.unitPrice)),
-        extra: formatDocumentCurrency(Number(item.cgstAmount) + Number(item.sgstAmount) + Number(item.igstAmount)),
+        extra: formatDocumentCurrency(Number(item.cgstAmount) + Number(item.sgstAmount) + Number(item.igstAmount) + Number(item.cessAmount)),
         amount: formatDocumentCurrency(Number(item.lineValue)),
       }))
     : [
@@ -49,6 +50,7 @@ export async function buildCreditNotePdfViewModel(prisma: PrismaService, id: str
     { label: 'CGST', value: Number(note.cgstAmount) },
     { label: 'SGST', value: Number(note.sgstAmount) },
     { label: 'IGST', value: Number(note.igstAmount) },
+    { label: 'Cess', value: Number(note.cessAmount) },
   ].filter((t) => t.value > 0);
   const applied = Number(note.appliedAmt);
 
@@ -70,10 +72,10 @@ export async function buildCreditNotePdfViewModel(prisma: PrismaService, id: str
     ],
     lines,
     showExtraColumn: true,
-    extraColumnHeader: 'GST',
+    extraColumnHeader: 'Tax',
     padRowCount: Math.max(0, MIN_ROWS - lines.length),
     totals: [
-      { label: 'Before GST', value: formatDocumentCurrency(Number(note.taxableValue) || Number(note.amount) - gst) },
+      { label: 'Before tax', value: formatDocumentCurrency(Number(note.taxableValue) || Number(note.amount) - gst) },
       ...taxRows.map((t) => ({ label: t.label, value: formatDocumentCurrency(t.value) })),
       { label: 'Total credit', value: formatDocumentCurrency(Number(note.amount)), bold: true },
       ...(applied > 0 ? [{ label: 'Applied to invoices', value: formatDocumentCurrency(applied) }] : []),

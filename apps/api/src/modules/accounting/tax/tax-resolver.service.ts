@@ -4,12 +4,11 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { gstStateCodeFromTaxId } from '../../../common/utils/gst-supply-type';
 import { assertShopScope } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { componentsCharged, computeGst, type GstComponent } from './gst-engine';
-import { matchHsn, pickRule, supplyBetween, type TaxKind } from './tax-rule-match';
+import { componentsCharged, computeGst, type GstComponent } from '../../../common/utils/gst-engine';
+import { itemTaxFor, loadHsnRates, type ItemTax } from './item-tax';
+import { pickRule, supplyBetween, type TaxKind } from './tax-rule-match';
 
 type Db = Prisma.TransactionClient | PrismaService;
-
-export type ItemTax = { gstRate: Prisma.Decimal; cessRate: Prisma.Decimal; cessPerUnit: Prisma.Decimal; source: 'LINE' | 'HSN' | 'PRODUCT' | 'NONE'; hsnCode: string | null; rateName: string | null };
 export type PreviewLine = { productId?: string; hsnCode?: string; description?: string; quantity: number; unitPrice: number; discountAmount?: number; gstRate?: number };
 export type PreviewInput = { kind: TaxKind; shopId: string; partyId?: string; partyGstin?: string; partyStateCode?: string; lines: PreviewLine[] };
 
@@ -17,8 +16,8 @@ export type PreviewInput = { kind: TaxKind; shopId: string; partyId?: string; pa
  * Works out how a document is taxed: the registration the shop sells under,
  * in-state or out-of-state against the party's state, the rule and so the
  * template (which components, posting to which accounts), and each item's rate
- * (the line's own, else its HSN code's, else the product's). Documents start
- * calling it in 4.1b; for now it backs the tax preview.
+ * (the line's own, else its HSN code's, else the product's: the same lookup
+ * invoices, POS and supplier bills use, see item-tax.ts). It backs the tax preview.
  */
 @Injectable()
 export class TaxResolverService {
@@ -70,23 +69,16 @@ export class TaxResolverService {
     };
   }
 
-  /** An item's GST: the rate given on the line, else its HSN code's rate, else the product's own GST rate. */
+  /** An item's GST, as documents work it out: the rate given on the line, else its HSN code's rate, else the product's own. */
   async itemTaxes(db: Db, companyId: string, lines: { productId?: string; hsnCode?: string; gstRate?: number }[]): Promise<ItemTax[]> {
     const productIds = [...new Set(lines.map((l) => l.productId).filter((v): v is string => Boolean(v)))];
     const products = productIds.length ? await db.product.findMany({ where: { id: { in: productIds }, companyId }, select: { id: true, hsnCode: true, gstRate: true } }) : [];
     if (products.length !== productIds.length) throw new BadRequestException('A product is not in this company');
     const productOf = new Map(products.map((p) => [p.id, p]));
-    const hsn = await db.hsnCode.findMany({ where: { companyId }, include: { itemTaxTemplate: true } });
-    const zero = new Prisma.Decimal(0);
+    const hsnRates = await loadHsnRates(db, companyId);
     return lines.map((line) => {
       const product = line.productId ? productOf.get(line.productId) : undefined;
-      const hsnCode = line.hsnCode?.trim() || product?.hsnCode?.trim() || null;
-      if (line.gstRate !== undefined) return { gstRate: new Prisma.Decimal(line.gstRate), cessRate: zero, cessPerUnit: zero, source: 'LINE', hsnCode, rateName: null };
-      const entry = matchHsn(hsn, hsnCode);
-      const template = entry?.itemTaxTemplate?.isActive ? entry.itemTaxTemplate : null;
-      if (template) return { gstRate: template.gstRate, cessRate: template.cessRate, cessPerUnit: template.cessPerUnit, source: 'HSN', hsnCode, rateName: template.name };
-      if (product) return { gstRate: product.gstRate, cessRate: zero, cessPerUnit: zero, source: 'PRODUCT', hsnCode, rateName: null };
-      return { gstRate: zero, cessRate: zero, cessPerUnit: zero, source: 'NONE', hsnCode, rateName: null };
+      return itemTaxFor(hsnRates, { lineRate: line.gstRate, hsnCode: line.hsnCode?.trim() || product?.hsnCode, productRate: product?.gstRate });
     });
   }
 
