@@ -54,6 +54,7 @@ const importers: Record<string, () => Promise<unknown>> = {
   '/accounting/payment-entries': () => import('@/pages/accounting/PaymentEntriesPage'),
   '/accounting/payment-terms': () => import('@/pages/accounting/PaymentTermsPage'),
   '/accounting/reports/aging': () => import('@/pages/accounting/AgingPage'),
+  '/accounting/collections': () => import('@/pages/accounting/CollectionsPage'),
   '/accounting/reports/party-balances': () => import('@/pages/accounting/PartyBalancesPage'),
   '/accounting/reports/party-ledger': () => import('@/pages/accounting/PartyLedgerPage'),
   '/accounting/modes-of-payment': () => import('@/pages/accounting/ModesOfPaymentPage'),

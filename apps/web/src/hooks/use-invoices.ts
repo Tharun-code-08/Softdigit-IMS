@@ -11,6 +11,8 @@ export type Invoice = {
   status: string;
   totalValue: string | number;
   paidValue?: string | number;
+  /** Settled by credit notes; open = total − paid − credited. */
+  creditedValue?: string | number;
   dueDate?: string | null;
   remarks?: string | null;
   customer?: { customerName: string };

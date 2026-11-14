@@ -33,7 +33,11 @@ export type DocumentLayoutViewModel = {
   footerNote?: string;
   designHeader?: string;
   padRowCount: number;
+  /** Column headings; omitted, Code / Description / Qty / Unit Price / Amount. */
+  columnHeaders?: Partial<Record<'code' | 'description' | 'qty' | 'unitPrice' | 'amount', string>>;
 };
+
+const DEFAULT_HEADERS = { code: 'Code', description: 'Description', qty: 'Qty', unitPrice: 'Unit Price', amount: 'Amount' };
 
 const DOCUMENT_LAYOUT_TEMPLATE = Handlebars.compile(`<!doctype html>
 <html lang="en">
@@ -161,12 +165,12 @@ const DOCUMENT_LAYOUT_TEMPLATE = Handlebars.compile(`<!doctype html>
   <table class="lines">
     <thead>
       <tr>
-        <th>Code</th>
-        <th>Description</th>
-        <th class="num">Qty</th>
-        <th class="num">Unit Price</th>
+        <th>{{headers.code}}</th>
+        <th>{{headers.description}}</th>
+        <th class="num">{{headers.qty}}</th>
+        <th class="num">{{headers.unitPrice}}</th>
         {{#if showExtraColumn}}<th class="num">{{extraColumnHeader}}</th>{{/if}}
-        <th class="num">Amount</th>
+        <th class="num">{{headers.amount}}</th>
       </tr>
     </thead>
     <tbody>
@@ -208,6 +212,7 @@ export function buildDocumentLayoutHtml(model: DocumentLayoutViewModel): string 
   return DOCUMENT_LAYOUT_TEMPLATE({
     ...model,
     padRows,
+    headers: Object.fromEntries(Object.entries({ ...DEFAULT_HEADERS, ...model.columnHeaders }).map(([k, v]) => [k, escapeHtml(v)])),
     brandingLogoUrl: model.brandingLogoUrl,
     brandingInitials: escapeHtml(model.brandingInitials ?? ''),
     companyName: escapeHtml(model.companyName),
