@@ -26,6 +26,7 @@ function buildTx(overrides: Partial<Record<string, any>> = {}) {
       upsert: jest.fn(),
     },
     auditLog: { create: jest.fn() },
+    shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }) },
     ...overrides,
   };
 }
@@ -45,7 +46,7 @@ const subscriptions = () =>
     assertFeatureForShop: jest.fn().mockResolvedValue(undefined),
   }) as any;
 
-function makePaymentsService(prisma: any, audit = makeAudit(), numbers = makeNumbers()) {
+function makePaymentsService(prisma: any, audit = makeAudit(), numbers = makeNumbers(), outbox = makeOutbox()) {
   return new PaymentsService(
     prisma,
     audit as any,
@@ -53,8 +54,11 @@ function makePaymentsService(prisma: any, audit = makeAudit(), numbers = makeNum
     subscriptions(),
     emailNotifications(),
     mail(),
+    outbox as any,
   );
 }
+
+const makeOutbox = () => ({ emit: jest.fn().mockResolvedValue('event-1') });
 
 const emailNotifications = () =>
   ({
@@ -302,16 +306,56 @@ describe('PaymentsService.create', () => {
       },
     });
     const prisma = makePrismaWithTx(tx);
-    const service = makePaymentsService(prisma);
+    const outbox = makeOutbox();
+    const service = makePaymentsService(prisma, undefined, undefined, outbox);
 
     await service.create(adminUser, { invoiceId: 'inv-1', amount: 30 } as any);
 
     const updateArg = tx.invoiceHeader.updateMany.mock.calls[0][0];
     expect(updateArg.data.status).toBe(InvoiceStatus.PARTIALLY_PAID);
+    // Only a payment that settles the invoice in full announces invoice.paid.
+    expect(outbox.emit).not.toHaveBeenCalled();
     expect(new Prisma.Decimal(updateArg.data.paidValue).toFixed(2)).toBe('50.00');
     // The receipt is in the paid invoice's currency, not the column's USD default.
     const receipt = tx.paymentReceipt.create.mock.calls[0][0].data;
     expect(receipt.currency).toBe('AED');
     expect(receipt.fxRateUsed).toEqual(new Prisma.Decimal('22.5'));
+  });
+  it('announces invoice.paid in the same transaction when a payment settles the invoice', async () => {
+    const tx = buildTx({
+      invoiceHeader: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'inv-1',
+          invoiceNumber: 'INV-1',
+          customerId: 'cust-1',
+          shopId: 'shop-1',
+          status: InvoiceStatus.PARTIALLY_PAID,
+          totalValue: new Prisma.Decimal('100.00'),
+          paidValue: new Prisma.Decimal('60.00'),
+          creditedValue: new Prisma.Decimal('10.00'),
+          currency: 'INR',
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      paymentReceipt: {
+        create: jest.fn().mockResolvedValue({ id: 'pay-2', receiptNumber: 'RCPT-2', invoiceId: 'inv-1', amount: new Prisma.Decimal('30.00') }),
+        findUnique: jest.fn(),
+      },
+    });
+    const outbox = makeOutbox();
+    const service = makePaymentsService(makePrismaWithTx(tx), undefined, undefined, outbox);
+
+    await service.create(adminUser, { invoiceId: 'inv-1', amount: 30 } as any);
+
+    expect(tx.invoiceHeader.updateMany.mock.calls[0][0].data.status).toBe(InvoiceStatus.PAID);
+    expect(outbox.emit).toHaveBeenCalledTimes(1);
+    expect(outbox.emit).toHaveBeenCalledWith(tx, {
+      eventType: 'invoice.paid',
+      eventVersion: 1,
+      aggregateType: 'invoice',
+      aggregateId: 'inv-1',
+      companyId: 'co-1',
+      payload: { invoiceId: 'inv-1', invoiceNumber: 'INV-1', customerId: 'cust-1', paidValue: 90, totalValue: 100 },
+    });
   });
 });

@@ -187,6 +187,7 @@ function makeService() {
     emailNotifications,
     documentEmail,
     modules,
+    { emit: jest.fn() } as any,
   );
 
   return { service, prisma, tx, stock, costing, numbers, audit, returnImages, emailNotifications, documentEmail, modules };
