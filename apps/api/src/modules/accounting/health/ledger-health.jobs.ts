@@ -7,6 +7,7 @@ import { removeStaleJobSchedulers } from '../../../common/queue/job-schedulers';
 import { runJobAsCompany } from '../../../common/tenant/job-tenant';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { GlBalancesService } from '../reports/gl-balances.service';
 import { LedgerHealthService } from './ledger-health.service';
 
 export const LEDGER_HEALTH_QUEUE = 'ledger-health';
@@ -49,7 +50,10 @@ export class LedgerHealthScheduler implements OnApplicationBootstrap {
   }
 }
 
-/** Runs the health check for every company whose books are active, each as that company (RLS bounds it). */
+/**
+ * For every company whose books are active, each as that company (RLS bounds
+ * it): refreshes the balance snapshots, then runs the health check.
+ */
 @Processor(LEDGER_HEALTH_QUEUE)
 export class LedgerHealthProcessor extends WorkerHost {
   private readonly logger = new Logger(LedgerHealthProcessor.name);
@@ -57,6 +61,7 @@ export class LedgerHealthProcessor extends WorkerHost {
   constructor(
     private readonly prisma: PrismaService,
     private readonly health: LedgerHealthService,
+    private readonly balances: GlBalancesService,
   ) {
     super();
   }
@@ -69,6 +74,10 @@ export class LedgerHealthProcessor extends WorkerHost {
     const companies = await this.prisma.accountingSettings.findMany({ where: { status: AccountingBooksStatus.ACTIVE }, select: { companyId: true } });
     let issues = 0;
     for (const { companyId } of companies) {
+      // Fold the day's ledger lines into the balance snapshots the statements read; they stay exact without it, only slower.
+      await runJobAsCompany('gl-snapshots', () => companyId, () => this.balances.refresh(companyId), this.logger).catch((err: unknown) =>
+        this.logger.error(`Balance snapshot refresh failed for company ${companyId}: ${err instanceof Error ? err.message : String(err)}`),
+      );
       try {
         const run = await runJobAsCompany('ledger-health', () => companyId, () => this.health.run(companyId, 'SCHEDULED'), this.logger);
         if (run.status !== 'OK') issues++;

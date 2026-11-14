@@ -117,6 +117,18 @@ export function AccountingHomePage() {
                 <p className="font-semibold">General ledger</p>
                 <p className="text-sm text-muted-foreground">One account's postings with a running balance</p>
               </Link>
+              <Link to="/accounting/reports/profit-and-loss" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Profit and loss</p>
+                <p className="text-sm text-muted-foreground">Income less expenses, by period and shop</p>
+              </Link>
+              <Link to="/accounting/reports/balance-sheet" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Balance sheet</p>
+                <p className="text-sm text-muted-foreground">What the company owns and owes</p>
+              </Link>
+              <Link to="/accounting/reports/cash-flow" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Cash flow</p>
+                <p className="text-sm text-muted-foreground">Where cash and bank balances came from and went</p>
+              </Link>
             </div>
           )}
         </div>

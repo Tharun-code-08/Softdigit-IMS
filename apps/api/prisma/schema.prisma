@@ -525,6 +525,8 @@ model Company {
   glEntries          GlEntry[]
   journalEntries     JournalEntry[]
   ledgerHealthRuns   LedgerHealthRun[]
+  glBalanceSnapshots GlBalanceSnapshot[]
+  glSnapshotWatermark GlSnapshotWatermark?
   journalEntryItems  JournalEntryItem[]
 
   @@map("companies")
@@ -5837,7 +5839,37 @@ model GlEntry {
   @@index([companyId, accountId, postingDate])
   @@index([companyId, partyType, partyId, postingDate])
   @@index([voucherId])
+  @@index([companyId, seq])
   @@map("gl_entries")
+}
+
+/// Ledger lines summed per account, shop and month, up to the company's
+/// snapshot watermark; statements add the lines above it.
+model GlBalanceSnapshot {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  shopId    String?  @map("shop_id") @db.Uuid
+  /// First day of the month.
+  month     DateTime @db.Date
+  debit     Decimal  @default(0) @db.Decimal(18, 2)
+  credit    Decimal  @default(0) @db.Decimal(18, 2)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, month])
+  @@map("gl_balance_snapshots")
+}
+
+/// How far a company's balance snapshots reach: every ledger line with seq up to throughSeq.
+model GlSnapshotWatermark {
+  companyId  String   @id @map("company_id") @db.Uuid
+  throughSeq BigInt   @default(0) @map("through_seq")
+  builtAt    DateTime @default(now()) @map("built_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("gl_snapshot_watermarks")
 }
 
 // ---------------------------------------------------------------------------
