@@ -13,6 +13,7 @@ import { DetailField } from '@/components/DetailField';
 import { colors } from '@/theme';
 import { formatDate } from '@/lib/format';
 import { showToast } from '@/components/Toast';
+import { confirmAlert } from '@/components/ConfirmSheet';
 
 export default function GoodsIssueDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -24,7 +25,7 @@ export default function GoodsIssueDetailScreen() {
 
   function onPost() {
     if (!id) return;
-    Alert.alert('Post goods issue', 'This will deduct stock. Continue?', [
+    confirmAlert('Post goods issue', 'This will deduct stock. Continue?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Post',

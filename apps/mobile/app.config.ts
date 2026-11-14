@@ -22,7 +22,8 @@ const config: ExpoConfig = {
     backgroundColor: '#ffffff',
   },
   scheme: 'retailims',
-  userInterfaceStyle: 'light',
+  // Follows the phone's light/dark setting (expo-system-ui applies it on Android).
+  userInterfaceStyle: 'automatic',
   newArchEnabled: true,
   ios: {
     supportsTablet: true,

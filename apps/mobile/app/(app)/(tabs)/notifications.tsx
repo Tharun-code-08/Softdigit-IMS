@@ -1,17 +1,18 @@
 import { useState, useMemo } from 'react';
-import { FlatList, View, Pressable, StyleSheet, Alert } from 'react-native';
+import { FlatList, View, Pressable, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen, Card, Muted, Subtitle, Badge, Button, EmptyState } from '@/components/ui';
 import { useNotifications } from '@/hooks/use-notifications';
 import { colors, spacing, typography } from '@/theme';
 import { formatDate } from '@/lib/format';
 import { logNotificationRead, logNotificationDeleted } from '@/lib/audit-logging';
+import { confirmAlert } from '@/components/ConfirmSheet';
 
 const PRIORITY_COLORS = {
-  critical: '#ef4444',
-  high: '#f59e0b',
-  normal: '#3b82f6',
-  low: '#6b7280',
+  critical: colors.danger,
+  high: colors.warning,
+  normal: colors.info,
+  low: colors.muted,
 };
 
 type FilterType = 'all' | 'unread' | 'critical' | 'high' | 'normal';
@@ -50,7 +51,7 @@ export default function NotificationsScreen() {
   }
 
   function onDeleteNotification(id: string) {
-    Alert.alert('Delete notification', 'Remove this notification?', [
+    confirmAlert('Delete notification', 'Remove this notification?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',

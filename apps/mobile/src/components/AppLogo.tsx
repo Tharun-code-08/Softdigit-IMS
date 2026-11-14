@@ -1,6 +1,9 @@
 import Svg, { G, Path } from 'react-native-svg';
 
-const BRAND_BLUE = '#2D2BB8';
+import { colors, isDark } from '@/theme';
+
+// Brand indigo; lightened in dark mode so the mark stays visible.
+const BRAND_BLUE = isDark ? colors.primaryText : '#2D2BB8';
 // Source artwork viewBox (SD monogram + SOFT DIGITS + IMS lockup).
 const VIEW_BOX = '400 170 900 530';
 const ASPECT = 900 / 530;
@@ -44,7 +47,7 @@ export function AppLogo({ height = 48 }: { height?: number }) {
           <Path key={`m${i}`} d={d} />
         ))}
       </G>
-      <G transform={T} fill="#000000">
+      <G transform={T} fill={colors.text}>
         {WORDMARK.map((d, i) => (
           <Path key={`w${i}`} d={d} />
         ))}

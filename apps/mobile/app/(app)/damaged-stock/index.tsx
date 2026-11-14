@@ -7,7 +7,7 @@ import { ErrorState } from '@/components/ErrorState';
 import { ListFooterLoader } from '@/components/ListFooterLoader';
 import { StatusBadge } from '@/components/StatusBadge';
 import { FAB } from '@/components/FAB';
-import { EmptyState, ListRow, Screen } from '@/components/ui';
+import { EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
 import { useDamagedStockInfinite } from '@/hooks/use-stock-movements';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
@@ -49,6 +49,7 @@ export default function DamagedStockScreen() {
             renderItem={({ item }) => (
               <Link href={`/damaged-stock/${item.id}` as Href} asChild>
                 <ListRow
+                  left={<IconCircle name="warning-outline" tone="danger" size={40} />}
                   title={`${item.damageNumber} · ${item.product?.productCode ?? 'Product'}`}
                   subtitle={[
                     `${item.damagedQuantity} ${item.product?.uom ?? ''}`.trim(),

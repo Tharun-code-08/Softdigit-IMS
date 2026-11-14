@@ -4,6 +4,7 @@ import { Screen, Subtitle, Card, Muted, Button } from '@/components/ui';
 import { spacing } from '@/theme';
 import * as SecureStore from 'expo-secure-store';
 import { showToast } from '@/components/Toast';
+import { colors } from '@/theme';
 
 type NotificationPreference = {
   type: string;
@@ -151,7 +152,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.sm,
     paddingTop: spacing.md,
-    borderTopColor: '#e5e7eb',
+    borderTopColor: colors.border,
     borderTopWidth: 1,
   },
   actions: {

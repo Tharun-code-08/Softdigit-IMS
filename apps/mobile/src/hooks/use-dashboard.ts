@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
@@ -16,11 +16,17 @@ export type DashboardSummary = {
   pendingGR: number;
   pendingRFQ: number;
   pendingQuotations: number;
+  pendingSO: number;
+  /** Transactions in the prior period, for the activity trend. */
+  transactionsPriorPeriod: number;
+  /** Last six months, oldest first. */
+  monthlyMovement: Array<{ month: string; receipts: number; issues: number }>;
   lowStockProducts: Array<{
     id: string;
     productCode: string;
     description: string;
     currentStock?: number;
+    minStockLevel?: number;
   }>;
   recentGoodsIssues: Array<{
     id: string;
@@ -42,6 +48,9 @@ const EMPTY: DashboardSummary = {
   pendingGR: 0,
   pendingRFQ: 0,
   pendingQuotations: 0,
+  pendingSO: 0,
+  transactionsPriorPeriod: 0,
+  monthlyMovement: [],
   lowStockProducts: [],
   recentGoodsIssues: [],
 };
@@ -67,6 +76,16 @@ function normalizeSummary(raw: unknown): DashboardSummary {
     pendingGR: typeof kpiContext.pendingGoodsReceipts === 'number' ? kpiContext.pendingGoodsReceipts : 0,
     pendingRFQ: typeof kpiContext.pendingRFQ === 'number' ? kpiContext.pendingRFQ : 0,
     pendingQuotations: typeof kpiContext.pendingQuotations === 'number' ? kpiContext.pendingQuotations : 0,
+    pendingSO: typeof kpiContext.pendingSalesOrders === 'number' ? kpiContext.pendingSalesOrders : 0,
+    transactionsPriorPeriod:
+      typeof kpiContext.transactionsPriorPeriod === 'number' ? kpiContext.transactionsPriorPeriod : 0,
+    monthlyMovement: Array.isArray(o.monthlyMovement)
+      ? (o.monthlyMovement as Record<string, unknown>[]).map((m) => ({
+          month: String(m.month ?? ''),
+          receipts: Number(m.receipts ?? 0) || 0,
+          issues: Number(m.issues ?? 0) || 0,
+        }))
+      : [],
     lowStockProducts: Array.isArray(o.lowStockProducts)
       ? (o.lowStockProducts as DashboardSummary['lowStockProducts'])
       : [],
@@ -131,8 +150,13 @@ export function useDashboard() {
     return query.refetch();
   };
 
+  // Data restored from the offline cache may come from an older app version
+  // without newer fields; fill them with defaults so screens can rely on them.
+  const data = useMemo(() => (query.data ? { ...EMPTY, ...query.data } : undefined), [query.data]);
+
   return {
     ...query,
+    data,
     isDirty,
     onRefresh: handleRefresh,
     lastUpdated: query.dataUpdatedAt,

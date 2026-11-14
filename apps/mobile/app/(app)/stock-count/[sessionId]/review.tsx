@@ -21,6 +21,7 @@ import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { showToast } from '@/components/Toast';
 import { colors, spacing, typography } from '@/theme';
+import { confirmAlert } from '@/components/ConfirmSheet';
 
 export default function StockCountReviewScreen() {
   const params = useLocalSearchParams<{ sessionId: string | string[] }>();
@@ -68,7 +69,7 @@ export default function StockCountReviewScreen() {
       );
       return;
     }
-    Alert.alert(
+    confirmAlert(
       'Submit for approval',
       `${progress.variances} of ${progress.total} items differ from the system quantity. After submitting you can no longer change the count. Continue?`,
       [
@@ -80,7 +81,7 @@ export default function StockCountReviewScreen() {
 
   function onApprove() {
     if (!stocktake) return;
-    Alert.alert('Approve count', `Approve ${stocktake.sessionNumber} with ${progress.variances} difference${progress.variances === 1 ? '' : 's'}?`, [
+    confirmAlert('Approve count', `Approve ${stocktake.sessionNumber} with ${progress.variances} difference${progress.variances === 1 ? '' : 's'}?`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Approve', onPress: () => void run(() => approve.mutateAsync(stocktake.id), 'Not approved', 'Count approved') },
     ]);
@@ -88,7 +89,7 @@ export default function StockCountReviewScreen() {
 
   function onPost() {
     if (!stocktake) return;
-    Alert.alert(
+    confirmAlert(
       'Post adjustments',
       'This changes stock to the counted quantities and cannot be undone. Continue?',
       [
@@ -241,7 +242,7 @@ const styles = StyleSheet.create({
   variance: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.success },
   varianceOff: { color: colors.danger },
   footer: { paddingVertical: spacing.sm, gap: spacing.sm },
-  modalBackdrop: { flex: 1, justifyContent: 'center', padding: spacing.lg, backgroundColor: 'rgba(0, 0, 0, 0.5)' },
+  modalBackdrop: { flex: 1, justifyContent: 'center', padding: spacing.lg, backgroundColor: colors.overlay },
   modalCard: { backgroundColor: colors.card, borderRadius: 12, padding: spacing.lg, gap: spacing.md },
   modalActions: { flexDirection: 'row', gap: spacing.sm },
 });

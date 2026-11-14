@@ -5,7 +5,7 @@ import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { FAB } from '@/components/FAB';
-import { EmptyState, ListRow, Screen } from '@/components/ui';
+import { EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
 import { countProgress, isCountable, useStocktakes, type Stocktake } from '@/hooks/use-stock-count';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
@@ -61,6 +61,7 @@ export default function StockCountListScreen() {
               return (
                 <Link href={target(item)} asChild>
                   <ListRow
+                    left={<IconCircle name="clipboard-outline" tone="info" size={40} />}
                     title={`${item.sessionNumber} · ${TYPE_LABEL[item.countType] ?? item.countType}${
                       item.categoryFilter ? ` (${item.categoryFilter})` : ''
                     }`}

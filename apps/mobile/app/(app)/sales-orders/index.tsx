@@ -10,7 +10,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { useSalesOrdersInfinite, type SOFilters, type SalesOrderStatus } from '@/hooks/use-sales-orders';
 import { useAuthStore } from '@/store/authStore';
 import { defaultShopId } from '@/lib/shop-scope';
-import { EmptyState, ListRow, Screen } from '@/components/ui';
+import { EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { spacing } from '@/theme';
 
@@ -81,6 +81,7 @@ export default function SalesOrdersScreen() {
             renderItem={({ item }) => (
               <Link href={`/sales-orders/${item.id}`} asChild>
                 <ListRow
+                  left={<IconCircle name="cart-outline" tone="info" size={40} />}
                   title={`${item.soNumber} · ${item.customer?.customerName ?? 'Customer'}`}
                   subtitle={`${formatDate(item.orderDate)} · ${formatCurrency(item.totalValue)}`}
                   right={<StatusBadge status={item.status} />}

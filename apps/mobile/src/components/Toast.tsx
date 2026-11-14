@@ -2,7 +2,8 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors } from '@/theme';
+import { isDark } from '@/theme';
+import { haptics } from '@/lib/haptics';
 
 /**
  * Short, non-blocking confirmations ("GI-00004 posted") instead of an OK
@@ -20,6 +21,8 @@ const emit = () => listeners.forEach((l) => l());
 export function showToast(message: string, tone: ToastTone = 'success', durationMs = 2600): void {
   if (hideTimer) clearTimeout(hideTimer);
   current = { id: nextId++, message, tone };
+  if (tone === 'success') haptics.success();
+  else if (tone === 'error') haptics.error();
   emit();
   hideTimer = setTimeout(() => {
     current = null;
@@ -81,7 +84,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderRadius: 12,
-    backgroundColor: colors.text,
+    // Dark surface in both themes, lifted a little in dark mode so it stands off the page.
+    backgroundColor: isDark ? '#2B3452' : '#0F172A',
+    borderWidth: isDark ? 1 : 0,
+    borderColor: '#3A4466',
     elevation: 6,
     shadowColor: '#000',
     shadowOpacity: 0.2,

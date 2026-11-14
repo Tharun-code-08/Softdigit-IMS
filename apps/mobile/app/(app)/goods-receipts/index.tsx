@@ -10,7 +10,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { useGoodsReceiptsInfinite, type GRFilters } from '@/hooks/use-goods-receipts';
 import { useAuthStore } from '@/store/authStore';
 import { defaultShopId } from '@/lib/shop-scope';
-import { EmptyState, ListRow, Screen } from '@/components/ui';
+import { EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
 import { formatCurrency, formatDate, humanizeCode } from '@/lib/format';
 import { spacing } from '@/theme';
 
@@ -65,6 +65,7 @@ export default function GoodsReceiptsScreen() {
             renderItem={({ item }) => (
               <Link href={`/goods-receipts/${item.id}`} asChild>
                 <ListRow
+                  left={<IconCircle name="enter-outline" tone="success" size={40} />}
                   title={`${item.grNumber} · ${item.supplierName}`}
                   subtitle={`${formatDate(item.grDate)} · ${humanizeCode(item.receiptSource)} · ${formatCurrency(item.totalValue)}`}
                   right={<StatusBadge status={item.status} />}

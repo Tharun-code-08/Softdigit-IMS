@@ -9,6 +9,7 @@ import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { Button, EmptyState, Input, Muted, Subtitle } from '@/components/ui';
 import { colors, spacing, typography } from '@/theme';
+import { confirmAlert } from '@/components/ConfirmSheet';
 
 type Mode = 'menu' | 'link' | 'create';
 
@@ -85,7 +86,7 @@ export function UnknownBarcodeSheet({ barcode, policy, shopId, onClose, onResolv
 
   async function linkTo(product: Product) {
     if (!barcode) return;
-    Alert.alert('Link barcode', `Add barcode ${barcode} to ${product.description}?`, [
+    confirmAlert('Link barcode', `Add barcode ${barcode} to ${product.description}?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Link',
@@ -262,7 +263,7 @@ export function UnknownBarcodeSheet({ barcode, policy, shopId, onClose, onResolv
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  backdrop: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: colors.bg,
     borderTopLeftRadius: 16,

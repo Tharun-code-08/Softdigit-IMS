@@ -15,6 +15,7 @@ import { formatCurrency, formatDate, humanizeCode } from '@/lib/format';
 import { Button, Card, Muted, Screen, Title } from '@/components/ui';
 import { spacing } from '@/theme';
 import { showToast } from '@/components/Toast';
+import { confirmAlert } from '@/components/ConfirmSheet';
 
 export default function GoodsReceiptDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -26,7 +27,7 @@ export default function GoodsReceiptDetailScreen() {
 
   function onPost() {
     if (!id) return;
-    Alert.alert('Post Goods Receipt', 'This will add stock. Continue?', [
+    confirmAlert('Post Goods Receipt', 'This will add stock. Continue?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Post',

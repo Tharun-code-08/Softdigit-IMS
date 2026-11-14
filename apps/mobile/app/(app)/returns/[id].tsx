@@ -13,6 +13,7 @@ import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { showToast } from '@/components/Toast';
+import { confirmAlert } from '@/components/ConfirmSheet';
 
 export default function CustomerReturnDetailScreen() {
   const params = useLocalSearchParams<{ id: string | string[] }>();
@@ -25,7 +26,7 @@ export default function CustomerReturnDetailScreen() {
 
   function onPost() {
     if (!ret) return;
-    Alert.alert(
+    confirmAlert(
       'Post return',
       'This records the return, puts sellable items back into stock and credits the customer. It cannot be undone. Continue?',
       [

@@ -7,6 +7,7 @@ import { ErrorState } from '@/components/ErrorState';
 import { colors, spacing } from '@/theme';
 import { getActiveDevices, revokeDevice, logoutAllDevices, type RegisteredDevice } from '@/lib/device-info';
 import { showToast } from '@/components/Toast';
+import { confirmAlert } from '@/components/ConfirmSheet';
 
 export default function ActiveDevicesScreen() {
   const [devices, setDevices] = useState<RegisteredDevice[]>([]);
@@ -42,7 +43,7 @@ export default function ActiveDevicesScreen() {
       return;
     }
 
-    Alert.alert(
+    confirmAlert(
       'Revoke device',
       `Remove ${device.deviceName}? It stops receiving notifications for this account. To sign it out, use "Log out from all other devices".`,
       [
@@ -65,7 +66,7 @@ export default function ActiveDevicesScreen() {
   }
 
   async function onLogoutAll() {
-    Alert.alert(
+    confirmAlert(
       'Logout from all devices',
       'You will be logged out from all devices except this one. Continue?',
       [

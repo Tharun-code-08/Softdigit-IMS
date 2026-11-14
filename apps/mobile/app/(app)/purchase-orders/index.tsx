@@ -9,7 +9,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { usePurchaseOrdersInfinite, type POFilters } from '@/hooks/use-purchase-orders';
 import { useAuthStore } from '@/store/authStore';
 import { defaultShopId } from '@/lib/shop-scope';
-import { EmptyState, ListRow, Screen } from '@/components/ui';
+import { EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
 import { formatDate, formatMoney } from '@/lib/format';
 import { spacing } from '@/theme';
 
@@ -66,6 +66,7 @@ export default function PurchaseOrdersScreen() {
             renderItem={({ item }) => (
               <Link href={`/purchase-orders/${item.id}`} asChild>
                 <ListRow
+                  left={<IconCircle name="document-text-outline" tone="primary" size={40} />}
                   title={`${item.poNumber} · ${item.supplier}`}
                   subtitle={`${formatDate(item.poDate)} · ${formatMoney(item.totalValue, item.currency)}`}
                   right={<StatusBadge status={item.status} />}
