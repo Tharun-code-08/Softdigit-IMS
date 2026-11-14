@@ -47,6 +47,7 @@ const importers: Record<string, () => Promise<unknown>> = {
   '/accounting/journals': () => import('@/pages/accounting/JournalEntriesPage'),
   '/accounting/reports/trial-balance': () => import('@/pages/accounting/TrialBalancePage'),
   '/accounting/reports/general-ledger': () => import('@/pages/accounting/GeneralLedgerPage'),
+  '/accounting/opening-balances': () => import('@/pages/accounting/OpeningBalancesPage'),
   '/stock-transfers': () => import('@/pages/StockTransfersPage'),
   '/warehouse': () => import('@/pages/WarehousePage'),
   '/reports': () => import('@/pages/ReportsPage'),

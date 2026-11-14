@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
@@ -106,7 +106,14 @@ function JournalEntryForm({ entry, accounts }: { entry?: JournalEntry; accounts:
   const submit = useSubmitJournalEntry();
   const remove = useDeleteJournalEntry();
 
-  const [draft, setDraft] = useState(() => draftFrom(entry));
+  const [params] = useSearchParams();
+  const [draft, setDraft] = useState(() => {
+    const initial = draftFrom(entry);
+    // /accounting/journals/new?type=OPENING (from the opening-balance page) starts as an opening entry.
+    const type = params.get('type');
+    if (!entry && type && ENTRY_TYPES.some((t) => t.value === type)) initial.entryType = type as JournalEntryType;
+    return initial;
+  });
   const [approverId, setApproverId] = useState('');
 
   const byId = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);

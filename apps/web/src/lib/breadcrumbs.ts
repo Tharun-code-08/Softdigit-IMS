@@ -319,6 +319,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Opening, movement and closing balance of every account.',
   },
   {
+    path: '/accounting/opening-balances',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Opening balances' }],
+    subtitle: () => 'The starting position, proposed from open documents and stock.',
+  },
+  {
     path: '/accounting/reports/general-ledger',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'General ledger' }],
     subtitle: () => 'Every posting to one account, with a running balance.',

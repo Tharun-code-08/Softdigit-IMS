@@ -19,8 +19,9 @@ const FIX_LINKS: Record<string, { to: string; label: string }> = {
   default_accounts: { to: '/accounting/chart', label: 'Open the chart of accounts' },
   current_period: { to: '/accounting/fiscal-years', label: 'Open fiscal years' },
   next_fiscal_year: { to: '/accounting/fiscal-years', label: 'Open fiscal years' },
-  temporary_opening_cleared: { to: '/accounting/reports/general-ledger', label: 'Open the general ledger' },
-  opening_balances: { to: '/accounting/journals/new', label: 'New opening entry' },
+  temporary_opening_cleared: { to: '/accounting/opening-balances', label: 'Open opening balances' },
+  opening_balances: { to: '/accounting/opening-balances', label: 'Open opening balances' },
+  stock_valued: { to: '/accounting/opening-balances', label: 'Confirm unit costs' },
   pending_journals: { to: '/approvals', label: 'Open approvals' },
 };
 

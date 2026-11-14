@@ -17,6 +17,8 @@ import { AccountingReadinessService } from './core/accounting-readiness.service'
 import { AccountingStatusService } from './core/accounting-status.service';
 import { FiscalYearService } from './periods/fiscal-year.service';
 import { LedgerPostingService } from './ledger/ledger-posting.service';
+import { OpeningBalancesController } from './opening/opening-balances.controller';
+import { OpeningBalancesService } from './opening/opening-balances.service';
 
 /**
  * Accounting: chart of accounts, journals, the general ledger and financial
@@ -25,8 +27,9 @@ import { LedgerPostingService } from './ledger/ledger-posting.service';
  */
 @Module({
   imports: [PrismaModule, AuditModule, ApprovalsModule, StockModule],
-  controllers: [AccountingController, JournalEntriesController, AccountingReportsController],
+  controllers: [AccountingController, JournalEntriesController, AccountingReportsController, OpeningBalancesController],
   providers: [
+    OpeningBalancesService,
     AccountingStatusService,
     AccountingSetupService,
     AccountingReadinessService,
