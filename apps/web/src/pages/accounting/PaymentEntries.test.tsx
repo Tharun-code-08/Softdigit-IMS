@@ -32,6 +32,9 @@ vi.mock('@/hooks/accounting/use-journal-entries', async (importActual) => ({
 vi.mock('@/hooks/use-customers', () => ({ useCustomers: () => ({ data: [{ id: 'c-1', customerName: 'Ravi Stores' }] }) }));
 vi.mock('@/hooks/use-suppliers', () => ({ useSuppliers: () => ({ data: [{ id: 's-1', supplierName: 'Acme Supplies' }] }) }));
 vi.mock('@/hooks/use-shops', () => ({ useShops: () => ({ data: [] }) }));
+vi.mock('@/hooks/accounting/use-payment-terms', () => ({
+  useModesOfPayment: () => ({ data: [{ id: 'm-1', name: 'UPI', type: 'BANK', accountId: 'bank-1', isActive: true, account: { id: 'bank-1', code: '1121', name: 'HDFC' } }] }),
+}));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
 vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1', permissions: ['accounting:post', 'accounting:read'] } }) }));
@@ -39,8 +42,8 @@ vi.mock('@/lib/permissions', () => ({ hasPermission: () => true }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const docs: OutstandingDocument[] = [
-  { documentType: 'INVOICE', documentId: 'i-1', documentNumber: 'INV-1', date: '2026-10-01', shopId: 's', total: '100.00', open: '100.00' },
-  { documentType: 'INVOICE', documentId: 'i-2', documentNumber: 'INV-2', date: '2026-11-01', shopId: 's', total: '60.00', open: '60.00' },
+  { documentType: 'INVOICE', documentId: 'i-1', documentNumber: 'INV-1', date: '2026-10-01', dueDate: '2026-10-31', shopId: 's', total: '100.00', open: '100.00' },
+  { documentType: 'INVOICE', documentId: 'i-2', documentNumber: 'INV-2', date: '2026-11-01', dueDate: null, shopId: 's', total: '60.00', open: '60.00' },
 ];
 
 describe('allocation helpers', () => {

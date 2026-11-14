@@ -15,6 +15,7 @@ import {
   useCreatePaymentEntry,
   useOutstanding,
 } from '@/hooks/accounting/use-payment-entries';
+import { useModesOfPayment } from '@/hooks/accounting/use-payment-terms';
 import { useCustomers } from '@/hooks/use-customers';
 import { useShops } from '@/hooks/use-shops';
 import { useSuppliers } from '@/hooks/use-suppliers';
@@ -50,6 +51,12 @@ export function PaymentEntryNewPage() {
   const { data: status } = useAccountingStatus();
   const { data: outstanding, isLoading: loadingOpen } = useOutstanding(paymentType, partyId);
   const create = useCreatePaymentEntry();
+  // The company's modes of payment first (each posts to its own account), then the usual methods.
+  const { data: modes = [] } = useModesOfPayment({ quiet: true });
+  const methods = useMemo(() => {
+    const names = [...modes.filter((m) => m.isActive).map((m) => m.name), ...PAYMENT_METHODS];
+    return names.filter((n, i) => names.findIndex((x) => x.toLowerCase() === n.toLowerCase()) === i);
+  }, [modes]);
 
   const parties = receiving
     ? (customers.data ?? []).map((c) => ({ id: c.id, name: c.customerName }))
@@ -58,6 +65,8 @@ export function PaymentEntryNewPage() {
     () => (accounts ?? []).filter((a) => !a.isGroup && a.isActive && !a.isFrozen && (a.accountType === 'CASH' || a.accountType === 'BANK')),
     [accounts],
   );
+  const modeAccount = modes.find((m) => m.isActive && m.account && m.name.toLowerCase() === method.toLowerCase())?.account;
+  const defaultAccountLabel = modeAccount ? `${modeAccount.name} (${method}'s account)` : method.toLowerCase() === 'cash' ? 'Cash (default)' : 'First bank account (default)';
   const documents = outstanding?.documents ?? [];
   const allocations = allocationsFrom(documents, allocated);
   const total = Number(amount) || 0;
@@ -145,7 +154,7 @@ export function PaymentEntryNewPage() {
         <label className={field}>
           <span className={caption}>Method</span>
           <select aria-label="Method" className={selectClass} value={method} onChange={(e) => setMethod(e.target.value)}>
-            {PAYMENT_METHODS.map((m) => (
+            {methods.map((m) => (
               <option key={m} value={m}>
                 {m}
               </option>
@@ -155,7 +164,7 @@ export function PaymentEntryNewPage() {
         <label className={field}>
           <span className={caption}>{receiving ? 'Received into' : 'Paid from'}</span>
           <select aria-label="Account" className={selectClass} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-            <option value="">{method === 'Cash' ? 'Cash (default)' : 'First bank account (default)'}</option>
+            <option value="">{defaultAccountLabel}</option>
             {moneyAccounts.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.code} {a.name}

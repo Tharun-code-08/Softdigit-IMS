@@ -1,9 +1,12 @@
 import { Input } from '@/components/ui/input';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import type { OutstandingDocument } from '@/hooks/accounting/use-payment-entries';
+import { cn } from '@/lib/cn';
 import { formatDate } from './AccountingHomePage';
 
 const cell = 'px-3 py-1.5 text-right tabular-nums';
+/** Past due: its due date is before today. */
+const overdue = (dueDate: string | null) => Boolean(dueDate && dueDate.slice(0, 10) < new Date().toISOString().slice(0, 10));
 
 /** A party's open invoices or bills with an amount to allocate to each. */
 export function AllocationTable({
@@ -28,6 +31,7 @@ export function AllocationTable({
           <tr>
             <th className="px-3 py-2 text-left font-medium">{label}</th>
             <th className="px-3 py-2 text-left font-medium">Date</th>
+            <th className="px-3 py-2 text-left font-medium">Due</th>
             <th className="px-3 py-2 text-right font-medium">Total</th>
             <th className="px-3 py-2 text-right font-medium">Open</th>
             <th className="w-36 px-3 py-2 text-right font-medium">Allocate</th>
@@ -41,6 +45,7 @@ export function AllocationTable({
               <tr key={doc.documentId} className="border-b border-border/60 last:border-0">
                 <td className="px-3 py-1.5 font-mono text-xs">{doc.documentNumber}</td>
                 <td className="px-3 py-1.5">{formatDate(doc.date)}</td>
+                <td className={cn('px-3 py-1.5', overdue(doc.dueDate) && 'font-medium text-destructive')}>{doc.dueDate ? formatDate(doc.dueDate) : '—'}</td>
                 <td className={cell}>{formatAmount(doc.total)}</td>
                 <td className={cell}>{formatAmount(doc.open)}</td>
                 <td className="px-3 py-1">

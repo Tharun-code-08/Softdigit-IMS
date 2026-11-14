@@ -30,6 +30,10 @@ export type CreateInvoicePayload = {
   /** Only for an invoice with neither lines nor a sales order (the server checks it otherwise). */
   totalValue?: number;
   dueDate?: string;
+  /** Payment terms for the schedule; defaults to the customer's, then the company's. */
+  paymentTermsTemplateId?: string;
+  /** Go over the customer's credit limit (needs accounting:approve). */
+  overrideCreditLimit?: boolean;
   remarks?: string;
 };
 
