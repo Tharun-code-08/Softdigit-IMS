@@ -20,11 +20,47 @@ export type PaymentRequest = {
   sentAt: string;
 };
 
+export type LateFeePreviewRow = {
+  invoiceId: string;
+  invoiceNumber: string;
+  customerName: string;
+  dueDate: string | null;
+  open: string;
+  daysOverdue: number;
+  lastChargedOn: string | null;
+  eligible: boolean;
+  reason: string | null;
+  fee: string;
+};
+export type LateFeePreview = { today: string; settings: { fixed: string; annualPercent: string; graceDays: number; gstRate: string }; rows: LateFeePreviewRow[] };
+export type LateFeeCharge = {
+  id: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  customerName: string;
+  debitNoteId: string;
+  debitNoteNumber: string;
+  debitNoteStatus: string;
+  chargedOn: string;
+  daysOverdue: number;
+  openAmount: string;
+  fee: string;
+  total: string;
+};
+export type LateFeeOutcome = {
+  charged: number;
+  skipped: number;
+  failed: number;
+  results: { invoiceId: string; invoiceNumber: string | null; status: 'CHARGED' | 'SKIPPED' | 'FAILED'; detail: string | null; debitNoteNumber?: string; fee?: string; total?: string }[];
+};
+
 const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
 const keys = {
   runs: (tenant: string) => [...accountingKeys.all, 'statement-runs', tenant] as const,
   run: (tenant: string, id: string) => [...accountingKeys.all, 'statement-runs', tenant, id] as const,
   requests: (tenant: string) => [...accountingKeys.all, 'payment-requests', tenant] as const,
+  lateFeePreview: (tenant: string) => [...accountingKeys.all, 'late-fees', 'preview', tenant] as const,
+  lateFees: (tenant: string) => [...accountingKeys.all, 'late-fees', tenant] as const,
 };
 
 function useTenant() {
@@ -79,4 +115,25 @@ export async function downloadStatementPdf(customerId: string, from?: string, to
   a.download = `statement-${to || 'today'}.pdf`;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+export function useLateFeePreview() {
+  const tenant = useTenant();
+  return useQuery({ queryKey: keys.lateFeePreview(tenant), queryFn: async () => unwrap<LateFeePreview>(await api.get('/accounting/late-fees/preview')) });
+}
+
+export function useLateFees() {
+  const tenant = useTenant();
+  return useQuery({ queryKey: keys.lateFees(tenant), queryFn: async () => unwrap<LateFeeCharge[]>(await api.get('/accounting/late-fees')) });
+}
+
+export function useChargeLateFees() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (invoiceIds: string[]) => unwrap<LateFeeOutcome>(await api.post('/accounting/late-fees', { invoiceIds })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: accountingKeys.all });
+      void qc.invalidateQueries({ queryKey: ['invoices'] });
+    },
+  });
 }

@@ -6,6 +6,8 @@ import { CollectionsPage } from './CollectionsPage';
 const runMutate = vi.fn();
 const requestMutate = vi.fn();
 const cancelMutate = vi.fn();
+const chargeMutate = vi.fn();
+const settingsMutate = vi.fn();
 vi.mock('@/hooks/accounting/use-collections', () => ({
   useStatementRuns: () => ({ data: [{ id: 'run-1', periodFrom: '2026-11-01', periodTo: '2026-11-15', sent: 3, skipped: 1, failed: 0, createdAt: '2026-11-15T10:00:00Z' }] }),
   useStatementRun: (id: string | null) => ({
@@ -29,7 +31,22 @@ vi.mock('@/hooks/accounting/use-collections', () => ({
   useRequestPayment: () => ({ mutate: requestMutate, isPending: false }),
   useCancelPaymentRequest: () => ({ mutate: cancelMutate, isPending: false }),
   downloadStatementPdf: vi.fn().mockResolvedValue(undefined),
+  useLateFeePreview: () => ({
+    data: {
+      today: '2026-11-15',
+      settings: { fixed: '100.00', annualPercent: '18.00', graceDays: 7, gstRate: '18.00' },
+      rows: [
+        { invoiceId: 'i1', invoiceNumber: 'INV-1', customerName: 'Acme', dueDate: '2026-10-01', open: '10000.00', daysOverdue: 45, lastChargedOn: null, eligible: true, reason: null, fee: '321.92' },
+        { invoiceId: 'i3', invoiceNumber: 'INV-3', customerName: 'Beta', dueDate: '2026-11-12', open: '500.00', daysOverdue: 3, lastChargedOn: null, eligible: false, reason: 'Within the 7 grace days', fee: '0.00' },
+      ],
+    },
+  }),
+  useLateFees: () => ({
+    data: [{ id: 'f1', invoiceId: 'i9', invoiceNumber: 'INV-9', customerName: 'Acme', debitNoteId: 'd1', debitNoteNumber: 'DN-00001', debitNoteStatus: 'ISSUED', chargedOn: '2026-11-01', daysOverdue: 40, openAmount: '1000.00', fee: '120.00', total: '141.60' }],
+  }),
+  useChargeLateFees: () => ({ mutate: chargeMutate, isPending: false }),
 }));
+vi.mock('@/hooks/accounting/use-accounting-status', () => ({ accountingKeys: { all: ['accounting'] }, useUpdateBooksSettings:() => ({ mutate: settingsMutate, isPending: false }) }));
 vi.mock('@/hooks/use-customers', () => ({ useCustomers: () => ({ data: [{ id: 'c1', customerName: 'Acme' }] }) }));
 vi.mock('@/hooks/use-invoices', () => ({
   useInvoices: () => ({ data: [{ id: 'i1', invoiceNumber: 'INV-1', status: 'ISSUED', totalValue: '1000', paidValue: '0', customer: { customerName: 'Acme' } }] }),
@@ -76,5 +93,26 @@ describe('CollectionsPage', () => {
     expect(cancels).toHaveLength(1);
     fireEvent.click(cancels[0]);
     expect(cancelMutate).toHaveBeenCalledWith('r1', expect.anything());
+  });
+
+  it('charges late fees on the overdue invoices picked, and saves the late fee settings', () => {
+    renderPage();
+    const preview = screen.getByTestId('late-fee-preview');
+    expect(preview).toHaveTextContent('321.92 + GST');
+    expect(preview).toHaveTextContent('Within the 7 grace days');
+    // Only invoices due a fee can be picked.
+    expect(within(preview).queryByLabelText('Charge INV-3')).toBeNull();
+    const charge = screen.getByRole('button', { name: 'Charge late fees (0)' });
+    expect(charge).toBeDisabled();
+    fireEvent.click(within(preview).getByLabelText('Charge INV-1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Charge late fees (1)' }));
+    expect(chargeMutate).toHaveBeenCalledWith(['i1'], expect.anything());
+    expect(screen.getByTestId('late-fee-charges')).toHaveTextContent('DN-00001');
+
+    const settings = screen.getByTestId('late-fee-settings');
+    expect(settings).toHaveTextContent('18% a year on what is open, from 7 days after the due date; GST 18%');
+    fireEvent.change(within(settings).getByLabelText('Late fee grace days'), { target: { value: '10' } });
+    fireEvent.click(within(settings).getByRole('button', { name: 'Save' }));
+    expect(settingsMutate).toHaveBeenCalledWith({ lateFeeFixed: 100, lateFeeAnnualPercent: 18, lateFeeGraceDays: 10, lateFeeGstRate: 18 }, expect.anything());
   });
 });

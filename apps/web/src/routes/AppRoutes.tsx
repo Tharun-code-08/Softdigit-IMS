@@ -47,6 +47,7 @@ const PaymentEntryPage = lazyPage(() => import('@/pages/accounting/PaymentEntryP
 const PaymentTermsPage = lazyPage(() => import('@/pages/accounting/PaymentTermsPage'), 'PaymentTermsPage');
 const AgingPage = lazyPage(() => import('@/pages/accounting/AgingPage'), 'AgingPage');
 const CollectionsPage = lazyPage(() => import('@/pages/accounting/CollectionsPage'), 'CollectionsPage');
+const PaymentOrdersPage = lazyPage(() => import('@/pages/accounting/PaymentOrdersPage'), 'PaymentOrdersPage');
 const PartyBalancesPage = lazyPage(() => import('@/pages/accounting/PartyBalancesPage'), 'PartyBalancesPage');
 const PartyLedgerPage = lazyPage(() => import('@/pages/accounting/PartyLedgerPage'), 'PartyLedgerPage');
 const ModesOfPaymentPage = lazyPage(() => import('@/pages/accounting/ModesOfPaymentPage'), 'ModesOfPaymentPage');
@@ -555,6 +556,7 @@ export function AppRoutes() {
           <Route path="/accounting/payment-terms" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PaymentTermsPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/reports/aging" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><AgingPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/collections" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><CollectionsPage /></TrialFeatureGate></Protected>} />
+          <Route path="/accounting/payment-orders" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PaymentOrdersPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/reports/party-balances" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PartyBalancesPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/reports/party-ledger" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PartyLedgerPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/modes-of-payment" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><ModesOfPaymentPage /></TrialFeatureGate></Protected>} />

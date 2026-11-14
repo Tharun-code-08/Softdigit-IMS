@@ -33,6 +33,11 @@ import { TermsController } from './terms/terms.controller';
 import { CollectionsController } from './collections/collections.controller';
 import { CollectionsService } from './collections/collections.service';
 import { StatementsModule } from '../statements/statements.module';
+import { InvoicesModule } from '../invoices/invoices.module';
+import { LateFeesController } from './collections/late-fees.controller';
+import { LateFeesService } from './collections/late-fees.service';
+import { PaymentOrdersController } from './payment-entries/payment-orders.controller';
+import { PaymentOrdersService } from './payment-entries/payment-orders.service';
 import { TermsService } from './terms/terms.service';
 
 /**
@@ -41,7 +46,7 @@ import { TermsService } from './terms/terms.service';
  * books post nothing until a company activates them.
  */
 @Module({
-  imports: [PrismaModule, AuditModule, ApprovalsModule, StockModule, StatementsModule, AccountingPostingModule, BullModule.registerQueue({ name: LEDGER_HEALTH_QUEUE })],
+  imports: [PrismaModule, AuditModule, ApprovalsModule, StockModule, StatementsModule, InvoicesModule, AccountingPostingModule, BullModule.registerQueue({ name: LEDGER_HEALTH_QUEUE })],
   controllers: [
     AccountingController,
     JournalEntriesController,
@@ -51,11 +56,15 @@ import { TermsService } from './terms/terms.service';
     PaymentEntriesController,
     TermsController,
     CollectionsController,
+    LateFeesController,
+    PaymentOrdersController,
   ],
   providers: [
     PaymentEntryService,
     TermsService,
     CollectionsService,
+    LateFeesService,
+    PaymentOrdersService,
     PaymentEntryApprovalHandler,
     OpeningBalancesService,
     LedgerHealthService,

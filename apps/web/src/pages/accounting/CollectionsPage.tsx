@@ -1,12 +1,18 @@
-import { useState } from 'react';
+import { type ChangeEvent, useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useUpdateBooksSettings } from '@/hooks/accounting/use-accounting-status';
 import {
   downloadStatementPdf,
+  type LateFeeOutcome,
+  type LateFeePreview,
   type PaymentRequest,
   useCancelPaymentRequest,
+  useChargeLateFees,
+  useLateFeePreview,
+  useLateFees,
   usePaymentRequests,
   useRequestPayment,
   useRunStatements,
@@ -35,12 +41,15 @@ const STATUS_CLASS: Record<string, string> = {
 
 /** Getting paid: customer statements (one, or emailed to every customer) and payment requests. */
 export function CollectionsPage() {
-  const canSend = hasPermission(useAuthStore((s) => s.user), 'accounting:post');
+  const user = useAuthStore((s) => s.user);
+  const canSend = hasPermission(user, 'accounting:post');
+  const canEditSettings = hasPermission(user, 'accounting:close');
   return (
     <div className="space-y-6">
-      <PageHeader title="Statements and payment requests" description="Send customers their statements, and ask them to pay invoices" />
+      <PageHeader title="Statements and payment requests" description="Send customers their statements, ask them to pay invoices, and charge late fees" />
       <Statements canSend={canSend} />
       <PaymentRequests canSend={canSend} />
+      <LateFees canSend={canSend} canEditSettings={canEditSettings} />
     </div>
   );
 }
@@ -257,6 +266,196 @@ function PaymentRequests({ canSend }: { canSend: boolean }) {
         <p className="text-sm text-muted-foreground">No payment requests yet.</p>
       )}
     </section>
+  );
+}
+
+const lateFeeSummary = (s: LateFeePreview['settings']) => {
+  const parts = [Number(s.fixed) > 0 ? formatAmount(s.fixed) : null, Number(s.annualPercent) > 0 ? `${Number(s.annualPercent)}% a year on what is open` : null].filter(Boolean);
+  if (!parts.length) return 'No late fee is set up.';
+  return `${parts.join(' plus ')}, from ${s.graceDays} day${s.graceDays === 1 ? '' : 's'} after the due date; GST ${Number(s.gstRate)}%. At most once every 30 days per invoice.`;
+};
+
+/** Late fees: overdue invoices and their fee today; charging one makes a debit note against the invoice. */
+function LateFees({ canSend, canEditSettings }: { canSend: boolean; canEditSettings: boolean }) {
+  const { data: preview } = useLateFeePreview();
+  const { data: charges = [] } = useLateFees();
+  const charge = useChargeLateFees();
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [outcome, setOutcome] = useState<LateFeeOutcome | null>(null);
+  const due = (preview?.rows ?? []).filter((r) => r.eligible);
+  const toggle = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const allPicked = due.length > 0 && due.every((r) => picked.has(r.invoiceId));
+
+  const onCharge = () =>
+    charge.mutate([...picked], {
+      onSuccess: (r) => {
+        toast.success(`Late fees charged: ${r.charged}${r.skipped ? `, skipped: ${r.skipped}` : ''}${r.failed ? `, failed: ${r.failed}` : ''}`);
+        setOutcome(r);
+        setPicked(new Set());
+      },
+      onError: (e) => toast.error(getApiErrorMessage(e, 'Could not charge the late fees')),
+    });
+
+  return (
+    <section className="space-y-3 rounded-xl border border-border bg-card p-4" aria-labelledby="late-fees-heading">
+      <h2 id="late-fees-heading" className="font-semibold">
+        Late fees
+      </h2>
+      {preview ? (
+        canEditSettings ? (
+          <LateFeeSettings key={JSON.stringify(preview.settings)} settings={preview.settings} />
+        ) : (
+          <p className="text-sm text-muted-foreground">{lateFeeSummary(preview.settings)}</p>
+        )
+      ) : null}
+
+      {preview?.rows.length ? (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[44rem] text-sm" data-testid="late-fee-preview">
+            <thead className="border-b border-border text-left text-xs text-muted-foreground">
+              <tr>
+                <th className="w-8 py-2 pr-2">
+                  {canSend ? (
+                    <input
+                      type="checkbox"
+                      aria-label="Pick every invoice due a late fee"
+                      checked={allPicked}
+                      disabled={!due.length}
+                      onChange={() => setPicked(allPicked ? new Set() : new Set(due.map((r) => r.invoiceId)))}
+                    />
+                  ) : null}
+                </th>
+                <th className="py-2 pr-3 font-medium">Invoice</th>
+                <th className="py-2 pr-3 font-medium">Customer</th>
+                <th className="py-2 pr-3 font-medium">Due</th>
+                <th className="py-2 pr-3 text-right font-medium">Days overdue</th>
+                <th className="py-2 pr-3 text-right font-medium">Open</th>
+                <th className="py-2 pr-3 font-medium">Late fee today</th>
+              </tr>
+            </thead>
+            <tbody>
+              {preview.rows.map((r) => (
+                <tr key={r.invoiceId} className="border-b border-border/60 last:border-0">
+                  <td className="py-1.5 pr-2">
+                    {canSend && r.eligible ? <input type="checkbox" aria-label={`Charge ${r.invoiceNumber}`} checked={picked.has(r.invoiceId)} onChange={() => toggle(r.invoiceId)} /> : null}
+                  </td>
+                  <td className="py-1.5 pr-3 font-mono text-xs">{r.invoiceNumber}</td>
+                  <td className="py-1.5 pr-3">{r.customerName}</td>
+                  <td className="py-1.5 pr-3">{r.dueDate ? formatDate(r.dueDate) : '—'}</td>
+                  <td className="py-1.5 pr-3 text-right tabular-nums">{r.daysOverdue}</td>
+                  <td className="py-1.5 pr-3 text-right tabular-nums">{formatAmount(r.open)}</td>
+                  <td className={cn('py-1.5 pr-3', !r.eligible && 'text-muted-foreground')}>{r.eligible ? <span className="tabular-nums">{formatAmount(r.fee)} + GST</span> : r.reason}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">No overdue invoices.</p>
+      )}
+      {canSend && due.length ? (
+        <Button onClick={onCharge} disabled={!picked.size || charge.isPending}>
+          {charge.isPending ? 'Charging…' : `Charge late fees (${picked.size})`}
+        </Button>
+      ) : null}
+      {outcome && outcome.results.some((r) => r.status !== 'CHARGED') ? (
+        <ul className="space-y-1 text-sm" data-testid="late-fee-outcome">
+          {outcome.results
+            .filter((r) => r.status !== 'CHARGED')
+            .map((r) => (
+              <li key={r.invoiceId} className={STATUS_CLASS[r.status]}>
+                {r.invoiceNumber ?? r.invoiceId}: {r.status === 'SKIPPED' ? 'skipped' : 'failed'} — {r.detail}
+              </li>
+            ))}
+        </ul>
+      ) : null}
+
+      {charges.length ? (
+        <div className="overflow-x-auto">
+          <h3 className="mb-1 text-sm font-medium">Charged</h3>
+          <table className="w-full min-w-[40rem] text-sm" data-testid="late-fee-charges">
+            <thead className="border-b border-border text-left text-xs text-muted-foreground">
+              <tr>
+                <th className="py-2 pr-3 font-medium">Charged on</th>
+                <th className="py-2 pr-3 font-medium">Invoice</th>
+                <th className="py-2 pr-3 font-medium">Debit note</th>
+                <th className="py-2 pr-3 text-right font-medium">Days overdue</th>
+                <th className="py-2 pr-3 text-right font-medium">Fee</th>
+                <th className="py-2 pr-3 text-right font-medium">With GST</th>
+              </tr>
+            </thead>
+            <tbody>
+              {charges.map((c) => (
+                <tr key={c.id} className="border-b border-border/60 last:border-0">
+                  <td className="py-1.5 pr-3">{formatDate(c.chargedOn)}</td>
+                  <td className="py-1.5 pr-3">
+                    <span className="font-mono text-xs">{c.invoiceNumber}</span> <span className="text-muted-foreground">{c.customerName}</span>
+                  </td>
+                  <td className="py-1.5 pr-3 font-mono text-xs">
+                    {c.debitNoteNumber}
+                    {c.debitNoteStatus === 'VOID' ? <span className="ml-1 font-sans text-muted-foreground">(void)</span> : null}
+                  </td>
+                  <td className="py-1.5 pr-3 text-right tabular-nums">{c.daysOverdue}</td>
+                  <td className="py-1.5 pr-3 text-right tabular-nums">{formatAmount(c.fee)}</td>
+                  <td className="py-1.5 pr-3 text-right tabular-nums">{formatAmount(c.total)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+const numberInput = (value: string) => String(Number(value));
+
+function LateFeeSettings({ settings }: { settings: LateFeePreview['settings'] }) {
+  const [fixed, setFixed] = useState(numberInput(settings.fixed));
+  const [percent, setPercent] = useState(numberInput(settings.annualPercent));
+  const [grace, setGrace] = useState(String(settings.graceDays));
+  const [gst, setGst] = useState(numberInput(settings.gstRate));
+  const update = useUpdateBooksSettings();
+  const invalid =
+    [fixed, percent, grace, gst].some((v) => v.trim() === '' || Number.isNaN(Number(v))) || Number(percent) > 100 || Number(gst) > 28 || Number(grace) > 365 || !Number.isInteger(Number(grace));
+  const changed = fixed !== numberInput(settings.fixed) || percent !== numberInput(settings.annualPercent) || grace !== String(settings.graceDays) || gst !== numberInput(settings.gstRate);
+  const digits = (set: (v: string) => void) => (e: ChangeEvent<HTMLInputElement>) => set(e.target.value.replace(/[^0-9.]/g, ''));
+  const save = () =>
+    update.mutate(
+      { lateFeeFixed: Number(fixed), lateFeeAnnualPercent: Number(percent), lateFeeGraceDays: Number(grace), lateFeeGstRate: Number(gst) },
+      { onSuccess: () => toast.success('Late fee saved'), onError: (e) => toast.error(getApiErrorMessage(e, 'Could not save the late fee')) },
+    );
+  return (
+    <div className="space-y-2" data-testid="late-fee-settings">
+      <p className="text-sm text-muted-foreground">{lateFeeSummary(settings)}</p>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="space-y-1 text-sm">
+          <span className={caption}>Fixed fee</span>
+          <Input aria-label="Late fee fixed amount" inputMode="decimal" className="w-28" value={fixed} onChange={digits(setFixed)} />
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className={caption}>Interest (% a year)</span>
+          <Input aria-label="Late fee yearly interest" inputMode="decimal" className="w-28" value={percent} onChange={digits(setPercent)} />
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className={caption}>Grace days</span>
+          <Input aria-label="Late fee grace days" inputMode="numeric" className="w-24" value={grace} onChange={digits(setGrace)} />
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className={caption}>GST %</span>
+          <Input aria-label="Late fee GST rate" inputMode="decimal" className="w-24" value={gst} onChange={digits(setGst)} />
+        </label>
+        <Button size="sm" variant="outline" onClick={save} disabled={!changed || invalid || update.isPending}>
+          {update.isPending ? 'Saving…' : 'Save'}
+        </Button>
+      </div>
+    </div>
   );
 }
 

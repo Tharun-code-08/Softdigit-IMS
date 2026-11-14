@@ -134,77 +134,80 @@ export class PaymentEntryService {
   // ---------------------------------------------------------------- writes
 
   async create(user: RequestUser, companyId: string, dto: CreatePaymentEntryDto): Promise<PaymentEntryView> {
-    return this.run(async (tx) => {
-      const settings = await assertBooksActive(tx, companyId);
-      const partyType = partyTypeFor(dto.paymentType);
-      const party = await this.party(tx, companyId, dto.paymentType, dto.partyId);
-      const shopId = dto.shopId ?? party.shopId ?? user.shopId;
-      if (!shopId) throw new BadRequestException('Choose the shop the money was received or paid at');
-      const shop = await tx.shop.findFirst({ where: { id: shopId, companyId }, select: { id: true } });
-      if (!shop) throw new BadRequestException('Shop not found in this company');
-      assertShopScope(user, shopId);
+    return this.run(async (tx) => this.view(tx, companyId, (await this.createInTx(tx, user, companyId, dto)).id));
+  }
 
-      const amount = new Prisma.Decimal(dto.amount).toDecimalPlaces(2);
-      const accountId = await this.moneyAccount(tx, companyId, shopId, dto.method, dto.accountId);
-      const postingDate = dto.postingDate ? dateOnly(dto.postingDate) : await this.today(tx, companyId);
-      const requested = checkAllocations(dto.paymentType, amount, dto.allocations ?? []);
-      // Check the documents now, so a bad allocation fails before anything is saved (re-checked when applied).
-      for (const r of requested) await this.loadDocument(tx, companyId, dto.paymentType, dto.partyId, r, user);
+  /** Make (and, below the approval threshold, post and allocate) a payment entry inside the caller's transaction. */
+  async createInTx(tx: Prisma.TransactionClient, user: RequestUser, companyId: string, dto: CreatePaymentEntryDto): Promise<{ id: string; entryNumber: string; status: PaymentEntryStatus }> {
+    const settings = await assertBooksActive(tx, companyId);
+    const partyType = partyTypeFor(dto.paymentType);
+    const party = await this.party(tx, companyId, dto.paymentType, dto.partyId);
+    const shopId = dto.shopId ?? party.shopId ?? user.shopId;
+    if (!shopId) throw new BadRequestException('Choose the shop the money was received or paid at');
+    const shop = await tx.shop.findFirst({ where: { id: shopId, companyId }, select: { id: true } });
+    if (!shop) throw new BadRequestException('Shop not found in this company');
+    assertShopScope(user, shopId);
 
-      const threshold = settings.paymentApprovalThreshold;
-      const needsApproval = Boolean(threshold && amount.gte(threshold));
-      if (needsApproval) {
-        if (!dto.approverId) throw new BadRequestException(`Payments of ${threshold!.toFixed(2)} or more need an approver`);
-        await assertCanApprove(tx, companyId, dto.approverId, user.id);
-      }
+    const amount = new Prisma.Decimal(dto.amount).toDecimalPlaces(2);
+    const accountId = await this.moneyAccount(tx, companyId, shopId, dto.method, dto.accountId);
+    const postingDate = dto.postingDate ? dateOnly(dto.postingDate) : await this.today(tx, companyId);
+    const requested = checkAllocations(dto.paymentType, amount, dto.allocations ?? []);
+    // Check the documents now, so a bad allocation fails before anything is saved (re-checked when applied).
+    for (const r of requested) await this.loadDocument(tx, companyId, dto.paymentType, dto.partyId, r, user);
 
-      const entry = await tx.paymentEntry.create({
+    const threshold = settings.paymentApprovalThreshold;
+    const needsApproval = Boolean(threshold && amount.gte(threshold));
+    if (needsApproval) {
+      if (!dto.approverId) throw new BadRequestException(`Payments of ${threshold!.toFixed(2)} or more need an approver`);
+      await assertCanApprove(tx, companyId, dto.approverId, user.id);
+    }
+
+    const entry = await tx.paymentEntry.create({
+      data: {
+        companyId,
+        shopId,
+        entryNumber: await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'PE', date: postingDate }),
+        paymentType: dto.paymentType,
+        partyType,
+        partyId: dto.partyId,
+        postingDate,
+        method: dto.method.trim(),
+        accountId,
+        amount,
+        reference: dto.reference?.trim() || null,
+        remarks: dto.remarks?.trim() || null,
+        status: needsApproval ? PaymentEntryStatus.PENDING_APPROVAL : PaymentEntryStatus.SUBMITTED,
+        requestedAllocations: needsApproval ? (requested.map((r) => ({ ...r, amount: r.amount.toFixed(2) })) as Prisma.InputJsonValue) : Prisma.DbNull,
+        approverId: needsApproval ? dto.approverId : null,
+        createdById: user.id,
+        updatedById: user.id,
+      },
+    });
+
+    if (needsApproval) {
+      const approval = await tx.approvalRequest.create({
         data: {
           companyId,
-          shopId,
-          entryNumber: await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'PE', date: postingDate }),
-          paymentType: dto.paymentType,
-          partyType,
-          partyId: dto.partyId,
-          postingDate,
-          method: dto.method.trim(),
-          accountId,
+          requestedBy: user.id,
+          assignedTo: dto.approverId!,
+          approvalType: ApprovalType.PAYMENT_ENTRY,
+          referenceId: entry.id,
+          documentNumber: entry.entryNumber,
           amount,
-          reference: dto.reference?.trim() || null,
-          remarks: dto.remarks?.trim() || null,
-          status: needsApproval ? PaymentEntryStatus.PENDING_APPROVAL : PaymentEntryStatus.SUBMITTED,
-          requestedAllocations: needsApproval ? (requested.map((r) => ({ ...r, amount: r.amount.toFixed(2) })) as Prisma.InputJsonValue) : Prisma.DbNull,
-          approverId: needsApproval ? dto.approverId : null,
-          createdById: user.id,
-          updatedById: user.id,
+          description: `Payment entry ${entry.entryNumber}: ${dto.paymentType === PaymentEntryType.RECEIVE ? 'received from' : 'paid to'} ${party.name}`,
+          status: ApprovalStatus.PENDING,
         },
       });
-
-      if (needsApproval) {
-        const approval = await tx.approvalRequest.create({
-          data: {
-            companyId,
-            requestedBy: user.id,
-            assignedTo: dto.approverId!,
-            approvalType: ApprovalType.PAYMENT_ENTRY,
-            referenceId: entry.id,
-            documentNumber: entry.entryNumber,
-            amount,
-            description: `Payment entry ${entry.entryNumber}: ${dto.paymentType === PaymentEntryType.RECEIVE ? 'received from' : 'paid to'} ${party.name}`,
-            status: ApprovalStatus.PENDING,
-          },
-        });
-        await tx.paymentEntry.update({ where: { id: entry.id }, data: { approvalId: approval.id } });
-      } else {
-        await this.postAndAllocate(tx, entry, party.name, requested, user.id, user);
-      }
-      await this.audit.logTenant(
-        user,
-        { action: AuditAction.CREATE, entityType: 'PAYMENT_ENTRY', entityId: entry.id, newValues: { entryNumber: entry.entryNumber, amount: amount.toFixed(2), status: entry.status } },
-        tx,
-      );
-      return this.view(tx, companyId, entry.id);
-    });
+      await tx.paymentEntry.update({ where: { id: entry.id }, data: { approvalId: approval.id } });
+    } else {
+      await this.postAndAllocate(tx, entry, party.name, requested, user.id, user);
+    }
+    await this.audit.logTenant(
+      user,
+      { action: AuditAction.CREATE, entityType: 'PAYMENT_ENTRY', entityId: entry.id, newValues: { entryNumber: entry.entryNumber, amount: amount.toFixed(2), status: entry.status } },
+      tx,
+    );
+    return { id: entry.id, entryNumber: entry.entryNumber, status: entry.status };
   }
 
   /** Allocate (more of) a posted entry to invoices or bills: payment reconciliation. */

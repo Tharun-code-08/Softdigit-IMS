@@ -30,6 +30,8 @@ export type AccountingStatus = {
   overBillingPercent: string;
   /** Default aging report buckets, in days. */
   agingBuckets: number[];
+  /** Late fee: fixed charge, yearly interest %, grace days after the due date, GST %. */
+  lateFee: { fixed: string; annualPercent: string; graceDays: number; gstRate: string };
   /** The first day the books cover, once they are active. */
   booksStartDate: string | null;
   pan: string | null;
@@ -70,6 +72,12 @@ export class AccountingStatusService {
       defaultSupplierTermsId: settings?.defaultSupplierTermsId ?? null,
       overBillingPercent: settings?.overBillingPercent?.toFixed(2) ?? '0.00',
       agingBuckets: settings?.agingBuckets?.length ? settings.agingBuckets : [30, 60, 90, 120],
+      lateFee: {
+        fixed: settings?.lateFeeFixed?.toFixed(2) ?? '0.00',
+        annualPercent: settings?.lateFeeAnnualPercent?.toFixed(2) ?? '0.00',
+        graceDays: settings?.lateFeeGraceDays ?? 0,
+        gstRate: settings?.lateFeeGstRate?.toFixed(2) ?? '18.00',
+      },
       booksStartDate: settings?.booksStartDate ? settings.booksStartDate.toISOString().slice(0, 10) : null,
       pan: settings?.pan ?? null,
       counts: { accounts, fiscalYears, costCenters },

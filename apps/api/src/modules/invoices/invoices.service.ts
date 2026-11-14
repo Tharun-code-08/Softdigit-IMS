@@ -92,7 +92,15 @@ export class InvoicesService {
     return { data: items, meta };
   }
 
-  async create(user: RequestUser, dto: CreateInvoiceDto) {
+  /**
+   * `internal` is for other services, never the HTTP body: skip the credit limit (a late fee on debt already
+   * owed), and run more work in the same transaction once the invoice is posted (it rolls back with it).
+   */
+  async create(
+    user: RequestUser,
+    dto: CreateInvoiceDto,
+    internal?: { skipCreditLimit?: boolean; afterCreate?: (tx: Prisma.TransactionClient, invoice: { id: string; invoiceNumber: string; totalValue: Prisma.Decimal }) => Promise<void> },
+  ) {
     const shopId = dto.shopId ?? user.shopId;
     if (!shopId) throw new BadRequestException('shopId is required');
     assertShopScope(user, shopId);
@@ -209,13 +217,15 @@ export class InvoicesService {
       }
       const amounts = totals ?? { totalValue: clientTotal! };
       // Books active: refused if it takes the customer past their credit limit (unless an approver overrides).
-      const credit = await this.terms.assertWithinCreditLimit(tx, {
-        shopId,
-        customerId: dto.customerId,
-        amount: amounts.totalValue,
-        override: dto.overrideCreditLimit,
-        user,
-      });
+      const credit = internal?.skipCreditLimit
+        ? { overridden: false }
+        : await this.terms.assertWithinCreditLimit(tx, {
+            shopId,
+            customerId: dto.customerId,
+            amount: amounts.totalValue,
+            override: dto.overrideCreditLimit,
+            user,
+          });
 
       const invoiceNumber =
         dto.invoiceNumber?.trim() ||
@@ -279,6 +289,7 @@ export class InvoicesService {
         createdById: user.id,
         lines: async () => invoiceLines(invoice, await invoiceGst(tx, invoice)),
       });
+      if (internal?.afterCreate) await internal.afterCreate(tx, invoice);
 
       await this.audit.logTenant(
         user,

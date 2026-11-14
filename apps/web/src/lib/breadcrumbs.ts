@@ -366,7 +366,12 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
   {
     path: '/accounting/collections',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Statements and payment requests' }],
-    subtitle: () => 'Send statements and ask customers to pay.',
+    subtitle: () => 'Send statements, ask customers to pay, and charge late fees.',
+  },
+  {
+    path: '/accounting/payment-orders',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Payment orders' }],
+    subtitle: () => 'Pay several supplier bills in one go.',
   },
   {
     path: '/accounting/reports/aging',
