@@ -56,5 +56,128 @@
         "enabled": false
       }
     }
+  },
+  "catalog": {
+    "businessTypes": [
+      "Distributor",
+      "Stockist",
+      "Trading company"
+    ],
+    "categories": [
+      "Fast-moving goods",
+      "Bulk staples",
+      "Packaging",
+      "Industrial supplies"
+    ],
+    "units": [
+      "PCS",
+      "NOS",
+      "BOX",
+      "PKT",
+      "SET",
+      "CTN",
+      "BAG",
+      "KG",
+      "TON",
+      "LTR"
+    ],
+    "tax": {
+      "regime": "GST",
+      "defaultRate": 18,
+      "rates": [
+        0,
+        0.25,
+        3,
+        5,
+        12,
+        18,
+        28,
+        40
+      ]
+    },
+    "numbering": {
+      "INV": {
+        "prefix": "WINV",
+        "restartPeriod": "YEARLY"
+      },
+      "SO": {
+        "prefix": "SO",
+        "restartPeriod": "YEARLY"
+      },
+      "PO": {
+        "prefix": "PO",
+        "restartPeriod": "YEARLY"
+      }
+    },
+    "paymentMethods": [
+      "Bank transfer",
+      "Cheque",
+      "UPI",
+      "Credit"
+    ],
+    "importFormats": {
+      "PRODUCTS": [
+        "sku",
+        "name",
+        "category",
+        "brand",
+        "unit",
+        "barcode",
+        "purchasePrice",
+        "sellingPrice",
+        "taxRate",
+        "hsnCode",
+        "reorderLevel"
+      ],
+      "SUPPLIERS": [
+        "code",
+        "name",
+        "contactPerson",
+        "email",
+        "phone",
+        "street",
+        "city",
+        "state",
+        "postalCode",
+        "taxId",
+        "paymentTerms"
+      ],
+      "CUSTOMERS": [
+        "code",
+        "name",
+        "email",
+        "phone",
+        "street",
+        "city",
+        "state",
+        "postalCode",
+        "taxId",
+        "creditLimit",
+        "paymentTerms"
+      ],
+      "OPENING_STOCK": [
+        "sku",
+        "store",
+        "quantity",
+        "unitCost",
+        "effectiveDate"
+      ],
+      "OPENING_BALANCES": [
+        "accountType",
+        "account",
+        "debit",
+        "credit",
+        "date",
+        "memo"
+      ]
+    },
+    "requiredModules": [
+      "products",
+      "suppliers",
+      "customers",
+      "purchase-orders",
+      "sales",
+      "invoices"
+    ]
   }
 }

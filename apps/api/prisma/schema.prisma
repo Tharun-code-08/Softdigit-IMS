@@ -179,6 +179,20 @@ enum AuditAction {
   SYNC_CREATED
   SYNC_UPDATED
   SYNC_DELETED
+
+  // Tenant onboarding and data imports (E21)
+  IMPORT_UPLOADED
+  IMPORT_MAPPED
+  IMPORT_VALIDATED
+  IMPORT_CONFIRMED
+  IMPORT_COMPLETED
+  IMPORT_FAILED
+  IMPORT_CANCELLED
+  IMPORT_ROLLED_BACK
+  TEMPLATE_INSTALLED
+  TEMPLATE_PUBLISHED
+  ONBOARDING_UPDATED
+  ONBOARDING_COMPLETED
 }
 
 enum SupportSessionStatus {
@@ -492,6 +506,14 @@ model Company {
   integrationSyncs     IntegrationSync[]
   integrationLinks     IntegrationLink[]
   supportSessionActions SupportSessionAction[]
+
+  // Tenant onboarding and initial data migration (E21)
+  onboarding             TenantOnboarding?
+  tenantTemplateInstallations TenantTemplateInstallation[]
+  importJobs             ImportJob[]
+  importMappingProfiles  ImportMappingProfile[]
+  importQuotaUsage       ImportQuotaUsage[]
+  openingBalanceJournals OpeningBalanceJournal[]
 
   // Accounting (books)
   accountingSettings AccountingSettings?
@@ -852,6 +874,7 @@ model Shop {
 
   // Enterprise Configuration
   tenantModuleConfigs TenantModuleConfig[]
+  openingBalanceJournals OpeningBalanceJournal[]
 
   costCenters CostCenter[]
   glEntries   GlEntry[]
@@ -1671,6 +1694,7 @@ model Supplier {
   productBarcodes    ProductBarcode[]
   legacyContacts     SupplierContact[]
   legacyBankAccounts SupplierBankAccount[]
+  openingBalanceLines OpeningBalanceLine[]
 
   @@unique([companyId, supplierCode])
   @@index([companyId])
@@ -2561,6 +2585,10 @@ model Customer {
   state        String?
   postalCode   String?  @map("postal_code")
   country      String?
+  /// Delivery address when it differs from the billing address (E21 customer import).
+  shippingAddress String?  @map("shipping_address")
+  creditLimit     Decimal? @map("credit_limit") @db.Decimal(14, 2)
+  paymentTerms    String?  @map("payment_terms")
   shopId       String   @map("shop_id") @db.Uuid
   isActive     Boolean  @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -2574,6 +2602,7 @@ model Customer {
   invoices        InvoiceHeader[]
   customerReturns CustomerReturn[]
   creditNotes     CreditNote[]
+  openingBalanceLines OpeningBalanceLine[]
 
   @@unique([shopId, customerCode])
   @@index([shopId, customerName])
@@ -5864,4 +5893,393 @@ model JournalEntryItem {
 
   @@unique([entryId, lineNo])
   @@map("journal_entry_items")
+}
+
+// ---------------------------------------------------------------------------
+// E21: tenant onboarding, industry templates and recoverable data imports.
+// Every table is tenant data with forced RLS on company_id (see the migration).
+// ---------------------------------------------------------------------------
+
+enum OnboardingStatus {
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum OnboardingTaskStatus {
+  PENDING
+  COMPLETED
+  SKIPPED
+}
+
+enum TemplateInstallStatus {
+  /// Loaded into the config drafts; nothing is live yet.
+  DRAFTED
+  /// Published as a config version.
+  PUBLISHED
+  /// Replaced by a later install before it was published.
+  SUPERSEDED
+}
+
+enum ImportDomain {
+  PRODUCTS
+  SUPPLIERS
+  CUSTOMERS
+  OPENING_STOCK
+  OPENING_BALANCES
+}
+
+enum ImportStatus {
+  DRAFT
+  UPLOADED
+  MAPPING_REQUIRED
+  VALIDATING
+  VALIDATION_FAILED
+  READY_TO_IMPORT
+  IMPORTING
+  COMPLETED
+  COMPLETED_WITH_WARNINGS
+  FAILED
+  ROLLBACK_PENDING
+  ROLLED_BACK
+  CANCELLED
+}
+
+enum ImportRowStatus {
+  PENDING
+  VALID
+  INVALID
+  DUPLICATE
+  COMMITTED
+  SKIPPED
+}
+
+enum ImportIssueSeverity {
+  CRITICAL
+  ERROR
+  WARNING
+  INFO
+}
+
+enum OpeningBalanceAccountType {
+  CUSTOMER_RECEIVABLE
+  SUPPLIER_PAYABLE
+  CASH
+  BANK
+  OTHER_ASSET
+  OTHER_LIABILITY
+  OPENING_BALANCE_EQUITY
+}
+
+/// One onboarding session per company. The business profile is the record of
+/// what the tenant told us during setup; regional fields are also applied to
+/// tenant_regional_settings.
+model TenantOnboarding {
+  companyId       String           @id @map("company_id") @db.Uuid
+  status          OnboardingStatus @default(IN_PROGRESS)
+  currentStep     String           @default("business") @map("current_step")
+  businessProfile Json?            @map("business_profile")
+  /// Optimistic concurrency for the profile: several users of one tenant may edit it.
+  revision        Int              @default(0)
+  startedBy       String?          @map("started_by") @db.Uuid
+  completedBy     String?          @map("completed_by") @db.Uuid
+  completedAt     DateTime?        @map("completed_at") @db.Timestamptz(6)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  tasks   TenantOnboardingTask[]
+
+  @@map("tenant_onboarding")
+}
+
+model TenantOnboardingTask {
+  id          String               @id @default(uuid()) @db.Uuid
+  companyId   String               @map("company_id") @db.Uuid
+  taskKey     String               @map("task_key")
+  status      OnboardingTaskStatus @default(PENDING)
+  completedBy String?              @map("completed_by") @db.Uuid
+  completedAt DateTime?            @map("completed_at") @db.Timestamptz(6)
+  skippedBy   String?              @map("skipped_by") @db.Uuid
+  skippedAt   DateTime?            @map("skipped_at") @db.Timestamptz(6)
+  skipReason  String?              @map("skip_reason")
+  /// What the completion was detected from (counts, import id, config version).
+  evidence    Json?
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  onboarding TenantOnboarding @relation(fields: [companyId], references: [companyId], onDelete: Cascade)
+
+  @@unique([companyId, taskKey])
+  @@map("tenant_onboarding_tasks")
+}
+
+/// Every time a tenant loads an industry template into its drafts, and whether
+/// that load was published. Never rewritten except to record the publish.
+model TenantTemplateInstallation {
+  id                     String                @id @default(uuid()) @db.Uuid
+  companyId              String                @map("company_id") @db.Uuid
+  templateKey            String                @map("template_key")
+  templateVersion        Int                   @map("template_version")
+  status                 TemplateInstallStatus @default(DRAFTED)
+  /// The live config version the drafts were built on.
+  baseConfigVersion      Int                   @map("base_config_version")
+  publishedConfigVersion Int?                  @map("published_config_version")
+  /// The structural diff shown to the user before installing.
+  changes                Json                  @default("[]")
+  installedBy            String                @map("installed_by") @db.Uuid
+  installedAt            DateTime              @default(now()) @map("installed_at") @db.Timestamptz(6)
+  publishedBy            String?               @map("published_by") @db.Uuid
+  publishedAt            DateTime?             @map("published_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, installedAt])
+  @@index([companyId, templateKey, status])
+  @@map("tenant_template_installations")
+}
+
+model ImportJob {
+  id                    String       @id @default(uuid()) @db.Uuid
+  companyId             String       @map("company_id") @db.Uuid
+  domain                ImportDomain
+  status                ImportStatus @default(DRAFT)
+  /// Human-readable stage within the status (e.g. "Validating rows").
+  stage                 String?
+  idempotencyKey        String       @map("idempotency_key")
+  /// Sanitised display name; never used to build a storage path.
+  fileName              String       @map("file_name")
+  fileExtension         String       @map("file_extension")
+  mimeType              String       @map("mime_type")
+  fileSize              Int          @map("file_size")
+  /// sha256 of the uploaded bytes.
+  fileChecksum          String       @map("file_checksum")
+  storageKey            String?      @map("storage_key")
+  fileDeletedAt         DateTime?    @map("file_deleted_at") @db.Timestamptz(6)
+  /// Sheets found on inspection: name, row count, first rows.
+  sheets                Json?
+  sheetName             String?      @map("sheet_name")
+  headerRow             Int?         @map("header_row")
+  headers               Json?
+  /// System field -> column index (or null when unmapped).
+  mapping               Json?
+  mappingProfileId      String?      @map("mapping_profile_id") @db.Uuid
+  mappingProfileVersion Int?         @map("mapping_profile_version")
+  /// Default shop, effective date, skipInvalidRows acknowledgement.
+  options               Json         @default("{}")
+  totalRows             Int          @default(0) @map("total_rows")
+  validRows             Int          @default(0) @map("valid_rows")
+  invalidRows           Int          @default(0) @map("invalid_rows")
+  duplicateRows         Int          @default(0) @map("duplicate_rows")
+  warningCount          Int          @default(0) @map("warning_count")
+  criticalCount         Int          @default(0) @map("critical_count")
+  createCount           Int          @default(0) @map("create_count")
+  committedRows         Int          @default(0) @map("committed_rows")
+  skippedRows           Int          @default(0) @map("skipped_rows")
+  /// Progress of the current stage. Written outside the commit transaction, so it
+  /// never implies that business data is committed.
+  progressDone          Int          @default(0) @map("progress_done")
+  progressTotal         Int          @default(0) @map("progress_total")
+  errorCode             String?      @map("error_code")
+  errorMessage          String?      @map("error_message")
+  commitAttempts        Int          @default(0) @map("commit_attempts")
+  createdBy             String       @map("created_by") @db.Uuid
+  confirmedBy           String?      @map("confirmed_by") @db.Uuid
+  confirmedAt           DateTime?    @map("confirmed_at") @db.Timestamptz(6)
+  validatedAt           DateTime?    @map("validated_at") @db.Timestamptz(6)
+  startedAt             DateTime?    @map("started_at") @db.Timestamptz(6)
+  completedAt           DateTime?    @map("completed_at") @db.Timestamptz(6)
+  cancelledBy           String?      @map("cancelled_by") @db.Uuid
+  cancelledAt           DateTime?    @map("cancelled_at") @db.Timestamptz(6)
+  createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company        Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  mappingProfile ImportMappingProfile? @relation(fields: [mappingProfileId], references: [id], onDelete: SetNull)
+  rows           ImportRow[]
+  issues         ImportIssue[]
+  links          ImportRecordLink[]
+  rollback       ImportRollback?
+
+  @@unique([companyId, idempotencyKey])
+  /// Target of the tenant-scoped foreign keys from the child tables.
+  @@unique([id, companyId])
+  @@index([companyId, createdAt])
+  @@index([companyId, domain, status])
+  @@index([status, updatedAt])
+  @@map("import_jobs")
+}
+
+/// A staged row: the original cell values and, after validation, the
+/// normalised record. Never business data until the commit.
+model ImportRow {
+  id          String          @id @default(uuid()) @db.Uuid
+  importJobId String          @map("import_job_id") @db.Uuid
+  companyId   String          @map("company_id") @db.Uuid
+  rowNumber   Int             @map("row_number")
+  raw         Json
+  normalized  Json?
+  naturalKey  String?         @map("natural_key")
+  status      ImportRowStatus @default(PENDING)
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  job ImportJob @relation(fields: [importJobId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([importJobId, rowNumber])
+  @@index([importJobId, status])
+  @@map("import_rows")
+}
+
+model ImportIssue {
+  id            String              @id @default(uuid()) @db.Uuid
+  importJobId   String              @map("import_job_id") @db.Uuid
+  companyId     String              @map("company_id") @db.Uuid
+  /// Spreadsheet row number; null for a file-level issue.
+  rowNumber     Int?                @map("row_number")
+  column        String?
+  originalValue String?             @map("original_value")
+  code          String
+  severity      ImportIssueSeverity
+  message       String
+  suggestion    String?
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  job ImportJob @relation(fields: [importJobId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@index([importJobId, severity, rowNumber])
+  @@index([importJobId, rowNumber])
+  @@map("import_issues")
+}
+
+/// What a committed import created or posted, so it can be reconciled and reversed.
+model ImportRecordLink {
+  id               String    @id @default(uuid()) @db.Uuid
+  importJobId      String    @map("import_job_id") @db.Uuid
+  companyId        String    @map("company_id") @db.Uuid
+  rowNumber        Int       @map("row_number")
+  /// Product, ProductPlant, ProductBarcode, Supplier, Customer, StockLedger, OpeningBalanceJournal.
+  entityType       String    @map("entity_type")
+  entityId         String    @map("entity_id") @db.Uuid
+  /// CREATED for master data, POSTED for ledger entries.
+  operation        String
+  /// Ledger transaction reference, for posted entries.
+  reference        String?
+  reversalEntityId String?   @map("reversal_entity_id") @db.Uuid
+  reversedAt       DateTime? @map("reversed_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  job ImportJob @relation(fields: [importJobId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([importJobId, entityType, entityId])
+  @@index([entityType, entityId])
+  @@map("import_record_links")
+}
+
+/// A completed rollback. Unique per import, so an import cannot be reversed twice.
+model ImportRollback {
+  id          String   @id @default(uuid()) @db.Uuid
+  importJobId String   @unique @map("import_job_id") @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  requestedBy String   @map("requested_by") @db.Uuid
+  reason      String
+  /// Counts of removed records and posted reversals.
+  summary     Json     @default("{}")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  job ImportJob @relation(fields: [importJobId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([importJobId, companyId])
+  @@index([companyId, createdAt])
+  @@map("import_rollbacks")
+}
+
+/// A saved column mapping, keyed by header text so it can be reused on new files.
+model ImportMappingProfile {
+  id        String       @id @default(uuid()) @db.Uuid
+  companyId String       @map("company_id") @db.Uuid
+  domain    ImportDomain
+  name      String
+  mapping   Json
+  version   Int          @default(1)
+  createdBy String       @map("created_by") @db.Uuid
+  updatedBy String?      @map("updated_by") @db.Uuid
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  jobs    ImportJob[]
+
+  @@unique([companyId, domain, name])
+  @@map("import_mapping_profiles")
+}
+
+/// Import usage per company and calendar month (UTC), counted at confirmation.
+model ImportQuotaUsage {
+  id               String   @id @default(uuid()) @db.Uuid
+  companyId        String   @map("company_id") @db.Uuid
+  periodStart      DateTime @map("period_start") @db.Date
+  importsConfirmed Int      @default(0) @map("imports_confirmed")
+  rowsCommitted    Int      @default(0) @map("rows_committed")
+  bytesUploaded    BigInt   @default(0) @map("bytes_uploaded")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, periodStart])
+  @@map("import_quota_usage")
+}
+
+/// Append-only opening balance journal. The repository has no general ledger, so
+/// opening receivables, payables, cash and bank balances are posted here as
+/// balanced journals (a deferred trigger rejects an unbalanced one) and reversed
+/// with a new journal, never edited or deleted.
+model OpeningBalanceJournal {
+  id              String   @id @default(uuid()) @db.Uuid
+  companyId       String   @map("company_id") @db.Uuid
+  shopId          String   @map("shop_id") @db.Uuid
+  journalNumber   String   @map("journal_number")
+  entryDate       DateTime @map("entry_date") @db.Date
+  currency        String
+  memo            String?
+  importJobId     String?  @map("import_job_id") @db.Uuid
+  sourceRowNumber Int?     @map("source_row_number")
+  reversalOfId    String?  @unique @map("reversal_of_id") @db.Uuid
+  createdBy       String   @map("created_by") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company    Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop       Shop                   @relation(fields: [shopId], references: [id])
+  reversalOf OpeningBalanceJournal? @relation("OpeningBalanceReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversedBy OpeningBalanceJournal? @relation("OpeningBalanceReversal")
+  lines      OpeningBalanceLine[]
+
+  @@unique([companyId, journalNumber])
+  @@index([companyId, entryDate])
+  @@index([importJobId])
+  @@index([shopId])
+  @@map("opening_balance_journals")
+}
+
+model OpeningBalanceLine {
+  id          String                    @id @default(uuid()) @db.Uuid
+  journalId   String                    @map("journal_id") @db.Uuid
+  companyId   String                    @map("company_id") @db.Uuid
+  lineNumber  Int                       @map("line_number")
+  accountType OpeningBalanceAccountType @map("account_type")
+  accountName String                    @map("account_name")
+  customerId  String?                   @map("customer_id") @db.Uuid
+  supplierId  String?                   @map("supplier_id") @db.Uuid
+  debit       Decimal                   @default(0) @db.Decimal(14, 2)
+  credit      Decimal                   @default(0) @db.Decimal(14, 2)
+  createdAt   DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  journal  OpeningBalanceJournal @relation(fields: [journalId], references: [id], onDelete: Cascade)
+  customer Customer?             @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  supplier Supplier?             @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+
+  @@unique([journalId, lineNumber])
+  @@index([customerId])
+  @@index([supplierId])
+  @@index([companyId, accountType])
+  @@map("opening_balance_lines")
 }

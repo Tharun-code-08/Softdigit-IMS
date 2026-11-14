@@ -12,8 +12,14 @@ import {
 import { CustomFieldSnapshot, createCustomFieldSchema } from './custom-fields';
 import { MODULE_KEYS, ModuleKey, ModuleSettings } from './module-registry';
 import { schemaProblem, upgradeSnapshot } from './snapshot-migrations';
+import electronics = require('./templates/electronics.json');
+import fashion = require('./templates/fashion.json');
+import grocery = require('./templates/grocery.json');
 import manufacturing = require('./templates/manufacturing.json');
+import pharmacy = require('./templates/pharmacy.json');
+import restaurant = require('./templates/restaurant.json');
 import retail = require('./templates/retail.json');
+import supermarket = require('./templates/supermarket.json');
 import wholesale = require('./templates/wholesale.json');
 
 export const CONFIG_EXPORT_FORMAT = 'softdigit-ims-config';
@@ -161,12 +167,42 @@ const templateSchema = z.strictObject({
       z.strictObject({ enabled: z.boolean(), config: z.record(z.string(), z.unknown()).optional() }),
     ),
   }),
+  /**
+   * Onboarding catalogue (E21): what a tenant of this industry starts with. It is
+   * reference data shown in the gallery and used by imports (units, categories,
+   * tax rates); numbering defaults are applied only when the tenant opts in.
+   */
+  catalog: z
+    .strictObject({
+      businessTypes: z.array(z.string().min(1)).max(20),
+      categories: z.array(z.string().min(1).max(100)).max(100),
+      units: z.array(z.string().regex(/^[A-Z][A-Z0-9]{0,9}$/)).min(1).max(50),
+      tax: z.strictObject({
+        regime: z.enum(['GST', 'VAT', 'NONE']),
+        defaultRate: z.number().min(0).max(100),
+        rates: z.array(z.number().min(0).max(100)).min(1),
+      }),
+      numbering: z.record(
+        z.string().regex(/^[A-Z]{2,5}$/),
+        z.strictObject({
+          prefix: z.string().regex(/^[A-Za-z0-9-]{1,12}$/),
+          restartPeriod: z.enum(['NONE', 'MONTHLY', 'YEARLY']).optional(),
+          padWidth: z.number().int().min(1).max(12).optional(),
+        }),
+      ),
+      paymentMethods: z.array(z.string().min(1)).max(20),
+      /** Import field keys this industry usually needs, per domain (sample files). */
+      importFormats: z.record(z.enum(['PRODUCTS', 'SUPPLIERS', 'CUSTOMERS', 'OPENING_STOCK', 'OPENING_BALANCES']), z.array(z.string())),
+      /** Modules that must be enabled for the template to work. */
+      requiredModules: z.array(z.string()),
+    })
+    .optional(),
 });
 
 export type BusinessTemplate = z.infer<typeof templateSchema>;
 
 /** Template files, reviewed like code. A release that changes one does not touch existing tenants. */
-export const TEMPLATE_FILES: readonly unknown[] = [retail, wholesale, manufacturing];
+export const TEMPLATE_FILES: readonly unknown[] = [retail, supermarket, grocery, electronics, fashion, pharmacy, wholesale, restaurant, manufacturing];
 
 const templateRows = (template: BusinessTemplate): DraftRow[] =>
   Object.entries(template.configuration.modules).map(([moduleKey, mod]) => ({
@@ -182,6 +218,17 @@ export function templateIssues(input: unknown): ConfigIssue[] {
   if (!parsed.success) return issuesOf('', parsed.error);
   if (parsed.data.compatibility.minConfigSchemaVersion > CONFIG_SNAPSHOT_SCHEMA_VERSION) {
     return [{ path: 'compatibility.minConfigSchemaVersion', message: 'Needs a newer config schema than this release' }];
+  }
+  const catalog = parsed.data.catalog;
+  if (catalog) {
+    const problems: ConfigIssue[] = [];
+    const modules = parsed.data.configuration.modules;
+    for (const key of catalog.requiredModules) {
+      if (!(MODULE_KEYS as readonly string[]).includes(key)) problems.push({ path: `catalog.requiredModules`, message: `Unknown module "${key}"` });
+      else if (modules[key] && !modules[key].enabled) problems.push({ path: `catalog.requiredModules`, message: `"${key}" is required but the template disables it` });
+    }
+    if (!catalog.tax.rates.includes(catalog.tax.defaultRate)) problems.push({ path: 'catalog.tax.defaultRate', message: 'The default rate must be one of the rates' });
+    if (problems.length) return problems;
   }
   return compileSnapshot(templateRows(parsed.data), new Set(), 0).issues;
 }

@@ -1,0 +1,182 @@
+{
+  "key": "fashion",
+  "version": 1,
+  "schemaVersion": 1,
+  "metadata": {
+    "label": "Fashion & Apparel",
+    "description": "For clothing, footwear and accessories stores with seasonal ranges and size/colour variants as separate SKUs.",
+    "icon": "fashion",
+    "industry": "Fashion and apparel",
+    "tags": [
+      "apparel",
+      "footwear",
+      "seasonal",
+      "variants"
+    ]
+  },
+  "compatibility": {
+    "minConfigSchemaVersion": 1
+  },
+  "configuration": {
+    "modules": {
+      "products": {
+        "enabled": true
+      },
+      "suppliers": {
+        "enabled": true
+      },
+      "customers": {
+        "enabled": true
+      },
+      "purchase-orders": {
+        "enabled": true
+      },
+      "goods-receipts": {
+        "enabled": true
+      },
+      "sales": {
+        "enabled": true
+      },
+      "invoices": {
+        "enabled": true
+      },
+      "payments": {
+        "enabled": true
+      },
+      "returns": {
+        "enabled": true
+      },
+      "barcode-print": {
+        "enabled": true
+      },
+      "stock-transfers": {
+        "enabled": true
+      },
+      "reports": {
+        "enabled": true
+      },
+      "rfqs": {
+        "enabled": false
+      },
+      "contracts": {
+        "enabled": false
+      }
+    }
+  },
+  "catalog": {
+    "businessTypes": [
+      "Boutique",
+      "Apparel chain",
+      "Footwear store"
+    ],
+    "categories": [
+      "Menswear",
+      "Womenswear",
+      "Kidswear",
+      "Footwear",
+      "Accessories"
+    ],
+    "units": [
+      "PCS",
+      "PAIR",
+      "SET",
+      "BOX"
+    ],
+    "tax": {
+      "regime": "GST",
+      "defaultRate": 5,
+      "rates": [
+        0,
+        0.25,
+        3,
+        5,
+        12,
+        18,
+        28,
+        40
+      ]
+    },
+    "numbering": {
+      "INV": {
+        "prefix": "INV",
+        "restartPeriod": "YEARLY"
+      },
+      "RCPT": {
+        "prefix": "RCPT",
+        "restartPeriod": "YEARLY"
+      },
+      "PO": {
+        "prefix": "PO"
+      },
+      "CN": {
+        "prefix": "CN"
+      }
+    },
+    "paymentMethods": [
+      "Cash",
+      "Card",
+      "UPI"
+    ],
+    "importFormats": {
+      "PRODUCTS": [
+        "sku",
+        "name",
+        "category",
+        "brand",
+        "unit",
+        "barcode",
+        "purchasePrice",
+        "sellingPrice",
+        "taxRate",
+        "hsnCode",
+        "reorderLevel"
+      ],
+      "SUPPLIERS": [
+        "code",
+        "name",
+        "contactPerson",
+        "email",
+        "phone",
+        "street",
+        "city",
+        "state",
+        "postalCode",
+        "taxId",
+        "paymentTerms"
+      ],
+      "CUSTOMERS": [
+        "code",
+        "name",
+        "email",
+        "phone",
+        "street",
+        "city",
+        "state",
+        "postalCode",
+        "taxId",
+        "creditLimit",
+        "paymentTerms"
+      ],
+      "OPENING_STOCK": [
+        "sku",
+        "store",
+        "quantity",
+        "unitCost",
+        "effectiveDate"
+      ],
+      "OPENING_BALANCES": [
+        "accountType",
+        "account",
+        "debit",
+        "credit",
+        "date",
+        "memo"
+      ]
+    },
+    "requiredModules": [
+      "products",
+      "customers",
+      "invoices"
+    ]
+  }
+}

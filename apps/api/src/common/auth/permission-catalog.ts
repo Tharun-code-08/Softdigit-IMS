@@ -39,6 +39,11 @@ export const SYSTEM_PERMISSIONS = [
   'api:manage',
   'billing:manage',
   'vendor_portal:access',
+  // Tenant onboarding and initial data imports (E21).
+  'onboarding:manage',
+  'data_import:read',
+  'data_import:write',
+  'data_import:rollback',
   'accounting:read',
   'accounting:post',
   'accounting:approve',

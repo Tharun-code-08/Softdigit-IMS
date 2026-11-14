@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsEmail, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 import { CustomFieldsProperty } from '../../../common/config/custom-field-values';
 
 const emptyToUndefined = ({ value }: { value: unknown }) =>
@@ -66,6 +66,24 @@ export class CreateCustomerDto {
   @IsOptional()
   @IsString()
   country?: string;
+
+  @ApiPropertyOptional({ description: 'Shipping address, when it differs from the billing address' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  shippingAddress?: string;
+
+  @ApiPropertyOptional({ description: 'Credit limit in the accounting currency' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  creditLimit?: number;
+
+  @ApiPropertyOptional({ example: 'Net 30' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  paymentTerms?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

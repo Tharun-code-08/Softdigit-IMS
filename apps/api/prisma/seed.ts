@@ -59,6 +59,11 @@ const ALL_PERMISSIONS = [
   'api:manage',
   'billing:manage',
   'vendor_portal:access',
+  // Tenant onboarding and initial data imports (E21).
+  'onboarding:manage',
+  'data_import:read',
+  'data_import:write',
+  'data_import:rollback',
   ...ACCOUNTING_PERMISSIONS,
 ];
 
@@ -73,7 +78,10 @@ const INVENTORY_MANAGER_PERMISSIONS = ALL_PERMISSIONS.filter(
     p !== 'billing:manage' &&
     p !== 'purchase_order:approve' &&
     p !== 'audit_log:read' &&
-    p !== 'api:manage',
+    p !== 'api:manage' &&
+    // Inventory managers run imports; reversing one and onboarding stay with admins.
+    p !== 'onboarding:manage' &&
+    p !== 'data_import:rollback',
 );
 
 const WAREHOUSE_STAFF_PERMISSIONS = [

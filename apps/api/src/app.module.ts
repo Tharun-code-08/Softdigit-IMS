@@ -90,6 +90,9 @@ import { StocktakeModule } from './modules/stocktake/stocktake.module';
 import { PosModule } from './modules/pos/pos.module';
 import { SupportAccessModule } from './modules/support-access/support-access.module';
 import { RegionalSettingsModule } from './modules/regional-settings/regional-settings.module';
+import { DataImportModule } from './modules/data-import/data-import.module';
+import { OnboardingModule } from './modules/onboarding/onboarding.module';
+import { OpeningBalancesModule } from './modules/opening-balances/opening-balances.module';
 import { SupportSessionGuard } from './modules/support-access/support-session.guard';
 import { SupportSessionAuditInterceptor } from './modules/support-access/support-session-audit.interceptor';
 
@@ -246,6 +249,9 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     PosModule,
     SupportAccessModule,
     RegionalSettingsModule,
+    OpeningBalancesModule,
+    DataImportModule,
+    OnboardingModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

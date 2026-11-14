@@ -34,6 +34,31 @@ export const PLAN_LIMITS = {
   PLUS: { maxUsers: null as number | null, maxWarehouses: null as number | null, maxSkus: null as number | null, maxIntegrations: null as number | null },
 } as const;
 
+/**
+ * Data import quotas per plan (E21). Enforced by ImportQuotaService on the
+ * server; a company can be given different limits by a platform admin through
+ * the `import_limits_v1:company:<id>` system setting (see import-quota.service).
+ * `domains` lists the import domains the plan may use; `templates` whether
+ * industry templates may be installed.
+ */
+export type ImportLimits = {
+  maxFileBytes: number;
+  maxRowsPerImport: number;
+  maxImportsPerMonth: number;
+  maxConcurrentImports: number;
+  domains: readonly ('PRODUCTS' | 'SUPPLIERS' | 'CUSTOMERS' | 'OPENING_STOCK' | 'OPENING_BALANCES')[];
+  templates: boolean;
+};
+
+const ALL_IMPORT_DOMAINS = ['PRODUCTS', 'SUPPLIERS', 'CUSTOMERS', 'OPENING_STOCK', 'OPENING_BALANCES'] as const;
+
+export const IMPORT_LIMITS: Record<SubscriptionPlan, ImportLimits> = {
+  // A trial must be able to onboard, so every domain is open, at a small scale.
+  TRIAL: { maxFileBytes: 2 * 1024 * 1024, maxRowsPerImport: 1_000, maxImportsPerMonth: 20, maxConcurrentImports: 1, domains: ALL_IMPORT_DOMAINS, templates: true },
+  PRO: { maxFileBytes: 10 * 1024 * 1024, maxRowsPerImport: 20_000, maxImportsPerMonth: 200, maxConcurrentImports: 3, domains: ALL_IMPORT_DOMAINS, templates: true },
+  PLUS: { maxFileBytes: 25 * 1024 * 1024, maxRowsPerImport: 50_000, maxImportsPerMonth: 1_000, maxConcurrentImports: 5, domains: ALL_IMPORT_DOMAINS, templates: true },
+};
+
 export const PLAN_PRICING = {
   pro: {
     monthly: { display: 399, original: 499, paise: 39900 },

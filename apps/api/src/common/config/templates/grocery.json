@@ -1,0 +1,185 @@
+{
+  "key": "grocery",
+  "version": 1,
+  "schemaVersion": 1,
+  "metadata": {
+    "label": "Grocery & Kirana",
+    "description": "For grocery and kirana stores selling loose and packed goods by weight and count.",
+    "icon": "grocery",
+    "industry": "Grocery",
+    "tags": [
+      "kirana",
+      "loose-goods",
+      "weight",
+      "fmcg"
+    ]
+  },
+  "compatibility": {
+    "minConfigSchemaVersion": 1
+  },
+  "configuration": {
+    "modules": {
+      "products": {
+        "enabled": true
+      },
+      "suppliers": {
+        "enabled": true
+      },
+      "customers": {
+        "enabled": true
+      },
+      "goods-receipts": {
+        "enabled": true
+      },
+      "sales": {
+        "enabled": true
+      },
+      "invoices": {
+        "enabled": true
+      },
+      "payments": {
+        "enabled": true
+      },
+      "barcode-print": {
+        "enabled": true
+      },
+      "reports": {
+        "enabled": true
+      },
+      "rfqs": {
+        "enabled": false
+      },
+      "contracts": {
+        "enabled": false
+      },
+      "warehouse": {
+        "enabled": false
+      },
+      "eway-bills": {
+        "enabled": false
+      }
+    }
+  },
+  "catalog": {
+    "businessTypes": [
+      "Kirana store",
+      "Organic store",
+      "Wholesale grocer"
+    ],
+    "categories": [
+      "Grains & pulses",
+      "Spices",
+      "Oils & ghee",
+      "Dairy",
+      "Beverages",
+      "Snacks",
+      "Household"
+    ],
+    "units": [
+      "KG",
+      "GM",
+      "LTR",
+      "ML",
+      "PCS",
+      "PKT",
+      "BAG",
+      "DOZ"
+    ],
+    "tax": {
+      "regime": "GST",
+      "defaultRate": 5,
+      "rates": [
+        0,
+        0.25,
+        3,
+        5,
+        12,
+        18,
+        28,
+        40
+      ]
+    },
+    "numbering": {
+      "INV": {
+        "prefix": "INV",
+        "restartPeriod": "YEARLY"
+      },
+      "RCPT": {
+        "prefix": "RCPT",
+        "restartPeriod": "YEARLY"
+      },
+      "PO": {
+        "prefix": "PO"
+      },
+      "CN": {
+        "prefix": "CN"
+      }
+    },
+    "paymentMethods": [
+      "Cash",
+      "UPI",
+      "Credit"
+    ],
+    "importFormats": {
+      "PRODUCTS": [
+        "sku",
+        "name",
+        "category",
+        "brand",
+        "unit",
+        "barcode",
+        "purchasePrice",
+        "sellingPrice",
+        "taxRate",
+        "hsnCode",
+        "reorderLevel"
+      ],
+      "SUPPLIERS": [
+        "code",
+        "name",
+        "contactPerson",
+        "email",
+        "phone",
+        "street",
+        "city",
+        "state",
+        "postalCode",
+        "taxId",
+        "paymentTerms"
+      ],
+      "CUSTOMERS": [
+        "code",
+        "name",
+        "email",
+        "phone",
+        "street",
+        "city",
+        "state",
+        "postalCode",
+        "taxId",
+        "creditLimit",
+        "paymentTerms"
+      ],
+      "OPENING_STOCK": [
+        "sku",
+        "store",
+        "quantity",
+        "unitCost",
+        "effectiveDate"
+      ],
+      "OPENING_BALANCES": [
+        "accountType",
+        "account",
+        "debit",
+        "credit",
+        "date",
+        "memo"
+      ]
+    },
+    "requiredModules": [
+      "products",
+      "customers",
+      "invoices"
+    ]
+  }
+}
