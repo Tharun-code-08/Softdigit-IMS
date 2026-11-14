@@ -25,6 +25,7 @@ const MODULE_BY_SEGMENT: Record<string, string> = {
   invoices: 'invoices',
   'eway-bills': 'eway-bills',
   payments: 'payments',
+  accounting: 'accounting',
   'stock-transfers': 'stock-transfers',
   warehouse: 'warehouse',
   reports: 'reports',

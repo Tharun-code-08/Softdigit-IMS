@@ -123,6 +123,7 @@ export type SubscriptionSnapshot = {
     invoices?: boolean;
     payments?: boolean;
     supplierPortal?: boolean;
+    accounting?: boolean;
     integrations: boolean;
     api: boolean;
     vendorPortal: boolean;

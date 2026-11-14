@@ -60,6 +60,7 @@ import { WorkflowEngineModule } from './common/workflow-engine/workflow-engine.m
 import { DunningModule } from './modules/dunning/dunning.module';
 import { DeviceRegistrationModule } from './modules/device-registration/device-registration.module';
 import { ApprovalsModule } from './modules/approvals/approvals.module';
+import { AccountingModule } from './modules/accounting/accounting.module';
 import { EwayBillsModule } from './modules/eway-bills/eway-bills.module';
 import { QueuesModule } from './common/queues/queues.module';
 import { QueueModule } from './common/queue/queue.module';
@@ -230,6 +231,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     DunningModule,
     DeviceRegistrationModule,
     ApprovalsModule,
+    AccountingModule,
     EwayBillsModule,
     HealthModule,
     BackupModule,

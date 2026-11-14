@@ -31,6 +31,7 @@ const GoodsIssueCreatePage = lazyPage(
 );
 const PurchaseOrdersPage = lazyPage(() => import('@/pages/PurchaseOrdersPage'), 'PurchaseOrdersPage');
 const ReportsPage = lazyPage(() => import('@/pages/ReportsPage'), 'ReportsPage');
+const AccountingHomePage = lazyPage(() => import('@/pages/accounting/AccountingHomePage'), 'AccountingHomePage');
 const StatementsPage = lazyPage(() => import('@/pages/StatementsPage'), 'StatementsPage');
 const EnterpriseReportsPage = lazyPage(() => import('@/pages/EnterpriseReportsPage'), 'EnterpriseReportsPage');
 const WorkflowEnginePage = lazyPage(() => import('@/pages/WorkflowEnginePage'), 'WorkflowEnginePage');
@@ -471,6 +472,16 @@ export function AppRoutes() {
             }
           />
           <Route path="/statements" element={<Protected><StatementsPage /></Protected>} />
+          <Route
+            path="/accounting"
+            element={
+              <Protected>
+                <TrialFeatureGate subscription={subscription} feature="accounting">
+                  <AccountingHomePage />
+                </TrialFeatureGate>
+              </Protected>
+            }
+          />
           <Route path="/reports/enterprise" element={<Protected><TrialFeatureGate subscription={subscription} feature="reports"><EnterpriseReportsPage /></TrialFeatureGate></Protected>} />
           <Route path="/workflow-engine" element={<Protected><AdminOnly><WorkflowEnginePage /></AdminOnly></Protected>} />
           <Route path="/settings" element={<Protected><SettingsPage /></Protected>} />

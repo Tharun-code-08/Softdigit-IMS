@@ -55,6 +55,7 @@ export type SubscriptionSnapshot = {
     vendorPortal: boolean;
     auditRbac: boolean;
     backups: boolean;
+    accounting: boolean;
   };
 };
 
@@ -153,6 +154,7 @@ export class SubscriptionService {
         vendorPortal: allows('vendor_portal'),
         auditRbac: allows('audit_rbac'),
         backups: allows('backups'),
+        accounting: allows('accounting'),
       },
     };
   }

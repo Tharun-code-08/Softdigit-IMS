@@ -151,7 +151,22 @@ describe('deriveSidebar', () => {
     const web = readWebSidebar();
     expect(web.length).toBeGreaterThan(0);
     expect(web.flatMap((s) => s.children).length).toBeGreaterThan(20);
-    expect(deriveSidebar()).toEqual(web);
+    // The web's static sidebar is the fallback for modules every tenant has
+    // unless switched off; off-by-default modules (accounting) only appear when
+    // the server says a tenant has them.
+    expect(deriveSidebar(modules.filter((mod) => mod.defaultEnabled))).toEqual(web);
+  });
+
+  it('keeps off-by-default modules out of the default sidebar but derives them when given', () => {
+    expect(MODULE_REGISTRY.accounting.defaultEnabled).toBe(false);
+    const sections = deriveSidebar([MODULE_REGISTRY.accounting]);
+    expect(sections).toEqual([
+      {
+        id: 'accounting',
+        title: 'Accounting',
+        children: [{ label: 'Accounting', path: '/accounting', icon: 'accounting', permission: 'accounting:read', requireOrgAdmin: false }],
+      },
+    ]);
   });
 
   it('uses icon keys that exist in the web menuIcons map', () => {

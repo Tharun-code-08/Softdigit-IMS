@@ -15,7 +15,8 @@ export type TrialFeature =
   | 'salesQuotations'
   | 'invoices'
   | 'payments'
-  | 'supplierPortal';
+  | 'supplierPortal'
+  | 'accounting';
 
 /** Plan feature flag -> module registry key. */
 const FEATURE_MODULE: Record<TrialFeature, string> = {
@@ -28,6 +29,7 @@ const FEATURE_MODULE: Record<TrialFeature, string> = {
   invoices: 'invoices',
   payments: 'payments',
   supplierPortal: 'supplier-portal',
+  accounting: 'accounting',
 };
 
 type Props = {

@@ -8,6 +8,7 @@ export const SidebarSectionId = {
   MasterData: 'master-data',
   Procurement: 'procurement',
   SalesFinance: 'sales-finance',
+  Accounting: 'accounting',
   Operations: 'operations',
 } as const;
 export type SidebarSectionId = (typeof SidebarSectionId)[keyof typeof SidebarSectionId];
