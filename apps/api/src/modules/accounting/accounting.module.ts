@@ -25,6 +25,9 @@ import { OpeningBalancesService } from './opening/opening-balances.service';
 import { LedgerHealthController } from './health/ledger-health.controller';
 import { LEDGER_HEALTH_QUEUE, LedgerHealthProcessor, LedgerHealthScheduler } from './health/ledger-health.jobs';
 import { LedgerHealthService } from './health/ledger-health.service';
+import { PaymentEntriesController } from './payment-entries/payment-entries.controller';
+import { PaymentEntryApprovalHandler } from './payment-entries/payment-entry-approval.handler';
+import { PaymentEntryService } from './payment-entries/payment-entry.service';
 
 /**
  * Accounting: chart of accounts, journals, the general ledger and financial
@@ -33,8 +36,17 @@ import { LedgerHealthService } from './health/ledger-health.service';
  */
 @Module({
   imports: [PrismaModule, AuditModule, ApprovalsModule, StockModule, AccountingPostingModule, BullModule.registerQueue({ name: LEDGER_HEALTH_QUEUE })],
-  controllers: [AccountingController, JournalEntriesController, AccountingReportsController, AccountingOpeningBalancesController, LedgerHealthController],
+  controllers: [
+    AccountingController,
+    JournalEntriesController,
+    AccountingReportsController,
+    AccountingOpeningBalancesController,
+    LedgerHealthController,
+    PaymentEntriesController,
+  ],
   providers: [
+    PaymentEntryService,
+    PaymentEntryApprovalHandler,
     OpeningBalancesService,
     LedgerHealthService,
     LedgerHealthScheduler,
@@ -57,10 +69,12 @@ export class AccountingModule implements OnModuleInit {
   constructor(
     private readonly approvalHandlers: ApprovalHandlerRegistry,
     private readonly journalApproval: JournalEntryApprovalHandler,
+    private readonly paymentApproval: PaymentEntryApprovalHandler,
   ) {}
 
-  /** Approving a journal entry from the inbox posts it; rejecting sends it back to draft. */
+  /** Approving a journal or payment entry from the inbox posts it; rejecting sends a journal back to draft, or rejects a payment. */
   onModuleInit(): void {
     this.approvalHandlers.register(this.journalApproval);
+    this.approvalHandlers.register(this.paymentApproval);
   }
 }

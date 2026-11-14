@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { CreditNoteStatus, ReturnStatus, SupplierBillStatus } from '@prisma/client';
+import { CreditNoteStatus, PaymentEntryStatus, PaymentEntryType, ReturnStatus, SupplierBillStatus } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -50,21 +50,28 @@ export class StatementsService {
     assertShopScope(user, customer.shopId); if (filters.shopId && filters.shopId !== customer.shopId) throw new BadRequestException('Customer is outside the selected shop');
     const { start, end } = range(filters.from, filters.to); const shopId = customer.shopId;
     // A posted return is credited through its credit note, so returns are not listed separately (RET-05).
-    const [beforeInvoices, beforePayments, beforeCredits, invoices, payments, credits] = await Promise.all([
+    // Receipts written by a payment entry's allocations are counted through the entry itself (whole amount, on its date).
+    const ownReceipts = { invoice: { customerId }, shopId, paymentEntryId: null };
+    const entries = { paymentType: PaymentEntryType.RECEIVE, partyId: customerId, shopId, status: PaymentEntryStatus.SUBMITTED };
+    const [beforeInvoices, beforePayments, beforeCredits, invoices, payments, credits, beforeEntries, entryRows] = await Promise.all([
       this.prisma.invoiceHeader.aggregate({ where: { customerId, shopId, invoiceDate: { lt: start }, status: { not: 'VOID' } }, _sum: { totalValue: true } }),
-      this.prisma.paymentReceipt.aggregate({ where: { invoice: { customerId }, shopId, receiptDate: { lt: start } }, _sum: { amount: true } }),
+      this.prisma.paymentReceipt.aggregate({ where: { ...ownReceipts, receiptDate: { lt: start } }, _sum: { amount: true } }),
       this.prisma.creditNote.aggregate({ where: { customerId, shopId, creditDate: { lt: start }, status: { not: CreditNoteStatus.VOID } }, _sum: { amount: true } }),
       this.prisma.invoiceHeader.findMany({ where: { customerId, shopId, invoiceDate: { gte: start, lte: end }, status: { not: 'VOID' } }, select: { id: true, invoiceNumber: true, invoiceDate: true, totalValue: true } }),
-      this.prisma.paymentReceipt.findMany({ where: { invoice: { customerId }, shopId, receiptDate: { gte: start, lte: end } }, select: { id: true, receiptNumber: true, receiptDate: true, amount: true, method: true } }),
+      this.prisma.paymentReceipt.findMany({ where: { ...ownReceipts, receiptDate: { gte: start, lte: end } }, select: { id: true, receiptNumber: true, receiptDate: true, amount: true, method: true } }),
       this.prisma.creditNote.findMany({ where: { customerId, shopId, creditDate: { gte: start, lte: end }, status: { not: CreditNoteStatus.VOID } }, select: { id: true, creditNumber: true, creditDate: true, amount: true } }),
+      this.prisma.paymentEntry.aggregate({ where: { ...entries, postingDate: { lt: start } }, _sum: { amount: true } }),
+      this.prisma.paymentEntry.findMany({ where: { ...entries, postingDate: { gte: start, lte: end } }, select: { id: true, entryNumber: true, postingDate: true, amount: true, method: true } }),
     ]);
     // Imported opening balances (E21) and their reversals: debit raises what the customer owes.
     const ob = await this.openingBalanceRows({ customerId, shopId }, start, end, 'customer');
-    const opening = Number(beforeInvoices._sum.totalValue ?? 0) - Number(beforePayments._sum.amount ?? 0) - Number(beforeCredits._sum?.amount ?? 0) + ob.before;
+    const opening =
+      Number(beforeInvoices._sum.totalValue ?? 0) - Number(beforePayments._sum.amount ?? 0) - Number(beforeEntries._sum.amount ?? 0) - Number(beforeCredits._sum?.amount ?? 0) + ob.before;
     const rows: StatementRow[] = [
       ...ob.rows,
       ...invoices.map((row) => ({ date: row.invoiceDate, type: 'INVOICE', reference: row.invoiceNumber, description: 'Sales invoice', debit: Number(row.totalValue), credit: 0, sourceId: row.id })),
       ...payments.map((row) => ({ date: row.receiptDate, type: 'PAYMENT', reference: row.receiptNumber, description: `Payment received${row.method ? ` · ${row.method}` : ''}`, debit: 0, credit: Number(row.amount), sourceId: row.id })),
+      ...entryRows.map((row) => ({ date: row.postingDate, type: 'PAYMENT', reference: row.entryNumber, description: `Payment received · ${row.method}`, debit: 0, credit: Number(row.amount), sourceId: row.id })),
       ...credits.map((row) => ({ date: row.creditDate, type: 'CREDIT_NOTE', reference: row.creditNumber, description: 'Credit note', debit: 0, credit: Number(row.amount), sourceId: row.id })),
     ];
     return { party: customer, period: { from: start, to: end }, openingBalance: opening, closingBalance: sortAndBalance(rows, opening).at(-1)?.balance ?? opening, entries: sortAndBalance(rows, opening) };
@@ -76,20 +83,28 @@ export class StatementsService {
     const { start, end } = range(filters.from, filters.to);
     // A supplier return counts once its goods have left (POSTED or DONE): that is when it debits the supplier (RET-06).
     const returned = { in: [ReturnStatus.POSTED, ReturnStatus.DONE] };
-    const [beforeBills, beforePayments, beforeReturns, bills, payments, returns] = await Promise.all([
+    // Payments written by a payment entry's allocations are counted through the entry itself (whole amount, on its date).
+    const ownPayments = { supplierBill: { supplierId }, shopId, reversedAt: null, paymentEntryId: null };
+    const supplierEntries = { paymentType: PaymentEntryType.PAY, partyId: supplierId, shopId, status: PaymentEntryStatus.SUBMITTED };
+    const [beforeBills, beforePayments, beforeReturns, bills, payments, returns, beforeEntries, entryRows] = await Promise.all([
       this.prisma.supplierBillHeader.aggregate({ where: { supplierId, shopId, billDate: { lt: start }, status: { not: SupplierBillStatus.VOID } }, _sum: { totalValue: true } }),
-      this.prisma.supplierPayment.aggregate({ where: { supplierBill: { supplierId }, shopId, paymentDate: { lt: start }, reversedAt: null }, _sum: { amount: true } }),
+      this.prisma.supplierPayment.aggregate({ where: { ...ownPayments, paymentDate: { lt: start } }, _sum: { amount: true } }),
       this.prisma.supplierReturn.aggregate({ where: { supplierId, shopId, returnDate: { lt: start }, status: returned }, _sum: { totalValue: true } }),
       this.prisma.supplierBillHeader.findMany({ where: { supplierId, shopId, billDate: { gte: start, lte: end }, status: { not: SupplierBillStatus.VOID } }, select: { id: true, billNumber: true, billDate: true, totalValue: true } }),
-      this.prisma.supplierPayment.findMany({ where: { supplierBill: { supplierId }, shopId, paymentDate: { gte: start, lte: end }, reversedAt: null }, select: { id: true, paymentNumber: true, paymentDate: true, amount: true, method: true } }),
+      this.prisma.supplierPayment.findMany({ where: { ...ownPayments, paymentDate: { gte: start, lte: end } }, select: { id: true, paymentNumber: true, paymentDate: true, amount: true, method: true } }),
       this.prisma.supplierReturn.findMany({ where: { supplierId, shopId, returnDate: { gte: start, lte: end }, status: returned }, select: { id: true, returnNumber: true, returnDate: true, totalValue: true } }),
+      this.prisma.paymentEntry.aggregate({ where: { ...supplierEntries, postingDate: { lt: start } }, _sum: { amount: true } }),
+      this.prisma.paymentEntry.findMany({ where: { ...supplierEntries, postingDate: { gte: start, lte: end } }, select: { id: true, entryNumber: true, postingDate: true, amount: true, method: true } }),
     ]);
     // Imported opening payables (E21): a credit raises what is owed to the supplier.
     const ob = await this.openingBalanceRows({ supplierId, shopId }, start, end, 'supplier');
-    const opening = Number(beforeBills._sum.totalValue ?? 0) - Number(beforePayments._sum.amount ?? 0) - Number(beforeReturns._sum?.totalValue ?? 0) + ob.before; const rows: StatementRow[] = [
+    const opening =
+      Number(beforeBills._sum.totalValue ?? 0) - Number(beforePayments._sum.amount ?? 0) - Number(beforeEntries._sum.amount ?? 0) - Number(beforeReturns._sum?.totalValue ?? 0) + ob.before;
+    const rows: StatementRow[] = [
       ...ob.rows,
       ...bills.map((row) => ({ date: row.billDate, type: 'BILL', reference: row.billNumber, description: 'Supplier bill', debit: Number(row.totalValue), credit: 0, sourceId: row.id })),
       ...payments.map((row) => ({ date: row.paymentDate, type: 'PAYMENT', reference: row.paymentNumber, description: `Payment made${row.method ? ` · ${row.method}` : ''}`, debit: 0, credit: Number(row.amount), sourceId: row.id })),
+      ...entryRows.map((row) => ({ date: row.postingDate, type: 'PAYMENT', reference: row.entryNumber, description: `Payment made · ${row.method}`, debit: 0, credit: Number(row.amount), sourceId: row.id })),
       ...returns.map((row) => ({ date: row.returnDate, type: 'RETURN', reference: row.returnNumber, description: 'Purchase return', debit: 0, credit: Number(row.totalValue), sourceId: row.id })),
     ];
     const entries = sortAndBalance(rows, opening); return { party: supplier, period: { from: start, to: end }, openingBalance: opening, closingBalance: entries.at(-1)?.balance ?? opening, entries };

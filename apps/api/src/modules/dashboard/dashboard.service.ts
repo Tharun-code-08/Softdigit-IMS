@@ -328,7 +328,7 @@ export class DashboardService {
   private async fetchFinancialCard(shopIds: string[]) {
     const { today, monthStart } = this.dashboardPeriods();
     const billed = [InvoiceStatus.ISSUED, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.PAID];
-    const [todayAgg, monthAgg, profitRows, receiptsAgg, supplierPaidAgg] = await Promise.all([
+    const [todayAgg, monthAgg, profitRows, receiptsAgg, supplierPaidAgg, entryAgg] = await Promise.all([
       this.prisma.invoiceHeader.aggregate({
         _sum: { totalValue: true },
         where: { shopId: { in: shopIds }, status: { in: billed }, invoiceDate: { gte: today } },
@@ -350,11 +350,14 @@ export class DashboardService {
           AND soh.order_date >= ${monthStart}
           AND soh.status::text NOT IN ('CANCELLED', 'DRAFT')
       `),
-      this.prisma.paymentReceipt.aggregate({ _sum: { amount: true }, where: { shopId: { in: shopIds } } }),
-      this.prisma.supplierPayment.aggregate({ _sum: { amount: true }, where: { shopId: { in: shopIds }, reversedAt: null } }),
+      // Rows written by payment-entry allocations are counted through their entries (whole amounts, advances included).
+      this.prisma.paymentReceipt.aggregate({ _sum: { amount: true }, where: { shopId: { in: shopIds }, paymentEntryId: null } }),
+      this.prisma.supplierPayment.aggregate({ _sum: { amount: true }, where: { shopId: { in: shopIds }, reversedAt: null, paymentEntryId: null } }),
+      this.prisma.paymentEntry.groupBy({ by: ['paymentType'], _sum: { amount: true }, where: { shopId: { in: shopIds }, status: 'SUBMITTED' } }),
     ]);
-    const received = Number(receiptsAgg._sum.amount ?? 0);
-    const paidOut = Number(supplierPaidAgg._sum.amount ?? 0);
+    const entryTotal = (type: 'RECEIVE' | 'PAY') => Number(entryAgg.find((g) => g.paymentType === type)?._sum.amount ?? 0);
+    const received = Number(receiptsAgg._sum.amount ?? 0) + entryTotal('RECEIVE');
+    const paidOut = Number(supplierPaidAgg._sum.amount ?? 0) + entryTotal('PAY');
     return {
       revenueToday: Math.round(Number(todayAgg._sum.totalValue ?? 0)),
       revenueThisMonth: Math.round(Number(monthAgg._sum.totalValue ?? 0)),

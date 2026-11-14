@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { StoreClosingStatus } from '@prisma/client';
+import { PaymentEntryStatus, PaymentEntryType, StoreClosingStatus } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope } from '../../common/utils/shop-scope';
 import { asMoney, roundMoney } from '../../common/utils/money';
@@ -36,7 +36,15 @@ export class StoreClosingService {
     const session = await this.get(user, id);
     if (![StoreClosingStatus.DRAFT, StoreClosingStatus.REJECTED].includes(session.status as 'DRAFT' | 'REJECTED')) throw new BadRequestException('This store day cannot be submitted');
     const from = session.closingDate; const to = nextDay(from);
-    const payments = await this.prisma.paymentReceipt.findMany({ where: { shopId: session.shopId, receiptDate: { gte: from, lt: to } }, select: { method: true, amount: true } });
+    // Money taken that day: receipts, and payment entries received at this shop (whose allocation receipts are not counted again).
+    const [receipts, entries] = await Promise.all([
+      this.prisma.paymentReceipt.findMany({ where: { shopId: session.shopId, receiptDate: { gte: from, lt: to }, paymentEntryId: null }, select: { method: true, amount: true } }),
+      this.prisma.paymentEntry.findMany({
+        where: { shopId: session.shopId, paymentType: PaymentEntryType.RECEIVE, status: PaymentEntryStatus.SUBMITTED, postingDate: { gte: from, lt: to } },
+        select: { method: true, amount: true },
+      }),
+    ]);
+    const payments = [...receipts, ...entries];
     const totals: Record<string, number> = {};
     for (const payment of payments) { const method = (payment.method ?? 'OTHER').trim().toUpperCase() || 'OTHER'; totals[method] = (totals[method] ?? 0) + Number(payment.amount); }
     const cashSales = roundMoney(asMoney(totals.CASH ?? 0));

@@ -21,6 +21,8 @@ export type AccountingStatus = {
   chartTemplate: string | null;
   /** Journal entries totalling at least this need approval by someone else; null means none do. */
   journalApprovalThreshold: string | null;
+  /** Payment entries of at least this need approval by someone else; null means none do. */
+  paymentApprovalThreshold: string | null;
   /** The first day the books cover, once they are active. */
   booksStartDate: string | null;
   pan: string | null;
@@ -56,6 +58,7 @@ export class AccountingStatusService {
       },
       chartTemplate: settings?.chartTemplate ?? null,
       journalApprovalThreshold: settings?.journalApprovalThreshold?.toFixed(2) ?? null,
+      paymentApprovalThreshold: settings?.paymentApprovalThreshold?.toFixed(2) ?? null,
       booksStartDate: settings?.booksStartDate ? settings.booksStartDate.toISOString().slice(0, 10) : null,
       pan: settings?.pan ?? null,
       counts: { accounts, fiscalYears, costCenters },

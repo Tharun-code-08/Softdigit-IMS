@@ -269,6 +269,8 @@ export class SupplierPaymentsService {
       if (!payment) throw new NotFoundException('Supplier payment not found');
       assertShopScope(user, payment.shopId);
       if (payment.reversedAt) throw new ConflictException('Supplier payment is already reversed');
+      // Written by a payment entry's allocation, which carries the ledger posting: undo it there.
+      if (payment.paymentEntryId) throw new ConflictException('This payment was allocated from a payment entry; unreconcile it on the payment entry instead');
 
       const bill = payment.supplierBill;
       if (bill.status === SupplierBillStatus.VOID) {

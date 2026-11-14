@@ -289,3 +289,21 @@ CREATE TRIGGER supplier_payments_posted_guard BEFORE UPDATE OR DELETE ON supplie
 DROP TRIGGER IF EXISTS goods_receipt_header_posted_guard ON goods_receipt_header;
 CREATE TRIGGER goods_receipt_header_posted_guard BEFORE UPDATE OR DELETE ON goods_receipt_header FOR EACH ROW
   EXECUTE FUNCTION posted_document_guard('GOODS_RECEIPT', '{shop_id,gr_date,total_value}');
+
+-- Payment entries (latest: 20261115100100_payment_entries)
+DROP TRIGGER IF EXISTS payment_entries_posted_guard ON payment_entries;
+CREATE TRIGGER payment_entries_posted_guard BEFORE UPDATE OR DELETE ON payment_entries FOR EACH ROW
+  EXECUTE FUNCTION posted_document_guard('PAYMENT_ENTRY', '{payment_type,party_type,party_id,shop_id,posting_date,account_id,amount}');
+
+CREATE OR REPLACE FUNCTION payment_entry_allocations_immutable() RETURNS trigger AS $$
+BEGIN
+  IF pg_trigger_depth() > 1 THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+  RAISE EXCEPTION 'ACCOUNTING_LEDGER_IMMUTABLE: payment allocations cannot be changed or deleted; unreconcile instead'
+    USING ERRCODE = 'check_violation';
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS payment_entry_allocations_immutable ON payment_entry_allocations;
+CREATE TRIGGER payment_entry_allocations_immutable BEFORE UPDATE OR DELETE ON payment_entry_allocations
+  FOR EACH ROW EXECUTE FUNCTION payment_entry_allocations_immutable();

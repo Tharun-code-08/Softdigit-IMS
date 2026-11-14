@@ -16,7 +16,7 @@ import { resolveRolePermissions } from '../../../common/auth/role-permissions';
 import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../../common/utils/business-date';
 import { AuditService } from '../../audit/audit.service';
 import { DocumentNumberService } from '../../stock/document-number.service';
-import { assertBooksSetUp } from '../core/books-guards';
+import { assertBooksSetUp, assertCanApprove } from '../core/books-guards';
 import { LedgerPostingService, type NormalisedLine, type PostLine, toLedgerHttpError } from '../ledger/ledger-posting.service';
 import type { CancelJournalEntryDto, ListJournalEntriesDto, SaveJournalEntryDto, SubmitJournalEntryDto } from './dto/journal-entry.dto';
 
@@ -182,7 +182,7 @@ export class JournalEntryService {
       const threshold = settings.journalApprovalThreshold;
       if (threshold && entry.totalDebit.gte(threshold)) {
         if (!dto.approverId) throw new BadRequestException(`Entries of ${threshold.toFixed(2)} or more need an approver`);
-        await this.assertCanApprove(tx, companyId, dto.approverId, user.id);
+        await assertCanApprove(tx, companyId, dto.approverId, user.id);
         const approval = await tx.approvalRequest.create({
           data: {
             companyId,
@@ -330,19 +330,6 @@ export class JournalEntryService {
       }
     }
     return lines;
-  }
-
-  private async assertCanApprove(tx: Prisma.TransactionClient, companyId: string, approverId: string, makerId: string) {
-    if (approverId === makerId) throw new BadRequestException('Choose an approver other than yourself');
-    const approver = await tx.user.findFirst({
-      where: { id: approverId, isActive: true, deletedAt: null, shop: { companyId } },
-      include: { role: true },
-    });
-    if (!approver) throw new BadRequestException('The approver must be an active user of this company');
-    const permissions = await resolveRolePermissions(tx as never, companyId, approver.role);
-    if (!holdsPermission(permissions, 'accounting:approve')) {
-      throw new BadRequestException('The approver needs the accounting:approve permission');
-    }
   }
 
   private postLines(entry: JournalEntryWithItems): PostLine[] {
