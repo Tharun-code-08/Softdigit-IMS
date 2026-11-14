@@ -527,6 +527,8 @@ model Company {
   ledgerHealthRuns   LedgerHealthRun[]
   glBalanceSnapshots GlBalanceSnapshot[]
   glSnapshotWatermark GlSnapshotWatermark?
+  paymentEntries      PaymentEntry[]
+  paymentEntryAllocations PaymentEntryAllocation[]
   journalEntryItems  JournalEntryItem[]
 
   @@map("companies")
@@ -881,6 +883,7 @@ model Shop {
 
   costCenters CostCenter[]
   glEntries   GlEntry[]
+  paymentEntries PaymentEntry[]
 
   @@map("shops")
 }
@@ -2846,6 +2849,12 @@ model PaymentReceipt {
   /// Unused: superseded by brandingSnapshot.version. Kept so existing data is not dropped.
   brandingVersion  Int?         @map("branding_version")
   templateVersion  Int          @default(1) @map("template_version")
+  /// Written by an allocation of this payment entry (which carries the ledger posting), not entered on its own.
+  paymentEntryId   String?      @map("payment_entry_id") @db.Uuid
+  /// Set when that allocation is unreconciled; a reversed receipt is kept and counts for nothing.
+  reversedAt       DateTime?    @map("reversed_at") @db.Timestamptz(6)
+  reversedById     String?      @map("reversed_by") @db.Uuid
+  reversalReason   String?      @map("reversal_reason")
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById      String?      @map("created_by") @db.Uuid
@@ -2857,6 +2866,7 @@ model PaymentReceipt {
   @@unique([shopId, receiptNumber])
   @@index([shopId, receiptDate])
   @@index([invoiceId])
+  @@index([paymentEntryId])
   @@map("payment_receipts")
 }
 
@@ -3317,6 +3327,8 @@ model SupplierPayment {
   reversedAt       DateTime?    @map("reversed_at") @db.Timestamptz(6)
   reversedById     String?      @map("reversed_by") @db.Uuid
   reversalReason   String?      @map("reversal_reason")
+  /// Written by an allocation of this payment entry (which carries the ledger posting), not entered on its own.
+  paymentEntryId   String?      @map("payment_entry_id") @db.Uuid
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById      String?      @map("created_by") @db.Uuid
@@ -3328,6 +3340,7 @@ model SupplierPayment {
   @@unique([shopId, paymentNumber])
   @@index([shopId, paymentDate])
   @@index([supplierBillId])
+  @@index([paymentEntryId])
   @@map("supplier_payments")
 }
 
@@ -3670,6 +3683,8 @@ enum ApprovalType {
   INVENTORY_ADJUSTMENT
   /// A journal entry at or above the approval threshold; referenceId is the entry.
   JOURNAL_ENTRY
+  /// A payment entry at or above the payment approval threshold; referenceId is the entry.
+  PAYMENT_ENTRY
 }
 
 enum DevicePlatform {
@@ -5638,6 +5653,8 @@ model AccountingSettings {
   activatedAt          DateTime?             @map("activated_at") @db.Timestamptz(6)
   /// Journal entries totalling at least this need approval by someone else; null means none do.
   journalApprovalThreshold Decimal?          @map("journal_approval_threshold") @db.Decimal(16, 2)
+  /// Payment entries of at least this amount need approval by someone else; null means none do.
+  paymentApprovalThreshold Decimal?          @map("payment_approval_threshold") @db.Decimal(16, 2)
   createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById          String?               @map("created_by") @db.Uuid
@@ -5674,6 +5691,7 @@ model GlAccount {
   children GlAccount[] @relation("GlAccountTree")
   entries  GlEntry[]
   journalEntryItems JournalEntryItem[]
+  paymentEntries    PaymentEntry[]
 
   @@unique([companyId, code])
   @@unique([companyId, templateKey])
@@ -5859,6 +5877,100 @@ model GlBalanceSnapshot {
 
   @@index([companyId, month])
   @@map("gl_balance_snapshots")
+}
+
+enum PaymentEntryType {
+  /// Money received from a customer.
+  RECEIVE
+  /// Money paid to a supplier.
+  PAY
+}
+
+enum PaymentEntryStatus {
+  /// At or above the approval threshold: nothing posted until someone else approves.
+  PENDING_APPROVAL
+  /// Posted to the ledger; allocations may be added or unreconciled.
+  SUBMITTED
+  REJECTED
+  /// Its voucher reversed; only possible once nothing is allocated.
+  CANCELLED
+}
+
+enum PaymentAllocationDocType {
+  INVOICE
+  SUPPLIER_BILL
+}
+
+/// Money received from a customer or paid to a supplier, posted once (Cash/Bank
+/// against the party's Debtors or Creditors line) and allocated to invoices or
+/// bills now or later; what is not allocated is an advance.
+model PaymentEntry {
+  id                   String               @id @default(uuid()) @db.Uuid
+  companyId            String               @map("company_id") @db.Uuid
+  shopId               String               @map("shop_id") @db.Uuid
+  entryNumber          String               @map("entry_number")
+  paymentType          PaymentEntryType     @map("payment_type")
+  partyType            GlPartyType          @map("party_type")
+  partyId              String               @map("party_id") @db.Uuid
+  postingDate          DateTime             @map("posting_date") @db.Date
+  /// cash, bank transfer, cheque, UPI, card…
+  method               String
+  /// The cash or bank account the money went through.
+  accountId            String               @map("account_id") @db.Uuid
+  amount               Decimal              @db.Decimal(14, 2)
+  reference            String?
+  remarks              String?
+  status               PaymentEntryStatus
+  /// Allocations asked for when the entry waits for approval; applied on approval.
+  requestedAllocations Json?                @map("requested_allocations")
+  approvalId           String?              @map("approval_id") @db.Uuid
+  approverId           String?              @map("approver_id") @db.Uuid
+  rejectionReason      String?              @map("rejection_reason")
+  voucherId            String?              @map("voucher_id") @db.Uuid
+  cancelReason         String?              @map("cancel_reason")
+  cancelledAt          DateTime?            @map("cancelled_at") @db.Timestamptz(6)
+  cancelledById        String?              @map("cancelled_by") @db.Uuid
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById          String?              @map("created_by") @db.Uuid
+  updatedById          String?              @map("updated_by") @db.Uuid
+
+  company     Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop        Shop                     @relation(fields: [shopId], references: [id], onDelete: NoAction)
+  account     GlAccount                @relation(fields: [accountId], references: [id], onDelete: NoAction)
+  allocations PaymentEntryAllocation[]
+
+  @@unique([companyId, entryNumber])
+  @@index([companyId, partyType, partyId])
+  @@index([companyId, postingDate])
+  @@map("payment_entries")
+}
+
+/// One allocation of a payment entry to an invoice or bill (positive), or the
+/// undoing of one (negative, naming the allocation it reverses). Append-only.
+model PaymentEntryAllocation {
+  id                   String                   @id @default(uuid()) @db.Uuid
+  companyId            String                   @map("company_id") @db.Uuid
+  paymentEntryId       String                   @map("payment_entry_id") @db.Uuid
+  documentType         PaymentAllocationDocType @map("document_type")
+  documentId           String                   @map("document_id") @db.Uuid
+  amount               Decimal                  @db.Decimal(14, 2)
+  reversesAllocationId String?                  @unique @map("reverses_allocation_id") @db.Uuid
+  /// The legacy row this allocation wrote (or, for a reversal, marked reversed).
+  paymentReceiptId     String?                  @map("payment_receipt_id") @db.Uuid
+  supplierPaymentId    String?                  @map("supplier_payment_id") @db.Uuid
+  reason               String?
+  createdAt            DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById          String?                  @map("created_by") @db.Uuid
+
+  company      Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  paymentEntry PaymentEntry            @relation(fields: [paymentEntryId], references: [id], onDelete: Cascade)
+  reverses     PaymentEntryAllocation? @relation("AllocationReversal", fields: [reversesAllocationId], references: [id], onDelete: NoAction)
+  reversedBy   PaymentEntryAllocation? @relation("AllocationReversal")
+
+  @@index([paymentEntryId])
+  @@index([companyId, documentType, documentId])
+  @@map("payment_entry_allocations")
 }
 
 /// How far a company's balance snapshots reach: every ledger line with seq up to throughSeq.

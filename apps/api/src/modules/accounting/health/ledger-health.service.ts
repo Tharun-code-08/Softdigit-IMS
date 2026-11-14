@@ -131,6 +131,7 @@ export class LedgerHealthService {
       WHERE s.company_id = ${companyId}::uuid AND cn.status::text <> 'VOID' GROUP BY cn.customer_id`);
     const receivable = toMap(openInvoices);
     for (const c of unappliedCredit) receivable.set(c.key, (receivable.get(c.key) ?? new Prisma.Decimal(0)).sub(D(c.amount)));
+    for (const a of await this.unallocatedAdvances(db, companyId, 'RECEIVE')) receivable.set(a.key, (receivable.get(a.key) ?? new Prisma.Decimal(0)).sub(D(a.amount)));
     const debtorDiffs = compareBalances(glDebtors, receivable, (k) => customerName.get(k) ?? 'Unknown customer');
     const receivables: HealthCheck = {
       key: 'receivables_match',
@@ -157,6 +158,7 @@ export class LedgerHealthService {
         AND r.status::text IN ('POSTED', 'SUBMITTED', 'ACKNOWLEDGED', 'DONE') GROUP BY r.supplier_id`);
     const payable = toMap(openBills);
     for (const r of undebitedReturns) payable.set(r.key, (payable.get(r.key) ?? new Prisma.Decimal(0)).sub(D(r.amount)));
+    for (const a of await this.unallocatedAdvances(db, companyId, 'PAY')) payable.set(a.key, (payable.get(a.key) ?? new Prisma.Decimal(0)).sub(D(a.amount)));
     const creditorDiffs = compareBalances(glCreditors, payable, (k) => supplierName.get(k) ?? 'Unknown supplier');
     const payables: HealthCheck = {
       key: 'payables_match',
@@ -167,5 +169,16 @@ export class LedgerHealthService {
     };
 
     return [balanced, stock, receivables, payables];
+  }
+
+  /** Per party, the part of its posted payment entries not yet allocated to an invoice or bill (advances). */
+  private unallocatedAdvances(db: Prisma.TransactionClient | PrismaService, companyId: string, paymentType: 'RECEIVE' | 'PAY') {
+    return db.$queryRaw<{ key: string; amount: Prisma.Decimal }[]>(Prisma.sql`
+      SELECT pe.party_id::text AS key, sum(pe.amount - coalesce(a.allocated, 0)) AS amount
+      FROM payment_entries pe
+      LEFT JOIN (SELECT payment_entry_id, sum(amount) AS allocated FROM payment_entry_allocations GROUP BY payment_entry_id) a
+        ON a.payment_entry_id = pe.id
+      WHERE pe.company_id = ${companyId}::uuid AND pe.payment_type::text = ${paymentType} AND pe.status::text = 'SUBMITTED'
+      GROUP BY pe.party_id`);
   }
 }

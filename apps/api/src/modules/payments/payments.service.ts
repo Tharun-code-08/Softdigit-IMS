@@ -57,6 +57,8 @@ export class PaymentsService {
         reference: true,
         invoiceId: true,
         shopId: true,
+        paymentEntryId: true,
+        reversedAt: true,
         invoice: { select: { id: true, invoiceNumber: true, totalValue: true, paidValue: true, creditedValue: true } },
       },
     });

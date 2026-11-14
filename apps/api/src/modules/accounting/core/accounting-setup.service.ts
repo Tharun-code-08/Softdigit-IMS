@@ -49,16 +49,24 @@ export class AccountingSetupService {
       if (dto.journalApprovalThreshold !== undefined) {
         data.journalApprovalThreshold = dto.journalApprovalThreshold === null ? null : new Prisma.Decimal(dto.journalApprovalThreshold);
       }
+      if (dto.paymentApprovalThreshold !== undefined) {
+        data.paymentApprovalThreshold = dto.paymentApprovalThreshold === null ? null : new Prisma.Decimal(dto.paymentApprovalThreshold);
+      }
       if (dto.pan !== undefined) data.pan = dto.pan === null ? null : dto.pan.trim().toUpperCase();
       const updated = await tx.accountingSettings.update({ where: { companyId }, data });
+      const audited = (s: typeof before) => ({
+        journalApprovalThreshold: s.journalApprovalThreshold?.toString() ?? null,
+        paymentApprovalThreshold: s.paymentApprovalThreshold?.toString() ?? null,
+        pan: s.pan,
+      });
       await this.audit.logTenant(
         user,
         {
           action: AuditAction.UPDATE,
           entityType: 'ACCOUNTING_SETTINGS',
           entityId: companyId,
-          oldValues: { journalApprovalThreshold: before.journalApprovalThreshold?.toString() ?? null, pan: before.pan },
-          newValues: { journalApprovalThreshold: updated.journalApprovalThreshold?.toString() ?? null, pan: updated.pan },
+          oldValues: audited(before),
+          newValues: audited(updated),
         },
         tx,
       );

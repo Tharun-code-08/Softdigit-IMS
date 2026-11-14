@@ -24,6 +24,12 @@ export class UpdateBooksSettingsDto {
   @Min(0.01)
   journalApprovalThreshold?: number | null;
 
+  @ApiPropertyOptional({ nullable: true, example: 500000, description: 'Payment entries of at least this need approval by someone else; null turns approval off' })
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  paymentApprovalThreshold?: number | null;
+
   @ApiPropertyOptional({ nullable: true, example: 'AAACW1234K', description: "The company's PAN; null clears it" })
   @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsString()

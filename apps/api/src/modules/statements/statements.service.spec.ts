@@ -7,6 +7,7 @@ describe('StatementsService', () => {
       customer: { findUnique: jest.fn().mockResolvedValue({ id: 'c1', shopId: 'shop1', customerCode: 'C1', customerName: 'Customer' }) },
       invoiceHeader: { aggregate: jest.fn().mockResolvedValue({ _sum: { totalValue: 0 } }), findMany: jest.fn().mockResolvedValue([{ id: 'i1', invoiceNumber: 'INV-1', invoiceDate: new Date('2026-11-05'), totalValue: 100 }]) },
       paymentReceipt: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }), findMany: jest.fn().mockResolvedValue([{ id: 'p1', receiptNumber: 'RCPT-1', receiptDate: new Date('2026-11-06'), amount: 40, method: 'CASH' }]) },
+      paymentEntry: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }), findMany: jest.fn().mockResolvedValue([]) },
       creditNote: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
       customerReturn: { findMany: jest.fn().mockResolvedValue([]) },
       openingBalanceLine: { findMany: jest.fn().mockResolvedValue([]) },
@@ -21,6 +22,7 @@ describe('StatementsService', () => {
       customer: { findUnique: jest.fn().mockResolvedValue({ id: 'c1', shopId: 'shop1', customerCode: 'C1', customerName: 'Customer' }) },
       invoiceHeader: { aggregate: jest.fn().mockResolvedValue({ _sum: { totalValue: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
       paymentReceipt: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
+      paymentEntry: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }), findMany: jest.fn().mockResolvedValue([]) },
       creditNote: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
       openingBalanceLine: {
         findMany: jest.fn().mockResolvedValue([
