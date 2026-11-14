@@ -29,6 +29,8 @@ export type ProductFilters = {
   isActive?: boolean;
   /** Exact category name (server-side filter). */
   category?: string;
+  /** Stock level against the minimum (server-side filter). */
+  stockStatus?: 'in_stock' | 'low_stock' | 'out_of_stock';
 };
 
 export type ProductListResult = {
@@ -145,6 +147,7 @@ export function useProducts(filters: ProductFilters = {}) {
       if (filters.shopId) params.shop_id = filters.shopId;
       if (filters.isActive !== undefined) params.is_active = filters.isActive;
       if (filters.category) params.category = filters.category;
+      if (filters.stockStatus) params.stock_status = filters.stockStatus;
       try {
         const res = await api.get('/products', { params });
         return normalizeProductList(res.data, filters);
@@ -171,6 +174,7 @@ export function useProductsInfinite(filters: Omit<ProductFilters, 'page'> = {}) 
       if (filters.shopId) params.shop_id = filters.shopId;
       if (filters.isActive !== undefined) params.is_active = filters.isActive;
       if (filters.category) params.category = filters.category;
+      if (filters.stockStatus) params.stock_status = filters.stockStatus;
       try {
         const res = await api.get('/products', { params });
         return normalizeProductList(res.data, { ...filters, page: pageParam });

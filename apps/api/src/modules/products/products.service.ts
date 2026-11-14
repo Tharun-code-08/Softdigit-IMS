@@ -10,6 +10,7 @@ import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentNumberService } from '../stock/document-number.service';
+import type { ProductStockStatus } from './dto/list-products.dto';
 import { DocumentSeriesService } from '../document-series/document-series.service';
 import { SubscriptionService } from '../billing/subscription.service';
 import { AuditService } from '../audit/audit.service';
@@ -219,6 +220,58 @@ export class ProductsService {
     });
   }
 
+  /**
+   * Ids of the company's products with a plant in `shopIds` whose stock there
+   * matches `status`. Balances follow StockService.buildStockBalanceMap: the
+   * net ledger movement per shop where ledger rows exist, else stock_summary.
+   * The minimum is the sum of the plants' min_stock_level in scope.
+   */
+  private async productIdsByStockStatus(
+    companyId: string,
+    shopIds: string[],
+    status: ProductStockStatus,
+  ): Promise<string[]> {
+    if (shopIds.length === 0) return [];
+    const shops = Prisma.sql`ARRAY[${Prisma.join(shopIds.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
+    const condition =
+      status === 'out_of_stock'
+        ? Prisma.sql`COALESCE(b.qty, 0) <= 0`
+        : status === 'low_stock'
+          ? Prisma.sql`COALESCE(b.qty, 0) > 0 AND pl.min_level > 0 AND COALESCE(b.qty, 0) <= pl.min_level`
+          : Prisma.sql`COALESCE(b.qty, 0) > 0 AND NOT (pl.min_level > 0 AND COALESCE(b.qty, 0) <= pl.min_level)`;
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+      WITH plants AS (
+        SELECT pp.product_id, SUM(pp.min_stock_level) AS min_level
+        FROM product_plants pp
+        JOIN products p ON p.id = pp.product_id
+        WHERE p.company_id = ${companyId}::uuid AND pp.shop_id = ANY(${shops})
+        GROUP BY pp.product_id
+      ),
+      ledger AS (
+        SELECT product_id, shop_id, SUM(in_qty) - SUM(out_qty) AS qty
+        FROM stock_ledger
+        WHERE shop_id = ANY(${shops}) AND product_id IN (SELECT product_id FROM plants)
+        GROUP BY product_id, shop_id
+      ),
+      summary AS (
+        SELECT product_id, shop_id, current_stock AS qty
+        FROM stock_summary
+        WHERE shop_id = ANY(${shops}) AND product_id IN (SELECT product_id FROM plants)
+      ),
+      balance AS (
+        SELECT COALESCE(l.product_id, s.product_id) AS product_id, SUM(COALESCE(l.qty, s.qty)) AS qty
+        FROM ledger l
+        FULL OUTER JOIN summary s ON s.product_id = l.product_id AND s.shop_id = l.shop_id
+        GROUP BY 1
+      )
+      SELECT pl.product_id AS id
+      FROM plants pl
+      LEFT JOIN balance b ON b.product_id = pl.product_id
+      WHERE ${condition}
+    `);
+    return rows.map((r) => r.id);
+  }
+
   private async buildStockBalanceMap(
     tx: Prisma.TransactionClient | PrismaService,
     productIds: string[],
@@ -287,6 +340,7 @@ export class ProductsService {
       limit?: number;
       company_catalog?: boolean;
       cf?: string;
+      stock_status?: ProductStockStatus;
     },
   ) {
     const limit = query.limit ? Math.min(500, Math.max(1, query.limit)) : clampTake(query.limit);
@@ -317,6 +371,20 @@ export class ProductsService {
         : {}),
       ...(plantScope ? { plants: { some: plantScope } } : {}),
     };
+
+    // Stock level is computed (ledger/summary), so resolve the matching ids
+    // first and page through those; totals and pages stay correct.
+    if (query.stock_status) {
+      const statusShopIds = query.company_catalog
+        ? (await this.prisma.shop.findMany({ where: { companyId }, select: { id: true } })).map((s) => s.id)
+        : shopId
+          ? [shopId]
+          : tenantShopIds && tenantShopIds.length > 0
+            ? tenantShopIds
+            : (await this.prisma.shop.findMany({ where: { companyId }, select: { id: true } })).map((s) => s.id);
+      const ids = await this.productIdsByStockStatus(companyId, statusShopIds, query.stock_status);
+      where.id = { in: ids };
+    }
 
     const filtered = withCustomFieldFilter(where, query.cf) as Prisma.ProductWhereInput;
     const [products, total] = await this.prisma.$transaction([

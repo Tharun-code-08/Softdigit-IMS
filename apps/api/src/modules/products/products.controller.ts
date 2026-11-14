@@ -51,6 +51,7 @@ export class ProductsController {
       cf: query.cf,
       shop_id: query.shop_id ?? query.shopId,
       category: query.category,
+      stock_status: query.stock_status,
       is_active: query.is_active ?? query.isActive,
       search: query.search,
       page: query.page,
