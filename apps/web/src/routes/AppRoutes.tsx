@@ -31,6 +31,13 @@ const GoodsIssueCreatePage = lazyPage(
 );
 const PurchaseOrdersPage = lazyPage(() => import('@/pages/PurchaseOrdersPage'), 'PurchaseOrdersPage');
 const ReportsPage = lazyPage(() => import('@/pages/ReportsPage'), 'ReportsPage');
+const AccountingHomePage = lazyPage(() => import('@/pages/accounting/AccountingHomePage'), 'AccountingHomePage');
+const ChartOfAccountsPage = lazyPage(() => import('@/pages/accounting/ChartOfAccountsPage'), 'ChartOfAccountsPage');
+const FiscalYearsPage = lazyPage(() => import('@/pages/accounting/FiscalYearsPage'), 'FiscalYearsPage');
+const JournalEntriesPage = lazyPage(() => import('@/pages/accounting/JournalEntriesPage'), 'JournalEntriesPage');
+const JournalEntryPage = lazyPage(() => import('@/pages/accounting/JournalEntryPage'), 'JournalEntryPage');
+const TrialBalancePage = lazyPage(() => import('@/pages/accounting/TrialBalancePage'), 'TrialBalancePage');
+const GeneralLedgerPage = lazyPage(() => import('@/pages/accounting/GeneralLedgerPage'), 'GeneralLedgerPage');
 const StatementsPage = lazyPage(() => import('@/pages/StatementsPage'), 'StatementsPage');
 const EnterpriseReportsPage = lazyPage(() => import('@/pages/EnterpriseReportsPage'), 'EnterpriseReportsPage');
 const WorkflowEnginePage = lazyPage(() => import('@/pages/WorkflowEnginePage'), 'WorkflowEnginePage');
@@ -109,9 +116,14 @@ const OnboardingSetupPage = lazyPage(() => import('@/pages/OnboardingSetupPage')
 const TemplateGalleryPage = lazyPage(() => import('@/pages/TemplateGalleryPage'), 'TemplateGalleryPage');
 const ImportCenterPage = lazyPage(() => import('@/pages/ImportCenterPage'), 'ImportCenterPage');
 const ImportDetailPage = lazyPage(() => import('@/pages/ImportDetailPage'), 'ImportDetailPage');
+const DashboardBuilderPage = lazyPage(() => import('@/pages/DashboardBuilderPage'), 'DashboardBuilderPage');
+const DocumentDesignerPage = lazyPage(() => import('@/pages/DocumentDesignerPage'), 'DocumentDesignerPage');
+const IndustryTemplatesPage = lazyPage(() => import('@/pages/IndustryTemplatesPage'), 'IndustryTemplatesPage');
+const FormStudioPage = lazyPage(() => import('@/pages/FormStudioPage'), 'FormStudioPage');
 const ToolsPage = lazyPage(() => import('@/pages/ToolsPage'), 'ToolsPage');
 const AuthStatusPage = lazyPage(() => import('@/pages/AuthStatusPage'), 'AuthStatusPage');
 const GoogleOnboardingPage = lazyPage(() => import('@/pages/GoogleOnboardingPage'), 'GoogleOnboardingPage');
+const SecuritySetupPage = lazyPage(() => import('@/pages/SecuritySetupPage'), 'SecuritySetupPage');
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
@@ -122,6 +134,8 @@ function Protected({ children }: { children: React.ReactNode }) {
     return <PageFallback />;
   }
   if (!token || !user) return <Navigate to="/login" replace state={{ from: window.location.pathname + window.location.search }} />;
+  // Owners/admins without two-step verification set it up before anything else (the API enforces it too).
+  if (user.onboardingStage === 'SECURITY') return <Navigate to="/security-setup" replace />;
   // Every module page: a module the organisation's config switched off is not reachable by URL either.
   return <FeatureGate module={moduleKeyForPath(pathname)}>{children}</FeatureGate>;
 }
@@ -160,7 +174,7 @@ function AuthRoute({ children }: { children: React.ReactNode }) {
 
 export function AppRoutes() {
   const user = useAuthStore((s) => s.user);
-  const { data: subscription } = useSubscription(Boolean(user));
+  const { data: subscription } = useSubscription(Boolean(user) && (user?.onboardingStage ?? 'DONE') === 'DONE');
   const location = useLocation();
 
   useEffect(() => {
@@ -210,6 +224,7 @@ export function AppRoutes() {
           <Route path="/returns/acknowledge"     element={<AuthRoute><ReturnAcknowledgementPage /></AuthRoute>} />
           <Route path="/supplier-delete/confirm" element={<AuthRoute><SupplierDeleteConfirmPage /></AuthRoute>} />
           <Route path="/invite/accept"           element={<AuthRoute><InviteAcceptPage /></AuthRoute>} />
+          <Route path="/security-setup"          element={<AuthRoute><SecuritySetupPage /></AuthRoute>} />
           {/* Legal pages are linked from signup, so they must exist on the app host too. */}
           <Route path="/privacy"      element={<AuthRoute><PrivacyPolicyPage /></AuthRoute>} />
           <Route path="/terms"        element={<AuthRoute><TermsOfServicePage /></AuthRoute>} />
@@ -472,12 +487,51 @@ export function AppRoutes() {
             }
           />
           <Route path="/statements" element={<Protected><StatementsPage /></Protected>} />
+          <Route
+            path="/accounting"
+            element={
+              <Protected>
+                <TrialFeatureGate subscription={subscription} feature="accounting">
+                  <AccountingHomePage />
+                </TrialFeatureGate>
+              </Protected>
+            }
+          />
+          <Route
+            path="/accounting/chart"
+            element={
+              <Protected>
+                <TrialFeatureGate subscription={subscription} feature="accounting">
+                  <ChartOfAccountsPage />
+                </TrialFeatureGate>
+              </Protected>
+            }
+          />
+          <Route
+            path="/accounting/fiscal-years"
+            element={
+              <Protected>
+                <TrialFeatureGate subscription={subscription} feature="accounting">
+                  <FiscalYearsPage />
+                </TrialFeatureGate>
+              </Protected>
+            }
+          />
+          <Route path="/accounting/journals" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><JournalEntriesPage /></TrialFeatureGate></Protected>} />
+          <Route path="/accounting/journals/new" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><JournalEntryPage /></TrialFeatureGate></Protected>} />
+          <Route path="/accounting/journals/:id" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><JournalEntryPage /></TrialFeatureGate></Protected>} />
+          <Route path="/accounting/reports/trial-balance" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><TrialBalancePage /></TrialFeatureGate></Protected>} />
+          <Route path="/accounting/reports/general-ledger" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><GeneralLedgerPage /></TrialFeatureGate></Protected>} />
           <Route path="/reports/enterprise" element={<Protected><TrialFeatureGate subscription={subscription} feature="reports"><EnterpriseReportsPage /></TrialFeatureGate></Protected>} />
           <Route path="/workflow-engine" element={<Protected><AdminOnly><WorkflowEnginePage /></AdminOnly></Protected>} />
           <Route path="/settings" element={<Protected><SettingsPage /></Protected>} />
           {/* Tenant extension screens (#196): the API authorises every screen and record. */}
           <Route path="/extensions/:extensionId/:screenKey" element={<Protected><ExtensionScreenPage /></Protected>} />
           <Route path="/settings/regional" element={<Protected><AdminOnly><RegionalSettingsPage /></AdminOnly></Protected>} />
+          <Route path="/settings/dashboard-builder" element={<Protected><AdminOnly><DashboardBuilderPage /></AdminOnly></Protected>} />
+          <Route path="/settings/document-templates" element={<Protected><AdminOnly><DocumentDesignerPage /></AdminOnly></Protected>} />
+          <Route path="/settings/industry-templates" element={<Protected><AdminOnly><IndustryTemplatesPage /></AdminOnly></Protected>} />
+          <Route path="/settings/form-studio" element={<Protected><AdminOnly><FormStudioPage /></AdminOnly></Protected>} />
           <Route path="/settings/usage" element={<Protected><AdminOnly><TenantUsagePage /></AdminOnly></Protected>} />
           <Route path="/settings/support-access" element={<Protected><SupportAccessPage /></Protected>} />
           {/* Tenant onboarding and data imports (E21). The API enforces every permission; these only route. */}

@@ -27,6 +27,10 @@ export type ProductFilters = {
   search?: string;
   shopId?: string;
   isActive?: boolean;
+  /** Exact category name (server-side filter). */
+  category?: string;
+  /** Stock level against the minimum (server-side filter). */
+  stockStatus?: 'in_stock' | 'low_stock' | 'out_of_stock';
 };
 
 export type ProductListResult = {
@@ -142,6 +146,8 @@ export function useProducts(filters: ProductFilters = {}) {
       if (filters.search) params.search = filters.search;
       if (filters.shopId) params.shop_id = filters.shopId;
       if (filters.isActive !== undefined) params.is_active = filters.isActive;
+      if (filters.category) params.category = filters.category;
+      if (filters.stockStatus) params.stock_status = filters.stockStatus;
       try {
         const res = await api.get('/products', { params });
         return normalizeProductList(res.data, filters);
@@ -167,6 +173,8 @@ export function useProductsInfinite(filters: Omit<ProductFilters, 'page'> = {}) 
       if (filters.search) params.search = filters.search;
       if (filters.shopId) params.shop_id = filters.shopId;
       if (filters.isActive !== undefined) params.is_active = filters.isActive;
+      if (filters.category) params.category = filters.category;
+      if (filters.stockStatus) params.stock_status = filters.stockStatus;
       try {
         const res = await api.get('/products', { params });
         return normalizeProductList(res.data, { ...filters, page: pageParam });
@@ -191,6 +199,17 @@ export function useProduct(id: string) {
     },
     enabled: !!id,
   });
+}
+
+/** Stock status against the minimum level (the shop's, or all shops' together). */
+export function stockStatus(product: Product, shopId?: string): 'in' | 'low' | 'out' {
+  const stock = resolveProductStock(product, shopId);
+  if (stock <= 0) return 'out';
+  const plants = product.plants ?? [];
+  const min = shopId
+    ? (plants.find((p) => p.shopId === shopId)?.minStockLevel ?? 0)
+    : plants.reduce((sum, p) => sum + (Number(p.minStockLevel) || 0), 0);
+  return min > 0 && stock <= min ? 'low' : 'in';
 }
 
 export function resolveProductStock(product: Product, shopId?: string): number {

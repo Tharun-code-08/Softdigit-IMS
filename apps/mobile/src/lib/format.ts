@@ -1,3 +1,9 @@
+/** An API code such as PURCHASE_ORDER as text: "Purchase order". */
+export function humanizeCode(code: string | null | undefined): string {
+  const text = (code ?? '').trim().replace(/_/g, ' ').toLowerCase();
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
+}
+
 /** Format an INR amount with Indian digit grouping (12,34,567.00). Falls back if Intl is limited. */
 export function formatCurrency(value: number | string | null | undefined): string {
   const num = typeof value === 'string' ? Number(value) : (value ?? 0);

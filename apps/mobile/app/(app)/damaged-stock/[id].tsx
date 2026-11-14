@@ -12,6 +12,8 @@ import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDate } from '@/lib/format';
+import { showToast } from '@/components/Toast';
+import { confirmAlert } from '@/components/ConfirmSheet';
 
 export default function DamagedStockDetailScreen() {
   const params = useLocalSearchParams<{ id: string | string[] }>();
@@ -27,7 +29,7 @@ export default function DamagedStockDetailScreen() {
 
   function onPost() {
     if (!report) return;
-    Alert.alert(
+    confirmAlert(
       'Post damage report',
       `This removes ${report.damagedQuantity} ${report.product?.uom ?? ''} of ${report.product?.productCode ?? 'the product'} from stock and cannot be undone. Continue?`,
       [
@@ -38,6 +40,7 @@ export default function DamagedStockDetailScreen() {
           onPress: async () => {
             try {
               await post.mutateAsync(report.id);
+              showToast('Damage report posted. Stock updated.');
             } catch (err) {
               Alert.alert('Not posted', getApiErrorMessage(err, 'Could not post this report.'));
             }

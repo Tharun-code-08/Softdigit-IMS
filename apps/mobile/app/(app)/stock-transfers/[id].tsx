@@ -12,6 +12,8 @@ import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDate } from '@/lib/format';
+import { showToast } from '@/components/Toast';
+import { confirmAlert } from '@/components/ConfirmSheet';
 
 export default function StockTransferDetailScreen() {
   const params = useLocalSearchParams<{ id: string | string[] }>();
@@ -27,7 +29,7 @@ export default function StockTransferDetailScreen() {
 
   function onPost() {
     if (!transfer) return;
-    Alert.alert(
+    confirmAlert(
       'Post transfer',
       `This moves the stock from ${shopName(transfer.fromShopId, transfer.fromShop?.shopName)} to ${shopName(transfer.toShopId, transfer.toShop?.shopName)} and cannot be undone. Continue?`,
       [
@@ -37,6 +39,7 @@ export default function StockTransferDetailScreen() {
           onPress: async () => {
             try {
               await post.mutateAsync(transfer.id);
+              showToast('Transfer posted. Stock moved.');
             } catch (err) {
               Alert.alert('Not posted', getApiErrorMessage(err, 'Could not post this transfer.'));
             }

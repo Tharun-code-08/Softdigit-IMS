@@ -1,5 +1,6 @@
 import { useRef, useState, useEffect } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View, Alert, Pressable } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, Alert, Pressable } from 'react-native';
+import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { Button, Input, Screen, Muted, Title, colors } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
@@ -8,7 +9,7 @@ import { getApiOrigin, testApiConnection } from '@/api/client';
 import { completeMfaLogin, loginWithCredentials, type MfaChallenge } from '@/lib/session';
 import { isChallengeExpired, parseMfaFactor } from '@/lib/mfa';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { spacing } from '@/theme';
+import { radius, spacing, typography } from '@/theme';
 import * as SecureStore from 'expo-secure-store';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -34,6 +35,7 @@ export default function LoginScreen() {
   const [mfaInput, setMfaInput] = useState('');
   const [useBackupCode, setUseBackupCode] = useState(false);
   const [verifying, setVerifying] = useState(false);
+  const emailRef = useRef<TextInput>(null);
   const passwordRef = useRef<TextInput>(null);
 
   // Load remember me data and check for biometric on mount
@@ -333,66 +335,72 @@ export default function LoginScreen() {
       <Screen style={{ justifyContent: 'center' }}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-            <View style={{ alignItems: 'center', marginBottom: spacing.xl }}>
-              <AppLogo height={56} />
+            <View style={loginStyles.brand}>
+              <AppLogo height={64} />
+              <Text style={loginStyles.welcome}>Welcome back</Text>
+              <Muted style={loginStyles.tagline}>Sign in to manage stock, receipts and issues.</Muted>
             </View>
-            <Muted style={{ textAlign: 'center', marginBottom: spacing.lg }}>Sign in with your account</Muted>
-          <Input
-            autoCapitalize="none"
-            placeholder="Company Code"
-            returnKeyType="next"
-            value={companyCode}
-            onChangeText={setCompanyCode}
-            onSubmitEditing={() => {
-              // Focus email field (we'll need a ref for it)
-            }}
-            blurOnSubmit={false}
-          />
-          <Input
-            autoCapitalize="none"
-            autoComplete="email"
-            textContentType="emailAddress"
-            keyboardType="email-address"
-            returnKeyType="next"
-            placeholder="Email"
-            value={email}
-            onChangeText={setEmail}
-            onSubmitEditing={() => passwordRef.current?.focus()}
-            blurOnSubmit={false}
-          />
-          <Input
-            ref={passwordRef}
-            placeholder="Password"
-            secureTextEntry
-            autoComplete="password"
-            textContentType="password"
-            returnKeyType="done"
-            value={password}
-            onChangeText={setPassword}
-            onSubmitEditing={onLogin}
-          />
-          <Pressable
-            style={{ flexDirection: 'row', alignItems: 'center', marginTop: spacing.md, marginBottom: spacing.md }}
-            onPress={() => setRememberMe(!rememberMe)}
-          >
-            <Ionicons
-              name={rememberMe ? 'checkbox' : 'checkbox-outline'}
-              size={20}
-              color={colors.primary}
-            />
-            <Text style={{ marginLeft: spacing.sm, color: colors.text, fontSize: 14 }}>
-              Remember me
+            <View style={loginStyles.formCard}>
+              <Input
+                label="Company code"
+                autoCapitalize="characters"
+                autoCorrect={false}
+                placeholder="e.g. HQ-CO"
+                returnKeyType="next"
+                value={companyCode}
+                onChangeText={setCompanyCode}
+                onSubmitEditing={() => emailRef.current?.focus()}
+                blurOnSubmit={false}
+              />
+              <Input
+                ref={emailRef}
+                label="Email"
+                autoCapitalize="none"
+                autoComplete="email"
+                textContentType="emailAddress"
+                keyboardType="email-address"
+                returnKeyType="next"
+                placeholder="you@company.com"
+                value={email}
+                onChangeText={setEmail}
+                onSubmitEditing={() => passwordRef.current?.focus()}
+                blurOnSubmit={false}
+              />
+              <Input
+                ref={passwordRef}
+                label="Password"
+                placeholder="Password"
+                secureToggle
+                autoComplete="password"
+                textContentType="password"
+                returnKeyType="done"
+                value={password}
+                onChangeText={setPassword}
+                onSubmitEditing={onLogin}
+              />
+              <View style={loginStyles.optionsRow}>
+                <Pressable
+                  style={loginStyles.remember}
+                  onPress={() => setRememberMe(!rememberMe)}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: rememberMe }}
+                  hitSlop={8}
+                >
+                  <Ionicons name={rememberMe ? 'checkbox' : 'square-outline'} size={22} color={colors.primary} />
+                  <Text style={loginStyles.rememberText}>Remember me</Text>
+                </Pressable>
+                <Pressable onPress={onForgotPassword} hitSlop={8} accessibilityRole="link">
+                  <Text style={loginStyles.link}>Forgot password?</Text>
+                </Pressable>
+              </View>
+              {__DEV__ ? (
+                <Button label="Test API connection" variant="secondary" onPress={onTestApi} loading={testing} />
+              ) : null}
+              <Button label="Sign in" size="lg" onPress={onLogin} loading={loading} />
+            </View>
+            <Text style={loginStyles.footer}>
+              {`Secure sign-in · v${Constants.expoConfig?.version ?? '0.0.1'}`}
             </Text>
-          </Pressable>
-          {__DEV__ ? (
-            <Button label="Test API connection" variant="secondary" onPress={onTestApi} loading={testing} />
-          ) : null}
-          <Button label="Sign in" onPress={onLogin} loading={loading} />
-          <Pressable onPress={onForgotPassword} style={{ marginTop: spacing.md }}>
-            <Text style={{ textAlign: 'center', color: colors.primary, fontSize: 14 }}>
-              Forgot password?
-            </Text>
-          </Pressable>
           {__DEV__ ? (
             <>
               <Text style={{ marginTop: 16, fontSize: 12, color: colors.muted, textAlign: 'center' }}>
@@ -411,3 +419,29 @@ export default function LoginScreen() {
     </>
   );
 }
+
+const loginStyles = StyleSheet.create({
+  brand: { alignItems: 'center', marginBottom: spacing.xl },
+  welcome: { fontSize: typography.size['2xl'], fontWeight: '700', color: colors.text, marginTop: spacing.lg },
+  tagline: { textAlign: 'center', marginTop: spacing.xs },
+  formCard: {
+    backgroundColor: colors.card,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
+  },
+  // Wraps onto two lines when large text leaves no room side by side.
+  optionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  remember: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
+  rememberText: { color: colors.text, fontSize: 14 },
+  link: { color: colors.primaryText, fontSize: 14, fontWeight: '600' },
+  footer: { textAlign: 'center', color: colors.muted, fontSize: 12, marginTop: spacing.lg },
+});

@@ -11,6 +11,7 @@ import {
 import { CreateQuotationDto, CreateQuotationItemDto } from './dto/create-quotation.dto';
 import { UpdateQuotationDto } from './dto/update-quotation.dto';
 import { RfqsService } from '../rfqs/rfqs.service';
+import { baseCurrencyForShop } from '../../common/utils/base-currency';
 
 @Injectable()
 export class QuotationsService {
@@ -252,6 +253,8 @@ export class QuotationsService {
           rfqId: quote.rfqId,
           contractId: contract.id,
           supplier: quote.supplier.supplierName,
+          // Explicit currency: the column defaults to USD, which is wrong for an INR tenant.
+          currency: await baseCurrencyForShop(tx, quote.shopId),
           status: PurchaseOrderStatus.CONFIRMED,
           remarks: `Auto-generated from quotation ${quote.quoteNumber}`,
           totalValue: selectedTotalValue,

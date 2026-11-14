@@ -31,6 +31,7 @@ export type DocumentLayoutViewModel = {
   totals: Array<{ label: string; value: string; bold?: boolean }>;
   notes?: string;
   footerNote?: string;
+  designHeader?: string;
   padRowCount: number;
 };
 
@@ -115,6 +116,7 @@ const DOCUMENT_LAYOUT_TEMPLATE = Handlebars.compile(`<!doctype html>
   </style>
 </head>
 <body>
+  {{#if designHeader}}<p>{{designHeader}}</p>{{/if}}
   <div class="top">
     <div class="company">
       {{#if brandingLogoUrl}}

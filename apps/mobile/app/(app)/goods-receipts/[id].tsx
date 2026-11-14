@@ -11,9 +11,11 @@ import { useGoodsReceipt, usePostGoodsReceipt } from '@/hooks/use-goods-receipts
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { formatCurrency, formatDate } from '@/lib/format';
+import { formatCurrency, formatDate, humanizeCode } from '@/lib/format';
 import { Button, Card, Muted, Screen, Title } from '@/components/ui';
 import { spacing } from '@/theme';
+import { showToast } from '@/components/Toast';
+import { confirmAlert } from '@/components/ConfirmSheet';
 
 export default function GoodsReceiptDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -25,15 +27,16 @@ export default function GoodsReceiptDetailScreen() {
 
   function onPost() {
     if (!id) return;
-    Alert.alert('Post Goods Receipt', 'This will add stock. Continue?', [
+    confirmAlert('Post Goods Receipt', 'This will add stock. Continue?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Post',
         onPress: async () => {
           try {
             await postGr.mutateAsync(id);
+            showToast('Goods receipt posted. Stock updated.');
           } catch (err) {
-            Alert.alert('Failed', getApiErrorMessage(err));
+            Alert.alert('Not posted', getApiErrorMessage(err));
           }
         },
       },
@@ -61,8 +64,8 @@ export default function GoodsReceiptDetailScreen() {
                 <DetailField label="Supplier" value={gr.supplierName} />
                 <DetailField label="GR Date" value={formatDate(gr.grDate)} />
                 <DetailField label="Shop" value={gr.shop?.shopName ?? gr.shopId} />
-                <DetailField label="Receipt Type" value={gr.receiptType} />
-                <DetailField label="Source" value={gr.receiptSource} />
+                <DetailField label="Receipt Type" value={humanizeCode(gr.receiptType)} />
+                <DetailField label="Source" value={humanizeCode(gr.receiptSource)} />
                 <DetailField label="Total Value" value={formatCurrency(gr.totalValue)} />
                 {gr.supplierRef ? <DetailField label="Supplier Ref" value={gr.supplierRef} /> : null}
                 {gr.remarks ? <DetailField label="Remarks" value={gr.remarks} /> : null}

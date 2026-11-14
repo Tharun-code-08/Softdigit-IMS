@@ -28,7 +28,7 @@ import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { assertShopScope, requireCompanyId, shopListWhere } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { CostingService } from '../stock/costing.service';
+import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { ApplyCreditNoteDto } from './dto/apply-credit-note.dto';
@@ -42,6 +42,8 @@ import { UploadSupplierReturnImageDto } from './dto/upload-supplier-return-image
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { returnNoticeDefaults } from '../email-notifications/email-notifications.outbound';
 import { DocumentEmailService } from '../document-email/document-email.service';
+import { OutboxService } from '../../common/event-platform/outbox.service';
+import { emitInvoicePaid, type SettledInvoice } from '../invoices/invoice-paid.event';
 
 const supplierReturnInclude = Prisma.validator<Prisma.SupplierReturnInclude>()({
   shop: {
@@ -134,7 +136,7 @@ export class ReturnsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly stock: StockService,
-    private readonly costing: CostingService,
+    private readonly valuation: StockValuationService,
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
     private readonly config: ConfigService,
@@ -142,6 +144,7 @@ export class ReturnsService {
     private readonly emailNotifications: EmailNotificationsService,
     private readonly documentEmail: DocumentEmailService,
     private readonly modules: ModuleAccessService,
+    private readonly outbox: OutboxService,
   ) {}
 
   // -- Customer returns -----------------------------------------------------
@@ -379,28 +382,21 @@ export class ReturnsService {
       for (const line of ret.items) {
         // Returned goods come back at what they cost, not at the selling price.
         const unitCost = await this.returnUnitCost(tx, ret.shopId, line.productId);
-        await this.stock.postMovementOnce(tx, {
+        await this.valuation.postInflow(tx, {
           type: TransactionType.GOODS_RECEIPT,
           ref: ret.returnNumber,
           date: ret.returnDate,
           shopId: ret.shopId,
           productId: line.productId,
-          inQty: Number(line.quantity),
-          outQty: 0,
-          unitRate: Number(unitCost),
+          qty: new Prisma.Decimal(line.quantity),
+          unitCost,
+          method,
           remarks: 'Customer return',
           sourceType: 'CUSTOMER_RETURN',
           sourceId: ret.id,
           sourceLineId: line.id,
           idempotencyKey: `cust-ret:${ret.id}:${line.id}`,
           userId: user.id,
-        });
-        await this.costing.recordInflow(tx, {
-          shopId: ret.shopId,
-          productId: line.productId,
-          qty: new Prisma.Decimal(line.quantity),
-          unitCost,
-          method,
         });
         if (line.condition === ReturnCondition.DAMAGED) {
           await this.writeOffDamagedReturnLine(tx, ret, line, method, user.id);
@@ -429,7 +425,9 @@ export class ReturnsService {
       // A return against an invoice settles that invoice first (RET-05); any credit
       // left over stays on the credit note for another invoice or a refund.
       if (ret.invoiceId) {
-        await applyCreditToInvoice(tx, { creditNoteId: creditNote.id, invoiceId: ret.invoiceId, userId: user.id });
+        await applyCreditToInvoice(tx, { creditNoteId: creditNote.id, invoiceId: ret.invoiceId, userId: user.id }, (invoice) =>
+          emitInvoicePaid(this.outbox, tx, invoice),
+        );
       }
 
       await this.audit.logTenant(
@@ -459,12 +457,16 @@ export class ReturnsService {
     if (!note) throw new NotFoundException('Credit note not found');
     assertShopScope(user, note.shopId);
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
-      const applied = await applyCreditToInvoice(tx, {
-        creditNoteId,
-        invoiceId: dto.invoiceId,
-        userId: user.id,
-        amount: dto.amount === undefined ? undefined : roundMoney(new Prisma.Decimal(dto.amount)),
-      });
+      const applied = await applyCreditToInvoice(
+        tx,
+        {
+          creditNoteId,
+          invoiceId: dto.invoiceId,
+          userId: user.id,
+          amount: dto.amount === undefined ? undefined : roundMoney(new Prisma.Decimal(dto.amount)),
+        },
+        (invoice) => emitInvoicePaid(this.outbox, tx, invoice),
+      );
       if (applied.lte(0)) throw new BadRequestException('The invoice has no open balance to settle');
       await this.audit.logTenant(
         user,
@@ -514,21 +516,14 @@ export class ReturnsService {
         createdById: userId,
       },
     });
-    const { unitCost } = await this.costing.recordOutflow(tx, {
-      shopId: ret.shopId,
-      productId: line.productId,
-      qty: new Prisma.Decimal(line.quantity),
-      method,
-    });
-    await this.stock.postMovementOnce(tx, {
+    await this.valuation.postOutflow(tx, {
       type: TransactionType.DAMAGE,
       ref: damageNumber,
       date: ret.returnDate,
       shopId: ret.shopId,
       productId: line.productId,
-      inQty: 0,
-      outQty: Number(line.quantity),
-      unitRate: Number(unitCost),
+      qty: new Prisma.Decimal(line.quantity),
+      method,
       remarks: `Damaged on customer return ${ret.returnNumber}`,
       sourceType: 'CUSTOMER_RETURN',
       sourceId: ret.id,
@@ -1104,21 +1099,16 @@ export class ReturnsService {
     const method = shop?.costingMethod ?? CostingMethod.AVERAGE;
 
     for (const line of ret.items) {
-      const { unitCost } = await this.costing.recordOutflow(tx, {
-        shopId: ret.shopId,
-        productId: line.productId,
-        qty: new Prisma.Decimal(line.quantity),
-        method,
-      });
-      await this.stock.postMovementOnce(tx, {
+      // Leaves at the cost it carries in stock; any difference from the
+      // supplier's price is a purchase variance, not a stock value.
+      await this.valuation.postOutflow(tx, {
         type: TransactionType.GOODS_ISSUE,
         ref: ret.returnNumber,
         date: ret.returnDate,
         shopId: ret.shopId,
         productId: line.productId,
-        inQty: 0,
-        outQty: Number(line.quantity),
-        unitRate: unitCost.gt(0) ? unitCost : new Prisma.Decimal(line.unitCost),
+        qty: new Prisma.Decimal(line.quantity),
+        method,
         remarks,
         sourceType: 'SUPPLIER_RETURN',
         sourceId: ret.id,
@@ -1393,6 +1383,8 @@ function sumReturnGst(items: Array<{ taxableValue: Prisma.Decimal; cgstAmount: P
 export async function applyCreditToInvoice(
   tx: Prisma.TransactionClient,
   args: { creditNoteId: string; invoiceId: string; userId: string; amount?: Prisma.Decimal },
+  /** Called inside the transaction when this credit settles the invoice in full. */
+  onSettled?: (invoice: SettledInvoice) => Promise<void>,
 ): Promise<Prisma.Decimal> {
   const note = await tx.creditNote.findUniqueOrThrow({ where: { id: args.creditNoteId } });
   if (note.status === CreditNoteStatus.VOID) throw new BadRequestException('Cannot apply a voided credit note');
@@ -1427,6 +1419,7 @@ export async function applyCreditToInvoice(
     },
   });
   if (inv.count !== 1 || cn.count !== 1) throw new ConflictException('Invoice or credit note changed concurrently; retry');
+  if (settled && onSettled) await onSettled(invoice);
   return applied;
 }
 

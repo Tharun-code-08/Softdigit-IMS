@@ -1,6 +1,9 @@
 import { Redirect, Stack } from 'expo-router';
 import { features } from '@/lib/feature-flags';
 import { colors } from '@/theme';
+import { sectionRootOptions } from '@/components/HeaderButtons';
+
+export const unstable_settings = { initialRouteName: 'index' };
 
 export default function SearchLayout() {
   // The drawer hides this module, but links and router.push could still reach it.
@@ -13,7 +16,7 @@ export default function SearchLayout() {
         headerTintColor: colors.text,
       }}
     >
-      <Stack.Screen name="index" options={{ title: 'Search' }} />
+      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Search' }} />
     </Stack>
   );
 }

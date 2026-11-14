@@ -19,7 +19,9 @@ import {
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { showToast } from '@/components/Toast';
 import { colors, spacing, typography } from '@/theme';
+import { confirmAlert } from '@/components/ConfirmSheet';
 
 export default function StockCountReviewScreen() {
   const params = useLocalSearchParams<{ sessionId: string | string[] }>();
@@ -45,10 +47,13 @@ export default function StockCountReviewScreen() {
     [items],
   );
   const isApprover = !!stocktake && stocktake.approvalAssigneeId === user?.id;
+  // The API needs shop:write to count or submit, and refuses a submit by the assigned approver.
+  const canSubmit = hasPermission(user, 'shop:write') && !isApprover;
 
-  async function run(action: () => Promise<unknown>, failure: string) {
+  async function run(action: () => Promise<unknown>, failure: string, success: string) {
     try {
       await action();
+      showToast(success);
     } catch (err) {
       Alert.alert(failure, getApiErrorMessage(err));
     }
@@ -64,32 +69,32 @@ export default function StockCountReviewScreen() {
       );
       return;
     }
-    Alert.alert(
+    confirmAlert(
       'Submit for approval',
       `${progress.variances} of ${progress.total} items differ from the system quantity. After submitting you can no longer change the count. Continue?`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Submit', onPress: () => void run(() => submit.mutateAsync(stocktake.id), 'Not submitted') },
+        { text: 'Submit', onPress: () => void run(() => submit.mutateAsync(stocktake.id), 'Not submitted', 'Sent for approval') },
       ],
     );
   }
 
   function onApprove() {
     if (!stocktake) return;
-    Alert.alert('Approve count', `Approve ${stocktake.sessionNumber} with ${progress.variances} difference${progress.variances === 1 ? '' : 's'}?`, [
+    confirmAlert('Approve count', `Approve ${stocktake.sessionNumber} with ${progress.variances} difference${progress.variances === 1 ? '' : 's'}?`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Approve', onPress: () => void run(() => approve.mutateAsync(stocktake.id), 'Not approved') },
+      { text: 'Approve', onPress: () => void run(() => approve.mutateAsync(stocktake.id), 'Not approved', 'Count approved') },
     ]);
   }
 
   function onPost() {
     if (!stocktake) return;
-    Alert.alert(
+    confirmAlert(
       'Post adjustments',
       'This changes stock to the counted quantities and cannot be undone. Continue?',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Post', style: 'destructive', onPress: () => void run(() => post.mutateAsync(stocktake.id), 'Not posted') },
+        { text: 'Post', style: 'destructive', onPress: () => void run(() => post.mutateAsync(stocktake.id), 'Not posted', 'Adjustments posted. Stock updated.') },
       ],
     );
   }
@@ -104,6 +109,7 @@ export default function StockCountReviewScreen() {
     try {
       await reject.mutateAsync({ id: stocktake.id, reason: text });
       setRejecting(false);
+      showToast('Count rejected');
     } catch (err) {
       Alert.alert('Not rejected', getApiErrorMessage(err));
     }
@@ -164,8 +170,19 @@ export default function StockCountReviewScreen() {
             />
 
             <View style={styles.footer}>
-              {isSubmittable(stocktake.status) ? (
+              {isSubmittable(stocktake.status) && !canSubmit ? (
+                <Muted>
+                  {isApprover
+                    ? 'You approve this count. The person counting submits it.'
+                    : 'Counting and submitting need stock permissions.'}
+                </Muted>
+              ) : isSubmittable(stocktake.status) ? (
                 <>
+                  {stocktake.status === 'REJECTED' ? (
+                    <Muted>
+                      A rejected count cannot be changed. Submit it again as it is, or start a new count to recount.
+                    </Muted>
+                  ) : null}
                   {isCountable(stocktake.status) ? (
                     <Button label="Back to counting" variant="secondary" onPress={() => router.replace(`/stock-count/${id}` as Href)} />
                   ) : null}
@@ -225,7 +242,7 @@ const styles = StyleSheet.create({
   variance: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.success },
   varianceOff: { color: colors.danger },
   footer: { paddingVertical: spacing.sm, gap: spacing.sm },
-  modalBackdrop: { flex: 1, justifyContent: 'center', padding: spacing.lg, backgroundColor: 'rgba(0, 0, 0, 0.5)' },
+  modalBackdrop: { flex: 1, justifyContent: 'center', padding: spacing.lg, backgroundColor: colors.overlay },
   modalCard: { backgroundColor: colors.card, borderRadius: 12, padding: spacing.lg, gap: spacing.md },
   modalActions: { flexDirection: 'row', gap: spacing.sm },
 });

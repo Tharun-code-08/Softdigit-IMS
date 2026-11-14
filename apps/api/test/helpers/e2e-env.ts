@@ -24,6 +24,7 @@ const SNAPSHOT_KEYS = [
   'MAIL_TRANSPORT',
   'RAZORPAY_KEY_ID',
   'RAZORPAY_KEY_SECRET',
+  'MFA_REQUIRED_ROLES',
 ] as const;
 
 const explicitEnv: Record<string, string> = {};
@@ -43,4 +44,8 @@ export function restoreExplicitEnv(): void {
     );
   }
   Object.assign(process.env, explicitEnv);
+  // Fixtures sign in as owners without an authenticator. The owner/admin MFA
+  // requirement is off unless a run sets MFA_REQUIRED_ROLES explicitly; the
+  // onboarding e2e spec turns it on for its own cases.
+  if (!('MFA_REQUIRED_ROLES' in explicitEnv)) process.env.MFA_REQUIRED_ROLES = '';
 }

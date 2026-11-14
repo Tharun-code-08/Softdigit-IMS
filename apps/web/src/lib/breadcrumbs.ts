@@ -73,6 +73,7 @@ const inventoryItem = (): BreadcrumbItem => ({ label: 'Inventory', href: '/produ
 const procurementItem = (): BreadcrumbItem => ({ label: 'Procurement', href: '/rfqs' });
 const salesItem = (): BreadcrumbItem => ({ label: 'Sales', href: '/sales' });
 const reportsItem = (): BreadcrumbItem => ({ label: 'Reports', href: '/reports' });
+const accountingItem = (): BreadcrumbItem => ({ label: 'Accounting', href: '/accounting' });
 const settingsItem = (): BreadcrumbItem => ({ label: 'Settings', href: '/settings' });
 
 export const breadcrumbRoutes: BreadcrumbRoute[] = [
@@ -286,6 +287,46 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     path: '/payments',
     buildItems: (ctx) => [homeItem(ctx), salesItem(), { label: 'Payments' }],
     subtitle: () => 'Track inbound customer payments.',
+  },
+  {
+    path: '/accounting/chart',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Chart of accounts' }],
+    subtitle: () => 'Groups hold accounts; postings go to accounts, never to groups.',
+  },
+  {
+    path: '/accounting/fiscal-years',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Fiscal years' }],
+    subtitle: () => 'Monthly periods; a locked period takes no postings dated in it.',
+  },
+  {
+    path: '/accounting/journals/new',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Journal entries', href: '/accounting/journals' }, { label: 'New' }],
+    subtitle: () => 'Debits must equal credits; nothing is posted until you submit.',
+  },
+  {
+    path: '/accounting/journals/:id',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Journal entries', href: '/accounting/journals' }, { label: 'Entry' }],
+    subtitle: () => 'A posted entry is cancelled by its reversal, never edited.',
+  },
+  {
+    path: '/accounting/journals',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Journal entries' }],
+    subtitle: () => 'Manual postings to the ledger.',
+  },
+  {
+    path: '/accounting/reports/trial-balance',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Trial balance' }],
+    subtitle: () => 'Opening, movement and closing balance of every account.',
+  },
+  {
+    path: '/accounting/reports/general-ledger',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'General ledger' }],
+    subtitle: () => 'Every posting to one account, with a running balance.',
+  },
+  {
+    path: '/accounting',
+    buildItems: (ctx) => [homeItem(ctx), { label: 'Accounting' }],
+    subtitle: () => 'Chart of accounts, journals, ledgers and financial statements.',
   },
   {
     path: '/reports',

@@ -81,14 +81,14 @@ Cancellation is allowed until the commit starts. Allowed transitions are enforce
 
 ### Database (2 migrations)
 
-* `20261114090000_tenant_onboarding_data_imports`: `tenant_onboarding`, `tenant_onboarding_tasks`,
+* `20261114200000_tenant_onboarding_data_imports`: `tenant_onboarding`, `tenant_onboarding_tasks`,
   `tenant_template_installations`, `import_jobs`, `import_rows`, `import_issues`, `import_record_links`,
   `import_rollbacks`, `import_mapping_profiles`, `import_quota_usage`, `opening_balance_journals`,
   `opening_balance_lines`; new `AuditAction` values; forced RLS on every new table; tenant-scoped composite
   foreign keys from the import child tables to `import_jobs (id, company_id)`; CHECK constraints; a deferred
   balance trigger and append-only triggers on the opening balance journal; an update guard on `audit_logs`;
   `onboarding:manage` and `data_import:*` permissions for the system roles.
-* `20261114091000_customer_terms`: nullable `shipping_address`, `credit_limit`, `payment_terms` on customers.
+* `20261114200100_customer_terms`: nullable `shipping_address`, `credit_limit`, `payment_terms` on customers.
 
 ### API
 

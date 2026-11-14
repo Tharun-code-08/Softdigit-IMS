@@ -6,6 +6,7 @@ import { REDIS_CLIENT } from '@/common/cache/redis.provider';
 import { FEATURE_FLAG_SCOPE } from '../ops/feature-flags.service';
 import { evaluatePolicies } from './policy-evaluator';
 import { PolicyCondition, PolicyAction, PolicyDecision, PolicyFacts, PolicyRule } from './policy-types';
+import { actionIssues, conditionIssues, isPolicyScope, type PolicyScope } from './policy-vocabulary';
 
 export interface PolicyInput {
   name: string;
@@ -80,10 +81,16 @@ function assertValidPolicy(input: Partial<PolicyInput>, creating: boolean): void
   if (creating || input.condition !== undefined) {
     const err = conditionError(input.condition);
     if (err) throw new BadRequestException(`Invalid policy condition: ${err}`);
+    if (isPolicyScope(input.scope ?? 'dunning')) {
+      const issues = conditionIssues(input.scope as PolicyScope, input.condition);
+      if (issues.length) throw new BadRequestException({ code: 'POLICY_INVALID', details: issues });
+    }
   }
   if (creating || input.action !== undefined) {
     const err = actionError(input.action);
     if (err) throw new BadRequestException(`Invalid policy action: ${err}`);
+    const issues = actionIssues(input.action).filter((issue) => issue.code !== 'EMPTY_ACTION');
+    if (issues.length) throw new BadRequestException({ code: 'POLICY_INVALID', details: issues });
   }
 }
 
@@ -177,6 +184,26 @@ export class PolicyService {
     await this.prisma.notificationPolicy.delete({ where: { id } });
     await this.invalidate(companyId);
     return { deleted: true };
+  }
+
+  async conflicts(companyId: string, scope?: string) {
+    const rows = await this.list(companyId, scope);
+    const conflicts: Array<{ ruleIds: string[]; priority: number; explanation: string }> = [];
+    for (let i = 0; i < rows.length; i++) for (let j = i + 1; j < rows.length; j++) {
+      const left = rows[i]; const right = rows[j];
+      if (!left.enabled || !right.enabled || left.priority !== right.priority || left.scope !== right.scope) continue;
+      const sameCondition = JSON.stringify(left.condition) === JSON.stringify(right.condition);
+      const differentActions = JSON.stringify(left.action) !== JSON.stringify(right.action);
+      if (sameCondition && differentActions) conflicts.push({ ruleIds: [left.id, right.id], priority: left.priority, explanation: `Both rules match the same facts; the later created rule wins fields at this priority.` });
+    }
+    return { conflicts, precedence: 'Lower numeric priority is evaluated first; matching actions are merged with the lower priority rule taking precedence.' };
+  }
+
+  async simulate(companyId: string, scope: string, facts: PolicyFacts) {
+    if (!isPolicyScope(scope)) throw new BadRequestException('Unsupported policy scope');
+    const rules = await this.loadRules(companyId, scope);
+    const decision = evaluatePolicies(rules, facts);
+    return { scope, facts, decision, evaluatedRuleIds: rules.map((rule) => rule.id) };
   }
 
   private async loadRules(companyId: string, scope: string): Promise<PolicyRule[]> {

@@ -16,6 +16,24 @@ import { effectiveCurrentStockExpr } from '../stock/effective-current-stock';
 /** Upper bound on rows a single register request loads into memory. */
 const REGISTER_ROW_LIMIT = 5000;
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Period for the fast-moving report as YYYY-MM-DD strings. Valid dates are
+ * used as given (no time-zone shift); a missing or invalid one falls back to
+ * the last 30 days ending today, and a reversed range is swapped.
+ */
+export function fastMovingPeriod(dateFrom?: string, dateTo?: string, now = new Date()): { from: string; to: string } {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const local = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const valid = (s?: string) => !!s && ISO_DATE.test(s) && !Number.isNaN(new Date(`${s}T00:00:00Z`).getTime());
+  const start = new Date(now);
+  start.setDate(start.getDate() - 29);
+  const to = valid(dateTo) ? (dateTo as string) : local(now);
+  const from = valid(dateFrom) ? (dateFrom as string) : local(start);
+  return from <= to ? { from, to } : { from: to, to: from };
+}
+
 @Injectable()
 export class ReportsService {
   constructor(
@@ -1361,12 +1379,26 @@ COALESCE(
     };
   }
 
+  /**
+   * Products issued fastest in a period (goods issues from the stock ledger).
+   *
+   * - No shop_id: every shop the user can see (it used to compare the ledger
+   *   with NULL and return nothing, which is what company-wide users and the
+   *   mobile app hit).
+   * - No dates: the last 30 days (missing dates also produced NULL bounds).
+   * - No product_plants join: the product master is shop-independent, and a
+   *   product issued from a shop without a plant row disappeared.
+   * - "Top decile" is the top 10% by velocity (it was NTILE(5), a quintile, so
+   *   with few products not even the fastest mover was flagged).
+   */
   async fastMoving(
     user: RequestUser,
-    filters: { shop_id: string; date_from: string; date_to: string; limit?: number },
+    filters: { shop_id?: string; date_from?: string; date_to?: string; limit?: number },
   ) {
     await this.assertReportsAllowed(user);
-    assertShopScope(user, filters.shop_id);
+    const shopIds = await this.resolveShopIds(user, filters.shop_id || undefined);
+    const shopArray = Prisma.sql`ARRAY[${Prisma.join(shopIds.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
+    const { from, to } = fastMovingPeriod(filters.date_from, filters.date_to);
     const limit = Math.min(Math.max(filters.limit ?? 20, 1), 200);
     return this.prisma.$queryRaw<
       {
@@ -1378,18 +1410,18 @@ COALESCE(
       }[]
     >(Prisma.sql`
       WITH bounds AS (
-        SELECT ${filters.shop_id}::uuid as shop_id,
-               ${filters.date_from}::date as d_from,
-               ${filters.date_to}::date as d_to,
-               GREATEST(1, (${filters.date_to}::date - ${filters.date_from}::date) + 1) as days_in_period
+        SELECT ${from}::date as d_from,
+               ${to}::date as d_to,
+               GREATEST(1, (${to}::date - ${from}::date) + 1) as days_in_period
       ),
       issued AS (
         SELECT sl.product_id, SUM(sl.out_qty)::numeric as total_issued_qty
-        FROM stock_ledger sl, bounds b
+        FROM stock_ledger sl CROSS JOIN bounds b
         WHERE sl.transaction_type = 'GOODS_ISSUE'
-          AND sl.shop_id = b.shop_id
+          AND sl.shop_id = ANY(${shopArray})
           AND sl.transaction_date BETWEEN b.d_from AND b.d_to
         GROUP BY sl.product_id
+        HAVING SUM(sl.out_qty) > 0
       ),
       vel AS (
         SELECT i.product_id, i.total_issued_qty,
@@ -1398,16 +1430,14 @@ COALESCE(
       ),
       ranked AS (
         SELECT v.*,
-               NTILE(5) OVER (ORDER BY v.velocity ASC) as velocity_bucket
+               CUME_DIST() OVER (ORDER BY v.velocity ASC) as velocity_rank
         FROM vel v
       )
       SELECT p.product_code, p.description, r.total_issued_qty, r.velocity,
-             (r.velocity_bucket = 5) as is_top_velocity_decile
+             (r.velocity_rank >= 0.9) as is_top_velocity_decile
       FROM ranked r
-      JOIN product_plants pp ON pp.product_id = r.product_id
-                            AND pp.shop_id = (SELECT shop_id FROM bounds)
-      JOIN products p ON p.id = pp.product_id
-      ORDER BY r.total_issued_qty DESC
+      JOIN products p ON p.id = r.product_id
+      ORDER BY r.total_issued_qty DESC, p.product_code ASC
       LIMIT ${limit}
     `);
   }
@@ -1970,7 +2000,7 @@ COALESCE(
         SELECT COUNT(*)::bigint as count FROM (
           SELECT c.id
           FROM customers c
-          JOIN invoice_header ih ON ih.customer_id = c.id AND ih.shop_id = ANY(${shopArray}) AND ih.status::text <> 'CANCELLED'
+          JOIN invoice_header ih ON ih.customer_id = c.id AND ih.shop_id = ANY(${shopArray}) AND ih.status::text NOT IN ('DRAFT', 'VOID')
           WHERE c.is_active = true
           ${filters.customer_name ? Prisma.sql`AND c.customer_name ILIKE ${'%' + filters.customer_name + '%'}` : Prisma.empty}
           GROUP BY c.id
@@ -2006,7 +2036,7 @@ COALESCE(
             COUNT(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < NOW() AND (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) > 0 THEN 1 END)::int as overdue_invoice_count,
             COALESCE(AVG(EXTRACT(DAY FROM NOW() - ih.invoice_date)), 0)::int as avg_payment_days
           FROM customers c
-          JOIN invoice_header ih ON ih.customer_id = c.id AND ih.shop_id = ANY(${shopArray}) AND ih.status::text <> 'CANCELLED'
+          JOIN invoice_header ih ON ih.customer_id = c.id AND ih.shop_id = ANY(${shopArray}) AND ih.status::text NOT IN ('DRAFT', 'VOID')
           WHERE c.is_active = true
           ${filters.customer_name ? Prisma.sql`AND c.customer_name ILIKE ${'%' + filters.customer_name + '%'}` : Prisma.empty}
           GROUP BY c.id, c.customer_name
@@ -2041,7 +2071,7 @@ COALESCE(
             SUM(CASE WHEN ih.due_date IS NOT NULL AND ih.due_date < NOW() THEN (ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) ELSE 0 END) as overdue_amount,
             COALESCE(AVG(EXTRACT(DAY FROM NOW() - ih.invoice_date)), 0)::int as avg_payment_days
           FROM customers c
-          JOIN invoice_header ih ON ih.customer_id = c.id AND ih.shop_id = ANY(${shopArray}) AND ih.status::text <> 'CANCELLED'
+          JOIN invoice_header ih ON ih.customer_id = c.id AND ih.shop_id = ANY(${shopArray}) AND ih.status::text NOT IN ('DRAFT', 'VOID')
           WHERE c.is_active = true
           GROUP BY c.id
           HAVING SUM(ih.total_value - COALESCE(ih.paid_value, 0) - COALESCE(ih.credited_value, 0)) > 0

@@ -52,8 +52,8 @@ describe('policy vocabulary', () => {
 
   it('describes itself for an editor', () => {
     const vocab = policyVocabulary();
-    expect(vocab.scopes.map((s) => s.scope)).toEqual(['dunning']);
+    expect(vocab.scopes.map((s) => s.scope)).toEqual(['dunning', 'purchaseOrder']);
     expect(vocab.scopes[0].facts.map((f) => f.name)).toContain('amount');
-    expect(vocab.actions.map((a) => a.name)).toEqual(['suppress', 'channel', 'maxPerDay', 'priority']);
+    expect(vocab.actions.map((a) => a.name)).toEqual(['suppress', 'channel', 'maxPerDay', 'priority', 'requiresApproval', 'approvalCount', 'approvalRole']);
   });
 });

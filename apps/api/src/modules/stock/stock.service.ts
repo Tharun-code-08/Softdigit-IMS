@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, TransactionType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { roundMoney } from '../../common/utils/money';
 
 export type PostMovementPayload = {
   type: TransactionType;
@@ -11,6 +12,12 @@ export type PostMovementPayload = {
   inQty: number | Prisma.Decimal;
   outQty: number | Prisma.Decimal;
   unitRate?: number | Prisma.Decimal;
+  /**
+   * The movement's value when the caller knows it exactly (the cost the
+   * costing engine consumed). Without it, value is unitRate × quantity, which
+   * loses precision because unit_rate has 2 decimals and costs have 4.
+   */
+  value?: Prisma.Decimal;
   remarks?: string;
   userId: string;
   sourceType?: string;
@@ -19,7 +26,7 @@ export type PostMovementPayload = {
   idempotencyKey?: string;
 };
 
-function isUniqueViolation(error: unknown): error is Prisma.PrismaClientKnownRequestError {
+export function isUniqueViolation(error: unknown): error is Prisma.PrismaClientKnownRequestError {
   return (
     error instanceof Prisma.PrismaClientKnownRequestError &&
     error.code === 'P2002'
@@ -57,6 +64,9 @@ export class StockService {
       } else if (outQty.gt(0)) {
         value = unitRate.mul(outQty);
       }
+    }
+    if (payload.value !== undefined) {
+      value = roundMoney(payload.value);
     }
 
     return tx.stockLedger.create({

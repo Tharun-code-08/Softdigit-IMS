@@ -9,11 +9,13 @@ import { PdfRendererService } from './pdf-renderer.service';
 import { PdfWorkerProcessor } from './pdf-worker.processor';
 import { DocumentPdfService } from './document-pdf.service';
 import { PdfHealthController } from './pdf-health.controller';
+import { DocumentDesignController } from './document-design.controller';
+import { DocumentDesignService } from './document-design.service';
 
 @Module({
   imports: [ConfigModule, PrismaModule, StorageModule, QueueModule, BrandingModule],
-  providers: [PdfClusterService, PdfRendererService, PdfWorkerProcessor, DocumentPdfService],
-  controllers: [PdfHealthController],
+  providers: [PdfClusterService, PdfRendererService, PdfWorkerProcessor, DocumentPdfService, DocumentDesignService],
+  controllers: [PdfHealthController, DocumentDesignController],
   exports: [PdfClusterService, PdfRendererService, PdfWorkerProcessor, DocumentPdfService],
 })
 export class PdfModule {}

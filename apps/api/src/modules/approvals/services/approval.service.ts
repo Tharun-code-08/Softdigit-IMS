@@ -3,6 +3,7 @@ import {
   Logger,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -14,10 +15,16 @@ import {
   ApprovalFilterDto,
   ApprovalRequestResponseDto,
 } from '../dto';
-import { ApprovalRequest, ApprovalStatus, ApprovalComment } from '@prisma/client';
+import {
+  ApprovalRequest,
+  ApprovalStatus,
+  ApprovalComment,
+  ApprovalType,
+} from '@prisma/client';
 import { NotificationService } from '../../notifications/services';
 import { AlertType, NotificationPriority, NotificationModule } from '@prisma/client';
 import { AuditService } from '../../audit/audit.service';
+import { ApprovalHandlerRegistry } from './approval-handler.registry';
 import {
   buildApproveAudit,
   buildRejectAudit,
@@ -35,6 +42,7 @@ export class ApprovalService {
     private readonly prisma: PrismaService,
     private readonly notificationService: NotificationService,
     private readonly audit: AuditService,
+    private readonly handlers: ApprovalHandlerRegistry,
   ) {}
 
   /**
@@ -195,13 +203,14 @@ export class ApprovalService {
     // Update approval status and write the audit row in one transaction so
     // the state change and its audit trail commit or roll back together.
     const updated = await this.prisma.$transaction(async (tx) => {
-      const result = await tx.approvalRequest.update({
-        where: { id: approvalId },
-        data: {
-          status: ApprovalStatus.APPROVED,
-          approvedAt: new Date(),
-        },
-      });
+      // Decide only a request that is still PENDING. A concurrent decision waits
+      // on this row and then finds it decided, so it fails instead of running the
+      // document's handler a second time.
+      await this.claimPending(tx, approvalId, { status: ApprovalStatus.APPROVED, approvedAt: new Date() });
+      await this.handlers
+        .get(approval.approvalType as ApprovalType)
+        ?.onApproved?.(tx, { request: approval, approverId, companyId });
+      const result = await tx.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } });
 
       await this.audit.log(
         buildApproveAudit({
@@ -274,14 +283,18 @@ export class ApprovalService {
 
     // Update approval status and write the audit row in one transaction.
     const updated = await this.prisma.$transaction(async (tx) => {
-      const result = await tx.approvalRequest.update({
-        where: { id: approvalId },
-        data: {
-          status: ApprovalStatus.REJECTED,
-          rejectionReason: dto.rejectionReason,
-          rejectedAt: new Date(),
-        },
+      await this.claimPending(tx, approvalId, {
+        status: ApprovalStatus.REJECTED,
+        rejectionReason: dto.rejectionReason,
+        rejectedAt: new Date(),
       });
+      await this.handlers.get(approval.approvalType as ApprovalType)?.onRejected?.(tx, {
+        request: approval,
+        approverId,
+        companyId,
+        reason: dto.rejectionReason,
+      });
+      const result = await tx.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } });
 
       await this.audit.log(
         buildRejectAudit({
@@ -481,6 +494,24 @@ export class ApprovalService {
   /**
    * Get pending approvals for reporting/dashboard
    */
+  /**
+   * Move a PENDING request to its decision. Throws Conflict when it is no
+   * longer PENDING (decided concurrently), which rolls back the transaction.
+   */
+  private async claimPending(
+    tx: Prisma.TransactionClient,
+    approvalId: string,
+    data: Prisma.ApprovalRequestUpdateManyMutationInput,
+  ): Promise<void> {
+    const claimed = await tx.approvalRequest.updateMany({
+      where: { id: approvalId, status: ApprovalStatus.PENDING },
+      data,
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictException('This approval request was already decided');
+    }
+  }
+
   async getPendingApprovalsCount(companyId: string): Promise<number> {
     return this.prisma.approvalRequest.count({
       where: {

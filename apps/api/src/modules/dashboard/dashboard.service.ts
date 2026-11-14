@@ -351,7 +351,7 @@ export class DashboardService {
           AND soh.status::text NOT IN ('CANCELLED', 'DRAFT')
       `),
       this.prisma.paymentReceipt.aggregate({ _sum: { amount: true }, where: { shopId: { in: shopIds } } }),
-      this.prisma.supplierPayment.aggregate({ _sum: { amount: true }, where: { shopId: { in: shopIds } } }),
+      this.prisma.supplierPayment.aggregate({ _sum: { amount: true }, where: { shopId: { in: shopIds }, reversedAt: null } }),
     ]);
     const received = Number(receiptsAgg._sum.amount ?? 0);
     const paidOut = Number(supplierPaidAgg._sum.amount ?? 0);

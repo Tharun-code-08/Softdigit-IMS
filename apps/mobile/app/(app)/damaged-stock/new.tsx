@@ -4,7 +4,7 @@ import { router, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ProductPicker } from '@/components/ProductPicker';
 import { ShopChips } from '@/components/ShopChips';
-import { Button, Card, Input, KeyboardAvoider, Muted, Screen, Subtitle, Title } from '@/components/ui';
+import { Button, Card, Input, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
 import { useShops } from '@/hooks/use-shops';
 import { useCreateDamagedStock } from '@/hooks/use-stock-movements';
 import type { Product } from '@/hooks/use-products';
@@ -14,6 +14,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { localDateString } from '@/lib/local-date';
 import { parseQuantity } from '@/lib/quantity';
 import { colors, spacing, typography } from '@/theme';
+import { showToast } from '@/components/Toast';
 
 const REASONS = ['Broken', 'Expired', 'Leaking', 'Water damage', 'Other'];
 
@@ -63,6 +64,7 @@ export default function NewDamagedStockScreen() {
         reason: finalReason,
         remarks: remarks.trim() || undefined,
       });
+      showToast('Damage report saved as draft');
       router.replace(`/damaged-stock/${report.id}` as Href);
     } catch (err) {
       Alert.alert('Could not save', getApiErrorMessage(err));
@@ -74,7 +76,6 @@ export default function NewDamagedStockScreen() {
       <Screen>
         <KeyboardAvoider>
           <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-            <Title>Report damaged stock</Title>
 
             <Subtitle>Shop</Subtitle>
             <ShopChips

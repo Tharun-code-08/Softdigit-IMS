@@ -16,6 +16,8 @@ import { paymentReceivedDefaults } from '../email-notifications/email-notificati
 import type { PaymentReceivedEmailContent } from '../../common/mail/transactional-email.templates';
 import { formatEmailMoney } from '../../common/mail/email-formatters';
 import { DocumentEmailService } from '../document-email/document-email.service';
+import { OutboxService } from '../../common/event-platform/outbox.service';
+import { emitInvoicePaid } from '../invoices/invoice-paid.event';
 
 @Injectable()
 export class PaymentsService {
@@ -26,6 +28,7 @@ export class PaymentsService {
     private readonly subscriptions: SubscriptionService,
     private readonly emailNotifications: EmailNotificationsService,
     private readonly documentEmail: DocumentEmailService,
+    private readonly outbox: OutboxService,
   ) {}
 
   async list(
@@ -126,6 +129,9 @@ export class PaymentsService {
           'Invoice was modified by another payment. Please retry.',
         );
       }
+      if (status === InvoiceStatus.PAID) {
+        await emitInvoicePaid(this.outbox, tx, { ...invoice, paidValue: newPaid });
+      }
 
       const receiptNumber =
         dto.receiptNumber?.trim() ||
@@ -142,6 +148,9 @@ export class PaymentsService {
           invoiceId: invoice.id,
           shopId: invoice.shopId,
           amount,
+          // A receipt is in the currency of the invoice it pays.
+          currency: invoice.currency,
+          fxRateUsed: invoice.fxRateUsed,
           method: dto.method ?? null,
           reference: dto.reference ?? null,
           remarks: dto.remarks ?? null,

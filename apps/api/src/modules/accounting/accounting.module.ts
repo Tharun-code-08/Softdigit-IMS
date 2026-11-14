@@ -1,0 +1,53 @@
+import { Module, OnModuleInit } from '@nestjs/common';
+import { PrismaModule } from '../../prisma/prisma.module';
+import { AuditModule } from '../audit/audit.module';
+import { ApprovalsModule } from '../approvals/approvals.module';
+import { ApprovalHandlerRegistry } from '../approvals/services/approval-handler.registry';
+import { StockModule } from '../stock/stock.module';
+import { JournalEntriesController } from './journals/journal-entries.controller';
+import { JournalEntryApprovalHandler } from './journals/journal-entry-approval.handler';
+import { JournalEntryService } from './journals/journal-entry.service';
+import { AccountingReportsController } from './reports/accounting-reports.controller';
+import { AccountingReportsService } from './reports/accounting-reports.service';
+import { AccountingController } from './accounting.controller';
+import { ChartOfAccountsService } from './chart/chart-of-accounts.service';
+import { CostCenterService } from './chart/cost-center.service';
+import { AccountingSetupService } from './core/accounting-setup.service';
+import { AccountingReadinessService } from './core/accounting-readiness.service';
+import { AccountingStatusService } from './core/accounting-status.service';
+import { FiscalYearService } from './periods/fiscal-year.service';
+import { LedgerPostingService } from './ledger/ledger-posting.service';
+
+/**
+ * Accounting: chart of accounts, journals, the general ledger and financial
+ * statements (accounting roadmap Phase 1+). The module is off by default; the
+ * books post nothing until a company activates them.
+ */
+@Module({
+  imports: [PrismaModule, AuditModule, ApprovalsModule, StockModule],
+  controllers: [AccountingController, JournalEntriesController, AccountingReportsController],
+  providers: [
+    AccountingStatusService,
+    AccountingSetupService,
+    AccountingReadinessService,
+    ChartOfAccountsService,
+    FiscalYearService,
+    CostCenterService,
+    LedgerPostingService,
+    JournalEntryService,
+    JournalEntryApprovalHandler,
+    AccountingReportsService,
+  ],
+  exports: [AccountingStatusService, ChartOfAccountsService, FiscalYearService, LedgerPostingService],
+})
+export class AccountingModule implements OnModuleInit {
+  constructor(
+    private readonly approvalHandlers: ApprovalHandlerRegistry,
+    private readonly journalApproval: JournalEntryApprovalHandler,
+  ) {}
+
+  /** Approving a journal entry from the inbox posts it; rejecting sends it back to draft. */
+  onModuleInit(): void {
+    this.approvalHandlers.register(this.journalApproval);
+  }
+}

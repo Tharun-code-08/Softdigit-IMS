@@ -131,7 +131,7 @@ export default function ForgotPasswordScreen() {
               <Input
                 ref={passwordRef}
                 placeholder="New password"
-                secureTextEntry
+                secureToggle
                 returnKeyType="next"
                 value={newPassword}
                 onChangeText={setNewPassword}
@@ -141,7 +141,7 @@ export default function ForgotPasswordScreen() {
               <Input
                 ref={confirmRef}
                 placeholder="Confirm password"
-                secureTextEntry
+                secureToggle
                 returnKeyType="done"
                 value={confirmPassword}
                 onChangeText={setConfirmPassword}

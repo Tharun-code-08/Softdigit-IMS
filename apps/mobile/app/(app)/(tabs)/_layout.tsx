@@ -1,79 +1,65 @@
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable } from 'react-native';
-import { DrawerActions, useNavigation } from '@react-navigation/native';
+import { StyleSheet } from 'react-native';
 import { useAuthStore } from '@/store/authStore';
-import { useNotificationStore } from '@/store/notificationStore';
 import { hasPermission } from '@/lib/permissions';
 import { colors } from '@/theme';
 
+/**
+ * Standard bottom navigation: neutral surface, hairline top border, no
+ * floating shadow, icon + label always visible, indigo when active and grey
+ * otherwise. Safe areas are handled by the tab bar itself. Each main screen
+ * draws its own AppBar (title, notifications, profile).
+ */
 export default function TabsLayout() {
   const user = useAuthStore((s) => s.user);
-  const navigation = useNavigation();
-  const unreadCount = useNotificationStore((s) => s.unreadCount);
-
   const showProducts = hasPermission(user, 'product:read');
-  const showGi = hasPermission(user, 'goods_issue:read');
-  const showAlerts = hasPermission(user, 'report:view');
 
   return (
     <Tabs
       screenOptions={{
-        headerStyle: { backgroundColor: colors.card },
-        headerTintColor: colors.text,
-        tabBarActiveTintColor: colors.primary,
+        headerShown: false,
+        tabBarActiveTintColor: colors.primaryText,
         tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: { borderTopColor: colors.border },
-        headerLeft: () => (
-          <Pressable
-            onPress={() => navigation.dispatch(DrawerActions.openDrawer())}
-            style={{ marginLeft: 12 }}
-            hitSlop={8}
-          >
-            <Ionicons name="menu-outline" size={24} color={colors.text} />
-          </Pressable>
-        ),
+        tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
+        tabBarStyle: {
+          backgroundColor: colors.card,
+          borderTopColor: colors.border,
+          borderTopWidth: StyleSheet.hairlineWidth,
+          elevation: 0,
+          shadowOpacity: 0,
+        },
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
           title: 'Home',
-          tabBarIcon: ({ color, size }) => <Ionicons name="home-outline" size={size} color={color} />,
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'home' : 'home-outline'} size={size} color={color} />,
         }}
       />
       <Tabs.Screen
         name="products"
         options={{
-          headerShown: false,
           title: 'Products',
           href: showProducts ? undefined : null,
-          tabBarIcon: ({ color, size }) => <Ionicons name="cube-outline" size={size} color={color} />,
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'cube' : 'cube-outline'} size={size} color={color} />,
         }}
       />
       <Tabs.Screen
-        name="goods-issues"
+        name="transactions"
         options={{
-          headerShown: false,
-          title: 'Issues',
-          href: showGi ? undefined : null,
-          tabBarIcon: ({ color, size }) => <Ionicons name="exit-outline" size={size} color={color} />,
+          title: 'Transactions',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'swap-vertical' : 'swap-vertical-outline'} size={size} color={color} />
+          ),
         }}
       />
       <Tabs.Screen
-        name="notifications"
+        name="more"
         options={{
-          title: 'Notifications',
-          tabBarIcon: ({ color, size }) => <Ionicons name="notifications-outline" size={size} color={color} />,
-          tabBarBadge: unreadCount > 0 ? unreadCount : undefined,
-        }}
-      />
-      <Tabs.Screen
-        name="alerts/index"
-        options={{
-          title: 'Alerts',
-          href: showAlerts ? undefined : null,
-          tabBarIcon: ({ color, size }) => <Ionicons name="alert-circle-outline" size={size} color={color} />,
+          title: 'More',
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'grid' : 'grid-outline'} size={size} color={color} />,
         }}
       />
     </Tabs>

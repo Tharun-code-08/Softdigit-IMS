@@ -34,6 +34,7 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/forgot-password': { page: 'Forgot Password' },
   '/reset-password': { page: 'Reset Password' },
   '/invite/accept': { page: 'Accept Invite' },
+  '/security-setup': { page: 'Two-step Verification' },
   '/supplier-portal/submit': { page: 'Supplier Portal Submit' },
   '/quotation-portal/review': { page: 'Quotation Review' },
   '/returns/acknowledge': { page: 'Return Acknowledgement' },
@@ -76,6 +77,13 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/invoices': { page: 'Invoices', module: 'Sales & Finance' },
   '/invoices/new': { page: 'New Invoice', module: 'Sales & Finance' },
   '/payments': { page: 'Payments', module: 'Sales & Finance' },
+  '/accounting': { page: 'Accounting', module: 'Accounting' },
+  '/accounting/chart': { page: 'Chart of Accounts', module: 'Accounting' },
+  '/accounting/fiscal-years': { page: 'Fiscal Years', module: 'Accounting' },
+  '/accounting/journals': { page: 'Journal Entries', module: 'Accounting' },
+  '/accounting/journals/new': { page: 'New Journal Entry', module: 'Accounting' },
+  '/accounting/reports/trial-balance': { page: 'Trial Balance', module: 'Accounting' },
+  '/accounting/reports/general-ledger': { page: 'General Ledger', module: 'Accounting' },
   '/payments/new': { page: 'New Payment', module: 'Sales & Finance' },
   '/eway-bills': { page: 'E-way bill', module: 'Sales & Finance' },
   '/eway-bills/new': { page: 'New E-way bill', module: 'Sales & Finance' },
@@ -115,6 +123,9 @@ function resolveDynamicRoute(pathname: string): RouteTitleMeta | null {
   }
   if (/^\/rfqs\/[^/]+$/.test(pathname)) {
     return { page: 'RFQs', module: 'Procurement' };
+  }
+  if (/^\/accounting\/journals\/[^/]+$/.test(pathname)) {
+    return { page: 'Journal Entry', module: 'Accounting' };
   }
   if (/^\/sales\/[^/]+$/.test(pathname)) {
     return { page: 'Sales Order', module: 'Sales & Finance' };

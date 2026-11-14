@@ -44,6 +44,13 @@ export const SYSTEM_PERMISSIONS = [
   'data_import:read',
   'data_import:write',
   'data_import:rollback',
+  'accounting:read',
+  'accounting:post',
+  'accounting:approve',
+  'accounting:close',
+  'accounting:bank',
+  'accounting:tax',
+  'accounting:report',
 ] as const;
 
 export type SystemPermission = (typeof SYSTEM_PERMISSIONS)[number];

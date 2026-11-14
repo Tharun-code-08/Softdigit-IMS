@@ -261,7 +261,22 @@ export class ConfigPublishService {
   private async compile(db: Db, companyId: string, drafts: DraftRow[], active: ConfigVersion | null, customFields?: CustomFieldDraft[]) {
     const shops = await db.shop.findMany({ where: { companyId }, select: { id: true } });
     const fields = customFields ?? (await this.loadCustomFields(db, companyId));
-    return compileSnapshot(drafts, new Set(shops.map((s) => s.id)), (active?.version ?? 0) + 1, fields);
+    const compiled = compileSnapshot(drafts, new Set(shops.map((s) => s.id)), (active?.version ?? 0) + 1, fields);
+    return { ...compiled, issues: [...compiled.issues, ...(await this.liveBooksIssues(db, companyId, compiled.snapshot))] };
+  }
+
+  /**
+   * Once a company's books are active, documents post to them: switching the
+   * accounting module off (for the company or any shop) would leave the
+   * ledger half-written, so it is refused.
+   */
+  private async liveBooksIssues(db: Db, companyId: string, snapshot: PublishedSnapshot): Promise<ConfigIssue[]> {
+    const offAnywhere =
+      snapshot.company.accounting?.enabled === false || Object.values(snapshot.shops ?? {}).some((shop) => shop?.accounting?.enabled === false);
+    if (!offAnywhere) return [];
+    const books = await db.accountingSettings.findUnique({ where: { companyId }, select: { status: true } });
+    if (books?.status !== 'ACTIVE') return [];
+    return [{ path: 'modules.accounting.enabled', message: 'The books are active, so the accounting module cannot be switched off' }];
   }
 
   /** A rollback or import must not set a type that values already stored would no longer fit. */

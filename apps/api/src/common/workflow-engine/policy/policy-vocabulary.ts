@@ -4,9 +4,8 @@
  * fields the pipeline really applies. Anything else would be stored and then
  * silently do nothing, so the admin API refuses it with 422.
  *
- * Today only the `dunning` scope is evaluated (CustomerDispatchService, facts
- * from toPolicyFacts). Add a scope here only together with the code that
- * evaluates it.
+ * The `dunning` scope is evaluated by CustomerDispatchService. `purchaseOrder`
+ * is available for server-side simulation and approval orchestration consumers.
  */
 import type { Comparator } from './policy-types';
 
@@ -29,6 +28,12 @@ export const POLICY_FACTS = {
     },
     audience: { type: 'enum', values: ['customer', 'staff'], description: 'Who this step is sent to' },
   },
+  purchaseOrder: {
+    amount: { type: 'number', description: 'Purchase order total' },
+    riskScore: { type: 'number', description: 'Server calculated purchase risk score, 0 to 100' },
+    supplierTier: { type: 'enum', values: ['PREFERRED', 'STANDARD', 'RESTRICTED'], description: 'Supplier risk tier' },
+    category: { type: 'enum', values: ['STOCK', 'SERVICE', 'CAPEX'], description: 'Purchase category' },
+  },
 } as const satisfies Record<string, Record<string, FactType>>;
 
 export type PolicyScope = keyof typeof POLICY_FACTS;
@@ -40,6 +45,9 @@ export const POLICY_ACTIONS = {
   channel: { type: 'enum', values: ['WHATSAPP', 'EMAIL', 'IN_APP'], description: 'Force this channel' },
   maxPerDay: { type: 'integer', description: 'Cap sends per recipient per day (0 or more)' },
   priority: { type: 'enum', values: ['LOW', 'NORMAL', 'HIGH', 'CRITICAL'], description: 'Send priority' },
+  requiresApproval: { type: 'boolean', description: 'Require approval before a purchase order can be confirmed' },
+  approvalCount: { type: 'integer', description: 'Number of distinct approvals required' },
+  approvalRole: { type: 'enum', values: ['PURCHASE_MANAGER', 'ADMIN', 'OWNER'], description: 'Role eligible to approve' },
 } as const;
 
 export const MAX_POLICY_DEPTH = 10;

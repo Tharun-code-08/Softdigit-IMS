@@ -1,11 +1,10 @@
 import { FlatList, RefreshControl, StyleSheet } from 'react-native';
-import { Link, router, type Href } from 'expo-router';
+import { Link, router, type Href, Stack } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { StatusBadge } from '@/components/StatusBadge';
-import { FAB } from '@/components/FAB';
-import { EmptyState, ListRow, Screen } from '@/components/ui';
+import { EmptyState, ListRow, Screen, IconCircle, Button } from '@/components/ui';
 import { useCustomerReturns } from '@/hooks/use-customer-returns';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
@@ -18,6 +17,14 @@ export default function CustomerReturnsScreen() {
 
   return (
     <PermissionGate permission="shop:read">
+      {/* A labelled header button instead of a floating "+". */}
+      <Stack.Screen
+        options={{
+          headerRight: canCreate
+            ? () => <Button label="New return" icon="add" size="sm" fullWidth={false} onPress={() => router.push('/returns/new' as Href)} />
+            : undefined,
+        }}
+      />
       <Screen style={styles.screen}>
         {query.isLoading ? (
           <ListSkeleton />
@@ -25,6 +32,8 @@ export default function CustomerReturnsScreen() {
           <ErrorState message="Could not load customer returns." onRetry={() => query.refetch()} />
         ) : (
           <FlatList
+            // Room for the floating button, so it never covers the last row.
+            contentContainerStyle={{ paddingBottom: 96 }}
             data={query.data ?? []}
             keyExtractor={(item) => item.id}
             refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
@@ -32,6 +41,7 @@ export default function CustomerReturnsScreen() {
             renderItem={({ item }) => (
               <Link href={`/returns/${item.id}` as Href} asChild>
                 <ListRow
+                  left={<IconCircle name="return-down-back-outline" tone="default" size={40} />}
                   title={`${item.returnNumber} · ${item.customer?.customerName ?? 'Customer'}`}
                   subtitle={[formatDate(item.returnDate), formatCurrency(item.totalValue), item.reason]
                     .filter(Boolean)
@@ -42,7 +52,6 @@ export default function CustomerReturnsScreen() {
             )}
           />
         )}
-        {canCreate ? <FAB label="New customer return" onPress={() => router.push('/returns/new' as Href)} /> : null}
       </Screen>
     </PermissionGate>
   );

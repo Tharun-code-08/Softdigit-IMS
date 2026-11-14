@@ -11,14 +11,13 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { TransactionType } from '@prisma/client';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import { assertShopScope } from '../../common/utils/shop-scope';
 import { assertCompanyId } from '../../common/utils/assert-company-id';
-import { StockService } from './stock.service';
+import { InventoryLotService } from './inventory-lot.service';
 import { Prisma } from '@prisma/client';
 
 @ApiTags('inventory-lots')
@@ -27,7 +26,7 @@ import { Prisma } from '@prisma/client';
 export class InventoryLotsController {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly stock: StockService,
+    private readonly lots: InventoryLotService,
   ) {}
 
   @Get('reconcile')
@@ -375,35 +374,7 @@ export class InventoryLotsController {
     if (lot.status === 'SCRAPPED') throw new BadRequestException('Lot is already scrapped');
     if (lot.qtyOnHand.lte(0)) throw new BadRequestException('Lot has no quantity to scrap');
 
-    return this.prisma.$transaction(async (tx) => {
-      const transitioned = await tx.inventoryLot.updateMany({
-        where: { id, status: lot.status, qtyOnHand: lot.qtyOnHand },
-        data: {
-          status: 'SCRAPPED',
-          qtyOnHand: 0,
-          scrappedAt: new Date(),
-          updatedById: user.id,
-        },
-      });
-      if (transitioned.count === 0) throw new BadRequestException('Lot state changed, retry');
-
-      await this.stock.postMovementOnce(tx, {
-        type: TransactionType.DAMAGE,
-        ref: `LOT-SCRAP:${lot.lotNumber}`,
-        date: new Date(),
-        shopId: lot.shopId,
-        productId: lot.productId,
-        inQty: 0,
-        outQty: lot.qtyOnHand,
-        sourceType: 'INVENTORY_LOT',
-        sourceId: lot.id,
-        idempotencyKey: `lot-scrap:${lot.id}`,
-        userId: user.id,
-        remarks: body?.reason,
-      });
-
-      return { success: true, scrappedQuantity: lot.qtyOnHand.toString() };
-    });
+    return this.lots.scrap(lot, user.id, body?.reason);
   }
 
   @Post(':id/extend-expiry')

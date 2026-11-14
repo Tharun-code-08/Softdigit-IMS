@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { router, type Href } from 'expo-router';
-import { Screen, Card, Muted, Subtitle, Title, Badge, Button, EmptyState, Input } from '@/components/ui';
+import { Screen, Card, Muted, Subtitle, Badge, Button, EmptyState, Input } from '@/components/ui';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import {
@@ -23,6 +23,8 @@ import {
 import { getApiErrorMessage } from '@/lib/api-error';
 import { colors, spacing, typography } from '@/theme';
 import { formatCurrency } from '@/lib/format';
+import { showToast } from '@/components/Toast';
+import { confirmAlert } from '@/components/ConfirmSheet';
 
 const TYPE_LABELS: Record<ApprovalType, string> = {
   GOODS_RECEIPT: 'Goods receipt',
@@ -64,13 +66,14 @@ export default function ApprovalsScreen() {
   }
 
   function onApprove(approval: ApprovalRequest) {
-    Alert.alert('Approve', `Approve ${nameOf(approval)}?`, [
+    confirmAlert('Approve', `Approve ${nameOf(approval)}?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Approve',
         onPress: async () => {
           try {
             await approve.mutateAsync(approval.id);
+            showToast('Approved');
           } catch (err) {
             Alert.alert('Not approved', getApiErrorMessage(err, 'Could not approve this request.'));
           }
@@ -93,6 +96,7 @@ export default function ApprovalsScreen() {
     }
     try {
       await reject.mutateAsync({ id: rejecting.id, rejectionReason });
+      showToast('Rejected');
       setRejecting(null);
     } catch (err) {
       Alert.alert('Not rejected', getApiErrorMessage(err, 'Could not reject this request.'));
@@ -102,7 +106,6 @@ export default function ApprovalsScreen() {
   return (
     <Screen style={styles.screen}>
       <View style={styles.header}>
-        <Title>Approvals</Title>
         {approvals.length > 0 && <Badge label={String(approvals.length)} tone="danger" />}
       </View>
 
@@ -332,7 +335,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     padding: spacing.lg,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: colors.overlay,
   },
   modalCard: {
     backgroundColor: colors.card,

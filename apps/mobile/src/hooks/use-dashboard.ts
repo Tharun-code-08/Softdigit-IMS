@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
@@ -16,17 +16,29 @@ export type DashboardSummary = {
   pendingGR: number;
   pendingRFQ: number;
   pendingQuotations: number;
+  pendingSO: number;
+  /** Transactions in the prior period, for the activity trend. */
+  transactionsPriorPeriod: number;
+  /** Last six months, oldest first. */
+  monthlyMovement: Array<{ month: string; receipts: number; issues: number }>;
+  /** Product count per category. */
+  categoryBreakdown: Array<{ category: string; count: number }>;
+  /** Products with the highest stock value. */
+  topProducts: Array<{ id: string; productCode: string; description: string; stockValue: number; currentStock: number }>;
+  recentGoodsReceipts: Array<{ id: string; grNumber: string; grDate: string; supplier?: string; totalValue?: number; status: string }>;
   lowStockProducts: Array<{
     id: string;
     productCode: string;
     description: string;
     currentStock?: number;
+    minStockLevel?: number;
   }>;
   recentGoodsIssues: Array<{
     id: string;
     giNumber: string;
     giDate: string;
     status: string;
+    issueReason?: string;
     shop?: { shopName?: string };
   }>;
 };
@@ -41,13 +53,19 @@ const EMPTY: DashboardSummary = {
   pendingGR: 0,
   pendingRFQ: 0,
   pendingQuotations: 0,
+  pendingSO: 0,
+  transactionsPriorPeriod: 0,
+  monthlyMovement: [],
+  categoryBreakdown: [],
+  topProducts: [],
+  recentGoodsReceipts: [],
   lowStockProducts: [],
   recentGoodsIssues: [],
 };
 
 export const dashboardKeys = {
   all: ['dashboard'] as const,
-  summary: () => [...dashboardKeys.all, 'summary'] as const,
+  summary: (shopId?: string) => [...dashboardKeys.all, 'summary', shopId ?? 'all'] as const,
 };
 
 function normalizeSummary(raw: unknown): DashboardSummary {
@@ -66,6 +84,34 @@ function normalizeSummary(raw: unknown): DashboardSummary {
     pendingGR: typeof kpiContext.pendingGoodsReceipts === 'number' ? kpiContext.pendingGoodsReceipts : 0,
     pendingRFQ: typeof kpiContext.pendingRFQ === 'number' ? kpiContext.pendingRFQ : 0,
     pendingQuotations: typeof kpiContext.pendingQuotations === 'number' ? kpiContext.pendingQuotations : 0,
+    pendingSO: typeof kpiContext.pendingSalesOrders === 'number' ? kpiContext.pendingSalesOrders : 0,
+    transactionsPriorPeriod:
+      typeof kpiContext.transactionsPriorPeriod === 'number' ? kpiContext.transactionsPriorPeriod : 0,
+    monthlyMovement: Array.isArray(o.monthlyMovement)
+      ? (o.monthlyMovement as Record<string, unknown>[]).map((m) => ({
+          month: String(m.month ?? ''),
+          receipts: Number(m.receipts ?? 0) || 0,
+          issues: Number(m.issues ?? 0) || 0,
+        }))
+      : [],
+    categoryBreakdown: Array.isArray(o.categoryBreakdown)
+      ? (o.categoryBreakdown as Record<string, unknown>[]).map((c) => ({
+          category: String(c.category ?? 'Uncategorised') || 'Uncategorised',
+          count: Number(c.count ?? 0) || 0,
+        }))
+      : [],
+    topProducts: Array.isArray(o.topProducts)
+      ? (o.topProducts as Record<string, unknown>[]).map((t) => ({
+          id: String(t.id ?? ''),
+          productCode: String(t.productCode ?? ''),
+          description: String(t.description ?? ''),
+          stockValue: Number(t.stockValue ?? 0) || 0,
+          currentStock: Number(t.currentStock ?? 0) || 0,
+        }))
+      : [],
+    recentGoodsReceipts: Array.isArray(o.recentGoodsReceipts)
+      ? (o.recentGoodsReceipts as DashboardSummary['recentGoodsReceipts'])
+      : [],
     lowStockProducts: Array.isArray(o.lowStockProducts)
       ? (o.lowStockProducts as DashboardSummary['lowStockProducts'])
       : [],
@@ -75,14 +121,15 @@ function normalizeSummary(raw: unknown): DashboardSummary {
   };
 }
 
-function useDashboardBase() {
+function useDashboardBase(shopId?: string) {
   // /dashboard/summary requires report:view; don't call it for other roles.
   const canView = useAuthStore((s) => hasPermission(s.user, 'report:view'));
   return useQuery({
     enabled: canView,
-    queryKey: dashboardKeys.summary(),
+    queryKey: dashboardKeys.summary(shopId),
     queryFn: async () => {
-      const res = await api.get('/dashboard/summary');
+      // No shop means every warehouse the user can see.
+      const res = await api.get('/dashboard/summary', { params: shopId ? { shop_id: shopId } : undefined });
       return normalizeSummary(unwrapData(res.data));
     },
     staleTime: 60_000,
@@ -94,8 +141,9 @@ function useDashboardBase() {
  * Marks dashboard as dirty when relevant notifications arrive,
  * then refreshes data when user opens the dashboard.
  */
-export function useDashboard() {
-  const query = useDashboardBase();
+/** Dashboard figures for one warehouse, or all of them when no shop is given. */
+export function useDashboard(shopId?: string) {
+  const query = useDashboardBase(shopId || undefined);
   const [isDirty, setIsDirty] = useState(false);
   const notifications = useNotificationStore((s) => s.notifications);
 
@@ -130,8 +178,13 @@ export function useDashboard() {
     return query.refetch();
   };
 
+  // Data restored from the offline cache may come from an older app version
+  // without newer fields; fill them with defaults so screens can rely on them.
+  const data = useMemo(() => (query.data ? { ...EMPTY, ...query.data } : undefined), [query.data]);
+
   return {
     ...query,
+    data,
     isDirty,
     onRefresh: handleRefresh,
     lastUpdated: query.dataUpdatedAt,

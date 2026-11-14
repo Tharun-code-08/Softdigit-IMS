@@ -6,12 +6,29 @@ import { ActivityIndicator, View } from 'react-native';
 import { bootstrapSession } from '@/lib/session';
 import { asyncStoragePersister, queryClient } from '@/lib/query-client';
 import { useAuthStore } from '@/store/authStore';
-import { colors } from '@/theme';
+import { DarkTheme, DefaultTheme, ThemeProvider, type Theme } from '@react-navigation/native';
+import { colors, isDark } from '@/theme';
+import { ConfirmHost } from '@/components/ConfirmSheet';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { ToastHost } from '@/components/Toast';
 import { installGlobalErrorHandlers } from '@/lib/error-reporting';
 
 // Before anything renders, so errors during startup are captured too.
 installGlobalErrorHandlers();
+
+/** Navigation colours (headers, drawer, screen backgrounds) from the app's tokens. */
+const navigationTheme: Theme = {
+  ...(isDark ? DarkTheme : DefaultTheme),
+  colors: {
+    ...(isDark ? DarkTheme : DefaultTheme).colors,
+    primary: colors.primary,
+    background: colors.bg,
+    card: colors.card,
+    text: colors.text,
+    border: colors.border,
+    notification: colors.dangerSolid,
+  },
+};
 
 // mobile-config is saved too, so module access is known when the app starts offline.
 const PERSISTED_KEYS = ['dashboard', 'products', 'alerts', 'shops', 'mobile-config'];
@@ -47,15 +64,19 @@ export default function RootLayout() {
         },
       }}
     >
-      <StatusBar style="dark" />
-      {/* Catches render errors on the sign-in screens and anything the (app) boundary misses. */}
-      <ErrorBoundary>
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="index" />
-          <Stack.Screen name="(auth)/login" />
-          <Stack.Screen name="(app)" />
-        </Stack>
-      </ErrorBoundary>
+      <ThemeProvider value={navigationTheme}>
+        <StatusBar style={isDark ? "light" : "dark"} />
+        {/* Catches render errors on the sign-in screens and anything the (app) boundary misses. */}
+        <ErrorBoundary>
+          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
+            <Stack.Screen name="index" />
+            <Stack.Screen name="(auth)/login" />
+            <Stack.Screen name="(app)" />
+          </Stack>
+        </ErrorBoundary>
+        <ConfirmHost />
+        <ToastHost />
+      </ThemeProvider>
     </PersistQueryClientProvider>
   );
 }

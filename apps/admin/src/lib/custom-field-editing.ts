@@ -9,7 +9,7 @@ export const FIELD_TYPES: { value: CustomFieldType; label: string }[] = [
   { value: 'multiselect', label: 'Multiple choice' },
 ];
 
-export const ROLES = ['OWNER', 'ADMIN', 'INVENTORY_MANAGER', 'PURCHASE_MANAGER', 'SALES', 'EMPLOYEE', 'WAREHOUSE_STAFF', 'VIEWER', 'VENDOR', 'SHOP_USER'];
+export const ROLES = ['OWNER', 'ADMIN', 'INVENTORY_MANAGER', 'PURCHASE_MANAGER', 'SALES', 'EMPLOYEE', 'WAREHOUSE_STAFF', 'VIEWER', 'VENDOR', 'SHOP_USER', 'ACCOUNTANT'];
 
 /** The form's editable state: inputs hold text until saved, so an invalid number can be seen and fixed. */
 export type FieldForm = {

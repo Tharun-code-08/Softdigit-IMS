@@ -17,6 +17,8 @@ enum RoleName {
   VIEWER
   VENDOR
   SHOP_USER
+  /// Company-wide finance role: books, payments, banking, tax and reports.
+  ACCOUNTANT
 }
 
 enum DocumentStatus {
@@ -471,9 +473,13 @@ model Company {
   // Enterprise Configuration
   tenantModuleConfigs    TenantModuleConfig[]
   customFieldDefinitions CustomFieldDefinition[]
+  formDefinitions        FormDefinition[]
   userPreferences        UserPreference[]
   regionalSettings       TenantRegionalSettings?
   configVersions         ConfigVersion[]
+  templateInstallations  TemplateInstallation[]
+  templateUpdateHistory  TemplateUpdateHistory[]
+  ownedIndustryTemplates IndustryTemplate[] @relation("IndustryTemplateOwner")
 
   // Declarative tenant extensions (#196)
   tenantExtensions          TenantExtension[]
@@ -503,11 +509,22 @@ model Company {
 
   // Tenant onboarding and initial data migration (E21)
   onboarding             TenantOnboarding?
-  templateInstallations  TenantTemplateInstallation[]
+  tenantTemplateInstallations TenantTemplateInstallation[]
   importJobs             ImportJob[]
   importMappingProfiles  ImportMappingProfile[]
   importQuotaUsage       ImportQuotaUsage[]
   openingBalanceJournals OpeningBalanceJournal[]
+
+  // Accounting (books)
+  accountingSettings AccountingSettings?
+  glAccounts         GlAccount[]
+  fiscalYears        FiscalYear[]
+  accountingPeriods  AccountingPeriod[]
+  costCenters        CostCenter[]
+  glVouchers         GlVoucher[]
+  glEntries          GlEntry[]
+  journalEntries     JournalEntry[]
+  journalEntryItems  JournalEntryItem[]
 
   @@map("companies")
 }
@@ -651,7 +668,7 @@ model TenantUsageReceipt {
 }
 
 model TenantUsageRollup {
-  id String @id @default(uuid()) @db.Uuid
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   companyId String @map("company_id") @db.Uuid
   granularity String
   bucket DateTime @db.Timestamptz(6)
@@ -858,6 +875,9 @@ model Shop {
   // Enterprise Configuration
   tenantModuleConfigs TenantModuleConfig[]
   openingBalanceJournals OpeningBalanceJournal[]
+
+  costCenters CostCenter[]
+  glEntries   GlEntry[]
 
   @@map("shops")
 }
@@ -1099,6 +1119,12 @@ model TrustedMfaDevice {
 
 model User {
   onboardingRequired Boolean    @default(false) @map("onboarding_required")
+  /// Where this user is in first-run onboarding; the API only serves the routes allowed for it
+  /// (OnboardingAccessGuard). Per user because a user belongs to one workspace today; move it to
+  /// a membership row if users ever join several workspaces.
+  onboardingStage     OnboardingStage  @default(DONE) @map("onboarding_stage")
+  /// The stage to return to once a user sent to SECURITY finishes authenticator enrollment.
+  securityReturnStage OnboardingStage? @map("security_return_stage")
   oauthAccounts      OAuthAccount[]
   signupIntents      SignupIntent[]
   id                 String     @id @default(uuid()) @db.Uuid
@@ -1171,6 +1197,16 @@ model User {
 
   @@index([deletedAt])
   @@map("users")
+}
+
+/// First-run onboarding stages, in order. DONE is normal access.
+enum OnboardingStage {
+  PROFILE
+  COMPANY
+  PLAN
+  SECURITY
+  SETUP
+  DONE
 }
 
 enum SignupIntentStatus {
@@ -2148,6 +2184,8 @@ model StockSummary {
   productId      String   @map("product_id") @db.Uuid
   currentStock   Decimal  @map("current_stock") @db.Decimal(12, 3)
   avgCost        Decimal  @default(0) @map("avg_cost") @db.Decimal(14, 4)
+  /// Book value of the stock on hand: running sum of stock_ledger.value, kept by the ledger trigger.
+  stockValue     Decimal  @default(0) @map("stock_value") @db.Decimal(16, 2)
   lastMovementAt DateTime @map("last_movement_at") @db.Timestamptz(6)
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -2354,6 +2392,8 @@ enum DocumentSeriesRestart {
   NONE
   MONTHLY
   YEARLY
+  /// Restarts with the tenant's financial year (April-March in India).
+  FISCAL_YEAR
 }
 
 model DocumentSeriesConfig {
@@ -2726,6 +2766,10 @@ model InvoiceHeader {
   creditedValue    Decimal       @default(0) @map("credited_value") @db.Decimal(14, 2)
   dueDate          DateTime?     @map("due_date") @db.Date
   remarks          String?
+  /// Set when an unpaid invoice is voided (status VOID); the invoice is kept, never deleted.
+  voidedAt         DateTime?     @map("voided_at") @db.Timestamptz(6)
+  voidedById       String?       @map("voided_by") @db.Uuid
+  voidReason       String?       @map("void_reason")
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById      String?       @map("created_by") @db.Uuid
@@ -3232,6 +3276,10 @@ model SupplierPayment {
   brandingMode     BrandingMode @default(SNAPSHOT) @map("branding_mode")
   brandingSnapshot Json?        @map("branding_snapshot")
   templateVersion  Int          @default(1) @map("template_version")
+  /// Set when the payment is reversed; a reversed payment is kept (never deleted) and counts for nothing.
+  reversedAt       DateTime?    @map("reversed_at") @db.Timestamptz(6)
+  reversedById     String?      @map("reversed_by") @db.Uuid
+  reversalReason   String?      @map("reversal_reason")
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById      String?      @map("created_by") @db.Uuid
@@ -3583,6 +3631,8 @@ enum ApprovalType {
   SALES_QUOTATION
   WAREHOUSE_TRANSFER
   INVENTORY_ADJUSTMENT
+  /// A journal entry at or above the approval threshold; referenceId is the entry.
+  JOURNAL_ENTRY
 }
 
 enum DevicePlatform {
@@ -4919,6 +4969,88 @@ model CustomFieldDefinition {
   @@map("custom_field_definitions")
 }
 
+/// Versioned, tenant-owned form layout definition. Published versions are append-only.
+model FormDefinition {
+  id            String         @id @default(uuid()) @db.Uuid
+  companyId     String         @map("company_id") @db.Uuid
+  moduleKey     String         @map("module_key")
+  formKey       String         @map("form_key")
+  label         String
+  latestVersion Int            @default(0) @map("latest_version")
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  versions      FormVersion[]
+
+  @@unique([companyId, moduleKey, formKey], map: "form_definitions_company_module_form_key")
+  @@index([companyId, moduleKey], map: "form_definitions_company_module_idx")
+  @@map("form_definitions")
+}
+
+model FormVersion {
+  id            String         @id @default(uuid()) @db.Uuid
+  definitionId  String         @map("definition_id") @db.Uuid
+  version       Int
+  status        String         @default("PUBLISHED")
+  schema        Json
+  publishedAt   DateTime?      @map("published_at") @db.Timestamptz(6)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  definition    FormDefinition @relation(fields: [definitionId], references: [id], onDelete: Cascade)
+  sections      FormSection[]
+  rules         FormRule[]
+
+  @@unique([definitionId, version], map: "form_versions_definition_version_key")
+  @@index([definitionId, status, version], map: "form_versions_definition_status_version_idx")
+  @@map("form_versions")
+}
+
+model FormSection {
+  id         String      @id @default(uuid()) @db.Uuid
+  versionId  String      @map("version_id") @db.Uuid
+  sectionKey String      @map("section_key")
+  label      String
+  sortOrder  Int         @default(0) @map("sort_order")
+  layout     String      @default("section")
+  version    FormVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  fields     FormField[]
+
+  @@unique([versionId, sectionKey], map: "form_sections_version_key")
+  @@index([versionId, sortOrder], map: "form_sections_version_order_idx")
+  @@map("form_sections")
+}
+
+model FormField {
+  id          String      @id @default(uuid()) @db.Uuid
+  sectionId   String      @map("section_id") @db.Uuid
+  fieldKey    String      @map("field_key")
+  width       Int         @default(12)
+  required    Boolean     @default(false)
+  readOnly    Boolean     @default(false) @map("read_only")
+  defaultValue Json?      @map("default_value")
+  validation  Json?
+  visibility  Json?
+  sortOrder   Int         @default(0) @map("sort_order")
+  section     FormSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@unique([sectionId, fieldKey], map: "form_fields_section_key")
+  @@index([sectionId, sortOrder], map: "form_fields_section_order_idx")
+  @@map("form_fields")
+}
+
+model FormRule {
+  id         String      @id @default(uuid()) @db.Uuid
+  versionId  String      @map("version_id") @db.Uuid
+  ruleKey    String      @map("rule_key")
+  condition  Json
+  effect     Json
+  sortOrder  Int         @default(0) @map("sort_order")
+  version    FormVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@unique([versionId, ruleKey], map: "form_rules_version_key")
+  @@index([versionId, sortOrder], map: "form_rules_version_order_idx")
+  @@map("form_rules")
+}
+
 model TenantModuleConfig {
   id        String   @id @default(uuid()) @db.Uuid
   companyId String   @map("company_id") @db.Uuid
@@ -4959,6 +5091,80 @@ model ConfigVersion {
 
   @@unique([companyId, version])
   @@map("config_versions")
+}
+
+model IndustryTemplate {
+  id              String                 @id @default(uuid()) @db.Uuid
+  ownerCompanyId  String?                @map("owner_company_id") @db.Uuid
+  templateKey     String                 @map("template_key")
+  label           String
+  industry        String
+  visibility      String                 @default("GLOBAL")
+  duplicatedFromId String?               @map("duplicated_from_id") @db.Uuid
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  ownerCompany    Company?               @relation("IndustryTemplateOwner", fields: [ownerCompanyId], references: [id], onDelete: Cascade)
+  duplicatedFrom  IndustryTemplate?      @relation("IndustryTemplateDuplicate", fields: [duplicatedFromId], references: [id], onDelete: SetNull, map: "industry_templates_duplicate_fkey")
+  duplicates      IndustryTemplate[]     @relation("IndustryTemplateDuplicate")
+  versions        TemplateVersion[]
+  installations   TemplateInstallation[]
+
+  @@unique([ownerCompanyId, templateKey], map: "industry_templates_owner_key")
+  @@index([visibility, templateKey], map: "industry_templates_visibility_key_idx")
+  @@map("industry_templates")
+}
+
+model TemplateVersion {
+  id          String          @id @default(uuid()) @db.Uuid
+  templateId  String          @map("template_id") @db.Uuid
+  version     Int
+  package     Json
+  status      String          @default("PUBLISHED")
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  publishedAt DateTime?       @map("published_at") @db.Timestamptz(6)
+  template    IndustryTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  installations TemplateInstallation[]
+  updatesFrom   TemplateUpdateHistory[] @relation("TemplateUpdateFromVersion")
+  updatesTo     TemplateUpdateHistory[] @relation("TemplateUpdateToVersion")
+
+  @@unique([templateId, version], map: "template_versions_template_version_key")
+  @@index([templateId, status, version], map: "template_versions_status_idx")
+  @@map("template_versions")
+}
+
+model TemplateInstallation {
+  id             String             @id @default(uuid()) @db.Uuid
+  companyId      String             @map("company_id") @db.Uuid
+  templateId     String             @map("template_id") @db.Uuid
+  versionId      String             @map("version_id") @db.Uuid
+  installedAt    DateTime           @default(now()) @map("installed_at") @db.Timestamptz(6)
+  installedBy    String             @map("installed_by") @db.Uuid
+  status         String             @default("DRAFT_APPLIED") @map("status")
+  company        Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  template       IndustryTemplate   @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  version        TemplateVersion    @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  history        TemplateUpdateHistory[]
+
+  @@unique([companyId, templateId], map: "template_installations_company_template_key")
+  @@index([companyId, installedAt], map: "template_installations_company_time_idx")
+  @@map("template_installations")
+}
+
+model TemplateUpdateHistory {
+  id             String             @id @default(uuid()) @db.Uuid
+  companyId      String             @map("company_id") @db.Uuid
+  installationId String             @map("installation_id") @db.Uuid
+  fromVersionId  String?            @map("from_version_id") @db.Uuid
+  toVersionId    String             @map("to_version_id") @db.Uuid
+  acceptedPaths  Json               @map("accepted_paths")
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  company        Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  installation   TemplateInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  fromVersion    TemplateVersion?   @relation("TemplateUpdateFromVersion", fields: [fromVersionId], references: [id], onDelete: SetNull)
+  toVersion      TemplateVersion    @relation("TemplateUpdateToVersion", fields: [toVersionId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt], map: "template_update_history_company_time_idx")
+  @@map("template_update_history")
 }
 
 model UserPreference {
@@ -5326,6 +5532,364 @@ model ExtensionAuditEvent {
   @@index([companyId, extensionId, createdAt])
   @@index([tenantExtensionId, createdAt])
   @@map("extension_audit_events")
+}
+
+// ---------------------------------------------------------------------------
+// Accounting: books master data (accounting roadmap slice 1.2)
+// ---------------------------------------------------------------------------
+
+enum AccountingBooksStatus {
+  /// Chart, fiscal year and cost centers exist; nothing posts yet.
+  SETTING_UP
+  /// Books are live: documents post to the ledger (slice 1.5).
+  ACTIVE
+}
+
+enum GlRootType {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+}
+
+/// What an account is used for; drives default-account mapping and validation.
+enum GlAccountType {
+  BANK
+  CASH
+  RECEIVABLE
+  PAYABLE
+  STOCK
+  STOCK_RECEIVED_NOT_BILLED
+  STOCK_ADJUSTMENT
+  COST_OF_GOODS_SOLD
+  EXPENSES_INCLUDED_IN_VALUATION
+  TAX
+  ROUND_OFF
+  TEMPORARY
+  FIXED_ASSET
+  ACCUMULATED_DEPRECIATION
+  DEPRECIATION
+  CAPITAL_WORK_IN_PROGRESS
+  ASSET_RECEIVED_NOT_BILLED
+  CHARGEABLE
+  INCOME_ACCOUNT
+  EXPENSE_ACCOUNT
+  EQUITY
+}
+
+enum AccountingPeriodStatus {
+  OPEN
+  /// No postings dated in it; can be reopened.
+  LOCKED
+  /// Closed at year end; cannot be reopened.
+  CLOSED
+}
+
+/// One row per company once it starts setting up its books.
+model AccountingSettings {
+  companyId            String                @id @map("company_id") @db.Uuid
+  status               AccountingBooksStatus @default(SETTING_UP)
+  /// The chart template the books were seeded from (e.g. INDIA_STANDARD).
+  chartTemplate        String?               @map("chart_template")
+  baseCurrency         String                @default("INR") @map("base_currency")
+  fiscalYearStartMonth Int                   @default(4) @map("fiscal_year_start_month")
+  /// The company's Permanent Account Number (AAAAA9999A); required before activation.
+  pan                  String?
+  /// First day the books cover; set when they are activated.
+  booksStartDate       DateTime?             @map("books_start_date") @db.Date
+  activatedAt          DateTime?             @map("activated_at") @db.Timestamptz(6)
+  /// Journal entries totalling at least this need approval by someone else; null means none do.
+  journalApprovalThreshold Decimal?          @map("journal_approval_threshold") @db.Decimal(16, 2)
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById          String?               @map("created_by") @db.Uuid
+  updatedById          String?               @map("updated_by") @db.Uuid
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("accounting_settings")
+}
+
+/// Chart of accounts. Groups hold accounts; only non-group accounts are posted to.
+model GlAccount {
+  id          String         @id @default(uuid()) @db.Uuid
+  companyId   String         @map("company_id") @db.Uuid
+  code        String
+  name        String
+  parentId    String?        @map("parent_id") @db.Uuid
+  rootType    GlRootType     @map("root_type")
+  accountType GlAccountType? @map("account_type")
+  isGroup     Boolean        @default(false) @map("is_group")
+  /// Null means the company's base currency.
+  currency    String?
+  isFrozen    Boolean        @default(false) @map("is_frozen")
+  isActive    Boolean        @default(true) @map("is_active")
+  /// Stable key from the chart template (e.g. "debtors"), used to map default accounts.
+  templateKey String?        @map("template_key")
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById String?        @map("created_by") @db.Uuid
+  updatedById String?        @map("updated_by") @db.Uuid
+
+  company  Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  parent   GlAccount?  @relation("GlAccountTree", fields: [parentId], references: [id], onDelete: NoAction)
+  children GlAccount[] @relation("GlAccountTree")
+  entries  GlEntry[]
+  journalEntryItems JournalEntryItem[]
+
+  @@unique([companyId, code])
+  @@unique([companyId, templateKey])
+  @@index([companyId, parentId])
+  @@map("gl_accounts")
+}
+
+model FiscalYear {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  /// "2026-27", or "2026" for a January-December year.
+  label       String
+  startDate   DateTime @map("start_date") @db.Date
+  endDate     DateTime @map("end_date") @db.Date
+  isClosed    Boolean  @default(false) @map("is_closed")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById String?  @map("created_by") @db.Uuid
+  updatedById String?  @map("updated_by") @db.Uuid
+
+  company Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  periods AccountingPeriod[]
+
+  @@unique([companyId, label])
+  @@unique([companyId, startDate])
+  @@map("fiscal_years")
+}
+
+/// Monthly accounting period within a fiscal year; postings are refused in a locked or closed period.
+model AccountingPeriod {
+  id           String                 @id @default(uuid()) @db.Uuid
+  companyId    String                 @map("company_id") @db.Uuid
+  fiscalYearId String                 @map("fiscal_year_id") @db.Uuid
+  periodNumber Int                    @map("period_number")
+  /// "Apr 2026"
+  name         String
+  startDate    DateTime               @map("start_date") @db.Date
+  endDate      DateTime               @map("end_date") @db.Date
+  status       AccountingPeriodStatus @default(OPEN)
+  createdAt    DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById  String?                @map("created_by") @db.Uuid
+  updatedById  String?                @map("updated_by") @db.Uuid
+
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fiscalYear FiscalYear @relation(fields: [fiscalYearId], references: [id], onDelete: Cascade)
+  vouchers   GlVoucher[]
+
+  @@unique([fiscalYearId, periodNumber])
+  @@index([companyId, startDate])
+  @@map("accounting_periods")
+}
+
+/// Cost centers for profit-centre reporting; by default one per shop under a company group.
+model CostCenter {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  code        String
+  name        String
+  parentId    String?  @map("parent_id") @db.Uuid
+  isGroup     Boolean  @default(false) @map("is_group")
+  shopId      String?  @map("shop_id") @db.Uuid
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById String?  @map("created_by") @db.Uuid
+  updatedById String?  @map("updated_by") @db.Uuid
+
+  company  Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  parent   CostCenter?  @relation("CostCenterTree", fields: [parentId], references: [id], onDelete: NoAction)
+  children CostCenter[] @relation("CostCenterTree")
+  entries  GlEntry[]
+  shop     Shop?        @relation(fields: [shopId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, code])
+  @@index([companyId, parentId])
+  @@map("cost_centers")
+}
+
+// ---------------------------------------------------------------------------
+// Accounting: the general ledger (accounting roadmap slice 1.3)
+// Append-only: database triggers refuse UPDATE, DELETE and TRUNCATE, check
+// every voucher balances at commit, and refuse postings outside open periods.
+// ---------------------------------------------------------------------------
+
+enum GlVoucherType {
+  /// A journal entry made by a person.
+  JOURNAL
+  /// Opening balances at books start.
+  OPENING
+  /// Posted by a business document (goods receipt, invoice, payment, ...).
+  SYSTEM
+  /// Year-end closing of income and expense to retained earnings.
+  PERIOD_CLOSING
+}
+
+enum GlPartyType {
+  CUSTOMER
+  SUPPLIER
+}
+
+/// A balanced set of ledger lines from one business event. Never edited: a correction is a reversing voucher.
+model GlVoucher {
+  id                String        @id @default(uuid()) @db.Uuid
+  companyId         String        @map("company_id") @db.Uuid
+  voucherType       GlVoucherType @map("voucher_type")
+  /// What posted it: JOURNAL_ENTRY, GOODS_RECEIPT, INVOICE, ...
+  sourceType        String        @map("source_type")
+  sourceId          String        @map("source_id") @db.Uuid
+  /// Which event of the source: POST, VOID, REVERSE, ...
+  sourceEvent       String        @map("source_event")
+  /// Document number shown to people (journal number, invoice number, ...).
+  reference         String?
+  postingDate       DateTime      @map("posting_date") @db.Date
+  /// Set by the database to the open period containing the posting date.
+  periodId          String?       @map("period_id") @db.Uuid
+  description       String?
+  /// The voucher this one reverses; a voucher can be reversed once.
+  reversesVoucherId String?       @unique @map("reverses_voucher_id") @db.Uuid
+  /// Transaction that created the voucher; lines may only be added in it.
+  createdTxid       BigInt        @default(dbgenerated("txid_current()")) @map("created_txid")
+  /// Global posting order, for balance snapshots and audit.
+  seq               BigInt        @unique @default(autoincrement())
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById       String?       @map("created_by") @db.Uuid
+
+  company   Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  period    AccountingPeriod? @relation(fields: [periodId], references: [id], onDelete: NoAction)
+  reverses  GlVoucher?        @relation("GlVoucherReversal", fields: [reversesVoucherId], references: [id], onDelete: NoAction)
+  reversal  GlVoucher?        @relation("GlVoucherReversal")
+  entries   GlEntry[]
+
+  @@unique([companyId, sourceType, sourceId, sourceEvent])
+  @@index([companyId, postingDate])
+  @@map("gl_vouchers")
+}
+
+/// One debit or credit line of a voucher.
+model GlEntry {
+  id           String       @id @default(uuid()) @db.Uuid
+  companyId    String       @map("company_id") @db.Uuid
+  voucherId    String       @map("voucher_id") @db.Uuid
+  accountId    String       @map("account_id") @db.Uuid
+  /// Branch dimension: required on income, expense, stock, tax and party lines.
+  shopId       String?      @map("shop_id") @db.Uuid
+  costCenterId String?      @map("cost_center_id") @db.Uuid
+  partyType    GlPartyType? @map("party_type")
+  partyId      String?      @map("party_id") @db.Uuid
+  debit        Decimal      @default(0) @db.Decimal(16, 2)
+  credit       Decimal      @default(0) @db.Decimal(16, 2)
+  /// Copied from the voucher so ledger reads need no join.
+  postingDate  DateTime     @map("posting_date") @db.Date
+  remarks      String?
+  seq          BigInt       @unique @default(autoincrement())
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  voucher    GlVoucher   @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  account    GlAccount   @relation(fields: [accountId], references: [id], onDelete: NoAction)
+  shop       Shop?       @relation(fields: [shopId], references: [id], onDelete: NoAction)
+  costCenter CostCenter? @relation(fields: [costCenterId], references: [id], onDelete: NoAction)
+
+  @@index([companyId, accountId, postingDate])
+  @@index([companyId, partyType, partyId, postingDate])
+  @@index([voucherId])
+  @@map("gl_entries")
+}
+
+// ---------------------------------------------------------------------------
+// Accounting: journal entries (accounting roadmap slice 1.4)
+// ---------------------------------------------------------------------------
+
+enum JournalEntryType {
+  JOURNAL
+  CONTRA
+  OPENING
+  BANK
+  CASH
+  CREDIT_NOTE
+  DEBIT_NOTE
+  DEPRECIATION
+  WRITE_OFF
+}
+
+enum JournalEntryStatus {
+  DRAFT
+  /// Submitted at or above the approval threshold; waits for a different person to approve.
+  PENDING_APPROVAL
+  /// Posted to the ledger (voucherId).
+  POSTED
+  /// Reversed in the ledger (reversalVoucherId); kept, never deleted.
+  CANCELLED
+}
+
+/// A journal entry made by a person. Drafts can be edited or deleted; once posted it is cancelled by a reversing voucher.
+model JournalEntry {
+  id                String             @id @default(uuid()) @db.Uuid
+  companyId         String             @map("company_id") @db.Uuid
+  entryNumber       String             @map("entry_number")
+  entryType         JournalEntryType   @default(JOURNAL) @map("entry_type")
+  postingDate       DateTime           @map("posting_date") @db.Date
+  /// Cheque number, bill number or other outside reference.
+  reference         String?
+  remarks           String?
+  status            JournalEntryStatus @default(DRAFT)
+  totalDebit        Decimal            @default(0) @map("total_debit") @db.Decimal(16, 2)
+  totalCredit       Decimal            @default(0) @map("total_credit") @db.Decimal(16, 2)
+  /// The ledger voucher it posted.
+  voucherId         String?            @unique @map("voucher_id") @db.Uuid
+  /// The reversing voucher posted when it was cancelled.
+  reversalVoucherId String?            @unique @map("reversal_voucher_id") @db.Uuid
+  approvalId        String?            @map("approval_id") @db.Uuid
+  approverId        String?            @map("approver_id") @db.Uuid
+  rejectionReason   String?            @map("rejection_reason")
+  cancelReason      String?            @map("cancel_reason")
+  submittedAt       DateTime?          @map("submitted_at") @db.Timestamptz(6)
+  submittedById     String?            @map("submitted_by") @db.Uuid
+  postedAt          DateTime?          @map("posted_at") @db.Timestamptz(6)
+  cancelledAt       DateTime?          @map("cancelled_at") @db.Timestamptz(6)
+  cancelledById     String?            @map("cancelled_by") @db.Uuid
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById       String?            @map("created_by") @db.Uuid
+  updatedById       String?            @map("updated_by") @db.Uuid
+
+  company Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  items   JournalEntryItem[]
+
+  @@unique([companyId, entryNumber])
+  @@index([companyId, status, postingDate])
+  @@map("journal_entry_header")
+}
+
+model JournalEntryItem {
+  id           String       @id @default(uuid()) @db.Uuid
+  companyId    String       @map("company_id") @db.Uuid
+  entryId      String       @map("entry_id") @db.Uuid
+  lineNo       Int          @map("line_no")
+  accountId    String       @map("account_id") @db.Uuid
+  shopId       String?      @map("shop_id") @db.Uuid
+  costCenterId String?      @map("cost_center_id") @db.Uuid
+  partyType    GlPartyType? @map("party_type")
+  partyId      String?      @map("party_id") @db.Uuid
+  debit        Decimal      @default(0) @db.Decimal(16, 2)
+  credit       Decimal      @default(0) @db.Decimal(16, 2)
+  remarks      String?
+
+  company Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  entry   JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  account GlAccount    @relation(fields: [accountId], references: [id], onDelete: NoAction)
+
+  @@unique([entryId, lineNo])
+  @@map("journal_entry_items")
 }
 
 // ---------------------------------------------------------------------------

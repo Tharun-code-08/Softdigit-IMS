@@ -44,6 +44,7 @@ import { OnboardingBanner } from '@/features/onboarding/OnboardingBanner';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { usePrefersReducedMotion } from '@/hooks/use-prefers-reduced-motion';
 import { useDashboard, type DashboardViewData } from '@/hooks/use-dashboard';
+import { useDashboardLayout } from '@/hooks/use-dashboard-layout';
 import { EMPTY_DASHBOARD } from '@/lib/dashboard-demo-data';
 import {
   DashboardKpiCard,
@@ -119,6 +120,8 @@ export function DashboardPage() {
   const [shopFilter, setShopFilter] = useState<string>('all');
   const dashboardShopId = productListShopId(user, shopFilter);
   const { data, isLoading, isError, error, refetch } = useDashboard(dashboardShopId);
+  const dashboardLayout = useDashboardLayout();
+  const widgetVisible = (id: string) => dashboardLayout.isLoading || dashboardLayout.widgets.length === 0 || dashboardLayout.widgets.some((widget) => widget.id === id);
   const chart = CHART_THEME;
   const reducedMotion = usePrefersReducedMotion();
   const chartAnimate = !reducedMotion;
@@ -258,17 +261,17 @@ export function DashboardPage() {
 
         {!isError && <>
         {/* KPI strip */}
-        <div className="metric-strip">
+        {widgetVisible('kpis') && <div className="metric-strip">
           {isLoading
             ? Array.from({ length: 4 }).map((_, i) => <DashboardKpiCardSkeleton key={i} />)
             : kpiCards.map((card) => <DashboardKpiCard {...card} key={card.key} />)}
-        </div>
+        </div>}
 
         <div className="dashboard-workspace"><div className="dashboard-main">
 
         {/* Charts */}
         <div className="dashboard-charts">
-          <Card interactive className="surface-1">
+          {widgetVisible('movement') && <Card interactive className="surface-1">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-semibold text-foreground">
                 Inventory movement · last 6 months
@@ -325,9 +328,9 @@ export function DashboardPage() {
                 </ResponsiveContainer>
               )}
             </CardContent>
-          </Card>
+          </Card>}
 
-          <Card interactive className="surface-1">
+          {widgetVisible('categories') && <Card interactive className="surface-1">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-semibold text-foreground">Products by Category</CardTitle>
               <p className="text-xs text-muted-foreground font-normal">
@@ -374,13 +377,13 @@ export function DashboardPage() {
                 </ResponsiveContainer>
               )}
             </CardContent>
-          </Card>
+          </Card>}
         </div>
 
-        <DashboardInsightsPanel dashboard={dashboard} shopId={dashboardShopId} isLoading={isLoading} />
+        {widgetVisible('attention') && <DashboardInsightsPanel dashboard={dashboard} shopId={dashboardShopId} isLoading={isLoading} />}
         {/* Recent activity */}
         <div className="grid gap-4 lg:grid-cols-2">
-          <Card interactive className="surface-1">
+          {widgetVisible('receipts') && <Card interactive className="surface-1">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-semibold text-foreground">
                 Recent Goods Receipts
@@ -430,9 +433,9 @@ export function DashboardPage() {
                 </Table>
               )}
             </CardContent>
-          </Card>
+          </Card>}
 
-          <Card interactive className="surface-1">
+          {widgetVisible('issues') && <Card interactive className="surface-1">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-semibold text-foreground">Recent Goods Issues</CardTitle>
             </CardHeader>
@@ -476,11 +479,11 @@ export function DashboardPage() {
                 </Table>
               )}
             </CardContent>
-          </Card>
+          </Card>}
         </div>
 
         {/* Top products by stock value */}
-        <Card className="surface-1">
+        {widgetVisible('top-products') && <Card className="surface-1">
           <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0 pb-2">
             <div className="space-y-1">
               <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -551,10 +554,10 @@ export function DashboardPage() {
               </Table>
             )}
           </CardContent>
-        </Card>
+        </Card>}
 
         {/* Low stock alerts */}
-        <Card className="surface-1">
+        {widgetVisible('low-stock') && <Card className="surface-1">
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
               <TrendingDown className="h-4 w-4 text-amber-500" />
@@ -621,7 +624,7 @@ export function DashboardPage() {
               </Table>
             )}
           </CardContent>
-        </Card>
+        </Card>}
         </div>
         <aside className="dashboard-context" aria-label="Workspace shortcuts">
           <section className="context-panel">

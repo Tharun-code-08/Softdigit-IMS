@@ -1,6 +1,9 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
+
+export const PRODUCT_STOCK_STATUSES = ['in_stock', 'low_stock', 'out_of_stock'] as const;
+export type ProductStockStatus = (typeof PRODUCT_STOCK_STATUSES)[number];
 import { CustomFieldFilterProperty } from '../../../common/config/custom-field-values';
 
 /**
@@ -28,6 +31,15 @@ export class ListProductsDto {
   @IsOptional()
   @IsString()
   category?: string;
+
+  @ApiPropertyOptional({
+    enum: PRODUCT_STOCK_STATUSES,
+    description:
+      'Stock level against the minimum: out_of_stock (on hand <= 0), low_stock (above 0 and at or under the minimum), in_stock (otherwise). Uses the shop when shop_id is given, else all accessible shops (their minimums added together).',
+  })
+  @IsOptional()
+  @IsIn(PRODUCT_STOCK_STATUSES)
+  stock_status?: ProductStockStatus;
 
   @ApiPropertyOptional()
   @IsOptional()

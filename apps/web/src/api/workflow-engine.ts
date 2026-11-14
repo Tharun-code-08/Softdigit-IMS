@@ -79,6 +79,12 @@ export interface SimulatedStep {
   nodeKey: string;
   detail: string;
 }
+export interface WorkflowCatalog {
+  actions: Array<{ type: string; executable?: boolean; version: number; description: string; params: Record<string, unknown>; strict: boolean }>;
+  conditions: Array<{ type: string; version: number; description: string; params: Record<string, unknown>; strict: boolean }>;
+  triggers: Array<{ type: string; executable: boolean; version: number; description: string; params: Record<string, unknown>; strict: boolean; workflowKey: string | null }>;
+}
+export interface WorkflowValidation { valid: boolean; errors: Array<{ code: string; message: string; nodeKey?: string }>; compiled: unknown }
 
 const unwrap = <T>(res: { data?: { data?: T } & T }): T => (res.data?.data ?? res.data) as T;
 
@@ -121,6 +127,10 @@ export const getPublishedWorkflow = async (key: string) =>
   unwrap<PublishedWorkflow | null>(await apiClient.get(`/workflow-engine/workflows/${key}`));
 export const publishWorkflow = async (key: string, def: WorkflowGraphDef) =>
   unwrap<PublishedWorkflow>(await apiClient.post(`/workflow-engine/workflows/${key}/publish`, def));
+export const getWorkflowCatalog = async () => unwrap<WorkflowCatalog>(await apiClient.get('/workflow-engine/workflow-catalog'));
+export const validateWorkflow = async (key: string, def: WorkflowGraphDef) => unwrap<WorkflowValidation>(await apiClient.post(`/workflow-engine/workflows/${key}/validate`, def));
+export const listWorkflowVersions = async (key: string) => unwrap<{ graphId: string; key: string; name: string; latestVersion: number; versions: Array<{ id: string; version: number; status: string; publishedAt: string | null; createdAt: string }> } | null>(await apiClient.get(`/workflow-engine/workflows/${key}/versions`));
+export const debugWorkflow = async (entityType: string, entityId: string) => unwrap<Array<{ id: string; kind: string; nodeKey: string | null; channel: string | null; occurredAt: string; detail: Record<string, unknown> }>>(await apiClient.get(`/workflow-engine/debug/${entityType}/${entityId}`));
 export const simulate = async (body: { workflowKey?: string; paidOnDay?: number }) =>
   unwrap<SimulatedStep[]>(await apiClient.post('/workflow-engine/simulate', body));
 
@@ -155,7 +165,19 @@ export interface PolicyInput {
   condition: unknown;
   action: unknown;
 }
+export interface PolicyVocabulary {
+  scopes: Array<{ scope: string; facts: Array<{ name: string; type: string; values?: string[]; description: string }> }>;
+  comparators: string[];
+  groups: string[];
+  actions: Array<{ name: string; type: string; values?: string[]; description: string }>;
+  limits: { depth: number; branches: number; inValues: number };
+}
+export interface PolicyConflictResult { conflicts: Array<{ ruleIds: string[]; priority: number; explanation: string }>; precedence: string }
+export interface PolicySimulation { scope: string; facts: Record<string, unknown>; decision: { matched: string[]; action: Record<string, unknown> }; evaluatedRuleIds: string[] }
 export const listPolicies = async () => unwrap<Policy[]>(await apiClient.get('/workflow-engine/policies'));
+export const getPolicyVocabulary = async () => unwrap<PolicyVocabulary>(await apiClient.get('/workflow-engine/policy-vocabulary'));
+export const getPolicyConflicts = async (scope?: string) => unwrap<PolicyConflictResult>(await apiClient.get('/workflow-engine/policies/conflicts', { params: scope ? { scope } : {} }));
+export const simulatePolicy = async (body: { scope: string; facts: Record<string, unknown> }) => unwrap<PolicySimulation>(await apiClient.post('/workflow-engine/policies/simulate', body));
 export const createPolicy = async (body: PolicyInput) =>
   unwrap<Policy>(await apiClient.post('/workflow-engine/policies', body));
 export const updatePolicy = async (id: string, body: Partial<PolicyInput>) =>

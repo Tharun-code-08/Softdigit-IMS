@@ -40,6 +40,9 @@ type LoginBody = {
 };
 
 function toLoginResult(body: LoginBody): LoginResult {
+  // Owners/admins without two-step verification get a session held at the
+  // SECURITY stage that only allows enrollment, which happens in the main app.
+  if (body.user && (body.user as { onboardingStage?: string }).onboardingStage === 'SECURITY') return { kind: 'mfa-setup' };
   if (body.accessToken && body.user) return { kind: 'session', accessToken: body.accessToken, user: body.user };
   if (body.mfaRequired && body.challengeToken) return { kind: 'mfa', challengeToken: body.challengeToken };
   if (body.mfaSetupRequired) return { kind: 'mfa-setup' };

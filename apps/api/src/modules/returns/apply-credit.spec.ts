@@ -55,4 +55,20 @@ describe('applyCreditToInvoice (RET-05)', () => {
     await expect(run(mockTx({ invCount: 0 }))).rejects.toBeInstanceOf(ConflictException);
     await expect(run(mockTx({ cnCount: 0 }))).rejects.toBeInstanceOf(ConflictException);
   });
+  it('reports a settled invoice to the caller, inside the transaction, and only then', async () => {
+    const settledTx = mockTx({ invoice: { paidValue: D(200) } });
+    const onSettled = jest.fn().mockResolvedValue(undefined);
+    await applyCreditToInvoice(settledTx as unknown as Prisma.TransactionClient, { creditNoteId: 'cn', invoiceId: 'inv', userId: 'u' }, onSettled);
+    expect(onSettled).toHaveBeenCalledWith(expect.objectContaining({ id: 'inv', customerId: 'c', shopId: 's' }));
+
+    const partial = jest.fn();
+    await applyCreditToInvoice(mockTx() as unknown as Prisma.TransactionClient, { creditNoteId: 'cn', invoiceId: 'inv', userId: 'u' }, partial);
+    expect(partial).not.toHaveBeenCalled();
+
+    const raced = jest.fn();
+    await expect(
+      applyCreditToInvoice(mockTx({ invoice: { paidValue: D(200) }, invCount: 0 }) as unknown as Prisma.TransactionClient, { creditNoteId: 'cn', invoiceId: 'inv', userId: 'u' }, raced),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(raced).not.toHaveBeenCalled();
+  });
 });

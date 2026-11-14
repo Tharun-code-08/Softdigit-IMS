@@ -35,6 +35,38 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
   { field: 'companyId', value: '<uuid>', on: (row) => 'productCode' in row },
   // Invoices record credit notes applied to them (#209). Zero with no returns.
   { field: 'creditedValue', value: '0', on: (row) => 'invoiceNumber' in row },
+  // Invoices can be voided, keeping who, when and why (#403). Null until voided.
+  { field: 'voidedAt', value: null, on: (row) => 'invoiceNumber' in row },
+  { field: 'voidedById', value: null, on: (row) => 'invoiceNumber' in row },
+  { field: 'voidReason', value: null, on: (row) => 'invoiceNumber' in row },
+  // The session user reports their onboarding stage (Google-first onboarding,
+  // PR 1). DONE for an existing user with nothing left to set up.
+  { field: 'onboardingStage', value: 'DONE', on: (row) => 'permissions' in row && 'isPlatformAdmin' in row },
+];
+
+/**
+ * Values deliberately changed since the baseline, compared as the value the
+ * baseline recorded. Each is scoped to the rows it applies to, so the same
+ * field changing anywhere else still fails the suite.
+ */
+const CHANGED_SINCE_BASELINE: { field: string; now: unknown; was: unknown; on: (row: Record<string, unknown>) => boolean }[] = [
+  // Documents carry the tenant's base currency (INR) instead of the column's
+  // USD default (#401, accounting roadmap slice 0.4).
+  {
+    field: 'currency',
+    now: 'INR',
+    was: 'USD',
+    on: (row) => ['poNumber', 'soNumber', 'invoiceNumber', 'receiptNumber'].some((key) => key in row),
+  },
+];
+
+/** Items added to lists since the baseline; only these exact items are ignored. */
+const ITEMS_ADDED_SINCE_BASELINE: { field: string; items: readonly unknown[] }[] = [
+  // Accounting permissions granted to OWNER and ADMIN (#404, slice 0.7).
+  {
+    field: 'permissions',
+    items: ['accounting:read', 'accounting:post', 'accounting:approve', 'accounting:close', 'accounting:bank', 'accounting:tax', 'accounting:report'],
+  },
 ];
 
 type Recorded = { status: number; body: unknown };
@@ -71,7 +103,14 @@ function withoutAddedFields(value: unknown): unknown {
           const row = value as Record<string, unknown>;
           return !ADDED_SINCE_BASELINE.some((a) => a.field === key && a.value === item && a.on(row));
         })
-        .map(([key, item]) => [key, withoutAddedFields(item)]),
+        .map(([key, item]) => {
+          const row = value as Record<string, unknown>;
+          const changed = CHANGED_SINCE_BASELINE.find((c) => c.field === key && c.now === item && c.on(row));
+          if (changed) return [key, changed.was];
+          const added = ITEMS_ADDED_SINCE_BASELINE.find((a) => a.field === key);
+          if (added && Array.isArray(item)) return [key, item.filter((entry) => !added.items.includes(entry))];
+          return [key, withoutAddedFields(item)];
+        }),
     );
   }
   return value;

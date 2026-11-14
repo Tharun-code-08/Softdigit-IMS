@@ -6,6 +6,7 @@ export const SIDEBAR_SECTIONS = [
   { id: 'master-data', title: 'Catalog & contacts' },
   { id: 'procurement', title: 'Purchasing' },
   { id: 'sales-finance', title: 'Sales & billing' },
+  { id: 'accounting', title: 'Accounting' },
   { id: 'operations', title: 'Inventory & tools' },
 ] as const;
 
@@ -34,6 +35,7 @@ export const MODULE_KEYS = [
   'invoices',
   'eway-bills',
   'payments',
+  'accounting',
   'stock-transfers',
   'warehouse',
   'reports',
@@ -367,6 +369,18 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     requiredPermission: 'shop:read',
     dependsOn: ['invoices'],
   }),
+  // Off until a tenant chooses to keep its books here; turning the module on
+  // does not start posting (that waits for the books to be activated).
+  accounting: defineModule('accounting', {
+    label: 'Accounting',
+    description: 'Chart of accounts, journals, ledgers and financial statements',
+    sidebarSection: 'accounting',
+    sidebarPath: '/accounting',
+    sidebarIcon: 'accounting',
+    defaultEnabled: false,
+    planGate: 'accounting',
+    requiredPermission: 'accounting:read',
+  }),
   'stock-transfers': defineModule('stock-transfers', {
     label: 'Stock Transfers',
     description: 'Transfers between plants and storage locations',
@@ -453,9 +467,13 @@ export type SidebarEntry = {
   requireOrgAdmin: boolean;
 };
 
-/** Sidebar sections derived from the given modules, in registry order; empty sections are dropped. */
+/**
+ * Sidebar sections derived from the given modules, in registry order; empty
+ * sections are dropped. By default, the modules a company has with no config
+ * (off-by-default modules such as accounting are left out).
+ */
 export function deriveSidebar(
-  modules: readonly ModuleDefinition[] = MODULE_KEYS.map((key) => MODULE_REGISTRY[key]),
+  modules: readonly ModuleDefinition[] = MODULE_KEYS.map((key) => MODULE_REGISTRY[key]).filter((mod) => mod.defaultEnabled),
 ): { id: SidebarSectionId; title: string; children: SidebarEntry[] }[] {
   return SIDEBAR_SECTIONS.map(({ id, title }) => ({
     id,

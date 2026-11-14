@@ -7,6 +7,22 @@ import * as bcrypt from 'bcrypt';
  * Idempotent seed used for local development AND fresh production bootstraps.
  * Creates system roles, a default shop, and an owner user.
  */
+/**
+ * Accounting permissions: read the books, post vouchers, approve them, close
+ * periods, bank, tax, and the financial reports. Granted to OWNER, ADMIN and
+ * ACCOUNTANT only, so roles defined as "everything except ..." must leave
+ * them out explicitly.
+ */
+const ACCOUNTING_PERMISSIONS = [
+  'accounting:read',
+  'accounting:post',
+  'accounting:approve',
+  'accounting:close',
+  'accounting:bank',
+  'accounting:tax',
+  'accounting:report',
+];
+
 const ALL_PERMISSIONS = [
   'user:manage',
   'shop:read',
@@ -48,6 +64,7 @@ const ALL_PERMISSIONS = [
   'data_import:read',
   'data_import:write',
   'data_import:rollback',
+  ...ACCOUNTING_PERMISSIONS,
 ];
 
 const OWNER_PERMISSIONS = [...ALL_PERMISSIONS];
@@ -56,6 +73,7 @@ const ADMIN_PERMISSIONS = ALL_PERMISSIONS.filter((p) => p !== 'billing:manage');
 
 const INVENTORY_MANAGER_PERMISSIONS = ALL_PERMISSIONS.filter(
   (p) =>
+    !ACCOUNTING_PERMISSIONS.includes(p) &&
     p !== 'user:manage' &&
     p !== 'billing:manage' &&
     p !== 'purchase_order:approve' &&
@@ -137,6 +155,25 @@ const SALES_PERMISSIONS = [
 
 const EMPLOYEE_PERMISSIONS = ['shop:read', 'company:read', 'product:read'];
 
+/** Company-wide finance role: the books plus read access to the documents they come from. */
+const ACCOUNTANT_PERMISSIONS = [
+  ...ACCOUNTING_PERMISSIONS,
+  'shop:read',
+  'company:read',
+  'contract:read',
+  'product:read',
+  'storage_location:read',
+  'supplier:read',
+  'purchase_order:read',
+  'goods_receipt:read',
+  'goods_issue:read',
+  'stock_transfer:read',
+  'damage:read',
+  'report:view',
+  'report:export',
+  'audit_log:read',
+];
+
 const ROLE_DEFINITIONS: Array<{ name: RoleName; permissions: string[] }> = [
   { name: RoleName.OWNER, permissions: OWNER_PERMISSIONS },
   { name: RoleName.ADMIN, permissions: ADMIN_PERMISSIONS },
@@ -147,6 +184,7 @@ const ROLE_DEFINITIONS: Array<{ name: RoleName; permissions: string[] }> = [
   { name: RoleName.WAREHOUSE_STAFF, permissions: WAREHOUSE_STAFF_PERMISSIONS },
   { name: RoleName.VIEWER, permissions: VIEWER_PERMISSIONS },
   { name: RoleName.VENDOR, permissions: VENDOR_PERMISSIONS },
+  { name: RoleName.ACCOUNTANT, permissions: ACCOUNTANT_PERMISSIONS },
 ];
 
 async function main() {

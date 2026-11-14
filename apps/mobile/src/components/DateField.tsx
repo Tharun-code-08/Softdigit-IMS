@@ -1,0 +1,94 @@
+import { useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import { Ionicons } from '@expo/vector-icons';
+import { formatDate } from '@/lib/format';
+import { colors } from '@/theme';
+
+/** "YYYY-MM-DD" for a local date, without the UTC shift toISOString() causes. */
+function toDateString(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function fromDateString(value: string): Date | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : undefined;
+}
+
+/**
+ * A date chosen from the system calendar instead of typed. The value stays a
+ * "YYYY-MM-DD" string (what the API expects); empty means not chosen yet.
+ */
+export function DateField({
+  label,
+  value,
+  onChange,
+  placeholder = 'Choose a date',
+  minimumDate,
+  error,
+}: {
+  label?: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  minimumDate?: Date;
+  error?: string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const selected = fromDateString(value);
+
+  function onPicked(event: DateTimePickerEvent, date?: Date) {
+    // Android closes the dialog itself; iOS shows it inline until dismissed.
+    if (Platform.OS === 'android') setOpen(false);
+    if (event.type === 'set' && date) onChange(toDateString(date));
+  }
+
+  return (
+    <View style={styles.field}>
+      {label ? <Text style={styles.label}>{label}</Text> : null}
+      <Pressable
+        onPress={() => setOpen(true)}
+        style={({ pressed }) => [styles.box, error ? styles.boxError : null, pressed && styles.boxPressed]}
+        accessibilityRole="button"
+        accessibilityLabel={`${label ?? 'Date'}: ${selected ? formatDate(value) : 'not chosen'}`}
+        accessibilityHint="Opens a calendar"
+      >
+        <Text style={[styles.value, !selected && styles.placeholder]} numberOfLines={1}>
+          {selected ? formatDate(value) : placeholder}
+        </Text>
+        <Ionicons name="calendar-outline" size={18} color={colors.muted} />
+      </Pressable>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {open ? (
+        <DateTimePicker
+          mode="date"
+          value={selected ?? minimumDate ?? new Date()}
+          minimumDate={minimumDate}
+          onChange={onPicked}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  field: { marginBottom: 12 },
+  label: { fontSize: 13, fontWeight: '600', color: colors.text, marginBottom: 4 },
+  box: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    backgroundColor: colors.card,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  boxPressed: { borderColor: colors.primary },
+  boxError: { borderColor: colors.danger },
+  value: { flex: 1, fontSize: 16, color: colors.text },
+  placeholder: { color: colors.muted },
+  error: { fontSize: 12, color: colors.danger, marginTop: 4 },
+});

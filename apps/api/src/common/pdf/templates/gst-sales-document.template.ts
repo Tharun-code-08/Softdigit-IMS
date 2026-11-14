@@ -51,6 +51,7 @@ export type GstSalesDocumentViewModel = {
   termsAndConditions?: string;
   bankDetails?: string[];
   footerNote?: string;
+  designHeader?: string;
   generatedAt?: string;
   generatedBy?: string;
 };
@@ -167,6 +168,7 @@ const GST_SALES_DOCUMENT_TEMPLATE = Handlebars.compile(`<!doctype html>
   </style>
 </head>
 <body>
+  {{#if designHeader}}<p>{{designHeader}}</p>{{/if}}
   <div class="top">
     <div class="company">
       {{#if brandingLogoUrl}}

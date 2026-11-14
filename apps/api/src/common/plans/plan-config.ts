@@ -125,7 +125,8 @@ export type PlanFeature =
   | 'invoices'
   | 'payments'
   | 'supplier_portal'
-  | 'backups';
+  | 'backups'
+  | 'accounting';
 
 /**
  * Plus-only features, as the pricing says (#240). supplier_portal and

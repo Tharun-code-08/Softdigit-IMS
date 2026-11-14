@@ -1,11 +1,13 @@
 import { useState, useEffect } from 'react';
 import { ScrollView, View, Alert, RefreshControl, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Screen, Title, Card, Muted, Button, Badge } from '@/components/ui';
+import { Screen, Card, Muted, Button, Badge } from '@/components/ui';
 import { DetailField } from '@/components/DetailField';
 import { ErrorState } from '@/components/ErrorState';
 import { colors, spacing } from '@/theme';
 import { getActiveDevices, revokeDevice, logoutAllDevices, type RegisteredDevice } from '@/lib/device-info';
+import { showToast } from '@/components/Toast';
+import { confirmAlert } from '@/components/ConfirmSheet';
 
 export default function ActiveDevicesScreen() {
   const [devices, setDevices] = useState<RegisteredDevice[]>([]);
@@ -41,7 +43,7 @@ export default function ActiveDevicesScreen() {
       return;
     }
 
-    Alert.alert(
+    confirmAlert(
       'Revoke device',
       `Remove ${device.deviceName}? It stops receiving notifications for this account. To sign it out, use "Log out from all other devices".`,
       [
@@ -53,9 +55,9 @@ export default function ActiveDevicesScreen() {
             try {
               await revokeDevice(device.deviceId);
               await loadDevices();
-              Alert.alert('Success', 'Device revoked');
+              showToast('Device signed out');
             } catch {
-              Alert.alert('Error', 'Could not revoke device');
+              Alert.alert('Not signed out', 'Could not sign out that device. Try again.');
             }
           },
         },
@@ -64,7 +66,7 @@ export default function ActiveDevicesScreen() {
   }
 
   async function onLogoutAll() {
-    Alert.alert(
+    confirmAlert(
       'Logout from all devices',
       'You will be logged out from all devices except this one. Continue?',
       [
@@ -76,9 +78,9 @@ export default function ActiveDevicesScreen() {
             try {
               await logoutAllDevices();
               await loadDevices();
-              Alert.alert('Success', 'Logged out from all other devices');
+              showToast('Signed out of all other devices');
             } catch {
-              Alert.alert('Error', 'Could not logout from all devices');
+              Alert.alert('Not signed out', 'Could not sign out the other devices. Try again.');
             }
           },
         },
@@ -89,7 +91,6 @@ export default function ActiveDevicesScreen() {
   return (
     <Screen>
       <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
-        <Title>Active Devices</Title>
         <Muted style={{ marginBottom: spacing.lg }}>
           Manage devices logged into your account
         </Muted>

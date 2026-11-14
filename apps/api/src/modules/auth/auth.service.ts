@@ -9,7 +9,8 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
-import { AuditAction } from '@prisma/client';
+import { AuditAction, OnboardingStage, RoleName } from '@prisma/client';
+import { securityStageUpdate } from '../../common/auth/onboarding-stage';
 import { PrismaService } from '../../prisma/prisma.service';
 import { resolveRolePermissions } from '../../common/auth/role-permissions';
 import { AvatarStorageService } from '../../common/upload/avatar-storage.service';
@@ -33,6 +34,7 @@ type SessionUserRecord = {
   avatarUrl: string | null;
   shopId: string | null;
   passwordChangedAt?: Date | null;
+  onboardingStage?: OnboardingStage;
   role: {
     name: string;
     permissions: unknown;
@@ -115,6 +117,7 @@ export class AuthService {
       permissions,
       isPlatformAdmin: isPlatformAdminEmail(user.email, allowlist),
       avatarUrl: user.avatarUrl,
+      onboardingStage: user.onboardingStage ?? OnboardingStage.DONE,
       shop: user.shop
         ? {
             id: user.shop.id,
@@ -376,6 +379,7 @@ export class AuthService {
     if (!user || !user.isActive || user.onboardingRequired) {
       throw new UnauthorizedException('Invalid refresh token');
     }
+    await this.applySecurityPolicy(user);
 
     // Issue the new secret BEFORE rotating, then atomic compare-and-swap on the
     // OLD hash. Replays of the old cookie observe count=0 and are rejected.
@@ -595,6 +599,27 @@ export class AuthService {
     return { ok: true, passwordChangedAt };
   }
 
+  /**
+   * Owners and admins must use an authenticator app (MFA_REQUIRED_ROLES). One
+   * who has not enrolled yet still gets a session, but it is held at the
+   * SECURITY stage, so OnboardingAccessGuard serves only enrollment until they
+   * finish; the stage they were at is kept and restored afterwards. Applied on
+   * every sign-in path (password, Google, invite, reset) and on refresh, so
+   * existing sessions pick the policy up too. Updates `user` to match.
+   */
+  private async applySecurityPolicy(user: {
+    id: string;
+    role: { name: RoleName };
+    mfaEnabled: boolean;
+    onboardingStage: OnboardingStage;
+    securityReturnStage: OnboardingStage | null;
+  }): Promise<void> {
+    const update = securityStageUpdate(user);
+    if (!update) return;
+    await this.prisma.user.update({ where: { id: user.id }, data: update });
+    Object.assign(user, update);
+  }
+
   /** Issue tokens after signup verification (same shape as login). */
   async issueSessionForUser(userId: string, ctx: LoginContext = {}) {
     const user = await this.prisma.user.findUnique({
@@ -605,6 +630,7 @@ export class AuthService {
       throw new UnauthorizedException('Account is not active');
     }
     if (user.onboardingRequired) throw new UnauthorizedException('Complete Google onboarding and verified checkout before opening this workspace.');
+    await this.applySecurityPolicy(user);
 
     const accessToken = await this.signAccessToken({
       userId: user.id,

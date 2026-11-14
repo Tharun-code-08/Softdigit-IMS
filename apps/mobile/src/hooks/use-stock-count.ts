@@ -181,16 +181,27 @@ export function usePostStocktake() {
 
 export type Approver = { id: string; name: string; email: string };
 
-/** Active users who could approve a count. Needs the user-management permission on the API. */
+const rowsOf = (payload: unknown): Record<string, unknown>[] =>
+  (Array.isArray(payload) ? payload : ((payload as { items?: unknown[] })?.items ?? [])) as Record<string, unknown>[];
+
+/**
+ * Active users who can approve a count: approving needs shop:write on the API,
+ * so a read-only user picked here would leave the count waiting for good.
+ * Needs the user-management permission (users and roles lists).
+ */
 export function useApprovers(enabled: boolean) {
   return useQuery({
     queryKey: stockCountKeys.approvers(),
     enabled,
     queryFn: async () => {
-      const payload = unwrapData<unknown>((await api.get('/users')).data);
-      const rows = Array.isArray(payload) ? payload : ((payload as { items?: unknown[] })?.items ?? []);
-      return (rows as Record<string, unknown>[])
-        .filter((u) => u.isActive !== false && !u.deletedAt)
+      const [usersRes, rolesRes] = await Promise.all([api.get('/users'), api.get('/users/roles/list')]);
+      const canApprove = new Set(
+        rowsOf(unwrapData<unknown>(rolesRes.data))
+          .filter((r) => Array.isArray(r.permissions) && (r.permissions as unknown[]).includes('shop:write'))
+          .map((r) => String(r.id)),
+      );
+      return rowsOf(unwrapData<unknown>(usersRes.data))
+        .filter((u) => u.isActive !== false && !u.deletedAt && canApprove.has(String(u.roleId)))
         .map((u): Approver => ({ id: String(u.id), name: String(u.name ?? ''), email: String(u.email ?? '') }));
     },
   });

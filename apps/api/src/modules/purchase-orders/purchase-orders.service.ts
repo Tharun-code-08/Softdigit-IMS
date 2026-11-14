@@ -36,6 +36,7 @@ import type { PurchaseOrderEmailContent } from '../../common/mail/purchase-order
 import type { ListPurchaseOrdersDto, PoLifecycle } from './dto/list-purchase-orders.dto';
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
+import { baseCurrencyForShop } from '../../common/utils/base-currency';
 
 const RECEIPT_INCLUDE = {
   select: {
@@ -112,7 +113,7 @@ export class PurchaseOrdersService {
         this.prisma.goodsReceiptHeader.count({ where: { purchaseOrderId: poId } }),
         this.prisma.supplierBillHeader.count({ where: { purchaseOrderId: poId } }),
         this.prisma.supplierPayment.count({
-          where: { supplierBill: { purchaseOrderId: poId } },
+          where: { supplierBill: { purchaseOrderId: poId }, reversedAt: null },
         }),
         this.prisma.supplierReturn.count({ where: { purchaseOrderId: poId } }),
       ]);
@@ -683,6 +684,8 @@ export class PurchaseOrdersService {
               contractId: dto.contractId ?? null,
               supplier: dto.supplier.trim(),
               remarks: dto.remarks?.trim(),
+              // Explicit currency: the column defaults to USD, which is wrong for an INR tenant.
+              currency: await baseCurrencyForShop(tx, dto.shopId),
               status: dto.confirmOnSend ? PurchaseOrderStatus.CONFIRMED : PurchaseOrderStatus.DRAFT,
               totalValue: total,
               createdById: user.id,

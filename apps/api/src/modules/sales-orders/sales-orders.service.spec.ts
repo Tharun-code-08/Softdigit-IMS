@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Prisma, RoleName, SalesOrderStatus } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { SalesOrdersService } from './sales-orders.service';
+import { fakeStockValuation } from '../stock/stock-valuation.fake-spec';
 
 const adminUser: RequestUser = {
   id: 'user-admin',
@@ -25,7 +26,8 @@ function makeService(
   auditSvc = audit(),
   costingSvc = costing(),
 ) {
-  return new SalesOrdersService(prisma, stockSvc, numbersSvc, auditSvc, costingSvc, subscriptions(), {} as any, {} as any);
+  const valuation = fakeStockValuation(stockSvc, costingSvc) as any;
+  return new SalesOrdersService(prisma, stockSvc, numbersSvc, auditSvc, valuation, subscriptions(), {} as any, {} as any);
 }
 
 function buildTx() {
@@ -41,6 +43,8 @@ function buildTx() {
       findMany: jest.fn().mockResolvedValue([]),
     },
     auditLog: { create: jest.fn() },
+    shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }) },
+    tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ accountingCurrency: 'INR' }) },
   };
 }
 
@@ -118,6 +122,8 @@ describe('SalesOrdersService.create', () => {
     expect(data.status).toBe(SalesOrderStatus.DRAFT);
     expect(new Prisma.Decimal(data.totalValue).toFixed(2)).toBe('150.00');
     expect(data.items.create).toHaveLength(2);
+    // No currency in the request: the tenant's base currency, not the column's USD default.
+    expect(data.currency).toBe('INR');
     expect(auditSvc.logTenant).toHaveBeenCalledTimes(1);
     expect(auditSvc.logTenant.mock.calls[0][2]).toBe(tx);
     expect(created.id).toBe('so-1');
@@ -218,6 +224,19 @@ describe('SalesOrdersService.fulfill', () => {
     const payload = stockSvc.postMovementOnce.mock.calls[0][1];
     expect(payload.idempotencyKey).toBe('so-fulfill:so-1:line-1:0');
     expect(payload.outQty.toString()).toBe('2');
+  });
+
+  it('ships a product with no cost at zero cost, never at the selling price', async () => {
+    const { tx, prisma } = setupConfirmedSoWithOneLine();
+    tx.salesOrderItem.updateMany.mockResolvedValue({ count: 1 });
+    const stockSvc = stock();
+    const service = makeService(prisma, stockSvc);
+
+    await service.fulfill(adminUser, 'so-1');
+
+    const payload = stockSvc.postMovementOnce.mock.calls[0][1];
+    expect(payload.unitRate.toString()).toBe('0');
+    expect(payload.value.toString()).toBe('0');
   });
 
   it('rejects fulfillment on non-CONFIRMED order', async () => {

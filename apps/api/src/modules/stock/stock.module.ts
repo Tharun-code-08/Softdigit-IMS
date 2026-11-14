@@ -8,6 +8,7 @@ import { DocumentNumberService } from './document-number.service';
 import { InventoryLotService } from './inventory-lot.service';
 import { InventoryLotsController } from './inventory-lots.controller';
 import { StockService } from './stock.service';
+import { StockValuationService } from './stock-valuation.service';
 import { ExpiryScanScheduler } from './expiry-scan.scheduler';
 import { ExpiryScanProcessor } from './expiry-scan.processor';
 import { EXPIRY_SCAN_QUEUE } from './expiry-scan.constants';
@@ -30,6 +31,7 @@ import { IntegrityRule } from './exception-engine/rules/integrity.rule';
   controllers: [InventoryLotsController, InventoryHealthController],
   providers: [
     StockService,
+    StockValuationService,
     CostingService,
     DocumentNumberService,
     InventoryLotService,
@@ -45,6 +47,7 @@ import { IntegrityRule } from './exception-engine/rules/integrity.rule';
   ],
   exports: [
     StockService,
+    StockValuationService,
     CostingService,
     DocumentNumberService,
     InventoryLotService,

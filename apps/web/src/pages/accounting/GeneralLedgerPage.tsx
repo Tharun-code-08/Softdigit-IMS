@@ -1,0 +1,136 @@
+import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { PageHeader } from '@/components/shared/page-header';
+import { Input } from '@/components/ui/input';
+import { useGlAccounts } from '@/hooks/accounting/use-accounting-status';
+import { formatAmount, useGeneralLedger } from '@/hooks/accounting/use-journal-entries';
+import { formatDate } from './AccountingHomePage';
+
+const selectClass =
+  'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';
+
+/** A signed balance (debit positive) as "1,000.00 Dr" / "250.00 Cr". */
+export function drCr(balance: string): string {
+  const n = Number(balance);
+  if (n === 0) return '0.00';
+  return `${formatAmount(Math.abs(n))} ${n > 0 ? 'Dr' : 'Cr'}`;
+}
+
+/** One account's postings in date order, with opening, running and closing balances. */
+export function GeneralLedgerPage() {
+  const [params, setParams] = useSearchParams();
+  const accountId = params.get('accountId') ?? '';
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const { data: accounts } = useGlAccounts();
+  const { data: ledger, isLoading, isError } = useGeneralLedger(accountId, from, to);
+  const postable = useMemo(
+    () => (accounts ?? []).filter((a) => !a.isGroup).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true })),
+    [accounts],
+  );
+
+  return (
+    <div>
+      <PageHeader title="General ledger" description="Every posting to one account, with a running balance" />
+
+      <div className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,22rem)_auto_auto] sm:items-end">
+        <label className="space-y-1 text-sm">
+          <span className="text-xs font-medium text-muted-foreground">Account</span>
+          <select
+            aria-label="Account"
+            className={selectClass}
+            value={accountId}
+            onChange={(e) => setParams(e.target.value ? { accountId: e.target.value } : {}, { replace: true })}
+          >
+            <option value="">Choose an account…</option>
+            {postable.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.code} · {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className="text-xs font-medium text-muted-foreground">From</span>
+          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className="text-xs font-medium text-muted-foreground">To</span>
+          <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+        </label>
+      </div>
+
+      {!accountId ? (
+        <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Choose an account to see its ledger.</p>
+      ) : isError ? (
+        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+          Could not load the ledger. Check the account and dates.
+        </p>
+      ) : isLoading || !ledger ? (
+        <div className="h-64 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading general ledger" />
+      ) : (
+        <>
+          <p className="mb-2 text-sm text-muted-foreground">
+            {ledger.account.code} · {ledger.account.name}, {formatDate(ledger.from)} – {formatDate(ledger.to)}
+          </p>
+          <div className="overflow-x-auto rounded-xl border border-border bg-card">
+            <table className="w-full min-w-[44rem] text-sm">
+              <thead className="border-b border-border text-left text-xs text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 font-medium">Date</th>
+                  <th className="px-3 py-2 font-medium">Reference</th>
+                  <th className="px-3 py-2 font-medium">Description</th>
+                  <th className="px-3 py-2 text-right font-medium">Debit</th>
+                  <th className="px-3 py-2 text-right font-medium">Credit</th>
+                  <th className="px-3 py-2 text-right font-medium">Balance</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="border-b border-border/60 bg-muted/20">
+                  <td className="px-3 py-1.5" colSpan={5}>
+                    Opening balance
+                  </td>
+                  <td className="px-3 py-1.5 text-right tabular-nums" data-testid="ledger-opening">
+                    {drCr(ledger.openingBalance)}
+                  </td>
+                </tr>
+                {ledger.lines.map((line) => (
+                  <tr key={line.entryId} className="border-b border-border/60">
+                    <td className="whitespace-nowrap px-3 py-1.5">{formatDate(line.postingDate)}</td>
+                    <td className="px-3 py-1.5 font-mono text-xs">{line.reference ?? ''}</td>
+                    <td className="px-3 py-1.5 text-muted-foreground">{line.remarks || line.description || ''}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{formatAmount(line.debit, true)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{formatAmount(line.credit, true)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{drCr(line.balance)}</td>
+                  </tr>
+                ))}
+                {ledger.lines.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-3 py-4 text-center text-muted-foreground">
+                      No postings in this range.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+              <tfoot className="border-t border-border bg-muted/30 font-semibold">
+                <tr>
+                  <td className="px-3 py-2" colSpan={3}>
+                    Closing balance
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums">{formatAmount(ledger.totals.debit)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{formatAmount(ledger.totals.credit)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums" data-testid="ledger-closing">
+                    {drCr(ledger.closingBalance)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          {ledger.truncated ? <p className="mt-2 text-xs text-muted-foreground">Showing the first 5,000 postings. Narrow the dates to see the rest.</p> : null}
+        </>
+      )}
+    </div>
+  );
+}
+
+export default GeneralLedgerPage;

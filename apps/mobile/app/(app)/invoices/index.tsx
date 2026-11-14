@@ -1,15 +1,16 @@
 import { useMemo, useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet } from 'react-native';
 import { Link, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { ListFooterLoader } from '@/components/ListFooterLoader';
 import { StatusBadge } from '@/components/StatusBadge';
-import { EmptyState, ListRow, Screen } from '@/components/ui';
+import { EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
 import { invoiceBalance, useInvoicesInfinite, type InvoiceStatus } from '@/hooks/use-master-data';
 import { formatDate, formatMoney } from '@/lib/format';
 import { spacing } from '@/theme';
+import { FilterChips } from '@/components/FilterChips';
 
 const STATUS_TABS = ['ALL', 'ISSUED', 'PARTIALLY_PAID', 'PAID', 'VOID'] as const;
 const TAB_LABELS: Record<(typeof STATUS_TABS)[number], string> = {
@@ -30,17 +31,7 @@ export default function InvoicesScreen() {
   return (
     <PermissionGate permission="shop:read">
       <Screen style={styles.screen}>
-        <View style={styles.tabs}>
-          {STATUS_TABS.map((tab) => (
-            <StatusBadge
-              key={tab}
-              status={tab === 'ALL' ? 'default' : tab}
-              label={TAB_LABELS[tab]}
-              onPress={() => setStatusFilter(tab)}
-              active={statusFilter === tab}
-            />
-          ))}
-        </View>
+        <FilterChips options={STATUS_TABS.map((t) => ({ value: t, label: TAB_LABELS[t] }))} value={statusFilter} onChange={(v) => setStatusFilter(v as typeof statusFilter)} />
         {query.isLoading ? (
           <ListSkeleton />
         ) : query.isError ? (
@@ -66,6 +57,7 @@ export default function InvoicesScreen() {
               return (
                 <Link href={`/invoices/${item.id}` as Href} asChild>
                   <ListRow
+                    left={<IconCircle name="receipt-outline" tone="default" size={40} />}
                     title={`${item.invoiceNumber} · ${item.customer?.customerName ?? 'Customer'}`}
                     subtitle={[
                       formatDate(item.invoiceDate),

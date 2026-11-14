@@ -280,9 +280,9 @@ export class ReportsController {
   @Get('fast-moving')
   fastMoving(
     @CurrentUser() user: RequestUser,
-    @Query('shop_id') shopId: string,
-    @Query('date_from') dateFrom: string,
-    @Query('date_to') dateTo: string,
+    @Query('shop_id') shopId?: string,
+    @Query('date_from') dateFrom?: string,
+    @Query('date_to') dateTo?: string,
     @Query('limit') limit?: string,
   ) {
     return this.reports.fastMoving(user, {

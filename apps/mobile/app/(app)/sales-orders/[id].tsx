@@ -17,6 +17,8 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { Button, Card, Muted, Screen, Title } from '@/components/ui';
 import { spacing } from '@/theme';
+import { showToast } from '@/components/Toast';
+import { confirmAlert } from '@/components/ConfirmSheet';
 
 export default function SalesOrderDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -29,15 +31,16 @@ export default function SalesOrderDetailScreen() {
 
   function onConfirm() {
     if (!id) return;
-    Alert.alert('Confirm order', 'Mark this sales order as confirmed?', [
+    confirmAlert('Confirm order', 'Mark this sales order as confirmed?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Confirm',
         onPress: async () => {
           try {
             await confirmSO.mutateAsync(id);
+            showToast('Sales order confirmed');
           } catch (err) {
-            Alert.alert('Failed', getApiErrorMessage(err));
+            Alert.alert('Not confirmed', getApiErrorMessage(err));
           }
         },
       },
@@ -46,15 +49,16 @@ export default function SalesOrderDetailScreen() {
 
   function onFulfill() {
     if (!id) return;
-    Alert.alert('Fulfill order', 'This issues stock for all lines. Continue?', [
+    confirmAlert('Fulfill order', 'This issues stock for all lines. Continue?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Fulfill',
         onPress: async () => {
           try {
             await fulfillSO.mutateAsync(id);
+            showToast('Sales order fulfilled');
           } catch (err) {
-            Alert.alert('Failed', getApiErrorMessage(err));
+            Alert.alert('Not fulfilled', getApiErrorMessage(err));
           }
         },
       },

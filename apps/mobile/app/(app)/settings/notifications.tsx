@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
 import { ScrollView, View, StyleSheet, Switch, Alert } from 'react-native';
-import { Screen, Title, Subtitle, Card, Muted, Button } from '@/components/ui';
+import { Screen, Subtitle, Card, Muted, Button } from '@/components/ui';
 import { spacing } from '@/theme';
 import * as SecureStore from 'expo-secure-store';
+import { showToast } from '@/components/Toast';
+import { colors } from '@/theme';
 
 type NotificationPreference = {
   type: string;
@@ -59,9 +61,9 @@ export default function NotificationPreferencesScreen() {
   async function savePreferences() {
     try {
       await SecureStore.setItemAsync('notification_preferences', JSON.stringify(preferences));
-      Alert.alert('Success', 'Notification preferences saved');
+      showToast('Notification preferences saved');
     } catch {
-      Alert.alert('Error', 'Could not save preferences');
+      Alert.alert('Not saved', 'Could not save your preferences. Try again.');
     }
   }
 
@@ -82,7 +84,6 @@ export default function NotificationPreferencesScreen() {
   return (
     <Screen>
       <ScrollView>
-        <Title>Notification Preferences</Title>
         <Muted style={{ marginBottom: spacing.lg }}>Choose how you want to receive notifications</Muted>
 
         {categories.map((category) => (
@@ -151,7 +152,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.sm,
     paddingTop: spacing.md,
-    borderTopColor: '#e5e7eb',
+    borderTopColor: colors.border,
     borderTopWidth: 1,
   },
   actions: {

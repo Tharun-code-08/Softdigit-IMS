@@ -3,11 +3,12 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { router, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ErrorState } from '@/components/ErrorState';
-import { Button, Input, KeyboardAvoider, Muted, Screen, Subtitle, Title } from '@/components/ui';
+import { Button, Input, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
 import { useApprovers, useCreateStocktake, type CountType } from '@/hooks/use-stock-count';
 import { useAuthStore } from '@/store/authStore';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { colors, spacing, typography } from '@/theme';
+import { showToast } from '@/components/Toast';
 
 const TYPES: { key: CountType; label: string; hint: string }[] = [
   { key: 'FULL', label: 'Full count', hint: 'Every product stocked at your shop.' },
@@ -43,6 +44,7 @@ export default function NewStockCountScreen() {
         remarks: remarks.trim() || undefined,
         counterId: user.id,
       });
+      showToast('Count started');
       router.replace(`/stock-count/${created.id}` as Href);
     } catch (err) {
       Alert.alert('Could not start', getApiErrorMessage(err));
@@ -54,7 +56,6 @@ export default function NewStockCountScreen() {
       <Screen>
         <KeyboardAvoider>
           <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-            <Title>Start a stock count</Title>
             <Muted>The count covers your shop. You count; someone else approves before stock is adjusted.</Muted>
 
             <Subtitle>What to count</Subtitle>

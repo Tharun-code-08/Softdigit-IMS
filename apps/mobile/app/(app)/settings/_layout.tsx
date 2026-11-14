@@ -1,5 +1,8 @@
 import { Stack } from 'expo-router';
 import { colors } from '@/theme';
+import { sectionRootOptions } from '@/components/HeaderButtons';
+
+export const unstable_settings = { initialRouteName: 'index' };
 
 export default function SettingsLayout() {
   return (
@@ -9,9 +12,9 @@ export default function SettingsLayout() {
         headerTintColor: colors.text,
       }}
     >
-      <Stack.Screen name="index" options={{ title: 'Settings' }} />
-      <Stack.Screen name="devices" options={{ title: 'Active Devices' }} />
-      <Stack.Screen name="notifications" options={{ title: 'Notification Preferences' }} />
+      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Settings' }} />
+      <Stack.Screen name="devices" options={{ title: 'Active devices' }} />
+      <Stack.Screen name="notifications" options={{ title: 'Notification preferences' }} />
     </Stack>
   );
 }

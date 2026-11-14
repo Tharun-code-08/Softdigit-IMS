@@ -30,6 +30,7 @@ export const TOOL_COPY: Record<string, [string, string]> = {
   '/payments': ['Customer payments', 'Record money received from customers'],
   '/eway-bills': ['Transport documents', 'Manage E-Way Bills for moving goods'],
   '/reports': ['Reports', 'Understand your stock, purchases and sales'],
+  '/accounting': ['Accounting', 'Your books: accounts, ledgers and statements'],
   '/approvals': ['Approvals', 'Review requests that need your permission'],
   '/platform/subscriptions': ['Platform admin', 'Manage platform subscriptions and health'],
 };
@@ -58,7 +59,7 @@ export const TOOL_GROUPS = [
   { id: 'buying', label: 'Buying', description: 'Order items, receive deliveries and pay suppliers.', paths: ['/purchase-orders', '/goods-receipts', '/returns', '/rfqs', '/contracts', '/supplier-bills', '/supplier-payments', '/supplier-portal'] },
   { id: 'selling', label: 'Selling', description: 'Manage customer orders, bills and payments.', paths: ['/pos', '/sales', '/quotations', '/invoices', '/payments', '/goods-issues', '/eway-bills'] },
   { id: 'people', label: 'People', description: 'The people you buy from and sell to.', paths: ['/customers', '/suppliers'] },
-  { id: 'review', label: 'Reports & other tools', description: 'Check progress and review requests.', paths: ['/reports', '/statements', '/store-closing', '/approvals', '/platform/subscriptions'] },
+  { id: 'review', label: 'Reports & other tools', description: 'Check progress and review requests.', paths: ['/reports', '/statements', '/accounting', '/store-closing', '/approvals', '/platform/subscriptions'] },
 ];
 
 export function simpleNavigation(user: AuthUser | null | undefined, config?: MeConfig | null) {

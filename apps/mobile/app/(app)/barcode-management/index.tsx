@@ -6,8 +6,10 @@ import { SearchBar } from '@/components/SearchBar';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { useBarcodeList, useDeleteBarcode } from '@/hooks/use-barcodes';
-import { Screen, Title, ListRow, EmptyState, Badge, colors } from '@/components/ui';
+import { Screen, ListRow, EmptyState, Badge, colors } from '@/components/ui';
 import { spacing } from '@/theme';
+import { showToast } from '@/components/Toast';
+import { confirmAlert } from '@/components/ConfirmSheet';
 
 export default function BarcodeManagementScreen() {
   const [search, setSearch] = useState('');
@@ -22,7 +24,7 @@ export default function BarcodeManagementScreen() {
   const deleteBarcode = useDeleteBarcode();
 
   const confirmDelete = (item: any) => {
-    Alert.alert(
+    confirmAlert(
       'Delete barcode mapping',
       `Are you sure you want to delete the barcode ${item.barcode} mapped to ${item.product.description}?`,
       [
@@ -33,6 +35,7 @@ export default function BarcodeManagementScreen() {
           onPress: async () => {
             try {
               await deleteBarcode.mutateAsync(item.id);
+              showToast('Barcode removed');
               refetch();
             } catch {
               Alert.alert('Error', 'Failed to delete barcode mapping.');
@@ -80,7 +83,6 @@ export default function BarcodeManagementScreen() {
   return (
     <PermissionGate permission="product:read">
       <Screen style={styles.screen}>
-        <Title>Barcode Mappings</Title>
         <SearchBar
           placeholder="Search barcode or product..."
           onSearch={(term) => {

@@ -17,6 +17,7 @@ import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
 import { envValidationSchema } from './config/env.validation';
 import { resolveEnvFilePaths } from './config/resolve-env-files';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { OnboardingAccessGuard } from './common/guards/onboarding-access.guard';
 import { PermissionsGuard } from './common/guards/permissions.guard';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -60,6 +61,7 @@ import { WorkflowEngineModule } from './common/workflow-engine/workflow-engine.m
 import { DunningModule } from './modules/dunning/dunning.module';
 import { DeviceRegistrationModule } from './modules/device-registration/device-registration.module';
 import { ApprovalsModule } from './modules/approvals/approvals.module';
+import { AccountingModule } from './modules/accounting/accounting.module';
 import { EwayBillsModule } from './modules/eway-bills/eway-bills.module';
 import { QueuesModule } from './common/queues/queues.module';
 import { QueueModule } from './common/queue/queue.module';
@@ -233,6 +235,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     DunningModule,
     DeviceRegistrationModule,
     ApprovalsModule,
+    AccountingModule,
     EwayBillsModule,
     HealthModule,
     BackupModule,
@@ -253,6 +256,8 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    // Right after auth: a user who has not finished onboarding only reaches the routes for their stage.
+    { provide: APP_GUARD, useClass: OnboardingAccessGuard },
     { provide: APP_GUARD, useClass: TenantUsageGuard },
     { provide: APP_GUARD, useClass: SupportSessionGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },

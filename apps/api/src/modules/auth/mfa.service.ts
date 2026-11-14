@@ -1,6 +1,7 @@
-﻿import { BadRequestException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+﻿import { BadRequestException, ForbiddenException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuthChallengePurpose, MfaMethod } from '@prisma/client';
+import { mfaRequiredFor, stageAfterSecurity } from '../../common/auth/onboarding-stage';
 import * as bcrypt from 'bcrypt';
 import { generateSecret, generateURI, verifySync } from 'otplib';
 import * as QRCode from 'qrcode';
@@ -579,6 +580,12 @@ export class MfaService {
         where: { id: challenge.id },
         data: { consumedAt: enrolledAt },
       });
+      // A user held at SECURITY goes back to the stage they came from (an
+      // existing owner to DONE, a new owner on to SETUP) in the same update.
+      const stage = await tx.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { onboardingStage: true, securityReturnStage: true },
+      });
       await tx.user.update({
         where: { id: userId },
         data: {
@@ -586,6 +593,7 @@ export class MfaService {
           mfaMethod: MfaMethod.TOTP,
           mfaEnrolledAt: enrolledAt,
           mfaSecretEncrypted: secretEncrypted,
+          ...stageAfterSecurity(stage),
         },
       });
       await tx.userBackupCode.deleteMany({ where: { userId } });
@@ -639,6 +647,13 @@ export class MfaService {
     const secretEncrypted = user.mfaSecretEncrypted;
     if (!user.mfaEnabled || !secretEncrypted) {
       throw new BadRequestException('Authenticator app is not configured for this account.');
+    }
+    const role = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { role: { select: { name: true } } },
+    });
+    if (mfaRequiredFor(role.role.name)) {
+      throw new ForbiddenException('Owners and admins must keep two-step verification on.');
     }
 
     const secret = this.decryptSecret(secretEncrypted);

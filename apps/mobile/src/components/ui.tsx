@@ -15,7 +15,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors as themeColors } from '@/theme';
+import { colors as themeColors, radius, spacing, typography } from '@/theme';
 
 export const colors = themeColors;
 
@@ -73,88 +73,296 @@ export function Muted({ children, style }: { children: React.ReactNode; style?: 
   return <Text style={[styles.muted, style]}>{children}</Text>;
 }
 
+/**
+ * Buttons, one per role:
+ * - primary: the main action on a screen (filled indigo)
+ * - secondary: equally useful, less prominent (outlined)
+ * - ghost: lightweight or navigational ("View details")
+ * - danger: delete, cancel or irreversible (filled red)
+ * Height 48 (44 for sm), radius 8, 15/600 text, optional leading icon.
+ */
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
+
 export function Button({
   label,
   onPress,
   variant = 'primary',
   size = 'md',
+  icon,
   disabled,
   loading,
+  fullWidth = true,
+  accessibilityLabel,
 }: {
   label: string;
   onPress: () => void;
-  variant?: 'primary' | 'secondary' | 'danger';
+  variant?: ButtonVariant;
   size?: 'sm' | 'md' | 'lg';
+  icon?: keyof typeof Ionicons.glyphMap;
   disabled?: boolean;
   loading?: boolean;
+  /** false sizes the button to its content (for toolbars and headers). */
+  fullWidth?: boolean;
+  accessibilityLabel?: string;
 }) {
+  const fg =
+    variant === 'primary' || variant === 'danger'
+      ? variant === 'danger'
+        ? '#FFFFFF'
+        : colors.onPrimary
+      : variant === 'ghost'
+        ? colors.primaryText
+        : colors.text;
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled || loading}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled: !!(disabled || loading), busy: !!loading }}
       style={({ pressed }) => [
         styles.button,
+        !fullWidth && styles.buttonInline,
         size === 'sm' && styles.buttonSm,
         size === 'lg' && styles.buttonLg,
         variant === 'secondary' && styles.buttonSecondary,
+        variant === 'ghost' && styles.buttonGhost,
         variant === 'danger' && styles.buttonDanger,
         (disabled || loading) && styles.buttonDisabled,
-        pressed && !disabled && styles.buttonPressed,
+        pressed && !disabled && (variant === 'ghost' ? styles.buttonGhostPressed : styles.buttonPressed),
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={variant === 'secondary' ? colors.text : '#fff'} />
+        <ActivityIndicator color={fg} />
       ) : (
-        <Text
-          style={[
-            styles.buttonText,
-            size === 'sm' && styles.buttonTextSm,
-            variant === 'secondary' && styles.buttonTextSecondary,
-          ]}
-        >
-          {label}
-        </Text>
+        <View style={styles.buttonInner}>
+          {icon ? <Ionicons name={icon} size={18} color={fg} /> : null}
+          <Text style={[styles.buttonText, size === 'sm' && styles.buttonTextSm, { color: fg }]}>{label}</Text>
+        </View>
       )}
     </Pressable>
   );
 }
 
-export const Input = forwardRef<TextInput, TextInputProps>(function Input(props, ref) {
-  return <TextInput ref={ref} {...props} style={[styles.input, props.style]} placeholderTextColor={colors.muted} />;
+/** Square 44dp icon button for compact actions (search, filter, scan, more). */
+export function IconButton({
+  icon,
+  onPress,
+  accessibilityLabel,
+  variant = 'outlined',
+  badge,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  onPress: () => void;
+  accessibilityLabel: string;
+  variant?: 'outlined' | 'plain';
+  badge?: number;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={4}
+      accessibilityRole="button"
+      accessibilityLabel={badge ? `${accessibilityLabel}, ${badge} new` : accessibilityLabel}
+      style={({ pressed }) => [styles.iconButton, variant === 'plain' && styles.iconButtonPlain, pressed && styles.iconButtonPressed]}
+    >
+      <Ionicons name={icon} size={20} color={colors.text} />
+      {badge ? (
+        <View style={styles.iconBadge}>
+          <Text style={styles.iconBadgeText}>{badge > 99 ? '99+' : badge}</Text>
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+
+export type InputProps = TextInputProps & {
+  /** Shown above the field and kept while typing (a placeholder disappears). */
+  label?: string;
+  /** Helper text under the field. */
+  hint?: string;
+  /** Inline error under the field; also turns the border red. */
+  error?: string | null;
+  /** For passwords: an eye button that shows or hides the text. */
+  secureToggle?: boolean;
+};
+
+export const Input = forwardRef<TextInput, InputProps>(function Input(
+  { label, hint, error, style, onFocus, onBlur, secureToggle, ...props },
+  ref,
+) {
+  const [focused, setFocused] = React.useState(false);
+  const [revealed, setRevealed] = React.useState(false);
+  const textField = (
+    <TextInput
+      ref={ref}
+      {...props}
+      secureTextEntry={secureToggle ? !revealed : props.secureTextEntry}
+      accessibilityLabel={props.accessibilityLabel ?? label}
+      onFocus={(e) => {
+        setFocused(true);
+        onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        setFocused(false);
+        onBlur?.(e);
+      }}
+      style={[
+        styles.input,
+        focused && styles.inputFocused,
+        error ? styles.inputError : null,
+        (label || hint || error || secureToggle) && { marginBottom: 0 },
+        secureToggle && { paddingRight: 48 },
+        style,
+      ]}
+      placeholderTextColor={colors.muted}
+    />
+  );
+  const field = secureToggle ? (
+    <View style={!label && !hint && !error ? styles.field : null}>
+      {textField}
+      <Pressable
+        onPress={() => setRevealed((v) => !v)}
+        style={styles.revealButton}
+        accessibilityRole="button"
+        accessibilityLabel={revealed ? 'Hide password' : 'Show password'}
+      >
+        <Ionicons name={revealed ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.muted} />
+      </Pressable>
+    </View>
+  ) : (
+    textField
+  );
+  if (!label && !hint && !error) return field;
+  return (
+    <View style={styles.field}>
+      {label ? <Text style={styles.fieldLabel}>{label}</Text> : null}
+      {field}
+      {error ? (
+        <Text style={styles.fieldError} accessibilityLiveRegion="polite">
+          {error}
+        </Text>
+      ) : hint ? (
+        <Text style={styles.fieldHint}>{hint}</Text>
+      ) : null}
+    </View>
+  );
 });
 
-export function Badge({ label, tone = 'default' }: { label: string; tone?: 'default' | 'success' | 'warning' | 'danger' | 'info' | 'primary' }) {
+export type Tone = 'default' | 'success' | 'warning' | 'danger' | 'info' | 'primary';
+
+/** Background and foreground colours for a tone, shared by badges, tiles and icons. */
+export const toneColors: Record<Tone, { bg: string; fg: string }> = {
+  default: { bg: colors.borderLight, fg: colors.textSecondary },
+  success: { bg: colors.successLight, fg: colors.success },
+  warning: { bg: colors.warningLight, fg: colors.warning },
+  danger: { bg: colors.dangerLight, fg: colors.danger },
+  info: { bg: colors.infoLight, fg: colors.info },
+  primary: { bg: colors.primaryLight, fg: colors.primaryText },
+};
+
+export function Badge({ label, tone = 'default' }: { label: string; tone?: Tone }) {
+  const t = toneColors[tone];
+  return (
+    <View style={[styles.badge, { backgroundColor: t.bg }]}>
+      <Text style={[styles.badgeText, { color: t.fg }]}>{label}</Text>
+    </View>
+  );
+}
+
+/** Icon in a tinted circle; the same visual language for tiles, rows and empty states. */
+export function IconCircle({
+  name,
+  tone = 'primary',
+  size = 40,
+}: {
+  name: keyof typeof Ionicons.glyphMap;
+  tone?: Tone;
+  size?: number;
+}) {
+  const t = toneColors[tone];
   return (
     <View
-      style={[
-        styles.badge,
-        tone === 'success' && styles.badgeSuccess,
-        tone === 'warning' && styles.badgeWarning,
-        tone === 'danger' && styles.badgeDanger,
-        tone === 'info' && styles.badgeInfo,
-        tone === 'primary' && styles.badgePrimary,
-      ]}
+      style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: t.bg, alignItems: 'center', justifyContent: 'center' }}
+      accessible={false}
+      importantForAccessibility="no-hide-descendants"
     >
-      <Text style={styles.badgeText}>{label}</Text>
+      <Ionicons name={name} size={Math.round(size * 0.5)} color={t.fg} />
     </View>
   );
 }
 
-export function EmptyState({ message, icon }: { message: string; icon?: keyof typeof Ionicons.glyphMap }) {
+export function EmptyState({
+  message,
+  icon = 'file-tray-outline',
+  title,
+  actionLabel,
+  onAction,
+}: {
+  message: string;
+  icon?: keyof typeof Ionicons.glyphMap;
+  title?: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
   return (
     <View style={styles.empty}>
-      {icon ? <Ionicons name={icon} size={40} color={colors.muted} style={{ marginBottom: 8 }} /> : null}
-      <Muted>{message}</Muted>
+      <IconCircle name={icon} tone="default" size={64} />
+      {title ? <Text style={styles.emptyTitle}>{title}</Text> : null}
+      <Text style={styles.emptyMessage}>{message}</Text>
+      {actionLabel && onAction ? (
+        <View style={styles.emptyAction}>
+          <Button label={actionLabel} variant="secondary" size="sm" onPress={onAction} />
+        </View>
+      ) : null}
     </View>
   );
 }
 
-export function KpiTile({ label, value }: { label: string; value: string | number }) {
+export function KpiTile({
+  label,
+  value,
+  icon,
+  tone = 'primary',
+  caption,
+  onPress,
+}: {
+  label: string;
+  value: string | number;
+  icon?: keyof typeof Ionicons.glyphMap;
+  tone?: Tone;
+  caption?: string;
+  onPress?: () => void;
+}) {
+  const body = (
+    <>
+      <View style={styles.kpiHeader}>
+        {icon ? <IconCircle name={icon} tone={tone} size={32} /> : null}
+        <Text style={styles.kpiLabel} numberOfLines={1}>
+          {label}
+        </Text>
+      </View>
+      {/* One line, shrinking to fit: long amounts wrapped mid-number on small screens. */}
+      <Text style={styles.kpiValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5}>
+        {value}
+      </Text>
+      {caption ? (
+        <Text style={[styles.kpiCaption, tone !== 'primary' && tone !== 'default' && { color: toneColors[tone].fg }]} numberOfLines={1}>
+          {caption}
+        </Text>
+      ) : null}
+    </>
+  );
+  if (!onPress) return <View style={styles.kpi}>{body}</View>;
   return (
-    <View style={styles.kpi}>
-      <Muted>{label}</Muted>
-      <Text style={styles.kpiValue}>{value}</Text>
-    </View>
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.kpi, pressed && styles.kpiPressed]}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}: ${value}${caption ? `, ${caption}` : ''}`}
+    >
+      {body}
+    </Pressable>
   );
 }
 
@@ -173,9 +381,11 @@ export const ListRow = forwardRef<
       {left ? <View style={styles.rowLeft}>{left}</View> : null}
       <View style={styles.rowMain}>
         <Text style={styles.rowTitle}>{title}</Text>
-        {subtitle ? <Muted>{subtitle}</Muted> : null}
+        {subtitle ? <Text style={styles.rowSubtitle}>{subtitle}</Text> : null}
       </View>
-      {right}
+      {right ? <View style={styles.rowRight}>{right}</View> : null}
+      {/* A chevron says the row opens something. */}
+      {onPress ? <Ionicons name="chevron-forward" size={18} color={colors.muted} style={styles.rowChevron} /> : null}
     </View>
   );
   if (onPress) {
@@ -197,80 +407,122 @@ export const ListRow = forwardRef<
 });
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg, padding: 16 },
+  screen: { flex: 1, backgroundColor: colors.bg, padding: spacing.base },
   card: {
     backgroundColor: colors.card,
-    borderRadius: 12,
-    padding: 16,
+    borderRadius: radius.lg,
+    padding: spacing.base,
     borderWidth: 1,
     borderColor: colors.border,
-    marginBottom: 12,
+    marginBottom: spacing.md,
   },
-  title: { fontSize: 22, fontWeight: '700', color: colors.text, marginBottom: 4 },
-  subtitle: { fontSize: 16, fontWeight: '600', color: colors.text, marginBottom: 8 },
-  muted: { fontSize: 14, color: colors.muted },
+  title: { fontSize: typography.size['2xl'], fontWeight: '700', color: colors.text, marginBottom: spacing.xs },
+  // Top margin separates a section heading from whatever sits above it (chips, hints, fields).
+  subtitle: { fontSize: typography.size.lg, fontWeight: '600', color: colors.text, marginTop: spacing.md, marginBottom: spacing.sm },
+  muted: { fontSize: typography.size.sm, lineHeight: 18, color: colors.muted },
   button: {
     backgroundColor: colors.primary,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 10,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.md,
     alignItems: 'center',
-    marginTop: 8,
+    justifyContent: 'center',
+    minHeight: 48,
+    marginTop: spacing.sm,
   },
-  buttonSecondary: { backgroundColor: '#fff', borderWidth: 1, borderColor: colors.border },
-  buttonDanger: { backgroundColor: colors.danger },
-  buttonSm: { paddingVertical: 8, paddingHorizontal: 12, marginTop: 0 },
-  buttonLg: { paddingVertical: 16, paddingHorizontal: 20 },
+  buttonInline: { alignSelf: 'flex-start', marginTop: 0 },
+  buttonInner: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  buttonSecondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
+  buttonGhost: { backgroundColor: 'transparent', paddingHorizontal: spacing.md },
+  buttonGhostPressed: { backgroundColor: colors.primaryLight },
+  buttonDanger: { backgroundColor: colors.dangerSolid },
+  buttonSm: { paddingHorizontal: spacing.base, marginTop: 0, minHeight: 44 },
+  buttonLg: { minHeight: 52 },
   buttonDisabled: { opacity: 0.5 },
-  buttonPressed: { opacity: 0.85 },
-  buttonText: { color: '#fff', fontWeight: '600', fontSize: 16 },
-  buttonTextSm: { fontSize: 14 },
-  buttonTextSecondary: { color: colors.text },
+  buttonPressed: { opacity: 0.88 },
+  buttonText: { fontWeight: '600', fontSize: typography.size.md },
+  buttonTextSm: { fontSize: typography.size.base },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconButtonPlain: { borderWidth: 0, backgroundColor: 'transparent' },
+  iconButtonPressed: { backgroundColor: colors.pressed },
+  iconBadge: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 3,
+    backgroundColor: colors.dangerSolid,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconBadgeText: { color: '#FFFFFF', fontSize: 9, fontWeight: '700' },
   input: {
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 16,
-    backgroundColor: '#fff',
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 11,
+    minHeight: 48,
+    fontSize: typography.size.md,
+    backgroundColor: colors.card,
     color: colors.text,
-    marginBottom: 12,
+    marginBottom: spacing.md,
   },
+  inputFocused: { borderColor: colors.primary, borderWidth: 1.5 },
+  inputError: { borderColor: colors.danger },
+  field: { marginBottom: spacing.md },
+  fieldLabel: { fontSize: 13, fontWeight: '600', color: colors.textSecondary, marginBottom: 6 },
+  fieldHint: { fontSize: 12, color: colors.muted, marginTop: spacing.xs },
+  fieldError: { fontSize: 12, color: colors.danger, marginTop: spacing.xs },
+  revealButton: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 48, alignItems: 'center', justifyContent: 'center' },
   badge: {
     alignSelf: 'flex-start',
-    backgroundColor: '#e2e8f0',
     paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
+    paddingVertical: 3,
+    borderRadius: radius.sm,
   },
-  badgeSuccess: { backgroundColor: colors.successLight },
-  badgeWarning: { backgroundColor: colors.warningLight },
-  badgeDanger: { backgroundColor: colors.dangerLight },
-  badgeInfo: { backgroundColor: colors.infoLight },
-  badgePrimary: { backgroundColor: colors.primaryLight },
-  badgeText: { fontSize: 12, fontWeight: '600', color: colors.text },
-  empty: { padding: 24, alignItems: 'center' },
+  badgeText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.3 },
+  empty: { paddingVertical: spacing['2xl'], paddingHorizontal: spacing.xl, alignItems: 'center' },
+  emptyTitle: { fontSize: typography.size.lg, fontWeight: '600', color: colors.text, marginTop: spacing.base, textAlign: 'center' },
+  emptyMessage: { fontSize: 14, lineHeight: 20, color: colors.muted, marginTop: spacing.sm, textAlign: 'center', maxWidth: 300 },
+  emptyAction: { marginTop: spacing.base, minWidth: 160 },
   kpi: {
     flex: 1,
     minWidth: '45%',
     backgroundColor: colors.card,
-    borderRadius: 10,
-    padding: 12,
+    borderRadius: radius.lg,
+    padding: 14,
     borderWidth: 1,
     borderColor: colors.border,
   },
-  kpiValue: { fontSize: 20, fontWeight: '700', color: colors.text, marginTop: 4 },
+  kpiPressed: { backgroundColor: colors.pressed, transform: [{ scale: 0.98 }] },
+  kpiHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  kpiLabel: { flex: 1, fontSize: 13, fontWeight: '500', color: colors.muted },
+  kpiValue: { fontSize: typography.size['3xl'], fontWeight: '700', color: colors.text, marginTop: spacing.sm, letterSpacing: -0.3 },
+  kpiCaption: { fontSize: 12, color: colors.muted, marginTop: 2 },
   rowWrap: {
     backgroundColor: colors.card,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
-    paddingVertical: 12,
-    paddingHorizontal: 4,
+    paddingVertical: 14,
+    paddingHorizontal: spacing.md,
   },
-  rowPressed: { backgroundColor: '#f1f5f9' },
+  rowPressed: { backgroundColor: colors.pressed },
   row: { flexDirection: 'row', alignItems: 'center' },
-  rowLeft: { marginRight: 12 },
+  rowLeft: { marginRight: spacing.md },
   rowMain: { flex: 1 },
-  rowTitle: { fontSize: 16, fontWeight: '600', color: colors.text },
+  rowRight: { marginLeft: spacing.sm },
+  rowChevron: { marginLeft: spacing.xs },
+  rowTitle: { fontSize: typography.size.md, fontWeight: '600', color: colors.text },
+  rowSubtitle: { fontSize: typography.size.sm, lineHeight: 18, color: colors.muted, marginTop: 2 },
 });

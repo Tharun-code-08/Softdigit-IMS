@@ -195,6 +195,16 @@ export const DOCUMENT_SERIES_MODULES: DocumentSeriesModuleDef[] = [
     shopScoped: false,
   },
   {
+    // Journal entries restart with each financial year: JV-2026-27-00001.
+    docType: 'JV',
+    moduleLabel: 'Journal Entry',
+    defaultPrefix: 'JV',
+    defaultStartingNumber: 1,
+    defaultPadWidth: 5,
+    defaultRestartPeriod: DocumentSeriesRestart.FISCAL_YEAR,
+    shopScoped: false,
+  },
+  {
     // Stock transfers number via nextShopScopedNumber, so the prefix carries
     // the source shop number (ST-<shopNumber>-…) — hence shopScoped: true.
     docType: 'ST',

@@ -1,5 +1,8 @@
 import { Stack } from 'expo-router';
 import { colors } from '@/theme';
+import { sectionRootOptions } from '@/components/HeaderButtons';
+
+export const unstable_settings = { initialRouteName: 'index' };
 
 export default function ReturnsLayout() {
   return (
@@ -9,9 +12,9 @@ export default function ReturnsLayout() {
         headerTintColor: colors.text,
       }}
     >
-      <Stack.Screen name="index" options={{ title: 'Customer Returns' }} />
-      <Stack.Screen name="new" options={{ title: 'New Return' }} />
-      <Stack.Screen name="[id]" options={{ title: 'Customer Return' }} />
+      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Customer returns' }} />
+      <Stack.Screen name="new" options={{ title: 'New return' }} />
+      <Stack.Screen name="[id]" options={{ title: 'Customer return' }} />
     </Stack>
   );
 }
