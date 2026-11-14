@@ -96,6 +96,19 @@ describe('AllExceptionsFilter', () => {
     expect(json.mock.calls[0][0].error.code).toBe('INSUFFICIENT_STOCK');
   });
 
+  it('maps a ledger guard RAISE (posted document, locked period) to 409 with its own message', () => {
+    const { host, status, json } = fakeHost();
+    filter.catch(
+      adapterError('P2010', { originalCode: '23514', kind: 'postgres', message: 'ACCOUNTING_POSTED_DOCUMENT: total_value of this invoice cannot change after it has been posted to the ledger' }),
+      host,
+    );
+    expect(status).toHaveBeenCalledWith(409);
+    expect(json.mock.calls[0][0].error).toMatchObject({
+      code: 'ACCOUNTING_POSTED_DOCUMENT',
+      message: 'total_value of this invoice cannot change after it has been posted to the ledger',
+    });
+  });
+
   it('maps an adapter invalid-uuid error to 400 INVALID_IDENTIFIER', () => {
     const { host, status, json } = fakeHost();
     filter.catch(adapterError('P2007', { originalCode: '22P02', kind: 'InvalidInputValue' }), host);

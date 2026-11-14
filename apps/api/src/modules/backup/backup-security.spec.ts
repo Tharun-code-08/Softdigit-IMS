@@ -54,8 +54,14 @@ describe('central tenant export exclusion', () => {
 describe('unsafe recovery target protections', () => {
   it('blocks active target replacement before any deletion transaction', async () => {
     const transaction = jest.fn();
-    const service = new TenantBackupService({ company: { findUniqueOrThrow: async () => ({ isActive: true }) }, $transaction: transaction } as never);
+    const service = new TenantBackupService({ company: { findUniqueOrThrow: async () => ({ isActive: true }) }, accountingSettings: { findUnique: async () => null }, $transaction: transaction } as never);
     await expect(service.applyTenantReplace('tenant', {} as never, 'actor')).rejects.toThrow('isolated');
+    expect(transaction).not.toHaveBeenCalled();
+  });
+  it('refuses replacing a company whose books are active, before anything else', async () => {
+    const transaction = jest.fn();
+    const service = new TenantBackupService({ company: { findUniqueOrThrow: async () => ({ isActive: false }) }, accountingSettings: { findUnique: async () => ({ status: 'ACTIVE' }) }, $transaction: transaction } as never);
+    await expect(service.applyTenantReplace('tenant', {} as never, 'actor')).rejects.toThrow('keeps its books');
     expect(transaction).not.toHaveBeenCalled();
   });
   it('does not consider a different source company applicable', () => {
