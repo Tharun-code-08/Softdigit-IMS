@@ -113,7 +113,7 @@ export class PurchaseOrdersService {
         this.prisma.goodsReceiptHeader.count({ where: { purchaseOrderId: poId } }),
         this.prisma.supplierBillHeader.count({ where: { purchaseOrderId: poId } }),
         this.prisma.supplierPayment.count({
-          where: { supplierBill: { purchaseOrderId: poId } },
+          where: { supplierBill: { purchaseOrderId: poId }, reversedAt: null },
         }),
         this.prisma.supplierReturn.count({ where: { purchaseOrderId: poId } }),
       ]);

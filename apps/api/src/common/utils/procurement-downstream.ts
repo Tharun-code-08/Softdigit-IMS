@@ -17,7 +17,7 @@ export async function getGrDownstreamLinks(db: DbClient, grId: string) {
       where: { goodsReceiptId: grId, status: { not: SupplierBillStatus.VOID } },
     }),
     db.supplierPayment.count({
-      where: { supplierBill: { goodsReceiptId: grId } },
+      where: { supplierBill: { goodsReceiptId: grId }, reversedAt: null },
     }),
     db.supplierReturn.count({
       where: {
@@ -63,7 +63,7 @@ export async function assertGrMutationAllowed(
 
 export async function getSupplierBillDownstreamLinks(db: DbClient, billId: string) {
   const [paymentCount, paidAgg] = await Promise.all([
-    db.supplierPayment.count({ where: { supplierBillId: billId } }),
+    db.supplierPayment.count({ where: { supplierBillId: billId, reversedAt: null } }),
     db.supplierBillHeader.findUnique({
       where: { id: billId },
       select: { paidValue: true },

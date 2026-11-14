@@ -2705,6 +2705,10 @@ model InvoiceHeader {
   creditedValue    Decimal       @default(0) @map("credited_value") @db.Decimal(14, 2)
   dueDate          DateTime?     @map("due_date") @db.Date
   remarks          String?
+  /// Set when an unpaid invoice is voided (status VOID); the invoice is kept, never deleted.
+  voidedAt         DateTime?     @map("voided_at") @db.Timestamptz(6)
+  voidedById       String?       @map("voided_by") @db.Uuid
+  voidReason       String?       @map("void_reason")
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById      String?       @map("created_by") @db.Uuid
@@ -3211,6 +3215,10 @@ model SupplierPayment {
   brandingMode     BrandingMode @default(SNAPSHOT) @map("branding_mode")
   brandingSnapshot Json?        @map("branding_snapshot")
   templateVersion  Int          @default(1) @map("template_version")
+  /// Set when the payment is reversed; a reversed payment is kept (never deleted) and counts for nothing.
+  reversedAt       DateTime?    @map("reversed_at") @db.Timestamptz(6)
+  reversedById     String?      @map("reversed_by") @db.Uuid
+  reversalReason   String?      @map("reversal_reason")
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById      String?      @map("created_by") @db.Uuid

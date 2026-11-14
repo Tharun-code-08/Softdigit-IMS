@@ -37,11 +37,13 @@ export class SupplierPaymentsService {
 
   async list(
     user: RequestUser,
-    query: { cursor?: string; take?: number; supplier_bill_id?: string } = {},
+    query: { cursor?: string; take?: number; supplier_bill_id?: string; include_reversed?: 'true' | 'false' } = {},
   ) {
     const take = query.take && query.take > 0 ? Math.min(query.take, 100) : 20;
     const where: Prisma.SupplierPaymentWhereInput = { shop: shopListWhere(user) };
     if (query.supplier_bill_id) where.supplierBillId = query.supplier_bill_id;
+    // A reversed payment used to be deleted; it stays hidden unless asked for.
+    if (query.include_reversed !== 'true') where.reversedAt = null;
 
     const rows = await this.prisma.supplierPayment.findMany({
       where,
@@ -58,6 +60,7 @@ export class SupplierPaymentsService {
         reference: true,
         supplierBillId: true,
         shopId: true,
+        reversedAt: true,
         supplierBill: {
           select: { id: true, billNumber: true, totalValue: true, paidValue: true, debitedValue: true },
         },
@@ -233,6 +236,7 @@ export class SupplierPaymentsService {
       });
       if (!payment) throw new NotFoundException('Supplier payment not found');
       assertShopScope(user, payment.shopId);
+      if (payment.reversedAt) throw new ConflictException('Supplier payment is already reversed');
 
       const bill = payment.supplierBill;
       if (bill.status === SupplierBillStatus.VOID) {
@@ -269,7 +273,14 @@ export class SupplierPaymentsService {
         );
       }
 
-      await tx.supplierPayment.delete({ where: { id } });
+      // Keep the payment and mark it reversed, so its number and history stay
+      // and a ledger can post a reversing entry against it. The guard makes a
+      // concurrent second reversal fail instead of reducing the bill twice.
+      const reversed = await tx.supplierPayment.updateMany({
+        where: { id, reversedAt: null },
+        data: { reversedAt: new Date(), reversedById: user.id, reversalReason: reason, updatedById: user.id },
+      });
+      if (reversed.count === 0) throw new ConflictException('Supplier payment is already reversed');
 
       if (newStatus !== bill.status) {
         await this.audit.log(
@@ -327,6 +338,7 @@ export class SupplierPaymentsService {
 
   async sendToSupplier(user: RequestUser, id: string, options?: { resend?: boolean }) {
     const payment = await this.get(user, id);
+    if (payment.reversedAt) throw new BadRequestException('A reversed payment cannot be sent to the supplier');
     const supplier = payment.supplierBill.supplier;
     const recipient = supplier.email?.trim();
     if (!recipient) {
