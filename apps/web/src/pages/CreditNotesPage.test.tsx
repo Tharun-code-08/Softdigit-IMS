@@ -1,0 +1,62 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { CreditNotesPage } from './CreditNotesPage';
+
+const createMutate = vi.fn();
+const voidMutate = vi.fn();
+vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+vi.mock('@/hooks/use-credit-notes', () => ({
+  useCreditNotes: () => ({
+    isLoading: false,
+    data: [
+      { id: 'cn-1', creditNumber: 'CN-00001', creditDate: '2026-11-15', shopId: 's1', customerId: 'cu1', invoiceId: null, returnId: null, status: 'ISSUED', amount: '59', appliedAmt: '0', reason: 'Goodwill', remarks: null, customer: { id: 'cu1', customerName: 'Acme' } },
+      { id: 'cn-2', creditNumber: 'CN-00002', creditDate: '2026-11-14', shopId: 's1', customerId: 'cu1', invoiceId: 'i1', returnId: 'r1', status: 'APPLIED', amount: '118', appliedAmt: '118', reason: null, remarks: null, customer: { id: 'cu1', customerName: 'Acme' }, return: { id: 'r1', returnNumber: 'RET-1' }, invoice: { id: 'i1', invoiceNumber: 'INV-1' } },
+    ],
+  }),
+  useCreateCreditNote: () => ({ mutate: createMutate, isPending: false }),
+  useVoidCreditNote: () => ({ mutate: voidMutate, isPending: false }),
+  downloadCreditNotePdf: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('@/hooks/use-customers', () => ({ useCustomers: () => ({ data: [{ id: 'cu1', customerName: 'Acme', shopId: 's1' }] }) }));
+vi.mock('@/hooks/use-invoices', () => ({ useInvoices: () => ({ data: [{ id: 'i1', invoiceNumber: 'INV-1', customerId: 'cu1', status: 'ISSUED', totalValue: '1180' }] }) }));
+vi.mock('@/hooks/use-products', () => ({ useProducts: () => ({ data: { items: [] } }) }));
+vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
+vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+const renderPage = () =>
+  render(
+    <MemoryRouter>
+      <CreditNotesPage />
+    </MemoryRouter>,
+  );
+
+describe('CreditNotesPage', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('makes a credit note against an invoice with a reason and lines', () => {
+    renderPage();
+    const form = screen.getByTestId('new-credit-note');
+    fireEvent.change(within(form).getByLabelText('Customer'), { target: { value: 'cu1' } });
+    fireEvent.change(within(form).getByLabelText('Against invoice (optional)'), { target: { value: 'i1' } });
+    fireEvent.change(within(form).getByLabelText('Reason'), { target: { value: 'Price agreed lower' } });
+    fireEvent.change(within(form).getByLabelText('Line 1 description'), { target: { value: 'Price adjustment' } });
+    fireEvent.change(within(form).getByLabelText('Line 1 unit price'), { target: { value: '100' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Create credit note' }));
+    expect(createMutate).toHaveBeenCalledWith(
+      expect.objectContaining({ customerId: 'cu1', invoiceId: 'i1', reason: 'Price agreed lower', items: [expect.objectContaining({ description: 'Price adjustment', unitPrice: 100 })] }),
+      expect.anything(),
+    );
+  });
+
+  it('voids only an unapplied credit note made without a return', () => {
+    vi.spyOn(window, 'prompt').mockReturnValue('Raised twice');
+    renderPage();
+    const voids = screen.getAllByRole('button', { name: 'Void' });
+    expect(voids).toHaveLength(1);
+    fireEvent.click(voids[0]);
+    expect(voidMutate).toHaveBeenCalledWith({ id: 'cn-1', reason: 'Raised twice' }, expect.anything());
+    expect(screen.getByText('Return RET-1')).toBeInTheDocument();
+  });
+});

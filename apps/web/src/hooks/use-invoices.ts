@@ -17,6 +17,11 @@ export type Invoice = {
   salesOrder?: { soNumber: string };
   taxAmount?: string | number;
   items?: { id: string; lineNo: number; description: string; quantity: string; unitPrice: string; taxableValue: string; lineValue: string }[];
+  /** INVOICE, or DEBIT_NOTE: a further charge on the invoice in againstInvoiceId. */
+  kind?: 'INVOICE' | 'DEBIT_NOTE';
+  againstInvoiceId?: string | null;
+  customerId?: string;
+  shopId?: string;
 };
 
 export type CreateInvoicePayload = {
@@ -34,6 +39,9 @@ export type CreateInvoicePayload = {
   paymentTermsTemplateId?: string;
   /** Go over the customer's credit limit (needs accounting:approve). */
   overrideCreditLimit?: boolean;
+  /** DEBIT_NOTE: a further charge on againstInvoiceId (lines required). */
+  kind?: 'INVOICE' | 'DEBIT_NOTE';
+  againstInvoiceId?: string;
   remarks?: string;
 };
 

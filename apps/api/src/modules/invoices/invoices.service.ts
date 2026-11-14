@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, CreditNoteStatus, DocumentEmailTrigger, EwayBillStatus, GlPartyType, InvoiceStatus, PaymentAllocationDocType, Prisma, SalesOrderStatus } from '@prisma/client';
+import { AuditAction, CreditNoteStatus, DocumentEmailTrigger, EwayBillStatus, GlPartyType, InvoiceKind, InvoiceStatus, PaymentAllocationDocType, Prisma, SalesOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
@@ -80,6 +80,8 @@ export class InvoicesService {
         totalValue: true,
         paidValue: true,
         salesOrderId: true,
+        kind: true,
+        againstInvoiceId: true,
         shopId: true,
         customerId: true,
         customer: { select: { id: true, customerCode: true, customerName: true } },
@@ -105,6 +107,22 @@ export class InvoicesService {
 
     if (dto.items?.length && dto.salesOrderId) {
       throw new BadRequestException('Give either the invoice lines or a sales order, not both');
+    }
+    // A debit note charges more on an earlier invoice of the same customer and shop, with its own lines.
+    const debitNote = dto.kind === InvoiceKind.DEBIT_NOTE;
+    if (debitNote) {
+      if (!dto.againstInvoiceId) throw new BadRequestException('A debit note names the invoice it charges on');
+      if (!dto.items?.length || dto.salesOrderId) throw new BadRequestException('A debit note needs its own lines (not a sales order)');
+      const original = await this.prisma.invoiceHeader.findUnique({ where: { id: dto.againstInvoiceId }, select: { customerId: true, shopId: true, status: true, kind: true } });
+      if (!original || original.customerId !== dto.customerId || original.shopId !== shopId) {
+        throw new BadRequestException("The debit note's invoice must be the same customer's, in the same shop");
+      }
+      if (original.kind !== InvoiceKind.INVOICE) throw new BadRequestException('A debit note charges on an invoice, not on another debit note');
+      if (original.status === InvoiceStatus.VOID || original.status === InvoiceStatus.DRAFT) {
+        throw new BadRequestException(`That invoice is ${original.status.toLowerCase()}`);
+      }
+    } else if (dto.againstInvoiceId) {
+      throw new BadRequestException('Only a debit note names an earlier invoice');
     }
     if (!dto.items?.length && !dto.salesOrderId && dto.totalValue === undefined) {
       throw new BadRequestException("Give the invoice's lines, a sales order to invoice, or a total");
@@ -202,7 +220,7 @@ export class InvoicesService {
         dto.invoiceNumber?.trim() ||
         (await this.numbers.nextConfiguredNumber(tx, {
           shopId,
-          docType: 'INV',
+          docType: debitNote ? 'DN' : 'INV',
           date: invoiceDate,
         }));
 
@@ -215,6 +233,8 @@ export class InvoicesService {
           invoiceNumber,
           invoiceDate,
           salesOrderId: dto.salesOrderId ?? null,
+          kind: debitNote ? InvoiceKind.DEBIT_NOTE : InvoiceKind.INVOICE,
+          againstInvoiceId: debitNote ? dto.againstInvoiceId : null,
           customerId: dto.customerId,
           shopId,
           status: InvoiceStatus.ISSUED,
@@ -254,7 +274,7 @@ export class InvoicesService {
         sourceEvent: 'POST',
         postingDate: invoice.invoiceDate,
         reference: invoice.invoiceNumber,
-        description: `Invoice ${invoice.invoiceNumber}`,
+        description: `${invoice.kind === InvoiceKind.DEBIT_NOTE ? 'Debit note' : 'Invoice'} ${invoice.invoiceNumber}`,
         createdById: user.id,
         lines: async () => invoiceLines(invoice, await invoiceGst(tx, invoice)),
       });

@@ -89,6 +89,7 @@ const WarehousePage = lazyPage(() => import('@/pages/WarehousePage'), 'Warehouse
 const StoreClosingPage = lazyPage(() => import('@/pages/StoreClosingPage'), 'StoreClosingPage');
 const StocktakePage = lazyPage(() => import('@/pages/StocktakePage'), 'StocktakePage');
 const InvoicesPage = lazyPage(() => import('@/pages/InvoicesPage'), 'InvoicesPage');
+const CreditNotesPage = lazyPage(() => import('@/pages/CreditNotesPage'), 'CreditNotesPage');
 const PaymentsPage = lazyPage(() => import('@/pages/PaymentsPage'), 'PaymentsPage');
 const SupplierBillsPage = lazyPage(() => import('@/pages/SupplierBillsPage'), 'SupplierBillsPage');
 const SupplierPaymentsPage = lazyPage(
@@ -415,6 +416,16 @@ export function AppRoutes() {
               <Protected>
                 <TrialFeatureGate subscription={subscription} feature="invoices">
                   <InvoicesPage />
+                </TrialFeatureGate>
+              </Protected>
+            }
+          />
+          <Route
+            path="/credit-notes"
+            element={
+              <Protected>
+                <TrialFeatureGate subscription={subscription} feature="invoices">
+                  <CreditNotesPage />
                 </TrialFeatureGate>
               </Protected>
             }

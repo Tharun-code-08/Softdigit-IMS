@@ -36,7 +36,17 @@ import { fieldLabel, missingFieldsMessage, visibleCsvColumns } from '@/lib/modul
 const FIELD_LABELS: Record<string, string> = { dueDate: 'Due Date', remarks: 'Remarks' };
 
 const INVOICE_COLUMNS: TableColumn<Invoice>[] = [
-  { key: 'invoiceNumber', label: 'Invoice', locked: true, cell: (inv) => inv.invoiceNumber },
+  {
+    key: 'invoiceNumber',
+    label: 'Invoice',
+    locked: true,
+    cell: (inv) => (
+      <>
+        {inv.invoiceNumber}
+        {inv.kind === 'DEBIT_NOTE' ? <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">Debit note</span> : null}
+      </>
+    ),
+  },
   { key: 'invoiceDate', label: 'Date', cell: (inv) => new Date(inv.invoiceDate).toLocaleDateString() },
   { key: 'customer', label: 'Customer', cell: (inv) => inv.customer?.customerName ?? '-' },
   { key: 'status', label: 'Status', cell: (inv) => <StatusBadge status={inv.status} /> },
@@ -46,6 +56,8 @@ const INVOICE_COLUMNS: TableColumn<Invoice>[] = [
 ];
 
 const emptyForm = () => ({
+  kind: 'INVOICE' as 'INVOICE' | 'DEBIT_NOTE',
+  againstInvoiceId: '',
   customerId: '',
   salesOrderId: '',
   dueDate: '',
@@ -83,6 +95,9 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
   const canOverrideCredit = hasPermission(useAuthStore((s) => s.user), 'accounting:approve');
   const [creditProblem, setCreditProblem] = useState<string | null>(null);
   const [overrideCredit, setOverrideCredit] = useState(false);
+  const debitNote = form.kind === 'DEBIT_NOTE';
+  // A debit note charges on one of this customer's live invoices (not on another debit note).
+  const chargeable = invoices.filter((inv) => inv.customerId === form.customerId && inv.kind !== 'DEBIT_NOTE' && inv.status !== 'VOID' && inv.status !== 'DRAFT');
 
   const onCreate = async () => {
     if (!form.customerId) {
@@ -95,7 +110,11 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
       return;
     }
     if (!customFieldForm.validate()) return;
-    const linesProblem = form.salesOrderId ? null : invoiceLinesProblem(form.lines);
+    if (debitNote && !form.againstInvoiceId) {
+      toast.error('Choose the invoice the debit note charges on');
+      return;
+    }
+    const linesProblem = form.salesOrderId && !debitNote ? null : invoiceLinesProblem(form.lines);
     if (linesProblem) {
       toast.error(linesProblem);
       return;
@@ -107,14 +126,15 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
         shopId,
         customerId: form.customerId,
         // A sales order brings its own lines and total; otherwise the lines entered (the server works out GST and total).
-        ...(form.salesOrderId ? { salesOrderId: form.salesOrderId } : { items: toInvoiceItems(form.lines) }),
+        ...(form.salesOrderId && !debitNote ? { salesOrderId: form.salesOrderId } : { items: toInvoiceItems(form.lines) }),
+        ...(debitNote ? { kind: 'DEBIT_NOTE' as const, againstInvoiceId: form.againstInvoiceId } : {}),
         dueDate: fields.isHidden('dueDate') ? undefined : form.dueDate || undefined,
         remarks: fields.isHidden('remarks') ? undefined : form.remarks || undefined,
         paymentTermsTemplateId: form.paymentTermsTemplateId || undefined,
         overrideCreditLimit: creditProblem && overrideCredit ? true : undefined,
         ...customFieldForm.payload(),
       });
-      toast.success('Invoice created');
+      toast.success(debitNote ? 'Debit note created' : 'Invoice created');
       setCreditProblem(null);
       setOverrideCredit(false);
       if (createOnly) {
@@ -157,6 +177,20 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
         <CardTitle>Invoice Details</CardTitle>
       </CardHeader>
       <CardContent className="grid gap-4 md:grid-cols-2">
+        <div className="flex flex-wrap gap-2 md:col-span-2" role="group" aria-label="Document">
+          {(['INVOICE', 'DEBIT_NOTE'] as const).map((kind) => (
+            <Button
+              key={kind}
+              type="button"
+              size="sm"
+              variant={form.kind === kind ? 'default' : 'outline'}
+              aria-pressed={form.kind === kind}
+              onClick={() => setForm((p) => ({ ...p, kind, againstInvoiceId: '', salesOrderId: kind === 'DEBIT_NOTE' ? '' : p.salesOrderId }))}
+            >
+              {kind === 'INVOICE' ? 'Invoice' : 'Debit note (a further charge on an invoice)'}
+            </Button>
+          ))}
+        </div>
         <div className="space-y-2">
           <Label>Customer</Label>
           <DocumentReferenceSelect
@@ -168,6 +202,24 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
             placeholder="Select customer"
           />
         </div>
+        {debitNote ? (
+          <div className="space-y-2">
+            <Label htmlFor="debit-note-invoice">Against invoice</Label>
+            <select
+              id="debit-note-invoice"
+              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+              value={form.againstInvoiceId}
+              onChange={(e) => setForm((p) => ({ ...p, againstInvoiceId: e.target.value }))}
+            >
+              <option value="">{form.customerId ? 'Choose the invoice…' : 'Choose the customer first'}</option>
+              {chargeable.map((inv) => (
+                <option key={inv.id} value={inv.id}>
+                  {inv.invoiceNumber} · {Number(inv.totalValue ?? 0).toFixed(2)}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
         <div className="space-y-2">
           <Label>Sales Order (optional)</Label>
           <DocumentReferenceSelect
@@ -184,9 +236,10 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
             noneLabel="No sales order"
           />
         </div>
+        )}
         <div className="space-y-2 md:col-span-2">
           <Label>Lines</Label>
-          {linkedOrder ? (
+          {linkedOrder && !debitNote ? (
             <p className="rounded-md border border-border bg-muted/30 p-3 text-sm" data-testid="invoice-from-order">
               The invoice takes the sales order&apos;s lines, GST and total
               {linkedOrder.totalValue != null ? ` (${Number(linkedOrder.totalValue).toLocaleString('en-IN', { minimumFractionDigits: 2 })})` : ''}.
@@ -258,7 +311,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
             <CustomFieldsSection form={customFieldForm} />
           </div>
           <Button onClick={onCreate} disabled={createInvoice.isPending}>
-            {createInvoice.isPending ? 'Creating…' : 'Create Invoice'}
+            {createInvoice.isPending ? 'Creating…' : debitNote ? 'Create Debit Note' : 'Create Invoice'}
           </Button>
         </div>
       </CardContent>
@@ -286,6 +339,9 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
           <Button variant="outline" onClick={handleExportInvoices}>
             <Download className="mr-2 h-4 w-4" />
             Export CSV
+          </Button>
+          <Button variant="outline" onClick={() => navigate('/credit-notes')}>
+            Credit notes
           </Button>
           <Button onClick={() => navigate('/invoices/new')}>
             <Plus className="mr-2 h-4 w-4" />

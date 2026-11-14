@@ -1,0 +1,57 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import type { Response } from 'express';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import { RequiresModule } from '../../common/config/requires-module.decorator';
+import type { RequestUser } from '../../common/types/request-user';
+import { CreditNotesService } from './credit-notes.service';
+import { CreateCreditNoteDto, ListCreditNotesDto, VoidCreditNoteDto } from './dto/credit-note.dto';
+
+/** Credit notes: listed and read like invoices; made (without a return) and voided by those who make invoices. */
+@ApiTags('credit-notes')
+@ApiBearerAuth()
+@RequiresModule('invoices')
+@Controller('credit-notes')
+export class CreditNotesController {
+  constructor(private readonly creditNotes: CreditNotesService) {}
+
+  @RequirePermission('shop:read')
+  @Get()
+  @ApiOperation({ summary: 'Credit notes, newest first (from returns and made on their own)' })
+  list(@CurrentUser() user: RequestUser, @Query() query: ListCreditNotesDto) {
+    return this.creditNotes.list(user, query);
+  }
+
+  @RequirePermission('shop:read')
+  @Get(':id')
+  @ApiOperation({ summary: 'A credit note with its lines' })
+  get(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.creditNotes.get(user, id);
+  }
+
+  @RequirePermission('shop:write')
+  @Post()
+  @ApiOperation({ summary: 'Make a credit note without a return (price adjustment, discount), with lines and GST' })
+  create(@CurrentUser() user: RequestUser, @Body() dto: CreateCreditNoteDto) {
+    return this.creditNotes.create(user, dto);
+  }
+
+  @RequirePermission('shop:write')
+  @Post(':id/void')
+  @ApiOperation({ summary: 'Void a credit note made without a return that has not been applied' })
+  void(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: VoidCreditNoteDto) {
+    return this.creditNotes.void(user, id, dto.reason);
+  }
+
+  @RequirePermission('shop:read')
+  @Throttle({ global: { ttl: 60_000, limit: 10 } })
+  @Get(':id/pdf')
+  @ApiOperation({ summary: 'The credit note as a PDF' })
+  async pdf(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Res() res: Response) {
+    const result = await this.creditNotes.pdf(user, id);
+    res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${result.filename}"`, 'Content-Length': result.buffer.length });
+    res.send(result.buffer);
+  }
+}

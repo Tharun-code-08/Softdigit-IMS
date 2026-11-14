@@ -19,6 +19,8 @@ export async function loadInvoiceForPdf(prisma: PrismaService, id: string) {
     where: { id },
     include: {
       customer: true,
+      items: { orderBy: { lineNo: 'asc' }, include: { product: { select: { productCode: true } } } },
+      againstInvoice: { select: { invoiceNumber: true, invoiceDate: true } },
       salesOrder: {
         select: {
           soNumber: true,
@@ -47,8 +49,22 @@ export async function buildInvoicePdfViewModel(
   const currency = invoice.currency || 'INR';
 
   const soItems = invoice.salesOrder?.items ?? [];
-  const lines =
-    soItems.length > 0
+  // The invoice's own lines (invoices and debit notes made with lines), else its sales order's, else its total.
+  const ownLines = invoice.items.map((item) => {
+    const gst = Number(item.cgstAmount) + Number(item.sgstAmount) + Number(item.igstAmount);
+    const rate = Number(item.gstRate) > 0 ? ` (${Number(item.gstRate).toFixed(0)}%)` : '';
+    return {
+      code: item.product?.productCode ?? '—',
+      description: [item.description, item.hsnCode ? `HSN: ${item.hsnCode}` : null].filter(Boolean).join(' | '),
+      qty: `${formatDocumentMoney(Number(item.quantity))} ${item.uom}`,
+      unitPrice: formatDocumentCurrency(Number(item.unitPrice), currency),
+      extra: `${formatDocumentCurrency(gst, currency)}${rate}`,
+      amount: formatDocumentCurrency(Number(item.lineValue), currency),
+    };
+  });
+  const lines = ownLines.length
+    ? ownLines
+    : soItems.length > 0
       ? soItems.map((item) => {
           const hsn = item.product?.hsnCode?.trim();
           const taxRatePct = Number(item.taxRate) > 0 ? ` (${Number(item.taxRate).toFixed(0)}%)` : '';
@@ -75,9 +91,11 @@ export async function buildInvoicePdfViewModel(
           },
         ];
 
-  const subtotal = soItems.length
-    ? soItems.reduce((sum, item) => sum + Number(item.lineValue) - Number(item.taxAmount), 0)
-    : Number(invoice.totalValue) - Number(invoice.taxAmount);
+  const subtotal = invoice.items.length
+    ? invoice.items.reduce((sum, item) => sum + Number(item.taxableValue), 0)
+    : soItems.length
+      ? soItems.reduce((sum, item) => sum + Number(item.lineValue) - Number(item.taxAmount), 0)
+      : Number(invoice.totalValue) - Number(invoice.taxAmount);
   const discount = Number(invoice.discountAmount);
   const tax = Number(invoice.taxAmount);
   const grandTotal = Number(invoice.totalValue);
@@ -85,16 +103,22 @@ export async function buildInvoicePdfViewModel(
   const balance = Math.max(grandTotal - paid, 0);
 
   const so = invoice.salesOrder;
-  const totalCgst = so ? Number(so.totalCgst) : 0;
-  const totalSgst = so ? Number(so.totalSgst) : 0;
-  const totalIgst = so ? Number(so.totalIgst) : 0;
+  // The GST split the invoice records, else its sales order's.
+  const headerGst = Number(invoice.totalCgst) + Number(invoice.totalSgst) + Number(invoice.totalIgst);
+  const totalCgst = headerGst > 0 ? Number(invoice.totalCgst) : so ? Number(so.totalCgst) : 0;
+  const totalSgst = headerGst > 0 ? Number(invoice.totalSgst) : so ? Number(so.totalSgst) : 0;
+  const totalIgst = headerGst > 0 ? Number(invoice.totalIgst) : so ? Number(so.totalIgst) : 0;
   const hasGstSplit = (totalCgst + totalSgst + totalIgst) > 0;
 
-  const gstSupplyType = so?.gstSupplyType ?? 'INTRA_STATE';
+  const gstSupplyType = so?.gstSupplyType ?? (totalIgst > 0 ? 'INTER_STATE' : 'INTRA_STATE');
   const placeOfSupplyLabel = gstSupplyType === 'INTER_STATE' ? 'Inter-State' : 'Intra-State';
+  const debitNote = invoice.kind === 'DEBIT_NOTE';
 
   const metaRows = [
     { label: 'Status', value: invoice.status },
+    ...(debitNote && invoice.againstInvoice
+      ? [{ label: 'Against invoice', value: `${invoice.againstInvoice.invoiceNumber} (${formatDocumentDate(invoice.againstInvoice.invoiceDate)})` }]
+      : []),
     ...(so ? [{ label: 'Sales Order', value: so.soNumber }] : []),
     ...(invoice.dueDate ? [{ label: 'Due Date', value: formatDocumentDate(invoice.dueDate) }] : []),
     { label: 'Place of Supply', value: placeOfSupplyLabel },
@@ -102,7 +126,7 @@ export async function buildInvoicePdfViewModel(
   ];
 
   return {
-    documentTitle: 'TAX INVOICE',
+    documentTitle: debitNote ? 'DEBIT NOTE' : 'TAX INVOICE',
     documentNumber: invoice.invoiceNumber,
     documentDate: formatDocumentDate(invoice.invoiceDate),
     companyName: ctx.companyName,

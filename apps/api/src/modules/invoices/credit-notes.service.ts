@@ -1,0 +1,176 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { AuditAction, CreditNoteStatus, InvoiceStatus, Prisma } from '@prisma/client';
+import { OutboxService } from '../../common/event-platform/outbox.service';
+import { renderHtmlToPdfBuffer } from '../../common/pdf/html-to-pdf.service';
+import type { RequestUser } from '../../common/types/request-user';
+import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
+import { PrismaService } from '../../prisma/prisma.service';
+import { creditNoteLines } from '../accounting/posting/sales-lines';
+import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { AuditService } from '../audit/audit.service';
+import { applyCreditToInvoice } from '../returns/returns.service';
+import { DocumentNumberService } from '../stock/document-number.service';
+import { buildCreditNotePdfViewModel, creditNotePdfFilename, renderCreditNoteHtml } from '../../common/pdf/builders/credit-note.builder';
+import type { CreateCreditNoteDto, ListCreditNotesDto } from './dto/credit-note.dto';
+import { emitInvoicePaid } from './invoice-paid.event';
+import { buildInvoiceLines, totalsOf } from './invoice-lines';
+
+const detail = {
+  customer: { select: { id: true, customerName: true, customerCode: true } },
+  invoice: { select: { id: true, invoiceNumber: true } },
+  return: { select: { id: true, returnNumber: true } },
+  items: { orderBy: { lineNo: 'asc' } },
+} satisfies Prisma.CreditNoteInclude;
+
+/**
+ * Credit notes. Those from customer returns are made by the return; these are
+ * the others: a price adjustment, a discount after the sale, a correction, with
+ * their own lines and GST. Books active: Dr Sales Returns and Output GST / Cr
+ * Debtors. A credit note against an invoice settles that invoice first; the
+ * rest stays unapplied for another invoice. One that is not applied yet can be
+ * voided (its voucher reversed).
+ */
+@Injectable()
+export class CreditNotesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly numbers: DocumentNumberService,
+    private readonly vouchers: DocumentVoucherService,
+    private readonly outbox: OutboxService,
+  ) {}
+
+  list(user: RequestUser, query: ListCreditNotesDto) {
+    if (query.shop_id) assertShopScope(user, query.shop_id);
+    return this.prisma.creditNote.findMany({
+      where: { shop: shopListWhere(user), customerId: query.customer_id, shopId: query.shop_id },
+      orderBy: [{ creditDate: 'desc' }, { createdAt: 'desc' }],
+      take: 200,
+      include: { customer: detail.customer, invoice: detail.invoice, return: detail.return },
+    });
+  }
+
+  async get(user: RequestUser, id: string) {
+    const note = await this.prisma.creditNote.findUnique({ where: { id }, include: detail });
+    if (!note) throw new NotFoundException('Credit note not found');
+    assertShopScope(user, note.shopId);
+    return note;
+  }
+
+  async create(user: RequestUser, dto: CreateCreditNoteDto) {
+    return this.prisma.$transaction(async (tx) => {
+      const customer = await tx.customer.findUnique({ where: { id: dto.customerId }, select: { shopId: true } });
+      if (!customer) throw new NotFoundException('Customer not found');
+      let shopId = dto.shopId ?? customer.shopId;
+      if (dto.invoiceId) {
+        const invoice = await tx.invoiceHeader.findUnique({ where: { id: dto.invoiceId }, select: { customerId: true, shopId: true, status: true, invoiceNumber: true } });
+        if (!invoice || invoice.customerId !== dto.customerId) throw new BadRequestException("The invoice must be this customer's");
+        if (invoice.status === InvoiceStatus.VOID) throw new BadRequestException(`Invoice ${invoice.invoiceNumber} is void`);
+        if (dto.shopId && dto.shopId !== invoice.shopId) throw new BadRequestException("The credit note is in the invoice's shop");
+        shopId = invoice.shopId;
+      }
+      if (!shopId) throw new BadRequestException('Choose the shop');
+      assertShopScope(user, shopId);
+
+      const { rows } = await buildInvoiceLines(tx, { shopId, customerId: dto.customerId, items: dto.items });
+      const totals = totalsOf(rows);
+      if (totals.totalValue.lte(0)) throw new BadRequestException('A credit note credits more than nothing');
+      const creditDate = dto.creditDate ? new Date(dto.creditDate) : new Date();
+      const note = await tx.creditNote.create({
+        data: {
+          creditNumber: await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'CN', date: creditDate }),
+          creditDate,
+          shopId,
+          customerId: dto.customerId,
+          invoiceId: dto.invoiceId ?? null,
+          status: CreditNoteStatus.ISSUED,
+          amount: totals.totalValue,
+          taxableValue: roundSum(rows.map((r) => r.taxableValue)),
+          cgstAmount: totals.totalCgst,
+          sgstAmount: totals.totalSgst,
+          igstAmount: totals.totalIgst,
+          reason: dto.reason.trim(),
+          remarks: dto.remarks?.trim() || null,
+          createdById: user.id,
+          items: {
+            create: rows.map((r) => ({
+              lineNo: r.lineNo,
+              productId: r.productId,
+              description: r.description,
+              hsnCode: r.hsnCode,
+              quantity: r.quantity,
+              uom: r.uom,
+              unitPrice: r.unitPrice,
+              discountAmount: r.discountAmount,
+              gstRate: r.gstRate,
+              taxableValue: r.taxableValue,
+              cgstAmount: r.cgstAmount,
+              sgstAmount: r.sgstAmount,
+              igstAmount: r.igstAmount,
+              lineValue: r.lineValue,
+            })),
+          },
+        },
+      });
+      await this.vouchers.post(tx, {
+        shopId,
+        sourceType: 'CREDIT_NOTE',
+        sourceId: note.id,
+        sourceEvent: 'POST',
+        postingDate: creditDate,
+        reference: note.creditNumber,
+        description: `Credit note ${note.creditNumber}: ${note.reason}`.slice(0, 500),
+        createdById: user.id,
+        lines: creditNoteLines(note),
+      });
+      if (dto.invoiceId) {
+        await applyCreditToInvoice(tx, { creditNoteId: note.id, invoiceId: dto.invoiceId, userId: user.id }, (invoice) => emitInvoicePaid(this.outbox, tx, invoice));
+      }
+      await this.audit.logTenant(
+        user,
+        { action: AuditAction.CREATE, entityType: 'CREDIT_NOTE', entityId: note.id, newValues: { creditNumber: note.creditNumber, amount: note.amount.toFixed(2), invoiceId: note.invoiceId, reason: note.reason } },
+        tx,
+      );
+      return tx.creditNote.findUniqueOrThrow({ where: { id: note.id }, include: detail });
+    });
+  }
+
+  /** Void a credit note made without a return that has not been applied: its voucher is reversed, dated today. */
+  async void(user: RequestUser, id: string, reason: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const note = await tx.creditNote.findUnique({ where: { id } });
+      if (!note) throw new NotFoundException('Credit note not found');
+      assertShopScope(user, note.shopId);
+      if (note.returnId) throw new BadRequestException("A return's credit note goes with its return");
+      if (note.status === CreditNoteStatus.VOID) return tx.creditNote.findUniqueOrThrow({ where: { id }, include: detail });
+      if (new Prisma.Decimal(note.appliedAmt).gt(0)) throw new ConflictException('This credit note has been applied to an invoice; it cannot be voided');
+      const why = reason.trim();
+      const moved = await tx.creditNote.updateMany({
+        where: { id, status: note.status, appliedAmt: note.appliedAmt },
+        data: { status: CreditNoteStatus.VOID, remarks: [note.remarks, `Voided: ${why}`].filter(Boolean).join(' · ').slice(0, 500), updatedById: user.id },
+      });
+      if (moved.count !== 1) throw new ConflictException('The credit note changed meanwhile; refresh and retry');
+      await this.vouchers.reverseOrMirror(tx, {
+        shopId: note.shopId,
+        sourceType: 'CREDIT_NOTE',
+        sourceId: note.id,
+        originalEvent: 'POST',
+        event: 'VOID',
+        reference: note.creditNumber,
+        description: `Credit note ${note.creditNumber} voided: ${why}`.slice(0, 500),
+        createdById: user.id,
+        lines: creditNoteLines(note),
+      });
+      await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'CREDIT_NOTE', entityId: id, newValues: { status: 'VOID', reason: why } }, tx);
+      return tx.creditNote.findUniqueOrThrow({ where: { id }, include: detail });
+    });
+  }
+
+  async pdf(user: RequestUser, id: string) {
+    const note = await this.get(user, id);
+    const viewModel = await buildCreditNotePdfViewModel(this.prisma, note.id);
+    return { buffer: await renderHtmlToPdfBuffer(renderCreditNoteHtml(viewModel)), filename: creditNotePdfFilename(note.creditNumber) };
+  }
+}
+
+const roundSum = (values: Prisma.Decimal[]) => values.reduce((s, v) => s.add(v), new Prisma.Decimal(0)).toDecimalPlaces(2);
