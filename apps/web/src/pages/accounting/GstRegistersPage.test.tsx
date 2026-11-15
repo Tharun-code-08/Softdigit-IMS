@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import type { GstRegister, HsnSummary } from '@/hooks/accounting/use-gst-reports';
+import type { Gstr1, GstRegister, HsnSummary } from '@/hooks/accounting/use-gst-reports';
 import { GstRegistersPage } from './GstRegistersPage';
 
 const period = { from: '2026-11-01', to: '2026-11-15' };
@@ -29,7 +29,27 @@ const hsn: HsnSummary = {
   totals: { quantity: '1', taxable: '18000.00', igst: '0.00', cgst: '450.00', sgst: '450.00', cess: '0.00', total: '18900.00' },
 };
 
+const gstr1: Gstr1 = {
+  period,
+  gstin: '29AAACW1234K1ZB',
+  gstins: ['29AAACW1234K1ZB'],
+  b2b: [{ number: 'INV-1', date: '2026-11-10', value: '21500.00', placeOfSupply: '29', partyName: 'Bengaluru Traders', partyGstin: '29AABCT1332L1ZA', items: [{ rate: '5', taxable: '20000.00', igst: '0.00', cgst: '500.00', sgst: '500.00', cess: '0.00' }] }],
+  b2cl: [],
+  b2cs: [{ supplyType: 'INTER', placeOfSupply: '33', rate: '5', taxable: '10000.00', igst: '500.00', cgst: '0.00', sgst: '0.00', cess: '0.00' }],
+  cdnr: [],
+  cdnur: [],
+  nil: [{ supplyType: 'INTRAB2B', nilRated: '500.00' }],
+  hsn: { b2b: [], b2c: [] },
+  documents: [{ kind: 'INVOICE', from: 'INV-1', to: 'INV-5', total: 5, cancelled: 1, issued: 4 }],
+  summary: [
+    { section: 'B2B', documents: 1, taxable: '20000.00', igst: '0.00', cgst: '500.00', sgst: '500.00', cess: '0.00' },
+    { section: 'B2CS', documents: 1, taxable: '10000.00', igst: '500.00', cgst: '0.00', sgst: '0.00', cess: '0.00' },
+  ],
+  warnings: ['1 line has no HSN code; table 12 needs one for every line.'],
+};
+
 const registerArgs = vi.fn();
+const downloadJson = vi.fn((_input: unknown) => Promise.resolve());
 const download = vi.fn((_report: unknown, _filters: unknown) => Promise.resolve());
 vi.mock('@/hooks/accounting/use-gst-reports', () => ({
   useGstRegister: (kind: string, filters: unknown) => {
@@ -37,7 +57,9 @@ vi.mock('@/hooks/accounting/use-gst-reports', () => ({
     return { data: kind === 'sales' ? salesDocuments : purchaseDocuments, isLoading: false, isError: false };
   },
   useHsnSummary: () => ({ data: hsn, isLoading: false, isError: false }),
+  useGstr1: () => ({ data: gstr1, isLoading: false, isError: false }),
   downloadGstReportCsv: (report: unknown, filters: unknown) => download(report, filters),
+  downloadGstr1Json: (input: unknown) => downloadJson(input),
 }));
 vi.mock('@/hooks/accounting/use-gst', () => ({
   useGstOverview: () => ({ data: { registrations: [{ id: 'r-1', gstin: '29AAACW1234K1ZB', tradeName: 'Main', legalName: null }], shops: [{ id: 's-1', shopName: 'HQ' }] } }),
@@ -78,6 +100,22 @@ describe('GstRegistersPage', () => {
     expect(registerArgs).toHaveBeenLastCalledWith('purchases', { from: '', to: '', registrationId: 'r-1', shopId: '', view: 'items' });
     fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
     expect(download).toHaveBeenCalledWith('purchases', { from: '', to: '', registrationId: 'r-1', shopId: '', view: 'items' });
+  });
+
+  it('shows GSTR-1 table by table with its warnings, and downloads the JSON for a month', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: 'GSTR-1' }));
+    expect(screen.getByText('For GSTIN 29AAACW1234K1ZB')).toBeInTheDocument();
+    expect(screen.getByTestId('gstr1-warnings')).toHaveTextContent('1 line has no HSN code');
+    const summary = screen.getByTestId('gstr1-summary');
+    expect(within(summary).getByText('B2B invoices (4A)')).toBeInTheDocument();
+    expect(within(summary).getByText('B2C small (7)')).toBeInTheDocument();
+    expect(within(screen.getByTestId('gstr1-b2b')).getByText('5% on 20,000.00')).toBeInTheDocument();
+    expect(screen.getByTestId('gstr1-nil')).toHaveTextContent('Within the state, to registered: 500.00');
+    expect(within(screen.getByTestId('gstr1-documents')).getByText('INV-5')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Return month'), { target: { value: '2026-11' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Download GSTR-1 JSON' }));
+    expect(downloadJson).toHaveBeenCalledWith({ month: '2026-11', registrationId: '', shopId: '' });
   });
 
   it('shows the HSN summary of sales split B2B and B2C', () => {

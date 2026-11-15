@@ -1,6 +1,6 @@
 import { Controller, Get, Query, Res } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { IsDateString, IsIn, IsOptional, IsUUID } from 'class-validator';
+import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { IsDateString, IsIn, IsOptional, IsUUID, Matches } from 'class-validator';
 import type { Response } from 'express';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
@@ -45,12 +45,28 @@ export class HsnSummaryQueryDto extends GstReportQueryDto {
   side?: 'outward' | 'inward';
 }
 
+export class Gstr1JsonQueryDto {
+  @ApiProperty({ example: '2026-11', description: 'The return month' })
+  @Matches(/^\d{4}-\d{2}$/, { message: 'month must be YYYY-MM' })
+  month!: string;
+
+  @ApiPropertyOptional({ description: 'The GSTIN to file for, when the company has more than one' })
+  @IsOptional()
+  @IsUUID()
+  registrationId?: string;
+
+  @ApiPropertyOptional({ description: "One shop's documents" })
+  @IsOptional()
+  @IsUUID()
+  shopId?: string;
+}
+
 const sendCsv = (res: Response, file: { filename: string; content: string }) => {
   res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${file.filename}"` });
   res.send(file.content);
 };
 
-/** GST registers and the HSN summary; reading them needs accounting:report. */
+/** GST registers, the HSN summary and GSTR-1; reading them needs accounting:report. */
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
@@ -98,5 +114,21 @@ export class GstRegistersController {
   @ApiOperation({ summary: 'The HSN summary as CSV' })
   async hsnCsv(@CurrentUser() user: RequestUser, @Query() query: HsnSummaryQueryDto, @Res() res: Response) {
     sendCsv(res, await this.registers.hsnSummaryCsv(requireCompanyId(user), query));
+  }
+
+  @RequirePermission('accounting:report')
+  @Get('gstr1')
+  @ApiOperation({ summary: 'GSTR-1: B2B, B2CL, B2CS, credit and debit notes, nil-rated supplies, HSN summary and documents issued' })
+  gstr1(@CurrentUser() user: RequestUser, @Query() query: GstReportQueryDto) {
+    return this.registers.gstr1(requireCompanyId(user), query);
+  }
+
+  @RequirePermission('accounting:report')
+  @Get('gstr1/json')
+  @ApiOperation({ summary: "GSTR-1 for one GSTIN and month in the GST portal's JSON" })
+  async gstr1Json(@CurrentUser() user: RequestUser, @Query() query: Gstr1JsonQueryDto, @Res() res: Response) {
+    const file = await this.registers.gstr1Json(requireCompanyId(user), query);
+    res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="${file.filename}"` });
+    res.send(file.content);
   }
 }
