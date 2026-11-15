@@ -46,6 +46,7 @@ const importers: Record<string, () => Promise<unknown>> = {
   '/accounting/chart': () => import('@/pages/accounting/ChartOfAccountsPage'),
   '/accounting/fiscal-years': () => import('@/pages/accounting/FiscalYearsPage'),
   '/accounting/journals': () => import('@/pages/accounting/JournalEntriesPage'),
+  '/accounting/recurring-journals': () => import('@/pages/accounting/RecurringJournalsPage'),
   '/accounting/reports/trial-balance': () => import('@/pages/accounting/TrialBalancePage'),
   '/accounting/reports/general-ledger': () => import('@/pages/accounting/GeneralLedgerPage'),
   '/accounting/reports/profit-and-loss': () => import('@/pages/accounting/ProfitAndLossPage'),

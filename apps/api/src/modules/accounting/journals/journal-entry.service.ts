@@ -173,58 +173,66 @@ export class JournalEntryService {
    * accounting:approve).
    */
   async submit(user: RequestUser, companyId: string, id: string, dto: SubmitJournalEntryDto): Promise<JournalEntryWithItems> {
-    return this.run(async (tx) => {
-      const settings = await assertBooksSetUp(tx, companyId);
-      const entry = await tx.journalEntry.findFirst({ where: { id, companyId }, include: withItems });
-      if (!entry) throw new NotFoundException('Journal entry not found');
-      if (entry.status !== JournalEntryStatus.DRAFT) throw new ConflictException(`A ${entry.status.toLowerCase().replace('_', ' ')} entry cannot be submitted`);
-      // Accounts may have been frozen or deactivated since the draft was saved.
-      await this.ledger.validate(tx, companyId, this.postLines(entry));
+    return this.run((tx) => this.submitInTx(tx, user, companyId, id, dto));
+  }
 
-      const threshold = settings.journalApprovalThreshold;
-      if (threshold && entry.totalDebit.gte(threshold)) {
-        if (!dto.approverId) throw new BadRequestException(`Entries of ${threshold.toFixed(2)} or more need an approver`);
-        await assertCanApprove(tx, companyId, dto.approverId, user.id);
-        const approval = await tx.approvalRequest.create({
-          data: {
-            companyId,
-            requestedBy: user.id,
-            assignedTo: dto.approverId,
-            approvalType: ApprovalType.JOURNAL_ENTRY,
-            referenceId: entry.id,
-            documentNumber: entry.entryNumber,
-            amount: entry.totalDebit,
-            description: `Journal entry ${entry.entryNumber}${entry.remarks ? `: ${entry.remarks}` : ''}`,
-            status: ApprovalStatus.PENDING,
-          },
-        });
-        const moved = await tx.journalEntry.updateMany({
-          where: { id, status: JournalEntryStatus.DRAFT },
-          data: {
-            status: JournalEntryStatus.PENDING_APPROVAL,
-            approvalId: approval.id,
-            approverId: dto.approverId,
-            submittedAt: new Date(),
-            submittedById: user.id,
-            updatedById: user.id,
-          },
-        });
-        if (moved.count !== 1) throw new ConflictException('The journal entry changed meanwhile; refresh and retry');
-        await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'JOURNAL_ENTRY', entityId: id, newValues: { status: 'PENDING_APPROVAL', approverId: dto.approverId } }, tx);
-        // Nothing posts until it is approved, when budgets are checked for real; say now what it would go over.
-        if (entry.entryType !== JournalEntryType.OPENING) {
-          await this.budgets.warnAhead(tx, companyId, entry.postingDate, this.postLines(entry), 'When approved, this goes over budget: ');
-        }
-        return tx.journalEntry.findUniqueOrThrow({ where: { id }, include: withItems });
-      }
+  /** Submit a draft inside the caller's transaction (recurring journals post the drafts they make this way). */
+  async submitInTx(tx: Prisma.TransactionClient, user: RequestUser, companyId: string, id: string, dto: SubmitJournalEntryDto): Promise<JournalEntryWithItems> {
+    const settings = await assertBooksSetUp(tx, companyId);
+    const entry = await tx.journalEntry.findFirst({ where: { id, companyId }, include: withItems });
+    if (!entry) throw new NotFoundException('Journal entry not found');
+    if (entry.status !== JournalEntryStatus.DRAFT) throw new ConflictException(`A ${entry.status.toLowerCase().replace('_', ' ')} entry cannot be submitted`);
+    // Accounts may have been frozen or deactivated since the draft was saved.
+    await this.ledger.validate(tx, companyId, this.postLines(entry));
 
+    const threshold = settings.journalApprovalThreshold;
+    if (threshold && entry.totalDebit.gte(threshold)) {
+      if (!dto.approverId) throw new BadRequestException(`Entries of ${threshold.toFixed(2)} or more need an approver`);
+      await assertCanApprove(tx, companyId, dto.approverId, user.id);
+      const approval = await tx.approvalRequest.create({
+        data: {
+          companyId,
+          requestedBy: user.id,
+          assignedTo: dto.approverId,
+          approvalType: ApprovalType.JOURNAL_ENTRY,
+          referenceId: entry.id,
+          documentNumber: entry.entryNumber,
+          amount: entry.totalDebit,
+          description: `Journal entry ${entry.entryNumber}${entry.remarks ? `: ${entry.remarks}` : ''}`,
+          status: ApprovalStatus.PENDING,
+        },
+      });
       const moved = await tx.journalEntry.updateMany({
         where: { id, status: JournalEntryStatus.DRAFT },
-        data: { submittedAt: new Date(), submittedById: user.id },
+        data: {
+          status: JournalEntryStatus.PENDING_APPROVAL,
+          approvalId: approval.id,
+          approverId: dto.approverId,
+          submittedAt: new Date(),
+          submittedById: user.id,
+          updatedById: user.id,
+        },
       });
       if (moved.count !== 1) throw new ConflictException('The journal entry changed meanwhile; refresh and retry');
-      return this.postInTx(tx, entry, user.id, JournalEntryStatus.DRAFT, user);
+      await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'JOURNAL_ENTRY', entityId: id, newValues: { status: 'PENDING_APPROVAL', approverId: dto.approverId } }, tx);
+      // Nothing posts until it is approved, when budgets are checked for real; say now what it would go over.
+      if (entry.entryType !== JournalEntryType.OPENING) {
+        await this.budgets.warnAhead(tx, companyId, entry.postingDate, this.postLines(entry), 'When approved, this goes over budget: ');
+      }
+      return tx.journalEntry.findUniqueOrThrow({ where: { id }, include: withItems });
+    }
+
+    const moved = await tx.journalEntry.updateMany({
+      where: { id, status: JournalEntryStatus.DRAFT },
+      data: { submittedAt: new Date(), submittedById: user.id },
     });
+    if (moved.count !== 1) throw new ConflictException('The journal entry changed meanwhile; refresh and retry');
+    return this.postInTx(tx, entry, user.id, JournalEntryStatus.DRAFT, user);
+  }
+
+  /** Check journal lines as a draft would be checked (balance, accounts, branch and party rules, the company's shops). */
+  validateLinesInTx(tx: Prisma.TransactionClient, companyId: string, lines: SaveJournalEntryDto['lines']): Promise<NormalisedLine[]> {
+    return this.checkLines(tx, companyId, lines);
   }
 
   /** Cancel a posted entry: post its reversal dated today, and keep the entry as CANCELLED. */

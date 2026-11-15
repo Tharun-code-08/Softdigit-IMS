@@ -571,6 +571,9 @@ model Company {
   monthlyDistributionMonths   MonthlyDistributionMonth[]
   budgets                     Budget[]
   budgetAccounts              BudgetAccount[]
+  recurringJournals           RecurringJournal[]
+  recurringJournalLines       RecurringJournalLine[]
+  recurringJournalRuns        RecurringJournalRun[]
 }
 
 model TenantUsageSnapshot {
@@ -6060,6 +6063,7 @@ model GlAccount {
   deferredRecognitions DeferredSchedule[] @relation("DeferredRecognizeAccount")
   deferredBalances     DeferredSchedule[] @relation("DeferredBalanceAccount")
   budgetAccounts       BudgetAccount[]
+  recurringLines       RecurringJournalLine[]
 
   @@unique([companyId, code])
   @@unique([companyId, templateKey])
@@ -6812,8 +6816,9 @@ model JournalEntry {
   createdById       String?            @map("created_by") @db.Uuid
   updatedById       String?            @map("updated_by") @db.Uuid
 
-  company Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  items   JournalEntryItem[]
+  company       Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  items         JournalEntryItem[]
+  recurringRuns RecurringJournalRun[]
 
   @@unique([companyId, entryNumber])
   @@index([companyId, status, postingDate])
@@ -6841,6 +6846,117 @@ model JournalEntryItem {
 
   @@unique([entryId, lineNo])
   @@map("journal_entry_items")
+}
+
+enum RecurringFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  HALF_YEARLY
+  YEARLY
+}
+
+enum RecurringJournalStatus {
+  ACTIVE
+  /// Skipped by the nightly job; resuming carries on from the next date to come (paused dates are not made up).
+  PAUSED
+  /// Past its end date, or ended by hand.
+  ENDED
+}
+
+enum RecurringRunStatus {
+  /// The journal it made is posted.
+  POSTED
+  /// The journal it made waits for its approver.
+  PENDING_APPROVAL
+  /// The journal it made is a draft (not to be posted automatically, or above the approval threshold with no approver).
+  DRAFT
+  /// Nothing was made (a locked period, a frozen account, over a budget set to stop): see the note; it can be retried.
+  FAILED
+}
+
+/// A journal made again on a schedule (accounting roadmap 6.6): monthly rent, provisions, depreciation. When each date
+/// comes the nightly job makes the journal and posts it (or sends it for approval, or leaves it as a draft).
+model RecurringJournal {
+  id                String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId         String                 @map("company_id") @db.Uuid
+  name              String
+  entryType         JournalEntryType       @default(JOURNAL) @map("entry_type")
+  /// Copied onto each journal.
+  reference         String?
+  remarks           String?
+  frequency         RecurringFrequency
+  /// The first date; later dates keep its day of the month (the last day in shorter months).
+  startDate         DateTime               @map("start_date") @db.Date
+  /// The last date it may be made on; none runs on until ended.
+  endDate           DateTime?              @map("end_date") @db.Date
+  /// Monthly, quarterly, half-yearly and yearly dates fall on the last day of their month instead.
+  repeatOnLastDay   Boolean                @default(false) @map("repeat_on_last_day")
+  /// Post each journal as it is made (or send it to the approver); otherwise leave it as a draft.
+  postAutomatically Boolean                @default(true) @map("post_automatically")
+  /// Who approves the journals at or above the approval threshold.
+  approverId        String?                @map("approver_id") @db.Uuid
+  status            RecurringJournalStatus @default(ACTIVE)
+  /// The next date to make; null once ended.
+  nextRunDate       DateTime?              @map("next_run_date") @db.Date
+  lastRunDate       DateTime?              @map("last_run_date") @db.Date
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById       String?                @map("created_by") @db.Uuid
+  updatedById       String?                @map("updated_by") @db.Uuid
+
+  company Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lines   RecurringJournalLine[]
+  runs    RecurringJournalRun[]
+
+  @@unique([companyId, name])
+  @@index([companyId, status, nextRunDate])
+  @@map("recurring_journals")
+}
+
+/// One line of a recurring journal, copied onto each journal it makes.
+model RecurringJournalLine {
+  id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recurringJournalId String       @map("recurring_journal_id") @db.Uuid
+  companyId          String       @map("company_id") @db.Uuid
+  lineNo             Int          @map("line_no")
+  accountId          String       @map("account_id") @db.Uuid
+  shopId             String?      @map("shop_id") @db.Uuid
+  costCenterId       String?      @map("cost_center_id") @db.Uuid
+  partyType          GlPartyType? @map("party_type")
+  partyId            String?      @map("party_id") @db.Uuid
+  debit              Decimal      @default(0) @db.Decimal(16, 2)
+  credit             Decimal      @default(0) @db.Decimal(16, 2)
+  remarks            String?
+
+  recurringJournal RecurringJournal @relation(fields: [recurringJournalId], references: [id], onDelete: Cascade)
+  company          Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  account          GlAccount        @relation(fields: [accountId], references: [id], onDelete: NoAction)
+
+  @@unique([recurringJournalId, lineNo])
+  @@map("recurring_journal_lines")
+}
+
+/// One date of a recurring journal: the journal it made, or why it could not.
+model RecurringJournalRun {
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recurringJournalId String             @map("recurring_journal_id") @db.Uuid
+  companyId          String             @map("company_id") @db.Uuid
+  occurrenceDate     DateTime           @map("occurrence_date") @db.Date
+  status             RecurringRunStatus
+  journalEntryId     String?            @map("journal_entry_id") @db.Uuid
+  note               String?            @db.VarChar(500)
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  recurringJournal RecurringJournal @relation(fields: [recurringJournalId], references: [id], onDelete: Cascade)
+  company          Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  journalEntry     JournalEntry?    @relation(fields: [journalEntryId], references: [id], onDelete: SetNull)
+
+  @@unique([recurringJournalId, occurrenceDate])
+  @@index([companyId, createdAt])
+  @@map("recurring_journal_runs")
 }
 
 // ---------------------------------------------------------------------------

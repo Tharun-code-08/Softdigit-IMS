@@ -69,6 +69,9 @@ import { FxRevaluationController } from './fx/fx-revaluation.controller';
 import { FxRevaluationService } from './fx/fx-revaluation.service';
 import { DeferredController } from './deferred/deferred.controller';
 import { BudgetsController } from './budgets/budgets.controller';
+import { RecurringJournalsController } from './journals/recurring-journals.controller';
+import { RECURRING_JOURNALS_QUEUE, RecurringJournalsProcessor, RecurringJournalsScheduler } from './journals/recurring-journals.jobs';
+import { RecurringJournalsService } from './journals/recurring-journals.service';
 import { BudgetsService } from './budgets/budgets.service';
 import { DEFERRED_RECOGNITION_QUEUE, DeferredRecognitionProcessor, DeferredRecognitionScheduler } from './deferred/deferred-recognition.jobs';
 import { YearEndService } from './periods/year-end.service';
@@ -92,10 +95,12 @@ import { YearEndService } from './periods/year-end.service';
     BullModule.registerQueue({ name: EINVOICE_QUEUE }),
     BullModule.registerQueue({ name: BANK_AUTO_MATCH_QUEUE }),
     BullModule.registerQueue({ name: DEFERRED_RECOGNITION_QUEUE }),
+    BullModule.registerQueue({ name: RECURRING_JOURNALS_QUEUE }),
   ],
   controllers: [
     AccountingController,
     JournalEntriesController,
+    RecurringJournalsController,
     AccountingReportsController,
     AccountingOpeningBalancesController,
     LedgerHealthController,
@@ -122,6 +127,9 @@ import { YearEndService } from './periods/year-end.service';
   ],
   providers: [
     BudgetsService,
+    RecurringJournalsService,
+    RecurringJournalsScheduler,
+    RecurringJournalsProcessor,
     PaymentEntryService,
     TermsService,
     CollectionsService,

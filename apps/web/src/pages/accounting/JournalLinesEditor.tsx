@@ -1,0 +1,236 @@
+import { useMemo } from 'react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import type { GlAccount } from '@/hooks/accounting/use-accounting-status';
+import { accountNeedsShop, accountParty, formatAmount, type JournalEntryType, type JournalLineInput, lineTotals, type PartyType } from '@/hooks/accounting/use-journal-entries';
+import { useCustomers } from '@/hooks/use-customers';
+import { useShops } from '@/hooks/use-shops';
+import { useSuppliers } from '@/hooks/use-suppliers';
+
+export const ENTRY_TYPES: { value: JournalEntryType; label: string }[] = [
+  { value: 'JOURNAL', label: 'Journal' },
+  { value: 'CONTRA', label: 'Contra (cash and bank)' },
+  { value: 'OPENING', label: 'Opening' },
+  { value: 'BANK', label: 'Bank' },
+  { value: 'CASH', label: 'Cash' },
+  { value: 'CREDIT_NOTE', label: 'Credit note' },
+  { value: 'DEBIT_NOTE', label: 'Debit note' },
+  { value: 'DEPRECIATION', label: 'Depreciation' },
+  { value: 'WRITE_OFF', label: 'Write-off' },
+];
+
+export const journalSelectClass =
+  'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50';
+
+/** A journal line as typed: amounts as text. */
+export type LineDraft = { key: number; accountId: string; shopId: string; partyId: string; debit: string; credit: string; remarks: string };
+let nextKey = 1;
+export const emptyLine = (): LineDraft => ({ key: nextKey++, accountId: '', shopId: '', partyId: '', debit: '', credit: '', remarks: '' });
+
+/** Lines to edit from saved ones (a journal's items, a recurring journal's lines); two blank lines when there are none. */
+export function lineDraftsFrom(
+  items: { accountId: string; shopId: string | null; partyId: string | null; debit: string; credit: string; remarks: string | null }[] | undefined,
+): LineDraft[] {
+  const amount = (v: string) => (Number(v) === 0 ? '' : String(Number(v)));
+  return items?.length
+    ? items.map((item) => ({
+        key: nextKey++,
+        accountId: item.accountId,
+        shopId: item.shopId ?? '',
+        partyId: item.partyId ?? '',
+        debit: amount(item.debit),
+        credit: amount(item.credit),
+        remarks: item.remarks ?? '',
+      }))
+    : [emptyLine(), emptyLine()];
+}
+
+export const accountLabel = (account: GlAccount | undefined) => (account ? `${account.code} · ${account.name}` : 'Unknown account');
+
+/** The lines to send: blank ones dropped, a party only on receivable and payable lines. */
+export function toLineInputs(lines: LineDraft[], byId: Map<string, GlAccount>): JournalLineInput[] {
+  return lines
+    .filter((line) => line.accountId || Number(line.debit) || Number(line.credit))
+    .map((line) => {
+      const party: PartyType | null = accountParty(byId.get(line.accountId));
+      return {
+        accountId: line.accountId,
+        debit: Number(line.debit) || 0,
+        credit: Number(line.credit) || 0,
+        shopId: line.shopId || undefined,
+        partyType: party && line.partyId ? party : undefined,
+        partyId: party && line.partyId ? line.partyId : undefined,
+        remarks: line.remarks.trim() || undefined,
+      };
+    });
+}
+
+/** A message for the first thing that stops the lines being saved (as the ledger would refuse them), or null. */
+export function linesProblem(lines: LineDraft[], byId: Map<string, GlAccount>): string | null {
+  const inputs = toLineInputs(lines, byId);
+  if (inputs.length < 2) return 'An entry needs at least two lines.';
+  for (const [index, line] of inputs.entries()) {
+    const at = `Line ${index + 1}`;
+    const account = byId.get(line.accountId);
+    if (!account) return `${at}: choose an account.`;
+    if ((line.debit ?? 0) > 0 && (line.credit ?? 0) > 0) return `${at}: enter a debit or a credit, not both.`;
+    if (!line.debit && !line.credit) return `${at}: enter an amount.`;
+    if (accountNeedsShop(account) && !line.shopId) return `${at}: ${account.name} needs a shop.`;
+    const party = accountParty(account);
+    if (party && !line.partyId) return `${at}: ${account.name} needs a ${party === 'CUSTOMER' ? 'customer' : 'supplier'}.`;
+  }
+  const totals = lineTotals(lines);
+  if (!totals.balanced) return `Debits and credits differ by ${formatAmount(Math.abs(totals.difference))}.`;
+  return null;
+}
+
+/**
+ * The lines of a journal (account, shop, customer or supplier, debit, credit, remarks) with their totals; used by the
+ * journal entry and recurring journal forms.
+ */
+export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineDraft[]; onChange: (lines: LineDraft[]) => void; accounts: GlAccount[] }) {
+  const { data: shops } = useShops();
+  const { data: customers } = useCustomers(undefined, { fetchAll: true });
+  const { data: suppliers } = useSuppliers();
+  const byId = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
+  const postable = useMemo(
+    () => accounts.filter((a) => !a.isGroup && a.isActive && !a.isFrozen).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true })),
+    [accounts],
+  );
+  const totals = lineTotals(lines);
+  const setLine = (key: number, patch: Partial<LineDraft>) => onChange(lines.map((line) => (line.key === key ? { ...line, ...patch } : line)));
+
+  return (
+    <div className="overflow-x-auto rounded-xl border border-border bg-card">
+      <table className="w-full min-w-[56rem] text-sm">
+        <thead className="border-b border-border text-left text-xs text-muted-foreground">
+          <tr>
+            <th className="w-8 px-3 py-2 font-medium">#</th>
+            <th className="px-3 py-2 font-medium">Account</th>
+            <th className="w-44 px-3 py-2 font-medium">Shop</th>
+            <th className="w-48 px-3 py-2 font-medium">Customer / supplier</th>
+            <th className="w-32 px-3 py-2 text-right font-medium">Debit</th>
+            <th className="w-32 px-3 py-2 text-right font-medium">Credit</th>
+            <th className="w-10 px-3 py-2">
+              <span className="sr-only">Remove</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {lines.map((line, index) => {
+            const account = byId.get(line.accountId);
+            const party = accountParty(account);
+            const shopRequired = accountNeedsShop(account);
+            const parties = party === 'CUSTOMER' ? (customers ?? []).map((c) => ({ id: c.id, name: c.customerName })) : (suppliers ?? []).map((s) => ({ id: s.id, name: s.supplierName }));
+            return (
+              <tr key={line.key} className="border-b border-border/60 align-top last:border-0">
+                <td className="px-3 py-2 pt-4 text-xs text-muted-foreground">{index + 1}</td>
+                <td className="px-3 py-2">
+                  <select aria-label={`Line ${index + 1} account`} className={journalSelectClass} value={line.accountId} onChange={(e) => setLine(line.key, { accountId: e.target.value, partyId: '' })}>
+                    <option value="">Choose an account…</option>
+                    {line.accountId && !postable.some((a) => a.id === line.accountId) ? <option value={line.accountId}>{accountLabel(account)}</option> : null}
+                    {postable.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {accountLabel(a)}
+                      </option>
+                    ))}
+                  </select>
+                  <Input
+                    aria-label={`Line ${index + 1} remarks`}
+                    className="mt-1 h-8 text-xs"
+                    placeholder="Line remarks"
+                    maxLength={300}
+                    value={line.remarks}
+                    onChange={(e) => setLine(line.key, { remarks: e.target.value })}
+                  />
+                </td>
+                <td className="px-3 py-2">
+                  <select aria-label={`Line ${index + 1} shop`} className={journalSelectClass} value={line.shopId} onChange={(e) => setLine(line.key, { shopId: e.target.value })}>
+                    <option value="">{shopRequired ? 'Choose a shop…' : 'No shop'}</option>
+                    {(shops ?? []).map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.shopName}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+                <td className="px-3 py-2">
+                  {party ? (
+                    <select
+                      aria-label={`Line ${index + 1} ${party === 'CUSTOMER' ? 'customer' : 'supplier'}`}
+                      className={journalSelectClass}
+                      value={line.partyId}
+                      onChange={(e) => setLine(line.key, { partyId: e.target.value })}
+                    >
+                      <option value="">{party === 'CUSTOMER' ? 'Choose a customer…' : 'Choose a supplier…'}</option>
+                      {parties.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="block pt-2 text-xs text-muted-foreground">—</span>
+                  )}
+                </td>
+                <td className="px-3 py-2">
+                  <Input
+                    aria-label={`Line ${index + 1} debit`}
+                    inputMode="decimal"
+                    className="text-right tabular-nums"
+                    value={line.debit}
+                    onChange={(e) => setLine(line.key, { debit: e.target.value.replace(/[^\d.]/g, ''), credit: e.target.value ? '' : line.credit })}
+                  />
+                </td>
+                <td className="px-3 py-2">
+                  <Input
+                    aria-label={`Line ${index + 1} credit`}
+                    inputMode="decimal"
+                    className="text-right tabular-nums"
+                    value={line.credit}
+                    onChange={(e) => setLine(line.key, { credit: e.target.value.replace(/[^\d.]/g, ''), debit: e.target.value ? '' : line.debit })}
+                  />
+                </td>
+                <td className="px-3 py-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Remove line ${index + 1}`}
+                    disabled={lines.length <= 2}
+                    onClick={() => onChange(lines.filter((l) => l.key !== line.key))}
+                  >
+                    ×
+                  </Button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot className="border-t border-border bg-muted/30 text-sm">
+          <tr>
+            <td colSpan={4} className="px-3 py-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => onChange([...lines, emptyLine()])}>
+                Add line
+              </Button>
+            </td>
+            <td className="px-3 py-2 text-right font-semibold tabular-nums" data-testid="journal-total-debit">
+              {formatAmount(totals.debit)}
+            </td>
+            <td className="px-3 py-2 text-right font-semibold tabular-nums" data-testid="journal-total-credit">
+              {formatAmount(totals.credit)}
+            </td>
+            <td />
+          </tr>
+          {totals.difference !== 0 ? (
+            <tr>
+              <td colSpan={7} className="px-3 pb-2 text-right text-xs text-destructive" data-testid="journal-difference">
+                Out of balance by {formatAmount(Math.abs(totals.difference))}
+              </td>
+            </tr>
+          ) : null}
+        </tfoot>
+      </table>
+    </div>
+  );
+}

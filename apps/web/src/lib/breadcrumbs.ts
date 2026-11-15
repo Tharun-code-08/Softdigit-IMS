@@ -319,6 +319,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Manual postings to the ledger.',
   },
   {
+    path: '/accounting/recurring-journals',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Journal entries', href: '/accounting/journals' }, { label: 'Recurring journals' }],
+    subtitle: () => 'Journals made again on a schedule, every night as their dates come.',
+  },
+  {
     path: '/accounting/reports/trial-balance',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Trial balance' }],
     subtitle: () => 'Opening, movement and closing balance of every account.',
