@@ -169,6 +169,14 @@ export function AccountingHomePage() {
                 <p className="font-semibold">Bank clearance summary</p>
                 <p className="text-sm text-muted-foreground">Postings on a bank account and when the bank cleared them</p>
               </Link>
+              <Link to="/accounting/banking/cheques" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Cheque printing</p>
+                <p className="text-sm text-muted-foreground">Lay out each bank's cheque once; print cheques for payments</p>
+              </Link>
+              <Link to="/accounting/banking/guarantees" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Bank guarantees</p>
+                <p className="text-sm text-muted-foreground">Guarantees given and received; what expires soon</p>
+              </Link>
               <Link to="/accounting/gst" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                 <p className="font-semibold">GST setup</p>
                 <p className="text-sm text-muted-foreground">GSTINs, rates and HSN codes, tax rules</p>

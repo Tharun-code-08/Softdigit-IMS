@@ -559,6 +559,8 @@ model Company {
   bankTransactions            BankTransaction[]
   bankReconciliationMatches   BankReconciliationMatch[]
   bankMatchingRules           BankMatchingRule[]
+  chequePrintTemplates        ChequePrintTemplate[]
+  bankGuarantees              BankGuarantee[]
 }
 
 model TenantUsageSnapshot {
@@ -7104,6 +7106,8 @@ model CompanyBankAccount {
   transactions BankTransaction[]
   matches      BankReconciliationMatch[]
   rules        BankMatchingRule[]
+  chequeTemplates ChequePrintTemplate[]
+  guarantees   BankGuarantee[]
 
   @@unique([companyId, accountNumber])
   @@map("company_bank_accounts")
@@ -7264,6 +7268,107 @@ model BankMatchingRule {
 
   @@index([companyId, isActive])
   @@map("bank_matching_rules")
+}
+
+enum ChequeDateStyle {
+  /// DDMMYYYY, one digit per box, as CTS-2010 cheques print the date.
+  BOXES
+  /// 15/11/2026 in one piece.
+  TEXT
+}
+
+enum ChequePaper {
+  /// A page the size of the cheque leaf.
+  CHEQUE
+  /// An A4 page with the cheque at its top-left corner (moved by the offsets).
+  A4
+}
+
+/// Where a bank's cheque leaf takes each field, for printing cheques (accounting roadmap slice 5.2c). Positions are in
+/// millimetres from the leaf's top-left corner; the offsets move everything, to suit a printer.
+model ChequePrintTemplate {
+  id                 String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId          String          @map("company_id") @db.Uuid
+  /// The bank account whose cheques it prints (its number can be printed); null for any.
+  bankAccountId      String?         @map("bank_account_id") @db.Uuid
+  name               String          @db.VarChar(100)
+  paper              ChequePaper     @default(CHEQUE)
+  widthMm            Decimal         @default(202) @map("width_mm") @db.Decimal(6, 1)
+  heightMm           Decimal         @default(92) @map("height_mm") @db.Decimal(6, 1)
+  offsetXMm          Decimal         @default(0) @map("offset_x_mm") @db.Decimal(5, 1)
+  offsetYMm          Decimal         @default(0) @map("offset_y_mm") @db.Decimal(5, 1)
+  fontSizePt         Int             @default(11) @map("font_size_pt")
+  dateStyle          ChequeDateStyle @default(BOXES) @map("date_style")
+  acPayee            Boolean         @default(true) @map("ac_payee")
+  printAccountNumber Boolean         @default(false) @map("print_account_number")
+  signatoryText      String?         @map("signatory_text") @db.VarChar(100)
+  /// { date: {x, y, spacing}, payee: {x, y, width}, amountWords: {x, y, width, lineHeight}, amountFigures, accountNumber, signatory, acPayee: {x, y} }
+  layout             Json
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById        String?         @map("created_by") @db.Uuid
+
+  company     Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bankAccount CompanyBankAccount? @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@map("cheque_print_templates")
+}
+
+enum BankGuaranteeKind {
+  /// Issued by our bank on our behalf, for someone else (a customer, a supplier, a tender).
+  GIVEN
+  /// Issued by someone's bank in our favour.
+  RECEIVED
+}
+
+enum BankGuaranteeStatus {
+  ACTIVE
+  /// Returned or discharged.
+  RELEASED
+  /// Claimed by the beneficiary.
+  INVOKED
+  CANCELLED
+}
+
+/// The bank guarantee register (accounting roadmap slice 5.2c): guarantees given and received, their validity, claim
+/// period and margin money. A register only: margin money and charges are recorded as journals.
+model BankGuarantee {
+  id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId          String              @map("company_id") @db.Uuid
+  kind               BankGuaranteeKind
+  guaranteeNumber    String              @map("guarantee_number") @db.VarChar(50)
+  /// Given: our bank account it was issued against.
+  bankAccountId      String?             @map("bank_account_id") @db.Uuid
+  /// The issuing bank.
+  bankName           String              @map("bank_name") @db.VarChar(100)
+  branch             String?             @db.VarChar(100)
+  /// The customer or supplier it concerns, when it is one.
+  partyType          GlPartyType?        @map("party_type")
+  partyId            String?             @map("party_id") @db.Uuid
+  beneficiary        String              @db.VarChar(150)
+  purpose            String?             @db.VarChar(300)
+  amount             Decimal             @db.Decimal(16, 2)
+  issueDate          DateTime            @map("issue_date") @db.Date
+  expiryDate         DateTime            @map("expiry_date") @db.Date
+  /// The last day a claim can be made, when the guarantee gives a claim period after expiry.
+  claimExpiryDate    DateTime?           @map("claim_expiry_date") @db.Date
+  marginMoney        Decimal             @default(0) @map("margin_money") @db.Decimal(16, 2)
+  charges            Decimal             @default(0) @db.Decimal(16, 2)
+  fixedDepositNumber String?             @map("fixed_deposit_number") @db.VarChar(50)
+  status             BankGuaranteeStatus @default(ACTIVE)
+  closedOn           DateTime?           @map("closed_on") @db.Date
+  notes              String?             @db.VarChar(1000)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById        String?             @map("created_by") @db.Uuid
+
+  company     Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bankAccount CompanyBankAccount? @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, kind, guaranteeNumber])
+  @@index([companyId, status, expiryDate])
+  @@map("bank_guarantees")
 }
 
 /// A taxpayer's details as the GST portal last reported them (accounting roadmap slice 4.5c), one row per GSTIN.

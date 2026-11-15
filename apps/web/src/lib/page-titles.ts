@@ -98,6 +98,8 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/accounting/banking/reconcile': { page: 'Bank Reconciliation', module: 'Accounting' },
   '/accounting/banking/rules': { page: 'Bank Rules', module: 'Accounting' },
   '/accounting/reports/bank-clearance': { page: 'Bank Clearance Summary', module: 'Accounting' },
+  '/accounting/banking/cheques': { page: 'Cheque Printing', module: 'Accounting' },
+  '/accounting/banking/guarantees': { page: 'Bank Guarantees', module: 'Accounting' },
   '/accounting/gst': { page: 'GST Setup', module: 'Accounting' },
   '/accounting/reports/party-balances': { page: 'Party Balances', module: 'Accounting' },
   '/accounting/reports/party-ledger': { page: 'Party Ledger', module: 'Accounting' },

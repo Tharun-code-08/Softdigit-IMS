@@ -56,6 +56,8 @@ const BankAccountsPage = lazyPage(() => import('@/pages/accounting/BankAccountsP
 const BankReconciliationPage = lazyPage(() => import('@/pages/accounting/BankReconciliationPage'), 'BankReconciliationPage');
 const BankRulesPage = lazyPage(() => import('@/pages/accounting/BankRulesPage'), 'BankRulesPage');
 const BankClearancePage = lazyPage(() => import('@/pages/accounting/BankClearancePage'), 'BankClearancePage');
+const ChequesPage = lazyPage(() => import('@/pages/accounting/ChequesPage'), 'ChequesPage');
+const BankGuaranteesPage = lazyPage(() => import('@/pages/accounting/BankGuaranteesPage'), 'BankGuaranteesPage');
 const PartyBalancesPage = lazyPage(() => import('@/pages/accounting/PartyBalancesPage'), 'PartyBalancesPage');
 const PartyLedgerPage = lazyPage(() => import('@/pages/accounting/PartyLedgerPage'), 'PartyLedgerPage');
 const ModesOfPaymentPage = lazyPage(() => import('@/pages/accounting/ModesOfPaymentPage'), 'ModesOfPaymentPage');
@@ -570,6 +572,8 @@ export function AppRoutes() {
           <Route path="/accounting/banking/reconcile" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><BankReconciliationPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/banking/rules" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><BankRulesPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/reports/bank-clearance" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><BankClearancePage /></TrialFeatureGate></Protected>} />
+          <Route path="/accounting/banking/cheques" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><ChequesPage /></TrialFeatureGate></Protected>} />
+          <Route path="/accounting/banking/guarantees" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><BankGuaranteesPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/gst/registers" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><GstRegistersPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/tds" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><TdsSetupPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/tds/report" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><TdsReportPage /></TrialFeatureGate></Protected>} />

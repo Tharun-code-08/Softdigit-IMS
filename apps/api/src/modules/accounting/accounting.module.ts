@@ -58,6 +58,10 @@ import { BankReconciliationService } from './banking/bank-reconciliation.service
 import { BANK_AUTO_MATCH_QUEUE, BankAutoMatchProcessor, BankAutoMatchScheduler } from './banking/bank-auto-match.jobs';
 import { BankRulesController } from './banking/bank-rules.controller';
 import { BankRulesService } from './banking/bank-rules.service';
+import { BankGuaranteesController } from './banking/bank-guarantees.controller';
+import { BankGuaranteesService } from './banking/bank-guarantees.service';
+import { ChequePrintService } from './banking/cheque-print.service';
+import { ChequesController } from './banking/cheques.controller';
 
 /**
  * Accounting: chart of accounts, journals, the general ledger and financial
@@ -97,6 +101,8 @@ import { BankRulesService } from './banking/bank-rules.service';
     BankAccountsController,
     BankReconciliationController,
     BankRulesController,
+    ChequesController,
+    BankGuaranteesController,
   ],
   providers: [
     PaymentEntryService,
@@ -112,6 +118,8 @@ import { BankRulesService } from './banking/bank-rules.service';
     BankAccountsService,
     BankReconciliationService,
     BankRulesService,
+    ChequePrintService,
+    BankGuaranteesService,
     BankAutoMatchScheduler,
     BankAutoMatchProcessor,
     EinvoiceRequestedConsumer,

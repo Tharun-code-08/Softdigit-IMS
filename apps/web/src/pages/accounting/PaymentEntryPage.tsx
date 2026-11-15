@@ -32,6 +32,7 @@ export function PaymentEntryPage() {
   const { id } = useParams<{ id: string }>();
   const { data: entry, isLoading, isError } = usePaymentEntry(id);
   const canPost = hasPermission(useAuthStore((s) => s.user), 'accounting:post');
+  const canBank = hasPermission(useAuthStore((s) => s.user), 'accounting:bank');
 
   if (isError) {
     return (
@@ -50,6 +51,11 @@ export function PaymentEntryPage() {
         <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', PAYMENT_STATUS_CLASS[entry.status])} data-testid="payment-status">
           {PAYMENT_STATUS_LABEL[entry.status]}
         </span>
+        {posted && !receiving && canBank ? (
+          <Button asChild size="sm" variant="outline">
+            <Link to={`/accounting/banking/cheques?entry=${entry.id}`}>Print cheque</Link>
+          </Button>
+        ) : null}
       </PageHeader>
 
       {entry.status === 'REJECTED' && entry.rejectionReason ? <p className="mb-4 text-sm text-muted-foreground">Rejected: {entry.rejectionReason}</p> : null}

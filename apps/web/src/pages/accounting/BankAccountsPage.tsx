@@ -60,6 +60,12 @@ export function BankAccountsPage() {
             <Link to={selected ? `/accounting/banking/reconcile?account=${selected.id}` : '/accounting/banking/reconcile'}>Reconcile</Link>
           </Button>
         ) : null}
+        <Button asChild variant="outline">
+          <Link to="/accounting/banking/cheques">Cheques</Link>
+        </Button>
+        <Button asChild variant="outline">
+          <Link to="/accounting/banking/guarantees">Guarantees</Link>
+        </Button>
       </PageHeader>
       {isLoading ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
