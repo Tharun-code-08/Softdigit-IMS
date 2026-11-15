@@ -49,6 +49,7 @@ const AgingPage = lazyPage(() => import('@/pages/accounting/AgingPage'), 'AgingP
 const CollectionsPage = lazyPage(() => import('@/pages/accounting/CollectionsPage'), 'CollectionsPage');
 const PaymentOrdersPage = lazyPage(() => import('@/pages/accounting/PaymentOrdersPage'), 'PaymentOrdersPage');
 const GstSetupPage = lazyPage(() => import('@/pages/accounting/GstSetupPage'), 'GstSetupPage');
+const GstRegistersPage = lazyPage(() => import('@/pages/accounting/GstRegistersPage'), 'GstRegistersPage');
 const TdsSetupPage = lazyPage(() => import('@/pages/accounting/TdsSetupPage'), 'TdsSetupPage');
 const TdsReportPage = lazyPage(() => import('@/pages/accounting/TdsReportPage'), 'TdsReportPage');
 const PartyBalancesPage = lazyPage(() => import('@/pages/accounting/PartyBalancesPage'), 'PartyBalancesPage');
@@ -561,6 +562,7 @@ export function AppRoutes() {
           <Route path="/accounting/collections" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><CollectionsPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/payment-orders" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PaymentOrdersPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/gst" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><GstSetupPage /></TrialFeatureGate></Protected>} />
+          <Route path="/accounting/gst/registers" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><GstRegistersPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/tds" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><TdsSetupPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/tds/report" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><TdsReportPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/reports/party-balances" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PartyBalancesPage /></TrialFeatureGate></Protected>} />

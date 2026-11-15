@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
@@ -50,6 +51,9 @@ export function GstSetupPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="GST setup" description="Your GSTINs, the rates and HSN codes, and the rules that decide how documents are taxed">
+        <Button variant="outline" asChild>
+          <Link to="/accounting/gst/registers">GST registers</Link>
+        </Button>
         {canEdit ? (
           <Button variant="outline" onClick={onSeed} disabled={seed.isPending}>
             {seed.isPending ? 'Setting up…' : 'Add missing defaults'}
