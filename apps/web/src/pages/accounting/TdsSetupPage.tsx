@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
@@ -37,8 +38,11 @@ export function TdsSetupPage() {
     <div className="space-y-6">
       <PageHeader
         title="TDS"
-        description="The sections TDS is deducted under on supplier bills: rates, thresholds and the TDS Payable account. Give a supplier its section (and PAN) on the supplier form."
+        description="The sections TDS is deducted under on supplier bills and advances: rates, thresholds and the TDS Payable account. Give a supplier its section (and PAN) on the supplier form."
       >
+        <Button variant="outline" asChild>
+          <Link to="/accounting/tds/report">TDS computation</Link>
+        </Button>
         {canEdit ? (
           <Button variant="outline" onClick={onSeed} disabled={seed.isPending}>
             {seed.isPending ? 'Adding…' : 'Add standard sections'}

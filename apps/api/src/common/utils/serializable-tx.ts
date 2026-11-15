@@ -1,10 +1,18 @@
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../prisma/prisma.service';
 
+/**
+ * A write conflict or deadlock (Postgres 40001 / 40P01), safe to retry: Prisma's P2034, or the driver adapter's
+ * TransactionWriteConflict, which is how a conflict found when the transaction commits reaches us.
+ */
+export function isWriteConflict(error: unknown): boolean {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) return error.code === 'P2034';
+  const e = error as { name?: unknown; cause?: { kind?: unknown } } | null | undefined;
+  return e?.name === 'DriverAdapterError' && e.cause?.kind === 'TransactionWriteConflict';
+}
+
 function isRetryableSerializationError(error: unknown): boolean {
-  if (error instanceof Prisma.PrismaClientKnownRequestError) {
-    if (error.code === 'P2034') return true;
-  }
+  if (isWriteConflict(error)) return true;
   const message = error instanceof Error ? error.message : String(error);
   return message.includes('40001') || message.toLowerCase().includes('serialization');
 }

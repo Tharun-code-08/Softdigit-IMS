@@ -5,7 +5,9 @@ import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../../commo
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { assertBooksSetUp } from '../core/books-guards';
+import { AccountingReportsService } from '../reports/accounting-reports.service';
 import { computeTds, STANDARD_TDS_SECTIONS, supplierPan } from './tds';
+import { panKind, summarizeTds, tdsReportCsv, type TdsReportRow, type TdsReportSection } from './tds-report';
 
 const ZERO = new Prisma.Decimal(0);
 
@@ -218,13 +220,140 @@ export async function assertAdvanceTdsUnused(tx: Prisma.TransactionClient, entry
   }
 }
 
-/** TDS masters: the sections deducted under, and suppliers' lower deduction certificates. */
+export type TdsReport = {
+  period: { from: string; to: string };
+  rows: TdsReportRow[];
+  sections: TdsReportSection[];
+  totals: { documents: number; taxable: string; tds: string };
+  /** The TDS Payable accounts over the period: credits are TDS deducted, debits TDS paid over (or reversed). */
+  payable: { accounts: { id: string; code: string; name: string }[]; opening: string; credited: string; debited: string; closing: string };
+};
+
+/** TDS masters (the sections deducted under, suppliers' lower deduction certificates) and the TDS computation report. */
 @Injectable()
 export class TdsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly reports: AccountingReportsService,
   ) {}
+
+  /**
+   * TDS computation: every live bill and posted advance under a TDS section in the period (by default the fiscal
+   * year to date), with what it paid or credited, what its TDS was worked out on and the TDS, totalled per section
+   * and supplier; and the TDS Payable accounts' movement, to see what is still to be paid over.
+   */
+  async report(companyId: string, query: { from?: string; to?: string; sectionId?: string; supplierId?: string }): Promise<TdsReport> {
+    const { from, to } = await this.reports.range(companyId, query.from, query.to);
+    const section = query.sectionId ?? { not: null };
+    const [bills, advances, sections] = await Promise.all([
+      this.prisma.supplierBillHeader.findMany({
+        where: { shop: { companyId }, status: { not: SupplierBillStatus.VOID }, billDate: { gte: from, lte: to }, tdsSectionId: section, ...(query.supplierId ? { supplierId: query.supplierId } : {}) },
+        select: { id: true, billNumber: true, supplierInvoiceNumber: true, billDate: true, supplierId: true, tdsSectionId: true, tdsCertificateId: true, tdsBase: true, tdsAdvanceBase: true, tdsRate: true, tdsAmount: true },
+        orderBy: [{ billDate: 'asc' }, { createdAt: 'asc' }],
+        take: 5000,
+      }),
+      this.prisma.paymentEntry.findMany({
+        where: {
+          companyId,
+          paymentType: PaymentEntryType.PAY,
+          status: PaymentEntryStatus.SUBMITTED,
+          postingDate: { gte: from, lte: to },
+          tdsSectionId: section,
+          ...(query.supplierId ? { partyId: query.supplierId } : {}),
+        },
+        select: { id: true, entryNumber: true, reference: true, postingDate: true, partyId: true, tdsSectionId: true, tdsCertificateId: true, tdsBase: true, tdsRate: true, tdsAmount: true },
+        orderBy: [{ postingDate: 'asc' }, { createdAt: 'asc' }],
+        take: 5000,
+      }),
+      this.prisma.tdsSection.findMany({ where: { companyId }, select: { id: true, code: true, name: true, accountId: true } }),
+    ]);
+    const supplierIds = [...new Set([...bills.map((b) => b.supplierId), ...advances.map((a) => a.partyId)])];
+    const certificateIds = [...new Set([...bills, ...advances].map((d) => d.tdsCertificateId).filter((id): id is string => Boolean(id)))];
+    const [suppliers, certificates] = await Promise.all([
+      supplierIds.length ? this.prisma.supplier.findMany({ where: { id: { in: supplierIds } }, select: { id: true, supplierName: true, vatNumber: true, taxId: true } }) : [],
+      certificateIds.length ? this.prisma.lowerDeductionCertificate.findMany({ where: { id: { in: certificateIds } }, select: { id: true, certificateNumber: true } }) : [],
+    ]);
+    const supplierOf = new Map(suppliers.map((s) => [s.id, { name: s.supplierName, pan: supplierPan(s) }]));
+    const sectionOf = new Map(sections.map((s) => [s.id, s]));
+    const certificateOf = new Map(certificates.map((c) => [c.id, c.certificateNumber]));
+    const row = (d: {
+      type: 'BILL' | 'ADVANCE';
+      id: string;
+      number: string;
+      reference: string | null;
+      date: Date;
+      supplierId: string;
+      sectionId: string | null;
+      certificateId: string | null;
+      base: Prisma.Decimal;
+      advanceBase: Prisma.Decimal;
+      rate: Prisma.Decimal;
+      tds: Prisma.Decimal;
+    }): TdsReportRow => {
+      const supplier = supplierOf.get(d.supplierId);
+      const pan = supplier?.pan ?? null;
+      return {
+        date: d.date.toISOString().slice(0, 10),
+        documentType: d.type,
+        documentId: d.id,
+        documentNumber: d.number,
+        reference: d.reference,
+        supplierId: d.supplierId,
+        supplierName: supplier?.name ?? 'Unknown',
+        pan,
+        panKind: panKind(pan),
+        sectionId: d.sectionId!,
+        sectionCode: sectionOf.get(d.sectionId!)?.code ?? '',
+        amount: d.base.toFixed(2),
+        taxedOnAdvance: d.advanceBase.toFixed(2),
+        taxable: d.base.sub(d.advanceBase).toFixed(2),
+        rate: d.rate.toString(),
+        tds: d.tds.toFixed(2),
+        certificateNumber: d.certificateId ? (certificateOf.get(d.certificateId) ?? null) : null,
+      };
+    };
+    const rows = [
+      ...bills.map((b) =>
+        row({ type: 'BILL', id: b.id, number: b.billNumber, reference: b.supplierInvoiceNumber, date: b.billDate, supplierId: b.supplierId, sectionId: b.tdsSectionId, certificateId: b.tdsCertificateId, base: b.tdsBase, advanceBase: b.tdsAdvanceBase, rate: b.tdsRate, tds: b.tdsAmount }),
+      ),
+      ...advances.map((a) =>
+        row({ type: 'ADVANCE', id: a.id, number: a.entryNumber, reference: a.reference, date: a.postingDate, supplierId: a.partyId, sectionId: a.tdsSectionId, certificateId: a.tdsCertificateId, base: a.tdsBase, advanceBase: ZERO, rate: a.tdsRate, tds: a.tdsAmount }),
+      ),
+    ].sort((a, b) => a.date.localeCompare(b.date) || a.documentNumber.localeCompare(b.documentNumber));
+    const summary = summarizeTds(rows, new Map(sections.map((s) => [s.id, s.name])));
+
+    // The TDS Payable accounts: the default one and any a section posts to instead.
+    const accountIds = [...new Set(sections.map((s) => s.accountId).filter((id): id is string => Boolean(id)))];
+    const accounts = await this.prisma.glAccount.findMany({
+      where: { companyId, OR: [{ templateKey: 'tds_payable' }, ...(accountIds.length ? [{ id: { in: accountIds } }] : [])] },
+      select: { id: true, code: true, name: true },
+      orderBy: { code: 'asc' },
+    });
+    const ids = accounts.map((a) => a.id);
+    const [before, during] = ids.length
+      ? await Promise.all([
+          this.prisma.glEntry.aggregate({ where: { companyId, accountId: { in: ids }, postingDate: { lt: from } }, _sum: { debit: true, credit: true } }),
+          this.prisma.glEntry.aggregate({ where: { companyId, accountId: { in: ids }, postingDate: { gte: from, lte: to } }, _sum: { debit: true, credit: true } }),
+        ])
+      : [null, null];
+    const opening = (before?._sum.credit ?? ZERO).sub(before?._sum.debit ?? ZERO);
+    const credited = during?._sum.credit ?? ZERO;
+    const debited = during?._sum.debit ?? ZERO;
+    return {
+      period: { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) },
+      rows,
+      sections: summary.sections,
+      totals: summary.totals,
+      payable: { accounts, opening: opening.toFixed(2), credited: credited.toFixed(2), debited: debited.toFixed(2), closing: opening.add(credited).sub(debited).toFixed(2) },
+    };
+  }
+
+  /** The TDS computation report's rows as a CSV file. */
+  async reportCsv(companyId: string, query: { from?: string; to?: string; sectionId?: string; supplierId?: string }): Promise<{ filename: string; content: string }> {
+    const report = await this.report(companyId, query);
+    return { filename: `tds-${report.period.from}-to-${report.period.to}.csv`, content: tdsReportCsv(report.rows) };
+  }
 
   async overview(companyId: string) {
     const [sections, certificates] = await Promise.all([

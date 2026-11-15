@@ -12,6 +12,7 @@ import { RequestContextStore } from '../context/request-context';
 import { InsufficientStockException } from '../exceptions/domain.exceptions';
 import { captureServerError } from '../observability/sentry';
 import { redactUrl } from '../utils/redact-url';
+import { isWriteConflict } from '../utils/serializable-tx';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -387,6 +388,18 @@ export class AllExceptionsFilter implements ExceptionFilter {
         error: {
           code: 'DATABASE_UNAVAILABLE',
           message: 'Cannot reach the database. Check DATABASE_URL and that PostgreSQL is running.',
+          requestId,
+        },
+      });
+    }
+
+    // A write conflict the driver adapter reports at commit (Postgres 40001 / 40P01): like P2034, safe to retry.
+    if (isWriteConflict(exception)) {
+      return response.status(409).json({
+        success: false,
+        error: {
+          code: 'TRANSACTION_CONFLICT',
+          message: 'The record was changed by another request. Please retry.',
           requestId,
         },
       });

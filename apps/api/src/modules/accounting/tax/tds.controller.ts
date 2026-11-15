@@ -1,6 +1,7 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags, PartialType } from '@nestjs/swagger';
 import { IsBoolean, IsDateString, IsIn, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
+import type { Response } from 'express';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
@@ -132,7 +133,29 @@ export class TdsPreviewDto {
   kind?: 'advance' | 'bill';
 }
 
-/** TDS masters: reading needs accounting:read; changing them needs accounting:tax. */
+export class TdsReportQueryDto {
+  @ApiPropertyOptional({ example: '2026-04-01', description: 'Defaults to the start of the fiscal year' })
+  @IsOptional()
+  @IsDateString()
+  from?: string;
+
+  @ApiPropertyOptional({ example: '2026-06-30', description: 'Defaults to today' })
+  @IsOptional()
+  @IsDateString()
+  to?: string;
+
+  @ApiPropertyOptional({ description: 'One section only' })
+  @IsOptional()
+  @IsUUID()
+  sectionId?: string;
+
+  @ApiPropertyOptional({ description: 'One supplier only' })
+  @IsOptional()
+  @IsUUID()
+  supplierId?: string;
+}
+
+/** TDS masters: reading needs accounting:read; changing them needs accounting:tax. The computation report needs accounting:report. */
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
@@ -145,6 +168,22 @@ export class TdsController {
   @ApiOperation({ summary: "The TDS sections, and suppliers' lower deduction certificates with how much of each is used" })
   overview(@CurrentUser() user: RequestUser) {
     return this.tds.overview(requireCompanyId(user));
+  }
+
+  @RequirePermission('accounting:report')
+  @Get('report')
+  @ApiOperation({ summary: 'TDS computation: bills and advances under each section in a period, per section and supplier, and TDS Payable' })
+  report(@CurrentUser() user: RequestUser, @Query() query: TdsReportQueryDto) {
+    return this.tds.report(requireCompanyId(user), query);
+  }
+
+  @RequirePermission('accounting:report')
+  @Get('report/csv')
+  @ApiOperation({ summary: "The TDS computation report's rows as CSV" })
+  async reportCsv(@CurrentUser() user: RequestUser, @Query() query: TdsReportQueryDto, @Res() res: Response) {
+    const file = await this.tds.reportCsv(requireCompanyId(user), query);
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${file.filename}"` });
+    res.send(file.content);
   }
 
   @RequirePermission('accounting:read')
