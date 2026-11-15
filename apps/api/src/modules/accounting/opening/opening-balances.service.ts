@@ -281,10 +281,10 @@ export class OpeningBalancesService {
         WHERE s.company_id = ${companyId}::uuid AND cn.status IN ('ISSUED', 'APPLIED') AND cn.amount - cn.applied_amount > 0
         GROUP BY cn.shop_id, cn.customer_id, c.customer_name`),
       db.$queryRaw<{ shop_id: string; supplier_id: string; name: string; open: Prisma.Decimal; n: bigint }[]>(Prisma.sql`
-        SELECT b.shop_id, b.supplier_id, sp.supplier_name AS name, sum(b.total_value - b.paid_value - b.debited_value) AS open, count(*)::bigint AS n
+        SELECT b.shop_id, b.supplier_id, sp.supplier_name AS name, sum(b.total_value - b.paid_value - b.debited_value - b.tds_amount) AS open, count(*)::bigint AS n
         FROM supplier_bill_header b JOIN shops s ON s.id = b.shop_id JOIN suppliers sp ON sp.id = b.supplier_id
         WHERE s.company_id = ${companyId}::uuid AND b.status IN ('ISSUED', 'PARTIALLY_PAID')
-          AND b.total_value - b.paid_value - b.debited_value <> 0
+          AND b.total_value - b.paid_value - b.debited_value - b.tds_amount <> 0
         GROUP BY b.shop_id, b.supplier_id, sp.supplier_name`),
       db.$queryRaw<{ id: string; shop_id: string; value: Prisma.Decimal }[]>(Prisma.sql`
         SELECT g.id, g.shop_id, coalesce(g.total_value, (SELECT sum(gi.line_value) FROM goods_receipt_items gi WHERE gi.gr_header_id = g.id), 0) AS value

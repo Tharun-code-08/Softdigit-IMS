@@ -1593,7 +1593,8 @@ export async function applyDebitToSupplierBill(
 
   const applied = Prisma.Decimal.min(roundMoney(new Prisma.Decimal(ret.totalValue)), supplierBillOpenBalance(bill));
   const debited = roundMoney(new Prisma.Decimal(bill.debitedValue).add(applied));
-  const settled = new Prisma.Decimal(bill.paidValue).add(debited).gte(bill.totalValue);
+  // Settled once payments and returns cover what the supplier is owed: the bill less its TDS.
+  const settled = new Prisma.Decimal(bill.paidValue).add(debited).gte(new Prisma.Decimal(bill.totalValue).sub(bill.tdsAmount ?? 0));
   const updated = await tx.supplierBillHeader.updateMany({
     where: { id: bill.id, paidValue: bill.paidValue, debitedValue: bill.debitedValue },
     data: {

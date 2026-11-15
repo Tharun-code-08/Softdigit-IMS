@@ -62,6 +62,7 @@ export class PaymentOrdersService {
         totalValue: true,
         paidValue: true,
         debitedValue: true,
+        tdsAmount: true,
         supplier: { select: { supplierName: true } },
         paymentOrderLines: { where: { order: { status: 'DRAFT' } }, select: { order: { select: { orderNumber: true } } } },
       },

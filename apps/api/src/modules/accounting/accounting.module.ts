@@ -35,6 +35,8 @@ import { CollectionsService } from './collections/collections.service';
 import { StatementsModule } from '../statements/statements.module';
 import { InvoicesModule } from '../invoices/invoices.module';
 import { TaxController } from './tax/tax.controller';
+import { TdsController } from './tax/tds.controller';
+import { TdsService } from './tax/tds.service';
 import { TaxMastersService } from './tax/tax-masters.service';
 import { TaxResolverService } from './tax/tax-resolver.service';
 import { LateFeesController } from './collections/late-fees.controller';
@@ -62,6 +64,7 @@ import { TermsService } from './terms/terms.service';
     LateFeesController,
     PaymentOrdersController,
     TaxController,
+    TdsController,
   ],
   providers: [
     PaymentEntryService,
@@ -71,6 +74,7 @@ import { TermsService } from './terms/terms.service';
     PaymentOrdersService,
     TaxMastersService,
     TaxResolverService,
+    TdsService,
     PaymentEntryApprovalHandler,
     OpeningBalancesService,
     LedgerHealthService,

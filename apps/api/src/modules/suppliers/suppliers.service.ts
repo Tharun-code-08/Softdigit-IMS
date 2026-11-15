@@ -81,6 +81,15 @@ export class SuppliersService {
     return { data: items, meta };
   }
 
+  /** A supplier's TDS section: the company's own; undefined leaves it as it is, null clears it. */
+  private async tdsFields(companyId: string | null | undefined, dto: { tdsSectionId?: string | null }) {
+    if (dto.tdsSectionId) {
+      const section = await this.prisma.tdsSection.findFirst({ where: { id: dto.tdsSectionId, ...(companyId ? { companyId } : {}) }, select: { id: true } });
+      if (!section) throw new BadRequestException('TDS section not found');
+    }
+    return { tdsSectionId: dto.tdsSectionId };
+  }
+
   async create(user: RequestUser, dto: CreateSupplierDto) {
     const companyId = companyIdForUser(user);
     if (!companyId) {
@@ -145,6 +154,7 @@ export class SuppliersService {
         companyId,
         taxId: dto.taxId ?? null,
         vatNumber: dto.vatNumber ?? null,
+        ...(await this.tdsFields(companyId, dto).then((t) => ({ tdsSectionId: t.tdsSectionId ?? null }))),
         rating: dto.rating ?? 3,
         categories: Array.isArray(dto.categories) ? dto.categories : [],
         contactPerson: dto.contactPerson ?? null,
@@ -219,6 +229,7 @@ export class SuppliersService {
         companyId: dto.companyId,
         taxId: dto.taxId,
         vatNumber: dto.vatNumber,
+        ...(await this.tdsFields(companyIdForUser(user), dto)),
         rating: dto.rating,
         categories: dto.categories,
         contactPerson: dto.contactPerson,

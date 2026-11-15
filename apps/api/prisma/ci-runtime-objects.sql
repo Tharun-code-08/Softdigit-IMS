@@ -285,7 +285,7 @@ CREATE TRIGGER credit_notes_posted_guard BEFORE UPDATE OR DELETE ON credit_notes
 
 DROP TRIGGER IF EXISTS supplier_bill_header_posted_guard ON supplier_bill_header;
 CREATE TRIGGER supplier_bill_header_posted_guard BEFORE UPDATE OR DELETE ON supplier_bill_header FOR EACH ROW
-  EXECUTE FUNCTION posted_document_guard('SUPPLIER_BILL', '{supplier_id,shop_id,bill_date,goods_receipt_id,total_value,taxable_value,total_cgst,total_sgst,total_igst,total_cess,tax_template_id,variance_amount,reverse_charge}');
+  EXECUTE FUNCTION posted_document_guard('SUPPLIER_BILL', '{supplier_id,shop_id,bill_date,goods_receipt_id,total_value,taxable_value,total_cgst,total_sgst,total_igst,total_cess,tax_template_id,variance_amount,reverse_charge,tds_section_id,tds_amount}');
 
 -- (latest: 20261120100000_purchase_gst)
 DROP TRIGGER IF EXISTS supplier_bill_items_posted_guard ON supplier_bill_items;

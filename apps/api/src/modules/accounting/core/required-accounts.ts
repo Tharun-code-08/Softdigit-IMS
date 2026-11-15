@@ -35,6 +35,8 @@ export const REQUIRED_ACCOUNT_KEYS = [
   'input_cgst_rcm',
   'input_sgst_rcm',
   'input_igst_rcm',
+  // TDS deducted from suppliers' bills, owed to the government.
+  'tds_payable',
   'round_off',
   'cash_short_over',
   'customer_advances',

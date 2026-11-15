@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { seedTdsSectionsInTx } from '../tax/tds.service';
 import { AccountingBooksStatus, AuditAction, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type { RequestUser } from '../../../common/types/request-user';
@@ -134,6 +135,8 @@ export class AccountingSetupService {
         await this.terms.seedDefaults(tx, companyId, user.id);
         // GST masters: registrations from the shops' GSTINs, the notified rates, in-state and out-of-state templates and rules.
         await this.tax.seedInTx(tx, companyId, user.id);
+        // TDS: the standard sections (194C contractors, 194J fees, 194H, 194I rent, 194Q goods).
+        await seedTdsSectionsInTx(tx, companyId, user.id);
 
         await this.audit.logTenant(
           user,

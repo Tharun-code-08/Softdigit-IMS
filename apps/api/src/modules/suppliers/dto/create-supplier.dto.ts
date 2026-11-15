@@ -32,6 +32,11 @@ export class CreateSupplierDto {
   @IsString()
   vatNumber?: string;
 
+  @ApiPropertyOptional({ description: 'The TDS section its bills deduct under by default; null for none' })
+  @IsOptional()
+  @IsUUID()
+  tdsSectionId?: string | null;
+
   @ApiPropertyOptional({ minimum: 1, maximum: 5, default: 3 })
   @IsOptional()
   @IsInt()

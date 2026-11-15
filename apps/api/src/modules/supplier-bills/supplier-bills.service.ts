@@ -22,6 +22,7 @@ import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateBillFromGoodsReceiptDto, CreateStandaloneSupplierBillDto, CreateSupplierBillDto } from './dto/create-supplier-bill.dto';
 import { billVoucherLines, blockedInputTax, buildBillLines, buildReceiptBillLines, supplierInvoiceKey } from './supplier-bill-lines';
 import { documentTaxTemplate, templateAccounts } from '../accounting/tax/document-tax';
+import { billTds, type BillTds } from '../accounting/tax/tds.service';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { supplierBillIssuedDefaults } from '../email-notifications/email-notifications.outbound';
 import type { SupplierBillIssuedEmailContent } from '../../common/mail/transactional-email.templates';
@@ -46,6 +47,17 @@ export type SupplierBillListQuery = {
   cursor?: string;
   take?: number;
 };
+
+/** The columns a bill keeps of its TDS (none when no section applied). */
+function tdsColumns(tds: BillTds | null) {
+  return {
+    tdsSectionId: tds?.sectionId ?? null,
+    tdsCertificateId: tds?.certificateId ?? null,
+    tdsBase: tds?.base ?? new Prisma.Decimal(0),
+    tdsRate: tds?.rate ?? new Prisma.Decimal(0),
+    tdsAmount: tds?.amount ?? new Prisma.Decimal(0),
+  };
+}
 
 @Injectable()
 export class SupplierBillsService {
@@ -115,6 +127,7 @@ export class SupplierBillsService {
         paidValue: true,
         supplierInvoiceNumber: true,
         supplierInvoiceDate: true,
+        tdsAmount: true,
         purchaseOrderId: true,
         goodsReceiptId: true,
         shopId: true,
@@ -177,11 +190,11 @@ export class SupplierBillsService {
       throw new BadRequestException('Shop not linked to a company');
     }
 
-    let supplier: { id: string; supplierName: string; taxId: string | null; state: string | null };
+    let supplier: { id: string; supplierName: string; taxId: string | null; state: string | null; vatNumber: string | null; tdsSectionId: string | null };
     if (dto.supplierId) {
       const found = await tx.supplier.findUnique({
         where: { id: dto.supplierId },
-        select: { id: true, companyId: true, supplierName: true, taxId: true, state: true },
+        select: { id: true, companyId: true, supplierName: true, taxId: true, state: true, vatNumber: true, tdsSectionId: true },
       });
       if (!found) throw new NotFoundException('Supplier not found');
       assertSupplierInTenant(user, found.companyId);
@@ -194,7 +207,7 @@ export class SupplierBillsService {
           deletedAt: null,
           supplierName: { equals: supplierName, mode: 'insensitive' },
         },
-        select: { id: true, supplierName: true, taxId: true, state: true },
+        select: { id: true, supplierName: true, taxId: true, state: true, vatNumber: true, tdsSectionId: true },
       });
       if (!found) {
         throw new BadRequestException(
@@ -240,7 +253,10 @@ export class SupplierBillsService {
     const tax = reverseCharge
       ? { templateId: null, accounts: {} }
       : await documentTaxTemplate(tx, gr.shopId, { kind: 'PURCHASE', partyGstin: supplier.taxId, supply: built.supplyType });
-    return { gr, companyId, supplier, reverseCharge, ...built, overBilling, tax };
+    // TDS under the section given (else the supplier's), on the bill's value before GST.
+    const billDate = dto.billDate ? new Date(dto.billDate) : gr.grDate;
+    const tds = await billTds(tx, { companyId, supplier, sectionId: dto.tdsSectionId, skip: dto.skipTds, billDate, base: built.totals.taxableValue });
+    return { gr, companyId, supplier, reverseCharge, ...built, overBilling, tax, tds, billDate };
   }
 
   /** A bill from a goods receipt as it would be created, without saving it: the bill form shows its lines and totals. */
@@ -270,6 +286,9 @@ export class SupplierBillsService {
         blockedTax: roundMoney(blocked.CGST.add(blocked.SGST).add(blocked.IGST).add(blocked.CESS)),
         /** Under reverse charge: the GST you pay the government (not the supplier). */
         reverseChargeTax: draft.reverseCharge ? taxTotal : new Prisma.Decimal(0),
+        /** TDS the bill deducts, and what the supplier is then owed. */
+        tds: draft.tds ? { sectionCode: draft.tds.sectionCode, base: draft.tds.base, rate: draft.tds.rate, amount: draft.tds.amount, note: draft.tds.note } : null,
+        payable: roundMoney(draft.totals.totalValue.sub(draft.tds?.amount ?? 0)),
       };
     });
   }
@@ -283,11 +302,10 @@ export class SupplierBillsService {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'gr-bill:' + goodsReceiptId}::text))`;
 
       const draft = await this.receiptBill(tx, user, goodsReceiptId, dto);
-      const { gr, supplier, rows, totals, varianceAmount, reverseCharge, tax } = draft;
+      const { gr, supplier, rows, totals, varianceAmount, reverseCharge, tax, tds, billDate } = draft;
       if (draft.overBilling) throw new BadRequestException(draft.overBilling.message);
       const supplierId = supplier.id;
 
-      const billDate = dto.billDate ? new Date(dto.billDate) : gr.grDate;
       const invoice = this.supplierInvoice(supplierId, dto);
       await this.assertInvoiceNumberFree(tx, invoice.supplierInvoiceKey, invoice.supplierInvoiceNumber);
 
@@ -313,6 +331,7 @@ export class SupplierBillsService {
           varianceAmount,
           reverseCharge,
           taxTemplateId: tax.templateId,
+          ...tdsColumns(tds),
           ...invoice,
           paidValue: new Prisma.Decimal(0),
           remarks: dto.remarks ?? null,
@@ -339,7 +358,7 @@ export class SupplierBillsService {
         documentType: PaymentAllocationDocType.SUPPLIER_BILL,
         documentId: bill.id,
         documentDate: bill.billDate,
-        total: bill.totalValue,
+        total: roundMoney(bill.totalValue.sub(bill.tdsAmount)),
         templateId: dto.paymentTermsTemplateId,
       });
       if (scheduledDue && !dto.dueDate) {
@@ -360,7 +379,7 @@ export class SupplierBillsService {
         reference: bill.billNumber,
         description: `Supplier bill ${bill.billNumber} from ${bill.supplier.supplierName}`,
         createdById: user.id,
-        lines: billVoucherLines(bill, tax.accounts),
+        lines: billVoucherLines(bill, tax.accounts, tds?.accountId),
       });
 
       await this.audit.logTenant(
@@ -429,7 +448,7 @@ export class SupplierBillsService {
       assertShopScope(user, shopId);
       const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { companyId: true } });
       if (!shop?.companyId) throw new BadRequestException('Shop not linked to a company');
-      const supplier = await tx.supplier.findUnique({ where: { id: dto.supplierId }, select: { companyId: true, deletedAt: true, taxId: true } });
+      const supplier = await tx.supplier.findUnique({ where: { id: dto.supplierId }, select: { id: true, companyId: true, deletedAt: true, taxId: true, vatNumber: true, tdsSectionId: true } });
       if (!supplier || supplier.deletedAt) throw new NotFoundException('Supplier not found');
       assertSupplierInTenant(user, supplier.companyId);
       if (supplier.companyId !== shop.companyId) throw new BadRequestException('The supplier belongs to another company');
@@ -453,6 +472,8 @@ export class SupplierBillsService {
       await this.assertInvoiceNumberFree(tx, invoice.supplierInvoiceKey, invoice.supplierInvoiceNumber);
 
       const billDate = dto.billDate ? new Date(dto.billDate) : new Date();
+      // TDS under the section given (else the supplier's), on the bill's value before GST.
+      const tds = await billTds(tx, { companyId: shop.companyId, supplier, sectionId: dto.tdsSectionId, skip: dto.skipTds, billDate, base: totals.taxableValue });
       const billNumber = dto.billNumber?.trim() || (await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'SBILL', date: billDate }));
       const created = await tx.supplierBillHeader.create({
         data: {
@@ -468,6 +489,7 @@ export class SupplierBillsService {
           remarks: dto.remarks ?? null,
           taxTemplateId: tax.templateId,
           reverseCharge,
+          ...tdsColumns(tds),
           createdById: user.id,
           items: { create: rows },
         },
@@ -481,7 +503,7 @@ export class SupplierBillsService {
         documentType: PaymentAllocationDocType.SUPPLIER_BILL,
         documentId: created.id,
         documentDate: billDate,
-        total: totals.totalValue,
+        total: roundMoney(totals.totalValue.sub(tds?.amount ?? 0)),
         templateId: dto.paymentTermsTemplateId,
       });
       if (scheduledDue && !dto.dueDate) {
@@ -498,7 +520,7 @@ export class SupplierBillsService {
         reference: created.billNumber,
         description: `Supplier bill ${created.billNumber} from ${created.supplier.supplierName}`,
         createdById: user.id,
-        lines: () => Promise.resolve(billVoucherLines(created, tax.accounts)),
+        lines: () => Promise.resolve(billVoucherLines(created, tax.accounts, tds?.accountId)),
       });
 
       await this.audit.logTenant(
@@ -627,7 +649,10 @@ export class SupplierBillsService {
         reference: updated.billNumber,
         description: `Supplier bill ${updated.billNumber} voided${reason ? `: ${reason}` : ''}`.slice(0, 500),
         createdById: user.id,
-        lines: async () => billVoucherLines(updated, await templateAccounts(tx, updated.taxTemplateId)),
+        lines: async () => {
+          const section = updated.tdsSectionId ? await tx.tdsSection.findUnique({ where: { id: updated.tdsSectionId }, select: { accountId: true } }) : null;
+          return billVoucherLines(updated, await templateAccounts(tx, updated.taxTemplateId), section?.accountId);
+        },
       });
 
       await this.audit.log(

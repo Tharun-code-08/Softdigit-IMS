@@ -115,7 +115,7 @@ export class PaymentEntryService {
             await this.prisma.supplierBillHeader.findMany({
               where: { supplierId: partyId, shop: { companyId }, status: { in: [SupplierBillStatus.ISSUED, SupplierBillStatus.PARTIALLY_PAID] } },
               orderBy: [{ billDate: 'asc' }, { createdAt: 'asc' }],
-              select: { id: true, billNumber: true, billDate: true, dueDate: true, shopId: true, totalValue: true, paidValue: true, debitedValue: true },
+              select: { id: true, billNumber: true, billDate: true, dueDate: true, shopId: true, totalValue: true, paidValue: true, debitedValue: true, tdsAmount: true },
             })
           ).map((b) => ({
             documentType: PaymentAllocationDocType.SUPPLIER_BILL,
@@ -252,7 +252,7 @@ export class PaymentEntryService {
         if (bill.status === SupplierBillStatus.VOID) throw new BadRequestException('The supplier bill has been voided');
         const newPaid = roundMoney(bill.paidValue.sub(allocation.amount));
         if (newPaid.lt(0)) throw new ConflictException('The bill records less paid than this allocation; refresh and retry');
-        const status = settlementStatus(bill.totalValue, newPaid.add(bill.debitedValue)) as SupplierBillStatus;
+        const status = settlementStatus(bill.totalValue.sub(bill.tdsAmount), newPaid.add(bill.debitedValue)) as SupplierBillStatus;
         if (status !== bill.status) assertSupplierBillReversalTransition(bill.status, status);
         const updated = await tx.supplierBillHeader.updateMany({
           where: { id: bill.id, paidValue: bill.paidValue, debitedValue: bill.debitedValue },
@@ -408,7 +408,7 @@ export class PaymentEntryService {
 
     const bill = doc.row;
     const newPaid = roundMoney(bill.paidValue.add(r.amount));
-    const status = settlementStatus(bill.totalValue, newPaid.add(bill.debitedValue)) as SupplierBillStatus;
+    const status = settlementStatus(bill.totalValue.sub(bill.tdsAmount), newPaid.add(bill.debitedValue)) as SupplierBillStatus;
     if (status !== bill.status) assertSupplierBillTransition(bill.status, status);
     const updated = await tx.supplierBillHeader.updateMany({
       where: { id: bill.id, paidValue: bill.paidValue, debitedValue: bill.debitedValue },

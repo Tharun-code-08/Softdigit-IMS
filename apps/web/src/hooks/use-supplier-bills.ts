@@ -22,6 +22,8 @@ export type SupplierBill = {
   supplierInvoiceDate?: string | null;
   /** Reverse charge: the buyer pays the GST, so totalValue is the value before GST. */
   reverseCharge?: boolean;
+  /** TDS the bill deducted: the supplier is owed totalValue less this. */
+  tdsAmount?: string | number;
 };
 
 export type SupplierBillFilters = {
@@ -111,6 +113,9 @@ export type ReceiptBillPreview = {
   taxTotal: Money;
   blockedTax: Money;
   reverseChargeTax: Money;
+  /** TDS the bill would deduct (its section's), and what the supplier would then be owed. */
+  tds?: { sectionCode: string; base: Money; rate: Money; amount: Money; note: string } | null;
+  payable?: Money;
 };
 
 /** The bill a goods receipt would make with these choices, worked out by the server (lines, GST, totals, variance). */

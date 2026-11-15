@@ -87,10 +87,10 @@ export class StatementsService {
     const ownPayments = { supplierBill: { supplierId }, shopId, reversedAt: null, paymentEntryId: null };
     const supplierEntries = { paymentType: PaymentEntryType.PAY, partyId: supplierId, shopId, status: PaymentEntryStatus.SUBMITTED };
     const [beforeBills, beforePayments, beforeReturns, bills, payments, returns, beforeEntries, entryRows] = await Promise.all([
-      this.prisma.supplierBillHeader.aggregate({ where: { supplierId, shopId, billDate: { lt: start }, status: { not: SupplierBillStatus.VOID } }, _sum: { totalValue: true } }),
+      this.prisma.supplierBillHeader.aggregate({ where: { supplierId, shopId, billDate: { lt: start }, status: { not: SupplierBillStatus.VOID } }, _sum: { totalValue: true, tdsAmount: true } }),
       this.prisma.supplierPayment.aggregate({ where: { ...ownPayments, paymentDate: { lt: start } }, _sum: { amount: true } }),
       this.prisma.supplierReturn.aggregate({ where: { supplierId, shopId, returnDate: { lt: start }, status: returned }, _sum: { totalValue: true } }),
-      this.prisma.supplierBillHeader.findMany({ where: { supplierId, shopId, billDate: { gte: start, lte: end }, status: { not: SupplierBillStatus.VOID } }, select: { id: true, billNumber: true, billDate: true, totalValue: true } }),
+      this.prisma.supplierBillHeader.findMany({ where: { supplierId, shopId, billDate: { gte: start, lte: end }, status: { not: SupplierBillStatus.VOID } }, select: { id: true, billNumber: true, billDate: true, totalValue: true, tdsAmount: true } }),
       this.prisma.supplierPayment.findMany({ where: { ...ownPayments, paymentDate: { gte: start, lte: end } }, select: { id: true, paymentNumber: true, paymentDate: true, amount: true, method: true } }),
       this.prisma.supplierReturn.findMany({ where: { supplierId, shopId, returnDate: { gte: start, lte: end }, status: returned }, select: { id: true, returnNumber: true, returnDate: true, totalValue: true } }),
       this.prisma.paymentEntry.aggregate({ where: { ...supplierEntries, postingDate: { lt: start } }, _sum: { amount: true } }),
@@ -99,10 +99,14 @@ export class StatementsService {
     // Imported opening payables (E21): a credit raises what is owed to the supplier.
     const ob = await this.openingBalanceRows({ supplierId, shopId }, start, end, 'supplier');
     const opening =
-      Number(beforeBills._sum.totalValue ?? 0) - Number(beforePayments._sum.amount ?? 0) - Number(beforeEntries._sum.amount ?? 0) - Number(beforeReturns._sum?.totalValue ?? 0) + ob.before;
+      Number(beforeBills._sum.totalValue ?? 0) - Number(beforeBills._sum.tdsAmount ?? 0) - Number(beforePayments._sum.amount ?? 0) - Number(beforeEntries._sum.amount ?? 0) - Number(beforeReturns._sum?.totalValue ?? 0) + ob.before;
     const rows: StatementRow[] = [
       ...ob.rows,
       ...bills.map((row) => ({ date: row.billDate, type: 'BILL', reference: row.billNumber, description: 'Supplier bill', debit: Number(row.totalValue), credit: 0, sourceId: row.id })),
+      // TDS a bill deducted is paid to the government for the supplier: it comes off what they are owed.
+      ...bills
+        .filter((row) => Number(row.tdsAmount) > 0)
+        .map((row) => ({ date: row.billDate, type: 'TDS', reference: row.billNumber, description: 'TDS deducted', debit: 0, credit: Number(row.tdsAmount), sourceId: row.id })),
       ...payments.map((row) => ({ date: row.paymentDate, type: 'PAYMENT', reference: row.paymentNumber, description: `Payment made${row.method ? ` · ${row.method}` : ''}`, debit: 0, credit: Number(row.amount), sourceId: row.id })),
       ...entryRows.map((row) => ({ date: row.postingDate, type: 'PAYMENT', reference: row.entryNumber, description: `Payment made · ${row.method}`, debit: 0, credit: Number(row.amount), sourceId: row.id })),
       ...returns.map((row) => ({ date: row.returnDate, type: 'RETURN', reference: row.returnNumber, description: 'Purchase return', debit: 0, credit: Number(row.totalValue), sourceId: row.id })),
