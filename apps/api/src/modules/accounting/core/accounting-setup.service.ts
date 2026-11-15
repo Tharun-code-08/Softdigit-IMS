@@ -64,6 +64,8 @@ export class AccountingSetupService {
       if (dto.lateFeeAnnualPercent !== undefined) data.lateFeeAnnualPercent = new Prisma.Decimal(dto.lateFeeAnnualPercent);
       if (dto.lateFeeGraceDays !== undefined) data.lateFeeGraceDays = dto.lateFeeGraceDays;
       if (dto.lateFeeGstRate !== undefined) data.lateFeeGstRate = new Prisma.Decimal(dto.lateFeeGstRate);
+      if (dto.staleRateDays !== undefined) data.staleRateDays = dto.staleRateDays;
+      if (dto.allowStaleRates !== undefined) data.allowStaleRates = dto.allowStaleRates;
       for (const field of ['defaultCustomerTermsId', 'defaultSupplierTermsId'] as const) {
         const value = dto[field];
         if (value === undefined) continue;

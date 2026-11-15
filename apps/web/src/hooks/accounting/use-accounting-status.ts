@@ -156,6 +156,8 @@ export function useUpdateBooksSettings() {
       lateFeeAnnualPercent?: number;
       lateFeeGraceDays?: number;
       lateFeeGstRate?: number;
+      staleRateDays?: number;
+      allowStaleRates?: boolean;
     }) =>
       unwrap<unknown>(await api.patch('/accounting/settings', input)),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: accountingKeys.all }),

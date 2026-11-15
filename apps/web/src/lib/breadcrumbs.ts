@@ -404,6 +404,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Guarantees given and received, and when each runs out.',
   },
   {
+    path: '/accounting/exchange-rates',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Exchange rates' }],
+    subtitle: () => 'What each foreign currency is worth in the base currency, by date.',
+  },
+  {
     path: '/accounting/gst',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup' }],
     subtitle: () => 'GSTINs, rates, HSN codes and tax rules.',
