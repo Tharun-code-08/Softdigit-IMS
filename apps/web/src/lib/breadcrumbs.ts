@@ -329,6 +329,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'The asset register and its categories, depreciated month by month.',
   },
   {
+    path: '/accounting/reports/income-tax-depreciation',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Fixed assets', href: '/accounting/assets' }, { label: 'Income Tax depreciation' }],
+    subtitle: () => 'Blocks of assets written down at their Income Tax rates: a report only.',
+  },
+  {
     path: '/accounting/reports/trial-balance',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Trial balance' }],
     subtitle: () => 'Opening, movement and closing balance of every account.',

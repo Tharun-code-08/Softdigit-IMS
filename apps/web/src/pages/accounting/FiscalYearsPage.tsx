@@ -7,6 +7,7 @@ import { type FiscalYear, useCreateFiscalYear, useFiscalYears, useGlAccounts, us
 import { useCloseYear, useLockThrough, useReopenYear, useYearClosing } from '@/hooks/accounting/use-year-end';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from './AccountingHomePage';
@@ -19,7 +20,7 @@ const STATUS_CLASS = {
   CLOSED: 'bg-slate-100 text-slate-600 dark:bg-muted dark:text-slate-400',
 } as const;
 const money = (v: string | number) => Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => localDateString();
 
 /**
  * Fiscal years with their monthly periods. Locking a period stops postings dated in it; periods can be locked up to a

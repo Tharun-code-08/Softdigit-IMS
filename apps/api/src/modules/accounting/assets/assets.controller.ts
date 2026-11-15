@@ -1,12 +1,13 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { AssetsService } from './assets.service';
-import { CancelFixedAssetDto, FixedAssetListQueryDto, SaveAssetCategoryDto, SaveFixedAssetDto } from './dto/asset.dto';
+import { CancelFixedAssetDto, DisposeFixedAssetDto, FixedAssetListQueryDto, IncomeTaxDepreciationQueryDto, SaveAssetCategoryDto, SaveFixedAssetDto } from './dto/asset.dto';
 
 /**
  * Fixed assets (accounting roadmap 7.1a). Reading needs accounting:read; the register and depreciation, accounting:post;
@@ -76,6 +77,22 @@ export class AssetsController {
     return this.assets.processDue(companyId, await this.assets.today(companyId), user.id);
   }
 
+  @RequirePermission('accounting:report')
+  @Get('assets/income-tax-depreciation')
+  @ApiOperation({ summary: 'Income Tax depreciation for a fiscal year, per block of assets (a report only: nothing is posted for it)' })
+  incomeTaxDepreciation(@CurrentUser() user: RequestUser, @Query() query: IncomeTaxDepreciationQueryDto) {
+    return this.assets.incomeTaxDepreciation(requireCompanyId(user), query.fiscalYearId);
+  }
+
+  @RequirePermission('accounting:report')
+  @Get('assets/income-tax-depreciation/csv')
+  @ApiOperation({ summary: 'The Income Tax depreciation report as CSV' })
+  async incomeTaxDepreciationCsv(@CurrentUser() user: RequestUser, @Query() query: IncomeTaxDepreciationQueryDto, @Res() res: Response) {
+    const file = await this.assets.incomeTaxDepreciationCsv(requireCompanyId(user), query.fiscalYearId);
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${file.filename}"` });
+    res.send(file.content);
+  }
+
   @RequirePermission('accounting:read')
   @Get('assets/:id')
   @ApiOperation({ summary: 'One asset with its depreciation month by month (for a draft, as it would be)' })
@@ -109,6 +126,13 @@ export class AssetsController {
   @ApiOperation({ summary: 'Cancels an asset entered by mistake: its posted depreciation is reversed' })
   cancel(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CancelFixedAssetDto) {
     return this.assets.cancel(user, requireCompanyId(user), id, dto.reason);
+  }
+
+  @RequirePermission('accounting:post')
+  @Post('assets/:id/dispose')
+  @ApiOperation({ summary: 'Disposes of an asset in use (sold or scrapped): depreciation to the day, then its cost and depreciation leave the books with the gain or loss' })
+  dispose(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DisposeFixedAssetDto) {
+    return this.assets.dispose(user, requireCompanyId(user), id, dto);
   }
 
   @RequirePermission('accounting:post')

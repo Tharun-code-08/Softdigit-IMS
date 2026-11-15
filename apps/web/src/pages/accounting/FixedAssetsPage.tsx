@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
@@ -9,6 +10,7 @@ import {
   ASSET_STATUS_LABEL,
   type AssetStatus,
   type DepreciationMethod,
+  type DisposalKind,
   type FixedAsset,
   lifeLabel,
   LINE_STATUS_LABEL,
@@ -22,6 +24,7 @@ import {
   useAssets,
   useCancelAsset,
   useDeleteAsset,
+  useDisposeAsset,
   useRunDepreciation,
   useSaveAsset,
   useSaveAssetCategory,
@@ -29,6 +32,7 @@ import {
 import { useShops } from '@/hooks/use-shops';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day, money } from './banking-format';
@@ -51,6 +55,7 @@ export function FixedAssetsPage() {
   const user = useAuthStore((s) => s.user);
   const canPost = hasPermission(user, 'accounting:post');
   const canConfigure = hasPermission(user, 'accounting:close');
+  const canReport = hasPermission(user, 'accounting:report');
   const { data: categories = [] } = useAssetCategories();
   const [status, setStatus] = useState<AssetStatus | ''>('');
   const [categoryId, setCategoryId] = useState('');
@@ -72,16 +77,23 @@ export function FixedAssetsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Fixed assets" description="The asset register, depreciated month by month">
-        {canPost ? (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={onRun} disabled={run.isPending}>
-              {run.isPending ? 'Posting…' : 'Post depreciation due'}
+        <div className="flex flex-wrap gap-2">
+          {canReport ? (
+            <Button variant="outline" asChild>
+              <Link to="/accounting/reports/income-tax-depreciation">Income Tax depreciation</Link>
             </Button>
-            <Button onClick={() => setEditing('new')} disabled={!categories.some((c) => c.isActive)}>
-              New asset
-            </Button>
-          </div>
-        ) : null}
+          ) : null}
+          {canPost ? (
+            <>
+              <Button variant="outline" onClick={onRun} disabled={run.isPending}>
+                {run.isPending ? 'Posting…' : 'Post depreciation due'}
+              </Button>
+              <Button onClick={() => setEditing('new')} disabled={!categories.some((c) => c.isActive)}>
+                New asset
+              </Button>
+            </>
+          ) : null}
+        </div>
       </PageHeader>
 
       {editing ? <AssetEditorLoader id={editing === 'new' ? null : editing} categories={categories} onDone={() => setEditing(null)} /> : null}
@@ -177,10 +189,12 @@ function AssetRow({ asset: a, canPost, showing, onShow, onEdit }: { asset: Fixed
   const cancel = useCancelAsset();
   const remove = useDeleteAsset();
   const [cancelling, setCancelling] = useState(false);
+  const [disposing, setDisposing] = useState(false);
   const [reason, setReason] = useState('');
   const inUse = a.status === 'ACTIVE' || a.status === 'FULLY_DEPRECIATED';
   return (
-    <tr className={cn('border-b border-border/60 align-top last:border-0', a.status === 'CANCELLED' && 'text-muted-foreground')}>
+    <>
+    <tr className={cn('border-b border-border/60 align-top last:border-0', (a.status === 'CANCELLED' || a.status === 'DISPOSED') && 'text-muted-foreground')}>
       <td className={td}>
         <span className="font-medium">
           {a.assetNumber} {a.name}
@@ -191,6 +205,13 @@ function AssetRow({ asset: a, canPost, showing, onShow, onEdit }: { asset: Fixed
           {a.bill ? ` · bill ${a.bill.billNumber}` : ''}
         </p>
         {a.cancelReason ? <p className="text-xs">Cancelled: {a.cancelReason}</p> : null}
+        {a.disposal ? (
+          <p className="text-xs" data-testid={`disposal-${a.assetNumber}`}>
+            {a.disposal.kind === 'SALE' ? `Sold on ${day(a.disposal.date)} for ${money(a.disposal.proceeds)}` : `Scrapped on ${day(a.disposal.date)}`}:{' '}
+            {Number(a.disposal.gainLoss) === 0 ? 'at its book value' : Number(a.disposal.gainLoss) > 0 ? `a gain of ${money(a.disposal.gainLoss)}` : `a loss of ${money(Math.abs(Number(a.disposal.gainLoss)))}`}
+            {a.disposal.remarks ? ` (${a.disposal.remarks})` : ''}
+          </p>
+        ) : null}
       </td>
       <td className={cn(td, 'whitespace-nowrap')}>{day(a.purchaseDate)}</td>
       <td className={cn(td, 'text-right tabular-nums')}>{money(a.grossCost)}</td>
@@ -225,10 +246,15 @@ function AssetRow({ asset: a, canPost, showing, onShow, onEdit }: { asset: Fixed
               </Button>
             </>
           ) : null}
-          {canPost && inUse && !cancelling ? (
-            <Button size="sm" variant="ghost" onClick={() => setCancelling(true)}>
-              Cancel
-            </Button>
+          {canPost && inUse && !cancelling && !disposing ? (
+            <>
+              <Button size="sm" variant="ghost" onClick={() => setDisposing(true)}>
+                Dispose
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setCancelling(true)}>
+                Cancel
+              </Button>
+            </>
           ) : null}
         </div>
         {cancelling ? (
@@ -260,6 +286,100 @@ function AssetRow({ asset: a, canPost, showing, onShow, onEdit }: { asset: Fixed
         ) : null}
       </td>
     </tr>
+    {disposing ? (
+      <tr className="border-b border-border/60 bg-muted/30">
+        <td colSpan={8} className="p-3">
+          <DisposeForm asset={a} onDone={() => setDisposing(false)} />
+        </td>
+      </tr>
+    ) : null}
+    </>
+  );
+}
+
+/** Selling or scrapping an asset in use: the day, what it fetched and where the money came in. */
+function DisposeForm({ asset: a, onDone }: { asset: FixedAsset; onDone: () => void }) {
+  const dispose = useDisposeAsset();
+  const { data: chart = [] } = useGlAccounts();
+  const moneyAccounts = useMemo(() => chart.filter((x: GlAccount) => !x.isGroup && x.isActive && !x.isFrozen && (x.accountType === 'BANK' || x.accountType === 'CASH')).sort((x, y) => x.code.localeCompare(y.code)), [chart]);
+  const [date, setDate] = useState(() => localDateString());
+  const [kind, setKind] = useState<DisposalKind>('SALE');
+  const [proceeds, setProceeds] = useState('');
+  const [accountId, setAccountId] = useState('');
+  const [remarks, setRemarks] = useState('');
+  const sale = kind === 'SALE';
+  const fetched = sale ? Number(proceeds) || 0 : 0;
+  const valid = Boolean(date) && (!sale || (proceeds !== '' && (fetched === 0 || Boolean(accountId))));
+  // Before the depreciation still to be charged up to the day, so a little high.
+  const roughly = fetched - Number(a.bookValue);
+
+  const onDispose = () =>
+    dispose.mutate(
+      { id: a.id, input: { disposalDate: date, kind, proceeds: sale ? fetched : undefined, accountId: sale && fetched > 0 ? accountId : undefined, remarks: remarks.trim() || undefined } },
+      {
+        onSuccess: (done) => {
+          const gain = Number(done.disposal?.gainLoss ?? 0);
+          toast.success(`${a.assetNumber} ${sale ? 'sold' : 'scrapped'}: ${gain === 0 ? 'at its book value' : gain > 0 ? `a gain of ${money(gain)}` : `a loss of ${money(Math.abs(gain))}`}`);
+          onDone();
+        },
+        onError: failed('Could not dispose of the asset'),
+      },
+    );
+
+  return (
+    <div className="space-y-3" data-testid="dispose-form">
+      <p className="text-sm font-medium">
+        Dispose of {a.assetNumber} {a.name} (book value {money(a.bookValue)})
+      </p>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="space-y-1 text-sm">
+          <span className={caption}>On</span>
+          <Input aria-label="Disposal date" type="date" className="w-40" value={date} onChange={(e) => setDate(e.target.value)} />
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className={caption}>How</span>
+          <select aria-label="Disposal kind" className={cn(selectClass, 'w-32')} value={kind} onChange={(e) => setKind(e.target.value as DisposalKind)}>
+            <option value="SALE">Sold</option>
+            <option value="SCRAP">Scrapped</option>
+          </select>
+        </label>
+        {sale ? (
+          <>
+            <label className="space-y-1 text-sm">
+              <span className={caption}>Sold for</span>
+              <Input aria-label="Disposal proceeds" inputMode="decimal" className="w-36" value={proceeds} onChange={(e) => setProceeds(e.target.value.replace(/[^0-9.]/g, ''))} />
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className={caption}>Received into</span>
+              <select aria-label="Received into" className={cn(selectClass, 'w-56')} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+                <option value="">Choose cash or bank…</option>
+                {moneyAccounts.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.code} {x.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        ) : null}
+        <label className="space-y-1 text-sm">
+          <span className={caption}>Remarks (optional)</span>
+          <Input aria-label="Disposal remarks" className="w-56" value={remarks} maxLength={500} onChange={(e) => setRemarks(e.target.value)} />
+        </label>
+      </div>
+      <p className="text-xs text-muted-foreground" data-testid="dispose-outcome">
+        Depreciation is charged up to the day, then its cost and depreciation leave the books.{' '}
+        {sale && proceeds === '' ? '' : roughly >= 0 ? `About ${money(roughly)} of gain, or a little more.` : `About ${money(Math.abs(roughly))} of loss, or a little less.`} This cannot be undone here.
+      </p>
+      <div className="flex gap-2">
+        <Button size="sm" variant="destructive" disabled={!valid || dispose.isPending} onClick={onDispose}>
+          {dispose.isPending ? 'Disposing…' : sale ? 'Sell asset' : 'Scrap asset'}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onDone}>
+          Keep it
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -332,6 +452,7 @@ function AssetEditor({ asset, categories, onDone }: { asset: FixedAsset | null; 
   const [startDate, setStartDate] = useState(asset?.depreciationStartDate ?? '');
   const [opening, setOpening] = useState(asset && Number(asset.openingAccumulatedDepreciation) ? String(Number(asset.openingAccumulatedDepreciation)) : '');
   const [billItemId, setBillItemId] = useState(asset?.bill?.itemId ?? '');
+  const [taxWdv, setTaxWdv] = useState(asset?.incomeTaxOpeningWdv ? String(Number(asset.incomeTaxOpeningWdv)) : '');
   const [remarks, setRemarks] = useState(asset?.remarks ?? '');
   const category = categories.find((c) => c.id === categoryId);
   const { data: billLines = [] } = useAssetBillLines(categoryId);
@@ -378,6 +499,7 @@ function AssetEditor({ asset, categories, onDone }: { asset: FixedAsset | null; 
           depreciationStartDate: startDate || undefined,
           openingAccumulatedDepreciation: opening === '' ? undefined : Number(opening),
           supplierBillItemId: billItemId || null,
+          incomeTaxOpeningWdv: taxWdv === '' ? null : Number(taxWdv),
           remarks: remarks.trim() || undefined,
         },
       },
@@ -475,13 +597,17 @@ function AssetEditor({ asset, categories, onDone }: { asset: FixedAsset | null; 
           <span className={caption}>Depreciation already charged</span>
           <Input aria-label="Depreciation already charged" inputMode="decimal" value={opening} placeholder="0.00" onChange={number(setOpening)} />
         </label>
-        <label className="space-y-1 text-sm sm:col-span-3">
+        <label className="space-y-1 text-sm">
+          <span className={caption}>Income Tax value brought forward</span>
+          <Input aria-label="Income Tax value brought forward" inputMode="decimal" value={taxWdv} placeholder="Its book value then" onChange={number(setTaxWdv)} />
+        </label>
+        <label className="space-y-1 text-sm sm:col-span-2">
           <span className={caption}>Remarks (optional)</span>
           <Input aria-label="Asset remarks" value={remarks} maxLength={500} onChange={(e) => setRemarks(e.target.value)} />
         </label>
       </div>
       <p className="text-xs text-muted-foreground">
-        Left blank, it is depreciated from the day it was bought. For an asset older than the books, depreciate it from the day the books start, give the life it has left, and enter what was charged before as depreciation already charged.
+        Left blank, it is depreciated from the day it was bought. For an asset older than the books, depreciate it from the day the books start, give the life it has left, and enter what was charged before as depreciation already charged. Its Income Tax value brought forward is only for the Income Tax depreciation report.
       </p>
       {problem ? (
         <p className="text-sm text-muted-foreground" data-testid="asset-problem">
@@ -585,6 +711,7 @@ function CategoriesSection({ categories, canConfigure }: { categories: AssetCate
                 <th className={th}>Method</th>
                 <th className={th}>Life</th>
                 <th className={cn(th, 'text-right')}>Residual</th>
+                <th className={cn(th, 'text-right')}>Income Tax</th>
                 <th className={cn(th, 'text-right')}>Assets</th>
                 <th className={th} />
               </tr>
@@ -605,6 +732,7 @@ function CategoriesSection({ categories, canConfigure }: { categories: AssetCate
                   <td className={td}>{METHOD_LABEL[c.method]}</td>
                   <td className={td}>{lifeLabel(c.usefulLifeMonths)}</td>
                   <td className={cn(td, 'text-right tabular-nums')}>{Number(c.residualPercent)}%</td>
+                  <td className={cn(td, 'text-right tabular-nums')}>{c.incomeTaxRate ? `${Number(c.incomeTaxRate)}%` : '—'}</td>
                   <td className={cn(td, 'text-right tabular-nums')}>{c.assets}</td>
                   <td className={cn(td, 'text-right')}>
                     {canConfigure ? (
@@ -636,6 +764,7 @@ function CategoryEditor({ category, onDone }: { category: AssetCategory | null; 
   const [method, setMethod] = useState<DepreciationMethod>(category?.method ?? 'STRAIGHT_LINE');
   const [lifeMonths, setLifeMonths] = useState(category ? String(category.usefulLifeMonths) : '');
   const [residualPercent, setResidualPercent] = useState(category ? String(Number(category.residualPercent)) : '5');
+  const [taxRate, setTaxRate] = useState(category?.incomeTaxRate ? String(Number(category.incomeTaxRate)) : '');
   const [isActive, setIsActive] = useState(category?.isActive ?? true);
   const valid = name.trim().length > 0 && assetAccountId && accumulatedId && expenseId && Number(lifeMonths) >= 1 && residualPercent !== '';
   const options = (accounts: GlAccount[]) =>
@@ -649,7 +778,17 @@ function CategoryEditor({ category, onDone }: { category: AssetCategory | null; 
     save.mutate(
       {
         id: category?.id,
-        input: { name: name.trim(), assetAccountId, accumulatedDepreciationAccountId: accumulatedId, depreciationAccountId: expenseId, method, usefulLifeMonths: Number(lifeMonths), residualPercent: Number(residualPercent), isActive },
+        input: {
+          name: name.trim(),
+          assetAccountId,
+          accumulatedDepreciationAccountId: accumulatedId,
+          depreciationAccountId: expenseId,
+          method,
+          usefulLifeMonths: Number(lifeMonths),
+          residualPercent: Number(residualPercent),
+          incomeTaxRate: taxRate === '' ? null : Number(taxRate),
+          isActive,
+        },
       },
       {
         onSuccess: () => {
@@ -706,7 +845,11 @@ function CategoryEditor({ category, onDone }: { category: AssetCategory | null; 
           <span className={caption}>Residual value, % of cost</span>
           <Input aria-label="Category residual percent" inputMode="decimal" value={residualPercent} onChange={(e) => setResidualPercent(e.target.value.replace(/[^0-9.]/g, ''))} />
         </label>
-        <label className="flex items-center gap-2 pt-6 text-sm">
+        <label className="space-y-1 text-sm">
+          <span className={caption}>Income Tax rate, % (report only)</span>
+          <Input aria-label="Category Income Tax rate" inputMode="decimal" value={taxRate} onChange={(e) => setTaxRate(e.target.value.replace(/[^0-9.]/g, ''))} />
+        </label>
+        <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
           In use
         </label>
