@@ -76,6 +76,18 @@ export class CreateSupplierBillDto {
   @IsOptional()
   @IsBoolean()
   skipTds?: boolean;
+
+  @ApiPropertyOptional({ example: 'USD', description: "The bill's currency when it is not the base currency (an import): its amounts are in it" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(3)
+  currency?: string;
+
+  @ApiPropertyOptional({ example: 83.25, description: "A foreign-currency bill's rate to the base currency (defaults to the company rate on its date)" })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 8 })
+  @Min(0.00000001)
+  exchangeRate?: number;
 }
 
 /** One goods-receipt line on its bill: the supplier's price where their invoice differs from the receipt, and the GST they charged. */

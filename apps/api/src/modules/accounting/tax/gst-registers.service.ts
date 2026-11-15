@@ -353,6 +353,7 @@ export class GstRegistersService {
               totalSgst: true,
               totalIgst: true,
               totalCess: true,
+              fxRateUsed: true,
               supplier,
               items: {
                 orderBy: { lineNo: 'asc' },
@@ -389,9 +390,11 @@ export class GstRegistersService {
     const docs: RegisterDocument[] = [
       ...bills.map((bill) => {
         const shop = shops.get(bill.shopId);
-        const lines = bill.items.length
+        const billLines = bill.items.length
           ? bill.items.map((l) => storedLine({ ...l, taxable: l.taxableValue }))
           : [headerLine({ taxable: bill.taxableValue, cgst: bill.totalCgst, sgst: bill.totalSgst, igst: bill.totalIgst, cess: bill.totalCess })];
+        // GST returns are in rupees: a foreign-currency bill's (an import's) values at its rate (6.1c).
+        const lines = billLines.map((l) => lineInBase(l, documentRate(bill)));
         return {
           date: iso(bill.billDate),
           documentType: 'BILL' as const,

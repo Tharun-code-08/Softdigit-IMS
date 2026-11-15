@@ -281,7 +281,8 @@ export class OpeningBalancesService {
         WHERE s.company_id = ${companyId}::uuid AND cn.status IN ('ISSUED', 'APPLIED') AND cn.amount - cn.applied_amount > 0
         GROUP BY cn.shop_id, cn.customer_id, c.customer_name`),
       db.$queryRaw<{ shop_id: string; supplier_id: string; name: string; open: Prisma.Decimal; n: bigint }[]>(Prisma.sql`
-        SELECT b.shop_id, b.supplier_id, sp.supplier_name AS name, sum(b.total_value - b.paid_value - b.debited_value - b.tds_amount) AS open, count(*)::bigint AS n
+        SELECT b.shop_id, b.supplier_id, sp.supplier_name AS name,
+               sum(round(b.total_value * coalesce(b.fx_rate_used, 1), 2) - round((b.paid_value + b.debited_value + b.tds_amount) * coalesce(b.fx_rate_used, 1), 2)) AS open, count(*)::bigint AS n
         FROM supplier_bill_header b JOIN shops s ON s.id = b.shop_id JOIN suppliers sp ON sp.id = b.supplier_id
         WHERE s.company_id = ${companyId}::uuid AND b.status IN ('ISSUED', 'PARTIALLY_PAID')
           AND b.total_value - b.paid_value - b.debited_value - b.tds_amount <> 0

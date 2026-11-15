@@ -5,6 +5,8 @@ import { gstStateCodeFromTaxId } from '../../common/utils/gst-supply-type';
 import { roundMoney } from '../../common/utils/money';
 import { partyGstStateCode, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
+import { toBase } from '../accounting/fx/exchange-rates';
+import { linesInBase } from '../accounting/posting/document-fx';
 import type { AccountKey, VoucherLine } from '../accounting/posting/document-voucher.service';
 import { taxLine } from '../accounting/posting/sales-lines';
 import type { TaxAccounts } from '../accounting/tax/document-tax';
@@ -152,7 +154,7 @@ const NOT_FOR_BILL_LINES = new Set<GlAccountType>([
  */
 export async function buildBillLines(
   tx: Prisma.TransactionClient,
-  args: { shopId: string; supplierId: string; items: BillLineInput[]; requireAccounts: boolean; reverseCharge?: boolean },
+  args: { shopId: string; supplierId: string; items: BillLineInput[]; requireAccounts: boolean; reverseCharge?: boolean; imported?: boolean },
 ): Promise<{ rows: BillLineRow[]; totals: BillTotals; supplyType: GstSupplyType; supplierRegistered: boolean }> {
   const [shop, supplier] = await Promise.all([
     tx.shop.findUnique({ where: { id: args.shopId }, select: { taxId: true, companyId: true, gstRegistration: { select: { stateCode: true } } } }),
@@ -160,8 +162,9 @@ export async function buildBillLines(
   ]);
   const reverseCharge = Boolean(args.reverseCharge);
   const supplierRegistered = supplierIsRegistered(supplier?.taxId);
-  // In-state or out-of-state: the shop's GST state against the supplier's (its GSTIN's, else its address's).
-  const supplyType = supplyTypeFor(shopGstStateCode(shop), partyGstStateCode(supplier));
+  // In-state or out-of-state: the shop's GST state against the supplier's (its GSTIN's, else its address's). An
+  // import (a bill in a foreign currency) is an inter-state supply: IGST.
+  const supplyType = args.imported ? GstSupplyType.INTER_STATE : supplyTypeFor(shopGstStateCode(shop), partyGstStateCode(supplier));
   const hsnRates = await loadHsnRates(tx, shop?.companyId);
   const accountIds = [...new Set(args.items.map((i) => i.accountId).filter((v): v is string => Boolean(v)))];
   const accounts = accountIds.length
@@ -264,6 +267,11 @@ export type ReceiptBillRow = Omit<BillLineRow, 'description' | 'accountId'> & {
  * product's HSN code, else its own rate), split by the shop's and supplier's states. Under reverse charge
  * a line is owed to the supplier before GST. The variance is the bill's value before GST less the
  * receipt's value.
+ *
+ * In a foreign currency (`rate`, 6.1c) the lines are in that currency: a line without the supplier's price is the
+ * receipt's price converted at the rate, and the variance is in the base currency (the bill's value before GST there,
+ * as its voucher posts it, less the receipt's value), so its voucher clears exactly what the receipt put into Stock
+ * Received But Not Billed. An import's GST is IGST.
  */
 export async function buildReceiptBillLines(
   db: Pick<Prisma.TransactionClient, 'hsnCode'>,
@@ -276,16 +284,21 @@ export async function buildReceiptBillLines(
     /** The state in the supplier's address, used when it has no GSTIN. */
     supplierState?: string | null;
     reverseCharge?: boolean;
+    /** A foreign-currency bill's rate to the base currency. */
+    rate?: Prisma.Decimal | null;
     items: ReceiptBillItem[];
     lines?: ReceiptBillLineInput[];
   },
-): Promise<{ rows: ReceiptBillRow[]; totals: BillTotals; supplyType: GstSupplyType; supplierRegistered: boolean; receiptValue: Prisma.Decimal; varianceAmount: Prisma.Decimal }> {
+): Promise<{ rows: ReceiptBillRow[]; totals: BillTotals; supplyType: GstSupplyType; supplierRegistered: boolean; receiptValue: Prisma.Decimal; varianceAmount: Prisma.Decimal; beforeTaxInBase: Prisma.Decimal }> {
   const reverseCharge = Boolean(args.reverseCharge);
   const supplierRegistered = supplierIsRegistered(args.supplierTaxId);
-  const supplyType = supplyTypeFor(
-    shopGstStateCode({ taxId: args.shopTaxId, gstRegistration: args.shopRegistrationState ? { stateCode: args.shopRegistrationState } : null }),
-    partyGstStateCode({ taxId: args.supplierTaxId, state: args.supplierState }),
-  );
+  const rate = args.rate ?? null;
+  const supplyType = rate
+    ? GstSupplyType.INTER_STATE
+    : supplyTypeFor(
+        shopGstStateCode({ taxId: args.shopTaxId, gstRegistration: args.shopRegistrationState ? { stateCode: args.shopRegistrationState } : null }),
+        partyGstStateCode({ taxId: args.supplierTaxId, state: args.supplierState }),
+      );
   const given = new Map<string, ReceiptBillLineInput>();
   for (const line of args.lines ?? []) {
     if (!args.items.some((item) => item.id === line.grItemId)) throw new BadRequestException('A bill line names a line that is not on this goods receipt');
@@ -301,8 +314,9 @@ export async function buildReceiptBillLines(
       throw new BadRequestException(`${at}: give the GST rate with the cess`);
     }
     const priced = line?.unitCost !== undefined;
-    const unitCost = priced ? new Prisma.Decimal(line.unitCost!) : item.purchaseRate;
-    const taxable = priced ? roundMoney(unitCost.mul(item.quantity)) : roundMoney(item.lineValue);
+    // Unpriced: the receipt's price (and value), in a foreign currency converted at the rate.
+    const unitCost = priced ? new Prisma.Decimal(line.unitCost!) : rate ? item.purchaseRate.div(rate).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP) : item.purchaseRate;
+    const taxable = priced ? roundMoney(unitCost.mul(item.quantity)) : roundMoney(rate ? new Prisma.Decimal(item.lineValue).div(rate) : item.lineValue);
     const tax = billLineTax(hsnRates, {
       lineRate: line?.gstRate,
       lineCessRate: line?.cessRate,
@@ -337,7 +351,24 @@ export async function buildReceiptBillLines(
   });
   const receiptValue = roundMoney(args.items.reduce((sum, item) => sum.add(item.lineValue), ZERO));
   const totals = billTotals(rows);
-  return { rows, totals, supplyType, supplierRegistered, receiptValue, varianceAmount: roundMoney(totals.taxableValue.sub(receiptValue)) };
+  const beforeTaxInBase = rate ? billTotalsInBase(totals, rate, reverseCharge).beforeTax : totals.taxableValue;
+  return { rows, totals, supplyType, supplierRegistered, receiptValue, varianceAmount: roundMoney(beforeTaxInBase.sub(receiptValue)), beforeTaxInBase };
+}
+
+/**
+ * A foreign-currency bill's money in the base currency, the way its voucher posts it (6.1c): the total and each tax
+ * component converted on their own (half up); its value before GST is what is left of the total (all of it under
+ * reverse charge, where the supplier is owed the value before GST), so the voucher balances to the paisa.
+ */
+export function billTotalsInBase(
+  totals: { totalValue: Prisma.Decimal; totalCgst: Prisma.Decimal; totalSgst: Prisma.Decimal; totalIgst: Prisma.Decimal; totalCess?: Prisma.Decimal },
+  rate: Prisma.Decimal.Value,
+  reverseCharge: boolean,
+) {
+  const totalValue = toBase(totals.totalValue, rate);
+  const tax: ByComponent = { CGST: toBase(totals.totalCgst, rate), SGST: toBase(totals.totalSgst, rate), IGST: toBase(totals.totalIgst, rate), CESS: toBase(totals.totalCess ?? ZERO, rate) };
+  const beforeTax = reverseCharge ? totalValue : totalValue.sub(tax.CGST).sub(tax.SGST).sub(tax.IGST).sub(tax.CESS);
+  return { totalValue, tax, beforeTax };
 }
 
 /** The key that records one supplier invoice number once per supplier: case, spaces and punctuation ignored. */
@@ -446,4 +477,43 @@ export function billVoucherLines(bill: {
     ...withheld,
     creditors,
   ];
+}
+
+/**
+ * A foreign-currency bill's voucher, in the base currency (accounting roadmap 6.1c).
+ *  - Without a goods receipt: each line converted (half up), the rounding on the first line charged to an account,
+ *    so Creditors is exactly the bill's total at its rate (what its payments take off, to the paisa).
+ *  - From a goods receipt: the bill's money converted as billTotalsInBase works it out, with its variance already in
+ *    the base currency, so Stock Received But Not Billed clears at exactly the receipt's value.
+ */
+export function foreignBillVoucherLines(
+  bill: Parameters<typeof billVoucherLines>[0],
+  rate: Prisma.Decimal.Value,
+  accounts?: TaxAccounts,
+  tdsAccountId?: string | null,
+): VoucherLine[] {
+  if (!bill.goodsReceiptId) return linesInBase(billVoucherLines(bill, accounts, tdsAccountId), rate, (line) => Boolean(line.accountId) && !line.key);
+  const inBase = billTotalsInBase(bill, rate, Boolean(bill.reverseCharge));
+  const convert = (value: Prisma.Decimal | undefined) => (value === undefined ? undefined : toBase(value, rate));
+  return billVoucherLines(
+    {
+      ...bill,
+      totalValue: inBase.totalValue,
+      totalCgst: inBase.tax.CGST,
+      totalSgst: inBase.tax.SGST,
+      totalIgst: inBase.tax.IGST,
+      totalCess: inBase.tax.CESS,
+      tdsAmount: convert(bill.tdsAmount),
+      items: bill.items.map((item) => ({
+        ...item,
+        taxableValue: toBase(item.taxableValue, rate),
+        cgstAmount: convert(item.cgstAmount),
+        sgstAmount: convert(item.sgstAmount),
+        igstAmount: convert(item.igstAmount),
+        cessAmount: convert(item.cessAmount),
+      })),
+    },
+    accounts,
+    tdsAccountId,
+  );
 }

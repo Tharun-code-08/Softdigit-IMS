@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { BillCurrencyFields } from '@/components/fx/ForeignCurrencyFields';
 import { DocumentReferenceSelect } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -42,23 +43,27 @@ export function ReceiptBillForm({ shopId, onCreated }: { shopId?: string; onCrea
   const [grId, setGrId] = useState('');
   const [head, setHead] = useState({ dueDate: '', remarks: '', supplierInvoiceNumber: '', supplierInvoiceDate: '' });
   const [reverseCharge, setReverseCharge] = useState(false);
+  /** A foreign currency ('' is the base currency) and its rate ('' is the company rate on the bill date). */
+  const [fx, setFx] = useState({ currency: '', rate: '' });
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const { data: gr } = useGoodsReceipt(grId);
   const grLines = gr?.items ?? [];
   const choose = (id: string, patch: Partial<Choice>) => setChoices((cur) => ({ ...cur, [id]: { ...(cur[id] ?? noChoice), ...patch } }));
 
-  // Only what differs from the receipt goes to the server.
+  // Only what differs from the receipt goes to the server; in a foreign currency every price typed (the receipt's is
+  // in the base currency).
   const lines: ReceiptBillLinePayload[] = grLines.flatMap((item) => {
     const c = choices[item.id] ?? noChoice;
-    const price = c.price !== '' && Number(c.price) !== Number(item.purchaseRate) ? Number(c.price) : undefined;
+    const price = c.price !== '' && (fx.currency || Number(c.price) !== Number(item.purchaseRate)) ? Number(c.price) : undefined;
     const rate = c.rate !== '' ? Number(c.rate) : undefined;
     if (price === undefined && rate === undefined && !c.blocked) return [];
     return [{ grItemId: item.id, ...(price !== undefined ? { unitCost: price } : {}), ...(rate !== undefined ? { gstRate: rate } : {}), ...(c.blocked ? { itcEligible: false } : {}) }];
   });
+  const currencyPart = fx.currency ? { currency: fx.currency, ...(Number(fx.rate) > 0 ? { exchangeRate: Number(fx.rate) } : {}) } : {};
   // Debounced as text, so typing a price asks the server once it settles.
-  const payloadText = JSON.stringify({ ...(reverseCharge ? { reverseCharge: true } : {}), ...(lines.length ? { lines } : {}) });
+  const payloadText = JSON.stringify({ ...(reverseCharge ? { reverseCharge: true } : {}), ...currencyPart, ...(lines.length ? { lines } : {}) });
   const settledText = useDebouncedValue(payloadText, 300);
-  const settled = useMemo(() => JSON.parse(settledText) as { reverseCharge?: boolean; lines?: ReceiptBillLinePayload[] }, [settledText]);
+  const settled = useMemo(() => JSON.parse(settledText) as { reverseCharge?: boolean; currency?: string; exchangeRate?: number; lines?: ReceiptBillLinePayload[] }, [settledText]);
   const preview = useReceiptBillPreview(grId, settled);
   const bill = preview.data?.goodsReceiptId === grId ? preview.data : undefined;
   const lineOf = new Map((bill?.lines ?? []).map((l) => [l.grItemId, l]));
@@ -69,6 +74,7 @@ export function ReceiptBillForm({ shopId, onCreated }: { shopId?: string; onCrea
     setGrId('');
     setHead({ dueDate: '', remarks: '', supplierInvoiceNumber: '', supplierInvoiceDate: '' });
     setReverseCharge(false);
+    setFx({ currency: '', rate: '' });
     setChoices({});
   };
 
@@ -85,6 +91,7 @@ export function ReceiptBillForm({ shopId, onCreated }: { shopId?: string; onCrea
         supplierInvoiceNumber: head.supplierInvoiceNumber.trim() || undefined,
         supplierInvoiceDate: head.supplierInvoiceDate || undefined,
         ...(reverseCharge ? { reverseCharge: true } : {}),
+        ...currencyPart,
         lines: lines.length ? lines : undefined,
       });
       toast.success('Supplier bill created');
@@ -105,6 +112,9 @@ export function ReceiptBillForm({ shopId, onCreated }: { shopId?: string; onCrea
       ].filter(([, v]) => Number(v) > 0)
     : [];
   const variance = Number(bill?.varianceAmount ?? 0);
+  // A foreign-currency bill's lines and totals are in its currency; the receipt and the variance in the base currency.
+  const billCurrency = bill?.currency ?? null;
+  const inBill = (v: string | number) => (billCurrency ? `${billCurrency} ${money(v)}` : money(v));
 
   return (
     <div className="grid gap-4 md:grid-cols-2" data-testid="receipt-bill-form">
@@ -133,6 +143,20 @@ export function ReceiptBillForm({ shopId, onCreated }: { shopId?: string; onCrea
                 : ' · no GSTIN, so its lines carry no GST unless you give a rate or choose reverse charge'}
             </p>
           ) : null}
+          <BillCurrencyFields
+            currency={fx.currency}
+            rate={fx.rate}
+            onChange={(next) => {
+              // Prices typed in one currency mean nothing in another.
+              if (next.currency !== fx.currency) setChoices((cur) => Object.fromEntries(Object.entries(cur).map(([id, c]) => [id, { ...c, price: '' }])));
+              setFx({ currency: next.currency, rate: next.rate });
+            }}
+          />
+          {fx.currency ? (
+            <p className="text-xs text-muted-foreground" data-testid="receipt-bill-import">
+              A bill in {fx.currency} is an import: the supplier&apos;s prices are in {fx.currency} (left blank, the receipt&apos;s price converted), its GST (if any) is IGST, and no TDS is deducted.
+            </p>
+          ) : null}
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-0.5 h-4 w-4" checked={reverseCharge} onChange={(e) => setReverseCharge(e.target.checked)} />
             <span>
@@ -148,7 +172,7 @@ export function ReceiptBillForm({ shopId, onCreated }: { shopId?: string; onCrea
                     <th className="px-2 py-2 font-medium">Product</th>
                     <th className="px-2 py-2 text-right font-medium">Qty</th>
                     <th className="px-2 py-2 text-right font-medium">Receipt price</th>
-                    <th className="w-32 px-2 py-2 text-right font-medium">Supplier&apos;s price</th>
+                    <th className="w-32 px-2 py-2 text-right font-medium">Supplier&apos;s price{fx.currency ? ` (${fx.currency})` : ''}</th>
                     <th className="w-36 px-2 py-2 font-medium">GST</th>
                     <th className="px-2 py-2 text-right font-medium">Before GST</th>
                     <th className="px-2 py-2 text-right font-medium">GST amount</th>
@@ -171,7 +195,7 @@ export function ReceiptBillForm({ shopId, onCreated }: { shopId?: string; onCrea
                             aria-label={`Supplier price for ${name}`}
                             inputMode="decimal"
                             className="h-8 text-right"
-                            placeholder={Number(item.purchaseRate).toFixed(2)}
+                            placeholder={fx.currency && line ? Number(line.unitCost).toFixed(2) : Number(item.purchaseRate).toFixed(2)}
                             value={c.price}
                             onChange={(e) => choose(item.id, { price: e.target.value.replace(/[^0-9.]/g, '') })}
                           />
@@ -214,11 +238,11 @@ export function ReceiptBillForm({ shopId, onCreated }: { shopId?: string; onCrea
           {bill && totals ? (
             <div className="space-y-1 text-sm">
               <p className="tabular-nums" data-testid="gr-bill-totals">
-                Before GST {money(totals.taxableValue)}
+                Before GST {inBill(totals.taxableValue)}
                 {taxParts.map(([label, v]) => ` · ${label} ${money(v)}`).join('')}
                 {bill.reverseCharge
-                  ? ` · Payable to the supplier ${money(totals.totalValue)} · GST you pay under reverse charge ${money(bill.reverseChargeTax)}`
-                  : ` · Total ${money(totals.totalValue)}`}
+                  ? ` · Payable to the supplier ${inBill(totals.totalValue)} · GST you pay under reverse charge ${money(bill.reverseChargeTax)}`
+                  : ` · Total ${inBill(totals.totalValue)}`}
               </p>
               {bill.tds ? (
                 <p data-testid="gr-bill-tds">
@@ -232,7 +256,9 @@ export function ReceiptBillForm({ shopId, onCreated }: { shopId?: string; onCrea
               ) : null}
               {variance !== 0 ? (
                 <p data-testid="gr-bill-variance">
-                  Before GST, the bill is {money(totals.taxableValue)} against the receipt&apos;s {money(bill.receiptValue)}: a difference of {money(variance)}, posted to purchase price variance.
+                  {billCurrency
+                    ? `Before GST, the bill is ${inBill(totals.taxableValue)} (${money(bill.taxableInBase ?? 0)} ${bill.baseCurrency ?? ''} at ${Number(bill.exchangeRate)}) against the receipt's ${money(bill.receiptValue)}: a difference of ${money(variance)}, posted to purchase price variance.`
+                    : `Before GST, the bill is ${money(totals.taxableValue)} against the receipt's ${money(bill.receiptValue)}: a difference of ${money(variance)}, posted to purchase price variance.`}
                 </p>
               ) : null}
               {bill.overBilling ? (

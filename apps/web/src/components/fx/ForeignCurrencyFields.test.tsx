@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { InvoiceCurrencyFields, ReceiptRateField } from './ForeignCurrencyFields';
+import { foreignPrefix } from '@/lib/fx-display';
+import { BillCurrencyFields, InvoiceCurrencyFields, PaymentRateField, ReceiptRateField } from './ForeignCurrencyFields';
 
 const access = { usable: true, canRead: true };
 const ratesHook = vi.fn();
@@ -60,6 +61,25 @@ describe('foreign-currency fields', () => {
     expect(screen.getByTestId('receipt-rate')).toHaveTextContent('The amount is in USD; the invoice is at 83.42');
     fireEvent.change(screen.getByLabelText('Receipt exchange rate'), { target: { value: '84' } });
     expect(onChange).toHaveBeenCalledWith('84');
+  });
+
+  it('picks a bill’s currency and rate, and asks a supplier payment’s rate only for a foreign-currency bill', () => {
+    const onChange = vi.fn();
+    render(<BillCurrencyFields currency="USD" rate="" onChange={onChange} />);
+    expect(screen.getByLabelText('Bill currency')).toHaveValue('USD');
+    expect(screen.getByTestId('bill-currency')).toHaveTextContent('the company’s rate on the bill date'.replace('’', "'"));
+    fireEvent.change(screen.getByLabelText('Bill exchange rate'), { target: { value: '83.1' } });
+    expect(onChange).toHaveBeenLastCalledWith({ currency: 'USD', rate: '83.1' });
+
+    const onRate = vi.fn();
+    const { rerender } = render(<PaymentRateField billCurrency={null} billRate={null} rate="" onChange={onRate} />);
+    expect(screen.queryByTestId('payment-rate')).not.toBeInTheDocument();
+    rerender(<PaymentRateField billCurrency="USD" billRate="83" rate="" onChange={onRate} />);
+    expect(screen.getByTestId('payment-rate')).toHaveTextContent('The amount is in USD; the bill is at 83');
+    fireEvent.change(screen.getByLabelText('Payment exchange rate'), { target: { value: '84' } });
+    expect(onRate).toHaveBeenCalledWith('84');
+    // Lists name the currency only on documents with a rate.
+    expect([foreignPrefix({ currency: 'USD', fxRateUsed: '83' }), foreignPrefix({ currency: 'USD', fxRateUsed: null }), foreignPrefix({ currency: null, fxRateUsed: null })]).toEqual(['USD ', '', '']);
   });
 
   it('stays out of the way without the accounting module or permission, and asks nothing of the server', () => {

@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsDateString, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+import { IsDateString, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
 
 export class CreateSupplierPaymentDto {
   @ApiPropertyOptional()
@@ -26,6 +26,12 @@ export class CreateSupplierPaymentDto {
   @IsOptional()
   @IsString()
   method?: string;
+
+  @ApiPropertyOptional({ example: 83.25, description: "A payment on a foreign-currency bill: its rate to the base currency (defaults to the company rate on its date)" })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 8 })
+  @Min(0.00000001)
+  exchangeRate?: number;
 
   @ApiPropertyOptional()
   @IsOptional()

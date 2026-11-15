@@ -13,6 +13,7 @@ import { StandaloneBillForm } from '@/components/supplier-bills/StandaloneBillFo
 import { useAuthStore } from '@/store/authStore';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { displayDocumentNumber } from '@/lib/document-display';
+import { foreignPrefix } from '@/lib/fx-display';
 
 export function SupplierBillsPage() {
   const user = useAuthStore((s) => s.user);
@@ -110,12 +111,14 @@ export function SupplierBillsPage() {
                         <StatusBadge status={bill.status} />
                       </TableCell>
                       <TableCell className="text-right">
+                        {foreignPrefix(bill)}
                         {Number(bill.totalValue ?? 0).toFixed(2)}
                       </TableCell>
                       <TableCell className="text-right">
                         {Number(bill.tdsAmount ?? 0) > 0 ? Number(bill.tdsAmount).toFixed(2) : '—'}
                       </TableCell>
                       <TableCell className="text-right">
+                        {foreignPrefix(bill)}
                         {Number(bill.paidValue ?? 0).toFixed(2)}
                       </TableCell>
                       <TableCell>

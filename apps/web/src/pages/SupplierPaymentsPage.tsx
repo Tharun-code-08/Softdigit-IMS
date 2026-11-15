@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
+import { PaymentRateField } from '@/components/fx/ForeignCurrencyFields';
 import { DocumentReferenceSelect, PageHeader } from '@/components/shared';
 import { DocumentRowActions } from '@/components/shared/DocumentRowActions';
 import { Button } from '@/components/ui/button';
@@ -13,6 +14,7 @@ import { useSupplierBills } from '@/hooks/use-supplier-bills';
 import { useAuthStore } from '@/store/authStore';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatBillOption } from '@/lib/document-display';
+import { foreignPrefix } from '@/lib/fx-display';
 
 export function SupplierPaymentsPage() {
   const user = useAuthStore((s) => s.user);
@@ -27,6 +29,7 @@ export function SupplierPaymentsPage() {
     method: '',
     reference: '',
     remarks: '',
+    exchangeRate: '',
   });
 
   const selectedBill = bills.find((b) => b.id === form.supplierBillId);
@@ -56,6 +59,7 @@ export function SupplierPaymentsPage() {
         supplierBillId: form.supplierBillId,
         amount: Number(form.amount),
         method: form.method || undefined,
+        ...(Number(form.exchangeRate) > 0 ? { exchangeRate: Number(form.exchangeRate) } : {}),
         reference: form.reference || undefined,
         remarks: form.remarks || undefined,
         idempotencyKey:
@@ -64,7 +68,7 @@ export function SupplierPaymentsPage() {
             : `spay-${Date.now()}`,
       });
       toast.success('Supplier payment recorded');
-      setForm({ supplierBillId: '', amount: '0', method: '', reference: '', remarks: '' });
+      setForm({ supplierBillId: '', amount: '0', method: '', reference: '', remarks: '', exchangeRate: '' });
       refetch();
     } catch (error) {
       toast.error(getApiErrorMessage(error, 'Failed to record payment'));
@@ -114,6 +118,12 @@ export function SupplierPaymentsPage() {
                 onChange={(e) => setForm((p) => ({ ...p, method: e.target.value }))}
               />
             </div>
+            <PaymentRateField
+              billCurrency={selectedBill?.currency}
+              billRate={selectedBill?.fxRateUsed}
+              rate={form.exchangeRate}
+              onChange={(exchangeRate) => setForm((p) => ({ ...p, exchangeRate }))}
+            />
             <div className="space-y-2">
               <Label>Reference</Label>
               <Input
@@ -129,7 +139,7 @@ export function SupplierPaymentsPage() {
               />
             </div>
             <div className="rounded-md border px-3 py-2 text-sm md:col-span-2">
-              Total: {totalValue.toFixed(2)} | Paid: {paidValue.toFixed(2)} | Open:{' '}
+              {selectedBill ? foreignPrefix(selectedBill) : ''}Total: {totalValue.toFixed(2)} | Paid: {paidValue.toFixed(2)} | Open:{' '}
               <span className="font-semibold">{openBalance.toFixed(2)}</span>
             </div>
             <div className="md:col-span-2">
@@ -170,6 +180,7 @@ export function SupplierPaymentsPage() {
                       </TableCell>
                       <TableCell>{payment.supplierBill?.billNumber ?? '-'}</TableCell>
                       <TableCell className="text-right">
+                        {foreignPrefix(payment)}
                         {Number(payment.amount ?? 0).toFixed(2)}
                       </TableCell>
                       <TableCell>{payment.method ?? '-'}</TableCell>

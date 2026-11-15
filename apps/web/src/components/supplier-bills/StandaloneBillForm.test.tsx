@@ -12,6 +12,18 @@ vi.mock('@/hooks/use-supplier-bills', async (importActual) => ({
 vi.mock('@/hooks/use-suppliers', () => ({ useSuppliers: () => ({ data: [{ id: 'v-1', supplierName: 'City Power' }] }) }));
 vi.mock('@/hooks/use-shops', () => ({ useShops: () => ({ data: [] }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+// The currency picker needs the books' currencies; here a plain select and rate box stand in for it.
+vi.mock('@/components/fx/ForeignCurrencyFields', () => ({
+  BillCurrencyFields: ({ currency, rate, onChange }: { currency: string; rate: string; onChange: (next: { currency: string; rate: string }) => void }) => (
+    <>
+      <select aria-label="Bill currency" value={currency || 'INR'} onChange={(e) => onChange({ currency: e.target.value === 'INR' ? '' : e.target.value, rate: '' })}>
+        <option value="INR">INR</option>
+        <option value="USD">USD</option>
+      </select>
+      <input aria-label="Bill exchange rate" value={rate} onChange={(e) => onChange({ currency, rate: e.target.value })} />
+    </>
+  ),
+}));
 
 describe('estimateBillTotals', () => {
   it('adds GST per line in paise', () => {
@@ -67,5 +79,19 @@ describe('StandaloneBillForm', () => {
       }),
       expect.anything(),
     );
+  });
+
+  it('sends a foreign currency and its rate, and says what an import means', () => {
+    render(<StandaloneBillForm defaultShopId="s-1" />);
+    fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
+    fireEvent.change(screen.getByLabelText('Line 1 description'), { target: { value: 'Software licence' } });
+    fireEvent.change(screen.getByLabelText('Line 1 price'), { target: { value: '1000' } });
+    fireEvent.change(screen.getByLabelText('Line 1 account'), { target: { value: 'rent' } });
+    fireEvent.change(screen.getByLabelText('Bill currency'), { target: { value: 'USD' } });
+    fireEvent.change(screen.getByLabelText('Bill exchange rate'), { target: { value: '83.25' } });
+    expect(screen.getByTestId('standalone-bill-import')).toHaveTextContent('A bill in USD is an import: the prices are in USD, its GST (if any) is IGST, and no TDS is deducted.');
+    expect(screen.getByTestId('standalone-bill-totals')).toHaveTextContent(/^USD · Before GST 1,000.00/);
+    fireEvent.click(screen.getByRole('button', { name: 'Create bill' }));
+    expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ currency: 'USD', exchangeRate: 83.25 }), expect.anything());
   });
 });

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { BillCurrencyFields } from '@/components/fx/ForeignCurrencyFields';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -23,6 +24,8 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
   const create = useCreateStandaloneSupplierBill();
   const [head, setHead] = useState({ supplierId: '', shopId: defaultShopId ?? '', billDate: '', supplierInvoiceNumber: '', supplierInvoiceDate: '', dueDate: '', remarks: '' });
   const [reverseCharge, setReverseCharge] = useState(false);
+  /** A foreign currency ('' is the base currency) and its rate ('' is the company rate on the bill date). */
+  const [fx, setFx] = useState({ currency: '', rate: '' });
   const [lines, setLines] = useState<Line[]>([blank()]);
   const needsAccounts = accounts.length > 0;
   const set = (i: number, patch: Partial<Line>) => setLines((cur) => cur.map((l, j) => (j === i ? { ...l, ...patch } : l)));
@@ -51,6 +54,7 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
         dueDate: head.dueDate || undefined,
         remarks: head.remarks.trim() || undefined,
         ...(reverseCharge ? { reverseCharge: true } : {}),
+        ...(fx.currency ? { currency: fx.currency, ...(Number(fx.rate) > 0 ? { exchangeRate: Number(fx.rate) } : {}) } : {}),
         items: lines.map((l) => ({
           description: l.description.trim(),
           accountId: l.accountId || undefined,
@@ -66,6 +70,7 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
           toast.success(`Supplier bill ${bill.billNumber} created`);
           setHead((h) => ({ ...h, supplierInvoiceNumber: '', supplierInvoiceDate: '', dueDate: '', remarks: '' }));
           setReverseCharge(false);
+          setFx({ currency: '', rate: '' });
           setLines([blank()]);
           onCreated?.();
         },
@@ -115,6 +120,13 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
           <Input id="sb-due" type="date" value={head.dueDate} onChange={(e) => setHead((h) => ({ ...h, dueDate: e.target.value }))} />
         </div>
       </div>
+
+      <BillCurrencyFields currency={fx.currency} rate={fx.rate} onChange={(next) => setFx({ currency: next.currency, rate: next.rate })} />
+      {fx.currency ? (
+        <p className="text-xs text-muted-foreground" data-testid="standalone-bill-import">
+          A bill in {fx.currency} is an import: the prices are in {fx.currency}, its GST (if any) is IGST, and no TDS is deducted.
+        </p>
+      ) : null}
 
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-0.5 h-4 w-4" checked={reverseCharge} onChange={(e) => setReverseCharge(e.target.checked)} />
@@ -202,6 +214,7 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
             Add line
           </Button>
           <p className="text-sm tabular-nums" data-testid="standalone-bill-totals">
+            {fx.currency ? `${fx.currency} · ` : ''}
             {reverseCharge
               ? `Before GST ${money(totals.taxable)} · GST you pay under reverse charge ${money(totals.gst)} · Payable to the supplier (estimate) ${money(totals.payable)}`
               : `Before GST ${money(totals.taxable)} · GST ${money(totals.gst)} · Total (estimate) ${money(totals.total)}`}

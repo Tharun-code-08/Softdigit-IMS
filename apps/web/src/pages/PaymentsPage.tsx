@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ReceiptRateField } from '@/components/sales/ForeignCurrencyFields';
+import { ReceiptRateField } from '@/components/fx/ForeignCurrencyFields';
 import { useNavigate } from 'react-router-dom';
 import { Download } from '@/components/ui/icons';
 import { toast } from 'sonner';

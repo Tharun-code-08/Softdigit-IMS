@@ -260,9 +260,10 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+-- (latest: 20261205100000_foreign_currency_purchases)
 DROP TRIGGER IF EXISTS invoice_header_posted_guard ON invoice_header;
 CREATE TRIGGER invoice_header_posted_guard BEFORE UPDATE OR DELETE ON invoice_header FOR EACH ROW
-  EXECUTE FUNCTION posted_document_guard('INVOICE', '{customer_id,shop_id,invoice_date,sales_order_id,currency,total_value,tax_amount,discount_amount,total_cgst,total_sgst,total_igst,total_cess,tax_template_id,kind,against_invoice_id,place_of_supply}');
+  EXECUTE FUNCTION posted_document_guard('INVOICE', '{customer_id,shop_id,invoice_date,sales_order_id,currency,total_value,tax_amount,discount_amount,total_cgst,total_sgst,total_igst,total_cess,tax_template_id,kind,against_invoice_id,place_of_supply,fx_rate_used}');
 
 -- (latest: 20261115130000_debit_and_credit_notes)
 DROP TRIGGER IF EXISTS credit_note_items_posted_guard ON credit_note_items;
@@ -273,26 +274,29 @@ DROP TRIGGER IF EXISTS invoice_items_posted_guard ON invoice_items;
 CREATE TRIGGER invoice_items_posted_guard BEFORE UPDATE OR DELETE ON invoice_items FOR EACH ROW
   EXECUTE FUNCTION posted_document_guard('INVOICE', '{invoice_id,product_id,quantity,unit_price,discount_amount,gst_rate,taxable_value,cgst_amount,sgst_amount,igst_amount,cess_amount,line_value}', 'invoice_id');
 
+-- (latest: 20261205100000_foreign_currency_purchases)
 DROP TRIGGER IF EXISTS payment_receipts_posted_guard ON payment_receipts;
 CREATE TRIGGER payment_receipts_posted_guard BEFORE UPDATE OR DELETE ON payment_receipts FOR EACH ROW
-  EXECUTE FUNCTION posted_document_guard('PAYMENT_RECEIPT', '{invoice_id,shop_id,amount,receipt_date,method,currency}');
+  EXECUTE FUNCTION posted_document_guard('PAYMENT_RECEIPT', '{invoice_id,shop_id,amount,receipt_date,method,currency,fx_rate_used}');
 
 DROP TRIGGER IF EXISTS credit_notes_posted_guard ON credit_notes;
 CREATE TRIGGER credit_notes_posted_guard BEFORE UPDATE OR DELETE ON credit_notes FOR EACH ROW
   EXECUTE FUNCTION posted_document_guard('CREDIT_NOTE', '{customer_id,shop_id,credit_date,amount,taxable_value,cgst_amount,sgst_amount,igst_amount,cess_amount,tax_template_id}');
 
+-- (latest: 20261205100000_foreign_currency_purchases)
 DROP TRIGGER IF EXISTS supplier_bill_header_posted_guard ON supplier_bill_header;
 CREATE TRIGGER supplier_bill_header_posted_guard BEFORE UPDATE OR DELETE ON supplier_bill_header FOR EACH ROW
-  EXECUTE FUNCTION posted_document_guard('SUPPLIER_BILL', '{supplier_id,shop_id,bill_date,goods_receipt_id,total_value,taxable_value,total_cgst,total_sgst,total_igst,total_cess,tax_template_id,variance_amount,reverse_charge,tds_section_id,tds_amount,tds_advance_base}');
+  EXECUTE FUNCTION posted_document_guard('SUPPLIER_BILL', '{supplier_id,shop_id,bill_date,goods_receipt_id,total_value,taxable_value,total_cgst,total_sgst,total_igst,total_cess,tax_template_id,variance_amount,reverse_charge,tds_section_id,tds_amount,tds_advance_base,currency,fx_rate_used}');
 
 -- (latest: 20261120100000_purchase_gst)
 DROP TRIGGER IF EXISTS supplier_bill_items_posted_guard ON supplier_bill_items;
 CREATE TRIGGER supplier_bill_items_posted_guard BEFORE UPDATE OR DELETE ON supplier_bill_items FOR EACH ROW
   EXECUTE FUNCTION posted_document_guard('SUPPLIER_BILL', '{bill_header_id,account_id,taxable_value,cgst_amount,sgst_amount,igst_amount,cess_amount,line_value,itc_eligible}', 'bill_header_id');
 
+-- (latest: 20261205100000_foreign_currency_purchases)
 DROP TRIGGER IF EXISTS supplier_payments_posted_guard ON supplier_payments;
 CREATE TRIGGER supplier_payments_posted_guard BEFORE UPDATE OR DELETE ON supplier_payments FOR EACH ROW
-  EXECUTE FUNCTION posted_document_guard('SUPPLIER_PAYMENT', '{supplier_bill_id,shop_id,amount,payment_date,method}');
+  EXECUTE FUNCTION posted_document_guard('SUPPLIER_PAYMENT', '{supplier_bill_id,shop_id,amount,payment_date,method,currency,fx_rate_used}');
 
 DROP TRIGGER IF EXISTS goods_receipt_header_posted_guard ON goods_receipt_header;
 CREATE TRIGGER goods_receipt_header_posted_guard BEFORE UPDATE OR DELETE ON goods_receipt_header FOR EACH ROW

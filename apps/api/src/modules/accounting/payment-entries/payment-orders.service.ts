@@ -1,7 +1,9 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, GlAccountType, PaymentAllocationDocType, PaymentEntryType, Prisma, SupplierBillStatus } from '@prisma/client';
 import type { RequestUser } from '../../../common/types/request-user';
+import { baseCurrencyFor } from '../../../common/utils/base-currency';
 import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../../common/utils/business-date';
+import { assertBaseCurrencyBill, baseCurrencyBillWhere } from '../posting/document-fx';
 import { supplierBillOpenBalance } from '../../../common/utils/invoice-balance';
 import { assertShopScope } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -48,7 +50,8 @@ export class PaymentOrdersService {
   /** Supplier bills with something left to pay, oldest due first, and any draft order each is already in. */
   async payable(companyId: string, supplierId?: string) {
     const bills = await this.prisma.supplierBillHeader.findMany({
-      where: { shop: { companyId }, supplierId, status: { in: OPEN_BILL } },
+      // Orders pay through payment entries, in the base currency: foreign-currency bills are paid on their own (6.1c).
+      where: { shop: { companyId }, supplierId, status: { in: OPEN_BILL }, ...baseCurrencyBillWhere(await baseCurrencyFor(this.prisma, companyId)) },
       orderBy: [{ dueDate: { sort: 'asc', nulls: 'last' } }, { billDate: 'asc' }],
       take: 500,
       select: {
@@ -135,6 +138,7 @@ export class PaymentOrdersService {
         if (!bill) throw new NotFoundException('Supplier bill not found');
         assertShopScope(user, bill.shopId);
         if (!OPEN_BILL.includes(bill.status as (typeof OPEN_BILL)[number])) throw new BadRequestException(`Bill ${bill.billNumber} is ${bill.status.toLowerCase().replace('_', ' ')}`);
+        await assertBaseCurrencyBill(tx, bill, 'A payment order');
         const open = supplierBillOpenBalance(bill);
         const amount = line.amount === undefined ? open : new Prisma.Decimal(line.amount).toDecimalPlaces(2);
         if (amount.lte(0) || amount.gt(open)) throw new BadRequestException(`Bill ${bill.billNumber} has ${open.toFixed(2)} left to pay`);

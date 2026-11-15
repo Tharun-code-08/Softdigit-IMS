@@ -7,6 +7,9 @@ export type SupplierPayment = {
   paymentNumber: string;
   paymentDate: string;
   amount: string | number;
+  /** On a foreign-currency bill: in its currency, at the payment's own rate (accounting 6.1c). */
+  currency?: string | null;
+  fxRateUsed?: string | number | null;
   method?: string | null;
   reference?: string | null;
   remarks?: string | null;
@@ -17,6 +20,8 @@ export type SupplierPayment = {
     billNumber: string;
     totalValue?: string | number;
     paidValue?: string | number;
+    currency?: string | null;
+    fxRateUsed?: string | number | null;
   };
 };
 
@@ -26,6 +31,8 @@ export type CreateSupplierPaymentPayload = {
   supplierBillId: string;
   amount: number;
   method?: string;
+  /** A payment on a foreign-currency bill: its rate to the base currency (left out: the company rate on its date). */
+  exchangeRate?: number;
   reference?: string;
   remarks?: string;
   idempotencyKey?: string;

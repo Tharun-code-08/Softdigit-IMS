@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { VoucherLine } from '../accounting/posting/document-voucher.service';
-import { billVoucherLines, blockedInputTax, buildBillLines, buildReceiptBillLines, supplierInvoiceKey, supplierIsRegistered } from './supplier-bill-lines';
+import { billTotalsInBase, billVoucherLines, blockedInputTax, buildBillLines, buildReceiptBillLines, foreignBillVoucherLines, supplierInvoiceKey, supplierIsRegistered } from './supplier-bill-lines';
 
 const D = (n: number) => new Prisma.Decimal(n);
 
@@ -178,6 +178,24 @@ describe('bills from goods receipts', () => {
     expect(registered.supplyType).toBe('INTRA_STATE');
   });
 
+  it('bills a receipt in a foreign currency: unpriced lines at the receipt price converted, the variance in the base currency, IGST', async () => {
+    // Received 10 at ₹830 (₹8,300); the bill is in USD at 83.
+    const items = [item('a', 10, 830, { hsnCode: null, gstRate: 18 })];
+    const args = { companyId: 'co', shopTaxId: '29AAAAA0000A1Z5', supplierTaxId: null, items, rate: D(83) };
+    const unpriced = await buildReceiptBillLines(hsnDb(), args);
+    expect([unpriced.supplyType, unpriced.rows[0].unitCost.toFixed(4), unpriced.rows[0].taxableValue.toFixed(2)]).toEqual(['INTER_STATE', '10.0000', '100.00']);
+    expect([unpriced.receiptValue.toFixed(2), unpriced.beforeTaxInBase.toFixed(2), unpriced.varianceAmount.toFixed(2)]).toEqual(['8300.00', '8300.00', '0.00']);
+    // The supplier's price, 10.10 a unit: 101 USD = ₹8,383, ₹83 over the receipt.
+    const priced = await buildReceiptBillLines(hsnDb(), { ...args, lines: [{ grItemId: 'a', unitCost: 10.1 }] });
+    expect([priced.totals.taxableValue.toFixed(2), priced.beforeTaxInBase.toFixed(2), priced.varianceAmount.toFixed(2)]).toEqual(['101.00', '8383.00', '83.00']);
+    // An odd rate: 8,300 / 83.42 = 99.50 USD (9.95 a unit as shown), back in rupees 8,300.29.
+    const odd = await buildReceiptBillLines(hsnDb(), { ...args, rate: D(83.42) });
+    expect([odd.rows[0].unitCost.toFixed(2), odd.totals.taxableValue.toFixed(2), odd.varianceAmount.toFixed(2)]).toEqual(['9.95', '99.50', '0.29']);
+    // Imports under reverse charge: IGST, owed to the government, not the supplier.
+    const rcm = await buildReceiptBillLines(hsnDb(), { ...args, reverseCharge: true });
+    expect([rcm.totals.totalIgst.toFixed(2), rcm.totals.totalCgst.toFixed(2), rcm.totals.totalValue.toFixed(2), rcm.varianceAmount.toFixed(2)]).toEqual(['18.00', '0.00', '100.00', '0.00']);
+  });
+
   it('refuses a line that is not on the receipt, a line given twice, and cess without a rate', async () => {
     const args = { companyId: 'co', shopTaxId: null, supplierTaxId: null, items: [item('a', 1, 10, null)] };
     await expect(buildReceiptBillLines(hsnDb(), { ...args, lines: [{ grItemId: 'zz', unitCost: 1 }] })).rejects.toThrow(/not on this goods receipt/);
@@ -312,6 +330,54 @@ describe('bill vouchers', () => {
     expect(posted(lines)).toEqual([
       ['staff-welfare', '1050.00'],
       ['creditors', '-1050.00'],
+    ]);
+  });
+
+  it('posts a foreign-currency bill in the base currency, Creditors exactly its total at the rate', () => {
+    // Three lines of 100.01 USD at 83.3333: each rounds on its own (8,334.17 together), Creditors is 8,334.16, and the
+    // paisa comes off the first line.
+    const standalone = foreignBillVoucherLines(
+      {
+        ...base,
+        goodsReceiptId: null,
+        totalValue: D(100.01),
+        items: [
+          { accountId: 'rent', taxableValue: D(33.33) },
+          { accountId: 'rent', taxableValue: D(33.33) },
+          { accountId: 'software', taxableValue: D(33.35) },
+        ],
+      },
+      D(83.3333),
+    );
+    expect(posted(standalone)).toEqual([
+      ['rent', '2777.49'],
+      ['rent', '2777.50'],
+      ['software', '2779.17'],
+      ['creditors', '-8334.16'],
+    ]);
+    expect(balance(standalone)).toBe('0.00');
+  });
+
+  it('clears received-not-billed at the receipt value for a foreign-currency bill of a goods receipt', () => {
+    // Received ₹8,300; billed 100 USD + 18 IGST at 83.42: ₹9,843.56 owed, IGST ₹1,501.56, ₹8,342 before GST, so ₹42 variance.
+    const totals = { totalValue: D(118), totalCgst: D(0), totalSgst: D(0), totalIgst: D(18) };
+    expect(billTotalsInBase(totals, D(83.42), false)).toMatchObject({ totalValue: D(9843.56), beforeTax: D(8342) });
+    const lines = foreignBillVoucherLines({ ...base, ...totals, goodsReceiptId: 'gr', varianceAmount: D(42), items: [] }, D(83.42));
+    expect(posted(lines)).toEqual([
+      ['stock_received_not_billed', '8300.00'],
+      ['purchase_variance', '42.00'],
+      ['input_igst', '1501.56'],
+      ['creditors', '-9843.56'],
+    ]);
+    expect(balance(lines)).toBe('0.00');
+    // Under reverse charge the supplier is owed the value before GST; the IGST is on the RCM accounts both ways.
+    const rcm = foreignBillVoucherLines({ ...base, totalValue: D(100), totalIgst: D(18), reverseCharge: true, goodsReceiptId: 'gr', varianceAmount: D(42), items: [] }, D(83.42));
+    expect(posted(rcm)).toEqual([
+      ['stock_received_not_billed', '8300.00'],
+      ['purchase_variance', '42.00'],
+      ['input_igst_rcm', '1501.56'],
+      ['output_igst_rcm', '-1501.56'],
+      ['creditors', '-8342.00'],
     ]);
   });
 });

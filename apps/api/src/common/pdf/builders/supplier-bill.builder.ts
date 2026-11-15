@@ -34,6 +34,10 @@ export async function buildSupplierBillPdfViewModel(
   bill: Awaited<ReturnType<typeof loadSupplierBillForPdf>>,
 ): Promise<DocumentLayoutViewModel> {
   const ctx = await loadShopCompanyContext(prisma, bill.shopId);
+  // A foreign-currency bill (an import, 6.1c) is printed in its own currency; others as before.
+  const foreign = bill.fxRateUsed != null && Boolean(bill.currency);
+  const currency = foreign ? bill.currency! : 'INR';
+  const money = (value: number) => formatDocumentCurrency(value, currency);
 
   // Lines from a goods receipt show their product; lines of a bill without one, their own description and HSN.
   // Each line's amount is before GST (the GST follows in the totals), with its GST rate when the bill has GST.
@@ -42,8 +46,8 @@ export async function buildSupplierBillPdfViewModel(
     code: item.product?.productCode ?? item.hsnCode ?? item.productId?.slice(0, 8) ?? '—',
     description: item.description ?? item.product?.description ?? '—',
     qty: `${formatDocumentMoney(Number(item.quantity))} ${item.uom}`,
-    unitPrice: formatDocumentCurrency(Number(item.unitCost)),
-    amount: formatDocumentCurrency(Number(item.taxableValue) || Number(item.lineValue)),
+    unitPrice: money(Number(item.unitCost)),
+    amount: money(Number(item.taxableValue) || Number(item.lineValue)),
     extra: withGst ? `${Number(item.gstRate)}%` : undefined,
   }));
 
@@ -64,14 +68,15 @@ export async function buildSupplierBillPdfViewModel(
   const tdsRows =
     tds > 0
       ? [
-          { label: `TDS deducted${bill.tdsSection ? ` (${bill.tdsSection.code} at ${Number(bill.tdsRate)}%)` : ''}`, value: formatDocumentCurrency(-tds) },
-          { label: 'Payable after TDS', value: formatDocumentCurrency(grandTotal - tds), bold: true },
+          { label: `TDS deducted${bill.tdsSection ? ` (${bill.tdsSection.code} at ${Number(bill.tdsRate)}%)` : ''}`, value: money(-tds) },
+          { label: 'Payable after TDS', value: money(grandTotal - tds), bold: true },
         ]
       : [];
 
   const metaRows = [
     { label: 'Status', value: bill.status },
     ...(bill.reverseCharge ? [{ label: 'Reverse charge', value: 'Yes: GST payable by the recipient' }] : []),
+    ...(foreign ? [{ label: 'Exchange rate', value: `1 ${currency} = ${Number(bill.fxRateUsed)}` }] : []),
     ...(bill.supplierInvoiceNumber
       ? [{ label: 'Supplier invoice', value: `${bill.supplierInvoiceNumber}${bill.supplierInvoiceDate ? ` (${formatDocumentDate(bill.supplierInvoiceDate)})` : ''}` }]
       : []),
@@ -96,13 +101,13 @@ export async function buildSupplierBillPdfViewModel(
     extraColumnHeader: withGst ? 'GST' : '',
     padRowCount: Math.max(0, MIN_ROWS - lines.length),
     totals: [
-      { label: 'Subtotal', value: formatDocumentCurrency(subtotal) },
-      ...taxRows.map((t) => ({ label: t.label, value: formatDocumentCurrency(t.value) })),
-      { label: bill.reverseCharge ? 'Payable to Supplier' : 'Grand Total', value: formatDocumentCurrency(grandTotal), bold: tds === 0 },
+      { label: 'Subtotal', value: money(subtotal) },
+      ...taxRows.map((t) => ({ label: t.label, value: money(t.value) })),
+      { label: bill.reverseCharge ? 'Payable to Supplier' : 'Grand Total', value: money(grandTotal), bold: tds === 0 },
       ...tdsRows,
-      ...(paid > 0 ? [{ label: 'Paid', value: formatDocumentCurrency(paid) }] : []),
+      ...(paid > 0 ? [{ label: 'Paid', value: money(paid) }] : []),
       ...(balance > 0 && paid > 0
-        ? [{ label: 'Balance Due', value: formatDocumentCurrency(balance), bold: true }]
+        ? [{ label: 'Balance Due', value: money(balance), bold: true }]
         : []),
     ],
     notes: bill.remarks ?? undefined,

@@ -34,7 +34,8 @@ import { useAuthStore } from '@/store/authStore';
 import { usePaymentTerms } from '@/hooks/accounting/use-payment-terms';
 import { useShops } from '@/hooks/use-shops';
 import { PlaceOfSupplySelect } from '@/components/sales/PlaceOfSupplySelect';
-import { InvoiceCurrencyFields } from '@/components/sales/ForeignCurrencyFields';
+import { InvoiceCurrencyFields } from '@/components/fx/ForeignCurrencyFields';
+import { foreignPrefix } from '@/lib/fx-display';
 import { defaultPlaceOfSupply, supplyTypeForPlace } from '@/lib/gst-states';
 import { fieldLabel, missingFieldsMessage, visibleCsvColumns } from '@/lib/module-field-ui';
 
@@ -60,11 +61,6 @@ const INVOICE_COLUMNS: TableColumn<Invoice>[] = [
   { key: 'paid', label: 'Paid', cell: (inv) => `${foreignPrefix(inv)}${Number(inv.paidValue ?? 0).toFixed(2)}` },
   { key: 'actions', label: 'Actions', locked: true, headClassName: 'text-right', cell: (inv) => <DocumentRowActions kind="invoice" id={inv.id} /> },
 ];
-
-/** A foreign-currency invoice's amounts carry its currency; only those have a rate (older ones may say USD by default). */
-function foreignPrefix(inv: Invoice) {
-  return inv.fxRateUsed != null && inv.currency ? `${inv.currency} ` : '';
-}
 
 const emptyForm = () => ({
   kind: 'INVOICE' as 'INVOICE' | 'DEBIT_NOTE',
