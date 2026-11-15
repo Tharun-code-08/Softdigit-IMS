@@ -554,6 +554,9 @@ model Company {
   journalEntryItems       JournalEntryItem[]
 
   @@map("companies")
+  companyBankAccounts         CompanyBankAccount[]
+  bankStatementImports        BankStatementImport[]
+  bankTransactions            BankTransaction[]
 }
 
 model TenantUsageSnapshot {
@@ -922,6 +925,7 @@ model Shop {
 
   @@index([gstRegistrationId])
   @@map("shops")
+  bankAccounts          CompanyBankAccount[]
 }
 
 model StorageLocation {
@@ -6024,6 +6028,7 @@ model GlAccount {
   @@unique([companyId, templateKey])
   @@index([companyId, parentId])
   @@map("gl_accounts")
+  bankAccount       CompanyBankAccount?
 }
 
 model FiscalYear {
@@ -7048,6 +7053,115 @@ model EinvoiceDocument {
   @@unique([documentType, documentId])
   @@index([companyId, status])
   @@map("einvoice_documents")
+}
+
+enum BankAccountKind {
+  CURRENT
+  SAVINGS
+  OVERDRAFT
+  CASH_CREDIT
+}
+
+enum BankTransactionStatus {
+  /// Not yet matched to the books (bank reconciliation, slice 5.2).
+  UNRECONCILED
+  RECONCILED
+  /// Set aside: not to be matched.
+  IGNORED
+}
+
+/// A company's bank account (accounting roadmap slice 5.1): the bank's details for one bank ledger in the chart.
+model CompanyBankAccount {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId     String          @map("company_id") @db.Uuid
+  /// The bank ledger (a BANK account in the chart) its money posts to.
+  glAccountId   String          @unique @map("gl_account_id") @db.Uuid
+  /// The branch (shop) it belongs to, if any.
+  shopId        String?         @map("shop_id") @db.Uuid
+  bankName      String          @map("bank_name")
+  branch        String?
+  accountHolder String?         @map("account_holder")
+  accountNumber String          @map("account_number")
+  ifsc          String?
+  swift         String?
+  kind          BankAccountKind @default(CURRENT)
+  isDefault     Boolean         @default(false) @map("is_default")
+  isActive      Boolean         @default(true) @map("is_active")
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById   String?         @map("created_by") @db.Uuid
+  updatedById   String?         @map("updated_by") @db.Uuid
+
+  company      Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  glAccount    GlAccount             @relation(fields: [glAccountId], references: [id], onDelete: NoAction)
+  shop         Shop?                 @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  imports      BankStatementImport[]
+  transactions BankTransaction[]
+
+  @@unique([companyId, accountNumber])
+  @@map("company_bank_accounts")
+}
+
+/// One bank statement file imported into a bank account: how it was read and what it added.
+model BankStatementImport {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId      String    @map("company_id") @db.Uuid
+  bankAccountId  String    @map("bank_account_id") @db.Uuid
+  fileName       String    @map("file_name")
+  fileHash       String    @map("file_hash")
+  /// csv, xlsx or xls.
+  format         String
+  sheet          String?
+  headerRow      Int       @map("header_row")
+  /// The column each field was read from.
+  mapping        Json
+  /// DMY, MDY or YMD.
+  dateOrder      String    @map("date_order")
+  fromDate       DateTime? @map("from_date") @db.Date
+  toDate         DateTime? @map("to_date") @db.Date
+  rowCount       Int       @map("row_count")
+  importedCount  Int       @map("imported_count")
+  duplicateCount Int       @map("duplicate_count")
+  skippedCount   Int       @map("skipped_count")
+  /// The statement's last balance, when it has a balance column.
+  closingBalance Decimal?  @map("closing_balance") @db.Decimal(16, 2)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById    String?   @map("created_by") @db.Uuid
+
+  company      Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bankAccount  CompanyBankAccount @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  transactions BankTransaction[]
+
+  @@index([companyId, bankAccountId, createdAt])
+  @@map("bank_statement_imports")
+}
+
+/// A line of a bank statement: money in (deposit) or out (withdrawal) of a bank account, as the bank reports it.
+model BankTransaction {
+  id            String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId     String                @map("company_id") @db.Uuid
+  bankAccountId String                @map("bank_account_id") @db.Uuid
+  importId      String?               @map("import_id") @db.Uuid
+  txnDate       DateTime              @map("txn_date") @db.Date
+  valueDate     DateTime?             @map("value_date") @db.Date
+  description   String
+  reference     String?
+  deposit       Decimal               @default(0) @db.Decimal(16, 2)
+  withdrawal    Decimal               @default(0) @db.Decimal(16, 2)
+  balance       Decimal?              @db.Decimal(16, 2)
+  /// The same for the same line each time it is imported, so overlapping statements add only what is new.
+  dedupeKey     String                @map("dedupe_key")
+  status        BankTransactionStatus @default(UNRECONCILED)
+  createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById   String?               @map("created_by") @db.Uuid
+
+  company     Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bankAccount CompanyBankAccount   @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  import      BankStatementImport? @relation(fields: [importId], references: [id], onDelete: SetNull)
+
+  @@unique([bankAccountId, dedupeKey])
+  @@index([companyId, bankAccountId, txnDate])
+  @@map("bank_transactions")
 }
 
 /// A taxpayer's details as the GST portal last reported them (accounting roadmap slice 4.5c), one row per GSTIN.
