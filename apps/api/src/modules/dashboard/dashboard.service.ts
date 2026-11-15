@@ -353,9 +353,13 @@ export class DashboardService {
       // Rows written by payment-entry allocations are counted through their entries (whole amounts, advances included).
       this.prisma.paymentReceipt.aggregate({ _sum: { amount: true }, where: { shopId: { in: shopIds }, paymentEntryId: null } }),
       this.prisma.supplierPayment.aggregate({ _sum: { amount: true }, where: { shopId: { in: shopIds }, reversedAt: null, paymentEntryId: null } }),
-      this.prisma.paymentEntry.groupBy({ by: ['paymentType'], _sum: { amount: true }, where: { shopId: { in: shopIds }, status: 'SUBMITTED' } }),
+      this.prisma.paymentEntry.groupBy({ by: ['paymentType'], _sum: { amount: true, tdsAmount: true }, where: { shopId: { in: shopIds }, status: 'SUBMITTED' } }),
     ]);
-    const entryTotal = (type: 'RECEIVE' | 'PAY') => Number(entryAgg.find((g) => g.paymentType === type)?._sum.amount ?? 0);
+    // Money that moved: TDS deducted on an advance goes to the government later, not to the supplier now.
+    const entryTotal = (type: 'RECEIVE' | 'PAY') => {
+      const sums = entryAgg.find((g) => g.paymentType === type)?._sum;
+      return Number(sums?.amount ?? 0) - Number(sums?.tdsAmount ?? 0);
+    };
     const received = Number(receiptsAgg._sum.amount ?? 0) + entryTotal('RECEIVE');
     const paidOut = Number(supplierPaidAgg._sum.amount ?? 0) + entryTotal('PAY');
     return {

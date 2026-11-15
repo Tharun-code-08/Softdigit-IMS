@@ -5,6 +5,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsInt,
   IsISO8601,
@@ -63,10 +64,26 @@ export class CreatePaymentEntryDto {
   @IsUUID()
   accountId?: string;
 
-  @ApiProperty({ example: 10000 })
+  @ApiProperty({ example: 10000, description: "What the party's account is settled by; with TDS the bank pays out this less the TDS" })
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
   amount!: number;
+
+  @ApiPropertyOptional({ description: "PAY: the TDS section an advance deducts under; defaults to the supplier's" })
+  @IsOptional()
+  @IsUUID()
+  tdsSectionId?: string;
+
+  @ApiPropertyOptional({ description: 'PAY: deduct no TDS on this payment' })
+  @IsOptional()
+  @IsBoolean()
+  skipTds?: boolean;
+
+  @ApiPropertyOptional({ example: 50000, description: 'PAY: the amount TDS is worked out on; defaults to the part not allocated to bills (the advance)' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  tdsBase?: number;
 
   @ApiPropertyOptional({ description: 'Cheque number, UTR or other reference' })
   @IsOptional()

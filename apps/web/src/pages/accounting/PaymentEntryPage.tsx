@@ -68,6 +68,13 @@ export function PaymentEntryPage() {
           ['Date', formatDate(entry.postingDate)],
           ['Method', entry.method],
           [receiving ? 'Received into' : 'Paid from', entry.accountName],
+          // TDS deducted on an advance: the supplier is credited with the whole amount, the bank paid out the rest.
+          ...(Number(entry.tdsAmount ?? 0) > 0
+            ? [
+                [`TDS (${entry.tdsSectionCode ?? 'section'} at ${Number(entry.tdsRate)}%)`, formatAmount(entry.tdsAmount)],
+                ['Paid out', formatAmount(entry.paidOut)],
+              ]
+            : []),
           ['Reference', entry.reference ?? '—'],
           ['Remarks', entry.remarks ?? '—'],
         ].map(([label, value]) => (

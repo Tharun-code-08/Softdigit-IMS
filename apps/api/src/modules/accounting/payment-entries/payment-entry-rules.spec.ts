@@ -19,6 +19,21 @@ describe('payment entry rules', () => {
     expect(partyTypeFor('PAY')).toBe('SUPPLIER');
   });
 
+  it('credits the supplier with the whole advance and pays the bank out less the TDS', () => {
+    const lines = (tdsAccountId?: string) =>
+      entryLines({ paymentType: 'PAY', accountId: 'bank', shopId: 's1', partyId: 'v1', amount: D(60000), tdsAmount: D(1200), tdsAccountId }).map((l) => [
+        l.key ?? l.accountId,
+        l.amount.toFixed(2),
+      ]);
+    expect(lines()).toEqual([
+      ['creditors', '60000.00'],
+      ['bank', '-58800.00'],
+      ['tds_payable', '-1200.00'],
+    ]);
+    // The section's own TDS Payable account, when it names one.
+    expect(lines('tds-194c')[2]).toEqual(['tds-194c', '-1200.00']);
+  });
+
   it('accepts allocations up to what is left, each document once', () => {
     const out = checkAllocations('RECEIVE', D(1000), [
       { documentType: 'INVOICE', documentId: 'i1', amount: 600 },

@@ -283,7 +283,7 @@ CREATE TRIGGER credit_notes_posted_guard BEFORE UPDATE OR DELETE ON credit_notes
 
 DROP TRIGGER IF EXISTS supplier_bill_header_posted_guard ON supplier_bill_header;
 CREATE TRIGGER supplier_bill_header_posted_guard BEFORE UPDATE OR DELETE ON supplier_bill_header FOR EACH ROW
-  EXECUTE FUNCTION posted_document_guard('SUPPLIER_BILL', '{supplier_id,shop_id,bill_date,goods_receipt_id,total_value,taxable_value,total_cgst,total_sgst,total_igst,total_cess,tax_template_id,variance_amount,reverse_charge,tds_section_id,tds_amount}');
+  EXECUTE FUNCTION posted_document_guard('SUPPLIER_BILL', '{supplier_id,shop_id,bill_date,goods_receipt_id,total_value,taxable_value,total_cgst,total_sgst,total_igst,total_cess,tax_template_id,variance_amount,reverse_charge,tds_section_id,tds_amount,tds_advance_base}');
 
 -- (latest: 20261120100000_purchase_gst)
 DROP TRIGGER IF EXISTS supplier_bill_items_posted_guard ON supplier_bill_items;
@@ -298,10 +298,10 @@ DROP TRIGGER IF EXISTS goods_receipt_header_posted_guard ON goods_receipt_header
 CREATE TRIGGER goods_receipt_header_posted_guard BEFORE UPDATE OR DELETE ON goods_receipt_header FOR EACH ROW
   EXECUTE FUNCTION posted_document_guard('GOODS_RECEIPT', '{shop_id,gr_date,total_value}');
 
--- Payment entries (latest: 20261115100100_payment_entries)
+-- Payment entries (latest: 20261125100000_tds_advances)
 DROP TRIGGER IF EXISTS payment_entries_posted_guard ON payment_entries;
 CREATE TRIGGER payment_entries_posted_guard BEFORE UPDATE OR DELETE ON payment_entries FOR EACH ROW
-  EXECUTE FUNCTION posted_document_guard('PAYMENT_ENTRY', '{payment_type,party_type,party_id,shop_id,posting_date,account_id,amount}');
+  EXECUTE FUNCTION posted_document_guard('PAYMENT_ENTRY', '{payment_type,party_type,party_id,shop_id,posting_date,account_id,amount,tds_section_id,tds_amount}');
 
 CREATE OR REPLACE FUNCTION payment_entry_allocations_immutable() RETURNS trigger AS $$
 BEGIN

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags, PartialType } from '@nestjs/swagger';
-import { IsBoolean, IsDateString, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsDateString, IsIn, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
@@ -106,6 +106,32 @@ export class TdsCertificateDto {
 
 export class UpdateTdsCertificateDto extends PartialType(TdsCertificateDto) {}
 
+export class TdsPreviewDto {
+  @ApiProperty()
+  @IsUUID()
+  supplierId!: string;
+
+  @ApiPropertyOptional({ description: "Defaults to the supplier's section" })
+  @IsOptional()
+  @IsUUID()
+  sectionId?: string;
+
+  @ApiProperty({ example: 60000, description: "The amount taxed: an advance's part not allocated to bills, or a bill's value before GST" })
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  base!: number;
+
+  @ApiPropertyOptional({ example: '2026-11-15', description: 'Defaults to today' })
+  @IsOptional()
+  @IsDateString()
+  date?: string;
+
+  @ApiPropertyOptional({ enum: ['advance', 'bill'], description: 'An advance payment (default) or a bill' })
+  @IsOptional()
+  @IsIn(['advance', 'bill'])
+  kind?: 'advance' | 'bill';
+}
+
 /** TDS masters: reading needs accounting:read; changing them needs accounting:tax. */
 @ApiTags('accounting')
 @ApiBearerAuth()
@@ -119,6 +145,13 @@ export class TdsController {
   @ApiOperation({ summary: "The TDS sections, and suppliers' lower deduction certificates with how much of each is used" })
   overview(@CurrentUser() user: RequestUser) {
     return this.tds.overview(requireCompanyId(user));
+  }
+
+  @RequirePermission('accounting:read')
+  @Post('preview')
+  @ApiOperation({ summary: 'The TDS a payment to a supplier (its unallocated part) or a bill would deduct; saves nothing' })
+  preview(@CurrentUser() user: RequestUser, @Body() dto: TdsPreviewDto) {
+    return this.tds.preview(requireCompanyId(user), dto);
   }
 
   @RequirePermission('accounting:tax')

@@ -31,6 +31,13 @@ export type PaymentEntry = {
   accountId: string;
   accountName: string;
   amount: string;
+  /** What went through the cash or bank account: the amount less any TDS deducted on an advance. */
+  paidOut: string;
+  tdsSectionId: string | null;
+  tdsSectionCode: string | null;
+  tdsBase: string;
+  tdsRate: string;
+  tdsAmount: string;
   allocated: string;
   unallocated: string;
   reference: string | null;
@@ -70,6 +77,9 @@ export type CreatePaymentEntryInput = {
   remarks?: string;
   allocations?: AllocationInput[];
   approverId?: string;
+  /** PAY: the TDS section an advance deducts under (else the supplier's), or none at all. */
+  tdsSectionId?: string;
+  skipTds?: boolean;
 };
 
 export const PAYMENT_METHODS = ['Cash', 'Bank transfer', 'Cheque', 'UPI', 'Card'] as const;

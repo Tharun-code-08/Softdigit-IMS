@@ -16,6 +16,7 @@ import {
   useOutstanding,
 } from '@/hooks/accounting/use-payment-entries';
 import { useModesOfPayment } from '@/hooks/accounting/use-payment-terms';
+import { useTdsOverview, useTdsPreview } from '@/hooks/accounting/use-tds';
 import { useCustomers } from '@/hooks/use-customers';
 import { useShops } from '@/hooks/use-shops';
 import { useSuppliers } from '@/hooks/use-suppliers';
@@ -43,6 +44,8 @@ export function PaymentEntryNewPage() {
   const [remarks, setRemarks] = useState('');
   const [approverId, setApproverId] = useState('');
   const [allocated, setAllocated] = useState<Record<string, string>>({});
+  /** TDS on a payment's advance: '' for the supplier's own section, a section id, or 'none'. */
+  const [tdsChoice, setTdsChoice] = useState('');
 
   const customers = useCustomers(undefined, { fetchAll: true });
   const { data: suppliers } = useSuppliers();
@@ -78,10 +81,30 @@ export function PaymentEntryNewPage() {
   const overOpen = documents.some((d) => Number(allocated[d.documentId] ?? 0) > Number(d.open));
   const canSave = Boolean(partyId) && total > 0 && left >= 0 && !overOpen && (!needsApprover || Boolean(approverId)) && !create.isPending;
 
+  // TDS on what is left as an advance to a supplier (what is allocated settles bills that deducted their own).
+  const { data: tdsSetup } = useTdsOverview({ quiet: true });
+  const activeSections = (tdsSetup?.sections ?? []).filter((s) => s.isActive);
+  const supplierSectionId = !receiving ? ((suppliers ?? []).find((s) => s.id === partyId)?.tdsSectionId ?? null) : null;
+  const supplierSection = activeSections.find((s) => s.id === supplierSectionId) ?? null;
+  const tdsSectionId = tdsChoice === 'none' ? null : tdsChoice || supplierSection?.id || null;
+  const { data: tds, isFetching: tdsLoading } = useTdsPreview(
+    !receiving && partyId && tdsSectionId && left > 0 ? { supplierId: partyId, sectionId: tdsSectionId, base: left, date: postingDate || undefined } : null,
+  );
+  const tdsAmount = tdsSectionId && left > 0 && tds ? Number(tds.amount) : 0;
+  const tdsSummary = (() => {
+    if (tdsChoice === 'none') return `No TDS deducted on this payment; the bank pays out ${formatAmount(total)}.`;
+    if (!tdsSectionId) return `No TDS section applies; the bank pays out ${formatAmount(total)}.`;
+    if (left <= 0) return 'Nothing is left as an advance, so no TDS: the bills deduct their own.';
+    if (tdsLoading && !tds) return 'Working out the TDS…';
+    if (!tds) return `No TDS section applies; the bank pays out ${formatAmount(total)}.`;
+    return `TDS ${formatAmount(tdsAmount)} on the ${formatAmount(left)} advance (${tds.note}) · the bank pays out ${formatAmount(sumAmounts([total, -tdsAmount]))}`;
+  })();
+
   const switchType = (type: PaymentEntryType) => {
     setParams({ type }, { replace: true });
     setPartyId('');
     setAllocated({});
+    setTdsChoice('');
   };
 
   const save = () =>
@@ -98,6 +121,8 @@ export function PaymentEntryNewPage() {
         remarks: remarks.trim() || undefined,
         allocations,
         approverId: needsApprover ? approverId : undefined,
+        tdsSectionId: !receiving && tdsChoice && tdsChoice !== 'none' ? tdsChoice : undefined,
+        skipTds: !receiving && tdsChoice === 'none' ? true : undefined,
       },
       {
         onSuccess: (entry) => {
@@ -133,6 +158,7 @@ export function PaymentEntryNewPage() {
             onChange={(e) => {
               setPartyId(e.target.value);
               setAllocated({});
+              setTdsChoice('');
             }}
           >
             <option value="">Choose…</option>
@@ -213,6 +239,29 @@ export function PaymentEntryNewPage() {
             {left < 0 ? <span className="text-destructive">{formatAmount(-left)} more than the amount</span> : <span>{formatAmount(left)} left as an advance</span>}
           </p>
           {overOpen ? <p className="text-sm text-destructive">An allocation is more than that document has open.</p> : null}
+        </section>
+      ) : null}
+
+      {!receiving && partyId ? (
+        <section className="mt-5 space-y-2 rounded-xl border border-border bg-card p-4" aria-labelledby="tds-heading" data-testid="payment-tds">
+          <h2 id="tds-heading" className="font-semibold">
+            TDS on the advance
+          </h2>
+          <label className={`${field} block max-w-sm`}>
+            <span className={caption}>Section</span>
+            <select aria-label="TDS section" className={selectClass} value={tdsChoice} onChange={(e) => setTdsChoice(e.target.value)}>
+              <option value="">{supplierSection ? `The supplier's: ${supplierSection.code}` : 'The supplier has none'}</option>
+              {activeSections.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.code} · {s.name}
+                </option>
+              ))}
+              <option value="none">No TDS on this payment</option>
+            </select>
+          </label>
+          <p className="text-sm" data-testid="payment-tds-summary">
+            {tdsSummary}
+          </p>
         </section>
       ) : null}
 

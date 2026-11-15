@@ -14,6 +14,9 @@ export const documentTypeFor = (paymentType: PaymentEntryType): PaymentAllocatio
  * The entry's voucher. Received: Dr Cash/Bank / Cr Debtors (the customer).
  * Paid: Dr Creditors (the supplier) / Cr Cash/Bank. The whole amount posts at
  * once; allocating it to invoices or bills later moves nothing in the ledger.
+ * TDS on an advance: the supplier is still credited with the whole amount, the
+ * bank pays out the rest, and TDS Payable (the section's account, else the
+ * default) takes the TDS for the government.
  */
 export function entryLines(entry: {
   paymentType: PaymentEntryType;
@@ -21,6 +24,8 @@ export function entryLines(entry: {
   shopId: string;
   partyId: string;
   amount: Prisma.Decimal;
+  tdsAmount?: Prisma.Decimal.Value;
+  tdsAccountId?: string | null;
 }): VoucherLine[] {
   const amount = new Prisma.Decimal(entry.amount);
   if (entry.paymentType === PaymentEntryType.RECEIVE) {
@@ -29,9 +34,14 @@ export function entryLines(entry: {
       { key: 'debtors', shopId: entry.shopId, amount: amount.neg(), partyType: GlPartyType.CUSTOMER, partyId: entry.partyId },
     ];
   }
+  const tds = new Prisma.Decimal(entry.tdsAmount ?? 0);
+  const tdsLine: VoucherLine = entry.tdsAccountId
+    ? { accountId: entry.tdsAccountId, shopId: entry.shopId, amount: tds.neg() }
+    : { key: 'tds_payable', shopId: entry.shopId, amount: tds.neg() };
   return [
     { key: 'creditors', shopId: entry.shopId, amount, partyType: GlPartyType.SUPPLIER, partyId: entry.partyId },
-    { accountId: entry.accountId, shopId: entry.shopId, amount: amount.neg() },
+    { accountId: entry.accountId, shopId: entry.shopId, amount: amount.sub(tds).neg() },
+    ...(tds.gt(0) ? [tdsLine] : []),
   ];
 }
 

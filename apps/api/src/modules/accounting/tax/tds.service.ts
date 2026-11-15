@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, GlRootType, Prisma, SupplierBillStatus } from '@prisma/client';
+import { AuditAction, GlRootType, PaymentEntryStatus, PaymentEntryType, Prisma, SupplierBillStatus } from '@prisma/client';
 import type { RequestUser } from '../../../common/types/request-user';
+import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../../common/utils/business-date';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { assertBooksSetUp } from '../core/books-guards';
@@ -55,6 +56,8 @@ export type BillTds = {
   sectionCode: string;
   certificateId: string | null;
   base: Prisma.Decimal;
+  /** Of the base, what was already taxed when paid in advance (a bill's only; not taxed again). */
+  advanceBase: Prisma.Decimal;
   rate: Prisma.Decimal;
   amount: Prisma.Decimal;
   /** The TDS Payable account the section posts to (else the default one). */
@@ -62,21 +65,64 @@ export type BillTds = {
   note: string;
 };
 
+type TdsSupplier = { id: string; vatNumber?: string | null; taxId?: string | null; tdsSectionId?: string | null };
+
 /**
- * The TDS a supplier bill deducts: under the section given (else the supplier's), on the bill's value before GST,
- * with the supplier's other live bills under the section this fiscal year counting towards the thresholds, and a
- * lower deduction certificate valid on the bill date applying within its limit. None when no section applies.
- * Bills of one supplier are worked out one at a time, so two at once cannot both miss the threshold.
+ * What a supplier's documents under a section add up to: live bills (their bases, the parts of those taxed on advances,
+ * and their TDS) and posted advances (their bases and TDS), between two dates if given. `excludeEntryId` leaves out an
+ * advance being worked out itself.
  */
-export async function billTds(
+async function sectionTotals(
+  tx: Prisma.TransactionClient,
+  args: { supplierId: string; sectionId: string; from?: Date; to?: Date; excludeEntryId?: string },
+) {
+  const [bills, advances] = await Promise.all([
+    tx.supplierBillHeader.aggregate({
+      where: { supplierId: args.supplierId, tdsSectionId: args.sectionId, status: { not: SupplierBillStatus.VOID }, ...(args.from ? { billDate: { gte: args.from, lte: args.to } } : {}) },
+      _sum: { tdsBase: true, tdsAdvanceBase: true, tdsAmount: true },
+    }),
+    tx.paymentEntry.aggregate({
+      where: {
+        partyId: args.supplierId,
+        paymentType: PaymentEntryType.PAY,
+        tdsSectionId: args.sectionId,
+        status: PaymentEntryStatus.SUBMITTED,
+        ...(args.excludeEntryId ? { id: { not: args.excludeEntryId } } : {}),
+        ...(args.from ? { postingDate: { gte: args.from, lte: args.to } } : {}),
+      },
+      _sum: { tdsBase: true, tdsAmount: true },
+    }),
+  ]);
+  return {
+    billBase: bills._sum.tdsBase ?? ZERO,
+    billAdvanceBase: bills._sum.tdsAdvanceBase ?? ZERO,
+    billTds: bills._sum.tdsAmount ?? ZERO,
+    advanceBase: advances._sum.tdsBase ?? ZERO,
+    advanceTds: advances._sum.tdsAmount ?? ZERO,
+  };
+}
+
+/**
+ * TDS on a supplier's bill or advance under a section: the one asked for (else the supplier's), on the document's
+ * value before GST. The supplier's live bills and posted advances under the section this fiscal year count towards
+ * the thresholds (each amount once), and a lower deduction certificate valid on the date applies within what is left
+ * of its limit. A bill does not tax again what was taxed when paid in advance: the advances' bases not yet set against
+ * earlier bills, up to the bill's base. None when no section applies. One supplier's documents are worked out one at
+ * a time, so two at once cannot both miss a threshold.
+ */
+async function documentTds(
   tx: Prisma.TransactionClient,
   args: {
+    kind: 'bill' | 'advance';
     companyId: string;
-    supplier: { id: string; vatNumber?: string | null; taxId?: string | null; tdsSectionId?: string | null };
+    supplier: TdsSupplier;
     sectionId?: string | null;
+    /** The section was asked for on this request (a switched-off one is refused, not skipped). */
+    explicit: boolean;
     skip?: boolean;
-    billDate: Date;
+    date: Date;
     base: Prisma.Decimal;
+    excludeEntryId?: string;
   },
 ): Promise<BillTds | null> {
   if (args.skip) return null;
@@ -85,31 +131,30 @@ export async function billTds(
   const section = await tx.tdsSection.findFirst({ where: { id: sectionId, companyId: args.companyId } });
   if (!section) throw new BadRequestException('TDS section not found');
   if (!section.isActive) {
-    if (args.sectionId) throw new BadRequestException(`TDS section ${section.code} is switched off`);
+    if (args.explicit) throw new BadRequestException(`TDS section ${section.code} is switched off`);
     return null;
   }
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'tds:' + args.supplier.id}::text))`;
 
-  const year = await fiscalYearRange(tx, args.companyId, args.billDate);
-  const live = { supplierId: args.supplier.id, tdsSectionId: section.id, status: { not: SupplierBillStatus.VOID } };
-  const prior = await tx.supplierBillHeader.aggregate({
-    where: { ...live, billDate: { gte: year.start, lte: year.end } },
-    _sum: { tdsBase: true, tdsAmount: true },
-  });
+  const year = await fiscalYearRange(tx, args.companyId, args.date);
+  const inYear = await sectionTotals(tx, { supplierId: args.supplier.id, sectionId: section.id, from: year.start, to: year.end, excludeEntryId: args.excludeEntryId });
+  let advanceBase = ZERO;
+  if (args.kind === 'bill') {
+    const all = await sectionTotals(tx, { supplierId: args.supplier.id, sectionId: section.id });
+    advanceBase = Prisma.Decimal.min(args.base, Prisma.Decimal.max(ZERO, all.advanceBase.sub(all.billAdvanceBase)));
+  }
   const certificate = await tx.lowerDeductionCertificate.findFirst({
-    where: { companyId: args.companyId, supplierId: args.supplier.id, sectionId: section.id, validFrom: { lte: args.billDate }, validTo: { gte: args.billDate } },
+    where: { companyId: args.companyId, supplierId: args.supplier.id, sectionId: section.id, validFrom: { lte: args.date }, validTo: { gte: args.date } },
     orderBy: { validFrom: 'desc' },
   });
   let remaining = ZERO;
-  if (certificate) {
-    const used = await tx.supplierBillHeader.aggregate({ where: { ...live, tdsCertificateId: certificate.id }, _sum: { tdsBase: true } });
-    remaining = Prisma.Decimal.max(ZERO, certificate.limitAmount.sub(used._sum.tdsBase ?? ZERO));
-  }
+  if (certificate) remaining = Prisma.Decimal.max(ZERO, certificate.limitAmount.sub(await certificateUsed(tx, certificate.id, args.excludeEntryId)));
   const result = computeTds(section, {
     pan: supplierPan(args.supplier),
     base: args.base,
-    priorBase: prior._sum.tdsBase ?? ZERO,
-    priorTds: prior._sum.tdsAmount ?? ZERO,
+    taxedBefore: advanceBase,
+    priorBase: inYear.billBase.sub(inYear.billAdvanceBase).add(inYear.advanceBase),
+    priorTds: inYear.billTds.add(inYear.advanceTds),
     certificate: certificate ? { rate: certificate.rate, remaining } : null,
   });
   return {
@@ -117,11 +162,60 @@ export async function billTds(
     sectionCode: section.code,
     certificateId: result.certificateUsed && certificate ? certificate.id : null,
     base: args.base,
+    advanceBase,
     rate: result.rate,
     amount: result.amount,
     accountId: section.accountId,
     note: result.note,
   };
+}
+
+/** How much of a certificate's limit is used: the bases it taxed on live bills (less what advances taxed) and posted advances. */
+async function certificateUsed(tx: Prisma.TransactionClient | PrismaService, certificateId: string, excludeEntryId?: string): Promise<Prisma.Decimal> {
+  const [bills, advances] = await Promise.all([
+    tx.supplierBillHeader.aggregate({ where: { tdsCertificateId: certificateId, status: { not: SupplierBillStatus.VOID } }, _sum: { tdsBase: true, tdsAdvanceBase: true } }),
+    tx.paymentEntry.aggregate({
+      where: { tdsCertificateId: certificateId, status: PaymentEntryStatus.SUBMITTED, ...(excludeEntryId ? { id: { not: excludeEntryId } } : {}) },
+      _sum: { tdsBase: true },
+    }),
+  ]);
+  return (bills._sum.tdsBase ?? ZERO).sub(bills._sum.tdsAdvanceBase ?? ZERO).add(advances._sum.tdsBase ?? ZERO);
+}
+
+/**
+ * The TDS a supplier bill deducts (see documentTds): on its value before GST, less what was already taxed when paid
+ * in advance.
+ */
+export async function billTds(
+  tx: Prisma.TransactionClient,
+  args: { companyId: string; supplier: TdsSupplier; sectionId?: string | null; skip?: boolean; billDate: Date; base: Prisma.Decimal },
+): Promise<BillTds | null> {
+  return documentTds(tx, { kind: 'bill', companyId: args.companyId, supplier: args.supplier, sectionId: args.sectionId, explicit: Boolean(args.sectionId), skip: args.skip, date: args.billDate, base: args.base });
+}
+
+/**
+ * The TDS an advance to a supplier deducts when it is paid (TDS is due on payment or credit, whichever comes first):
+ * on `base`, the part of the payment not allocated to bills. `entryId` is the advance itself, left out of the totals.
+ */
+export async function advanceTds(
+  tx: Prisma.TransactionClient,
+  args: { companyId: string; supplier: TdsSupplier; sectionId?: string | null; explicit: boolean; date: Date; base: Prisma.Decimal; entryId?: string },
+): Promise<BillTds | null> {
+  return documentTds(tx, { kind: 'advance', companyId: args.companyId, supplier: args.supplier, sectionId: args.sectionId, explicit: args.explicit, date: args.date, base: args.base, excludeEntryId: args.entryId });
+}
+
+/**
+ * Refuses cancelling an advance whose taxed base later bills have already set against their own: without it those
+ * bills' bases would never have been taxed. Voiding the bills first frees it.
+ */
+export async function assertAdvanceTdsUnused(tx: Prisma.TransactionClient, entry: { id: string; partyId: string; tdsSectionId: string | null; tdsBase: Prisma.Decimal }): Promise<void> {
+  if (!entry.tdsSectionId || entry.tdsBase.lte(0)) return;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'tds:' + entry.partyId}::text))`;
+  const others = await sectionTotals(tx, { supplierId: entry.partyId, sectionId: entry.tdsSectionId, excludeEntryId: entry.id });
+  const short = others.billAdvanceBase.sub(others.advanceBase);
+  if (short.gt(0)) {
+    throw new ConflictException(`Later bills count ${short.toFixed(2)} of this advance as already taxed for TDS; void those bills before cancelling it`);
+  }
 }
 
 /** TDS masters: the sections deducted under, and suppliers' lower deduction certificates. */
@@ -141,16 +235,54 @@ export class TdsService {
         include: { supplier: { select: { id: true, supplierName: true } }, section: { select: { id: true, code: true } } },
       }),
     ]);
-    // How much of each certificate's limit live bills have used.
-    const used = certificates.length
-      ? await this.prisma.supplierBillHeader.groupBy({
-          by: ['tdsCertificateId'],
-          where: { tdsCertificateId: { in: certificates.map((c) => c.id) }, status: { not: SupplierBillStatus.VOID } },
-          _sum: { tdsBase: true },
-        })
-      : [];
-    const usedOf = new Map(used.map((u) => [u.tdsCertificateId, u._sum.tdsBase ?? ZERO]));
+    // How much of each certificate's limit is used: the bases it taxed on live bills (less what advances taxed) and on
+    // posted advances.
+    const ids = certificates.map((c) => c.id);
+    const [onBills, onAdvances] = ids.length
+      ? await Promise.all([
+          this.prisma.supplierBillHeader.groupBy({
+            by: ['tdsCertificateId'],
+            where: { tdsCertificateId: { in: ids }, status: { not: SupplierBillStatus.VOID } },
+            _sum: { tdsBase: true, tdsAdvanceBase: true },
+          }),
+          this.prisma.paymentEntry.groupBy({ by: ['tdsCertificateId'], where: { tdsCertificateId: { in: ids }, status: PaymentEntryStatus.SUBMITTED }, _sum: { tdsBase: true } }),
+        ])
+      : [[], []];
+    const usedOf = new Map<string, Prisma.Decimal>();
+    for (const u of onBills) if (u.tdsCertificateId) usedOf.set(u.tdsCertificateId, (u._sum.tdsBase ?? ZERO).sub(u._sum.tdsAdvanceBase ?? ZERO));
+    for (const u of onAdvances) if (u.tdsCertificateId) usedOf.set(u.tdsCertificateId, (usedOf.get(u.tdsCertificateId) ?? ZERO).add(u._sum.tdsBase ?? ZERO));
     return { sections, certificates: certificates.map((c) => ({ ...c, usedAmount: usedOf.get(c.id) ?? ZERO })) };
+  }
+
+  /**
+   * The TDS a payment to a supplier (its part not allocated to bills) or a bill would deduct, worked out as posting
+   * would, saving nothing. Null when no section applies.
+   */
+  async preview(companyId: string, args: { supplierId: string; sectionId?: string; base: number; date?: string; kind?: 'advance' | 'bill' }) {
+    return this.prisma.$transaction(async (tx) => {
+      const supplier = await tx.supplier.findFirst({ where: { id: args.supplierId, companyId }, select: { id: true, vatNumber: true, taxId: true, tdsSectionId: true } });
+      if (!supplier) throw new NotFoundException('Supplier not found');
+      const regional = await tx.tenantRegionalSettings.findUnique({ where: { companyId }, select: { timeZone: true } });
+      const date = args.date
+        ? new Date(`${args.date.slice(0, 10)}T00:00:00.000Z`)
+        : businessDate(new Date(), isValidTimeZone(regional?.timeZone) ? regional.timeZone : DEFAULT_TIME_ZONE);
+      const base = new Prisma.Decimal(args.base).toDecimalPlaces(2);
+      const tds =
+        args.kind === 'bill'
+          ? await billTds(tx, { companyId, supplier, sectionId: args.sectionId, billDate: date, base })
+          : await advanceTds(tx, { companyId, supplier, sectionId: args.sectionId, explicit: Boolean(args.sectionId), date, base });
+      if (!tds) return null;
+      return {
+        sectionId: tds.sectionId,
+        sectionCode: tds.sectionCode,
+        base: tds.base.toFixed(2),
+        advanceBase: tds.advanceBase.toFixed(2),
+        rate: tds.rate.toString(),
+        amount: tds.amount.toFixed(2),
+        certificateId: tds.certificateId,
+        note: tds.note,
+      };
+    });
   }
 
   async seedDefaults(user: RequestUser, companyId: string) {

@@ -27,6 +27,7 @@ import { DocumentNumberService } from '../../stock/document-number.service';
 import { assertBooksActive, assertCanApprove } from '../core/books-guards';
 import { toLedgerHttpError } from '../ledger/ledger-posting.service';
 import { DocumentVoucherService } from '../posting/document-voucher.service';
+import { advanceTds, assertAdvanceTdsUnused } from '../tax/tds.service';
 import type { CreatePaymentEntryDto, ListPaymentEntriesDto, PaymentAllocationDto } from './payment-entry.dto';
 import { type AllocationRequest, checkAllocations, entryLines, partyTypeFor, settlementStatus } from './payment-entry-rules';
 
@@ -38,6 +39,9 @@ type PaymentEntryRow = Prisma.PaymentEntryGetPayload<object>;
 
 export type PaymentEntryView = Omit<EntryWithAllocations, 'amount' | 'allocations'> & {
   amount: string;
+  /** What went through the cash or bank account: the amount less any TDS deducted. */
+  paidOut: string;
+  tdsSectionCode: string | null;
   allocated: string;
   unallocated: string;
   partyName: string;
@@ -154,6 +158,8 @@ export class PaymentEntryService {
     const requested = checkAllocations(dto.paymentType, amount, dto.allocations ?? []);
     // Check the documents now, so a bad allocation fails before anything is saved (re-checked when applied).
     for (const r of requested) await this.loadDocument(tx, companyId, dto.paymentType, dto.partyId, r, user);
+    // TDS on an advance to a supplier: asked for now, worked out when the entry posts.
+    const tds = await this.tdsRequest(tx, companyId, dto, amount, requested);
 
     const threshold = settings.paymentApprovalThreshold;
     const needsApproval = Boolean(threshold && amount.gte(threshold));
@@ -174,6 +180,8 @@ export class PaymentEntryService {
         method: dto.method.trim(),
         accountId,
         amount,
+        tdsSectionId: tds?.sectionId ?? null,
+        tdsBase: tds?.base ?? ZERO,
         reference: dto.reference?.trim() || null,
         remarks: dto.remarks?.trim() || null,
         status: needsApproval ? PaymentEntryStatus.PENDING_APPROVAL : PaymentEntryStatus.SUBMITTED,
@@ -288,7 +296,9 @@ export class PaymentEntryService {
       const entry = await this.lockEntry(tx, companyId, id);
       if (entry.status !== PaymentEntryStatus.SUBMITTED) throw new ConflictException('Only a posted payment entry can be cancelled');
       if (!(await this.unallocated(tx, entry)).eq(entry.amount)) throw new ConflictException('Unreconcile its allocations first');
+      await assertAdvanceTdsUnused(tx, entry);
       const why = reason.trim();
+      const tdsSection = entry.tdsSectionId && entry.tdsAmount.gt(0) ? await tx.tdsSection.findUnique({ where: { id: entry.tdsSectionId }, select: { accountId: true } }) : null;
       await this.vouchers.reverseOrMirror(tx, {
         shopId: entry.shopId,
         sourceType: 'PAYMENT_ENTRY',
@@ -298,7 +308,7 @@ export class PaymentEntryService {
         reference: entry.entryNumber,
         description: `Cancellation of ${entry.entryNumber}: ${why}`,
         createdById: user.id,
-        lines: entryLines(entry),
+        lines: entryLines({ ...entry, tdsAccountId: tdsSection?.accountId ?? null }),
       });
       const moved = await tx.paymentEntry.updateMany({
         where: { id, status: PaymentEntryStatus.SUBMITTED },
@@ -348,6 +358,22 @@ export class PaymentEntryService {
     actorId: string,
     user: RequestUser | null,
   ): Promise<void> {
+    // TDS on an advance: worked out now, with the supplier's other bills and advances this year, before the voucher.
+    let posting: PaymentEntryRow = entry;
+    let tdsAccountId: string | null = null;
+    if (entry.paymentType === PaymentEntryType.PAY && entry.tdsSectionId && entry.tdsBase.gt(0)) {
+      const supplier = await tx.supplier.findUniqueOrThrow({ where: { id: entry.partyId }, select: { id: true, vatNumber: true, taxId: true, tdsSectionId: true } });
+      const tds = await advanceTds(tx, { companyId: entry.companyId, supplier, sectionId: entry.tdsSectionId, explicit: false, date: entry.postingDate, base: entry.tdsBase, entryId: entry.id });
+      posting = tds
+        ? await tx.paymentEntry.update({
+            where: { id: entry.id },
+            // Never more than the payment: the bank cannot pay out less than nothing.
+            data: { tdsRate: tds.rate, tdsAmount: Prisma.Decimal.min(tds.amount, entry.amount), tdsCertificateId: tds.certificateId },
+          })
+        : // The section was switched off meanwhile: nothing is deducted, nor counted towards the year.
+          await tx.paymentEntry.update({ where: { id: entry.id }, data: { tdsSectionId: null, tdsBase: ZERO } });
+      tdsAccountId = tds?.accountId ?? null;
+    }
     const posted = await this.vouchers.post(tx, {
       shopId: entry.shopId,
       sourceType: 'PAYMENT_ENTRY',
@@ -357,7 +383,7 @@ export class PaymentEntryService {
       reference: entry.entryNumber,
       description: `${entry.entryNumber}: ${entry.paymentType === PaymentEntryType.RECEIVE ? 'received from' : 'paid to'} ${partyName}`,
       createdById: actorId,
-      lines: entryLines(entry),
+      lines: entryLines({ ...posting, tdsAccountId }),
     });
     if (!posted) throw new ConflictException('Activate the books first');
     await tx.paymentEntry.update({ where: { id: entry.id }, data: { voucherId: posted.voucherId } });
@@ -462,6 +488,38 @@ export class PaymentEntryService {
     return { kind: 'bill' as const, row };
   }
 
+  /**
+   * The TDS an entry asks for: only on a payment to a supplier, under the section given (else the supplier's), on
+   * `tdsBase` if given, else its part not allocated to bills (an advance; what is allocated settles bills that
+   * deducted their own TDS). None when skipped, without a section, or on nothing.
+   */
+  private async tdsRequest(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    dto: CreatePaymentEntryDto,
+    amount: Prisma.Decimal,
+    requested: { amount: Prisma.Decimal }[],
+  ): Promise<{ sectionId: string; base: Prisma.Decimal } | null> {
+    if (dto.paymentType !== PaymentEntryType.PAY) {
+      if (dto.tdsSectionId || dto.tdsBase !== undefined) throw new BadRequestException('TDS is deducted on payments to suppliers');
+      return null;
+    }
+    if (dto.skipTds) return null;
+    const supplier = await tx.supplier.findFirst({ where: { id: dto.partyId, companyId }, select: { tdsSectionId: true } });
+    const sectionId = dto.tdsSectionId ?? supplier?.tdsSectionId ?? null;
+    if (!sectionId) return null;
+    const section = await tx.tdsSection.findFirst({ where: { id: sectionId, companyId }, select: { code: true, isActive: true } });
+    if (!section) throw new BadRequestException('TDS section not found');
+    if (!section.isActive) {
+      if (dto.tdsSectionId) throw new BadRequestException(`TDS section ${section.code} is switched off`);
+      return null;
+    }
+    const advance = requested.reduce((left, r) => left.sub(r.amount), amount);
+    const base = dto.tdsBase === undefined ? advance : new Prisma.Decimal(dto.tdsBase).toDecimalPlaces(2);
+    if (base.gt(advance)) throw new BadRequestException(`TDS on a payment is on its advance: at most the ${advance.toFixed(2)} not allocated to bills`);
+    return base.gt(0) ? { sectionId, base } : null;
+  }
+
   /** The customer or supplier, in this company. */
   private async party(tx: Prisma.TransactionClient, companyId: string, paymentType: PaymentEntryType, partyId: string): Promise<{ name: string; shopId: string | null }> {
     if (paymentType === PaymentEntryType.RECEIVE) {
@@ -517,13 +575,16 @@ export class PaymentEntryService {
     const supplierIds = ids((e) => (e.paymentType === PaymentEntryType.PAY ? [e.partyId] : []));
     const invoiceIds = ids((e) => e.allocations.filter((a) => a.documentType === PaymentAllocationDocType.INVOICE).map((a) => a.documentId));
     const billIds = ids((e) => e.allocations.filter((a) => a.documentType === PaymentAllocationDocType.SUPPLIER_BILL).map((a) => a.documentId));
-    const [customers, suppliers, accounts, invoices, bills] = await Promise.all([
+    const sectionIds = ids((e) => (e.tdsSectionId ? [e.tdsSectionId] : []));
+    const [customers, suppliers, accounts, invoices, bills, sections] = await Promise.all([
       customerIds.length ? db.customer.findMany({ where: { id: { in: customerIds } }, select: { id: true, customerName: true } }) : [],
       supplierIds.length ? db.supplier.findMany({ where: { id: { in: supplierIds } }, select: { id: true, supplierName: true } }) : [],
       db.glAccount.findMany({ where: { id: { in: ids((e) => [e.accountId]) } }, select: { id: true, name: true } }),
       invoiceIds.length ? db.invoiceHeader.findMany({ where: { id: { in: invoiceIds } }, select: { id: true, invoiceNumber: true } }) : [],
       billIds.length ? db.supplierBillHeader.findMany({ where: { id: { in: billIds } }, select: { id: true, billNumber: true } }) : [],
+      sectionIds.length ? db.tdsSection.findMany({ where: { id: { in: sectionIds } }, select: { id: true, code: true } }) : [],
     ]);
+    const sectionCodes = new Map(sections.map((s) => [s.id, s.code]));
     const names = new Map<string, string>([...customers.map((c) => [c.id, c.customerName] as const), ...suppliers.map((s) => [s.id, s.supplierName] as const)]);
     const accountNames = new Map(accounts.map((a) => [a.id, a.name]));
     const numbers = new Map<string, string>([...invoices.map((i) => [i.id, i.invoiceNumber] as const), ...bills.map((b) => [b.id, b.billNumber] as const)]);
@@ -534,6 +595,8 @@ export class PaymentEntryService {
       return {
         ...entry,
         amount: amount.toFixed(2),
+        paidOut: amount.sub(entry.tdsAmount).toFixed(2),
+        tdsSectionCode: entry.tdsSectionId ? (sectionCodes.get(entry.tdsSectionId) ?? null) : null,
         allocated: allocated.toFixed(2),
         unallocated: entry.status === PaymentEntryStatus.SUBMITTED ? amount.sub(allocated).toFixed(2) : '0.00',
         partyName: names.get(entry.partyId) ?? 'Unknown',

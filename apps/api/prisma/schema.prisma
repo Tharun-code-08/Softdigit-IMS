@@ -3428,6 +3428,8 @@ model SupplierBillHeader {
   tdsBase               Decimal            @default(0) @map("tds_base") @db.Decimal(14, 2)
   tdsRate               Decimal            @default(0) @map("tds_rate") @db.Decimal(7, 4)
   tdsAmount             Decimal            @default(0) @map("tds_amount") @db.Decimal(14, 2)
+  /// The part of tdsBase already taxed when it was paid in advance (TDS on advance payments), so not taxed again.
+  tdsAdvanceBase        Decimal            @default(0) @map("tds_advance_base") @db.Decimal(14, 2)
   /// A bill from a goods receipt: its value before GST less the receipt's value (the supplier's prices differ).
   varianceAmount        Decimal            @default(0) @map("variance_amount") @db.Decimal(14, 2)
   remarks               String?
@@ -6238,6 +6240,13 @@ model PaymentEntry {
   /// The cash or bank account the money went through.
   accountId            String             @map("account_id") @db.Uuid
   amount               Decimal            @db.Decimal(14, 2)
+  /// TDS on an advance to a supplier: the section, the certificate whose lower rate applied, the base taxed, the rate
+  /// and the TDS. The supplier is credited with the whole amount; the bank pays out amount less tdsAmount.
+  tdsSectionId         String?            @map("tds_section_id") @db.Uuid
+  tdsCertificateId     String?            @map("tds_certificate_id") @db.Uuid
+  tdsBase              Decimal            @default(0) @map("tds_base") @db.Decimal(14, 2)
+  tdsRate              Decimal            @default(0) @map("tds_rate") @db.Decimal(7, 4)
+  tdsAmount            Decimal            @default(0) @map("tds_amount") @db.Decimal(14, 2)
   reference            String?
   remarks              String?
   status               PaymentEntryStatus
@@ -6255,15 +6264,18 @@ model PaymentEntry {
   createdById          String?            @map("created_by") @db.Uuid
   updatedById          String?            @map("updated_by") @db.Uuid
 
-  company           Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  shop              Shop                     @relation(fields: [shopId], references: [id], onDelete: NoAction)
-  account           GlAccount                @relation(fields: [accountId], references: [id], onDelete: NoAction)
+  company           Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop              Shop                       @relation(fields: [shopId], references: [id], onDelete: NoAction)
+  account           GlAccount                  @relation(fields: [accountId], references: [id], onDelete: NoAction)
+  tdsSection        TdsSection?                @relation(fields: [tdsSectionId], references: [id], onDelete: SetNull)
+  tdsCertificate    LowerDeductionCertificate? @relation(fields: [tdsCertificateId], references: [id], onDelete: SetNull)
   allocations       PaymentEntryAllocation[]
   paymentOrderLines PaymentOrderLine[]
 
   @@unique([companyId, entryNumber])
   @@index([companyId, partyType, partyId])
   @@index([companyId, postingDate])
+  @@index([partyId, tdsSectionId, postingDate])
   @@map("payment_entries")
 }
 
@@ -7111,9 +7123,10 @@ model TdsSection {
 
   company      Company                     @relation(fields: [companyId], references: [id], onDelete: Cascade)
   account      GlAccount?                  @relation(fields: [accountId], references: [id], onDelete: SetNull)
-  suppliers    Supplier[]
-  bills        SupplierBillHeader[]
-  certificates LowerDeductionCertificate[]
+  suppliers      Supplier[]
+  bills          SupplierBillHeader[]
+  certificates   LowerDeductionCertificate[]
+  paymentEntries PaymentEntry[]
 
   @@unique([companyId, code])
   @@map("tds_sections")
@@ -7134,10 +7147,11 @@ model LowerDeductionCertificate {
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   createdById       String?  @map("created_by") @db.Uuid
 
-  company  Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  supplier Supplier             @relation(fields: [supplierId], references: [id], onDelete: Cascade)
-  section  TdsSection           @relation(fields: [sectionId], references: [id], onDelete: Cascade)
-  bills    SupplierBillHeader[]
+  company        Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  supplier       Supplier             @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  section        TdsSection           @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  bills          SupplierBillHeader[]
+  paymentEntries PaymentEntry[]
 
   @@unique([companyId, certificateNumber])
   @@index([supplierId, sectionId])
