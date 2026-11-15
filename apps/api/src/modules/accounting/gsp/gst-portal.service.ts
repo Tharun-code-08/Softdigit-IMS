@@ -5,17 +5,29 @@ import { clampTake } from '../../../common/utils/pagination';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { SecretVaultService } from '../../secret-vault/secret-vault.service';
-import { GspError, type GspSession, type GstPortalProvider } from './gst-portal.provider';
+import { isValidGstin } from '../../../common/utils/gstin';
+import { GspError, type GspSession, type GstinDetails, type GstPortalProvider } from './gst-portal.provider';
 import { GspProviderRegistry } from './gsp-providers';
 
 const PIN = /^[1-9]\d{5}$/;
 /** A cached session is renewed this long before it expires. */
 const SESSION_MARGIN_MS = 60_000;
+/** A GSTIN checked within this long is answered from the last check. */
+export const GSTIN_LOOKUP_FRESH_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** The vault secret holding a registration's GST portal password. */
 export const gspSecretName = (registrationId: string) => `gsp.${registrationId}`;
 
-export type GspOperation = 'AUTHENTICATE' | 'GENERATE_IRN' | 'CANCEL_IRN' | 'GENERATE_EWB' | 'CANCEL_EWB' | 'UPDATE_EWB_VEHICLE';
+export type GspOperation =
+  | 'AUTHENTICATE'
+  | 'GENERATE_IRN'
+  | 'CANCEL_IRN'
+  | 'GENERATE_EWB'
+  | 'CANCEL_EWB'
+  | 'UPDATE_EWB_VEHICLE'
+  | 'EXTEND_EWB'
+  | 'UPDATE_EWB_TRANSPORTER'
+  | 'LOOKUP_GSTIN';
 export type GspCallContext = { companyId: string; registrationId: string | null; provider: string; operation: GspOperation; documentType?: EinvoiceDocumentType | null; documentId?: string | null };
 export type PortalRegistration = { id: string; companyId: string; gstin: string; gspProvider: string | null; gspUsername: string | null };
 
@@ -172,6 +184,46 @@ export class GstPortalService {
     await this.prisma.gstRegistration.update({ where: { id: registrationId }, data: { ewaybillEnabled: enabled, updatedById: user.id } });
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'GST_REGISTRATION', entityId: registrationId, newValues: { ewaybillEnabled: enabled } });
     return this.status(companyId, registrationId);
+  }
+
+  /**
+   * A taxpayer's details by GSTIN, from the GST portal through any of the company's GSTINs with verified credentials
+   * (the default one first). A GSTIN checked within a week is answered from that check unless a fresh one is asked for.
+   */
+  async lookupGstin(companyId: string, rawGstin: string, opts: { refresh?: boolean } = {}) {
+    const gstin = rawGstin.trim().toUpperCase();
+    if (!isValidGstin(gstin)) throw new BadRequestException(`${gstin || 'That'} is not a valid GSTIN`);
+    const cached = await this.prisma.gstinLookup.findUnique({ where: { companyId_gstin: { companyId, gstin } } });
+    if (cached && !opts.refresh && Date.now() - cached.checkedAt.getTime() < GSTIN_LOOKUP_FRESH_MS) return { ...cached, cached: true };
+    const registration = await this.prisma.gstRegistration.findFirst({
+      where: { companyId, isActive: true, gspVerifiedAt: { not: null }, gspProvider: { not: null } },
+      orderBy: [{ isDefault: 'desc' }, { gstin: 'asc' }],
+      select: { id: true, companyId: true, gstin: true, gspProvider: true, gspUsername: true },
+    });
+    if (!registration) throw new BadRequestException('GSTINs are checked on the GST portal through your credentials: save and verify them on GST setup first');
+    let details: GstinDetails;
+    try {
+      details = await this.callWithSession(registration, { operation: 'LOOKUP_GSTIN' }, (provider, session) => provider.lookupGstin(session, gstin), (d) => ({ gstin: d.gstin, status: d.status }));
+    } catch (error) {
+      throw this.refused(error, `The GST portal did not return ${gstin}`);
+    }
+    const data = {
+      legalName: details.legalName,
+      tradeName: details.tradeName,
+      status: details.status,
+      registrationType: details.registrationType,
+      constitution: details.constitution,
+      address: details.address,
+      city: details.city,
+      stateCode: details.stateCode,
+      pincode: details.pincode,
+      registeredOn: details.registeredOn,
+      cancelledOn: details.cancelledOn,
+      provider: registration.gspProvider!,
+      checkedAt: new Date(),
+    };
+    const saved = await this.prisma.gstinLookup.upsert({ where: { companyId_gstin: { companyId, gstin } }, create: { companyId, gstin, ...data }, update: data });
+    return { ...saved, cached: false };
   }
 
   /** The provider call log, newest first. */

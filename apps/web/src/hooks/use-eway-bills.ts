@@ -67,6 +67,22 @@ export const EWB_VEHICLE_REASONS = [
 ] as const;
 export type EwbVehicleReason = (typeof EWB_VEHICLE_REASONS)[number]['value'];
 
+export const EWB_EXTENSION_REASONS = [
+  { value: 'NATURAL_CALAMITY', label: 'Natural calamity' },
+  { value: 'LAW_AND_ORDER', label: 'Law and order' },
+  { value: 'TRANSHIPMENT', label: 'Transhipment' },
+  { value: 'ACCIDENT', label: 'Accident' },
+  { value: 'OTHERS', label: 'Other' },
+] as const;
+export type EwbExtensionReason = (typeof EWB_EXTENSION_REASONS)[number]['value'];
+
+/** The portal extends an e-way bill's validity from 8 hours before to 8 hours after it expires. */
+export const canExtendOnPortal = (bill: Pick<EwayBill, 'status' | 'provider' | 'validUpto'>, now = Date.now()) => {
+  if (bill.status !== 'GENERATED' || !bill.provider || !bill.validUpto) return false;
+  const expiry = new Date(bill.validUpto).getTime();
+  return now >= expiry - 8 * 60 * 60 * 1000 && now <= expiry + 8 * 60 * 60 * 1000;
+};
+
 /** The portal cancels an e-way bill within 24 hours of its generation. */
 export const canCancelOnPortal = (bill: Pick<EwayBill, 'status' | 'provider' | 'generatedAt'>, now = Date.now()) =>
   bill.status === 'GENERATED' && Boolean(bill.provider) && Boolean(bill.generatedAt) && now - new Date(bill.generatedAt!).getTime() <= 24 * 60 * 60 * 1000;
@@ -220,6 +236,44 @@ export function useUpdateEwayBillVehicle() {
   return useMutation({
     mutationFn: async ({ id, ...input }: { id: string; vehicleNumber: string; fromPlace: string; fromStateCode: string; reason: EwbVehicleReason; remark: string }) => {
       const res = await api.patch(`/eway-bills/${id}/portal/vehicle`, input);
+      return res.data.data as EwayBill;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
+  });
+}
+
+/** Extends the validity of a bill generated through the GST portal (within 8 hours of its expiry). */
+export function useExtendEwayBill() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      id,
+      ...input
+    }: {
+      id: string;
+      remainingDistance: number;
+      fromPlace: string;
+      fromStateCode: string;
+      fromPincode: string;
+      reason: EwbExtensionReason;
+      remark: string;
+      consignmentStatus: 'IN_MOVEMENT' | 'IN_TRANSIT';
+      transitType?: 'ROAD' | 'WAREHOUSE' | 'OTHERS';
+      vehicleNumber?: string;
+    }) => {
+      const res = await api.post(`/eway-bills/${id}/portal/extend`, input);
+      return res.data.data as EwayBill;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
+  });
+}
+
+/** Hands a bill generated through the GST portal to another transporter. */
+export function useUpdateEwayTransporter() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ...input }: { id: string; transporterId: string; transporterName?: string }) => {
+      const res = await api.patch(`/eway-bills/${id}/portal/transporter`, input);
       return res.data.data as EwayBill;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),

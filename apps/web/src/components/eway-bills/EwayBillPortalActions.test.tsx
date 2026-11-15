@@ -3,13 +3,17 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { EwayBill } from '@/hooks/use-eway-bills';
 import { EwayBillPortalActions } from './EwayBillPortalActions';
 
-const mutates = { generate: vi.fn(), vehicle: vi.fn(), cancel: vi.fn() };
+const mutates = { generate: vi.fn(), vehicle: vi.fn(), cancel: vi.fn(), extend: vi.fn(), transporter: vi.fn() };
 vi.mock('@/hooks/use-eway-bills', async () => {
   const actual = await vi.importActual<typeof import('@/hooks/use-eway-bills')>('@/hooks/use-eway-bills');
   return {
     EWB_CANCEL_REASONS: actual.EWB_CANCEL_REASONS,
     EWB_VEHICLE_REASONS: actual.EWB_VEHICLE_REASONS,
+    EWB_EXTENSION_REASONS: actual.EWB_EXTENSION_REASONS,
     canCancelOnPortal: actual.canCancelOnPortal,
+    canExtendOnPortal: actual.canExtendOnPortal,
+    useExtendEwayBill: () => ({ mutate: mutates.extend, isPending: false }),
+    useUpdateEwayTransporter: () => ({ mutate: mutates.transporter, isPending: false }),
     useGenerateEwayBillOnPortal: () => ({ mutate: mutates.generate, isPending: false }),
     useUpdateEwayBillVehicle: () => ({ mutate: mutates.vehicle, isPending: false }),
     useCancelEwayBillOnPortal: () => ({ mutate: mutates.cancel, isPending: false }),
@@ -89,5 +93,32 @@ describe('EwayBillPortalActions', () => {
     expect(screen.queryByRole('button', { name: 'Cancel on the GST portal' })).toBeNull();
     expect(screen.getByText('The GST portal cancels an e-way bill only within 24 hours of its generation.')).toBeInTheDocument();
     expect(screen.getByTestId('ewb-portal-bill')).not.toHaveTextContent('mock GST portal');
+  });
+
+  it('extends validity within 8 hours of expiry, and hands the bill to another transporter', () => {
+    const soon = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+    const { rerender } = render(<EwayBillPortalActions bill={bill({ status: 'GENERATED', ewayBillNumber: '112345678901', provider: 'MOCK', generatedAt: recent(), validUpto: soon, vehicleNumber: 'KA01AB1234' })} onDone={vi.fn()} />);
+    const extend = screen.getByTestId('ewb-portal-extend');
+    const button = screen.getByRole('button', { name: 'Extend on the GST portal' });
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Km still to go'), { target: { value: '300' } });
+    fireEvent.change(screen.getByLabelText('PIN code where the goods are'), { target: { value: '580020' } });
+    fireEvent.change(screen.getByLabelText('Place'), { target: { value: 'Hubballi' } });
+    fireEvent.change(screen.getByLabelText('Remark', { selector: '#ewb-extend-remark' }), { target: { value: 'Road closed' } });
+    fireEvent.click(button);
+    expect(mutates.extend).toHaveBeenCalledWith(
+      { id: 'ewb-1', remainingDistance: 300, fromPlace: 'Hubballi', fromStateCode: '29', fromPincode: '580020', reason: 'TRANSHIPMENT', remark: 'Road closed', consignmentStatus: 'IN_MOVEMENT', vehicleNumber: 'KA01AB1234' },
+      expect.anything(),
+    );
+    expect(extend).toHaveTextContent('the portal extends it from 8 hours before to 8 hours after');
+
+    fireEvent.change(screen.getByLabelText('Transporter ID / GSTIN'), { target: { value: '29aabct1332l1zh' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Speedy Logistics' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change transporter on the GST portal' }));
+    expect(mutates.transporter).toHaveBeenCalledWith({ id: 'ewb-1', transporterId: '29AABCT1332L1ZH', transporterName: 'Speedy Logistics' }, expect.anything());
+
+    // Days from expiry: no extension yet.
+    rerender(<EwayBillPortalActions bill={bill({ status: 'GENERATED', ewayBillNumber: '112345678901', provider: 'MOCK', generatedAt: recent(), validUpto: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString() })} onDone={vi.fn()} />);
+    expect(screen.queryByTestId('ewb-portal-extend')).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { GstinCheck, gstStateNameOf } from '@/components/gst/GstinCheck';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -365,6 +366,20 @@ function SupplierFormFields({
           <div className="space-y-2">
             <Label>GSTIN</Label>
             <Input value={form.taxId} onChange={(e) => setForm((p) => ({ ...p, taxId: e.target.value }))} />
+            <GstinCheck
+              gstin={form.taxId}
+              onUse={(d) =>
+                setForm((p) => ({
+                  ...p,
+                  supplierName: p.supplierName.trim() ? p.supplierName : d.tradeName ?? d.legalName,
+                  vatNumber: p.vatNumber.trim() ? p.vatNumber : d.gstin.slice(2, 12),
+                  street: d.address ?? p.street,
+                  city: d.city ?? p.city,
+                  state: gstStateNameOf(d.stateCode) ?? p.state,
+                  postalCode: d.pincode ?? p.postalCode,
+                }))
+              }
+            />
           </div>
           <div className="space-y-2">
             <Label>PAN</Label>

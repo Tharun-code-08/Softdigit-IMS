@@ -120,3 +120,29 @@ export const useGenerateEinvoice = () =>
   usePortalMutation(async (input: { documentType: EinvoiceDocumentType; documentId: string }) => unwrap<Einvoice>(await api.post('/accounting/einvoices/generate', input)));
 export const useCancelEinvoice = () =>
   usePortalMutation(async ({ id, ...input }: { id: string; reason: IrnCancelReason; remark: string }) => unwrap<Einvoice>(await api.post(`/accounting/einvoices/${id}/cancel`, input)));
+
+export type GstinStatus = 'ACTIVE' | 'CANCELLED' | 'SUSPENDED' | 'INACTIVE';
+/** A taxpayer's details as the GST portal reported them, and whether this is the last check (within a week) or a new one. */
+export type GstinLookupResult = {
+  gstin: string;
+  legalName: string;
+  tradeName: string | null;
+  status: GstinStatus;
+  registrationType: string | null;
+  constitution: string | null;
+  address: string | null;
+  city: string | null;
+  stateCode: string | null;
+  pincode: string | null;
+  registeredOn: string | null;
+  cancelledOn: string | null;
+  checkedAt: string;
+  cached: boolean;
+};
+
+/** Checks a GSTIN on the GST portal (cached for a week unless refresh). */
+export function useGstinLookup() {
+  return useMutation({
+    mutationFn: async (input: { gstin: string; refresh?: boolean }) => unwrap<GstinLookupResult>(await api.post('/accounting/gst-portal/gstin/lookup', input)),
+  });
+}

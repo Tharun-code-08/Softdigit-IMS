@@ -5,12 +5,24 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { buildEwayBillPayload, normaliseVehicleNumber, TRANSPORT_MODE, VEHICLE_NUMBER } from '../accounting/gsp/eway-bill-payload';
 import { portalDate } from '../accounting/gsp/einvoice-payload';
-import { EWB_CANCEL_REASONS, EWB_VEHICLE_REASONS, type EwayBillResult, type EwbCancelReason, type EwbVehicleReason } from '../accounting/gsp/gst-portal.provider';
+import { isValidGstin } from '../../common/utils/gstin';
+import {
+  EWB_CANCEL_REASONS,
+  EWB_EXTENSION_REASONS,
+  EWB_VEHICLE_REASONS,
+  type EwayBillResult,
+  type EwbCancelReason,
+  type EwbExtensionReason,
+  type EwbVehicleReason,
+} from '../accounting/gsp/gst-portal.provider';
 import { GstPortalService } from '../accounting/gsp/gst-portal.service';
 import { GspProviderRegistry } from '../accounting/gsp/gsp-providers';
 import { EwayBillsService } from './eway-bills.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const TRANSIT_TYPE = { ROAD: 'R', WAREHOUSE: 'W', OTHERS: 'O' } as const;
+export type EwbTransitType = keyof typeof TRANSIT_TYPE;
 const CANCEL_LABEL: Record<EwbCancelReason, string> = { DUPLICATE: 'Duplicate', ORDER_CANCELLED: 'Order cancelled', DATA_ENTRY_MISTAKE: 'Data entry mistake', OTHERS: 'Other' };
 const p2002 = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 
@@ -20,7 +32,9 @@ export type EwayPortalStatus = { enabled: boolean; gstin: string | null; provide
  * E-way bills through the GST portal provider (accounting roadmap slice 4.5b), for shops whose GSTIN has them switched
  * on (with verified credentials): a draft is generated on the portal, which issues its number and validity; a bill
  * generated there is cancelled there (within 24 hours), and its vehicle (Part B) changed there. Each call is logged
- * with the provider's. Drafts can still record a number generated on ewaybillgst.gov.in by hand.
+ * with the provider's. Drafts can still record a number generated on ewaybillgst.gov.in by hand. Since 4.5c a bill
+ * generated there can also have its validity extended (from 8 hours before to 8 hours after it expires) and be handed
+ * to another transporter.
  */
 @Injectable()
 export class EwayBillPortalService {
@@ -185,6 +199,125 @@ export class EwayBillPortalService {
       },
     });
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'EWAY_BILL', entityId: id, newValues: { vehicleNumber, transportMode: mode, reason: dto.reason, remark } });
+    return this.bills.get(user, id);
+  }
+
+  /**
+   * Extends a live bill's validity on the portal, for the distance still to go, from where the goods are: moving (with
+   * the vehicle by road, or the transport document) or held in transit. Allowed from 8 hours before to 8 hours after
+   * it expires.
+   */
+  async extend(
+    user: RequestUser,
+    id: string,
+    dto: {
+      remainingDistance: number;
+      fromPlace: string;
+      fromStateCode: string;
+      fromPincode: string;
+      reason: EwbExtensionReason;
+      remark: string;
+      consignmentStatus: 'IN_MOVEMENT' | 'IN_TRANSIT';
+      transitType?: EwbTransitType;
+      vehicleNumber?: string;
+      transportMode?: EwayTransportMode;
+      transDocNumber?: string;
+      transDocDate?: string;
+    },
+  ) {
+    const bill = await this.bills.get(user, id);
+    if (bill.status !== EwayBillStatus.GENERATED || !bill.provider) throw new BadRequestException('Only an e-way bill generated through the GST portal has its validity extended there');
+    if (!bill.validUpto) throw new BadRequestException('The e-way bill has no validity yet: enter its vehicle (Part B) first');
+    const expiry = bill.validUpto.getTime();
+    if (Date.now() < expiry - 8 * HOUR_MS || Date.now() > expiry + 8 * HOUR_MS) {
+      throw new BadRequestException(`The portal extends an e-way bill only from 8 hours before to 8 hours after it expires (${bill.validUpto.toISOString()})`);
+    }
+    if (!Number.isInteger(dto.remainingDistance) || dto.remainingDistance < 1 || dto.remainingDistance > 4000) throw new BadRequestException('The remaining distance must be 1 to 4,000 km');
+    if (!/^[1-9]\d{5}$/.test(dto.fromPincode.trim())) throw new BadRequestException('Give the PIN code where the goods are');
+    if (!dto.fromPlace.trim() || !/^\d{2}$/.test(dto.fromStateCode)) throw new BadRequestException('Give the place and state where the goods are');
+    const remark = dto.remark.trim();
+    if (!remark) throw new BadRequestException('Say why the validity is extended');
+    const moving = dto.consignmentStatus === 'IN_MOVEMENT';
+    const mode = dto.transportMode ?? bill.transportMode;
+    const vehicleNumber = normaliseVehicleNumber(dto.vehicleNumber);
+    if (moving && mode === EwayTransportMode.ROAD && !VEHICLE_NUMBER.test(vehicleNumber)) throw new BadRequestException('Moving goods by road need a valid vehicle number (like KA01AB1234)');
+    if (moving && mode !== EwayTransportMode.ROAD && (!dto.transDocNumber?.trim() || !dto.transDocDate)) throw new BadRequestException('Moving goods by rail, air or ship need the transport document number and date');
+    if (!moving && !dto.transitType) throw new BadRequestException('Goods in transit need the transit type (road, warehouse or other)');
+    const registration = await this.portalRegistration(bill.shopId);
+    let extended: { validUpto: Date };
+    try {
+      extended = await this.portal.callWithSession(
+        registration,
+        { operation: 'EXTEND_EWB', documentId: bill.id },
+        (provider, session) =>
+          provider.extendEwayBill(session, bill.ewayBillNumber, {
+            ...(moving && mode === EwayTransportMode.ROAD ? { vehicleNo: vehicleNumber } : {}),
+            fromPlace: dto.fromPlace.trim().slice(0, 50),
+            fromState: Number(dto.fromStateCode),
+            fromPincode: Number(dto.fromPincode.trim()),
+            remainingDistance: dto.remainingDistance,
+            ...(dto.transDocNumber?.trim() ? { transDocNo: dto.transDocNumber.trim().slice(0, 15) } : {}),
+            ...(dto.transDocDate ? { transDocDate: portalDate(new Date(dto.transDocDate)) } : {}),
+            transMode: moving ? TRANSPORT_MODE[mode] : '5',
+            extnRsnCode: EWB_EXTENSION_REASONS[dto.reason],
+            extnRemarks: remark.slice(0, 50),
+            consignmentStatus: moving ? 'M' : 'T',
+            ...(!moving && dto.transitType ? { transitType: TRANSIT_TYPE[dto.transitType] } : {}),
+          }),
+        (r) => ({ ewayBillNo: r.ewayBillNo, validUpto: r.validUpto.toISOString() }),
+      );
+    } catch (error) {
+      throw this.portal.refused(error, "The GST portal did not extend the e-way bill's validity");
+    }
+    await this.prisma.ewayBill.update({
+      where: { id },
+      data: {
+        status: EwayBillStatus.GENERATED,
+        validUpto: extended.validUpto,
+        transportMode: mode,
+        ...(moving && mode === EwayTransportMode.ROAD ? { vehicleNumber } : {}),
+        ...(dto.transDocNumber?.trim() ? { transDocNumber: dto.transDocNumber.trim() } : {}),
+        ...(dto.transDocDate ? { transDocDate: new Date(dto.transDocDate) } : {}),
+        updatedById: user.id,
+      },
+    });
+    await this.audit.logTenant(user, {
+      action: AuditAction.UPDATE,
+      entityType: 'EWAY_BILL',
+      entityId: id,
+      newValues: { validUpto: extended.validUpto.toISOString(), remainingDistance: dto.remainingDistance, reason: dto.reason, remark },
+    });
+    return this.bills.get(user, id);
+  }
+
+  /** Hands a live bill generated through the portal to another transporter (their GSTIN or transporter ID). */
+  async updateTransporter(user: RequestUser, id: string, dto: { transporterId: string; transporterName?: string }) {
+    const bill = await this.bills.get(user, id);
+    if (bill.status !== EwayBillStatus.GENERATED || !bill.provider) throw new BadRequestException('Only an e-way bill generated through the GST portal changes transporter there');
+    if (bill.validUpto && bill.validUpto.getTime() < Date.now()) throw new BadRequestException('The e-way bill has expired');
+    const transporterId = dto.transporterId.trim().toUpperCase();
+    if (!/^\d{2}[A-Z0-9]{13}$/.test(transporterId)) throw new BadRequestException("The transporter ID is the transporter's GSTIN or 15-character transporter ID");
+    const registration = await this.portalRegistration(bill.shopId);
+    try {
+      await this.portal.callWithSession(
+        registration,
+        { operation: 'UPDATE_EWB_TRANSPORTER', documentId: bill.id },
+        (provider, session) => provider.updateEwayBillTransporter(session, bill.ewayBillNumber, transporterId),
+        (r) => ({ ewayBillNo: r.ewayBillNo, transporterId: r.transporterId }),
+      );
+    } catch (error) {
+      throw this.portal.refused(error, 'The GST portal did not change the transporter');
+    }
+    await this.prisma.ewayBill.update({
+      where: { id },
+      data: {
+        transporterId,
+        transporterGstin: isValidGstin(transporterId) ? transporterId : bill.transporterGstin,
+        transporterName: dto.transporterName?.trim() || bill.transporterName,
+        updatedById: user.id,
+      },
+    });
+    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'EWAY_BILL', entityId: id, newValues: { transporterId, transporterName: dto.transporterName?.trim() || null } });
     return this.bills.get(user, id);
   }
 
