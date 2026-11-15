@@ -563,6 +563,8 @@ model Company {
   bankGuarantees              BankGuarantee[]
   periodClosingVouchers       PeriodClosingVoucher[]
   companyExchangeRates        CompanyExchangeRate[]
+  fxRevaluations              FxRevaluation[]
+  fxRevaluationLines          FxRevaluationLine[]
 }
 
 model TenantUsageSnapshot {
@@ -6165,6 +6167,68 @@ model CompanyExchangeRate {
 
   @@unique([companyId, currency, rateDate])
   @@map("company_exchange_rates")
+}
+
+enum FxRevaluationStatus {
+  /// Its voucher is posted (and reversed the next day).
+  POSTED
+  /// Undone: both of its vouchers are cancelled out.
+  CANCELLED
+}
+
+/// An exchange rate revaluation (accounting roadmap 6.2): the company's open foreign-currency invoices and bills restated
+/// at the rate on a date. The unrealized gain or loss is posted that day and reversed the next.
+model FxRevaluation {
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId         String              @map("company_id") @db.Uuid
+  revaluationDate   DateTime            @map("revaluation_date") @db.Date
+  status            FxRevaluationStatus @default(POSTED)
+  /// The revaluation voucher, and its reversal on the following day; null when nothing changed.
+  voucherId         String?             @map("voucher_id") @db.Uuid
+  reversalVoucherId String?             @map("reversal_voucher_id") @db.Uuid
+  totalGain         Decimal             @default(0) @map("total_gain") @db.Decimal(16, 2)
+  totalLoss         Decimal             @default(0) @map("total_loss") @db.Decimal(16, 2)
+  remarks           String?             @db.VarChar(500)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById       String?             @map("created_by") @db.Uuid
+  cancelledAt       DateTime?           @map("cancelled_at") @db.Timestamptz(6)
+  cancelledById     String?             @map("cancelled_by") @db.Uuid
+  cancelReason      String?             @map("cancel_reason") @db.VarChar(500)
+
+  company Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lines   FxRevaluationLine[]
+
+  @@index([companyId, revaluationDate])
+  @@map("fx_revaluations")
+}
+
+/// One open foreign-currency document in a revaluation: its open amount, rates and values on the date.
+model FxRevaluationLine {
+  id             String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  revaluationId  String                   @map("revaluation_id") @db.Uuid
+  companyId      String                   @map("company_id") @db.Uuid
+  documentType   PaymentAllocationDocType @map("document_type")
+  documentId     String                   @map("document_id") @db.Uuid
+  documentNumber String                   @map("document_number")
+  partyType      GlPartyType              @map("party_type")
+  partyId        String                   @map("party_id") @db.Uuid
+  shopId         String                   @map("shop_id") @db.Uuid
+  currency       String
+  /// In the document's currency.
+  openAmount     Decimal                  @map("open_amount") @db.Decimal(16, 2)
+  documentRate   Decimal                  @map("document_rate") @db.Decimal(18, 8)
+  closingRate    Decimal                  @map("closing_rate") @db.Decimal(18, 8)
+  /// In the base currency: what the books carried the open amount at, what it is worth at the closing rate, and the
+  /// difference (positive raises the balance).
+  carryingValue  Decimal                  @map("carrying_value") @db.Decimal(16, 2)
+  revaluedValue  Decimal                  @map("revalued_value") @db.Decimal(16, 2)
+  difference     Decimal                  @db.Decimal(16, 2)
+
+  revaluation FxRevaluation @relation(fields: [revaluationId], references: [id], onDelete: Cascade)
+  company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([revaluationId])
+  @@map("fx_revaluation_lines")
 }
 
 enum PeriodClosingStatus {

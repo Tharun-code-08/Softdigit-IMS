@@ -65,6 +65,8 @@ import { ChequesController } from './banking/cheques.controller';
 import { YearEndController } from './periods/year-end.controller';
 import { ExchangeRatesController } from './fx/exchange-rates.controller';
 import { ExchangeRatesService } from './fx/exchange-rates.service';
+import { FxRevaluationController } from './fx/fx-revaluation.controller';
+import { FxRevaluationService } from './fx/fx-revaluation.service';
 import { YearEndService } from './periods/year-end.service';
 
 /**
@@ -109,6 +111,7 @@ import { YearEndService } from './periods/year-end.service';
     BankGuaranteesController,
     YearEndController,
     ExchangeRatesController,
+    FxRevaluationController,
   ],
   providers: [
     PaymentEntryService,
@@ -128,6 +131,7 @@ import { YearEndService } from './periods/year-end.service';
     BankGuaranteesService,
     YearEndService,
     ExchangeRatesService,
+    FxRevaluationService,
     BankAutoMatchScheduler,
     BankAutoMatchProcessor,
     EinvoiceRequestedConsumer,
