@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { AssetDepreciationStatus, AuditAction, DepreciationMethod, FixedAssetStatus, GlAccountType, GlRootType, Prisma, SupplierBillStatus } from '@prisma/client';
+import { AssetDepreciationStatus, AssetDisposalKind, AuditAction, DepreciationMethod, FixedAssetStatus, GlAccountType, GlRootType, Prisma, SupplierBillStatus } from '@prisma/client';
 import type { RequestUser } from '../../../common/types/request-user';
 import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../../common/utils/business-date';
 import { roundMoney } from '../../../common/utils/money';
@@ -10,8 +10,11 @@ import { billLineCost } from '../../supplier-bills/supplier-bill-lines';
 import { assertBooksActive, assertBooksSetUp } from '../core/books-guards';
 import { toLedgerHttpError } from '../ledger/ledger-posting.service';
 import { DocumentVoucherService, type VoucherLine } from '../posting/document-voucher.service';
-import { assetProblem, depreciationSchedule, lifeEnd, wdvRate } from './asset-depreciation';
-import type { FixedAssetListQueryDto, SaveAssetCategoryDto, SaveFixedAssetDto } from './dto/asset.dto';
+import { reportCsvCell } from '../../reports/report-csv';
+import { assetProblem, depreciationSchedule, fiscalYearOf, lifeEnd, wdvRate } from './asset-depreciation';
+import { disposalFigures, disposalLines, partMonth } from './asset-disposal';
+import type { DisposeFixedAssetDto, FixedAssetListQueryDto, SaveAssetCategoryDto, SaveFixedAssetDto } from './dto/asset.dto';
+import { blockYears, taxYears } from './income-tax-depreciation';
 
 const SOURCE = 'ASSET_DEPRECIATION';
 const ZERO = new Prisma.Decimal(0);
@@ -26,20 +29,21 @@ const assetInclude = {
   category: { select: { id: true, name: true, assetAccountId: true, accumulatedDepreciationAccountId: true, depreciationAccountId: true } },
   shop: { select: { id: true, shopName: true } },
   supplierBillItem: { select: { id: true, header: { select: { id: true, billNumber: true } } } },
+  disposalAccount: accountRef,
 } satisfies Prisma.FixedAssetInclude;
 type AssetRow = Prisma.FixedAssetGetPayload<{ include: typeof assetInclude }>;
 
 export type DepreciationRun = { posted: number; amount: string; failed: { assetNumber: string; periodEnd: string; reason: string }[] };
 
 /** Categories offered by "Add the usual categories": useful lives as in Schedule II of the Companies Act, straight line. */
-const USUAL_CATEGORIES: { name: string; key: string; months: number; residualPercent: number }[] = [
-  { name: 'Buildings', key: 'buildings', months: 360, residualPercent: 5 },
-  { name: 'Plant and Machinery', key: 'plants_machineries', months: 180, residualPercent: 5 },
-  { name: 'Furniture and Fixtures', key: 'furniture_fixtures', months: 120, residualPercent: 5 },
-  { name: 'Office Equipment', key: 'office_equipment', months: 60, residualPercent: 5 },
-  { name: 'Computers and Electronic Equipment', key: 'electronic_equipment', months: 36, residualPercent: 5 },
-  { name: 'Vehicles', key: 'vehicles', months: 96, residualPercent: 5 },
-  { name: 'Software', key: 'software', months: 36, residualPercent: 0 },
+const USUAL_CATEGORIES: { name: string; key: string; months: number; residualPercent: number; incomeTaxRate: number }[] = [
+  { name: 'Buildings', key: 'buildings', months: 360, residualPercent: 5, incomeTaxRate: 10 },
+  { name: 'Plant and Machinery', key: 'plants_machineries', months: 180, residualPercent: 5, incomeTaxRate: 15 },
+  { name: 'Furniture and Fixtures', key: 'furniture_fixtures', months: 120, residualPercent: 5, incomeTaxRate: 10 },
+  { name: 'Office Equipment', key: 'office_equipment', months: 60, residualPercent: 5, incomeTaxRate: 15 },
+  { name: 'Computers and Electronic Equipment', key: 'electronic_equipment', months: 36, residualPercent: 5, incomeTaxRate: 40 },
+  { name: 'Vehicles', key: 'vehicles', months: 96, residualPercent: 5, incomeTaxRate: 15 },
+  { name: 'Software', key: 'software', months: 36, residualPercent: 0, incomeTaxRate: 40 },
 ];
 
 /**
@@ -122,6 +126,7 @@ export class AssetsService {
         method: DepreciationMethod.STRAIGHT_LINE,
         usefulLifeMonths: c.months,
         residualPercent: new Prisma.Decimal(c.residualPercent),
+        incomeTaxRate: new Prisma.Decimal(c.incomeTaxRate),
         createdById: user.id,
       }));
       if (rows.length) await tx.assetCategory.createMany({ data: rows });
@@ -315,23 +320,7 @@ export class AssetsService {
       const asset = line.asset;
       try {
         const done = await this.prisma.$transaction(async (tx) => {
-          // Claimed here, so a second run at the same moment skips it.
-          const claimed = await tx.assetDepreciationLine.updateMany({ where: { id: line.id, status: AssetDepreciationStatus.PENDING }, data: { status: AssetDepreciationStatus.POSTED, postedAt: new Date(), note: null } });
-          if (!claimed.count) return false;
-          const result = await this.vouchers.post(tx, {
-            shopId: asset.shopId,
-            sourceType: SOURCE,
-            sourceId: line.id,
-            sourceEvent: 'POST',
-            postingDate: line.periodEnd,
-            reference: asset.assetNumber,
-            description: `Depreciation of ${asset.assetNumber} ${asset.name}, ${iso(line.periodStart)} to ${iso(line.periodEnd)}`.slice(0, 500),
-            createdById: userId,
-            lines: depreciationLines(asset, line.amount),
-          });
-          if (!result) throw new BadRequestException('The books are not active');
-          await tx.assetDepreciationLine.update({ where: { id: line.id }, data: { voucherId: result.voucherId } });
-          await tx.fixedAsset.update({ where: { id: asset.id }, data: { accumulatedDepreciation: { increment: line.amount } } });
+          if (!(await this.postLineInTx(tx, asset, line, userId))) return false;
           const left = await tx.assetDepreciationLine.count({ where: { assetId: asset.id, status: AssetDepreciationStatus.PENDING } });
           if (!left) await tx.fixedAsset.updateMany({ where: { id: asset.id, status: FixedAssetStatus.ACTIVE }, data: { status: FixedAssetStatus.FULLY_DEPRECIATED } });
           return true;
@@ -349,6 +338,227 @@ export class AssetsService {
     }
     if (failed.length) this.logger.warn(`Asset depreciation for company ${companyId}: ${failed.length} month(s) could not post`);
     return { posted, amount: amount.toFixed(2), failed };
+  }
+
+  /** Posts one pending month (dated its last day) in the caller's transaction; false when another run took it first. */
+  private async postLineInTx(
+    tx: Prisma.TransactionClient,
+    asset: Pick<AssetRow, 'id' | 'shopId' | 'assetNumber' | 'name' | 'category'>,
+    line: { id: string; periodStart: Date; periodEnd: Date; amount: Prisma.Decimal },
+    userId: string | null,
+  ): Promise<boolean> {
+    // Claimed here, so a second run at the same moment skips it.
+    const claimed = await tx.assetDepreciationLine.updateMany({ where: { id: line.id, status: AssetDepreciationStatus.PENDING }, data: { status: AssetDepreciationStatus.POSTED, postedAt: new Date(), note: null } });
+    if (!claimed.count) return false;
+    const result = await this.vouchers.post(tx, {
+      shopId: asset.shopId,
+      sourceType: SOURCE,
+      sourceId: line.id,
+      sourceEvent: 'POST',
+      postingDate: line.periodEnd,
+      reference: asset.assetNumber,
+      description: `Depreciation of ${asset.assetNumber} ${asset.name}, ${iso(line.periodStart)} to ${iso(line.periodEnd)}`.slice(0, 500),
+      createdById: userId,
+      lines: depreciationLines(asset, line.amount),
+    });
+    if (!result) throw new BadRequestException('The books are not active');
+    await tx.assetDepreciationLine.update({ where: { id: line.id }, data: { voucherId: result.voucherId } });
+    await tx.fixedAsset.update({ where: { id: asset.id }, data: { accumulatedDepreciation: { increment: line.amount } } });
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Disposal
+
+  /**
+   * Disposes of an asset in use: sold (what it fetched comes into a cash or bank account) or scrapped.
+   * - Depreciation is charged up to the day: months ended by then post in full, the month of disposal by days, and
+   *   the months after it never post.
+   * - One voucher dated the day takes the cost out of the fixed asset account and its depreciation out of
+   *   accumulated depreciation, brings in the proceeds, and puts the difference to Gain/Loss on Asset Disposal.
+   */
+  async dispose(user: RequestUser, companyId: string, id: string, dto: DisposeFixedAssetDto) {
+    const today = await this.today(companyId);
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          await assertBooksActive(tx, companyId);
+          const asset = await tx.fixedAsset.findFirst({ where: { id, companyId }, include: { ...assetInclude, depreciation: { orderBy: { periodStart: 'asc' } } } });
+          if (!asset) throw new NotFoundException('Fixed asset not found');
+          if (asset.status !== FixedAssetStatus.ACTIVE && asset.status !== FixedAssetStatus.FULLY_DEPRECIATED) {
+            throw new ConflictException(`Only an asset in use can be disposed of; this one is ${asset.status.toLowerCase().replace('_', ' ')}`);
+          }
+          const on = dateOnly(dto.disposalDate);
+          if (on > today) throw new BadRequestException('The day of disposal cannot be after today');
+          if (on < asset.purchaseDate) throw new BadRequestException('It cannot be disposed of before it was bought');
+          const lastPosted = asset.depreciation.filter((l) => l.status === AssetDepreciationStatus.POSTED).at(-1);
+          if (lastPosted && on < lastPosted.periodEnd) {
+            throw new BadRequestException(`Its depreciation is posted to ${iso(lastPosted.periodEnd)}; give that day or a later one`);
+          }
+          const sale = dto.kind === AssetDisposalKind.SALE;
+          const proceeds = sale ? new Prisma.Decimal(dto.proceeds ?? 0) : ZERO;
+          let proceedsAccountId: string | null = null;
+          if (proceeds.gt(0)) {
+            if (!dto.accountId) throw new BadRequestException('Choose the cash or bank account the proceeds came into');
+            const account = await tx.glAccount.findFirst({ where: { id: dto.accountId, companyId }, select: { id: true, code: true, name: true, accountType: true, isGroup: true, isActive: true, isFrozen: true } });
+            if (!account) throw new BadRequestException('Account not found in this company');
+            if (account.isGroup || !account.isActive || account.isFrozen || (account.accountType !== GlAccountType.BANK && account.accountType !== GlAccountType.CASH)) {
+              throw new BadRequestException(`${account.code} ${account.name} is not a cash or bank account that can be posted to`);
+            }
+            proceedsAccountId = account.id;
+          }
+          const gainLossAccount = await tx.glAccount.findFirst({ where: { companyId, templateKey: 'asset_disposal_gain_loss', isGroup: false, isActive: true }, select: { id: true } });
+          if (!gainLossAccount) throw new ConflictException('The chart has no active Gain/Loss on Asset Disposal account (5221)');
+
+          // Depreciation up to the day: whole months ended by then, the month of disposal by days, nothing after.
+          let charged = ZERO;
+          for (const line of asset.depreciation.filter((l) => l.status === AssetDepreciationStatus.PENDING)) {
+            if (line.periodStart > on) {
+              await tx.assetDepreciationLine.update({ where: { id: line.id }, data: { status: AssetDepreciationStatus.CANCELLED } });
+              continue;
+            }
+            const amount = partMonth(line, on);
+            if (amount.lte(0)) {
+              await tx.assetDepreciationLine.update({ where: { id: line.id }, data: { status: AssetDepreciationStatus.CANCELLED } });
+              continue;
+            }
+            const cut = line.periodEnd > on ? await tx.assetDepreciationLine.update({ where: { id: line.id }, data: { periodEnd: on, amount } }) : line;
+            if (await this.postLineInTx(tx, asset, cut, user.id)) charged = charged.add(cut.amount);
+          }
+
+          const depreciated = asset.openingAccumulatedDepreciation.add(asset.accumulatedDepreciation).add(charged);
+          const figures = disposalFigures({ grossCost: asset.grossCost, depreciated, proceeds });
+          const accountOf = { ASSET: asset.category.assetAccountId, ACCUMULATED: asset.category.accumulatedDepreciationAccountId, PROCEEDS: proceedsAccountId, GAIN_LOSS: gainLossAccount.id } as const;
+          const posted = await this.vouchers.post(tx, {
+            shopId: asset.shopId,
+            sourceType: 'ASSET_DISPOSAL',
+            sourceId: asset.id,
+            sourceEvent: 'POST',
+            postingDate: on,
+            reference: asset.assetNumber,
+            description: `${asset.assetNumber} ${asset.name} ${sale ? 'sold' : 'scrapped'}${dto.remarks?.trim() ? `: ${dto.remarks.trim()}` : ''}`.slice(0, 500),
+            createdById: user.id,
+            lines: disposalLines({ grossCost: asset.grossCost, depreciated, proceeds }).map((l) => ({ accountId: accountOf[l.account]!, shopId: asset.shopId, amount: l.amount })),
+          });
+          if (!posted) throw new ConflictException('Activate the books first');
+          const moved = await tx.fixedAsset.updateMany({
+            where: { id, status: asset.status },
+            data: {
+              status: FixedAssetStatus.DISPOSED,
+              disposalDate: on,
+              disposalKind: dto.kind,
+              disposalProceeds: proceeds,
+              disposalGainLoss: figures.gainLoss,
+              disposalAccountId: proceedsAccountId,
+              disposalVoucherId: posted.voucherId,
+              disposalRemarks: dto.remarks?.trim() || null,
+              updatedById: user.id,
+            },
+          });
+          if (moved.count !== 1) throw new ConflictException('The asset changed meanwhile; refresh and retry');
+          await this.audit.logTenant(
+            user,
+            { action: AuditAction.UPDATE, entityType: 'FIXED_ASSET', entityId: id, newValues: { status: 'DISPOSED', kind: dto.kind, on: iso(on), proceeds: proceeds.toFixed(2), gainLoss: figures.gainLoss.toFixed(2) } },
+            tx,
+          );
+          return assetView(await tx.fixedAsset.findUniqueOrThrow({ where: { id }, include: assetInclude }));
+        },
+        { timeout: 60_000, maxWait: 10_000 },
+      );
+    } catch (error) {
+      throw toLedgerHttpError(error);
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Income Tax depreciation (a report only)
+
+  /**
+   * Income Tax depreciation for a fiscal year, per category as a block of assets at the category's Income Tax rate:
+   * written down value on the block, worked forward from the year the books started. Nothing is posted for it: the
+   * books carry depreciation as the Companies Act has it.
+   */
+  async incomeTaxDepreciation(companyId: string, fiscalYearId?: string) {
+    const settings = await this.prisma.accountingSettings.findUnique({ where: { companyId }, select: { fiscalYearStartMonth: true, booksStartDate: true } });
+    if (!settings) throw new ConflictException('Set up the books first');
+    const today = await this.today(companyId);
+    const asked = fiscalYearId
+      ? await this.prisma.fiscalYear.findFirst({ where: { id: fiscalYearId, companyId }, select: { startDate: true } })
+      : { startDate: fiscalYearOf(today, settings.fiscalYearStartMonth).start };
+    if (!asked) throw new NotFoundException('Fiscal year not found');
+    const first = fiscalYearOf(settings.booksStartDate ?? today, settings.fiscalYearStartMonth).start;
+    if (asked.startDate < first) throw new BadRequestException('That year is before the books started');
+    const years = taxYears(first, asked.startDate);
+    const year = years[years.length - 1];
+
+    const categories = await this.prisma.assetCategory.findMany({ where: { companyId }, select: { id: true, name: true, incomeTaxRate: true }, orderBy: { name: 'asc' } });
+    const assets = await this.prisma.fixedAsset.findMany({
+      where: { companyId, status: { in: [FixedAssetStatus.ACTIVE, FixedAssetStatus.FULLY_DEPRECIATED, FixedAssetStatus.DISPOSED] } },
+      select: { categoryId: true, purchaseDate: true, grossCost: true, openingAccumulatedDepreciation: true, incomeTaxOpeningWdv: true, disposalDate: true, disposalProceeds: true },
+    });
+    const taxAssets = assets.map((a) => ({
+      blockId: a.categoryId,
+      purchaseDate: a.purchaseDate,
+      grossCost: a.grossCost,
+      openingWdv: a.incomeTaxOpeningWdv ?? a.grossCost.sub(a.openingAccumulatedDepreciation),
+      disposalDate: a.disposalDate,
+      disposalProceeds: a.disposalProceeds,
+    }));
+    const countOf = (categoryId: string) => assets.filter((a) => a.categoryId === categoryId).length;
+    const blocks = categories
+      .filter((c) => c.incomeTaxRate !== null && countOf(c.id) > 0)
+      .map((c) => {
+        const row = blockYears({ id: c.id, name: c.name, rate: c.incomeTaxRate! }, taxAssets, years).at(-1)!;
+        return { category: { id: c.id, name: c.name }, rate: c.incomeTaxRate!, assets: countOf(c.id), ...row };
+      });
+    const total = (pick: (b: (typeof blocks)[number]) => Prisma.Decimal) => blocks.reduce((sum, b) => sum.add(pick(b)), ZERO).toFixed(2);
+    return {
+      year: { label: year.label, startDate: iso(year.start), endDate: iso(year.end) },
+      firstYear: years[0].label,
+      blocks: blocks.map((b) => ({
+        category: b.category,
+        rate: b.rate.toFixed(2),
+        assets: b.assets,
+        opening: b.opening.toFixed(2),
+        additionsFull: b.additionsFull.toFixed(2),
+        additionsHalf: b.additionsHalf.toFixed(2),
+        proceeds: b.proceeds.toFixed(2),
+        depreciation: b.depreciation.toFixed(2),
+        closing: b.closing.toFixed(2),
+        capitalGain: b.capitalGain.toFixed(2),
+        capitalLoss: b.capitalLoss.toFixed(2),
+      })),
+      totals: {
+        opening: total((b) => b.opening),
+        additionsFull: total((b) => b.additionsFull),
+        additionsHalf: total((b) => b.additionsHalf),
+        proceeds: total((b) => b.proceeds),
+        depreciation: total((b) => b.depreciation),
+        closing: total((b) => b.closing),
+      },
+      /** Categories with assets but no Income Tax rate: left out until one is given. */
+      withoutRate: categories.filter((c) => c.incomeTaxRate === null && countOf(c.id) > 0).map((c) => ({ id: c.id, name: c.name, assets: countOf(c.id) })),
+    };
+  }
+
+  async incomeTaxDepreciationCsv(companyId: string, fiscalYearId?: string): Promise<{ filename: string; content: string }> {
+    const report = await this.incomeTaxDepreciation(companyId, fiscalYearId);
+    const header = ['Block', 'Rate %', 'Assets', 'Opening WDV', 'Additions, 180 days or more', 'Additions, under 180 days', 'Sold for', 'Depreciation', 'Closing WDV', 'Capital gain', 'Capital loss'];
+    const rows = report.blocks.map((b) => [
+      b.category.name,
+      Number(b.rate),
+      b.assets,
+      Number(b.opening),
+      Number(b.additionsFull),
+      Number(b.additionsHalf),
+      Number(b.proceeds),
+      Number(b.depreciation),
+      Number(b.closing),
+      Number(b.capitalGain),
+      Number(b.capitalLoss),
+    ]);
+    const content = `${[header, ...rows].map((line) => line.map((cell) => reportCsvCell(cell)).join(',')).join('\n')}\n`;
+    return { filename: `income-tax-depreciation-${report.year.label}.csv`, content };
   }
 
   /**
@@ -448,6 +658,7 @@ export class AssetsService {
       depreciationStartDate,
       openingAccumulatedDepreciation,
       supplierBillItemId: dto.supplierBillItemId ?? null,
+      incomeTaxOpeningWdv: dto.incomeTaxOpeningWdv === undefined || dto.incomeTaxOpeningWdv === null ? null : new Prisma.Decimal(dto.incomeTaxOpeningWdv),
       remarks: dto.remarks?.trim() || null,
     };
   }
@@ -489,6 +700,7 @@ function categoryFields(dto: SaveAssetCategoryDto) {
     method: dto.method ?? DepreciationMethod.STRAIGHT_LINE,
     usefulLifeMonths: dto.usefulLifeMonths,
     residualPercent: new Prisma.Decimal(dto.residualPercent ?? 5),
+    incomeTaxRate: dto.incomeTaxRate === undefined || dto.incomeTaxRate === null ? null : new Prisma.Decimal(dto.incomeTaxRate),
     isActive: dto.isActive ?? true,
   };
 }
@@ -503,6 +715,7 @@ function categoryView(row: CategoryRow) {
     method: row.method,
     usefulLifeMonths: row.usefulLifeMonths,
     residualPercent: row.residualPercent.toFixed(2),
+    incomeTaxRate: row.incomeTaxRate ? row.incomeTaxRate.toFixed(2) : null,
     isActive: row.isActive,
     assets: row._count.assets,
   };
@@ -543,6 +756,19 @@ function assetView(row: AssetRow) {
     accumulatedDepreciation: depreciated.toFixed(2),
     bookValue: row.grossCost.sub(depreciated).toFixed(2),
     bill: row.supplierBillItem ? { itemId: row.supplierBillItem.id, billId: row.supplierBillItem.header.id, billNumber: row.supplierBillItem.header.billNumber } : null,
+    /** Income Tax written-down value brought forward, when given (else its book value at take-on is used). */
+    incomeTaxOpeningWdv: row.incomeTaxOpeningWdv ? row.incomeTaxOpeningWdv.toFixed(2) : null,
+    disposal: row.disposalDate
+      ? {
+          date: iso(row.disposalDate),
+          kind: row.disposalKind,
+          proceeds: (row.disposalProceeds ?? ZERO).toFixed(2),
+          /** Positive: a gain over book value; negative: a loss. */
+          gainLoss: (row.disposalGainLoss ?? ZERO).toFixed(2),
+          account: row.disposalAccount,
+          remarks: row.disposalRemarks,
+        }
+      : null,
     status: row.status,
     remarks: row.remarks,
     cancelReason: row.cancelReason,

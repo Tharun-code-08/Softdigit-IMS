@@ -22,6 +22,7 @@ import { usePaymentEntries } from '@/hooks/accounting/use-payment-entries';
 import { useSupplierPayments } from '@/hooks/use-supplier-payments';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day, masked, money } from './banking-format';
@@ -32,7 +33,7 @@ const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const th = 'py-2 pr-3 font-medium';
 const td = 'py-1.5 pr-3';
 const fail = (fallback: string) => (e: unknown) => toast.error(getApiErrorMessage(e, fallback));
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => localDateString();
 
 const blankTemplate = (): ChequeTemplateInput => ({
   name: '',

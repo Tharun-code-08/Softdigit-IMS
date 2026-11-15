@@ -2,11 +2,12 @@ import { Input } from '@/components/ui/input';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import type { OutstandingDocument } from '@/hooks/accounting/use-payment-entries';
 import { cn } from '@/lib/cn';
+import { localDateString } from '@/lib/local-date';
 import { formatDate } from './AccountingHomePage';
 
 const cell = 'px-3 py-1.5 text-right tabular-nums';
 /** Past due: its due date is before today. */
-const overdue = (dueDate: string | null) => Boolean(dueDate && dueDate.slice(0, 10) < new Date().toISOString().slice(0, 10));
+const overdue = (dueDate: string | null) => Boolean(dueDate && dueDate.slice(0, 10) < localDateString());
 
 /** A party's open invoices or bills with an amount to allocate to each. */
 export function AllocationTable({

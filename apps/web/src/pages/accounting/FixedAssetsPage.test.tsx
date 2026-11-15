@@ -11,7 +11,7 @@ const render = () =>
     </MemoryRouter>,
   );
 
-const mutates = { save: vi.fn(), activate: vi.fn(), cancel: vi.fn(), remove: vi.fn(), run: vi.fn(), saveCategory: vi.fn(), addUsual: vi.fn() };
+const mutates = { save: vi.fn(), activate: vi.fn(), cancel: vi.fn(), remove: vi.fn(), run: vi.fn(), saveCategory: vi.fn(), addUsual: vi.fn(), dispose: vi.fn() };
 const perms = { post: true, close: true };
 const asked: { status?: string; categoryId?: string }[] = [];
 let assets: FixedAsset[] = [];
@@ -49,6 +49,7 @@ vi.mock('@/hooks/accounting/use-assets', async (importOriginal) => ({
   useActivateAsset: () => ({ mutate: mutates.activate, isPending: false }),
   useCancelAsset: () => ({ mutate: mutates.cancel, isPending: false }),
   useDeleteAsset: () => ({ mutate: mutates.remove, isPending: false }),
+  useDisposeAsset: () => ({ mutate: mutates.dispose, isPending: false }),
   useRunDepreciation: () => ({ mutate: mutates.run, isPending: false }),
   useSaveAssetCategory: () => ({ mutate: mutates.saveCategory, isPending: false }),
   useAddUsualCategories: () => ({ mutate: mutates.addUsual, isPending: false }),
@@ -69,6 +70,7 @@ const category = (over: Partial<AssetCategory> = {}): AssetCategory => ({
   method: 'STRAIGHT_LINE',
   usefulLifeMonths: 36,
   residualPercent: '5.00',
+  incomeTaxRate: '40.00',
   isActive: true,
   assets: 2,
   ...over,
@@ -93,6 +95,8 @@ const asset = (over: Partial<FixedAsset> = {}): FixedAsset => ({
   accumulatedDepreciation: '1092.15',
   bookValue: '58907.85',
   bill: { itemId: 'bl-1', billId: 'b-1', billNumber: 'SBILL-00007' },
+  incomeTaxOpeningWdv: null,
+  disposal: null,
   status: 'ACTIVE',
   remarks: null,
   cancelReason: null,
@@ -168,6 +172,7 @@ describe('FixedAssetsPage', () => {
           depreciationStartDate: undefined,
           openingAccumulatedDepreciation: undefined,
           supplierBillItemId: 'bl-1',
+          incomeTaxOpeningWdv: null,
           remarks: undefined,
         },
       },
@@ -196,7 +201,7 @@ describe('FixedAssetsPage', () => {
     const { unmount } = render();
     expect(screen.getByTestId('asset-reconciliation')).toHaveTextContent('1205 Electronic EquipmentCost60,000.0045,000.0015,000.00');
     expect(screen.getByText(/1 account\(s\) differ/)).toBeInTheDocument();
-    expect(screen.getByTestId('asset-categories-table')).toHaveTextContent('Computers1205 Electronic Equipment5214 Depreciation / 1208 Accumulated DepreciationStraight line3 years5%2');
+    expect(screen.getByTestId('asset-categories-table')).toHaveTextContent('Computers1205 Electronic Equipment5214 Depreciation / 1208 Accumulated DepreciationStraight line3 years5%40%2');
     fireEvent.click(screen.getByRole('button', { name: 'New category' }));
     const editor = screen.getByTestId('asset-category-editor');
     // Only accounts of the right kind are offered, and the depreciation accounts are filled in.
@@ -206,9 +211,13 @@ describe('FixedAssetsPage', () => {
     fireEvent.change(within(editor).getByLabelText('Category name'), { target: { value: 'Servers' } });
     fireEvent.change(within(editor).getByLabelText('Fixed asset account'), { target: { value: 'a-comp' } });
     fireEvent.change(within(editor).getByLabelText('Category life months'), { target: { value: '72' } });
+    fireEvent.change(within(editor).getByLabelText('Category Income Tax rate'), { target: { value: '40' } });
     fireEvent.click(within(editor).getByRole('button', { name: 'Save category' }));
     expect(mutates.saveCategory).toHaveBeenCalledWith(
-      { id: undefined, input: { name: 'Servers', assetAccountId: 'a-comp', accumulatedDepreciationAccountId: 'a-acc', depreciationAccountId: 'a-dep', method: 'STRAIGHT_LINE', usefulLifeMonths: 72, residualPercent: 5, isActive: true } },
+      {
+        id: undefined,
+        input: { name: 'Servers', assetAccountId: 'a-comp', accumulatedDepreciationAccountId: 'a-acc', depreciationAccountId: 'a-dep', method: 'STRAIGHT_LINE', usefulLifeMonths: 72, residualPercent: 5, incomeTaxRate: 40, isActive: true },
+      },
       expect.anything(),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Add the usual categories' }));
@@ -221,6 +230,39 @@ describe('FixedAssetsPage', () => {
     expect(screen.queryByRole('button', { name: 'New asset' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New category' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Put into use' })).not.toBeInTheDocument();
+  });
+
+  it('sells an asset into a cash or bank account, or scraps it, and shows what a disposal came to', () => {
+    assets = [
+      asset(),
+      asset({ id: 'fa-3', assetNumber: 'FA-00003', name: 'Old van', status: 'DISPOSED', next: null, disposal: { date: '2026-11-12', kind: 'SALE', proceeds: '250000.00', gainLoss: '-30000.00', account: ref('a-cash', '1131', 'Cash'), remarks: 'Traded in' } }),
+    ];
+    render();
+    const [laptop, van] = within(screen.getByTestId('assets-table')).getAllByRole('row').slice(1);
+    expect(screen.getByTestId('disposal-FA-00003')).toHaveTextContent('Sold on 12 Nov 2026 for 2,50,000.00: a loss of 30,000.00 (Traded in)');
+    expect(within(van).queryByRole('button', { name: 'Dispose' })).not.toBeInTheDocument();
+
+    fireEvent.click(within(laptop).getByRole('button', { name: 'Dispose' }));
+    const form = screen.getByTestId('dispose-form');
+    expect(form).toHaveTextContent('Dispose of FA-00001 Laptop (book value 58,907.85)');
+    const sell = within(form).getByRole('button', { name: 'Sell asset' });
+    expect(sell).toBeDisabled();
+    // Only cash and bank accounts are offered for the proceeds.
+    expect(within(within(form).getByLabelText('Received into')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose cash or bank…', '1131 Cash']);
+    fireEvent.change(within(form).getByLabelText('Disposal date'), { target: { value: '2026-11-16' } });
+    fireEvent.change(within(form).getByLabelText('Disposal proceeds'), { target: { value: '65000' } });
+    expect(sell).toBeDisabled();
+    fireEvent.change(within(form).getByLabelText('Received into'), { target: { value: 'a-cash' } });
+    expect(within(form).getByTestId('dispose-outcome')).toHaveTextContent('About 6,092.15 of gain, or a little more.');
+    fireEvent.click(sell);
+    expect(mutates.dispose).toHaveBeenCalledWith({ id: 'fa-1', input: { disposalDate: '2026-11-16', kind: 'SALE', proceeds: 65000, accountId: 'a-cash', remarks: undefined } }, expect.anything());
+
+    // Scrapped: nothing fetched, no account.
+    fireEvent.change(within(form).getByLabelText('Disposal kind'), { target: { value: 'SCRAP' } });
+    expect(within(form).queryByLabelText('Disposal proceeds')).not.toBeInTheDocument();
+    expect(within(form).getByTestId('dispose-outcome')).toHaveTextContent('About 58,907.85 of loss, or a little less.');
+    fireEvent.click(within(form).getByRole('button', { name: 'Scrap asset' }));
+    expect(mutates.dispose).toHaveBeenLastCalledWith({ id: 'fa-1', input: { disposalDate: '2026-11-16', kind: 'SCRAP', proceeds: undefined, accountId: undefined, remarks: undefined } }, expect.anything());
   });
 
   it('writes a life in years and months', () => {

@@ -6072,6 +6072,7 @@ model GlAccount {
   assetCategoriesAsset        AssetCategory[] @relation("AssetCategoryAsset")
   assetCategoriesAccumulated  AssetCategory[] @relation("AssetCategoryAccumulated")
   assetCategoriesDepreciation AssetCategory[] @relation("AssetCategoryDepreciation")
+  assetDisposals              FixedAsset[]    @relation("AssetDisposalAccount")
 
   @@unique([companyId, code])
   @@unique([companyId, templateKey])
@@ -6987,6 +6988,13 @@ enum FixedAssetStatus {
   CANCELLED
 }
 
+enum AssetDisposalKind {
+  /// Sold: what it fetched is set against its book value.
+  SALE
+  /// Scrapped or lost: its whole book value is a loss.
+  SCRAP
+}
+
 enum AssetDepreciationStatus {
   PENDING
   POSTED
@@ -7011,6 +7019,8 @@ model AssetCategory {
   usefulLifeMonths                 Int                @map("useful_life_months")
   /// Residual value as a % of cost (the Companies Act allows up to 5%).
   residualPercent                  Decimal            @default(5) @map("residual_percent") @db.Decimal(5, 2)
+  /// The Income Tax rate of the block its assets belong to (%), for the Income Tax depreciation report; nothing is posted with it.
+  incomeTaxRate                    Decimal?           @map("income_tax_rate") @db.Decimal(5, 2)
   isActive                         Boolean            @default(true) @map("is_active")
   createdAt                        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -7052,8 +7062,19 @@ model FixedAsset {
   accumulatedDepreciation        Decimal            @default(0) @map("accumulated_depreciation") @db.Decimal(16, 2)
   /// The supplier bill line that bought it, when known.
   supplierBillItemId             String?            @map("supplier_bill_item_id") @db.Uuid
+  /// Income Tax written-down value brought forward, for an asset bought before the first year reported (default: its book value then).
+  incomeTaxOpeningWdv            Decimal?           @map("income_tax_opening_wdv") @db.Decimal(16, 2)
   status                         FixedAssetStatus   @default(DRAFT)
   remarks                        String?
+  /// Disposal (7.1b): the day it was sold or scrapped, what it fetched, and the gain (positive) or loss over its book value.
+  disposalDate                   DateTime?          @map("disposal_date") @db.Date
+  disposalKind                   AssetDisposalKind? @map("disposal_kind")
+  disposalProceeds               Decimal?           @map("disposal_proceeds") @db.Decimal(16, 2)
+  disposalGainLoss               Decimal?           @map("disposal_gain_loss") @db.Decimal(16, 2)
+  /// The cash or bank account the proceeds were received into.
+  disposalAccountId              String?            @map("disposal_account_id") @db.Uuid
+  disposalVoucherId              String?            @map("disposal_voucher_id") @db.Uuid
+  disposalRemarks                String?            @map("disposal_remarks")
   activatedAt                    DateTime?          @map("activated_at") @db.Timestamptz(6)
   cancelledAt                    DateTime?          @map("cancelled_at") @db.Timestamptz(6)
   cancelReason                   String?            @map("cancel_reason")
@@ -7066,6 +7087,7 @@ model FixedAsset {
   category         AssetCategory           @relation(fields: [categoryId], references: [id], onDelete: NoAction)
   shop             Shop                    @relation(fields: [shopId], references: [id], onDelete: NoAction)
   supplierBillItem SupplierBillItem?       @relation(fields: [supplierBillItemId], references: [id], onDelete: SetNull)
+  disposalAccount  GlAccount?              @relation("AssetDisposalAccount", fields: [disposalAccountId], references: [id], onDelete: NoAction)
   depreciation     AssetDepreciationLine[]
 
   @@unique([companyId, assetNumber])

@@ -29,6 +29,7 @@ import {
 } from '@/hooks/accounting/use-budgets';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { money } from './banking-format';
@@ -40,7 +41,7 @@ const th = 'py-2 pr-3 font-medium';
 const td = 'py-1.5 pr-3';
 const ACTIONS: BudgetAction[] = ['STOP', 'WARN', 'IGNORE'];
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localDateString();
 /** The fiscal year containing today, else the latest. */
 const currentYear = (years: FiscalYear[]) => years.find((y) => y.startDate.slice(0, 10) <= today() && today() <= y.endDate.slice(0, 10)) ?? years[0];
 const centerLabel = (c: Pick<CostCenter, 'code' | 'name' | 'isGroup' | 'parentId'>) => `${c.code} ${c.name}${!c.parentId ? ' (whole company)' : c.isGroup ? ' (group)' : ''}`;

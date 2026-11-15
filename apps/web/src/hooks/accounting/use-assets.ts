@@ -23,6 +23,8 @@ export type AssetCategory = {
   method: DepreciationMethod;
   usefulLifeMonths: number;
   residualPercent: string;
+  /** The block's Income Tax rate (%), for the Income Tax depreciation report only. */
+  incomeTaxRate: string | null;
   isActive: boolean;
   assets: number;
 };
@@ -35,7 +37,33 @@ export type AssetCategoryInput = {
   method: DepreciationMethod;
   usefulLifeMonths: number;
   residualPercent: number;
+  incomeTaxRate: number | null;
   isActive: boolean;
+};
+
+export type DisposalKind = 'SALE' | 'SCRAP';
+export type AssetDisposal = { date: string; kind: DisposalKind; proceeds: string; /** Positive: a gain over book value; negative: a loss. */ gainLoss: string; account: Ref | null; remarks: string | null };
+export type DisposeAssetInput = { disposalDate: string; kind: DisposalKind; proceeds?: number; accountId?: string; remarks?: string };
+
+export type IncomeTaxBlock = {
+  category: { id: string; name: string };
+  rate: string;
+  assets: number;
+  opening: string;
+  additionsFull: string;
+  additionsHalf: string;
+  proceeds: string;
+  depreciation: string;
+  closing: string;
+  capitalGain: string;
+  capitalLoss: string;
+};
+export type IncomeTaxDepreciation = {
+  year: { label: string; startDate: string; endDate: string };
+  firstYear: string;
+  blocks: IncomeTaxBlock[];
+  totals: { opening: string; additionsFull: string; additionsHalf: string; proceeds: string; depreciation: string; closing: string };
+  withoutRate: { id: string; name: string; assets: number }[];
 };
 
 export type DepreciationLine = { id: string | null; periodStart: string; periodEnd: string; amount: string; status: DepreciationLineStatus; note: string | null };
@@ -61,6 +89,9 @@ export type FixedAsset = {
   accumulatedDepreciation: string;
   bookValue: string;
   bill: { itemId: string; billId: string; billNumber: string } | null;
+  /** Income Tax written-down value brought forward, when given. */
+  incomeTaxOpeningWdv: string | null;
+  disposal: AssetDisposal | null;
   status: AssetStatus;
   remarks: string | null;
   cancelReason: string | null;
@@ -82,6 +113,7 @@ export type FixedAssetInput = {
   depreciationStartDate?: string;
   openingAccumulatedDepreciation?: number;
   supplierBillItemId?: string | null;
+  incomeTaxOpeningWdv?: number | null;
   remarks?: string;
 };
 
@@ -140,6 +172,27 @@ export const useSaveAsset = () =>
 export const useActivateAsset = () => useAssetMutation(async (id: string) => unwrap<FixedAsset>(await api.post(`/accounting/assets/${id}/activate`, {})));
 export const useCancelAsset = () => useAssetMutation(async ({ id, reason }: { id: string; reason: string }) => unwrap<FixedAsset>(await api.post(`/accounting/assets/${id}/cancel`, { reason })));
 export const useDeleteAsset = () => useAssetMutation(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`/accounting/assets/${id}`)));
+/** Sells or scraps an asset in use. */
+export const useDisposeAsset = () => useAssetMutation(async ({ id, input }: { id: string; input: DisposeAssetInput }) => unwrap<FixedAsset>(await api.post(`/accounting/assets/${id}/dispose`, input)));
+
+/** Income Tax depreciation per block for a fiscal year (a report only). */
+export function useIncomeTaxDepreciation(fiscalYearId?: string) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...accountingKeys.all, 'income-tax-depreciation', tenant, fiscalYearId ?? 'current'],
+    queryFn: async () => unwrap<IncomeTaxDepreciation>(await api.get('/accounting/assets/income-tax-depreciation', { params: fiscalYearId ? { fiscalYearId } : {} })),
+  });
+}
+
+export async function downloadIncomeTaxDepreciationCsv(fiscalYearId: string | undefined, filename: string) {
+  const res = await api.get('/accounting/assets/income-tax-depreciation/csv', { params: fiscalYearId ? { fiscalYearId } : {}, responseType: 'blob' });
+  const url = URL.createObjectURL(res.data as Blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 /** Posts the months that have ended, as the nightly job does. */
 export const useRunDepreciation = () => useAssetMutation(async () => unwrap<DepreciationRun>(await api.post('/accounting/assets/depreciation/run', {})));
 

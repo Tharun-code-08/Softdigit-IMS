@@ -191,7 +191,11 @@ export function AccountingHomePage() {
               </Link>
               <Link to="/accounting/assets" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                 <p className="font-semibold">Fixed assets</p>
-                <p className="text-sm text-muted-foreground">The asset register; depreciation posted month by month</p>
+                <p className="text-sm text-muted-foreground">The asset register; depreciation posted month by month; sale and scrap</p>
+              </Link>
+              <Link to="/accounting/reports/income-tax-depreciation" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Income Tax depreciation</p>
+                <p className="text-sm text-muted-foreground">Blocks of assets at their Income Tax rates; a report only</p>
               </Link>
               <Link to="/accounting/budgets" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                 <p className="font-semibold">Budgets</p>
