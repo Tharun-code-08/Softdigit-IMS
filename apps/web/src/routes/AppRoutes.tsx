@@ -153,6 +153,22 @@ const ToolsPage = lazyPage(() => import('@/pages/ToolsPage'), 'ToolsPage');
 const AuthStatusPage = lazyPage(() => import('@/pages/AuthStatusPage'), 'AuthStatusPage');
 const GoogleOnboardingPage = lazyPage(() => import('@/pages/GoogleOnboardingPage'), 'GoogleOnboardingPage');
 const SecuritySetupPage = lazyPage(() => import('@/pages/SecuritySetupPage'), 'SecuritySetupPage');
+// Lazy like the pages: the shell's chunk is shared with every page that renders it.
+const AppLayout = lazyPage(() => import('@/components/AppLayout'), 'AppLayout');
+
+/**
+ * An accounting page: signed in, on a plan with accounting, and inside the app shell (header, navigation, toasts),
+ * which other modules' pages render themselves.
+ */
+function AccountingPage({ subscription, children }: { subscription: React.ComponentProps<typeof TrialFeatureGate>['subscription']; children: React.ReactNode }) {
+  return (
+    <Protected>
+      <TrialFeatureGate subscription={subscription} feature="accounting">
+        <AppLayout>{children}</AppLayout>
+      </TrialFeatureGate>
+    </Protected>
+  );
+}
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
@@ -526,69 +542,42 @@ export function AppRoutes() {
             }
           />
           <Route path="/statements" element={<Protected><StatementsPage /></Protected>} />
-          <Route
-            path="/accounting"
-            element={
-              <Protected>
-                <TrialFeatureGate subscription={subscription} feature="accounting">
-                  <AccountingHomePage />
-                </TrialFeatureGate>
-              </Protected>
-            }
-          />
-          <Route
-            path="/accounting/chart"
-            element={
-              <Protected>
-                <TrialFeatureGate subscription={subscription} feature="accounting">
-                  <ChartOfAccountsPage />
-                </TrialFeatureGate>
-              </Protected>
-            }
-          />
-          <Route
-            path="/accounting/fiscal-years"
-            element={
-              <Protected>
-                <TrialFeatureGate subscription={subscription} feature="accounting">
-                  <FiscalYearsPage />
-                </TrialFeatureGate>
-              </Protected>
-            }
-          />
-          <Route path="/accounting/journals" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><JournalEntriesPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/journals/new" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><JournalEntryPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/journals/:id" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><JournalEntryPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/reports/trial-balance" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><TrialBalancePage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/reports/general-ledger" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><GeneralLedgerPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/reports/profit-and-loss" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><ProfitAndLossPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/reports/balance-sheet" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><BalanceSheetPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/reports/cash-flow" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><CashFlowPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/payment-entries" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PaymentEntriesPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/payment-entries/new" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PaymentEntryNewPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/payment-entries/:id" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PaymentEntryPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/payment-terms" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PaymentTermsPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/reports/aging" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><AgingPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/collections" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><CollectionsPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/payment-orders" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PaymentOrdersPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/gst" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><GstSetupPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/banking" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><BankAccountsPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/banking/reconcile" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><BankReconciliationPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/banking/rules" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><BankRulesPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/reports/bank-clearance" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><BankClearancePage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/banking/cheques" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><ChequesPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/banking/guarantees" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><BankGuaranteesPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/exchange-rates" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><ExchangeRatesPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/deferred" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><DeferredPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/budgets" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><BudgetsPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/reports/budget-variance" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><BudgetVariancePage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/gst/registers" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><GstRegistersPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/tds" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><TdsSetupPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/tds/report" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><TdsReportPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/reports/party-balances" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PartyBalancesPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/reports/party-ledger" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PartyLedgerPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/modes-of-payment" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><ModesOfPaymentPage /></TrialFeatureGate></Protected>} />
-          <Route path="/accounting/opening-balances" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><OpeningBalancesPage /></TrialFeatureGate></Protected>} />
+          <Route path="/accounting" element={<AccountingPage subscription={subscription}><AccountingHomePage /></AccountingPage>} />
+          <Route path="/accounting/chart" element={<AccountingPage subscription={subscription}><ChartOfAccountsPage /></AccountingPage>} />
+          <Route path="/accounting/fiscal-years" element={<AccountingPage subscription={subscription}><FiscalYearsPage /></AccountingPage>} />
+          <Route path="/accounting/journals" element={<AccountingPage subscription={subscription}><JournalEntriesPage /></AccountingPage>} />
+          <Route path="/accounting/journals/new" element={<AccountingPage subscription={subscription}><JournalEntryPage /></AccountingPage>} />
+          <Route path="/accounting/journals/:id" element={<AccountingPage subscription={subscription}><JournalEntryPage /></AccountingPage>} />
+          <Route path="/accounting/reports/trial-balance" element={<AccountingPage subscription={subscription}><TrialBalancePage /></AccountingPage>} />
+          <Route path="/accounting/reports/general-ledger" element={<AccountingPage subscription={subscription}><GeneralLedgerPage /></AccountingPage>} />
+          <Route path="/accounting/reports/profit-and-loss" element={<AccountingPage subscription={subscription}><ProfitAndLossPage /></AccountingPage>} />
+          <Route path="/accounting/reports/balance-sheet" element={<AccountingPage subscription={subscription}><BalanceSheetPage /></AccountingPage>} />
+          <Route path="/accounting/reports/cash-flow" element={<AccountingPage subscription={subscription}><CashFlowPage /></AccountingPage>} />
+          <Route path="/accounting/payment-entries" element={<AccountingPage subscription={subscription}><PaymentEntriesPage /></AccountingPage>} />
+          <Route path="/accounting/payment-entries/new" element={<AccountingPage subscription={subscription}><PaymentEntryNewPage /></AccountingPage>} />
+          <Route path="/accounting/payment-entries/:id" element={<AccountingPage subscription={subscription}><PaymentEntryPage /></AccountingPage>} />
+          <Route path="/accounting/payment-terms" element={<AccountingPage subscription={subscription}><PaymentTermsPage /></AccountingPage>} />
+          <Route path="/accounting/reports/aging" element={<AccountingPage subscription={subscription}><AgingPage /></AccountingPage>} />
+          <Route path="/accounting/collections" element={<AccountingPage subscription={subscription}><CollectionsPage /></AccountingPage>} />
+          <Route path="/accounting/payment-orders" element={<AccountingPage subscription={subscription}><PaymentOrdersPage /></AccountingPage>} />
+          <Route path="/accounting/gst" element={<AccountingPage subscription={subscription}><GstSetupPage /></AccountingPage>} />
+          <Route path="/accounting/banking" element={<AccountingPage subscription={subscription}><BankAccountsPage /></AccountingPage>} />
+          <Route path="/accounting/banking/reconcile" element={<AccountingPage subscription={subscription}><BankReconciliationPage /></AccountingPage>} />
+          <Route path="/accounting/banking/rules" element={<AccountingPage subscription={subscription}><BankRulesPage /></AccountingPage>} />
+          <Route path="/accounting/reports/bank-clearance" element={<AccountingPage subscription={subscription}><BankClearancePage /></AccountingPage>} />
+          <Route path="/accounting/banking/cheques" element={<AccountingPage subscription={subscription}><ChequesPage /></AccountingPage>} />
+          <Route path="/accounting/banking/guarantees" element={<AccountingPage subscription={subscription}><BankGuaranteesPage /></AccountingPage>} />
+          <Route path="/accounting/exchange-rates" element={<AccountingPage subscription={subscription}><ExchangeRatesPage /></AccountingPage>} />
+          <Route path="/accounting/deferred" element={<AccountingPage subscription={subscription}><DeferredPage /></AccountingPage>} />
+          <Route path="/accounting/budgets" element={<AccountingPage subscription={subscription}><BudgetsPage /></AccountingPage>} />
+          <Route path="/accounting/reports/budget-variance" element={<AccountingPage subscription={subscription}><BudgetVariancePage /></AccountingPage>} />
+          <Route path="/accounting/gst/registers" element={<AccountingPage subscription={subscription}><GstRegistersPage /></AccountingPage>} />
+          <Route path="/accounting/tds" element={<AccountingPage subscription={subscription}><TdsSetupPage /></AccountingPage>} />
+          <Route path="/accounting/tds/report" element={<AccountingPage subscription={subscription}><TdsReportPage /></AccountingPage>} />
+          <Route path="/accounting/reports/party-balances" element={<AccountingPage subscription={subscription}><PartyBalancesPage /></AccountingPage>} />
+          <Route path="/accounting/reports/party-ledger" element={<AccountingPage subscription={subscription}><PartyLedgerPage /></AccountingPage>} />
+          <Route path="/accounting/modes-of-payment" element={<AccountingPage subscription={subscription}><ModesOfPaymentPage /></AccountingPage>} />
+          <Route path="/accounting/opening-balances" element={<AccountingPage subscription={subscription}><OpeningBalancesPage /></AccountingPage>} />
           <Route path="/reports/enterprise" element={<Protected><TrialFeatureGate subscription={subscription} feature="reports"><EnterpriseReportsPage /></TrialFeatureGate></Protected>} />
           <Route path="/workflow-engine" element={<Protected><AdminOnly><WorkflowEnginePage /></AdminOnly></Protected>} />
           <Route path="/settings" element={<Protected><SettingsPage /></Protected>} />
