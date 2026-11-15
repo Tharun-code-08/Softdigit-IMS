@@ -71,7 +71,10 @@ export const useSeedGstDefaults = () => useGstMutation(async () => unwrap<Record
 export const useCreateRegistration = () =>
   useGstMutation(async (input: { gstin: string; legalName?: string; registrationType?: string }) => unwrap<GstRegistration>(await api.post('/accounting/tax/registrations', input)));
 export const useUpdateRegistration = () =>
-  useGstMutation(async ({ id, ...input }: { id: string; isDefault?: boolean; isActive?: boolean }) => unwrap(await api.patch(`/accounting/tax/registrations/${id}`, input)));
+  useGstMutation(
+    async ({ id, ...input }: { id: string; isDefault?: boolean; isActive?: boolean; legalName?: string; address?: string; location?: string; pincode?: string }) =>
+      unwrap(await api.patch(`/accounting/tax/registrations/${id}`, input)),
+  );
 export const useSetShopRegistration = () =>
   useGstMutation(async ({ shopId, gstRegistrationId }: { shopId: string; gstRegistrationId: string | null }) => unwrap(await api.patch(`/accounting/tax/shops/${shopId}/registration`, { gstRegistrationId })));
 export const useCreateItemTaxTemplate = () =>

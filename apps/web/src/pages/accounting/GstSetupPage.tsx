@@ -27,6 +27,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { EinvoicingSection } from './EinvoicingSection';
 import { selectClass } from './StatementTable';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -50,7 +51,7 @@ export function GstSetupPage() {
     });
   return (
     <div className="space-y-6">
-      <PageHeader title="GST setup" description="Your GSTINs, the rates and HSN codes, and the rules that decide how documents are taxed">
+      <PageHeader title="GST setup" description="Your GSTINs and e-invoicing, the rates and HSN codes, and the rules that decide how documents are taxed">
         <Button variant="outline" asChild>
           <Link to="/accounting/gst/registers">GST registers</Link>
         </Button>
@@ -65,6 +66,7 @@ export function GstSetupPage() {
       ) : (
         <>
           <Registrations data={data} canEdit={canEdit} />
+          <EinvoicingSection canEdit={canEdit} />
           <Rates data={data} canEdit={canEdit} />
           <HsnCodes data={data} canEdit={canEdit} />
           <TemplatesAndRules data={data} canEdit={canEdit} />

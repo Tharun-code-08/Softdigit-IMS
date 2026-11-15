@@ -15,6 +15,7 @@ import {
   type RegisterDocument,
   type RegisterLine,
   salesOrderLine,
+  storedLine,
 } from './gst-registers';
 import { buildGstr1, gstr1Json, type IssuedDocument } from './gstr1';
 import { buildGstr3b, gstr3bJson } from './gstr3b';
@@ -29,36 +30,6 @@ export type RegisterView = 'documents' | 'items';
 export type ReturnMonthQuery = { month: string; registrationId?: string; shopId?: string };
 
 type ShopInfo = { gstin: string | null; stateCode: string | null };
-
-/** A document line stored with its own GST columns (invoice, credit note, bill or return lines). */
-function storedLine(line: {
-  hsnCode?: string | null;
-  description?: string | null;
-  quantity: Prisma.Decimal.Value;
-  uom: string;
-  gstRate: Prisma.Decimal.Value;
-  taxable: Prisma.Decimal.Value;
-  cgstAmount: Prisma.Decimal.Value;
-  sgstAmount: Prisma.Decimal.Value;
-  igstAmount: Prisma.Decimal.Value;
-  cessAmount: Prisma.Decimal.Value;
-  itcEligible?: boolean;
-  product?: { hsnCode?: string | null; description?: string | null } | null;
-}): RegisterLine {
-  return {
-    hsn: line.hsnCode?.trim() || line.product?.hsnCode?.trim() || null,
-    description: line.description?.trim() || line.product?.description || '',
-    quantity: D(line.quantity),
-    uom: line.uom,
-    rate: D(line.gstRate),
-    taxable: D(line.taxable),
-    cgst: D(line.cgstAmount),
-    sgst: D(line.sgstAmount),
-    igst: D(line.igstAmount),
-    cess: D(line.cessAmount),
-    ...(line.itcEligible === undefined ? {} : { itcEligible: line.itcEligible }),
-  };
-}
 
 const validGstin = (taxId: string | null | undefined) => {
   const gstin = taxId?.trim().toUpperCase() ?? '';

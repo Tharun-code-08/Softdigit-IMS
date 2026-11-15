@@ -1,0 +1,98 @@
+import { Prisma } from '@prisma/client';
+import { gstinCheckChar } from '../../../common/utils/gstin';
+import { buildEinvoicePayload } from './einvoice-payload';
+import { GspError, type EinvoicePayload } from './gst-portal.provider';
+import { MockGstPortalProvider } from './mock-gst-portal.provider';
+
+const D = (n: number) => new Prisma.Decimal(n);
+const gstin = (first14: string) => `${first14}${gstinCheckChar(first14)}`;
+const SELLER = gstin('29AAACW1234K1Z');
+const BUYER = gstin('27AAPFU0939F1Z');
+
+const payload = (number = 'INV-0001'): EinvoicePayload =>
+  buildEinvoicePayload({
+    documentType: 'INVOICE',
+    number,
+    date: new Date('2026-11-05T00:00:00.000Z'),
+    seller: { gstin: SELLER, legalName: 'Welsolved Retail Pvt Ltd', tradeName: null, address: '12 MG Road', location: 'Bengaluru', pincode: '560001' },
+    buyer: { gstin: BUYER, name: 'Pune Mart', street: '9 FC Road', city: 'Pune', pincode: '411004', placeOfSupply: null },
+    lines: [{ hsn: '6109', description: 'T-shirt', quantity: D(10), uom: 'PCS', rate: D(5), taxable: D(1000), cgst: D(0), sgst: D(0), igst: D(50), cess: D(0) }],
+    total: D(1050),
+  }).payload!;
+
+const decode = (jws: string) => JSON.parse(JSON.parse(Buffer.from(jws.split('.')[1], 'base64url').toString()).data);
+
+async function refused(promise: Promise<unknown>): Promise<GspError> {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof GspError) return error;
+    throw error;
+  }
+  throw new Error('expected a GspError');
+}
+
+describe('MockGstPortalProvider', () => {
+  let provider: MockGstPortalProvider;
+  beforeEach(() => {
+    provider = new MockGstPortalProvider();
+  });
+
+  it('signs in with a user name and a password of six or more characters', async () => {
+    const session = await provider.authenticate({ gstin: SELLER, username: 'welsolved_api', password: 'secret1' });
+    expect(session.gstin).toBe(SELLER);
+    expect(session.token).toMatch(/^[0-9a-f]{32}$/);
+    expect(session.expiresAt.getTime()).toBeGreaterThan(Date.now());
+    expect((await refused(provider.authenticate({ gstin: SELLER, username: 'welsolved_api', password: 'invalid' }))).code).toBe('AUTH-1005');
+    expect((await refused(provider.authenticate({ gstin: SELLER, username: ' ', password: 'secret1' }))).code).toBe('AUTH-1005');
+    expect((await refused(provider.authenticate({ gstin: '29AAACW1234K1Z0', username: 'u', password: 'secret1' }))).code).toBe('AUTH-1010');
+  });
+
+  it('registers an e-invoice: the IRN is the hash of GSTIN, year, type and number, and a repeat returns it', async () => {
+    const session = await provider.authenticate({ gstin: SELLER, username: 'u', password: 'secret1' });
+    const first = await provider.generateIrn(session, payload());
+    expect(first.irn).toMatch(/^[0-9a-f]{64}$/);
+    expect(first.ackNumber).toMatch(/^1\d{14}$/);
+    expect(decode(first.signedQrCode)).toMatchObject({ SellerGstin: SELLER, BuyerGstin: BUYER, DocNo: 'INV-0001', DocTyp: 'INV', DocDt: '05/11/2026', TotInvVal: 1050, ItemCnt: 1, MainHsnCode: '6109', Irn: first.irn });
+    expect(decode(first.signedInvoice)).toMatchObject({ Irn: first.irn, DocDtls: { No: 'INV-0001' } });
+    expect(await provider.generateIrn(session, payload())).toEqual(first);
+    expect((await provider.generateIrn(session, payload('INV-0002'))).irn).not.toBe(first.irn);
+  });
+
+  it('checks what the portal checks first', async () => {
+    const session = await provider.authenticate({ gstin: SELLER, username: 'u', password: 'secret1' });
+    const code = async (change: (p: EinvoicePayload) => void, s = session) => {
+      const p = payload();
+      change(p);
+      return (await refused(provider.generateIrn(s, p))).code;
+    };
+    expect(await code(() => undefined, { ...session, expiresAt: new Date(Date.now() - 1000) })).toBe('AUTH-1036');
+    expect(await code((p) => (p.SellerDtls.Gstin = BUYER))).toBe('2258');
+    expect(await code((p) => (p.BuyerDtls.Gstin = '27AAPFU0939F1Z0'))).toBe('3028');
+    expect(await code((p) => (p.BuyerDtls.Gstin = SELLER))).toBe('2211');
+    expect(await code((p) => (p.BuyerDtls.Pin = 41100))).toBe('2265');
+    expect(await code((p) => (p.ItemList = []))).toBe('2172');
+    expect(await code((p) => (p.ItemList[0].HsnCd = '610'))).toBe('2176');
+    expect(await code((p) => (p.ValDtls.TotInvVal = 1100))).toBe('2189');
+    const expired = await refused(provider.generateIrn({ ...session, expiresAt: new Date(0) }, payload()));
+    expect(expired.retryable).toBe(true);
+  });
+
+  it('cancels an IRN within 24 hours, once; a cancelled number cannot be registered again', async () => {
+    const session = await provider.authenticate({ gstin: SELLER, username: 'u', password: 'secret1' });
+    const { irn } = await provider.generateIrn(session, payload());
+    const cancelled = await provider.cancelIrn(session, irn, 'DATA_ENTRY_MISTAKE', 'Wrong rate');
+    expect(cancelled.irn).toBe(irn);
+    expect((await refused(provider.cancelIrn(session, irn, 'OTHERS', 'again'))).code).toBe('9999');
+    expect((await refused(provider.generateIrn(session, payload()))).code).toBe('2278');
+    expect((await refused(provider.cancelIrn(session, 'f'.repeat(64), 'OTHERS', 'x'))).code).toBe('2283');
+
+    const later = await provider.generateIrn(session, payload('INV-0009'));
+    jest.useFakeTimers({ now: Date.now() + 25 * 60 * 60 * 1000 });
+    try {
+      expect((await refused(provider.cancelIrn({ ...session, expiresAt: new Date(Date.now() + 1000) }, later.irn, 'OTHERS', 'late'))).code).toBe('2270');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});

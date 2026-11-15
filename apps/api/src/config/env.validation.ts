@@ -23,6 +23,8 @@ export const envValidationSchema = Joi.object({
   ALLOW_TUNNEL_ORIGINS: Joi.boolean().truthy('true', '1').falsy('false', '0').default(false),
   /** Serve Swagger UI at /api/docs in production (always on in other environments). */
   ENABLE_SWAGGER: Joi.boolean().truthy('true', '1').falsy('false', '0').default(false),
+  // The mock GST portal provider issues test IRNs: offered outside production, and in production only when set.
+  GSP_ALLOW_MOCK: Joi.boolean().truthy('true', '1', 'yes').falsy('false', '0', 'no').default(false),
 
   // SMTP — required to email suppliers when an RFQ is sent.
   SMTP_HOST: Joi.string().optional(),

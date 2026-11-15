@@ -307,6 +307,22 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     description: 'An invoice was fully settled; resolve any active dunning thread (stop-on-payment).',
   },
   {
+    eventType: 'einvoice.requested',
+    eventVersion: 1,
+    ownerModule: 'accounting',
+    producer: 'EinvoiceRequestService.requestInTx',
+    consumers: ['einvoice-requested'],
+    classification: EventClassification.COMPLIANCE,
+    payloadSchema: {
+      einvoiceId: UUID,
+      documentType: { type: 'string' },
+      documentId: UUID,
+      request: { type: 'number' },
+    },
+    retention: 'audit',
+    description: 'An invoice, debit note or credit note needs an IRN from the GST portal; the e-invoice worker asks the provider after the document commits.',
+  },
+  {
     eventType: 'customer.replied',
     eventVersion: 1,
     ownerModule: 'agent-platform',

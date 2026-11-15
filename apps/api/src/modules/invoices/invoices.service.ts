@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, CreditNoteStatus, DocumentEmailTrigger, EwayBillStatus, GlPartyType, GstSupplyType, InvoiceKind, InvoiceStatus, PaymentAllocationDocType, Prisma, SalesOrderStatus } from '@prisma/client';
+import { AuditAction, CreditNoteStatus, DocumentEmailTrigger, EinvoiceDocumentType, EwayBillStatus, GlPartyType, GstSupplyType, InvoiceKind, InvoiceStatus, PaymentAllocationDocType, Prisma, SalesOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
@@ -22,6 +22,7 @@ import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { DocumentTermsService } from '../accounting/posting/document-terms.service';
+import { EINVOICE_SUMMARY_SELECT, EinvoiceRequestService, einvoiceStatuses } from '../accounting/gsp/einvoice-request.service';
 import { invoiceGst, invoiceLines } from '../accounting/posting/sales-lines';
 import { documentTaxTemplate, templateAccounts } from '../accounting/tax/document-tax';
 import { formatPlaceOfSupply } from '../../common/utils/gst-states';
@@ -39,6 +40,9 @@ export type InvoiceListQuery = {
   take?: number;
 };
 
+/** An invoice's or debit note's e-invoice document type. */
+const invoiceEinvoiceType = (kind: InvoiceKind) => (kind === InvoiceKind.DEBIT_NOTE ? EinvoiceDocumentType.DEBIT_NOTE : EinvoiceDocumentType.INVOICE);
+
 @Injectable()
 export class InvoicesService {
   constructor(
@@ -50,6 +54,7 @@ export class InvoicesService {
     private readonly documentEmail: DocumentEmailService,
     private readonly vouchers: DocumentVoucherService,
     private readonly terms: DocumentTermsService,
+    private readonly einvoices: EinvoiceRequestService,
   ) {}
 
   async list(user: RequestUser, query: InvoiceListQuery = {}) {
@@ -93,7 +98,9 @@ export class InvoicesService {
       },
     });
     const { items, meta } = buildMeta(rows, take);
-    return { data: items, meta };
+    // Each one's e-invoice status (IRN), where it has one.
+    const einvoices = await einvoiceStatuses(this.prisma, items.map((i) => i.id));
+    return { data: items.map((i) => ({ ...i, einvoice: einvoices.get(i.id) ?? null })), meta };
   }
 
   /** The place of supply for this customer (as given, else from them, else the shop's state) and the GST it means. */
@@ -177,7 +184,7 @@ export class InvoicesService {
       ? `invoice:create:${dto.idempotencyKey.trim()}`
       : undefined;
 
-    const { invoice, replayed } = await this.prisma.$transaction(async (tx) => {
+    const { invoice, replayed, emailHeld } = await this.prisma.$transaction(async (tx) => {
       const existing = await tryGetIdempotentResult<{ invoiceId: string }>(
         tx,
         idempotencyCacheKey,
@@ -188,7 +195,7 @@ export class InvoicesService {
           where: { id: existing.invoiceId },
           include: { customer: true, salesOrder: true, payments: true, items: { orderBy: { lineNo: 'asc' } } },
         });
-        if (prior) return { invoice: prior, replayed: true };
+        if (prior) return { invoice: prior, replayed: true, emailHeld: false };
       }
 
       // The lines and totals: the server's, from the lines sent or the sales order invoiced; only an invoice
@@ -339,6 +346,8 @@ export class InvoicesService {
         createdById: user.id,
         lines: async () => invoiceLines(invoice, await invoiceGst(tx, invoice), tax.accounts),
       });
+      // B2B under a GSTIN with e-invoicing on: its IRN is asked for once this commits, and its email waits for the IRN.
+      const einvoice = await this.einvoices.requestInTx(tx, { documentType: invoiceEinvoiceType(invoice.kind), documentId: invoice.id, userId: user.id, holdEmail: true });
       if (internal?.afterCreate) await internal.afterCreate(tx, invoice);
 
       await this.audit.logTenant(
@@ -366,14 +375,25 @@ export class InvoicesService {
         idempotencyScope,
       );
 
-      return { invoice, replayed: false };
+      return { invoice, replayed: false, emailHeld: Boolean(einvoice) };
     });
 
-    // A replayed create already emailed the customer the first time.
-    if (!replayed) {
+    // A replayed create already emailed the customer the first time; one waiting for its IRN is emailed by the
+    // e-invoice worker once the IRN is generated.
+    if (!replayed && !emailHeld) {
       await this.autoSendInvoiceCreatedEmail(user, invoice).catch(() => undefined);
     }
     return invoice;
+  }
+
+  /**
+   * The invoice-created email held back until the invoice's IRN was generated (e-invoicing): sent now, on behalf of
+   * the user who created the invoice, unless the invoice has been voided meanwhile.
+   */
+  async sendCreatedEmailAfterIrn(invoiceId: string, actorId: string) {
+    const invoice = await this.prisma.invoiceHeader.findUnique({ where: { id: invoiceId }, include: { customer: true } });
+    if (!invoice || invoice.status === InvoiceStatus.VOID) return;
+    await this.autoSendInvoiceCreatedEmail({ id: actorId } as RequestUser, invoice);
   }
 
   async sendToCustomer(user: RequestUser, id: string, options?: { resend?: boolean }) {
@@ -489,7 +509,12 @@ export class InvoicesService {
     if (!invoice) throw new NotFoundException('Invoice not found');
     assertShopScope(user, invoice.shopId);
     await this.subscriptions.assertFeatureForShop(invoice.shopId, 'invoices');
-    return invoice;
+    // Its e-invoice (IRN), when it has one or one was asked for.
+    const einvoice = await this.prisma.einvoiceDocument.findUnique({
+      where: { documentType_documentId: { documentType: invoiceEinvoiceType(invoice.kind), documentId: invoice.id } },
+      select: EINVOICE_SUMMARY_SELECT,
+    });
+    return { ...invoice, einvoice };
   }
 
   /**
@@ -518,6 +543,8 @@ export class InvoicesService {
       ]);
       if (liveEwayBills > 0) throw new BadRequestException('Cancel the invoice\'s e-way bill before voiding it');
       if (liveCreditNotes > 0) throw new BadRequestException('The invoice has credit notes; it cannot be voided');
+      // A live IRN must be cancelled first; a pending or failed e-invoice request is withdrawn with the invoice.
+      await this.einvoices.beforeVoid(tx, invoiceEinvoiceType(invoice.kind), id, user.id);
 
       // Guarded on the state just checked, so a payment that lands meanwhile
       // makes this fail instead of voiding a paid invoice.

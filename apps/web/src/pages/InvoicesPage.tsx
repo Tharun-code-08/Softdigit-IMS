@@ -4,6 +4,7 @@ import { Download, Plus } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { StatusBadge } from '@/components/StatusBadge';
+import { EinvoiceBadge } from '@/components/invoices/EinvoiceBadge';
 import { CreatePageLayout, DocumentReferenceSelect, PageHeader } from '@/components/shared';
 import { DocumentRowActions } from '@/components/shared/DocumentRowActions';
 import { Button } from '@/components/ui/button';
@@ -53,6 +54,7 @@ const INVOICE_COLUMNS: TableColumn<Invoice>[] = [
   { key: 'invoiceDate', label: 'Date', cell: (inv) => new Date(inv.invoiceDate).toLocaleDateString() },
   { key: 'customer', label: 'Customer', cell: (inv) => inv.customer?.customerName ?? '-' },
   { key: 'status', label: 'Status', cell: (inv) => <StatusBadge status={inv.status} /> },
+  { key: 'einvoice', label: 'E-invoice', cell: (inv) => (inv.einvoice ? <EinvoiceBadge status={inv.einvoice.status} irn={inv.einvoice.irn} /> : '—') },
   { key: 'total', label: 'Total', cell: (inv) => Number(inv.totalValue ?? 0).toFixed(2) },
   { key: 'paid', label: 'Paid', cell: (inv) => Number(inv.paidValue ?? 0).toFixed(2) },
   { key: 'actions', label: 'Actions', locked: true, headClassName: 'text-right', cell: (inv) => <DocumentRowActions kind="invoice" id={inv.id} /> },
@@ -88,7 +90,12 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
   const [form, setForm] = useState(emptyForm);
   const fields = useModuleFields('invoices');
   const customFieldForm = useCustomFieldForm('invoices');
-  const invoiceColumns = useMemo(() => withCustomFieldColumns(INVOICE_COLUMNS, customFieldForm.fields), [customFieldForm.fields]);
+  // The e-invoice column shows once any invoice has one (a GSTIN with e-invoicing on).
+  const hasEinvoices = invoices.some((inv) => inv.einvoice);
+  const invoiceColumns = useMemo(
+    () => withCustomFieldColumns(hasEinvoices ? INVOICE_COLUMNS : INVOICE_COLUMNS.filter((c) => c.key !== 'einvoice'), customFieldForm.fields),
+    [customFieldForm.fields, hasEinvoices],
+  );
   const columns = useTableColumns('invoices', invoiceColumns);
   const linkedOrder = salesOrders.find((so) => so.id === form.salesOrderId);
   const customerShopId = linkedOrder?.shopId ?? customers.find((c) => c.id === form.customerId)?.shopId;

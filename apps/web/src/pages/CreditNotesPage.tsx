@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { StatusBadge } from '@/components/StatusBadge';
+import { EinvoiceBadge } from '@/components/invoices/EinvoiceBadge';
 import { InvoiceLinesEditor } from '@/components/invoices/InvoiceLinesEditor';
 import { PageHeader } from '@/components/shared';
 import { Button } from '@/components/ui/button';
@@ -43,6 +44,10 @@ export function CreditNotesPage() {
     );
   };
 
+  // The e-invoice column shows once any credit note has one (a GSTIN with e-invoicing on).
+  const hasEinvoices = notes.some((n) => n.einvoice);
+  const columnCount = hasEinvoices ? 9 : 8;
+
   const onPdf = (note: CreditNote) => downloadCreditNotePdf(note.id, note.creditNumber).catch((e) => toast.error(getApiErrorMessage(e, 'Could not download the PDF')));
 
   return (
@@ -67,17 +72,18 @@ export function CreditNotesPage() {
                   <TableHead className="text-right">Amount</TableHead>
                   <TableHead className="text-right">Applied</TableHead>
                   <TableHead>Status</TableHead>
+                  {hasEinvoices ? <TableHead>E-invoice</TableHead> : null}
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isLoading ? (
                   <TableRow>
-                    <TableCell colSpan={8}>Loading…</TableCell>
+                    <TableCell colSpan={columnCount}>Loading…</TableCell>
                   </TableRow>
                 ) : notes.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={8}>No credit notes yet.</TableCell>
+                    <TableCell colSpan={columnCount}>No credit notes yet.</TableCell>
                   </TableRow>
                 ) : (
                   notes.map((note) => (
@@ -94,6 +100,7 @@ export function CreditNotesPage() {
                       <TableCell>
                         <StatusBadge status={note.status} />
                       </TableCell>
+                      {hasEinvoices ? <TableCell>{note.einvoice ? <EinvoiceBadge status={note.einvoice.status} irn={note.einvoice.irn} /> : '—'}</TableCell> : null}
                       <TableCell>
                         <div className="flex justify-end gap-2">
                           <Button size="sm" variant="ghost" onClick={() => onPdf(note)}>

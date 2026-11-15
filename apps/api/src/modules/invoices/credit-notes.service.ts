@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, CreditNoteStatus, InvoiceStatus, Prisma } from '@prisma/client';
+import { AuditAction, CreditNoteStatus, EinvoiceDocumentType, InvoiceStatus, Prisma } from '@prisma/client';
 import { OutboxService } from '../../common/event-platform/outbox.service';
 import { renderHtmlToPdfBuffer } from '../../common/pdf/html-to-pdf.service';
 import type { RequestUser } from '../../common/types/request-user';
@@ -8,6 +8,7 @@ import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { creditNoteLines } from '../accounting/posting/sales-lines';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { EINVOICE_SUMMARY_SELECT, EinvoiceRequestService, einvoiceStatuses } from '../accounting/gsp/einvoice-request.service';
 import { AuditService } from '../audit/audit.service';
 import { applyCreditToInvoice } from '../returns/returns.service';
 import { DocumentNumberService } from '../stock/document-number.service';
@@ -40,23 +41,32 @@ export class CreditNotesService {
     private readonly numbers: DocumentNumberService,
     private readonly vouchers: DocumentVoucherService,
     private readonly outbox: OutboxService,
+    private readonly einvoices: EinvoiceRequestService,
   ) {}
 
-  list(user: RequestUser, query: ListCreditNotesDto) {
+  async list(user: RequestUser, query: ListCreditNotesDto) {
     if (query.shop_id) assertShopScope(user, query.shop_id);
-    return this.prisma.creditNote.findMany({
+    const notes = await this.prisma.creditNote.findMany({
       where: { shop: shopListWhere(user), customerId: query.customer_id, shopId: query.shop_id },
       orderBy: [{ creditDate: 'desc' }, { createdAt: 'desc' }],
       take: 200,
       include: { customer: detail.customer, invoice: detail.invoice, return: detail.return },
     });
+    // Each one's e-invoice status (IRN), where it has one.
+    const einvoices = await einvoiceStatuses(this.prisma, notes.map((n) => n.id));
+    return notes.map((n) => ({ ...n, einvoice: einvoices.get(n.id) ?? null }));
   }
 
   async get(user: RequestUser, id: string) {
     const note = await this.prisma.creditNote.findUnique({ where: { id }, include: detail });
     if (!note) throw new NotFoundException('Credit note not found');
     assertShopScope(user, note.shopId);
-    return note;
+    // Its e-invoice (IRN), when it has one or one was asked for.
+    const einvoice = await this.prisma.einvoiceDocument.findUnique({
+      where: { documentType_documentId: { documentType: EinvoiceDocumentType.CREDIT_NOTE, documentId: note.id } },
+      select: EINVOICE_SUMMARY_SELECT,
+    });
+    return { ...note, einvoice };
   }
 
   async create(user: RequestUser, dto: CreateCreditNoteDto) {
@@ -149,6 +159,8 @@ export class CreditNotesService {
         createdById: user.id,
         lines: creditNoteLines(note, tax.accounts),
       });
+      // B2B under a GSTIN with e-invoicing on: its IRN is asked for once this commits.
+      await this.einvoices.requestInTx(tx, { documentType: EinvoiceDocumentType.CREDIT_NOTE, documentId: note.id, userId: user.id });
       if (dto.invoiceId) {
         await applyCreditToInvoice(tx, { creditNoteId: note.id, invoiceId: dto.invoiceId, userId: user.id }, (invoice) => emitInvoicePaid(this.outbox, tx, invoice));
       }
@@ -170,6 +182,8 @@ export class CreditNotesService {
       if (note.returnId) throw new BadRequestException("A return's credit note goes with its return");
       if (note.status === CreditNoteStatus.VOID) return tx.creditNote.findUniqueOrThrow({ where: { id }, include: detail });
       if (new Prisma.Decimal(note.appliedAmt).gt(0)) throw new ConflictException('This credit note has been applied to an invoice; it cannot be voided');
+      // A live IRN must be cancelled first; a pending or failed e-invoice request is withdrawn with the note.
+      await this.einvoices.beforeVoid(tx, EinvoiceDocumentType.CREDIT_NOTE, id, user.id);
       const why = reason.trim();
       const moved = await tx.creditNote.updateMany({
         where: { id, status: note.status, appliedAmt: note.appliedAmt },
