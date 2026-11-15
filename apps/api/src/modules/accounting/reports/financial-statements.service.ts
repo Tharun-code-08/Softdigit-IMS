@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { DEFAULT_FISCAL_YEAR_START_MONTH } from '../../../common/utils/business-date';
 import { AccountingReportsService } from './accounting-reports.service';
-import { type AccountTotals, balanceOf, GlBalancesService } from './gl-balances.service';
+import { type AccountTotals, balanceOf, GlBalancesService, withoutYearEnd } from './gl-balances.service';
 import {
   addDays,
   cashFlowSections,
@@ -99,8 +99,12 @@ export class FinancialStatementsService {
     }
     // Totals before the first column, then at the end of each column.
     const ends = [addDays(day(columns[0].from), -1), ...columns.map((c) => day(c.to))];
-    const totals = await Promise.all(ends.map((end) => this.balances.totalsThrough(companyId, end, query.shopId)));
-    const movement = (accountId: string, c: number) => balanceOf(totals[c + 1], accountId).sub(balanceOf(totals[c], accountId));
+    const [totals, yearEnd] = await Promise.all([
+      Promise.all(ends.map((end) => this.balances.totalsThrough(companyId, end, query.shopId))),
+      // Year-end closing vouchers dated in each column are taken out: a closed year still shows its profit.
+      Promise.all(columns.map((c) => this.balances.yearEndTotals(companyId, day(c.from), day(c.to), query.shopId))),
+    ]);
+    const movement = (accountId: string, c: number) => balanceOf(totals[c + 1], accountId).sub(balanceOf(totals[c], accountId)).sub(balanceOf(yearEnd[c], accountId));
 
     const income = statementSection(accounts, 'INCOME', columns.length, (id, c) => movement(id, c).neg());
     const expense = statementSection(accounts, 'EXPENSE', columns.length, (id, c) => movement(id, c));
@@ -143,8 +147,13 @@ export class FinancialStatementsService {
 
   async cashFlow(companyId: string, query: { from?: string; to?: string }): Promise<CashFlow> {
     const { from, to, accounts } = await this.setup(companyId, { from: query.from, to: query.to, periodicity: 'YEARLY' });
-    const [opening, closing] = await Promise.all([this.balances.totalsThrough(companyId, addDays(from, -1)), this.balances.totalsThrough(companyId, to)]);
-    return buildCashFlow(accounts, opening, closing, iso(from), iso(to));
+    const [opening, closing, yearEnd] = await Promise.all([
+      this.balances.totalsThrough(companyId, addDays(from, -1)),
+      this.balances.totalsThrough(companyId, to),
+      this.balances.yearEndTotals(companyId, from, to),
+    ]);
+    // A year-end closing within the range moves profit to equity: neither a profit nor a cash movement, so it is left out.
+    return buildCashFlow(accounts, opening, withoutYearEnd(closing, yearEnd), iso(from), iso(to));
   }
 }
 

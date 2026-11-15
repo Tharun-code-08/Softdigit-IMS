@@ -7,6 +7,7 @@ import { removeStaleJobSchedulers } from '../../../common/queue/job-schedulers';
 import { runJobAsCompany } from '../../../common/tenant/job-tenant';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { FiscalYearService } from '../periods/fiscal-year.service';
 import { GlBalancesService } from '../reports/gl-balances.service';
 import { LedgerHealthService } from './ledger-health.service';
 
@@ -52,7 +53,8 @@ export class LedgerHealthScheduler implements OnApplicationBootstrap {
 
 /**
  * For every company whose books are active, each as that company (RLS bounds
- * it): refreshes the balance snapshots, then runs the health check.
+ * it): creates the next fiscal year when the current one ends within 60 days,
+ * refreshes the balance snapshots, then runs the health check.
  */
 @Processor(LEDGER_HEALTH_QUEUE)
 export class LedgerHealthProcessor extends WorkerHost {
@@ -62,6 +64,7 @@ export class LedgerHealthProcessor extends WorkerHost {
     private readonly prisma: PrismaService,
     private readonly health: LedgerHealthService,
     private readonly balances: GlBalancesService,
+    private readonly fiscalYears: FiscalYearService,
   ) {
     super();
   }
@@ -74,6 +77,9 @@ export class LedgerHealthProcessor extends WorkerHost {
     const companies = await this.prisma.accountingSettings.findMany({ where: { status: AccountingBooksStatus.ACTIVE }, select: { companyId: true } });
     let issues = 0;
     for (const { companyId } of companies) {
+      await runJobAsCompany('fiscal-year-rollover', () => companyId, () => this.fiscalYears.ensureNext(companyId), this.logger).catch((err: unknown) =>
+        this.logger.error(`Next fiscal year check failed for company ${companyId}: ${err instanceof Error ? err.message : String(err)}`),
+      );
       // Fold the day's ledger lines into the balance snapshots the statements read; they stay exact without it, only slower.
       await runJobAsCompany('gl-snapshots', () => companyId, () => this.balances.refresh(companyId), this.logger).catch((err: unknown) =>
         this.logger.error(`Balance snapshot refresh failed for company ${companyId}: ${err instanceof Error ? err.message : String(err)}`),

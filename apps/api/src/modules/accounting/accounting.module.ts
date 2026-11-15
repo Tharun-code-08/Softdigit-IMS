@@ -62,6 +62,8 @@ import { BankGuaranteesController } from './banking/bank-guarantees.controller';
 import { BankGuaranteesService } from './banking/bank-guarantees.service';
 import { ChequePrintService } from './banking/cheque-print.service';
 import { ChequesController } from './banking/cheques.controller';
+import { YearEndController } from './periods/year-end.controller';
+import { YearEndService } from './periods/year-end.service';
 
 /**
  * Accounting: chart of accounts, journals, the general ledger and financial
@@ -103,6 +105,7 @@ import { ChequesController } from './banking/cheques.controller';
     BankRulesController,
     ChequesController,
     BankGuaranteesController,
+    YearEndController,
   ],
   providers: [
     PaymentEntryService,
@@ -120,6 +123,7 @@ import { ChequesController } from './banking/cheques.controller';
     BankRulesService,
     ChequePrintService,
     BankGuaranteesService,
+    YearEndService,
     BankAutoMatchScheduler,
     BankAutoMatchProcessor,
     EinvoiceRequestedConsumer,

@@ -561,6 +561,7 @@ model Company {
   bankMatchingRules           BankMatchingRule[]
   chequePrintTemplates        ChequePrintTemplate[]
   bankGuarantees              BankGuarantee[]
+  periodClosingVouchers       PeriodClosingVoucher[]
 }
 
 model TenantUsageSnapshot {
@@ -6029,6 +6030,7 @@ model GlAccount {
   taxTemplateItems  TaxTemplateItem[]
   tdsSections       TdsSection[]
   bankMatchingRules BankMatchingRule[]
+  periodClosings    PeriodClosingVoucher[]
 
   @@unique([companyId, code])
   @@unique([companyId, templateKey])
@@ -6050,8 +6052,9 @@ model FiscalYear {
   createdById String?  @map("created_by") @db.Uuid
   updatedById String?  @map("updated_by") @db.Uuid
 
-  company Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  periods AccountingPeriod[]
+  company  Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  periods  AccountingPeriod[]
+  closings PeriodClosingVoucher[]
 
   @@unique([companyId, label])
   @@unique([companyId, startDate])
@@ -6129,6 +6132,44 @@ enum GlVoucherType {
 enum GlPartyType {
   CUSTOMER
   SUPPLIER
+}
+
+enum PeriodClosingStatus {
+  /// The year is closed by it.
+  POSTED
+  /// Reversed when the year was reopened.
+  REVERSED
+}
+
+/// A fiscal year's closing (accounting roadmap slice 6.3): the year's income and expense moved to an equity account on
+/// its last day, and its periods closed. Reopening reverses it; closing again makes a new one.
+model PeriodClosingVoucher {
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId         String              @map("company_id") @db.Uuid
+  fiscalYearId      String              @map("fiscal_year_id") @db.Uuid
+  /// 1 for the year's first closing, 2 after it was reopened and closed again, ...
+  sequence          Int
+  closingAccountId  String              @map("closing_account_id") @db.Uuid
+  /// The PERIOD_CLOSING voucher; null when there was nothing to close.
+  voucherId         String?             @map("voucher_id") @db.Uuid
+  /// Positive for a profit.
+  netProfit         Decimal             @map("net_profit") @db.Decimal(16, 2)
+  status            PeriodClosingStatus @default(POSTED)
+  remarks           String?             @db.VarChar(500)
+  closedAt          DateTime            @default(now()) @map("closed_at") @db.Timestamptz(6)
+  closedById        String?             @map("closed_by") @db.Uuid
+  reopenedAt        DateTime?           @map("reopened_at") @db.Timestamptz(6)
+  reopenedById      String?             @map("reopened_by") @db.Uuid
+  reopenReason      String?             @map("reopen_reason") @db.VarChar(500)
+  reversalVoucherId String?             @map("reversal_voucher_id") @db.Uuid
+
+  company        Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fiscalYear     FiscalYear @relation(fields: [fiscalYearId], references: [id], onDelete: Cascade)
+  closingAccount GlAccount  @relation(fields: [closingAccountId], references: [id], onDelete: NoAction)
+
+  @@unique([fiscalYearId, sequence])
+  @@index([companyId])
+  @@map("period_closing_vouchers")
 }
 
 /// A balanced set of ledger lines from one business event. Never edited: a correction is a reversing voucher.

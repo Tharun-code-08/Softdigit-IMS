@@ -1,10 +1,11 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AccountingPeriodStatus, AuditAction, Prisma } from '@prisma/client';
+import { AccountingBooksStatus, AccountingPeriodStatus, AuditAction, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type { RequestUser } from '../../../common/types/request-user';
-import { fiscalYearOf, toDateOnly } from '../../../common/utils/business-date';
+import { businessDate, DEFAULT_TIME_ZONE, fiscalYearOf, isValidTimeZone, toDateOnly } from '../../../common/utils/business-date';
 import { AuditService } from '../../audit/audit.service';
 import { assertBooksSetUp, lockBooksConfig } from '../core/books-guards';
+import { nextFiscalYearDue } from './year-end';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -34,7 +35,7 @@ export class FiscalYearService {
   ) {}
 
   /** Create the fiscal year starting in `startYear` with its twelve open monthly periods. */
-  async createInTx(tx: Prisma.TransactionClient, companyId: string, startYear: number, startMonth: number, userId: string) {
+  async createInTx(tx: Prisma.TransactionClient, companyId: string, startYear: number, startMonth: number, userId: string | null) {
     const fy = fiscalYearOf({ year: startYear, month: startMonth, day: 1 }, startMonth);
     try {
       return await tx.fiscalYear.create({
@@ -56,12 +57,48 @@ export class FiscalYearService {
     }
   }
 
+  /** Fiscal years with their periods and their latest closing (6.3). */
   list(companyId: string) {
     return this.prisma.fiscalYear.findMany({
       where: { companyId },
       orderBy: { startDate: 'asc' },
-      include: { periods: { orderBy: { periodNumber: 'asc' } } },
+      include: {
+        periods: { orderBy: { periodNumber: 'asc' } },
+        closings: {
+          orderBy: { sequence: 'desc' },
+          take: 1,
+          select: { id: true, sequence: true, status: true, netProfit: true, closedAt: true, reopenedAt: true, reopenReason: true, closingAccount: { select: { code: true, name: true } } },
+        },
+      },
     });
+  }
+
+  /**
+   * Creates the year after the latest once the latest is within 60 days of ending (or past it), so nothing dated in
+   * the new year lacks a period: run nightly for companies whose books are active, and after a year-end closing.
+   * Catches up at most three years at a time. Returns the labels created.
+   */
+  async ensureNext(companyId: string, today?: Date): Promise<{ created: string[] }> {
+    const now = today ?? (await this.today(companyId));
+    return this.prisma.$transaction(async (tx) => {
+      await lockBooksConfig(tx, companyId);
+      const settings = await tx.accountingSettings.findUnique({ where: { companyId }, select: { status: true, fiscalYearStartMonth: true } });
+      if (settings?.status !== AccountingBooksStatus.ACTIVE) return { created: [] };
+      const created: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const latest = await tx.fiscalYear.findFirst({ where: { companyId }, orderBy: { startDate: 'desc' }, select: { startDate: true, endDate: true } });
+        if (!latest || !nextFiscalYearDue(latest.endDate, now)) break;
+        const fy = await this.createInTx(tx, companyId, latest.startDate.getUTCFullYear() + 1, settings.fiscalYearStartMonth, null);
+        await this.audit.log({ companyId, userId: null, action: AuditAction.CREATE, entityType: 'FISCAL_YEAR', entityId: fy.id, newValues: { label: fy.label, by: 'automatic' } }, tx);
+        created.push(fy.label);
+      }
+      return { created };
+    });
+  }
+
+  private async today(companyId: string): Promise<Date> {
+    const regional = await this.prisma.tenantRegionalSettings.findUnique({ where: { companyId }, select: { timeZone: true } });
+    return businessDate(new Date(), isValidTimeZone(regional?.timeZone) ? regional!.timeZone : DEFAULT_TIME_ZONE);
   }
 
   /**
