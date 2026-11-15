@@ -1,17 +1,26 @@
 import { existsSync } from 'fs';
 import * as puppeteer from 'puppeteer';
 import type { Browser } from 'puppeteer';
+import { windowsHeadlessShellPath } from './pdf-browser';
 
 let browserPromise: Promise<Browser> | null = null;
 
-async function resolveExecutablePath(): Promise<string | undefined> {
+interface PdfBrowserChoice {
+  executablePath?: string;
+  headless: true | 'shell';
+}
+
+async function resolveBrowser(): Promise<PdfBrowserChoice> {
   const configured = process.env.PUPPETEER_EXECUTABLE_PATH?.trim();
-  if (configured && existsSync(configured)) return configured;
+  if (configured && existsSync(configured)) return { executablePath: configured, headless: true };
+
+  const shell = await windowsHeadlessShellPath();
+  if (shell) return { executablePath: shell, headless: 'shell' };
 
   try {
     // puppeteer 25 resolves the bundled browser path asynchronously.
     const bundled = await puppeteer.executablePath?.();
-    if (bundled && existsSync(bundled)) return bundled;
+    if (bundled && existsSync(bundled)) return { executablePath: bundled, headless: true };
   } catch {
     // Fall through to OS-specific candidates.
   }
@@ -25,14 +34,14 @@ async function resolveExecutablePath(): Promise<string | undefined> {
     'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
     'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
   ];
-  return candidates.find((path) => existsSync(path));
+  return { executablePath: candidates.find((path) => existsSync(path)), headless: true };
 }
 
 async function launchBrowser(): Promise<Browser> {
-  const executablePath = await resolveExecutablePath();
+  const { executablePath, headless } = await resolveBrowser();
   try {
     return await puppeteer.launch({
-      headless: true,
+      headless,
       args: [
         '--no-sandbox',
         '--disable-setuid-sandbox',
