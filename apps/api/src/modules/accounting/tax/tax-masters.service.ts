@@ -24,7 +24,7 @@ const DEFAULT_TEMPLATES: { kind: TaxKind; name: string; category: string; compon
   { kind: 'PURCHASE', name: 'Input GST Out-of-State', category: 'Out-of-State', components: [['IGST', 'input_igst'], ['CESS', 'input_cess']] },
 ];
 
-export type RegistrationInput = { gstin: string; legalName?: string; tradeName?: string; registrationType?: string; address?: string; isDefault?: boolean };
+export type RegistrationInput = { gstin: string; legalName?: string; tradeName?: string; registrationType?: string; address?: string; location?: string; pincode?: string; isDefault?: boolean };
 export type RegistrationUpdate = Partial<Omit<RegistrationInput, 'gstin'>> & { isActive?: boolean };
 export type ItemTaxInput = { name: string; gstRate: number; cessRate?: number; cessPerUnit?: number };
 export type HsnInput = { code: string; description?: string; itemTaxTemplateId?: string | null };
@@ -185,6 +185,8 @@ export class TaxMastersService {
             tradeName: dto.tradeName?.trim() || null,
             registrationType: dto.registrationType ?? 'REGULAR',
             address: dto.address?.trim() || null,
+            location: dto.location?.trim() || null,
+            pincode: this.pincode(dto.pincode),
             isDefault,
             createdById: user.id,
           },
@@ -214,6 +216,8 @@ export class TaxMastersService {
           tradeName: dto.tradeName === undefined ? undefined : dto.tradeName.trim() || null,
           registrationType: dto.registrationType,
           address: dto.address === undefined ? undefined : dto.address.trim() || null,
+          location: dto.location === undefined ? undefined : dto.location.trim() || null,
+          pincode: dto.pincode === undefined ? undefined : this.pincode(dto.pincode),
           isDefault: dto.isDefault,
           isActive: dto.isActive,
           updatedById: user.id,
@@ -222,6 +226,14 @@ export class TaxMastersService {
     });
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'GST_REGISTRATION', entityId: id, newValues: dto as Prisma.InputJsonObject });
     return updated;
+  }
+
+  /** A PIN code: six digits, not starting with 0; blank clears it. */
+  private pincode(raw: string | undefined): string | null {
+    const pin = raw?.trim() ?? '';
+    if (!pin) return null;
+    if (!/^[1-9]\d{5}$/.test(pin)) throw new BadRequestException(`${pin} is not a PIN code (six digits)`);
+    return pin;
   }
 
   /** The registration a shop sells under; its GSTIN becomes the shop's (documents read it from there until 4.1b). */

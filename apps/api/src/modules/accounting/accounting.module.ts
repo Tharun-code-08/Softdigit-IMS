@@ -1,6 +1,8 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module, OnModuleInit } from '@nestjs/common';
+import { EventBus } from '../../common/event-platform/event-bus';
 import { PrismaModule } from '../../prisma/prisma.module';
+import { SecretVaultModule } from '../secret-vault/secret-vault.module';
 import { AuditModule } from '../audit/audit.module';
 import { ApprovalsModule } from '../approvals/approvals.module';
 import { ApprovalHandlerRegistry } from '../approvals/services/approval-handler.registry';
@@ -46,6 +48,12 @@ import { LateFeesService } from './collections/late-fees.service';
 import { PaymentOrdersController } from './payment-entries/payment-orders.controller';
 import { PaymentOrdersService } from './payment-entries/payment-orders.service';
 import { TermsService } from './terms/terms.service';
+import { EINVOICE_QUEUE, EinvoiceProcessor, EinvoiceRequestedConsumer } from './gsp/einvoice.jobs';
+import { EinvoiceService } from './gsp/einvoice.service';
+import { EinvoicesController, GstPortalController } from './gsp/gst-portal.controller';
+import { GstPortalService } from './gsp/gst-portal.service';
+import { GspProviderRegistry } from './gsp/gsp-providers';
+import { MockGstPortalProvider } from './gsp/mock-gst-portal.provider';
 
 /**
  * Accounting: chart of accounts, journals, the general ledger and financial
@@ -53,7 +61,18 @@ import { TermsService } from './terms/terms.service';
  * books post nothing until a company activates them.
  */
 @Module({
-  imports: [PrismaModule, AuditModule, ApprovalsModule, StockModule, StatementsModule, InvoicesModule, AccountingPostingModule, BullModule.registerQueue({ name: LEDGER_HEALTH_QUEUE })],
+  imports: [
+    PrismaModule,
+    AuditModule,
+    ApprovalsModule,
+    StockModule,
+    StatementsModule,
+    InvoicesModule,
+    AccountingPostingModule,
+    SecretVaultModule,
+    BullModule.registerQueue({ name: LEDGER_HEALTH_QUEUE }),
+    BullModule.registerQueue({ name: EINVOICE_QUEUE }),
+  ],
   controllers: [
     AccountingController,
     JournalEntriesController,
@@ -68,6 +87,8 @@ import { TermsService } from './terms/terms.service';
     TaxController,
     TdsController,
     GstRegistersController,
+    GstPortalController,
+    EinvoicesController,
   ],
   providers: [
     PaymentEntryService,
@@ -79,6 +100,12 @@ import { TermsService } from './terms/terms.service';
     TaxResolverService,
     TdsService,
     GstRegistersService,
+    MockGstPortalProvider,
+    GspProviderRegistry,
+    GstPortalService,
+    EinvoiceService,
+    EinvoiceRequestedConsumer,
+    EinvoiceProcessor,
     PaymentEntryApprovalHandler,
     OpeningBalancesService,
     LedgerHealthService,
@@ -104,11 +131,17 @@ export class AccountingModule implements OnModuleInit {
     private readonly approvalHandlers: ApprovalHandlerRegistry,
     private readonly journalApproval: JournalEntryApprovalHandler,
     private readonly paymentApproval: PaymentEntryApprovalHandler,
+    private readonly bus: EventBus,
+    private readonly einvoiceRequested: EinvoiceRequestedConsumer,
   ) {}
 
-  /** Approving a journal or payment entry from the inbox posts it; rejecting sends a journal back to draft, or rejects a payment. */
+  /**
+   * Approving a journal or payment entry from the inbox posts it; rejecting sends a journal back to draft, or rejects a
+   * payment. Each requested e-invoice becomes a job for the e-invoice worker.
+   */
   onModuleInit(): void {
     this.approvalHandlers.register(this.journalApproval);
     this.approvalHandlers.register(this.paymentApproval);
+    this.bus.register(this.einvoiceRequested);
   }
 }

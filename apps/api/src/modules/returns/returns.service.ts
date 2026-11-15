@@ -7,6 +7,7 @@ import {
   CreditNoteStatus,
   DocumentEmailTrigger,
   DocumentStatus,
+  EinvoiceDocumentType,
   InvoiceStatus,
   Prisma,
   ReturnCondition,
@@ -31,6 +32,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { EinvoiceRequestService } from '../accounting/gsp/einvoice-request.service';
 import { creditNoteLines } from '../accounting/posting/sales-lines';
 import { templateAccounts } from '../accounting/tax/document-tax';
 import { supplierReturnAmounts, supplierReturnVoucherLines } from '../supplier-bills/supplier-return-lines';
@@ -151,6 +153,7 @@ export class ReturnsService {
     private readonly modules: ModuleAccessService,
     private readonly outbox: OutboxService,
     private readonly stockVouchers: DocumentVoucherService,
+    private readonly einvoices: EinvoiceRequestService,
   ) {}
 
   // -- Customer returns -----------------------------------------------------
@@ -479,6 +482,8 @@ export class ReturnsService {
         createdById: user.id,
         lines: creditNoteLines(creditNote, await templateAccounts(tx, saleTemplateId)),
       });
+      // B2B under a GSTIN with e-invoicing on: the credit note's IRN is asked for once this commits.
+      await this.einvoices.requestInTx(tx, { documentType: EinvoiceDocumentType.CREDIT_NOTE, documentId: creditNote.id, userId: user.id });
       // A return against an invoice settles that invoice first (RET-05); any credit
       // left over stays on the credit note for another invoice or a refund.
       if (ret.invoiceId) {

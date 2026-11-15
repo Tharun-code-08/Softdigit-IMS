@@ -13,6 +13,9 @@ export type DocumentLayoutLine = {
   extra?: string;
 };
 
+/** A document's e-invoice as printed: IRN, acknowledgement, and the signed QR code as an image. */
+export type DocumentLayoutEinvoice = { irn: string; ackNumber: string; ackDate: string; qrDataUrl: string; note?: string };
+
 export type DocumentLayoutViewModel = {
   documentTitle: string;
   documentNumber: string;
@@ -35,6 +38,8 @@ export type DocumentLayoutViewModel = {
   padRowCount: number;
   /** Column headings; omitted, Code / Description / Qty / Unit Price / Amount. */
   columnHeaders?: Partial<Record<'code' | 'description' | 'qty' | 'unitPrice' | 'amount', string>>;
+  /** Invoices, debit notes and credit notes with a live IRN. */
+  einvoice?: DocumentLayoutEinvoice;
 };
 
 const DEFAULT_HEADERS = { code: 'Code', description: 'Description', qty: 'Qty', unitPrice: 'Unit Price', amount: 'Amount' };
@@ -115,6 +120,11 @@ const DOCUMENT_LAYOUT_TEMPLATE = Handlebars.compile(`<!doctype html>
     .totals td:first-child { font-weight: 600; background: #f8fafc; }
     .totals td:last-child { text-align: right; }
     .totals tr.bold td { font-weight: 700; font-size: 10pt; background: #eef3f9; }
+    .einvoice { display: flex; gap: 12px; align-items: stretch; margin: 10px 0; }
+    .einvoice .details { flex: 1; }
+    .einvoice .irn { font-family: Consolas, 'Courier New', monospace; font-size: 8.5pt; word-break: break-all; }
+    .einvoice .test { color: #b45309; font-weight: 700; }
+    .einvoice img { width: 116px; height: 116px; border: 1px solid #9eb4ce; padding: 4px; }
     .notes { margin-top: 14px; font-size: 9.5pt; line-height: 1.45; }
     .footer { margin-top: 18px; font-size: 9pt; color: #64748b; }
   </style>
@@ -161,6 +171,20 @@ const DOCUMENT_LAYOUT_TEMPLATE = Handlebars.compile(`<!doctype html>
       </div>
     </div>
   </div>
+
+  {{#if einvoice}}
+  <div class="einvoice">
+    <div class="details">
+      <div class="bar">E-Invoice</div>
+      <div class="box">
+        <p><strong>IRN</strong> <span class="irn">{{einvoice.irn}}</span></p>
+        <p><strong>Ack No.</strong> {{einvoice.ackNumber}} &nbsp; <strong>Ack Date</strong> {{einvoice.ackDate}}</p>
+        {{#if einvoice.note}}<p class="test">{{einvoice.note}}</p>{{/if}}
+      </div>
+    </div>
+    <img src="{{einvoice.qrDataUrl}}" alt="E-invoice QR code" />
+  </div>
+  {{/if}}
 
   <table class="lines">
     <thead>
@@ -242,6 +266,15 @@ export function buildDocumentLayoutHtml(model: DocumentLayoutViewModel): string 
     })),
     notes: model.notes ? escapeHtml(model.notes) : undefined,
     footerNote: model.footerNote ? escapeHtml(model.footerNote) : undefined,
+    einvoice: model.einvoice
+      ? {
+          irn: escapeHtml(model.einvoice.irn),
+          ackNumber: escapeHtml(model.einvoice.ackNumber),
+          ackDate: escapeHtml(model.einvoice.ackDate),
+          qrDataUrl: model.einvoice.qrDataUrl,
+          note: model.einvoice.note ? escapeHtml(model.einvoice.note) : undefined,
+        }
+      : undefined,
     extraColumnHeader: escapeHtml(model.extraColumnHeader),
   });
 }

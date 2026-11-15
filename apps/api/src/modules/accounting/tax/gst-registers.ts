@@ -85,6 +85,36 @@ export function salesOrderLine(line: {
   return { ...base, rate: D(line.cgstRate).add(line.sgstRate), cgst, sgst: gst.sub(cgst), igst: ZERO };
 }
 
+/** A document line stored with its own GST columns (invoice, credit note, bill or return lines). */
+export function storedLine(line: {
+  hsnCode?: string | null;
+  description?: string | null;
+  quantity: Prisma.Decimal.Value;
+  uom: string;
+  gstRate: Prisma.Decimal.Value;
+  taxable: Prisma.Decimal.Value;
+  cgstAmount: Prisma.Decimal.Value;
+  sgstAmount: Prisma.Decimal.Value;
+  igstAmount: Prisma.Decimal.Value;
+  cessAmount: Prisma.Decimal.Value;
+  itcEligible?: boolean;
+  product?: { hsnCode?: string | null; description?: string | null } | null;
+}): RegisterLine {
+  return {
+    hsn: line.hsnCode?.trim() || line.product?.hsnCode?.trim() || null,
+    description: line.description?.trim() || line.product?.description || '',
+    quantity: D(line.quantity),
+    uom: line.uom,
+    rate: D(line.gstRate),
+    taxable: D(line.taxable),
+    cgst: D(line.cgstAmount),
+    sgst: D(line.sgstAmount),
+    igst: D(line.igstAmount),
+    cess: D(line.cessAmount),
+    ...(line.itcEligible === undefined ? {} : { itcEligible: line.itcEligible }),
+  };
+}
+
 /** A document with no lines of its own, as one line from its header totals (no HSN). */
 export function headerLine(header: { taxable: Prisma.Decimal.Value; cgst: Prisma.Decimal.Value; sgst: Prisma.Decimal.Value; igst: Prisma.Decimal.Value; cess: Prisma.Decimal.Value }): RegisterLine {
   const taxable = D(header.taxable);

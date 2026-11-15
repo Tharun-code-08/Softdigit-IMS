@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { EinvoiceStatus } from '@/hooks/accounting/use-gst-portal';
 import { api } from '@/api/client';
 import { fetchAllCursorPages } from '@/lib/fetch-cursor-pages';
 import type { InvoiceLinePayload } from '@/lib/invoice-lines';
@@ -24,6 +25,8 @@ export type Invoice = {
   againstInvoiceId?: string | null;
   customerId?: string;
   shopId?: string;
+  /** Its e-invoice, under a GSTIN with e-invoicing on: the IRN once generated. */
+  einvoice?: { status: EinvoiceStatus; irn: string | null } | null;
 };
 
 export type CreateInvoicePayload = {

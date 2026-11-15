@@ -540,6 +540,8 @@ model Company {
   paymentOrders           PaymentOrder[]
   paymentOrderLines       PaymentOrderLine[]
   gstRegistrations        GstRegistration[]
+  einvoiceDocuments       EinvoiceDocument[]
+  gspRequests             GspRequest[]
   itemTaxTemplates        ItemTaxTemplate[]
   hsnCodes                HsnCode[]
   taxCategories           TaxCategory[]
@@ -6958,6 +6960,16 @@ model GstRegistration {
   /// REGULAR, COMPOSITION or SEZ.
   registrationType String   @default("REGULAR") @map("registration_type")
   address          String?
+  /// The place of business's city and PIN code (e-invoices carry them as the seller's).
+  location         String?
+  pincode          String?
+  /// The GST portal provider (GSP) e-invoices go through, its user name, and when its credentials last verified.
+  /// The password is kept in the company's secret vault, never here.
+  gspProvider      String?   @map("gsp_provider")
+  gspUsername      String?   @map("gsp_username")
+  gspVerifiedAt    DateTime? @map("gsp_verified_at") @db.Timestamptz(6)
+  /// B2B invoices and notes issued under this GSTIN get an IRN (only once the credentials verify).
+  einvoiceEnabled  Boolean   @default(false) @map("einvoice_enabled")
   isDefault        Boolean  @default(false) @map("is_default")
   isActive         Boolean  @default(true) @map("is_active")
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -6965,12 +6977,95 @@ model GstRegistration {
   createdById      String?  @map("created_by") @db.Uuid
   updatedById      String?  @map("updated_by") @db.Uuid
 
-  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  shops    Shop[]
-  taxRules TaxRule[]
+  company          Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shops            Shop[]
+  taxRules         TaxRule[]
+  einvoiceDocuments EinvoiceDocument[]
+  gspRequests      GspRequest[]
 
   @@unique([companyId, gstin])
   @@map("gst_registrations")
+}
+
+enum EinvoiceDocumentType {
+  INVOICE
+  DEBIT_NOTE
+  CREDIT_NOTE
+}
+
+enum EinvoiceStatus {
+  /// Asked for; the worker has not got an IRN yet.
+  PENDING
+  GENERATED
+  /// The portal refused it, or it lacks what an e-invoice needs; it can be asked for again.
+  FAILED
+  CANCELLED
+}
+
+/// A document's e-invoice: its IRN, acknowledgement and signed QR code from the GST portal (not columns on the
+/// document itself). One per document.
+model EinvoiceDocument {
+  id             String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId      String               @map("company_id") @db.Uuid
+  registrationId String               @map("registration_id") @db.Uuid
+  documentType   EinvoiceDocumentType @map("document_type")
+  documentId     String               @map("document_id") @db.Uuid
+  documentNumber String               @map("document_number")
+  status         EinvoiceStatus
+  /// The provider the IRN came from (MOCK marks a test IRN, not valid for GST).
+  provider       String?
+  irn            String?
+  ackNumber      String?              @map("ack_number")
+  ackDate        DateTime?            @map("ack_date") @db.Timestamptz(6)
+  signedInvoice  String?              @map("signed_invoice")
+  signedQrCode   String?              @map("signed_qr_code")
+  errorCode      String?              @map("error_code")
+  errorMessage   String?              @map("error_message")
+  /// How many times it was asked for; each request is its own job.
+  requests       Int                  @default(0)
+  /// The invoice's automatic email waits for its IRN (an e-invoice PDF carries it); sent once the IRN is generated.
+  emailPending   Boolean              @default(false) @map("email_pending")
+  requestedAt    DateTime             @default(now()) @map("requested_at") @db.Timestamptz(6)
+  generatedAt    DateTime?            @map("generated_at") @db.Timestamptz(6)
+  cancelledAt    DateTime?            @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason   String?              @map("cancel_reason")
+  cancelRemark   String?              @map("cancel_remark")
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById    String?              @map("created_by") @db.Uuid
+  updatedById    String?              @map("updated_by") @db.Uuid
+
+  company      Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  /// NO ACTION rather than RESTRICT: still refuses deleting a registration with e-invoices, but checks after a company's
+  /// cascade has removed both.
+  registration GstRegistration @relation(fields: [registrationId], references: [id], onDelete: NoAction)
+
+  @@unique([documentType, documentId])
+  @@index([companyId, status])
+  @@map("einvoice_documents")
+}
+
+/// Each call to the GST portal provider: what was asked, whether it worked, and how long it took.
+model GspRequest {
+  id             String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId      String                @map("company_id") @db.Uuid
+  registrationId String?               @map("registration_id") @db.Uuid
+  provider       String
+  operation      String
+  documentType   EinvoiceDocumentType? @map("document_type")
+  documentId     String?               @map("document_id") @db.Uuid
+  success        Boolean
+  errorCode      String?               @map("error_code")
+  errorMessage   String?               @map("error_message")
+  response       Json?
+  durationMs     Int                   @map("duration_ms")
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company      Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  registration GstRegistration? @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, createdAt])
+  @@map("gsp_requests")
 }
 
 /// A GST rate as data (0.25%, 3%, 18%, 40%, …), with cess ad valorem and per unit.

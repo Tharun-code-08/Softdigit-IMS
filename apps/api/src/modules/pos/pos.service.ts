@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, CostingMethod, InvoiceStatus, Prisma, SalesOrderStatus, TransactionType } from '@prisma/client';
+import { AuditAction, CostingMethod, EinvoiceDocumentType, InvoiceStatus, Prisma, SalesOrderStatus, TransactionType } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope } from '../../common/utils/shop-scope';
 import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
@@ -17,6 +17,7 @@ import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { EinvoiceRequestService } from '../accounting/gsp/einvoice-request.service';
 import { invoiceLines, receiptLines } from '../accounting/posting/sales-lines';
 import { SubscriptionService } from '../billing/subscription.service';
 import type { CompletePosSaleDto } from './dto/complete-pos-sale.dto';
@@ -31,6 +32,7 @@ export class PosService {
     private readonly audit: AuditService,
     private readonly subscriptions: SubscriptionService,
     private readonly stockVouchers: DocumentVoucherService,
+    private readonly einvoices: EinvoiceRequestService,
   ) {}
 
   async completeSale(user: RequestUser, dto: CompletePosSaleDto) {
@@ -191,6 +193,8 @@ export class PosService {
         createdById: user.id,
         lines: invoiceLines(invoice, { cgst: totalCgst, sgst: totalSgst, igst: totalIgst, cess: totalCess }, tax.accounts),
       });
+      // A sale to a registered business under a GSTIN with e-invoicing on: its IRN is asked for once this commits.
+      await this.einvoices.requestInTx(tx, { documentType: EinvoiceDocumentType.INVOICE, documentId: invoice.id, userId: user.id });
       for (const payment of payments) {
         const receivedInto = await this.stockVouchers.cashOrBankAccount(tx, shopId, payment.method);
         if (!receivedInto) break;

@@ -55,6 +55,8 @@ vi.mock('@/hooks/accounting/use-gst', () => ({
   useTaxPreview: () => ({ mutate: mutates.preview, isPending: false }),
 }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
+// The e-invoicing section has its own tests (EinvoicingSection.test.tsx).
+vi.mock('./EinvoicingSection', () => ({ EinvoicingSection: () => null }));
 vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
 vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1' } }) }));
 vi.mock('@/lib/permissions', () => ({ hasPermission: () => true }));

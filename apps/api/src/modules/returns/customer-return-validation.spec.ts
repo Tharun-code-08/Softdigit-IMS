@@ -54,7 +54,7 @@ function build(
   } as any;
   const numbers = { nextConfiguredNumber: jest.fn().mockResolvedValue('CRT-1') } as any;
   const audit = { logTenant: jest.fn() } as any;
-  const service = new ReturnsService(prisma, {} as any, {} as any, numbers, audit, { get: jest.fn() } as any, {} as any, {} as any, {} as any, {} as any, { emit: jest.fn() } as any, { post: jest.fn().mockResolvedValue(null) } as never);
+  const service = new ReturnsService(prisma, {} as any, {} as any, numbers, audit, { get: jest.fn() } as any, {} as any, {} as any, {} as any, {} as any, { emit: jest.fn() } as any, { post: jest.fn().mockResolvedValue(null) } as never, { requestInTx: jest.fn().mockResolvedValue(null), beforeVoid: jest.fn().mockResolvedValue(undefined) } as never);
   return { service, prisma, tx };
 }
 

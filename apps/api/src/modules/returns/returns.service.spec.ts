@@ -190,7 +190,7 @@ function makeService() {
     emailNotifications,
     documentEmail,
     modules,
-    { emit: jest.fn() } as any, { post: jest.fn().mockResolvedValue(null) } as never,
+    { emit: jest.fn() } as any, { post: jest.fn().mockResolvedValue(null) } as never, { requestInTx: jest.fn().mockResolvedValue(null), beforeVoid: jest.fn().mockResolvedValue(undefined) } as never,
   );
 
   return { service, prisma, tx, stock, costing, numbers, audit, returnImages, emailNotifications, documentEmail, modules };

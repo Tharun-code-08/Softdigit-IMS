@@ -39,6 +39,8 @@ export class RegistrationDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(200) tradeName?: string;
   @ApiPropertyOptional({ enum: REGISTRATION_TYPES }) @IsOptional() @IsIn(REGISTRATION_TYPES) registrationType?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) address?: string;
+  @ApiPropertyOptional({ description: "The place of business's city (the seller's on e-invoices)" }) @IsOptional() @IsString() @MaxLength(100) location?: string;
+  @ApiPropertyOptional({ example: '560001' }) @IsOptional() @IsString() @MaxLength(6) pincode?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isDefault?: boolean;
 }
 
@@ -47,6 +49,8 @@ export class UpdateRegistrationDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(200) tradeName?: string;
   @ApiPropertyOptional({ enum: REGISTRATION_TYPES }) @IsOptional() @IsIn(REGISTRATION_TYPES) registrationType?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) address?: string;
+  @ApiPropertyOptional({ description: "The place of business's city (the seller's on e-invoices)" }) @IsOptional() @IsString() @MaxLength(100) location?: string;
+  @ApiPropertyOptional({ example: '560001' }) @IsOptional() @IsString() @MaxLength(6) pincode?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isDefault?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isActive?: boolean;
 }
