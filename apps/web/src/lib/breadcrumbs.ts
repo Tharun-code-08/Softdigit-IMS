@@ -374,6 +374,16 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Pay several supplier bills in one go.',
   },
   {
+    path: '/accounting/banking',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Bank accounts' }],
+    subtitle: () => 'Bank accounts and their statements.',
+  },
+  {
+    path: '/accounting/banking/reconcile',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Bank accounts', href: '/accounting/banking' }, { label: 'Reconciliation' }],
+    subtitle: () => "Match the bank's statement to the books.",
+  },
+  {
     path: '/accounting/gst',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup' }],
     subtitle: () => 'GSTINs, rates, HSN codes and tax rules.',

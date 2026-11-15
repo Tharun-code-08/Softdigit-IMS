@@ -53,6 +53,7 @@ const GstRegistersPage = lazyPage(() => import('@/pages/accounting/GstRegistersP
 const TdsSetupPage = lazyPage(() => import('@/pages/accounting/TdsSetupPage'), 'TdsSetupPage');
 const TdsReportPage = lazyPage(() => import('@/pages/accounting/TdsReportPage'), 'TdsReportPage');
 const BankAccountsPage = lazyPage(() => import('@/pages/accounting/BankAccountsPage'), 'BankAccountsPage');
+const BankReconciliationPage = lazyPage(() => import('@/pages/accounting/BankReconciliationPage'), 'BankReconciliationPage');
 const PartyBalancesPage = lazyPage(() => import('@/pages/accounting/PartyBalancesPage'), 'PartyBalancesPage');
 const PartyLedgerPage = lazyPage(() => import('@/pages/accounting/PartyLedgerPage'), 'PartyLedgerPage');
 const ModesOfPaymentPage = lazyPage(() => import('@/pages/accounting/ModesOfPaymentPage'), 'ModesOfPaymentPage');
@@ -564,6 +565,7 @@ export function AppRoutes() {
           <Route path="/accounting/payment-orders" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><PaymentOrdersPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/gst" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><GstSetupPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/banking" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><BankAccountsPage /></TrialFeatureGate></Protected>} />
+          <Route path="/accounting/banking/reconcile" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><BankReconciliationPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/gst/registers" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><GstRegistersPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/tds" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><TdsSetupPage /></TrialFeatureGate></Protected>} />
           <Route path="/accounting/tds/report" element={<Protected><TrialFeatureGate subscription={subscription} feature="accounting"><TdsReportPage /></TrialFeatureGate></Protected>} />

@@ -94,6 +94,8 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/accounting/reports/aging': { page: 'Aging', module: 'Accounting' },
   '/accounting/collections': { page: 'Statements and Payment Requests', module: 'Accounting' },
   '/accounting/payment-orders': { page: 'Payment Orders', module: 'Accounting' },
+  '/accounting/banking': { page: 'Bank Accounts', module: 'Accounting' },
+  '/accounting/banking/reconcile': { page: 'Bank Reconciliation', module: 'Accounting' },
   '/accounting/gst': { page: 'GST Setup', module: 'Accounting' },
   '/accounting/reports/party-balances': { page: 'Party Balances', module: 'Accounting' },
   '/accounting/reports/party-ledger': { page: 'Party Ledger', module: 'Accounting' },

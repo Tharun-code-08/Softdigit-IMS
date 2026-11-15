@@ -87,7 +87,7 @@ export type StatementPreview = {
   trial: { transactions: number; skipped: number; problems: string[]; from: string | null; to: string | null } | null;
 };
 
-export type StatementImportResult = { import: StatementImport; imported: number; duplicates: number; skipped: number };
+export type StatementImportResult = { import: StatementImport; imported: number; duplicates: number; skipped: number; autoMatched: number };
 
 const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
 
@@ -164,3 +164,123 @@ export const useImportStatement = () =>
 
 export const useUndoStatementImport = () =>
   useBankMutation(async ({ accountId, importId }: { accountId: string; importId: string }) => unwrap<{ removed: number }>(await api.delete(`/accounting/bank-accounts/${accountId}/statements/${importId}`)));
+
+// ------------------------------------------------------------------ reconciliation (5.2a)
+
+export type BankLineStatus = BankTransaction['status'];
+export type BankMatchMethod = 'MANUAL' | 'AUTO' | 'RULE' | 'CLEARED';
+
+/**
+ * A posting on the bank ledger: money in (a debit) or out (a credit). `reference` is its voucher's number (receipt,
+ * payment or journal); `outsideReference` the cheque or UTR number its document was given.
+ */
+export type ReconPosting = {
+  id: string;
+  side: 'IN' | 'OUT';
+  amount: string;
+  postingDate: string;
+  reference: string | null;
+  outsideReference: string | null;
+  description: string | null;
+  sourceType: string;
+  sourceId: string;
+};
+
+export type ReconMatch = { id: string; method: BankMatchMethod; amount: string; clearedOn: string; posting: ReconPosting };
+
+/** A statement line with what it is matched to and what is left of it. */
+export type ReconLine = {
+  id: string;
+  bankAccountId: string;
+  txnDate: string;
+  valueDate: string | null;
+  description: string;
+  reference: string | null;
+  side: 'IN' | 'OUT';
+  amount: string;
+  balance: string | null;
+  status: BankLineStatus;
+  matched: string;
+  remaining: string;
+  matches: ReconMatch[];
+};
+
+export type ReconSuggestion = ReconPosting & { exact: boolean; referenceHit: boolean };
+
+type StatementLineSummary = { id: string; txnDate: string; description: string; reference: string | null; side: 'IN' | 'OUT'; amount: string };
+
+/** The bank reconciliation statement on a date. */
+export type ReconStatement = {
+  asOf: string;
+  bankAccount: { id: string; bankName: string; accountNumber: string };
+  bookBalance: string;
+  unclearedDeposits: { total: string; count: number; entries: ReconPosting[] };
+  unclearedPayments: { total: string; count: number; entries: ReconPosting[] };
+  calculatedBankBalance: string;
+  statementBalance: string | null;
+  statementDate: string | null;
+  bankOnly: { net: string; count: number; lines: StatementLineSummary[] };
+  ignored: { net: string; count: number; lines: StatementLineSummary[] };
+  difference: string | null;
+  unexplained: string | null;
+};
+
+export type ClearedPosting = { id: string; clearedOn: string; amount: string; posting: ReconPosting };
+
+const RECON = '/accounting/bank-reconciliation';
+const reconKey = (tenant: string) => [...bankKey(tenant), 'reconciliation'] as const;
+
+export function useReconciliationLines(accountId: string | null, status?: BankLineStatus) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...reconKey(tenant), 'lines', accountId, status ?? 'ALL'],
+    queryFn: async () => unwrap<ReconLine[]>(await api.get(`${RECON}/accounts/${accountId}/lines`, { params: status ? { status } : {} })),
+    enabled: Boolean(accountId),
+  });
+}
+
+export function useLineSuggestions(lineId: string | null) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...reconKey(tenant), 'suggestions', lineId],
+    queryFn: async () => unwrap<ReconSuggestion[]>(await api.get(`${RECON}/lines/${lineId}/suggestions`)),
+    enabled: Boolean(lineId),
+  });
+}
+
+export function useReconciliationStatement(accountId: string | null, asOf?: string) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...reconKey(tenant), 'statement', accountId, asOf ?? 'today'],
+    queryFn: async () => unwrap<ReconStatement>(await api.get(`${RECON}/accounts/${accountId}/statement`, { params: asOf ? { asOf } : {} })),
+    enabled: Boolean(accountId),
+  });
+}
+
+export function useClearedPostings(accountId: string | null) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...reconKey(tenant), 'cleared', accountId],
+    queryFn: async () => unwrap<ClearedPosting[]>(await api.get(`${RECON}/accounts/${accountId}/cleared`)),
+    enabled: Boolean(accountId),
+  });
+}
+
+export const useAutoMatch = () => useBankMutation(async ({ accountId }: { accountId: string }) => unwrap<{ matched: number }>(await api.post(`${RECON}/accounts/${accountId}/auto-match`, {})));
+export const useMatchLine = () =>
+  useBankMutation(async ({ lineId, glEntryIds }: { lineId: string; glEntryIds: string[] }) => unwrap<ReconLine>(await api.post(`${RECON}/lines/${lineId}/match`, { glEntryIds })));
+export const useUnmatchLine = () => useBankMutation(async ({ lineId }: { lineId: string }) => unwrap<ReconLine>(await api.post(`${RECON}/lines/${lineId}/unmatch`, {})));
+export const useIgnoreLine = () =>
+  useBankMutation(async ({ lineId, ignored }: { lineId: string; ignored: boolean }) => unwrap<ReconLine>(await api.post(`${RECON}/lines/${lineId}/ignore`, { ignored })));
+
+export type RecordLineJournalResult = { journal: { id: string; entryNumber: string | null; status: string }; matched: boolean; line: ReconLine };
+export const useRecordLineJournal = () =>
+  useBankMutation(async ({ lineId, ...input }: { lineId: string; accountId: string; shopId?: string; remarks?: string; approverId?: string }) =>
+    unwrap<RecordLineJournalResult>(await api.post(`${RECON}/lines/${lineId}/journal`, input)),
+  );
+export const useClearPostings = () =>
+  useBankMutation(async ({ accountId, glEntryIds, clearedOn }: { accountId: string; glEntryIds: string[]; clearedOn: string }) =>
+    unwrap<{ cleared: number }>(await api.post(`${RECON}/accounts/${accountId}/clear`, { glEntryIds, clearedOn })),
+  );
+export const useUnclearPostings = () =>
+  useBankMutation(async ({ accountId, glEntryIds }: { accountId: string; glEntryIds: string[] }) => unwrap<{ uncleared: number }>(await api.post(`${RECON}/accounts/${accountId}/unclear`, { glEntryIds })));

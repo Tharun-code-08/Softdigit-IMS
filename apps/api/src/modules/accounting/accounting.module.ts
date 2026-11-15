@@ -53,6 +53,8 @@ import { EinvoicesController, GstPortalController } from './gsp/gst-portal.contr
 import { GspModule } from './gsp/gsp.module';
 import { BankAccountsController } from './banking/bank-accounts.controller';
 import { BankAccountsService } from './banking/bank-accounts.service';
+import { BankReconciliationController } from './banking/bank-reconciliation.controller';
+import { BankReconciliationService } from './banking/bank-reconciliation.service';
 
 /**
  * Accounting: chart of accounts, journals, the general ledger and financial
@@ -89,6 +91,7 @@ import { BankAccountsService } from './banking/bank-accounts.service';
     GstPortalController,
     EinvoicesController,
     BankAccountsController,
+    BankReconciliationController,
   ],
   providers: [
     PaymentEntryService,
@@ -102,6 +105,7 @@ import { BankAccountsService } from './banking/bank-accounts.service';
     GstRegistersService,
     EinvoiceService,
     BankAccountsService,
+    BankReconciliationService,
     EinvoiceRequestedConsumer,
     EinvoiceProcessor,
     PaymentEntryApprovalHandler,

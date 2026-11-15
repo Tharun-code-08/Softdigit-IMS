@@ -557,6 +557,7 @@ model Company {
   companyBankAccounts         CompanyBankAccount[]
   bankStatementImports        BankStatementImport[]
   bankTransactions            BankTransaction[]
+  bankReconciliationMatches   BankReconciliationMatch[]
 }
 
 model TenantUsageSnapshot {
@@ -6191,6 +6192,7 @@ model GlEntry {
   @@index([voucherId])
   @@index([companyId, seq])
   @@map("gl_entries")
+  bankMatch  BankReconciliationMatch?
 }
 
 /// Ledger lines summed per account, shop and month, up to the company's
@@ -7097,6 +7099,7 @@ model CompanyBankAccount {
   shop         Shop?                 @relation(fields: [shopId], references: [id], onDelete: SetNull)
   imports      BankStatementImport[]
   transactions BankTransaction[]
+  matches      BankReconciliationMatch[]
 
   @@unique([companyId, accountNumber])
   @@map("company_bank_accounts")
@@ -7152,16 +7155,56 @@ model BankTransaction {
   /// The same for the same line each time it is imported, so overlapping statements add only what is new.
   dedupeKey     String                @map("dedupe_key")
   status        BankTransactionStatus @default(UNRECONCILED)
+  /// Statement order: lines are stored oldest first, so the last of a day is the day's closing line.
+  seq           BigInt                @default(autoincrement())
   createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   createdById   String?               @map("created_by") @db.Uuid
 
-  company     Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  bankAccount CompanyBankAccount   @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
-  import      BankStatementImport? @relation(fields: [importId], references: [id], onDelete: SetNull)
+  company     Company                   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bankAccount CompanyBankAccount        @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  import      BankStatementImport?      @relation(fields: [importId], references: [id], onDelete: SetNull)
+  matches     BankReconciliationMatch[]
 
   @@unique([bankAccountId, dedupeKey])
   @@index([companyId, bankAccountId, txnDate])
   @@map("bank_transactions")
+}
+
+enum BankMatchMethod {
+  /// Matched by someone.
+  MANUAL
+  /// Matched by the automatic matcher (one posting of the amount, or named by reference).
+  AUTO
+  /// Matched by a matching rule (slice 5.2b).
+  RULE
+  /// Cleared by hand without a statement line (an opening balance, or before statements were imported).
+  CLEARED
+}
+
+/// A posting on a bank ledger cleared by the bank (accounting roadmap slice 5.2a): matched to a statement line, or
+/// cleared by hand. A posting clears once; a statement line may take several postings (a deposit of several receipts).
+model BankReconciliationMatch {
+  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId         String          @map("company_id") @db.Uuid
+  bankAccountId     String          @map("bank_account_id") @db.Uuid
+  /// The statement line; null when cleared by hand.
+  bankTransactionId String?         @map("bank_transaction_id") @db.Uuid
+  glEntryId         String          @unique @map("gl_entry_id") @db.Uuid
+  amount            Decimal         @db.Decimal(16, 2)
+  /// When the bank cleared it: the statement line's date, or the date given by hand.
+  clearedOn         DateTime        @map("cleared_on") @db.Date
+  method            BankMatchMethod
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById       String?         @map("created_by") @db.Uuid
+
+  company         Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bankAccount     CompanyBankAccount @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  bankTransaction BankTransaction?   @relation(fields: [bankTransactionId], references: [id], onDelete: Cascade)
+  glEntry         GlEntry            @relation(fields: [glEntryId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, bankAccountId])
+  @@index([bankTransactionId])
+  @@map("bank_reconciliation_matches")
 }
 
 /// A taxpayer's details as the GST portal last reported them (accounting roadmap slice 4.5c), one row per GSTIN.

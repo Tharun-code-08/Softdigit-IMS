@@ -13,6 +13,7 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import type { DateOrder, StatementMapping } from './bank-statement';
 import { BankAccountsService } from './bank-accounts.service';
+import { BankReconciliationService } from './bank-reconciliation.service';
 
 /** Statements are small: 5 MB, one file, in memory (checked before it is read). */
 const statementUpload: MulterOptions = {
@@ -106,7 +107,10 @@ const parseMapping = (raw: string): StatementMapping => {
 @RequiresModule('accounting')
 @Controller('accounting/bank-accounts')
 export class BankAccountsController {
-  constructor(private readonly banks: BankAccountsService) {}
+  constructor(
+    private readonly banks: BankAccountsService,
+    private readonly reconciliation: BankReconciliationService,
+  ) {}
 
   @RequirePermission('accounting:read')
   @Get()
@@ -157,9 +161,12 @@ export class BankAccountsController {
   @Post(':id/statements')
   @UseInterceptors(FileInterceptor('file', statementUpload))
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Import a statement with the given columns; lines already imported are not added again' })
-  import(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @UploadedFile() file: Express.Multer.File | undefined, @Body() dto: StatementImportDto) {
-    return this.banks.import(user, requireCompanyId(user), id, file, { sheet: dto.sheet, headerRow: dto.headerRow, mapping: parseMapping(dto.mapping), dateOrder: dto.dateOrder });
+  @ApiOperation({ summary: 'Import a statement with the given columns (lines already imported are not added again), then match what matches beyond doubt' })
+  async import(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @UploadedFile() file: Express.Multer.File | undefined, @Body() dto: StatementImportDto) {
+    const companyId = requireCompanyId(user);
+    const result = await this.banks.import(user, companyId, id, file, { sheet: dto.sheet, headerRow: dto.headerRow, mapping: parseMapping(dto.mapping), dateOrder: dto.dateOrder });
+    const { matched } = result.imported ? await this.reconciliation.autoMatch(user, companyId, id) : { matched: 0 };
+    return { ...result, autoMatched: matched };
   }
 
   @RequirePermission('accounting:bank')
