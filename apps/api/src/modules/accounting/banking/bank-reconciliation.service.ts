@@ -6,6 +6,7 @@ import { clampTake } from '../../../common/utils/pagination';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { JournalEntryService } from '../journals/journal-entry.service';
+import { type ClearanceRow, clearanceTotals } from './bank-clearance';
 import { AUTO_WINDOW, autoMatchPairs, type MatchEntry, type MatchLine, SUGGEST_WINDOW, suggestMatches } from './bank-matching';
 
 const ZERO = new Prisma.Decimal(0);
@@ -13,6 +14,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const D = (v: Prisma.Decimal.Value | null | undefined) => new Prisma.Decimal(v ?? 0);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const sum = (values: Prisma.Decimal[]) => values.reduce((a, b) => a.add(b), ZERO);
+const dateOnly = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00.000Z`);
 const p2002 = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 
 const entrySelect = {
@@ -24,6 +26,8 @@ const entrySelect = {
   voucher: { select: { id: true, reference: true, description: true, sourceType: true, sourceId: true } },
 } as const;
 type EntryRow = Prisma.GlEntryGetPayload<{ select: typeof entrySelect }>;
+/** The rule that recorded a line as a journal or set it aside. */
+const ruleSelect = { id: true, name: true } as const;
 
 /** Each posting's document's own reference (the cheque or UTR number given), by source document id. */
 type References = Map<string, string>;
@@ -80,7 +84,7 @@ export class BankReconciliationService {
       },
       orderBy: [{ txnDate: 'desc' }, { seq: 'desc' }],
       take: clampTake(query.take ?? 200),
-      include: { matches: { orderBy: { createdAt: 'asc' }, include: { glEntry: { select: entrySelect } } } },
+      include: { rule: { select: ruleSelect }, matches: { orderBy: { createdAt: 'asc' }, include: { glEntry: { select: entrySelect } } } },
     });
     const refs = await this.outsideReferences(found.flatMap((r) => r.matches.map((m) => m.glEntry)));
     return found.map((r) => this.describeLine(r, refs));
@@ -102,8 +106,8 @@ export class BankReconciliationService {
     }));
   }
 
-  /** Matches postings to a line; the line is reconciled once they come to its amount. */
-  async match(user: RequestUser, companyId: string, transactionId: string, glEntryIds: string[], method: BankMatchMethod = BankMatchMethod.MANUAL) {
+  /** Matches postings to a line; the line is reconciled once they come to its amount. No user: the nightly run. */
+  async match(user: RequestUser | null, companyId: string, transactionId: string, glEntryIds: string[], method: BankMatchMethod = BankMatchMethod.MANUAL) {
     const ids = [...new Set(glEntryIds)];
     if (!ids.length) throw new BadRequestException('Choose the postings to match');
     try {
@@ -139,7 +143,7 @@ export class BankReconciliationService {
             amount: side === 'IN' ? D(e.debit) : D(e.credit),
             clearedOn: txn.txnDate,
             method,
-            createdById: user.id,
+            createdById: user?.id ?? null,
           })),
         });
         if (already.add(adding).eq(amount)) await tx.bankTransaction.update({ where: { id: txn.id }, data: { status: BankTransactionStatus.RECONCILED } });
@@ -148,7 +152,7 @@ export class BankReconciliationService {
       if (p2002(error)) throw new ConflictException('A posting is already cleared');
       throw error;
     }
-    if (method !== BankMatchMethod.AUTO) {
+    if (user && method !== BankMatchMethod.AUTO) {
       await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'BANK_TRANSACTION', entityId: transactionId, newValues: { matched: ids, method } });
     }
     return this.line(companyId, transactionId);
@@ -161,14 +165,15 @@ export class BankReconciliationService {
       const txn = await tx.bankTransaction.findFirst({ where: { id: transactionId, companyId }, select: { id: true, status: true } });
       if (!txn) throw new NotFoundException('Statement line not found');
       await tx.bankReconciliationMatch.deleteMany({ where: { bankTransactionId: txn.id } });
-      if (txn.status === BankTransactionStatus.RECONCILED) await tx.bankTransaction.update({ where: { id: txn.id }, data: { status: BankTransactionStatus.UNRECONCILED } });
+      // A rule's journal stays posted (a posting to match again, or to cancel); the line no longer belongs to the rule.
+      await tx.bankTransaction.update({ where: { id: txn.id }, data: { status: txn.status === BankTransactionStatus.RECONCILED ? BankTransactionStatus.UNRECONCILED : txn.status, ruleId: null } });
     });
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'BANK_TRANSACTION', entityId: transactionId, newValues: { unmatched: true } });
     return this.line(companyId, transactionId);
   }
 
   /** Sets a line aside (not to be matched: a duplicate, or nothing the books record), or brings it back. */
-  async setIgnored(user: RequestUser, companyId: string, transactionId: string, ignored: boolean) {
+  async setIgnored(user: RequestUser, companyId: string, transactionId: string, ignored: boolean, ruleId?: string) {
     const line = await this.line(companyId, transactionId);
     if (ignored) {
       if (line.status !== BankTransactionStatus.UNRECONCILED || line.matches.length) throw new BadRequestException('Only a line with nothing matched can be set aside');
@@ -177,10 +182,10 @@ export class BankReconciliationService {
     }
     const moved = await this.prisma.bankTransaction.updateMany({
       where: { id: transactionId, status: ignored ? BankTransactionStatus.UNRECONCILED : BankTransactionStatus.IGNORED },
-      data: { status: ignored ? BankTransactionStatus.IGNORED : BankTransactionStatus.UNRECONCILED },
+      data: { status: ignored ? BankTransactionStatus.IGNORED : BankTransactionStatus.UNRECONCILED, ruleId: ignored ? (ruleId ?? null) : null },
     });
     if (moved.count !== 1) throw new ConflictException('The line changed meanwhile; refresh');
-    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'BANK_TRANSACTION', entityId: transactionId, newValues: { ignored } });
+    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'BANK_TRANSACTION', entityId: transactionId, newValues: { ignored, ...(ruleId ? { ruleId } : {}) } });
     return this.line(companyId, transactionId);
   }
 
@@ -188,7 +193,13 @@ export class BankReconciliationService {
    * Records a bank-only line (charges, interest, a transfer the books lack) as a bank journal against an account, dated
    * the line's date, and matches it. A journal that needs approval is left with its approver, unmatched.
    */
-  async recordJournal(user: RequestUser, companyId: string, transactionId: string, dto: { accountId: string; shopId?: string; remarks?: string; approverId?: string }) {
+  async recordJournal(
+    user: RequestUser,
+    companyId: string,
+    transactionId: string,
+    dto: { accountId: string; shopId?: string; remarks?: string; approverId?: string },
+    by: { method?: BankMatchMethod; ruleId?: string } = {},
+  ) {
     const line = await this.line(companyId, transactionId);
     if (line.status !== BankTransactionStatus.UNRECONCILED || line.matches.length) throw new BadRequestException('Only a line with nothing matched can be recorded as a journal');
     if (dto.accountId === line.glAccountId) throw new BadRequestException("Choose the account on the other side of the bank's ledger");
@@ -214,14 +225,17 @@ export class BankReconciliationService {
     if (entry.status !== JournalEntryStatus.POSTED || !entry.voucherId) return { journal, matched: false, line: await this.line(companyId, transactionId) };
     const bankEntry = await this.prisma.glEntry.findFirst({ where: { voucherId: entry.voucherId, accountId: line.glAccountId }, select: { id: true } });
     if (!bankEntry) return { journal, matched: false, line: await this.line(companyId, transactionId) };
-    return { journal, matched: true, line: await this.match(user, companyId, transactionId, [bankEntry.id]) };
+    const line_ = await this.match(user, companyId, transactionId, [bankEntry.id], by.method ?? BankMatchMethod.MANUAL);
+    if (!by.ruleId) return { journal, matched: true, line: line_ };
+    await this.prisma.bankTransaction.update({ where: { id: transactionId }, data: { ruleId: by.ruleId } });
+    return { journal, matched: true, line: await this.line(companyId, transactionId) };
   }
 
   /**
    * Matches what matches beyond doubt: each unmatched line to the one posting of its amount and side within the dates,
    * or to the one it names by reference. Returns how many lines it matched.
    */
-  async autoMatch(user: RequestUser, companyId: string, accountId: string): Promise<{ matched: number }> {
+  async autoMatch(user: RequestUser | null, companyId: string, accountId: string): Promise<{ matched: number }> {
     const account = await this.account(companyId, accountId);
     const txns = await this.prisma.bankTransaction.findMany({
       where: { companyId, bankAccountId: accountId, status: BankTransactionStatus.UNRECONCILED, matches: { none: {} } },
@@ -243,8 +257,41 @@ export class BankReconciliationService {
         // Matched meanwhile by someone else: leave it.
       }
     }
-    if (matched) await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'BANK_ACCOUNT', entityId: accountId, newValues: { autoMatched: matched } });
+    if (matched) {
+      const entry = { action: AuditAction.UPDATE, entityType: 'BANK_ACCOUNT', entityId: accountId, newValues: { autoMatched: matched } };
+      if (user) await this.audit.logTenant(user, entry);
+      else await this.audit.log({ ...entry, companyId, userId: null, newValues: { autoMatched: matched, by: 'nightly run' } });
+    }
     return { matched };
+  }
+
+  /** The nightly run: matches what matches beyond doubt on each active bank account with lines to reconcile. */
+  async autoMatchAll(companyId: string) {
+    const accounts = await this.prisma.companyBankAccount.findMany({
+      where: { companyId, isActive: true, transactions: { some: { status: BankTransactionStatus.UNRECONCILED } } },
+      select: { id: true },
+    });
+    let matched = 0;
+    for (const a of accounts) matched += (await this.autoMatch(null, companyId, a.id)).matched;
+    return { accounts: accounts.length, matched };
+  }
+
+  /**
+   * Whether the books hold an uncleared posting of the line's exact amount and side around its date. Rules leave such
+   * a line alone: the books may already have it, under a reference the bank does not show.
+   */
+  async hasOpenPostingLike(companyId: string, glAccountId: string, line: { side: 'IN' | 'OUT'; amount: Prisma.Decimal; txnDate: Date }) {
+    const found = await this.prisma.glEntry.findFirst({
+      where: {
+        companyId,
+        accountId: glAccountId,
+        postingDate: { gte: new Date(line.txnDate.getTime() - SUGGEST_WINDOW.before * DAY_MS), lte: new Date(line.txnDate.getTime() + SUGGEST_WINDOW.after * DAY_MS) },
+        bankMatch: { is: null },
+        ...(line.side === 'IN' ? { debit: line.amount } : { credit: line.amount }),
+      },
+      select: { id: true },
+    });
+    return Boolean(found);
   }
 
   /** Clears postings without a statement line (an opening balance, or postings from before statements were imported). */
@@ -357,7 +404,78 @@ export class BankReconciliationService {
     };
   }
 
+  /**
+   * The bank clearance summary (ERPNext's Bank Clearance Summary): every posting on the bank account's ledger in the
+   * period (this month to date by default), the document it came from, what it was against, and when and how the bank
+   * cleared it; cleared ones, uncleared ones, or both.
+   */
+  async clearance(companyId: string, accountId: string, query: { from?: string; to?: string; status?: 'ALL' | 'CLEARED' | 'UNCLEARED' }) {
+    const account = await this.account(companyId, accountId);
+    const to = query.to ? dateOnly(query.to) : await this.today(companyId);
+    const from = query.from ? dateOnly(query.from) : new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), 1));
+    if (from > to) throw new BadRequestException('The period starts after it ends');
+    const status = query.status ?? 'ALL';
+    const LIMIT = 5000;
+    const found = await this.prisma.glEntry.findMany({
+      where: {
+        companyId,
+        accountId: account.glAccountId,
+        postingDate: { gte: from, lte: to },
+        ...(status === 'CLEARED' ? { bankMatch: { isNot: null } } : status === 'UNCLEARED' ? { bankMatch: { is: null } } : {}),
+      },
+      select: { ...entrySelect, bankMatch: { select: { clearedOn: true, method: true } } },
+      orderBy: [{ postingDate: 'asc' }, { seq: 'asc' }],
+      take: LIMIT + 1,
+    });
+    const entries = found.slice(0, LIMIT);
+    const [refs, against] = await Promise.all([this.outsideReferences(entries), this.againstNames(companyId, account.glAccountId, entries.map((e) => e.voucher.id))]);
+    const rows: ClearanceRow[] = entries.map((e) => {
+      const p = posting(e, refs);
+      const clearedOn = e.bankMatch?.clearedOn ?? null;
+      return {
+        ...p,
+        postingDate: iso(e.postingDate),
+        against: against.get(e.voucher.id) ?? null,
+        clearedOn: clearedOn ? iso(clearedOn) : null,
+        method: e.bankMatch?.method ?? null,
+        daysToClear: clearedOn ? Math.round((clearedOn.getTime() - e.postingDate.getTime()) / DAY_MS) : null,
+      };
+    });
+    return {
+      bankAccount: { id: account.id, bankName: account.bankName, accountNumber: account.accountNumber },
+      period: { from: iso(from), to: iso(to) },
+      status,
+      rows,
+      totals: clearanceTotals(rows),
+      truncated: found.length > LIMIT,
+    };
+  }
+
   // ---------------------------------------------------------------- helpers
+
+  /** What each voucher was against: the party of its other lines (customer, supplier), else their accounts. */
+  private async againstNames(companyId: string, bankGlAccountId: string, voucherIds: string[]): Promise<Map<string, string>> {
+    if (!voucherIds.length) return new Map();
+    const others = await this.prisma.glEntry.findMany({
+      where: { companyId, voucherId: { in: [...new Set(voucherIds)] }, accountId: { not: bankGlAccountId } },
+      select: { voucherId: true, partyType: true, partyId: true, account: { select: { code: true, name: true } } },
+      orderBy: [{ seq: 'asc' }],
+    });
+    const ids = (type: string) => [...new Set(others.filter((o) => o.partyType === type && o.partyId).map((o) => o.partyId!))];
+    const [customers, suppliers] = await Promise.all([
+      ids('CUSTOMER').length ? this.prisma.customer.findMany({ where: { id: { in: ids('CUSTOMER') } }, select: { id: true, customerName: true } }) : [],
+      ids('SUPPLIER').length ? this.prisma.supplier.findMany({ where: { id: { in: ids('SUPPLIER') } }, select: { id: true, supplierName: true } }) : [],
+    ]);
+    const party = new Map<string, string>([...customers.map((c) => [c.id, c.customerName] as const), ...suppliers.map((s) => [s.id, s.supplierName] as const)]);
+    const byVoucher = new Map<string, string[]>();
+    for (const o of others) {
+      const label = (o.partyId && party.get(o.partyId)) || `${o.account.code} ${o.account.name}`;
+      const list = byVoucher.get(o.voucherId) ?? [];
+      if (!list.includes(label)) list.push(label);
+      byVoucher.set(o.voucherId, list);
+    }
+    return new Map([...byVoucher].map(([id, labels]) => [id, labels.length > 2 ? `${labels.slice(0, 2).join(', ')} +${labels.length - 2} more` : labels.join(', ')]));
+  }
 
   private async account(companyId: string, id: string) {
     const account = await this.prisma.companyBankAccount.findFirst({ where: { id, companyId }, select: { id: true, glAccountId: true, shopId: true, bankName: true, accountNumber: true } });
@@ -369,7 +487,11 @@ export class BankReconciliationService {
   private async line(companyId: string, transactionId: string) {
     const row = await this.prisma.bankTransaction.findFirst({
       where: { id: transactionId, companyId },
-      include: { bankAccount: { select: { glAccountId: true, shopId: true } }, matches: { orderBy: { createdAt: 'asc' }, include: { glEntry: { select: entrySelect } } } },
+      include: {
+        bankAccount: { select: { glAccountId: true, shopId: true } },
+        rule: { select: ruleSelect },
+        matches: { orderBy: { createdAt: 'asc' }, include: { glEntry: { select: entrySelect } } },
+      },
     });
     if (!row) throw new NotFoundException('Statement line not found');
     const refs = await this.outsideReferences(row.matches.map((m) => m.glEntry));
@@ -388,7 +510,7 @@ export class BankReconciliationService {
     return new Map([...journals, ...receipts, ...payments, ...entries].filter((d) => d.reference?.trim()).map((d) => [d.id, d.reference!.trim()]));
   }
 
-  private describeLine(row: Prisma.BankTransactionGetPayload<{ include: { matches: { include: { glEntry: { select: typeof entrySelect } } } } }>, refs: References) {
+  private describeLine(row: Prisma.BankTransactionGetPayload<{ include: { rule: { select: typeof ruleSelect }; matches: { include: { glEntry: { select: typeof entrySelect } } } } }>, refs: References) {
     const amount = lineAmount(row);
     const matched = sum(row.matches.map((m) => D(m.amount)));
     return {
@@ -404,6 +526,7 @@ export class BankReconciliationService {
       status: row.status,
       matched: matched.toFixed(2),
       remaining: amount.sub(matched).toFixed(2),
+      rule: row.rule,
       matches: row.matches.map((m) => ({ id: m.id, method: m.method, amount: D(m.amount).toFixed(2), clearedOn: m.clearedOn, posting: posting(m.glEntry, refs) })),
     };
   }

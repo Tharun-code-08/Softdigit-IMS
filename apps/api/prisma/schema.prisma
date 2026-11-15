@@ -558,6 +558,7 @@ model Company {
   bankStatementImports        BankStatementImport[]
   bankTransactions            BankTransaction[]
   bankReconciliationMatches   BankReconciliationMatch[]
+  bankMatchingRules           BankMatchingRule[]
 }
 
 model TenantUsageSnapshot {
@@ -927,6 +928,7 @@ model Shop {
   @@index([gstRegistrationId])
   @@map("shops")
   bankAccounts          CompanyBankAccount[]
+  bankMatchingRules     BankMatchingRule[]
 }
 
 model StorageLocation {
@@ -6024,6 +6026,7 @@ model GlAccount {
   supplierBillItems SupplierBillItem[]
   taxTemplateItems  TaxTemplateItem[]
   tdsSections       TdsSection[]
+  bankMatchingRules BankMatchingRule[]
 
   @@unique([companyId, code])
   @@unique([companyId, templateKey])
@@ -7100,6 +7103,7 @@ model CompanyBankAccount {
   imports      BankStatementImport[]
   transactions BankTransaction[]
   matches      BankReconciliationMatch[]
+  rules        BankMatchingRule[]
 
   @@unique([companyId, accountNumber])
   @@map("company_bank_accounts")
@@ -7157,16 +7161,20 @@ model BankTransaction {
   status        BankTransactionStatus @default(UNRECONCILED)
   /// Statement order: lines are stored oldest first, so the last of a day is the day's closing line.
   seq           BigInt                @default(autoincrement())
+  /// The matching rule that recorded it as a journal or set it aside (slice 5.2b).
+  ruleId        String?               @map("rule_id") @db.Uuid
   createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   createdById   String?               @map("created_by") @db.Uuid
 
   company     Company                   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   bankAccount CompanyBankAccount        @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
   import      BankStatementImport?      @relation(fields: [importId], references: [id], onDelete: SetNull)
+  rule        BankMatchingRule?         @relation(fields: [ruleId], references: [id], onDelete: SetNull)
   matches     BankReconciliationMatch[]
 
   @@unique([bankAccountId, dedupeKey])
   @@index([companyId, bankAccountId, txnDate])
+  @@index([ruleId])
   @@map("bank_transactions")
 }
 
@@ -7205,6 +7213,57 @@ model BankReconciliationMatch {
   @@index([companyId, bankAccountId])
   @@index([bankTransactionId])
   @@map("bank_reconciliation_matches")
+}
+
+enum BankRuleSide {
+  ANY
+  IN
+  OUT
+}
+
+enum BankRuleAction {
+  /// Record the line as a bank journal against the rule's account, and match it.
+  JOURNAL
+  /// Set the line aside.
+  IGNORE
+}
+
+/// A bank rule (accounting roadmap slice 5.2b): statement lines the books will not otherwise have (charges, interest,
+/// standing transfers) recorded as bank journals, or set aside, when their words, side and amount fit. Rules run after
+/// the automatic matching, only on lines left unmatched with no posting of their amount in the books nearby.
+model BankMatchingRule {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId     String          @map("company_id") @db.Uuid
+  /// One bank account's statements; null for every bank account.
+  bankAccountId String?         @map("bank_account_id") @db.Uuid
+  name          String          @db.VarChar(100)
+  /// Lower runs first; the first rule that fits a line handles it.
+  priority      Int             @default(100)
+  isActive      Boolean         @default(true) @map("is_active")
+  side          BankRuleSide    @default(ANY)
+  /// Words or phrases (comma-separated), any of which in the line's narration or reference fits.
+  matchText     String          @map("match_text") @db.VarChar(300)
+  amountMin     Decimal?        @map("amount_min") @db.Decimal(16, 2)
+  amountMax     Decimal?        @map("amount_max") @db.Decimal(16, 2)
+  action        BankRuleAction
+  /// The account on the other side of the journal (JOURNAL rules).
+  accountId     String?         @map("account_id") @db.Uuid
+  shopId        String?         @map("shop_id") @db.Uuid
+  remarks       String?         @db.VarChar(500)
+  timesApplied  Int             @default(0) @map("times_applied")
+  lastAppliedAt DateTime?       @map("last_applied_at") @db.Timestamptz(6)
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById   String?         @map("created_by") @db.Uuid
+
+  company      Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bankAccount  CompanyBankAccount? @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  account      GlAccount?          @relation(fields: [accountId], references: [id], onDelete: NoAction)
+  shop         Shop?               @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  transactions BankTransaction[]
+
+  @@index([companyId, isActive])
+  @@map("bank_matching_rules")
 }
 
 /// A taxpayer's details as the GST portal last reported them (accounting roadmap slice 4.5c), one row per GSTIN.

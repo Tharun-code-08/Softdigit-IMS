@@ -11,6 +11,7 @@ import {
   type BankMatchMethod,
   type ReconLine,
   type ReconPosting,
+  describeRules,
   useAutoMatch,
   useBankAccounts,
   useClearedPostings,
@@ -81,7 +82,10 @@ export function BankReconciliationPage() {
     autoMatch.mutate(
       { accountId: account.id },
       {
-        onSuccess: (r) => toast.success(r.matched ? `${plural(r.matched, 'line')} matched` : 'Nothing more matches beyond doubt; match the rest from the suggestions'),
+        onSuccess: (r) => {
+          const done = [r.matched ? `${plural(r.matched, 'line')} matched` : '', describeRules(r.rules)].filter(Boolean).join('; ');
+          toast.success(done || 'Nothing more matches beyond doubt, and no rule fits; match the rest from the suggestions');
+        },
         onError: fail('Could not match'),
       },
     );
@@ -89,6 +93,12 @@ export function BankReconciliationPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Bank reconciliation" description="Match the bank's statement to the books, and see what is left">
+        <Button asChild variant="outline">
+          <Link to="/accounting/banking/rules">Bank rules</Link>
+        </Button>
+        <Button asChild variant="outline">
+          <Link to={account ? `/accounting/reports/bank-clearance?account=${account.id}` : '/accounting/reports/bank-clearance'}>Clearance summary</Link>
+        </Button>
         <Button asChild variant="outline">
           <Link to="/accounting/banking">Bank accounts and statements</Link>
         </Button>
@@ -320,6 +330,7 @@ function Lines({ account, canEdit }: { account: BankAccount; canEdit: boolean })
                             {plural(line.matches.length, 'posting')}, {METHOD_LABEL[line.matches[0].method]}
                           </div>
                         ) : null}
+                        {line.rule ? <div className="text-muted-foreground">by the rule “{line.rule.name}”</div> : null}
                       </td>
                       <td className="py-1.5 text-right">
                         <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpenId(open ? null : line.id)}>

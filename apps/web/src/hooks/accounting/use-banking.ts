@@ -87,7 +87,10 @@ export type StatementPreview = {
   trial: { transactions: number; skipped: number; problems: string[]; from: string | null; to: string | null } | null;
 };
 
-export type StatementImportResult = { import: StatementImport; imported: number; duplicates: number; skipped: number; autoMatched: number };
+/** What the bank rules did on a run (5.2b). */
+export type RulesOutcome = { journals: number; ignored: number; needsApproval: number; skipped: number; failed: number };
+
+export type StatementImportResult = { import: StatementImport; imported: number; duplicates: number; skipped: number; autoMatched: number; rules: RulesOutcome | null };
 
 const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
 
@@ -202,6 +205,8 @@ export type ReconLine = {
   status: BankLineStatus;
   matched: string;
   remaining: string;
+  /** The bank rule that recorded it as a journal or set it aside. */
+  rule: { id: string; name: string } | null;
   matches: ReconMatch[];
 };
 
@@ -266,7 +271,8 @@ export function useClearedPostings(accountId: string | null) {
   });
 }
 
-export const useAutoMatch = () => useBankMutation(async ({ accountId }: { accountId: string }) => unwrap<{ matched: number }>(await api.post(`${RECON}/accounts/${accountId}/auto-match`, {})));
+export const useAutoMatch = () =>
+  useBankMutation(async ({ accountId }: { accountId: string }) => unwrap<{ matched: number; rules: RulesOutcome }>(await api.post(`${RECON}/accounts/${accountId}/auto-match`, {})));
 export const useMatchLine = () =>
   useBankMutation(async ({ lineId, glEntryIds }: { lineId: string; glEntryIds: string[] }) => unwrap<ReconLine>(await api.post(`${RECON}/lines/${lineId}/match`, { glEntryIds })));
 export const useUnmatchLine = () => useBankMutation(async ({ lineId }: { lineId: string }) => unwrap<ReconLine>(await api.post(`${RECON}/lines/${lineId}/unmatch`, {})));
@@ -284,3 +290,110 @@ export const useClearPostings = () =>
   );
 export const useUnclearPostings = () =>
   useBankMutation(async ({ accountId, glEntryIds }: { accountId: string; glEntryIds: string[] }) => unwrap<{ uncleared: number }>(await api.post(`${RECON}/accounts/${accountId}/unclear`, { glEntryIds })));
+
+/** What the bank rules did, in words ("2 recorded as journals, 1 set aside"); empty when they did nothing. */
+export function describeRules(rules: RulesOutcome | null | undefined): string {
+  if (!rules) return '';
+  const parts = [
+    rules.journals ? `${rules.journals} recorded as journal${rules.journals === 1 ? '' : 's'} by rules` : '',
+    rules.ignored ? `${rules.ignored} set aside by rules` : '',
+    rules.needsApproval ? `${rules.needsApproval} left for you (the journal would need approval)` : '',
+    rules.skipped ? `${rules.skipped} left for you (the books may already hold ${rules.skipped === 1 ? 'it' : 'them'})` : '',
+    rules.failed ? `${rules.failed} a rule could not record` : '',
+  ].filter(Boolean);
+  return parts.join('; ');
+}
+
+// ------------------------------------------------------------------ bank rules and clearance summary (5.2b)
+
+export type BankRuleSide = 'ANY' | 'IN' | 'OUT';
+export type BankRuleAction = 'JOURNAL' | 'IGNORE';
+
+export type BankRule = {
+  id: string;
+  name: string;
+  bankAccountId: string | null;
+  bankAccount: { id: string; bankName: string; accountNumber: string } | null;
+  priority: number;
+  isActive: boolean;
+  side: BankRuleSide;
+  matchText: string;
+  amountMin: string | null;
+  amountMax: string | null;
+  action: BankRuleAction;
+  accountId: string | null;
+  account: { id: string; code: string; name: string } | null;
+  shopId: string | null;
+  shop: { id: string; shopName: string } | null;
+  remarks: string | null;
+  timesApplied: number;
+  lastAppliedAt: string | null;
+  createdAt: string;
+};
+
+export type BankRuleConditionsInput = { bankAccountId?: string | null; side?: BankRuleSide; matchText: string; amountMin?: number | null; amountMax?: number | null };
+export type BankRuleInput = BankRuleConditionsInput & {
+  name: string;
+  priority?: number;
+  isActive?: boolean;
+  action: BankRuleAction;
+  accountId?: string | null;
+  shopId?: string | null;
+  remarks?: string | null;
+};
+export type BankRulePreview = { count: number; lines: { id: string; bankAccountId: string; txnDate: string; description: string; reference: string | null; side: 'IN' | 'OUT'; amount: string }[] };
+
+const RULES = '/accounting/bank-rules';
+
+export function useBankRules() {
+  const tenant = useTenant();
+  return useQuery({ queryKey: [...bankKey(tenant), 'rules'], queryFn: async () => unwrap<BankRule[]>(await api.get(RULES)) });
+}
+
+export const useCreateBankRule = () => useBankMutation(async (input: BankRuleInput) => unwrap<BankRule>(await api.post(RULES, input)));
+export const useUpdateBankRule = () => useBankMutation(async ({ id, ...input }: { id: string } & Partial<BankRuleInput>) => unwrap<BankRule>(await api.patch(`${RULES}/${id}`, input)));
+export const useDeleteBankRule = () => useBankMutation(async ({ id }: { id: string }) => unwrap<{ deleted: boolean }>(await api.delete(`${RULES}/${id}`)));
+
+/** The statement lines still to reconcile that a rule would handle now. */
+export function usePreviewBankRule() {
+  return useMutation({ mutationFn: async (input: BankRuleConditionsInput) => unwrap<BankRulePreview>(await api.post(`${RULES}/preview`, input)) });
+}
+
+export type ClearanceStatus = 'ALL' | 'CLEARED' | 'UNCLEARED';
+export type ClearanceFilters = { from?: string; to?: string; status?: ClearanceStatus };
+export type ClearanceRow = ReconPosting & { against: string | null; clearedOn: string | null; method: BankMatchMethod | null; daysToClear: number | null };
+type ClearanceTotal = { count: number; amount: string };
+export type BankClearance = {
+  bankAccount: { id: string; bankName: string; accountNumber: string };
+  period: { from: string; to: string };
+  status: ClearanceStatus;
+  rows: ClearanceRow[];
+  totals: { count: number; clearedIn: ClearanceTotal; clearedOut: ClearanceTotal; unclearedIn: ClearanceTotal; unclearedOut: ClearanceTotal };
+  truncated: boolean;
+};
+
+const clearanceParams = (filters: ClearanceFilters) => ({
+  ...(filters.from ? { from: filters.from } : {}),
+  ...(filters.to ? { to: filters.to } : {}),
+  ...(filters.status && filters.status !== 'ALL' ? { status: filters.status } : {}),
+});
+
+export function useBankClearance(accountId: string | null, filters: ClearanceFilters) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...reconKey(tenant), 'clearance', accountId, filters],
+    queryFn: async () => unwrap<BankClearance>(await api.get(`${RECON}/accounts/${accountId}/clearance`, { params: clearanceParams(filters) })),
+    enabled: Boolean(accountId),
+  });
+}
+
+/** Downloads the clearance summary as CSV. */
+export async function downloadBankClearanceCsv(accountId: string, filters: ClearanceFilters, period: { from: string; to: string }) {
+  const res = await api.get(`${RECON}/accounts/${accountId}/clearance/csv`, { params: clearanceParams(filters), responseType: 'blob' });
+  const url = URL.createObjectURL(res.data as Blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `bank-clearance-${period.from}-to-${period.to}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}

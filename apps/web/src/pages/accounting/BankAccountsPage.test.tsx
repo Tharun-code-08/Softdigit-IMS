@@ -64,6 +64,7 @@ vi.mock('@/hooks/accounting/use-banking', async () => {
   return {
     BANK_ACCOUNT_KINDS: actual.BANK_ACCOUNT_KINDS,
     STATEMENT_FIELDS: actual.STATEMENT_FIELDS,
+    describeRules: actual.describeRules,
     useBankAccounts: () => ({ data: accounts, isLoading: false }),
     useBankTransactions: () => ({
       data: { rows: [{ id: 't1', txnDate: '2026-11-01T00:00:00.000Z', valueDate: null, description: 'UPI-ACME TRADERS PAYMENT FOR INV-00012', reference: '0000412345678901', deposit: '25000', withdrawal: '0', balance: '35000', status: 'UNRECONCILED' }], totals: { count: 1, deposits: '25000.00', withdrawals: '0.00' } },
