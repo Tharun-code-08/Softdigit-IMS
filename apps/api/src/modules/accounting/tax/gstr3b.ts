@@ -1,0 +1,168 @@
+import { Prisma } from '@prisma/client';
+import type { RegisterDocument, RegisterLine } from './gst-registers';
+
+const ZERO = new Prisma.Decimal(0);
+const money = (v: Prisma.Decimal) => v.toFixed(2);
+
+type Amounts = { taxable: Prisma.Decimal; igst: Prisma.Decimal; cgst: Prisma.Decimal; sgst: Prisma.Decimal; cess: Prisma.Decimal };
+const zero = (): Amounts => ({ taxable: ZERO, igst: ZERO, cgst: ZERO, sgst: ZERO, cess: ZERO });
+const addTo = (into: Amounts, line: RegisterLine | Amounts, sign = 1, withTaxable = true) => {
+  if (withTaxable) into.taxable = into.taxable.add(line.taxable.mul(sign));
+  into.igst = into.igst.add(line.igst.mul(sign));
+  into.cgst = into.cgst.add(line.cgst.mul(sign));
+  into.sgst = into.sgst.add(line.sgst.mul(sign));
+  into.cess = into.cess.add(line.cess.mul(sign));
+};
+const minus = (a: Amounts, b: Amounts): Amounts => ({ taxable: a.taxable.sub(b.taxable), igst: a.igst.sub(b.igst), cgst: a.cgst.sub(b.cgst), sgst: a.sgst.sub(b.sgst), cess: a.cess.sub(b.cess) });
+
+export type Gstr3bAmounts = { taxable: string; igst: string; cgst: string; sgst: string; cess: string };
+const fixed = (a: Amounts): Gstr3bAmounts => ({ taxable: money(a.taxable), igst: money(a.igst), cgst: money(a.cgst), sgst: money(a.sgst), cess: money(a.cess) });
+
+export type Gstr3b = {
+  /** 3.1: outward supplies, and inward supplies on which tax is paid under reverse charge. */
+  outward: { taxable: Gstr3bAmounts; zeroRated: Gstr3bAmounts; nilExempt: Gstr3bAmounts; reverseCharge: Gstr3bAmounts; nonGst: Gstr3bAmounts };
+  /** 3.2: of 3.1(a), inter-state supplies to unregistered persons, by place of supply. */
+  interStateUnregistered: { placeOfSupply: string; taxable: string; igst: string }[];
+  /** 4: input tax credit available, reversed, and net (taxable values are not part of table 4). */
+  itc: {
+    importGoods: Gstr3bAmounts;
+    importServices: Gstr3bAmounts;
+    reverseCharge: Gstr3bAmounts;
+    isd: Gstr3bAmounts;
+    others: Gstr3bAmounts;
+    available: Gstr3bAmounts;
+    /** 4(B)(1): credit that may not be taken (section 17(5) blocked credit). */
+    reversedRules: Gstr3bAmounts;
+    reversedOthers: Gstr3bAmounts;
+    net: Gstr3bAmounts;
+  };
+  /** 5: exempt, nil-rated and non-GST inward supplies (0% purchases), inter- and intra-state. */
+  inwardExempt: { interState: string; intraState: string };
+  /** Tax to pay in cash on reverse charge supplies (it cannot be paid from credit). */
+  reverseChargeCash: Gstr3bAmounts;
+};
+
+/**
+ * GSTR-3B from a period's sales and purchase documents (the register documents, signed: notes and returns reduce).
+ * Outward taxable supplies are the taxed sales lines; 0% sales lines are nil-rated (3.1(c)); purchases under reverse
+ * charge are 3.1(d), and their tax is credit (4(A)(3)). Other purchases' tax is credit (4(A)(5)); tax on lines credit
+ * may not be taken on is reversed (4(B)(1)). Zero-rated, non-GST, imports and ISD credit are not kept and stay at zero.
+ */
+export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocument[]): Gstr3b {
+  const taxableOut = zero();
+  const nilOut = zero();
+  const interUnreg = new Map<string, Amounts>();
+  for (const doc of sales) {
+    for (const line of doc.lines) {
+      if (line.rate.lte(0)) {
+        nilOut.taxable = nilOut.taxable.add(line.taxable.mul(doc.sign));
+        continue;
+      }
+      addTo(taxableOut, line, doc.sign);
+      if (!doc.partyGstin && doc.interState) {
+        const key = doc.placeOfSupply ?? '';
+        const row = interUnreg.get(key) ?? zero();
+        addTo(row, line, doc.sign);
+        interUnreg.set(key, row);
+      }
+    }
+  }
+
+  const rcmInward = zero();
+  const rcmItc = zero();
+  const otherItc = zero();
+  const blocked = zero();
+  let exemptInter = ZERO;
+  let exemptIntra = ZERO;
+  for (const doc of purchases) {
+    for (const line of doc.lines) {
+      if (line.rate.lte(0)) {
+        if (doc.interState) exemptInter = exemptInter.add(line.taxable.mul(doc.sign));
+        else exemptIntra = exemptIntra.add(line.taxable.mul(doc.sign));
+        continue;
+      }
+      if (doc.reverseCharge) {
+        addTo(rcmInward, line, doc.sign);
+        addTo(rcmItc, line, doc.sign, false);
+      } else {
+        addTo(otherItc, line, doc.sign, false);
+      }
+      if (line.itcEligible === false) addTo(blocked, line, doc.sign, false);
+    }
+  }
+  const available = zero();
+  addTo(available, rcmItc, 1, false);
+  addTo(available, otherItc, 1, false);
+  const none = fixed(zero());
+  return {
+    outward: { taxable: fixed(taxableOut), zeroRated: none, nilExempt: fixed(nilOut), reverseCharge: fixed(rcmInward), nonGst: none },
+    interStateUnregistered: [...interUnreg.entries()]
+      .filter(([, a]) => !a.taxable.eq(0) || !a.igst.eq(0))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([placeOfSupply, a]) => ({ placeOfSupply, taxable: money(a.taxable), igst: money(a.igst) })),
+    itc: {
+      importGoods: none,
+      importServices: none,
+      reverseCharge: fixed(rcmItc),
+      isd: none,
+      others: fixed(otherItc),
+      available: fixed(available),
+      reversedRules: fixed(blocked),
+      reversedOthers: none,
+      net: fixed(minus(available, blocked)),
+    },
+    inwardExempt: { interState: money(exemptInter), intraState: money(exemptIntra) },
+    reverseChargeCash: { ...fixed(rcmInward), taxable: money(ZERO) },
+  };
+}
+
+/**
+ * GSTR-3B in the GST portal's JSON: `ret_period` is MMYYYY; sup_details (3.1), inter_sup (3.2), itc_elg (4) and
+ * inward_sup (5). Amounts are rupees to the paisa.
+ */
+export function gstr3bJson(model: Gstr3b, gstin: string, period: string): Record<string, unknown> {
+  const n = (v: string) => Number(v);
+  const all = (a: Gstr3bAmounts) => ({ txval: n(a.taxable), iamt: n(a.igst), camt: n(a.cgst), samt: n(a.sgst), csamt: n(a.cess) });
+  const tax = (a: Gstr3bAmounts) => ({ iamt: n(a.igst), camt: n(a.cgst), samt: n(a.sgst), csamt: n(a.cess) });
+  const none = { iamt: 0, camt: 0, samt: 0, csamt: 0 };
+  return {
+    gstin,
+    ret_period: period,
+    sup_details: {
+      osup_det: all(model.outward.taxable),
+      osup_zero: { txval: n(model.outward.zeroRated.taxable), iamt: n(model.outward.zeroRated.igst), csamt: n(model.outward.zeroRated.cess) },
+      osup_nil_exmp: { txval: n(model.outward.nilExempt.taxable) },
+      isup_rev: all(model.outward.reverseCharge),
+      osup_nongst: { txval: n(model.outward.nonGst.taxable) },
+    },
+    inter_sup: {
+      unreg_details: model.interStateUnregistered.map((r) => ({ pos: r.placeOfSupply, txval: n(r.taxable), iamt: n(r.igst) })),
+      comp_details: [],
+      uin_details: [],
+    },
+    itc_elg: {
+      itc_avl: [
+        { ty: 'IMPG', ...tax(model.itc.importGoods) },
+        { ty: 'IMPS', ...tax(model.itc.importServices) },
+        { ty: 'ISRC', ...tax(model.itc.reverseCharge) },
+        { ty: 'ISD', ...tax(model.itc.isd) },
+        { ty: 'OTH', ...tax(model.itc.others) },
+      ],
+      itc_rev: [
+        { ty: 'RUL', ...tax(model.itc.reversedRules) },
+        { ty: 'OTH', ...tax(model.itc.reversedOthers) },
+      ],
+      itc_net: tax(model.itc.net),
+      itc_inelg: [
+        { ty: 'RUL', ...none },
+        { ty: 'OTH', ...none },
+      ],
+    },
+    inward_sup: {
+      isup_details: [
+        { ty: 'GST', inter: n(model.inwardExempt.interState), intra: n(model.inwardExempt.intraState) },
+        { ty: 'NONGST', inter: 0, intra: 0 },
+      ],
+    },
+  };
+}

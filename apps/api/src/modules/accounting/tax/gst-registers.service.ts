@@ -17,6 +17,7 @@ import {
   salesOrderLine,
 } from './gst-registers';
 import { buildGstr1, gstr1Json, type IssuedDocument } from './gstr1';
+import { buildGstr3b, gstr3bJson } from './gstr3b';
 
 const D = (v: Prisma.Decimal.Value | null | undefined) => new Prisma.Decimal(v ?? 0);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -25,6 +26,7 @@ const MAX_ROWS = 5000;
 
 export type GstRegisterQuery = { from?: string; to?: string; registrationId?: string; shopId?: string };
 export type RegisterView = 'documents' | 'items';
+export type ReturnMonthQuery = { month: string; registrationId?: string; shopId?: string };
 
 type ShopInfo = { gstin: string | null; stateCode: string | null };
 
@@ -66,7 +68,8 @@ const validGstin = (taxId: string | null | undefined) => {
 /**
  * GST registers (accounting roadmap slice 4.4a): the sales register (invoices, debit notes and credit notes) and the
  * purchase register (supplier bills and returns to suppliers), document by document or line by line, and the HSN
- * summary of outward or inward supplies. A month to date by default; one GSTIN (its shops) or one shop if asked.
+ * summary of outward or inward supplies; GSTR-1 (4.4b) and GSTR-3B (4.4c) from the same documents. A month to date by
+ * default; one GSTIN (its shops) or one shop if asked.
  */
 @Injectable()
 export class GstRegistersService {
@@ -116,19 +119,38 @@ export class GstRegistersService {
   }
 
   /** GSTR-1 for one GSTIN and month in the GST portal's JSON. GSTR-1 is filed per GSTIN, so the scope must have exactly one. */
-  async gstr1Json(companyId: string, query: { month: string; registrationId?: string; shopId?: string }) {
+  async gstr1Json(companyId: string, query: ReturnMonthQuery) {
+    const { scope, gstin, fp } = await this.returnScope(companyId, query, 'GSTR-1');
+    const report = await this.gstr1(companyId, scope);
+    return { filename: `GSTR1_${gstin}_${fp}.json`, content: JSON.stringify(gstr1Json(report, gstin, fp), null, 2) };
+  }
+
+  /**
+   * GSTR-3B for the period (this month to date by default): outward and reverse charge supplies, inter-state supplies
+   * to unregistered persons, input tax credit, and exempt inward supplies; with the GSTIN when the scope has one.
+   */
+  async gstr3b(companyId: string, query: GstRegisterQuery) {
+    const [sales, purchases, gstins] = await Promise.all([this.sales(companyId, query), this.purchases(companyId, query), this.gstins(companyId, query)]);
+    return { period: sales.period, gstin: gstins.length === 1 ? gstins[0] : null, gstins, ...buildGstr3b(sales.docs, purchases.docs) };
+  }
+
+  /** GSTR-3B for one GSTIN and month in the GST portal's JSON. */
+  async gstr3bJson(companyId: string, query: ReturnMonthQuery) {
+    const { scope, gstin, fp } = await this.returnScope(companyId, query, 'GSTR-3B');
+    const report = await this.gstr3b(companyId, scope);
+    return { filename: `GSTR3B_${gstin}_${fp}.json`, content: JSON.stringify(gstr3bJson(report, gstin, fp), null, 2) };
+  }
+
+  /** A return's month (YYYY-MM) as a period, and the one GSTIN it is filed under (returns are filed per GSTIN). */
+  private async returnScope(companyId: string, query: ReturnMonthQuery, returnName: string) {
     const match = /^(\d{4})-(\d{2})$/.exec(query.month);
     if (!match || Number(match[2]) < 1 || Number(match[2]) > 12) throw new BadRequestException('The month is YYYY-MM');
     const [year, month] = [Number(match[1]), Number(match[2])];
-    const from = iso(new Date(Date.UTC(year, month - 1, 1)));
-    const to = iso(new Date(Date.UTC(year, month, 0)));
-    const scope = { from, to, registrationId: query.registrationId, shopId: query.shopId };
+    const scope = { from: iso(new Date(Date.UTC(year, month - 1, 1))), to: iso(new Date(Date.UTC(year, month, 0))), registrationId: query.registrationId, shopId: query.shopId };
     const gstins = await this.gstins(companyId, scope);
-    if (gstins.length === 0) throw new BadRequestException('These shops have no GSTIN to file GSTR-1 under');
-    if (gstins.length > 1) throw new BadRequestException('GSTR-1 is filed per GSTIN: choose one');
-    const report = await this.gstr1(companyId, scope);
-    const fp = `${match[2]}${match[1]}`;
-    return { filename: `GSTR1_${gstins[0]}_${fp}.json`, content: JSON.stringify(gstr1Json(report, gstins[0], fp), null, 2) };
+    if (gstins.length === 0) throw new BadRequestException(`These shops have no GSTIN to file ${returnName} under`);
+    if (gstins.length > 1) throw new BadRequestException(`${returnName} is filed per GSTIN: choose one`);
+    return { scope, gstin: gstins[0], fp: `${match[2]}${match[1]}` };
   }
 
   // ---------------------------------------------------------------- loading

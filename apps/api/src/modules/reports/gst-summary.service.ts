@@ -80,6 +80,8 @@ export class GstSummaryService {
         invoiceNumber: true,
         taxAmount: true,
         customer: { select: { taxId: true } },
+        // The invoice's own lines (invoices keep them since slice 2.4b); else its sales order's (POS sales, older invoices).
+        items: { select: { hsnCode: true, quantity: true, gstRate: true, taxableValue: true, cgstAmount: true, sgstAmount: true, igstAmount: true, cessAmount: true } },
         salesOrder: {
           select: {
             items: {
@@ -114,7 +116,19 @@ export class GstSummaryService {
     let b2bCount = 0;
 
     for (const invoice of invoices) {
-      const lines = invoice.salesOrder?.items ?? [];
+      const lines = invoice.items.length
+        ? invoice.items.map((line) => ({
+            tax: { taxable: Number(line.taxableValue), cgst: Number(line.cgstAmount), sgst: Number(line.sgstAmount), igst: Number(line.igstAmount), cess: Number(line.cessAmount) },
+            rate: Number(line.gstRate),
+            hsn: line.hsnCode?.trim() || 'UNSPECIFIED',
+            quantity: Number(line.quantity),
+          }))
+        : (invoice.salesOrder?.items ?? []).map((line) => ({
+            tax: splitLineTax(line),
+            rate: Number(new Prisma.Decimal(line.cgstRate).add(line.sgstRate).add(line.igstRate)),
+            hsn: line.product.hsnCode?.trim() || 'UNSPECIFIED',
+            quantity: Number(line.quantity),
+          }));
       if (lines.length === 0) {
         // A manual invoice has a header total but no lines to report GST from.
         withoutLines.push(invoice.invoiceNumber);
@@ -127,17 +141,15 @@ export class GstSummaryService {
       if (isB2b) b2bCount += 1;
       let lineTax = 0;
       for (const line of lines) {
-        const t = splitLineTax(line);
+        const t = line.tax;
         // The header's tax amount is GST plus cess, so the lines' must be too.
         lineTax += t.cgst + t.sgst + t.igst + t.cess;
         add(outward, t);
         add(isB2b ? b2b : b2c, t);
-        const rate = Number(new Prisma.Decimal(line.cgstRate).add(line.sgstRate).add(line.igstRate));
-        add(byRate.get(rate) ?? byRate.set(rate, zero()).get(rate)!, t);
-        const hsn = line.product.hsnCode?.trim() || 'UNSPECIFIED';
-        const h = byHsn.get(hsn) ?? byHsn.set(hsn, { ...zero(), quantity: 0 }).get(hsn)!;
+        add(byRate.get(line.rate) ?? byRate.set(line.rate, zero()).get(line.rate)!, t);
+        const h = byHsn.get(line.hsn) ?? byHsn.set(line.hsn, { ...zero(), quantity: 0 }).get(line.hsn)!;
         add(h, t);
-        h.quantity += Number(line.quantity);
+        h.quantity += line.quantity;
       }
       const headerTax = Number(invoice.taxAmount);
       if (Math.abs(headerTax - lineTax) > 0.005) {

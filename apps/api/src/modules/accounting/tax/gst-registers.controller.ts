@@ -45,7 +45,7 @@ export class HsnSummaryQueryDto extends GstReportQueryDto {
   side?: 'outward' | 'inward';
 }
 
-export class Gstr1JsonQueryDto {
+export class ReturnMonthQueryDto {
   @ApiProperty({ example: '2026-11', description: 'The return month' })
   @Matches(/^\d{4}-\d{2}$/, { message: 'month must be YYYY-MM' })
   month!: string;
@@ -66,7 +66,7 @@ const sendCsv = (res: Response, file: { filename: string; content: string }) => 
   res.send(file.content);
 };
 
-/** GST registers, the HSN summary and GSTR-1; reading them needs accounting:report. */
+/** GST registers, the HSN summary, GSTR-1 and GSTR-3B; reading them needs accounting:report. */
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
@@ -126,8 +126,24 @@ export class GstRegistersController {
   @RequirePermission('accounting:report')
   @Get('gstr1/json')
   @ApiOperation({ summary: "GSTR-1 for one GSTIN and month in the GST portal's JSON" })
-  async gstr1Json(@CurrentUser() user: RequestUser, @Query() query: Gstr1JsonQueryDto, @Res() res: Response) {
+  async gstr1Json(@CurrentUser() user: RequestUser, @Query() query: ReturnMonthQueryDto, @Res() res: Response) {
     const file = await this.registers.gstr1Json(requireCompanyId(user), query);
+    res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="${file.filename}"` });
+    res.send(file.content);
+  }
+
+  @RequirePermission('accounting:report')
+  @Get('gstr3b')
+  @ApiOperation({ summary: 'GSTR-3B: outward and reverse charge supplies, inter-state supplies to unregistered persons, input tax credit, exempt inward supplies' })
+  gstr3b(@CurrentUser() user: RequestUser, @Query() query: GstReportQueryDto) {
+    return this.registers.gstr3b(requireCompanyId(user), query);
+  }
+
+  @RequirePermission('accounting:report')
+  @Get('gstr3b/json')
+  @ApiOperation({ summary: "GSTR-3B for one GSTIN and month in the GST portal's JSON" })
+  async gstr3bJson(@CurrentUser() user: RequestUser, @Query() query: ReturnMonthQueryDto, @Res() res: Response) {
+    const file = await this.registers.gstr3bJson(requireCompanyId(user), query);
     res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="${file.filename}"` });
     res.send(file.content);
   }
