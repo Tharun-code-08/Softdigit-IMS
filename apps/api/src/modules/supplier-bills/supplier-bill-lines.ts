@@ -5,6 +5,7 @@ import { gstStateCodeFromTaxId } from '../../common/utils/gst-supply-type';
 import { roundMoney } from '../../common/utils/money';
 import { partyGstStateCode, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
+import { servicePeriod } from '../accounting/deferred/deferred-schedule';
 import { toBase } from '../accounting/fx/exchange-rates';
 import { linesInBase } from '../accounting/posting/document-fx';
 import type { AccountKey, VoucherLine } from '../accounting/posting/document-voucher.service';
@@ -30,6 +31,9 @@ export type BillLineInput = {
   hsnCode?: string;
   /** Its input tax can be claimed (default); false for blocked credit, which is charged to the line's account. */
   itcEligible?: boolean;
+  /** A service over a period (6.4b): both dates or neither; its cost is deferred and recognized over them. */
+  serviceStartDate?: string;
+  serviceEndDate?: string;
 };
 
 export type BillLineRow = {
@@ -50,6 +54,8 @@ export type BillLineRow = {
   cessAmount: Prisma.Decimal;
   lineValue: Prisma.Decimal;
   itcEligible: boolean;
+  serviceStartDate?: Date | null;
+  serviceEndDate?: Date | null;
 };
 
 export type BillTotals = { totalValue: Prisma.Decimal; taxableValue: Prisma.Decimal; totalCgst: Prisma.Decimal; totalSgst: Prisma.Decimal; totalIgst: Prisma.Decimal; totalCess: Prisma.Decimal };
@@ -209,6 +215,8 @@ export async function buildBillLines(
       ),
     );
     if (computed.quantity.lte(0)) throw new BadRequestException(`${at}: quantity must be more than zero`);
+    const service = servicePeriod(item.serviceStartDate, item.serviceEndDate, at);
+    if (service && !item.accountId) throw new BadRequestException(`${at}: a service period needs the account its cost is recognized into`);
     return {
       lineNo: index + 1,
       description,
@@ -227,6 +235,8 @@ export async function buildBillLines(
       cessAmount: computed.cessAmount,
       lineValue: reverseCharge ? computed.taxable : computed.lineValue,
       itcEligible: item.itcEligible ?? true,
+      serviceStartDate: service?.start ?? null,
+      serviceEndDate: service?.end ?? null,
     };
   });
   return { rows, totals: billTotals(rows), supplyType, supplierRegistered };
@@ -385,7 +395,12 @@ type TaxedLine = {
   cessAmount?: Prisma.Decimal;
 };
 
-type BillTaxItem = TaxedLine & { accountId: string | null; taxableValue: Prisma.Decimal };
+type BillTaxItem = TaxedLine & { accountId: string | null; taxableValue: Prisma.Decimal; serviceStartDate?: Date | null };
+
+/** What a line of a bill without a goods receipt costs: its value before GST, plus its tax when it cannot be claimed. */
+export function billLineCost(item: TaxedLine & { taxableValue: Prisma.Decimal }): Prisma.Decimal {
+  return item.itcEligible === false ? item.taxableValue.add(sumOf(itemTax(item))) : item.taxableValue;
+}
 
 type ByComponent = Record<GstComponent, Prisma.Decimal>;
 
@@ -471,7 +486,8 @@ export function billVoucherLines(bill: {
   return [
     ...bill.items
       .filter((i) => i.accountId)
-      .map((i): VoucherLine => ({ accountId: i.accountId!, shopId, amount: i.itcEligible === false ? i.taxableValue.add(sumOf(itemTax(i))) : i.taxableValue })),
+      // A service over a period waits in Deferred Expense (6.4b), recognized month by month into its own account.
+      .map((i): VoucherLine => (i.serviceStartDate ? { key: 'deferred_expense', shopId, amount: billLineCost(i) } : { accountId: i.accountId!, shopId, amount: billLineCost(i) })),
     ...inputs,
     ...owedOnReverseCharge,
     ...withheld,

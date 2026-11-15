@@ -219,6 +219,16 @@ export class SupplierBillLineDto {
   @IsOptional()
   @IsBoolean()
   itcEligible?: boolean;
+
+  @ApiPropertyOptional({ example: '2026-12-01', description: "A service over a period: its first day (with serviceEndDate). The cost waits in Deferred Expense and is recognized month by month into the line's account." })
+  @IsOptional()
+  @IsDateString()
+  serviceStartDate?: string;
+
+  @ApiPropertyOptional({ example: '2027-11-30', description: 'A service over a period: its last day (with serviceStartDate)' })
+  @IsOptional()
+  @IsDateString()
+  serviceEndDate?: string;
 }
 
 export class CreateStandaloneSupplierBillDto extends CreateSupplierBillDto {

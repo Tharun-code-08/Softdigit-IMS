@@ -29,11 +29,12 @@ export type ProcessResult = { posted: number; amount: string; failed: { document
 
 const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
 
-export function useDeferredSchedules(filter: { status?: DeferredSchedule['status'] } = {}) {
+export function useDeferredSchedules(filter: { status?: DeferredSchedule['status']; kind?: DeferredSchedule['kind'] } = {}) {
   const tenant = useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
   return useQuery({
-    queryKey: [...accountingKeys.all, 'deferred', tenant, filter.status ?? 'all'],
-    queryFn: async () => unwrap<DeferredSchedule[]>(await api.get('/accounting/deferred', { params: filter.status ? { status: filter.status } : {} })),
+    queryKey: [...accountingKeys.all, 'deferred', tenant, filter.status ?? 'all', filter.kind ?? 'all'],
+    queryFn: async () =>
+      unwrap<DeferredSchedule[]>(await api.get('/accounting/deferred', { params: { ...(filter.status ? { status: filter.status } : {}), ...(filter.kind ? { kind: filter.kind } : {}) } })),
   });
 }
 

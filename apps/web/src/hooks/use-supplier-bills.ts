@@ -73,6 +73,9 @@ export type SupplierBillLinePayload = {
   hsnCode?: string;
   /** Sent as false for blocked credit (the tax is charged to the line's account). */
   itcEligible?: boolean;
+  /** Both or neither: the cost is deferred and recognized month by month into the line's account (accounting 6.4b). */
+  serviceStartDate?: string;
+  serviceEndDate?: string;
 };
 
 export type CreateStandaloneBillPayload = Omit<CreateSupplierBillPayload, 'lines'> & {

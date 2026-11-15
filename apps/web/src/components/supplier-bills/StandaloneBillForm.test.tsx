@@ -81,6 +81,20 @@ describe('StandaloneBillForm', () => {
     );
   });
 
+  it('sends a service period on a line, so its cost is deferred, once both dates are given', () => {
+    render(<StandaloneBillForm defaultShopId="s-1" />);
+    fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
+    fireEvent.change(screen.getByLabelText('Line 1 description'), { target: { value: 'Annual licence' } });
+    fireEvent.change(screen.getByLabelText('Line 1 price'), { target: { value: '12000' } });
+    fireEvent.change(screen.getByLabelText('Line 1 account'), { target: { value: 'rent' } });
+    fireEvent.change(screen.getByLabelText('Line 1 service start'), { target: { value: '2026-12-01' } });
+    expect(screen.getByText("Give each service period's start and end")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create bill' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Line 1 service end'), { target: { value: '2027-11-30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create bill' }));
+    expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ items: [expect.objectContaining({ serviceStartDate: '2026-12-01', serviceEndDate: '2027-11-30' })] }), expect.anything());
+  });
+
   it('sends a foreign currency and its rate, and says what an import means', () => {
     render(<StandaloneBillForm defaultShopId="s-1" />);
     fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });

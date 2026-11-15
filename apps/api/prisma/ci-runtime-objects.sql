@@ -289,10 +289,10 @@ DROP TRIGGER IF EXISTS supplier_bill_header_posted_guard ON supplier_bill_header
 CREATE TRIGGER supplier_bill_header_posted_guard BEFORE UPDATE OR DELETE ON supplier_bill_header FOR EACH ROW
   EXECUTE FUNCTION posted_document_guard('SUPPLIER_BILL', '{supplier_id,shop_id,bill_date,goods_receipt_id,total_value,taxable_value,total_cgst,total_sgst,total_igst,total_cess,tax_template_id,variance_amount,reverse_charge,tds_section_id,tds_amount,tds_advance_base,currency,fx_rate_used}');
 
--- (latest: 20261120100000_purchase_gst)
+-- (latest: 20261208100000_deferred_expense)
 DROP TRIGGER IF EXISTS supplier_bill_items_posted_guard ON supplier_bill_items;
 CREATE TRIGGER supplier_bill_items_posted_guard BEFORE UPDATE OR DELETE ON supplier_bill_items FOR EACH ROW
-  EXECUTE FUNCTION posted_document_guard('SUPPLIER_BILL', '{bill_header_id,account_id,taxable_value,cgst_amount,sgst_amount,igst_amount,cess_amount,line_value,itc_eligible}', 'bill_header_id');
+  EXECUTE FUNCTION posted_document_guard('SUPPLIER_BILL', '{bill_header_id,account_id,taxable_value,cgst_amount,sgst_amount,igst_amount,cess_amount,line_value,itc_eligible,service_start_date,service_end_date}', 'bill_header_id');
 
 -- (latest: 20261205100000_foreign_currency_purchases)
 DROP TRIGGER IF EXISTS supplier_payments_posted_guard ON supplier_payments;

@@ -3515,6 +3515,9 @@ model SupplierBillItem {
   lineValue    Decimal @map("line_value") @db.Decimal(14, 2)
   /// Its input tax can be claimed; when not (blocked credit), the tax is part of the line's cost.
   itcEligible  Boolean @default(true) @map("itc_eligible")
+  /// A service over a period (6.4b): its cost waits in Deferred Expense and is recognized month by month into the line's account.
+  serviceStartDate DateTime? @map("service_start_date") @db.Date
+  serviceEndDate   DateTime? @map("service_end_date") @db.Date
   /// The goods-receipt line it bills (a bill from a receipt): a return of those goods takes its price and GST.
   grItemId     String? @map("gr_item_id") @db.Uuid
 
