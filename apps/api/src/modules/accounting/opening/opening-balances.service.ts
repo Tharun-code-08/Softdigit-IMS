@@ -270,7 +270,7 @@ export class OpeningBalancesService {
         ORDER BY s.shop_name, p.product_code
         LIMIT 500`),
       db.$queryRaw<{ shop_id: string; customer_id: string; name: string; open: Prisma.Decimal; n: bigint }[]>(Prisma.sql`
-        SELECT i.shop_id, i.customer_id, c.customer_name AS name, sum(i.total_value - i.paid_value - i.credited_value) AS open, count(*)::bigint AS n
+        SELECT i.shop_id, i.customer_id, c.customer_name AS name, sum(round(i.total_value * coalesce(i.fx_rate_used, 1), 2) - round((i.paid_value + i.credited_value) * coalesce(i.fx_rate_used, 1), 2)) AS open, count(*)::bigint AS n
         FROM invoice_header i JOIN shops s ON s.id = i.shop_id JOIN customers c ON c.id = i.customer_id
         WHERE s.company_id = ${companyId}::uuid AND i.status IN ('ISSUED', 'PARTIALLY_PAID')
           AND i.total_value - i.paid_value - i.credited_value <> 0

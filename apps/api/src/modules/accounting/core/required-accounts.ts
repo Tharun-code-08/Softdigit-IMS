@@ -10,6 +10,8 @@ import { flattenChartTemplate } from '../chart/templates/chart-template';
  */
 export const REQUIRED_ACCOUNT_KEYS = [
   'debtors',
+  // Realized exchange gain or loss on receipts for foreign-currency invoices (6.1b).
+  'exchange_gain_loss',
   'creditors',
   'cash',
   'stock_in_hand',

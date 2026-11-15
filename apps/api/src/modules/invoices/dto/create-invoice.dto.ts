@@ -90,6 +90,18 @@ export class CreateInvoiceDto {
   @IsUUID()
   salesOrderId?: string;
 
+  @ApiPropertyOptional({ example: 'USD', description: "The invoice's currency (defaults to the sales order's, else the base currency)" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(3)
+  currency?: string;
+
+  @ApiPropertyOptional({ example: 83.25, description: "A foreign-currency invoice's rate to the base currency (defaults to the company rate on its date)" })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 8 })
+  @Min(0.00000001)
+  exchangeRate?: number;
+
   @ApiProperty()
   @IsUUID()
   customerId!: string;

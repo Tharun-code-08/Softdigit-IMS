@@ -105,7 +105,7 @@ export class DocumentTermsService {
   async customerBalance(tx: Prisma.TransactionClient, companyId: string, customerId: string): Promise<Prisma.Decimal> {
     const [row] = await tx.$queryRaw<{ invoices: Prisma.Decimal | null; credits: Prisma.Decimal | null; advances: Prisma.Decimal | null }[]>(Prisma.sql`
       SELECT
-        (SELECT sum(i.total_value - i.paid_value - i.credited_value) FROM invoice_header i JOIN shops s ON s.id = i.shop_id
+        (SELECT sum(round(i.total_value * coalesce(i.fx_rate_used, 1), 2) - round((i.paid_value + i.credited_value) * coalesce(i.fx_rate_used, 1), 2)) FROM invoice_header i JOIN shops s ON s.id = i.shop_id
           WHERE s.company_id = ${companyId}::uuid AND i.customer_id = ${customerId}::uuid AND i.status::text NOT IN ('DRAFT', 'VOID')) AS invoices,
         (SELECT sum(cn.amount - cn.applied_amount) FROM credit_notes cn JOIN shops s ON s.id = cn.shop_id
           WHERE s.company_id = ${companyId}::uuid AND cn.customer_id = ${customerId}::uuid AND cn.status::text <> 'VOID') AS credits,

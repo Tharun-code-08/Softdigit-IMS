@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, InvoiceKind, InvoiceStatus, Prisma } from '@prisma/client';
+import { baseCurrencyFor } from '../../../common/utils/base-currency';
+import { baseCurrencyInvoiceWhere, isForeignDocument } from '../posting/document-fx';
 import type { RequestUser } from '../../../common/types/request-user';
 import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../../common/utils/business-date';
 import { invoiceOpenBalance } from '../../../common/utils/invoice-balance';
@@ -47,7 +49,8 @@ export class LateFeesService {
     if (shopId) assertShopScope(user, shopId);
     const [settings, today] = await Promise.all([this.settings(companyId), this.today(companyId)]);
     const invoices = await this.prisma.invoiceHeader.findMany({
-      where: { shop: { companyId }, shopId, kind: InvoiceKind.INVOICE, status: { in: OPEN }, dueDate: { lt: today } },
+      // Foreign-currency invoices are left out: the fee is a base-currency debit note.
+      where: { shop: { companyId }, shopId, kind: InvoiceKind.INVOICE, status: { in: OPEN }, dueDate: { lt: today }, ...baseCurrencyInvoiceWhere(await baseCurrencyFor(this.prisma, companyId)) },
       orderBy: [{ dueDate: 'asc' }, { invoiceNumber: 'asc' }],
       take: MAX_PREVIEW,
       include: { customer: { select: { customerName: true } }, ...lastCharge },
@@ -127,6 +130,7 @@ export class LateFeesService {
 
   private async chargeOne(user: RequestUser, companyId: string, settings: Settings, today: Date, invoiceId: string): Promise<LateFeeResult> {
     const invoice = await this.prisma.invoiceHeader.findFirst({ where: { id: invoiceId, shop: { companyId } }, include: lastCharge });
+    if (invoice && isForeignDocument(invoice, await baseCurrencyFor(this.prisma, companyId))) throw new BadRequestException(`Invoice ${invoice.invoiceNumber} is in ${invoice.currency}; late fees are charged on base-currency invoices only`);
     if (!invoice) throw new NotFoundException('Invoice not found');
     assertShopScope(user, invoice.shopId);
     const skip = (detail: string): LateFeeResult => ({ invoiceId, invoiceNumber: invoice.invoiceNumber, status: 'SKIPPED', detail });

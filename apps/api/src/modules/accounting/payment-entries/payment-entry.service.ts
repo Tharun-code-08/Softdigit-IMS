@@ -11,6 +11,8 @@ import {
   Prisma,
   SupplierBillStatus,
 } from '@prisma/client';
+import { baseCurrencyFor } from '../../../common/utils/base-currency';
+import { assertBaseCurrencyInvoice, baseCurrencyInvoiceWhere } from '../posting/document-fx';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type { RequestUser } from '../../../common/types/request-user';
 import { OutboxService } from '../../../common/event-platform/outbox.service';
@@ -101,7 +103,8 @@ export class PaymentEntryService {
       paymentType === PaymentEntryType.RECEIVE
         ? (
             await this.prisma.invoiceHeader.findMany({
-              where: { customerId: partyId, shop: { companyId }, status: { in: [InvoiceStatus.ISSUED, InvoiceStatus.PARTIALLY_PAID] } },
+              // Payment entries are in the base currency: foreign-currency invoices are settled by receipts on them.
+              where: { customerId: partyId, shop: { companyId }, status: { in: [InvoiceStatus.ISSUED, InvoiceStatus.PARTIALLY_PAID] }, ...baseCurrencyInvoiceWhere(await baseCurrencyFor(this.prisma, companyId)) },
               orderBy: [{ invoiceDate: 'asc' }, { createdAt: 'asc' }],
               select: { id: true, invoiceNumber: true, invoiceDate: true, dueDate: true, shopId: true, totalValue: true, paidValue: true, creditedValue: true },
             })
@@ -473,6 +476,7 @@ export class PaymentEntryService {
       if (row.customerId !== partyId) throw new BadRequestException(`Invoice ${row.invoiceNumber} is another customer's`);
       if (user) assertShopScope(user, row.shopId);
       if (row.status === InvoiceStatus.VOID || row.status === InvoiceStatus.DRAFT) throw new BadRequestException(`Invoice ${row.invoiceNumber} is ${row.status.toLowerCase()}`);
+      await assertBaseCurrencyInvoice(tx, row, 'A payment entry');
       const open = invoiceOpenBalance(row);
       if (r.amount.gt(open)) throw new BadRequestException(`Invoice ${row.invoiceNumber} has ${open.toFixed(2)} left to pay`);
       return { kind: 'invoice' as const, row };

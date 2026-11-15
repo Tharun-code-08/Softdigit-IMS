@@ -4,7 +4,10 @@ import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { asMoney, assertNonNegativeMoney, roundMoney } from '../../common/utils/money';
-import { baseCurrencyForShop } from '../../common/utils/base-currency';
+import { baseCurrencyForShop, normalizeCurrencyCode } from '../../common/utils/base-currency';
+import { toBase } from '../accounting/fx/exchange-rates';
+import { rateFor } from '../accounting/fx/rate-for';
+import { documentRate, linesInBase } from '../accounting/posting/document-fx';
 import { shopToday } from '../../common/utils/tenant-today';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { tryGetIdempotentResult, trySetIdempotentResult } from '../../common/utils/idempotency';
@@ -89,6 +92,9 @@ export class InvoicesService {
         totalValue: true,
         paidValue: true,
         creditedValue: true,
+        // Amounts are in the invoice's currency; a receipt on a foreign one asks for its rate (6.1b).
+        currency: true,
+        fxRateUsed: true,
         salesOrderId: true,
         kind: true,
         againstInvoiceId: true,
@@ -101,6 +107,34 @@ export class InvoicesService {
     // Each one's e-invoice status (IRN), where it has one.
     const einvoices = await einvoiceStatuses(this.prisma, items.map((i) => i.id));
     return { data: items.map((i) => ({ ...i, einvoice: einvoices.get(i.id) ?? null })), meta };
+  }
+
+  /**
+   * A foreign-currency invoice's rate to the base currency (accounting roadmap 6.1b): the one given; else for a sales
+   * order's invoice with the books not active, the order's (as before, possibly none); else the company's rate on the
+   * invoice date, refused when there is none or it is stale. One exception: a sales order without a rate from before
+   * the books were activated. Until slice 0.4 (#401) every order said USD by the column default whatever its amounts
+   * were in, so its invoice keeps no rate and the books keep it in the base currency, as they always posted such
+   * invoices. Orders since activation (Shopify and WooCommerce imports among them) are in the currency they say.
+   */
+  private async invoiceRate(
+    tx: Prisma.TransactionClient,
+    input: { shopId: string; currency: string; invoiceDate: Date; given?: number; order: { rate: Prisma.Decimal | null; createdAt: Date } | null },
+  ): Promise<Prisma.Decimal | null> {
+    if (input.given) return new Prisma.Decimal(input.given);
+    const booksCompany = await this.vouchers.activeCompany(tx, input.shopId);
+    if (input.order) {
+      if (!booksCompany) return input.order.rate;
+      if (!input.order.rate) {
+        const books = await tx.accountingSettings.findUnique({ where: { companyId: booksCompany }, select: { activatedAt: true } });
+        if (!books?.activatedAt || input.order.createdAt < books.activatedAt) return null;
+      }
+      return (await rateFor(tx, booksCompany, input.currency, input.invoiceDate)).rate;
+    }
+    // A currency chosen on the invoice itself: the company's rate, whether or not the books are active yet.
+    const companyId = booksCompany ?? (await tx.shop.findUnique({ where: { id: input.shopId }, select: { companyId: true } }))?.companyId;
+    if (!companyId) throw new BadRequestException(`Give the exchange rate of an invoice in ${input.currency}`);
+    return (await rateFor(tx, companyId, input.currency, input.invoiceDate)).rate;
   }
 
   /** The place of supply for this customer (as given, else from them, else the shop's state) and the GST it means. */
@@ -203,6 +237,8 @@ export class InvoicesService {
       let rows: InvoiceLineRow[] = [];
       let totals: InvoiceTotals | null = null;
       let orderCurrency: string | null = null;
+      let orderRate: Prisma.Decimal | null = null;
+      let orderCreatedAt: Date | null = null;
       let supplyType: GstSupplyType | null = null;
       let placeOfSupply: string | null = null;
       if (dto.items?.length) {
@@ -252,6 +288,8 @@ export class InvoicesService {
           totalCess: so.totalCess,
         };
         orderCurrency = so.currency;
+        orderRate = so.fxRateUsed ?? null;
+        orderCreatedAt = so.createdAt;
         supplyType = so.gstSupplyType;
         // Supplied where the order is; an order from before places of supply were kept was taxed by GSTINs alone.
         const fromOrder = so.placeOfSupply ?? (await this.supplyOf(tx, shopId, dto.customerId, null, true)).placeOfSupply;
@@ -266,13 +304,32 @@ export class InvoicesService {
         );
       }
       const amounts = totals ?? { totalValue: clientTotal! };
+      // An invoice is in the currency given, else its sales order's, else the tenant's base currency (the column
+      // defaults to USD, which is wrong for an INR tenant). A foreign-currency one keeps its rate to the base
+      // currency (see invoiceRate); without one the books keep it in the base currency.
+      const base = await baseCurrencyForShop(tx, shopId);
+      const givenCurrency = normalizeCurrencyCode(dto.currency);
+      if (givenCurrency && orderCurrency && givenCurrency !== orderCurrency) throw new BadRequestException(`An invoice for a sales order is in the order's currency (${orderCurrency})`);
+      const currency = givenCurrency ?? orderCurrency ?? base;
+      let fxRateUsed: Prisma.Decimal | null = null;
+      if (currency !== base) {
+        if (debitNote) throw new BadRequestException(`Debit notes are in the base currency (${base})`);
+        fxRateUsed = await this.invoiceRate(tx, {
+          shopId,
+          currency,
+          invoiceDate,
+          given: dto.exchangeRate,
+          order: dto.salesOrderId ? { rate: orderRate, createdAt: orderCreatedAt! } : null,
+        });
+      }
       // Books active: refused if it takes the customer past their credit limit (unless an approver overrides).
       const credit = internal?.skipCreditLimit
         ? { overridden: false }
         : await this.terms.assertWithinCreditLimit(tx, {
             shopId,
             customerId: dto.customerId,
-            amount: amounts.totalValue,
+            // The limit is in the base currency.
+            amount: toBase(amounts.totalValue, fxRateUsed ?? 1),
             override: dto.overrideCreditLimit,
             user,
           });
@@ -285,9 +342,6 @@ export class InvoicesService {
           date: dto.invoiceDate ? invoiceDate : now,
         }));
 
-      // An invoice is in its sales order's currency, or else the tenant's base
-      // currency (the column defaults to USD, which is wrong for an INR tenant).
-      const currency = orderCurrency ?? (await baseCurrencyForShop(tx, shopId));
       // The tax template the rules pick for it (in-state or out-of-state, as its GST was charged): its accounts take the tax.
       if (!supplyType) {
         ({ supplyType, placeOfSupply } = await this.supplyOf(tx, shopId, dto.customerId, givenPlace, overTheCounter));
@@ -306,6 +360,7 @@ export class InvoicesService {
           status: InvoiceStatus.ISSUED,
           ...amounts,
           currency,
+          fxRateUsed,
           paidValue: new Prisma.Decimal(0),
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
           remarks: dto.remarks ?? null,
@@ -344,7 +399,8 @@ export class InvoicesService {
         reference: invoice.invoiceNumber,
         description: `${invoice.kind === InvoiceKind.DEBIT_NOTE ? 'Debit note' : 'Invoice'} ${invoice.invoiceNumber}`,
         createdById: user.id,
-        lines: async () => invoiceLines(invoice, await invoiceGst(tx, invoice), tax.accounts),
+        // In the base currency: a foreign-currency invoice's amounts at its rate.
+        lines: async () => linesInBase(invoiceLines(invoice, await invoiceGst(tx, invoice), tax.accounts), documentRate(invoice)),
       });
       // B2B under a GSTIN with e-invoicing on: its IRN is asked for once this commits, and its email waits for the IRN.
       const einvoice = await this.einvoices.requestInTx(tx, { documentType: invoiceEinvoiceType(invoice.kind), documentId: invoice.id, userId: user.id, holdEmail: true });
@@ -565,7 +621,7 @@ export class InvoicesService {
         reference: invoice.invoiceNumber,
         description: `Invoice ${invoice.invoiceNumber} voided: ${reason}`.slice(0, 500),
         createdById: user.id,
-        lines: async () => invoiceLines(invoice, await invoiceGst(tx, invoice), await templateAccounts(tx, invoice.taxTemplateId)),
+        lines: async () => linesInBase(invoiceLines(invoice, await invoiceGst(tx, invoice), await templateAccounts(tx, invoice.taxTemplateId)), documentRate(invoice)),
       });
 
       await this.audit.logTenant(

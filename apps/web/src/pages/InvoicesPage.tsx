@@ -34,6 +34,7 @@ import { useAuthStore } from '@/store/authStore';
 import { usePaymentTerms } from '@/hooks/accounting/use-payment-terms';
 import { useShops } from '@/hooks/use-shops';
 import { PlaceOfSupplySelect } from '@/components/sales/PlaceOfSupplySelect';
+import { InvoiceCurrencyFields } from '@/components/sales/ForeignCurrencyFields';
 import { defaultPlaceOfSupply, supplyTypeForPlace } from '@/lib/gst-states';
 import { fieldLabel, missingFieldsMessage, visibleCsvColumns } from '@/lib/module-field-ui';
 
@@ -55,10 +56,15 @@ const INVOICE_COLUMNS: TableColumn<Invoice>[] = [
   { key: 'customer', label: 'Customer', cell: (inv) => inv.customer?.customerName ?? '-' },
   { key: 'status', label: 'Status', cell: (inv) => <StatusBadge status={inv.status} /> },
   { key: 'einvoice', label: 'E-invoice', cell: (inv) => (inv.einvoice ? <EinvoiceBadge status={inv.einvoice.status} irn={inv.einvoice.irn} /> : '—') },
-  { key: 'total', label: 'Total', cell: (inv) => Number(inv.totalValue ?? 0).toFixed(2) },
-  { key: 'paid', label: 'Paid', cell: (inv) => Number(inv.paidValue ?? 0).toFixed(2) },
+  { key: 'total', label: 'Total', cell: (inv) => `${foreignPrefix(inv)}${Number(inv.totalValue ?? 0).toFixed(2)}` },
+  { key: 'paid', label: 'Paid', cell: (inv) => `${foreignPrefix(inv)}${Number(inv.paidValue ?? 0).toFixed(2)}` },
   { key: 'actions', label: 'Actions', locked: true, headClassName: 'text-right', cell: (inv) => <DocumentRowActions kind="invoice" id={inv.id} /> },
 ];
+
+/** A foreign-currency invoice's amounts carry its currency; only those have a rate (older ones may say USD by default). */
+function foreignPrefix(inv: Invoice) {
+  return inv.fxRateUsed != null && inv.currency ? `${inv.currency} ` : '';
+}
 
 const emptyForm = () => ({
   kind: 'INVOICE' as 'INVOICE' | 'DEBIT_NOTE',
@@ -70,6 +76,9 @@ const emptyForm = () => ({
   remarks: '',
   /** A GST state code chosen for the place of supply; '' follows the customer. */
   placeOfSupply: '',
+  /** A foreign currency ('' is the base currency) and its rate ('' is the company rate on the invoice date). */
+  currency: '',
+  exchangeRate: '',
   lines: [emptyInvoiceLine()],
 });
 
@@ -147,6 +156,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
         ...(form.salesOrderId && !debitNote ? { salesOrderId: form.salesOrderId } : { items: toInvoiceItems(form.lines) }),
         ...(debitNote ? { kind: 'DEBIT_NOTE' as const, againstInvoiceId: form.againstInvoiceId } : {}),
         ...(ownLines && form.placeOfSupply ? { placeOfSupply: form.placeOfSupply } : {}),
+        ...(ownLines && !debitNote && form.currency ? { currency: form.currency, ...(Number(form.exchangeRate) > 0 ? { exchangeRate: Number(form.exchangeRate) } : {}) } : {}),
         dueDate: fields.isHidden('dueDate') ? undefined : form.dueDate || undefined,
         remarks: fields.isHidden('remarks') ? undefined : form.remarks || undefined,
         paymentTermsTemplateId: form.paymentTermsTemplateId || undefined,
@@ -265,6 +275,9 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
             </p>
           ) : (
             <>
+              {ownLines && !debitNote ? (
+                <InvoiceCurrencyFields currency={form.currency} rate={form.exchangeRate} onChange={(next) => setForm((p) => ({ ...p, currency: next.currency, exchangeRate: next.rate }))} />
+              ) : null}
               {ownLines && form.customerId ? (
                 <PlaceOfSupplySelect
                   id="invoice-place-of-supply"

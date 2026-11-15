@@ -21,15 +21,17 @@ function useTenant() {
   return useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
 }
 
-export function useCurrencies() {
-  return useQuery({ queryKey: [...accountingKeys.all, 'currencies'], queryFn: async () => unwrap<Currency[]>(await api.get('/accounting/currencies')), staleTime: 60 * 60 * 1000 });
+export function useCurrencies(enabled = true) {
+  return useQuery({ queryKey: [...accountingKeys.all, 'currencies'], queryFn: async () => unwrap<Currency[]>(await api.get('/accounting/currencies')), staleTime: 60 * 60 * 1000, enabled, retry: false });
 }
 
-export function useExchangeRates(currency?: string) {
+export function useExchangeRates(currency?: string, enabled = true) {
   const tenant = useTenant();
   return useQuery({
     queryKey: [...accountingKeys.all, 'exchange-rates', tenant, currency ?? 'all'],
     queryFn: async () => unwrap<ExchangeRates>(await api.get('/accounting/exchange-rates', { params: currency ? { currency } : {} })),
+    enabled,
+    retry: false,
   });
 }
 

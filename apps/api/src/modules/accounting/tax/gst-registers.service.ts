@@ -1,4 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { toBase } from '../fx/exchange-rates';
+import { documentRate } from '../posting/document-fx';
 import { CreditNoteStatus, InvoiceKind, InvoiceStatus, Prisma, ReturnStatus, SupplierBillStatus } from '@prisma/client';
 import { businessDate, calendarDateIn, DEFAULT_TIME_ZONE, isValidTimeZone, toDateOnly } from '../../../common/utils/business-date';
 import { isValidGstin } from '../../../common/utils/gstin';
@@ -42,6 +44,10 @@ const validGstin = (taxId: string | null | undefined) => {
  * summary of outward or inward supplies; GSTR-1 (4.4b) and GSTR-3B (4.4c) from the same documents. A month to date by
  * default; one GSTIN (its shops) or one shop if asked.
  */
+/** A register line's money in the base currency at the document's rate; unchanged at 1. */
+const lineInBase = (line: RegisterLine, rate: Prisma.Decimal): RegisterLine =>
+  rate.eq(1) ? line : { ...line, taxable: toBase(line.taxable, rate), cgst: toBase(line.cgst, rate), sgst: toBase(line.sgst, rate), igst: toBase(line.igst, rate), cess: toBase(line.cess, rate) };
+
 @Injectable()
 export class GstRegistersService {
   constructor(private readonly prisma: PrismaService) {}
@@ -215,6 +221,7 @@ export class GstRegistersService {
               shopId: true,
               placeOfSupply: true,
               totalValue: true,
+              fxRateUsed: true,
               taxAmount: true,
               totalCgst: true,
               totalSgst: true,
@@ -267,11 +274,13 @@ export class GstRegistersService {
     const docs: RegisterDocument[] = [
       ...invoices.map((inv) => {
         const at = where(inv.shopId, inv.placeOfSupply, inv.customer);
-        const lines = inv.items.length
+        const documentLines = inv.items.length
           ? inv.items.map((l) => storedLine({ ...l, taxable: l.taxableValue }))
           : inv.salesOrder?.items.length
             ? inv.salesOrder.items.map((l) => salesOrderLine(l))
             : [headerLine({ taxable: D(inv.totalValue).sub(inv.taxAmount), cgst: inv.totalCgst, sgst: inv.totalSgst, igst: inv.totalIgst, cess: inv.totalCess })];
+        // GST returns are in rupees: a foreign-currency invoice's values at its rate (6.1b).
+        const lines = documentLines.map((l) => lineInBase(l, documentRate(inv)));
         return {
           date: iso(inv.invoiceDate),
           documentType: inv.kind === InvoiceKind.DEBIT_NOTE ? ('DEBIT_NOTE' as const) : ('INVOICE' as const),

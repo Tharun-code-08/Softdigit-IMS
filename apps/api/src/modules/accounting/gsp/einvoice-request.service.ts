@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { CreditNoteStatus, EinvoiceDocumentType, EinvoiceStatus, InvoiceKind, InvoiceStatus, Prisma } from '@prisma/client';
 import { OutboxService } from '../../../common/event-platform/outbox.service';
 import { isValidGstin } from '../../../common/utils/gstin';
+import { isForeignDocument } from '../posting/document-fx';
 
 export const EINVOICE_REQUESTED = 'einvoice.requested';
 
@@ -42,7 +43,7 @@ async function documentOf(tx: Tx, type: EinvoiceDocumentType, id: string) {
     const note = await tx.creditNote.findUnique({ where: { id }, select: { creditNumber: true, shopId: true, status: true, customer: { select: { taxId: true } } } });
     return note && { number: note.creditNumber, shopId: note.shopId, buyerGstin: note.customer.taxId, live: note.status !== CreditNoteStatus.VOID && note.status !== CreditNoteStatus.DRAFT, kindMatches: true };
   }
-  const invoice = await tx.invoiceHeader.findUnique({ where: { id }, select: { invoiceNumber: true, shopId: true, status: true, kind: true, customer: { select: { taxId: true } } } });
+  const invoice = await tx.invoiceHeader.findUnique({ where: { id }, select: { invoiceNumber: true, shopId: true, status: true, kind: true, currency: true, fxRateUsed: true, customer: { select: { taxId: true } } } });
   return (
     invoice && {
       number: invoice.invoiceNumber,
@@ -50,6 +51,8 @@ async function documentOf(tx: Tx, type: EinvoiceDocumentType, id: string) {
       buyerGstin: invoice.customer.taxId,
       live: invoice.status !== InvoiceStatus.VOID && invoice.status !== InvoiceStatus.DRAFT,
       kindMatches: (invoice.kind === InvoiceKind.DEBIT_NOTE) === (type === EinvoiceDocumentType.DEBIT_NOTE),
+      currency: invoice.currency,
+      fxRateUsed: invoice.fxRateUsed,
     }
   );
 }
@@ -78,6 +81,11 @@ export class EinvoiceRequestService {
     const registration = shop?.gstRegistration;
     if (!shop?.companyId || !registration) return { ok: false, reason: `The shop of ${doc.number} has no GST registration` };
     if (!registration.isActive || !registration.einvoiceEnabled) return { ok: false, reason: `E-invoicing is off for ${registration.gstin}` };
+    // An e-invoice is in rupees; foreign-currency (export) invoices are not e-invoiced yet.
+    if ('currency' in doc && doc.currency && doc.fxRateUsed != null) {
+      const books = await tx.accountingSettings.findUnique({ where: { companyId: shop.companyId }, select: { baseCurrency: true } });
+      if (isForeignDocument(doc, books?.baseCurrency ?? 'INR')) return { ok: false, reason: `${doc.number} is in ${doc.currency}; foreign-currency invoices are not e-invoiced` };
+    }
     return { ok: true, companyId: shop.companyId, registrationId: registration.id, number: doc.number };
   }
 

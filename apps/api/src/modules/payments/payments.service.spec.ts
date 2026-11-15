@@ -54,7 +54,7 @@ function makePaymentsService(prisma: any, audit = makeAudit(), numbers = makeNum
     subscriptions(),
     emailNotifications(),
     mail(),
-    outbox as any, { post: jest.fn().mockResolvedValue(null), reverseOrMirror: jest.fn().mockResolvedValue(null), cashOrBankAccount: jest.fn().mockResolvedValue(null) } as never,
+    outbox as any, { post: jest.fn().mockResolvedValue(null), reverseOrMirror: jest.fn().mockResolvedValue(null), cashOrBankAccount: jest.fn().mockResolvedValue(null), activeCompany: jest.fn().mockResolvedValue(null) } as never,
   );
 }
 

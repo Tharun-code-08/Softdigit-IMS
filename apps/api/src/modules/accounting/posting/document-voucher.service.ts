@@ -33,7 +33,8 @@ export type AccountKey =
   | 'input_cgst_rcm'
   | 'input_sgst_rcm'
   | 'input_igst_rcm'
-  | 'tds_payable';
+  | 'tds_payable'
+  | 'exchange_gain_loss';
 
 export type VoucherLine = {
   /** The account by template key… */
@@ -221,7 +222,7 @@ export class DocumentVoucherService {
   }
 
   /** The company whose books are active, or null (no company, or books not active). */
-  private async activeCompany(tx: Prisma.TransactionClient, shopId: string): Promise<string | null> {
+  async activeCompany(tx: Prisma.TransactionClient, shopId: string): Promise<string | null> {
     const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { companyId: true } });
     if (!shop?.companyId) return null;
     const books = await tx.accountingSettings.findUnique({ where: { companyId: shop.companyId }, select: { status: true } });
