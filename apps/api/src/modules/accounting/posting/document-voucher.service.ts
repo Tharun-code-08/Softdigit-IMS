@@ -34,7 +34,8 @@ export type AccountKey =
   | 'input_sgst_rcm'
   | 'input_igst_rcm'
   | 'tds_payable'
-  | 'exchange_gain_loss';
+  | 'exchange_gain_loss'
+  | 'unrealized_exchange_gain_loss';
 
 export type VoucherLine = {
   /** The account by template key… */

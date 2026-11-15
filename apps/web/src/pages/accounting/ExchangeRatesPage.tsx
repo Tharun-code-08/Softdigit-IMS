@@ -10,6 +10,7 @@ import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day } from './banking-format';
+import { FxRevaluationSection } from './FxRevaluationSection';
 import { selectClass } from './StatementTable';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -97,6 +98,7 @@ export function ExchangeRatesPage() {
             </div>
             <History rows={data.rows} baseCurrency={data.baseCurrency} canDelete={canEnter} />
           </section>
+          <FxRevaluationSection asOf={data.asOf} canClose={canSettle} />
         </>
       )}
     </div>

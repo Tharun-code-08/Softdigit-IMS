@@ -50,6 +50,12 @@ vi.mock('@/hooks/accounting/use-accounting-status', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/accounting/use-accounting-status')>()),
   useUpdateBooksSettings: () => ({ mutate: mutates.settings, isPending: false }),
 }));
+vi.mock('@/hooks/accounting/use-fx-revaluations', () => ({
+  useFxRevaluations: () => ({ data: [] }),
+  useFxRevaluationPreview: () => ({ data: undefined, isFetching: false, error: null }),
+  usePostFxRevaluation: () => ({ mutate: vi.fn(), isPending: false }),
+  useCancelFxRevaluation: () => ({ mutate: vi.fn(), isPending: false }),
+}));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
 vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1' } }) }));

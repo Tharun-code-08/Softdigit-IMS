@@ -10,8 +10,10 @@ import { flattenChartTemplate } from '../chart/templates/chart-template';
  */
 export const REQUIRED_ACCOUNT_KEYS = [
   'debtors',
-  // Realized exchange gain or loss on receipts for foreign-currency invoices (6.1b).
+  // Realized exchange gain or loss on receipts and payments for foreign-currency documents (6.1b, 6.1c).
   'exchange_gain_loss',
+  // Unrealized: the revaluation of open foreign-currency documents at a closing rate (6.2).
+  'unrealized_exchange_gain_loss',
   'creditors',
   'cash',
   'stock_in_hand',
