@@ -10,6 +10,9 @@ export type InvoiceLineDraft = {
   gstRate: string;
   /** The picked product's own GST %, used for the estimate while gstRate is blank. */
   productGstRate: string;
+  /** A service over a period (accounting 6.4a): its first and last day ('' for neither). */
+  serviceStart?: string;
+  serviceEnd?: string;
 };
 
 /** What the API takes for a line (`POST /invoices` `items`). */
@@ -20,10 +23,13 @@ export type InvoiceLinePayload = {
   unitPrice?: number;
   discountAmount?: number;
   gstRate?: number;
+  /** Both or neither: the revenue is deferred and recognized month by month over the period. */
+  serviceStartDate?: string;
+  serviceEndDate?: string;
 };
 
 let nextKey = 1;
-export const emptyInvoiceLine = (): InvoiceLineDraft => ({ key: nextKey++, productId: '', description: '', quantity: '1', unitPrice: '', discountAmount: '', gstRate: '', productGstRate: '' });
+export const emptyInvoiceLine = (): InvoiceLineDraft => ({ key: nextKey++, productId: '', description: '', quantity: '1', unitPrice: '', discountAmount: '', gstRate: '', productGstRate: '', serviceStart: '', serviceEnd: '' });
 
 const paise = (n: number) => Math.round(n * 100);
 
@@ -63,6 +69,7 @@ export function toInvoiceItems(lines: InvoiceLineDraft[]): InvoiceLinePayload[] 
       ...(num(l.unitPrice) !== undefined ? { unitPrice: num(l.unitPrice) } : {}),
       ...(num(l.discountAmount) !== undefined ? { discountAmount: num(l.discountAmount) } : {}),
       ...(num(l.gstRate) !== undefined ? { gstRate: num(l.gstRate) } : {}),
+      ...(l.serviceStart && l.serviceEnd ? { serviceStartDate: l.serviceStart, serviceEndDate: l.serviceEnd } : {}),
     }));
 }
 
@@ -73,6 +80,8 @@ export function invoiceLinesProblem(lines: InvoiceLineDraft[]): string | null {
   for (const [i, l] of used.entries()) {
     if (!(Number(l.quantity) > 0)) return `Line ${i + 1}: enter a quantity`;
     if (!l.productId && l.unitPrice.trim() === '') return `Line ${i + 1}: enter a unit price`;
+    if (Boolean(l.serviceStart) !== Boolean(l.serviceEnd)) return `Line ${i + 1}: give the service period's start and end`;
+    if (l.serviceStart && l.serviceEnd && l.serviceEnd < l.serviceStart) return `Line ${i + 1}: the service period ends before it starts`;
   }
   return null;
 }

@@ -7,16 +7,22 @@ import { emptyInvoiceLine, estimateInvoice, estimateLine, formatPaise, type Invo
 const selectClass =
   'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';
 
-/** Invoice lines: a product (or a description), quantity, price, discount and GST %, with a running preview of the totals. */
+/**
+ * Invoice lines: a product (or a description), quantity, price, discount and GST %, with a running preview of the
+ * totals. With `servicePeriods` (accounting 6.4a), a line can take a service period: its revenue is then deferred and
+ * recognized month by month.
+ */
 export function InvoiceLinesEditor({
   lines,
   onChange,
   products,
+  servicePeriods = false,
 }: {
   lines: InvoiceLineDraft[];
   /** A state setter: changes are applied to the latest lines, so quick successive edits never overwrite each other. */
   onChange: Dispatch<SetStateAction<InvoiceLineDraft[]>>;
   products: Product[];
+  servicePeriods?: boolean;
 }) {
   const set = (key: number, patch: Partial<InvoiceLineDraft>) => onChange((current) => current.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const pickProduct = (key: number, productId: string) => {
@@ -70,6 +76,14 @@ export function InvoiceLinesEditor({
                     value={line.description}
                     onChange={(e) => set(line.key, { description: e.target.value })}
                   />
+                  {servicePeriods ? (
+                    <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground" title="A service over a period: its revenue is deferred and recognized month by month">
+                      <span>Service</span>
+                      <Input aria-label={`Line ${index + 1} service start`} type="date" className="h-8 w-36 text-xs" value={line.serviceStart ?? ''} onChange={(e) => set(line.key, { serviceStart: e.target.value })} />
+                      <span>to</span>
+                      <Input aria-label={`Line ${index + 1} service end`} type="date" className="h-8 w-36 text-xs" value={line.serviceEnd ?? ''} onChange={(e) => set(line.key, { serviceEnd: e.target.value })} />
+                    </div>
+                  ) : null}
                 </td>
                 <td className="px-2 py-2">
                   <Input aria-label={`Line ${index + 1} quantity`} inputMode="decimal" value={line.quantity} onChange={(e) => set(line.key, { quantity: numeric(e.target.value) })} />

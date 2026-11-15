@@ -35,7 +35,9 @@ export type AccountKey =
   | 'input_igst_rcm'
   | 'tds_payable'
   | 'exchange_gain_loss'
-  | 'unrealized_exchange_gain_loss';
+  | 'unrealized_exchange_gain_loss'
+  | 'deferred_revenue'
+  | 'deferred_expense';
 
 export type VoucherLine = {
   /** The account by template key… */

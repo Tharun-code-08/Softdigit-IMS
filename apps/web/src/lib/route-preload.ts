@@ -63,6 +63,7 @@ const importers: Record<string, () => Promise<unknown>> = {
   '/accounting/banking/cheques': () => import('@/pages/accounting/ChequesPage'),
   '/accounting/banking/guarantees': () => import('@/pages/accounting/BankGuaranteesPage'),
   '/accounting/exchange-rates': () => import('@/pages/accounting/ExchangeRatesPage'),
+  '/accounting/deferred': () => import('@/pages/accounting/DeferredPage'),
   '/accounting/gst': () => import('@/pages/accounting/GstSetupPage'),
   '/accounting/reports/party-balances': () => import('@/pages/accounting/PartyBalancesPage'),
   '/accounting/reports/party-ledger': () => import('@/pages/accounting/PartyLedgerPage'),

@@ -71,14 +71,18 @@ export async function invoiceGst(
 /**
  * Invoice: Dr Debtors (customer, shop) total / Cr Output GST and Cess (on the
  * accounts of the invoice's tax template, else the default ones) / Cr Sales for the rest.
+ * Lines for a service over a period (`deferred`, their values before GST, 6.4a) are credited
+ * to Deferred Revenue instead of Sales, one line each, to be recognized month by month.
  */
-export function invoiceLines(invoice: { shopId: string; customerId: string; totalValue: Prisma.Decimal.Value }, gst: GstSplit, accounts?: TaxAccounts): VoucherLine[] {
+export function invoiceLines(invoice: { shopId: string; customerId: string; totalValue: Prisma.Decimal.Value }, gst: GstSplit, accounts?: TaxAccounts, deferred: Prisma.Decimal[] = []): VoucherLine[] {
   const total = roundMoney(D(invoice.totalValue));
   const tax = outputTax(invoice.shopId, gst, -1, accounts);
+  const deferredTotal = deferred.reduce((sum, amount) => sum.add(amount), D(0));
   return [
     { key: 'debtors', shopId: invoice.shopId, amount: total, partyType: GlPartyType.CUSTOMER, partyId: invoice.customerId },
     ...tax.lines,
-    { key: 'sales', shopId: invoice.shopId, amount: total.sub(tax.total).neg() },
+    { key: 'sales', shopId: invoice.shopId, amount: total.sub(tax.total).sub(deferredTotal).neg() },
+    ...deferred.map((amount): VoucherLine => ({ key: 'deferred_revenue', shopId: invoice.shopId, amount: amount.neg() })),
   ];
 }
 

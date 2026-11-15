@@ -29,6 +29,7 @@ import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { assertShopScope, requireCompanyId, shopListWhere } from '../../common/utils/shop-scope';
 import { shopToday } from '../../common/utils/tenant-today';
 import { assertBaseCurrencyInvoice } from '../accounting/posting/document-fx';
+import { assertNoLiveDeferral } from '../accounting/deferred/deferred.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
@@ -450,11 +451,12 @@ export class ReturnsService {
       // The credit note reverses the tax on the sale's own tax accounts: its invoice's template (the return's
       // invoice, else its sales order's), else the default accounts the sale posted to.
       const sale = ret.invoiceId
-        ? await tx.invoiceHeader.findUnique({ where: { id: ret.invoiceId }, select: { taxTemplateId: true, invoiceNumber: true, shopId: true, currency: true, fxRateUsed: true } })
+        ? await tx.invoiceHeader.findUnique({ where: { id: ret.invoiceId }, select: { id: true, taxTemplateId: true, invoiceNumber: true, shopId: true, currency: true, fxRateUsed: true } })
         : ret.salesOrderId
-          ? await tx.invoiceHeader.findFirst({ where: { salesOrderId: ret.salesOrderId, status: { not: InvoiceStatus.VOID } }, select: { taxTemplateId: true, invoiceNumber: true, shopId: true, currency: true, fxRateUsed: true } })
+          ? await tx.invoiceHeader.findFirst({ where: { salesOrderId: ret.salesOrderId, status: { not: InvoiceStatus.VOID } }, select: { id: true, taxTemplateId: true, invoiceNumber: true, shopId: true, currency: true, fxRateUsed: true } })
           : null;
       if (sale) await assertBaseCurrencyInvoice(tx, sale, 'A return');
+      if (sale) await assertNoLiveDeferral(tx, sale, 'A return');
       const saleTemplateId = sale?.taxTemplateId ?? null;
       const creditNote = await tx.creditNote.create({
         data: {
@@ -1545,6 +1547,7 @@ export async function applyCreditToInvoice(
   }
   if (invoice.status === InvoiceStatus.VOID) throw new BadRequestException('Cannot apply credit to a voided invoice');
   await assertBaseCurrencyInvoice(tx, invoice, 'Credit');
+  await assertNoLiveDeferral(tx, invoice, 'Credit');
   const available = roundMoney(new Prisma.Decimal(note.amount).sub(note.appliedAmt));
   const open = invoiceOpenBalance(invoice);
   const wanted = args.amount ?? available;

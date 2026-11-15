@@ -3,6 +3,7 @@ import { GstSupplyType, Prisma } from '@prisma/client';
 import { roundMoney } from '../../common/utils/money';
 import { placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
+import { servicePeriod } from '../accounting/deferred/deferred-schedule';
 import { itemTaxFor, loadHsnRates } from '../accounting/tax/item-tax';
 
 export type InvoiceLineInput = {
@@ -19,6 +20,9 @@ export type InvoiceLineInput = {
   /** Cess per unit; only with gstRate. */
   cessPerUnit?: number;
   hsnCode?: string;
+  /** A service over a period (6.4a): both dates or neither; its revenue is deferred and recognized over them. */
+  serviceStartDate?: string;
+  serviceEndDate?: string;
 };
 
 export type InvoiceLineRow = {
@@ -39,6 +43,8 @@ export type InvoiceLineRow = {
   cessPerUnit: Prisma.Decimal;
   cessAmount: Prisma.Decimal;
   lineValue: Prisma.Decimal;
+  serviceStartDate?: Date | null;
+  serviceEndDate?: Date | null;
 };
 
 export type InvoiceTotals = {
@@ -148,6 +154,7 @@ export async function buildInvoiceLines(
       ),
     );
     if (computed.quantity.lte(0)) throw new BadRequestException(`${at}: quantity must be more than zero`);
+    const service = servicePeriod(item.serviceStartDate, item.serviceEndDate, at);
     return {
       lineNo: index + 1,
       productId: product?.id ?? null,
@@ -166,6 +173,8 @@ export async function buildInvoiceLines(
       cessPerUnit: computed.cessPerUnit,
       cessAmount: computed.cessAmount,
       lineValue: computed.lineValue,
+      serviceStartDate: service?.start ?? null,
+      serviceEndDate: service?.end ?? null,
     };
   });
   return { rows, totals: totalsOf(rows), supplyType, placeOfSupply };

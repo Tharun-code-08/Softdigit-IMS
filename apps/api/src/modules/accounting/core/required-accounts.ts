@@ -14,6 +14,9 @@ export const REQUIRED_ACCOUNT_KEYS = [
   'exchange_gain_loss',
   // Unrealized: the revaluation of open foreign-currency documents at a closing rate (6.2).
   'unrealized_exchange_gain_loss',
+  // Where a service billed or bought ahead of its period waits until it is recognized (6.4).
+  'deferred_revenue',
+  'deferred_expense',
   'creditors',
   'cash',
   'stock_in_hand',

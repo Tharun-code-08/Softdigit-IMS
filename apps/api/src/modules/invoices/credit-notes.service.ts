@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, CreditNoteStatus, EinvoiceDocumentType, InvoiceStatus, Prisma } from '@prisma/client';
 import { assertBaseCurrencyInvoice } from '../accounting/posting/document-fx';
+import { assertNoLiveDeferral } from '../accounting/deferred/deferred.service';
 import { OutboxService } from '../../common/event-platform/outbox.service';
 import { renderHtmlToPdfBuffer } from '../../common/pdf/html-to-pdf.service';
 import type { RequestUser } from '../../common/types/request-user';
@@ -80,6 +81,7 @@ export class CreditNotesService {
       if (dto.invoiceId) {
         const invoice = await tx.invoiceHeader.findUnique({ where: { id: dto.invoiceId }, select: { customerId: true, shopId: true, status: true, invoiceNumber: true, taxTemplateId: true, placeOfSupply: true, currency: true, fxRateUsed: true } });
         if (invoice) await assertBaseCurrencyInvoice(tx, invoice, 'A credit note');
+        if (invoice) await assertNoLiveDeferral(tx, { id: dto.invoiceId, invoiceNumber: invoice.invoiceNumber }, 'A credit note');
         if (!invoice || invoice.customerId !== dto.customerId) throw new BadRequestException("The invoice must be this customer's");
         if (invoice.status === InvoiceStatus.VOID) throw new BadRequestException(`Invoice ${invoice.invoiceNumber} is void`);
         if (dto.shopId && dto.shopId !== invoice.shopId) throw new BadRequestException("The credit note is in the invoice's shop");

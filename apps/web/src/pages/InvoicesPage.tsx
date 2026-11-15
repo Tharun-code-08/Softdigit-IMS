@@ -21,7 +21,7 @@ import { useCreateInvoice, useInvoices, type Invoice } from '@/hooks/use-invoice
 import { useTableColumns } from '@/hooks/use-table-columns';
 import { ColumnPicker } from '@/components/shared/column-picker';
 import type { TableColumn } from '@/lib/table-columns';
-import { useModuleFields } from '@/hooks/use-module-config';
+import { useModuleFields, useModuleUsable } from '@/hooks/use-module-config';
 import { useSalesOrders } from '@/hooks/use-sales-orders';
 import { useProducts, type Product } from '@/hooks/use-products';
 import { InvoiceLinesEditor } from '@/components/invoices/InvoiceLinesEditor';
@@ -118,6 +118,9 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
   const { data: shops = [] } = useShops();
   const invoiceShop = shops.find((s) => s.id === customerShopId);
   const ownLines = !debitNote && !linkedOrder;
+  // Service periods (deferred revenue, accounting 6.4a): on an invoice's own lines, in the base currency.
+  const accountingOn = useModuleUsable()('accounting');
+  const servicePeriods = accountingOn && ownLines && !form.currency;
   const placeOfSupply = form.placeOfSupply || defaultPlaceOfSupply(customers.find((c) => c.id === form.customerId), invoiceShop);
   // A debit note charges on one of this customer's live invoices (not on another debit note).
   const chargeable = invoices.filter((inv) => inv.customerId === form.customerId && inv.kind !== 'DEBIT_NOTE' && inv.status !== 'VOID' && inv.status !== 'DRAFT');
@@ -287,6 +290,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
                 lines={form.lines}
                 onChange={(next) => setForm((p) => ({ ...p, lines: typeof next === 'function' ? next(p.lines) : next }))}
                 products={products}
+                servicePeriods={servicePeriods}
               />
             </>
           )}

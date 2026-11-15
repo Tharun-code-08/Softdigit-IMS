@@ -409,6 +409,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'What each foreign currency is worth in the base currency, by date.',
   },
   {
+    path: '/accounting/deferred',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Deferred revenue' }],
+    subtitle: () => 'Services billed ahead of their period, recognized month by month.',
+  },
+  {
     path: '/accounting/gst',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup' }],
     subtitle: () => 'GSTINs, rates, HSN codes and tax rules.',

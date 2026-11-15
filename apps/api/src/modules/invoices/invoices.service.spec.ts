@@ -68,6 +68,7 @@ function makeInvoicesService(prisma: any, audit = auditFactory(), numbers = numb
     subscriptions(),
     emailNotifications(),
     mail(), { post: jest.fn().mockResolvedValue(null), reverseOrMirror: jest.fn().mockResolvedValue(null), cashOrBankAccount: jest.fn().mockResolvedValue(null) } as never, { applySchedule: jest.fn().mockResolvedValue(null), assertWithinCreditLimit: jest.fn().mockResolvedValue({ overridden: false }) } as never, { requestInTx: jest.fn().mockResolvedValue(null), beforeVoid: jest.fn().mockResolvedValue(undefined) } as never,
+    { createForDocument: jest.fn().mockResolvedValue([]), cancelForDocument: jest.fn().mockResolvedValue(0) } as never,
   );
 }
 

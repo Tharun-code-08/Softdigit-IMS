@@ -181,6 +181,10 @@ export function AccountingHomePage() {
                 <p className="font-semibold">Exchange rates</p>
                 <p className="text-sm text-muted-foreground">Foreign currency rates by date; stale-rate guard</p>
               </Link>
+              <Link to="/accounting/deferred" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Deferred revenue</p>
+                <p className="text-sm text-muted-foreground">Services billed ahead of their period, recognized month by month</p>
+              </Link>
               <Link to="/accounting/gst" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                 <p className="font-semibold">GST setup</p>
                 <p className="text-sm text-muted-foreground">GSTINs, rates and HSN codes, tax rules</p>
