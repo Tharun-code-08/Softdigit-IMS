@@ -394,6 +394,16 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Postings on a bank account and when the bank cleared them.',
   },
   {
+    path: '/accounting/banking/cheques',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Bank accounts', href: '/accounting/banking' }, { label: 'Cheque printing' }],
+    subtitle: () => "Print cheques on your banks' leaves.",
+  },
+  {
+    path: '/accounting/banking/guarantees',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Bank accounts', href: '/accounting/banking' }, { label: 'Bank guarantees' }],
+    subtitle: () => 'Guarantees given and received, and when each runs out.',
+  },
+  {
     path: '/accounting/gst',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup' }],
     subtitle: () => 'GSTINs, rates, HSN codes and tax rules.',

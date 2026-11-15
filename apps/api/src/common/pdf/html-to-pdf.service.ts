@@ -82,13 +82,14 @@ export async function closePdfBrowser(): Promise<void> {
   }
 }
 
-export async function renderHtmlToPdfBuffer(html: string): Promise<Buffer> {
+/** `pageSize: 'css'` takes the page size from the HTML's `@page` rule (a cheque leaf); A4 otherwise. */
+export async function renderHtmlToPdfBuffer(html: string, options: { pageSize?: 'A4' | 'css' } = {}): Promise<Buffer> {
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
     await page.setContent(html, { waitUntil: 'load', timeout: 45_000 });
     const pdf = await page.pdf({
-      format: 'A4',
+      ...(options.pageSize === 'css' ? { preferCSSPageSize: true } : { format: 'A4' as const }),
       printBackground: true,
       margin: { top: '0', right: '0', bottom: '0', left: '0' },
       timeout: 45_000,
