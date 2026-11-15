@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { EinvoicingSection } from './EinvoicingSection';
 
-const mutates = { updateRegistration: vi.fn(), save: vi.fn(), verify: vi.fn(), remove: vi.fn(), toggle: vi.fn(), generate: vi.fn(), cancel: vi.fn() };
+const mutates = { updateRegistration: vi.fn(), save: vi.fn(), verify: vi.fn(), remove: vi.fn(), toggle: vi.fn(), toggleEwaybills: vi.fn(), generate: vi.fn(), cancel: vi.fn() };
 const einvoicesFilter = vi.fn();
 const recent = new Date(Date.now() - 60 * 60 * 1000).toISOString();
 const state = {
@@ -24,8 +24,10 @@ const state = {
         gspUsername: null,
         gspVerifiedAt: null,
         einvoiceEnabled: false,
+        ewaybillEnabled: false,
         providerTestOnly: false,
         missing: ['Add the city.', 'Add the PIN code.', 'Save the GST portal credentials and verify them.'],
+        ewaybillMissing: ['Save the GST portal credentials and verify them.'],
         einvoices: { pending: 0, generated: 0, failed: 0, cancelled: 0 },
       },
       {
@@ -43,8 +45,10 @@ const state = {
         gspUsername: 'welsolved_mh',
         gspVerifiedAt: recent,
         einvoiceEnabled: true,
+        ewaybillEnabled: false,
         providerTestOnly: true,
         missing: [],
+        ewaybillMissing: [],
         einvoices: { pending: 1, generated: 4, failed: 1, cancelled: 0 },
       },
     ],
@@ -107,6 +111,7 @@ vi.mock('@/hooks/accounting/use-gst-portal', async () => {
     useVerifyGspCredentials: () => ({ mutate: mutates.verify, isPending: false }),
     useRemoveGspCredentials: () => ({ mutate: mutates.remove, isPending: false }),
     useSetEinvoicing: () => ({ mutate: mutates.toggle, isPending: false }),
+    useSetEwaybills: () => ({ mutate: mutates.toggleEwaybills, isPending: false }),
     useGenerateEinvoice: () => ({ mutate: mutates.generate, isPending: false }),
     useCancelEinvoice: () => ({ mutate: mutates.cancel, isPending: false }),
   };
@@ -123,6 +128,7 @@ describe('EinvoicingSection', () => {
     expect(within(card).getByTestId('portal-missing-29AAACW1234K1Z5')).toHaveTextContent('Add the city.');
     expect(within(card).getByText('No GST portal credentials saved.')).toBeInTheDocument();
     expect(within(card).getByLabelText('E-invoicing for 29AAACW1234K1Z5')).toBeDisabled();
+    expect(within(card).getByLabelText('E-way bills for 29AAACW1234K1Z5')).toBeDisabled();
 
     fireEvent.change(within(card).getByLabelText('City of 29AAACW1234K1Z5'), { target: { value: 'Bengaluru' } });
     fireEvent.change(within(card).getByLabelText('PIN code of 29AAACW1234K1Z5'), { target: { value: '56-0001' } });
@@ -153,6 +159,11 @@ describe('EinvoicingSection', () => {
     expect(toggle).toBeChecked();
     fireEvent.click(toggle);
     expect(mutates.toggle).toHaveBeenCalledWith({ registrationId: 'r-mh', enabled: false }, expect.anything());
+    const ewaybills = within(card).getByLabelText('E-way bills for 27AAACW1234K1Z9');
+    expect(ewaybills).not.toBeChecked();
+    expect(ewaybills).toBeEnabled();
+    fireEvent.click(ewaybills);
+    expect(mutates.toggleEwaybills).toHaveBeenCalledWith({ registrationId: 'r-mh', enabled: true }, expect.anything());
   });
 
   it('lists e-invoices: retries a failed one and cancels a live IRN with a reason', () => {

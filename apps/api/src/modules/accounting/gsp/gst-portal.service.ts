@@ -15,7 +15,7 @@ const SESSION_MARGIN_MS = 60_000;
 /** The vault secret holding a registration's GST portal password. */
 export const gspSecretName = (registrationId: string) => `gsp.${registrationId}`;
 
-export type GspOperation = 'AUTHENTICATE' | 'GENERATE_IRN' | 'CANCEL_IRN';
+export type GspOperation = 'AUTHENTICATE' | 'GENERATE_IRN' | 'CANCEL_IRN' | 'GENERATE_EWB' | 'CANCEL_EWB' | 'UPDATE_EWB_VEHICLE';
 export type GspCallContext = { companyId: string; registrationId: string | null; provider: string; operation: GspOperation; documentType?: EinvoiceDocumentType | null; documentId?: string | null };
 export type PortalRegistration = { id: string; companyId: string; gstin: string; gspProvider: string | null; gspUsername: string | null };
 
@@ -35,6 +35,7 @@ const registrationSelect = {
   gspUsername: true,
   gspVerifiedAt: true,
   einvoiceEnabled: true,
+  ewaybillEnabled: true,
 } as const;
 type RegistrationRow = Prisma.GstRegistrationGetPayload<{ select: typeof registrationSelect }>;
 
@@ -51,10 +52,19 @@ export function einvoiceReadiness(r: Pick<RegistrationRow, 'isActive' | 'registr
   return missing;
 }
 
+/** What a registration lacks before its e-way bills can be generated through the provider (the bill holds the rest). */
+export function ewaybillReadiness(r: Pick<RegistrationRow, 'isActive' | 'gspVerifiedAt'>): string[] {
+  const missing: string[] = [];
+  if (!r.isActive) missing.push('The registration is inactive.');
+  if (!r.gspVerifiedAt) missing.push('Save the GST portal credentials and verify them.');
+  return missing;
+}
+
 /**
  * The GST portal through a provider (accounting roadmap slice 4.5a), per GSTIN: the provider and user name on the
  * registration and the password in the company's secret vault (never returned); credentials verify by signing in, and
- * e-invoicing can only be switched on once they have and the registration has what an e-invoice prints of the seller.
+ * e-invoicing can only be switched on once they have and the registration has what an e-invoice prints of the seller;
+ * e-way bills through the provider (4.5b) need only the verified credentials.
  * Every call to a provider is logged to gsp_requests. Signed-in sessions are cached per registration until they expire.
  */
 @Injectable()
@@ -131,9 +141,12 @@ export class GstPortalService {
     } catch (error) {
       if (!(error instanceof NotFoundException)) throw error;
     }
-    await this.prisma.gstRegistration.update({ where: { id: registrationId }, data: { gspProvider: null, gspUsername: null, gspVerifiedAt: null, einvoiceEnabled: false, updatedById: user.id } });
+    await this.prisma.gstRegistration.update({
+      where: { id: registrationId },
+      data: { gspProvider: null, gspUsername: null, gspVerifiedAt: null, einvoiceEnabled: false, ewaybillEnabled: false, updatedById: user.id },
+    });
     this.sessions.delete(registrationId);
-    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'GST_REGISTRATION', entityId: registrationId, newValues: { gspProvider: null, einvoiceEnabled: false } });
+    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'GST_REGISTRATION', entityId: registrationId, newValues: { gspProvider: null, einvoiceEnabled: false, ewaybillEnabled: false } });
     return this.status(companyId, registrationId);
   }
 
@@ -146,6 +159,18 @@ export class GstPortalService {
     }
     await this.prisma.gstRegistration.update({ where: { id: registrationId }, data: { einvoiceEnabled: enabled, updatedById: user.id } });
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'GST_REGISTRATION', entityId: registrationId, newValues: { einvoiceEnabled: enabled } });
+    return this.status(companyId, registrationId);
+  }
+
+  /** Switches generating e-way bills through the provider on (only with verified credentials) or off for a GSTIN. */
+  async setEwaybills(user: RequestUser, companyId: string, registrationId: string, enabled: boolean) {
+    const registration = await this.registration(companyId, registrationId);
+    if (enabled) {
+      const missing = ewaybillReadiness(registration);
+      if (missing.length) throw new BadRequestException(`E-way bills cannot be generated through the portal for ${registration.gstin} yet. ${missing.join(' ')}`);
+    }
+    await this.prisma.gstRegistration.update({ where: { id: registrationId }, data: { ewaybillEnabled: enabled, updatedById: user.id } });
+    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'GST_REGISTRATION', entityId: registrationId, newValues: { ewaybillEnabled: enabled } });
     return this.status(companyId, registrationId);
   }
 
@@ -195,6 +220,24 @@ export class GstPortalService {
 
   forgetSession(registrationId: string) {
     this.sessions.delete(registrationId);
+  }
+
+  /** A provider call with a signed-in session, logged; a session the portal says has expired is renewed once. */
+  async callWithSession<T>(
+    registration: PortalRegistration,
+    ctx: Pick<GspCallContext, 'operation' | 'documentType' | 'documentId'>,
+    op: (provider: GstPortalProvider, session: GspSession) => Promise<T>,
+    summary?: (result: T) => Prisma.InputJsonValue,
+  ): Promise<T> {
+    for (let attempt = 0; ; attempt += 1) {
+      const { provider, session } = await this.session(registration, { fresh: attempt > 0 });
+      try {
+        return await this.call({ ...ctx, companyId: registration.companyId, registrationId: registration.id, provider: provider.name }, () => op(provider, session), summary);
+      } catch (error) {
+        if (attempt > 0 || !(error instanceof GspError) || error.code !== 'AUTH-1036') throw error;
+        this.forgetSession(registration.id);
+      }
+    }
   }
 
   /** Runs one call to a provider and logs it: what was asked, whether it worked, the portal's error, and how long it took. */
@@ -252,6 +295,7 @@ export class GstPortalService {
       ...rest,
       providerTestOnly: this.providers.isTestOnly(r.gspProvider),
       missing: einvoiceReadiness(r),
+      ewaybillMissing: ewaybillReadiness(r),
       einvoices: { pending: count(EinvoiceStatus.PENDING), generated: count(EinvoiceStatus.GENERATED), failed: count(EinvoiceStatus.FAILED), cancelled: count(EinvoiceStatus.CANCELLED) },
     };
   }

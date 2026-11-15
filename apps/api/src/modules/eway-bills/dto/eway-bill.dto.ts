@@ -11,6 +11,9 @@ import {
   ValidateNested,
   IsArray,
   Matches,
+  IsIn,
+  IsNotEmpty,
+  MaxLength,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import {
@@ -239,4 +242,43 @@ export class EwayBillFilterDto {
 
   @ApiPropertyOptional({ example: '2026-12-31' })
   @IsDateString() @IsOptional() toDate?: string;
+}
+
+// ─── Through the GST portal (accounting roadmap 4.5b) ─────────────────────────
+
+const EWB_CANCEL_REASONS = ['DUPLICATE', 'ORDER_CANCELLED', 'DATA_ENTRY_MISTAKE', 'OTHERS'] as const;
+const EWB_VEHICLE_REASONS = ['BREAKDOWN', 'TRANSHIPMENT', 'OTHERS', 'FIRST_TIME'] as const;
+
+export class PortalCancelEwayBillDto {
+  @ApiProperty({ enum: EWB_CANCEL_REASONS })
+  @IsIn(EWB_CANCEL_REASONS) reason: (typeof EWB_CANCEL_REASONS)[number];
+
+  @ApiProperty({ example: 'Order cancelled by the customer' })
+  @IsString() @IsNotEmpty() @MaxLength(100) remark: string;
+}
+
+export class UpdateEwayVehicleDto {
+  @ApiPropertyOptional({ example: 'KA01AB1234', description: 'Needed by road' })
+  @IsString() @IsOptional() @MaxLength(20) vehicleNumber?: string;
+
+  @ApiProperty({ example: 'Hubballi', description: 'Where the vehicle changes' })
+  @IsString() @IsNotEmpty() @MaxLength(50) fromPlace: string;
+
+  @ApiProperty({ example: '29', description: 'GST state code where the vehicle changes' })
+  @Matches(/^\d{2}$/, { message: 'fromStateCode is a two-digit GST state code' }) fromStateCode: string;
+
+  @ApiProperty({ enum: EWB_VEHICLE_REASONS })
+  @IsIn(EWB_VEHICLE_REASONS) reason: (typeof EWB_VEHICLE_REASONS)[number];
+
+  @ApiProperty({ example: 'Vehicle broke down' })
+  @IsString() @IsNotEmpty() @MaxLength(50) remark: string;
+
+  @ApiPropertyOptional({ enum: EwayTransportMode })
+  @IsEnum(EwayTransportMode) @IsOptional() transportMode?: EwayTransportMode;
+
+  @ApiPropertyOptional({ description: 'Needed by rail, air or ship' })
+  @IsString() @IsOptional() @MaxLength(15) transDocNumber?: string;
+
+  @ApiPropertyOptional()
+  @IsDateString() @IsOptional() transDocDate?: string;
 }

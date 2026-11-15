@@ -1,8 +1,9 @@
 import { Prisma } from '@prisma/client';
 import { gstinCheckChar } from '../../../common/utils/gstin';
 import { buildEinvoicePayload } from './einvoice-payload';
-import { GspError, type EinvoicePayload } from './gst-portal.provider';
-import { MockGstPortalProvider } from './mock-gst-portal.provider';
+import { buildEwayBillPayload } from './eway-bill-payload';
+import { GspError, type EinvoicePayload, type EwayBillPayload } from './gst-portal.provider';
+import { ewayBillValidity, MockGstPortalProvider } from './mock-gst-portal.provider';
 
 const D = (n: number) => new Prisma.Decimal(n);
 const gstin = (first14: string) => `${first14}${gstinCheckChar(first14)}`;
@@ -94,5 +95,123 @@ describe('MockGstPortalProvider', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+const ewayBill = (number = 'INV-0001', over: Partial<EwayBillPayload> = {}): EwayBillPayload => ({
+  ...buildEwayBillPayload(
+    {
+      supplyType: 'OUTWARD',
+      subType: 'SUPPLY',
+      transactionType: 'REGULAR',
+      documentType: 'TAX_INVOICE',
+      documentNumber: number,
+      documentDate: new Date('2026-11-05T00:00:00.000Z'),
+      fromGstin: SELLER,
+      fromName: 'Main Store',
+      fromAddress1: '12 MG Road',
+      fromAddress2: null,
+      fromPlace: 'Bengaluru',
+      fromPincode: '560001',
+      fromStateCode: '29',
+      toGstin: BUYER,
+      toName: 'Pune Mart',
+      toAddress1: '9 FC Road',
+      toAddress2: null,
+      toPlace: 'Pune',
+      toPincode: '411004',
+      toStateCode: '27',
+      transporterId: null,
+      transporterName: null,
+      transportMode: 'ROAD',
+      transDocNumber: null,
+      transDocDate: null,
+      vehicleNumber: 'KA01AB1234',
+      vehicleType: 'REGULAR',
+      distanceKm: 840,
+      totalValue: 1050,
+      cgstValue: 0,
+      sgstValue: 0,
+      igstValue: 50,
+      cessValue: 0,
+      items: [{ productName: 'T-shirt', description: null, hsnCode: '6109', quantity: 10, unit: 'PCS', taxableAmount: 1000, gstRate: 5, cgst: 0, sgst: 0, igst: 50, cess: 0 }],
+    },
+    new Date('2026-11-06T00:00:00.000Z'),
+  ).payload!,
+  ...over,
+});
+
+describe('ewayBillValidity', () => {
+  it('gives a day per 200 km (20 km over-dimensional), each ending at midnight the day after, in Indian time', () => {
+    // Generated 23:30 IST on 5 November (18:00 UTC): 840 km is 5 days, so valid until 23:59:59 IST on 10 November.
+    const at = new Date('2026-11-05T18:00:00.000Z');
+    expect(ewayBillValidity(at, 840).toISOString()).toBe('2026-11-10T18:29:59.000Z');
+    // Generated 00:30 IST on 6 November (19:00 UTC on the 5th): 150 km is a day, until midnight at the end of 7 November.
+    expect(ewayBillValidity(new Date('2026-11-05T19:00:00.000Z'), 150).toISOString()).toBe('2026-11-07T18:29:59.000Z');
+    expect(ewayBillValidity(at, 45, true).toISOString()).toBe('2026-11-08T18:29:59.000Z');
+  });
+});
+
+describe('MockGstPortalProvider e-way bills', () => {
+  let provider: MockGstPortalProvider;
+  beforeEach(() => {
+    provider = new MockGstPortalProvider();
+  });
+
+  it('generates a 12-digit e-way bill valid from Part B, and a document already on a live bill gets that bill', async () => {
+    const session = await provider.authenticate({ gstin: SELLER, username: 'u', password: 'secret1' });
+    const bill = await provider.generateEwayBill(session, ewayBill());
+    expect(bill.ewayBillNo).toMatch(/^1\d{11}$/);
+    expect(bill.validUpto!.getTime()).toBe(ewayBillValidity(bill.ewayBillDate, 840).getTime());
+    expect(await provider.generateEwayBill(session, ewayBill())).toEqual(bill);
+    const partA = await provider.generateEwayBill(session, ewayBill('INV-0002', { vehicleNo: undefined, vehicleType: undefined }));
+    expect(partA.validUpto).toBeNull();
+    expect(partA.ewayBillNo).not.toBe(bill.ewayBillNo);
+  });
+
+  it('checks what the e-way bill system checks first', async () => {
+    const session = await provider.authenticate({ gstin: SELLER, username: 'u', password: 'secret1' });
+    const code = async (over: Partial<EwayBillPayload>, s = session) => (await refused(provider.generateEwayBill(s, ewayBill('INV-0009', over)))).code;
+    expect(await code({}, { ...session, expiresAt: new Date(0) })).toBe('AUTH-1036');
+    expect(await code({ fromGstin: BUYER })).toBe('240');
+    expect(await code({ toGstin: '27AAPFU0939F1Z0' })).toBe('211');
+    expect(await provider.generateEwayBill(session, ewayBill('INV-0010', { toGstin: 'URP' }))).toMatchObject({ ewayBillNo: expect.any(String) });
+    expect(await code({ toPincode: 41100 })).toBe('614');
+    expect(await code({ toStateCode: 40 })).toBe('617');
+    expect(await code({ itemList: [] })).toBe('600');
+    expect(await code({ transDistance: 4001 })).toBe('702');
+    expect(await code({ vehicleNo: 'KA1234' })).toBe('405');
+    expect(await code({ totInvValue: 1100 })).toBe('621');
+  });
+
+  it('cancels within 24 hours, once; a cancelled document can get a new bill', async () => {
+    const session = await provider.authenticate({ gstin: SELLER, username: 'u', password: 'secret1' });
+    const bill = await provider.generateEwayBill(session, ewayBill());
+    expect((await provider.cancelEwayBill(session, bill.ewayBillNo, 'DATA_ENTRY_MISTAKE', 'Wrong vehicle')).ewayBillNo).toBe(bill.ewayBillNo);
+    expect((await refused(provider.cancelEwayBill(session, bill.ewayBillNo, 'OTHERS', 'again'))).code).toBe('312');
+    const again = await provider.generateEwayBill(session, ewayBill());
+    expect(again.ewayBillNo).not.toBe(bill.ewayBillNo);
+
+    jest.useFakeTimers({ now: Date.now() + 25 * 60 * 60 * 1000 });
+    try {
+      expect((await refused(provider.cancelEwayBill({ ...session, expiresAt: new Date(Date.now() + 1000) }, again.ewayBillNo, 'OTHERS', 'late'))).code).toBe('315');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('changes the vehicle of a live bill; the first Part B starts its validity', async () => {
+    const session = await provider.authenticate({ gstin: SELLER, username: 'u', password: 'secret1' });
+    const partA = await provider.generateEwayBill(session, ewayBill('INV-0002', { vehicleNo: undefined, vehicleType: undefined }));
+    const first = await provider.updateEwayBillVehicle(session, partA.ewayBillNo, { vehicleNo: 'KA01AB1234', fromPlace: 'Bengaluru', fromState: 29, reasonCode: '4', reasonRem: 'First time', transMode: '1' });
+    expect(first.validUpto!.getTime()).toBe(ewayBillValidity(first.updatedAt, 840).getTime());
+    const changed = await provider.updateEwayBillVehicle(session, partA.ewayBillNo, { vehicleNo: 'KA05MN4321', fromPlace: 'Hubballi', fromState: 29, reasonCode: '1', reasonRem: 'Breakdown', transMode: '1' });
+    expect(changed.validUpto).toEqual(first.validUpto);
+    const bad = (u: Partial<Parameters<MockGstPortalProvider['updateEwayBillVehicle']>[2]>) =>
+      refused(provider.updateEwayBillVehicle(session, partA.ewayBillNo, { vehicleNo: 'KA05MN4321', fromPlace: 'Hubballi', fromState: 29, reasonCode: '1', reasonRem: 'x', transMode: '1', ...u }));
+    expect((await bad({ vehicleNo: 'XX' })).code).toBe('405');
+    expect((await bad({ transMode: '2', vehicleNo: undefined })).code).toBe('406');
+    expect((await bad({ fromState: 0 })).code).toBe('617');
+    expect((await refused(provider.updateEwayBillVehicle(session, '199999999999', { vehicleNo: 'KA05MN4321', fromPlace: 'Hubballi', fromState: 29, reasonCode: '1', reasonRem: 'x', transMode: '1' }))).code).toBe('312');
   });
 });

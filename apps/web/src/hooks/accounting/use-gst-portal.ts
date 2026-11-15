@@ -33,9 +33,13 @@ export type PortalRegistration = {
   gspUsername: string | null;
   gspVerifiedAt: string | null;
   einvoiceEnabled: boolean;
+  /** Its e-way bills are generated through the provider. */
+  ewaybillEnabled: boolean;
   providerTestOnly: boolean;
   /** What it lacks before e-invoicing can be switched on. */
   missing: string[];
+  /** What it lacks before e-way bills can go through the provider. */
+  ewaybillMissing: string[];
   einvoices: { pending: number; generated: number; failed: number; cancelled: number };
 };
 export type PortalOverview = { providers: GspProvider[]; registrations: PortalRegistration[] };
@@ -107,6 +111,10 @@ export const useRemoveGspCredentials = () =>
 export const useSetEinvoicing = () =>
   usePortalMutation(async ({ registrationId, enabled }: { registrationId: string; enabled: boolean }) =>
     unwrap<PortalRegistration>(await api.patch(`/accounting/gst-portal/registrations/${registrationId}/einvoicing`, { enabled })),
+  );
+export const useSetEwaybills = () =>
+  usePortalMutation(async ({ registrationId, enabled }: { registrationId: string; enabled: boolean }) =>
+    unwrap<PortalRegistration>(await api.patch(`/accounting/gst-portal/registrations/${registrationId}/ewaybills`, { enabled })),
   );
 export const useGenerateEinvoice = () =>
   usePortalMutation(async (input: { documentType: EinvoiceDocumentType; documentId: string }) => unwrap<Einvoice>(await api.post('/accounting/einvoices/generate', input)));

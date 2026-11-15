@@ -9,8 +9,8 @@ import { InvoicesService } from '../../invoices/invoices.service';
 import { salesOrderLine, storedLine } from '../tax/gst-registers';
 import { buildEinvoicePayload, type EinvoiceLine, type EinvoiceSource } from './einvoice-payload';
 import { EinvoiceRequestService } from './einvoice-request.service';
-import { GspError, type GspSession, type GstPortalProvider, type IrnCancelReason, type IrnResult } from './gst-portal.provider';
-import { type GspCallContext, GstPortalService, type PortalRegistration } from './gst-portal.service';
+import { GspError, type IrnCancelReason, type IrnResult } from './gst-portal.provider';
+import { GstPortalService } from './gst-portal.service';
 
 const D = (v: Prisma.Decimal.Value | null | undefined) => new Prisma.Decimal(v ?? 0);
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -145,7 +145,7 @@ export class EinvoiceService {
     if (!remark) throw new BadRequestException('Say why the IRN is cancelled');
     const irn = row.irn;
     try {
-      await this.portalCall(
+      await this.portal.callWithSession(
         row.registration,
         { operation: 'CANCEL_IRN', documentType: row.documentType, documentId: row.documentId },
         (provider, session) => provider.cancelIrn(session, irn, dto.reason, remark),
@@ -183,7 +183,7 @@ export class EinvoiceService {
     if (!payload) return this.fail(row.id, 'INCOMPLETE', problems.join(' '));
     let result: IrnResult;
     try {
-      result = await this.portalCall(
+      result = await this.portal.callWithSession(
         row.registration,
         { operation: 'GENERATE_IRN', documentType: row.documentType, documentId: row.documentId },
         (provider, session) => provider.generateIrn(session, payload),
@@ -220,24 +220,6 @@ export class EinvoiceService {
       await this.invoices.sendCreatedEmailAfterIrn(row.documentId, row.createdById).catch((error: Error) => this.logger.warn(`Invoice ${row.documentNumber}: email after its IRN not sent: ${error.message}`));
     }
     return 'generated';
-  }
-
-  /** A provider call with a session; a session the portal says has expired is renewed once. */
-  private async portalCall<T>(
-    registration: PortalRegistration,
-    ctx: Pick<GspCallContext, 'operation' | 'documentType' | 'documentId'>,
-    op: (provider: GstPortalProvider, session: GspSession) => Promise<T>,
-    summary: (result: T) => Prisma.InputJsonValue,
-  ): Promise<T> {
-    for (let attempt = 0; ; attempt += 1) {
-      const { provider, session } = await this.portal.session(registration, { fresh: attempt > 0 });
-      try {
-        return await this.portal.call({ ...ctx, companyId: registration.companyId, registrationId: registration.id, provider: provider.name }, () => op(provider, session), summary);
-      } catch (error) {
-        if (attempt > 0 || !(error instanceof GspError) || error.code !== 'AUTH-1036') throw error;
-        this.portal.forgetSession(registration.id);
-      }
-    }
   }
 
   private async fail(id: string, code: string, message: string): Promise<EinvoiceOutcome> {

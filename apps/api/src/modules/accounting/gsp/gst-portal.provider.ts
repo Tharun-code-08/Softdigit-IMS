@@ -1,7 +1,7 @@
 /**
- * The GST portal, through a GST Suvidha Provider (GSP): e-invoices (IRN) from the Invoice Registration Portal now;
- * e-way bills and GSTIN lookups in later slices. Each provider (a licensed GSP's API) implements this; the mock one
- * behaves like the portal for development and tests until a provider is chosen.
+ * The GST portal, through a GST Suvidha Provider (GSP): e-invoices (IRN) from the Invoice Registration Portal and
+ * e-way bills from the e-way bill system; GSTIN lookups in a later slice. Each provider (a licensed GSP's API)
+ * implements this; the mock one behaves like the portal for development and tests until a provider is chosen.
  */
 
 /** A provider's sign-in for one GSTIN. */
@@ -56,6 +56,88 @@ export type IrnResult = {
   signedQrCode: string;
 };
 
+/** An e-way bill (the e-way bill system's JSON) as sent to the portal. Amounts are rupees to the paisa. */
+export type EwayBillPayload = {
+  supplyType: 'O' | 'I';
+  subSupplyType: string;
+  subSupplyDesc?: string;
+  docType: 'INV' | 'BIL' | 'CHL' | 'CNT' | 'BOE' | 'OTH';
+  docNo: string;
+  docDate: string;
+  fromGstin: string;
+  fromTrdName: string;
+  fromAddr1: string;
+  fromAddr2?: string;
+  fromPlace: string;
+  fromPincode: number;
+  fromStateCode: number;
+  actFromStateCode: number;
+  toGstin: string;
+  toTrdName: string;
+  toAddr1: string;
+  toAddr2?: string;
+  toPlace: string;
+  toPincode: number;
+  toStateCode: number;
+  actToStateCode: number;
+  transactionType: 1 | 2 | 3 | 4;
+  totalValue: number;
+  cgstValue: number;
+  sgstValue: number;
+  igstValue: number;
+  cessValue: number;
+  cessNonAdvolValue: number;
+  otherValue: number;
+  totInvValue: number;
+  transporterId?: string;
+  transporterName?: string;
+  transMode: '1' | '2' | '3' | '4';
+  transDistance: number;
+  transDocNo?: string;
+  transDocDate?: string;
+  vehicleNo?: string;
+  vehicleType?: 'R' | 'O';
+  itemList: EwayBillItemPayload[];
+};
+
+export type EwayBillItemPayload = {
+  itemNo: number;
+  productName: string;
+  productDesc?: string;
+  hsnCode: number;
+  quantity: number;
+  qtyUnit: string;
+  taxableAmount: number;
+  sgstRate: number;
+  cgstRate: number;
+  igstRate: number;
+  cessRate: number;
+  cessNonadvol: number;
+};
+
+/** What the portal returns for an e-way bill: its number, when it was made, and until when it is valid (once Part B is in). */
+export type EwayBillResult = { ewayBillNo: string; ewayBillDate: Date; validUpto: Date | null };
+
+/** A change of vehicle (Part B): where it happens, why, and the transport document for rail, air or ship. */
+export type EwayVehicleUpdate = {
+  vehicleNo?: string;
+  fromPlace: string;
+  fromState: number;
+  reasonCode: string;
+  reasonRem: string;
+  transDocNo?: string;
+  transDocDate?: string;
+  transMode: '1' | '2' | '3' | '4';
+};
+
+/** The e-way bill system's reasons for cancelling a bill (its order differs from the IRN's). */
+export const EWB_CANCEL_REASONS = { DUPLICATE: '1', ORDER_CANCELLED: '2', DATA_ENTRY_MISTAKE: '3', OTHERS: '4' } as const;
+export type EwbCancelReason = keyof typeof EWB_CANCEL_REASONS;
+
+/** The e-way bill system's reasons for changing the vehicle. */
+export const EWB_VEHICLE_REASONS = { BREAKDOWN: '1', TRANSHIPMENT: '2', OTHERS: '3', FIRST_TIME: '4' } as const;
+export type EwbVehicleReason = keyof typeof EWB_VEHICLE_REASONS;
+
 /** The portal's reasons for cancelling an IRN. */
 export const IRN_CANCEL_REASONS = { DUPLICATE: '1', DATA_ENTRY_MISTAKE: '2', ORDER_CANCELLED: '3', OTHERS: '4' } as const;
 export type IrnCancelReason = keyof typeof IRN_CANCEL_REASONS;
@@ -84,4 +166,10 @@ export interface GstPortalProvider {
   generateIrn(session: GspSession, payload: EinvoicePayload): Promise<IrnResult>;
   /** Cancels an IRN (the portal allows it within 24 hours of the acknowledgement). */
   cancelIrn(session: GspSession, irn: string, reason: IrnCancelReason, remark: string): Promise<{ irn: string; cancelledAt: Date }>;
+  /** Generates an e-way bill; a document already on one returns that bill. */
+  generateEwayBill(session: GspSession, payload: EwayBillPayload): Promise<EwayBillResult>;
+  /** Cancels an e-way bill (the portal allows it within 24 hours of generation). */
+  cancelEwayBill(session: GspSession, ewayBillNo: string, reason: EwbCancelReason, remark: string): Promise<{ ewayBillNo: string; cancelledAt: Date }>;
+  /** Updates Part B (the vehicle) of a live e-way bill; entering Part B the first time starts its validity. */
+  updateEwayBillVehicle(session: GspSession, ewayBillNo: string, update: EwayVehicleUpdate): Promise<{ ewayBillNo: string; validUpto: Date | null; updatedAt: Date }>;
 }
