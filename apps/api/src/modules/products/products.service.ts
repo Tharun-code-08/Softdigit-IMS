@@ -6,6 +6,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
 import { assertCompanyId } from '../../common/utils/assert-company-id';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
+import { shopToday } from '../../common/utils/tenant-today';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
@@ -1569,7 +1570,8 @@ export class ProductsService {
 
     const movement = {
       ref: `BULK-SYNC-${args.productCode}-${args.shopId.slice(0, 8)}-${Date.now()}`,
-      date: new Date(),
+      // Today in the shop's own calendar, the date the day's other movements carry.
+      date: await shopToday(tx, args.shopId),
       shopId: args.shopId,
       productId: args.productId,
       qty: Math.abs(delta),
@@ -1613,7 +1615,7 @@ export class ProductsService {
     const inflow = await this.valuation.postInflow(tx, {
       type: TransactionType.OPENING,
       ref: args.ref,
-      date: new Date(),
+      date: await shopToday(tx, args.shopId),
       shopId: args.shopId,
       productId: args.productId,
       qty: args.qty,

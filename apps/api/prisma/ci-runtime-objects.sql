@@ -8,7 +8,7 @@
 -- All statements are idempotent (CREATE OR REPLACE / DROP TRIGGER IF EXISTS),
 -- so it is safe to run repeatedly.
 
--- Oversell guard + per-(shop,product) serialization (latest: phase1_data_integrity)
+-- Oversell guard + per-(shop,product) serialization (latest: stock_balance_order)
 CREATE OR REPLACE FUNCTION trg_stock_ledger_before_insert()
 RETURNS TRIGGER AS $$
 DECLARE
@@ -20,11 +20,9 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtext(NEW.shop_id::text || ':' || NEW.product_id::text));
 
   IF NEW.out_qty > 0 THEN
-    SELECT balance_qty INTO prev
-    FROM stock_ledger
-    WHERE shop_id = NEW.shop_id AND product_id = NEW.product_id
-    ORDER BY transaction_date DESC, created_at DESC, id DESC
-    LIMIT 1;
+    SELECT current_stock INTO prev
+    FROM stock_summary
+    WHERE shop_id = NEW.shop_id AND product_id = NEW.product_id;
 
     projected := COALESCE(prev, 0) + COALESCE(NEW.in_qty, 0) - COALESCE(NEW.out_qty, 0);
     IF projected < 0 THEN
@@ -41,7 +39,7 @@ BEFORE INSERT ON stock_ledger
 FOR EACH ROW
 EXECUTE PROCEDURE trg_stock_ledger_before_insert();
 
--- Running balance, running stock value + stock_summary upsert (latest: stock_summary_stock_value)
+-- Running balance, running stock value + stock_summary upsert (latest: stock_balance_order)
 CREATE OR REPLACE FUNCTION trg_stock_ledger_after_insert()
 RETURNS TRIGGER AS $$
 DECLARE
@@ -49,11 +47,11 @@ DECLARE
   new_bal numeric(12,3);
   signed_value numeric(16,2);
 BEGIN
-  SELECT COALESCE(balance_qty, 0) INTO prev
-  FROM stock_ledger
-  WHERE shop_id = NEW.shop_id AND product_id = NEW.product_id AND id <> NEW.id
-  ORDER BY transaction_date DESC, created_at DESC, id DESC
-  LIMIT 1;
+  -- The stock on hand before this movement: the running total in the order
+  -- movements were recorded, whatever their dates.
+  SELECT current_stock INTO prev
+  FROM stock_summary
+  WHERE shop_id = NEW.shop_id AND product_id = NEW.product_id;
 
   new_bal :=
     COALESCE(prev, 0)

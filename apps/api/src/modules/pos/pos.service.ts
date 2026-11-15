@@ -10,6 +10,7 @@ import { asMoney, roundMoney } from '../../common/utils/money';
 import { baseCurrencyFor } from '../../common/utils/base-currency';
 import { getIdempotentResult, setIdempotentResult } from '../../common/utils/idempotency';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
+import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
@@ -116,12 +117,15 @@ export class PosService {
         if (balance.lt(need.qty)) throw new BadRequestException(`Insufficient stock for ${need.productCode}`);
       }
 
-      const saleDate = new Date();
-      const soNumber = await this.numbers.nextConfiguredShopScopedNumber(tx, { shopId, docType: 'SO', date: saleDate });
-      const invoiceNumber = await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'INV', date: saleDate });
+      // The sale's documents and stock movements are dated today in the shop's own calendar (the UTC date is
+      // still yesterday from midnight to 05:30 IST); numbering takes the moment itself.
+      const now = new Date();
+      const saleDate = await shopToday(tx, shopId, now);
+      const soNumber = await this.numbers.nextConfiguredShopScopedNumber(tx, { shopId, docType: 'SO', date: now });
+      const invoiceNumber = await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'INV', date: now });
       const receiptNumbers = [] as string[];
       for (let i = 0; i < dto.payments.length; i += 1) {
-        receiptNumbers.push(await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'RCPT', date: saleDate }));
+        receiptNumbers.push(await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'RCPT', date: now }));
       }
 
       const header = await tx.salesOrderHeader.create({

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AuditAction, CostingMethod, ImportDomain, ImportJob, ImportStatus, Prisma, TransactionType } from '@prisma/client';
+import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { OpeningBalanceLedgerService } from '../opening-balances/opening-balance-ledger.service';
@@ -374,7 +375,8 @@ export class ImportRollbackService {
       const posted = await this.stock.postMovement(tx, {
         type: TransactionType.ADJUSTMENT,
         ref: `${entry.transactionRef}-REV`,
-        date: new Date(),
+        // Today in the shop's own calendar, the date the day's other movements carry.
+        date: await shopToday(tx, entry.shopId),
         shopId: entry.shopId,
         productId: entry.productId,
         inQty: 0,

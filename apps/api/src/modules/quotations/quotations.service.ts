@@ -12,6 +12,7 @@ import { CreateQuotationDto, CreateQuotationItemDto } from './dto/create-quotati
 import { UpdateQuotationDto } from './dto/update-quotation.dto';
 import { RfqsService } from '../rfqs/rfqs.service';
 import { baseCurrencyForShop } from '../../common/utils/base-currency';
+import { shopToday } from '../../common/utils/tenant-today';
 
 @Injectable()
 export class QuotationsService {
@@ -234,6 +235,9 @@ export class QuotationsService {
         });
       }
 
+      // The order and its draft receipt are dated today in the shop's own calendar; the receipt's date is the
+      // date its stock comes in on.
+      const today = await shopToday(tx, quote.shopId);
       const selectedTotalValue = selectedItems.reduce(
         (sum, { item, orderQty }) =>
           sum.add(new Prisma.Decimal(orderQty).mul(item.unitPrice)),
@@ -248,7 +252,7 @@ export class QuotationsService {
       const purchaseOrder = await tx.purchaseOrderHeader.create({
         data: {
           poNumber,
-          poDate: new Date(),
+          poDate: today,
           shopId: quote.shopId,
           rfqId: quote.rfqId,
           contractId: contract.id,
@@ -283,7 +287,7 @@ export class QuotationsService {
       const goodsReceiptDraft = await tx.goodsReceiptHeader.create({
         data: {
           grNumber,
-          grDate: new Date(),
+          grDate: today,
           shopId: quote.shopId,
           purchaseOrderId: purchaseOrder.id,
           supplierName: quote.supplier.supplierName,

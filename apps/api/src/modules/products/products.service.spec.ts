@@ -71,6 +71,8 @@ function makePrisma() {
       update: jest.fn(),
       create: jest.fn(),
     },
+    // Stock movements are dated today in the shop's calendar: no settings found, so India's.
+    shop: { findUnique: jest.fn().mockResolvedValue(null) },
   };
 
   return {

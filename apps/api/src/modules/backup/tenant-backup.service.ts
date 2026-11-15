@@ -440,29 +440,6 @@ export class TenantBackupService {
       });
     }
 
-    for (const row of payload.stockSummaries ?? []) {
-      const shopId = shopIdMap.get(String(row.shopId));
-      const productId = productIdMap.get(String(row.productId));
-      if (!shopId || !productId) continue;
-      await tx.stockSummary.upsert({
-        where: { shopId_productId: { shopId, productId } },
-        create: {
-          shopId,
-          productId,
-          currentStock: new Prisma.Decimal(String(row.currentStock ?? 0)),
-          avgCost: new Prisma.Decimal(String(row.avgCost ?? 0)),
-          lastMovementAt: new Date(String(row.lastMovementAt ?? new Date().toISOString())),
-          createdById: userId,
-        },
-        update: {
-          currentStock: new Prisma.Decimal(String(row.currentStock ?? 0)),
-          avgCost: new Prisma.Decimal(String(row.avgCost ?? 0)),
-          lastMovementAt: new Date(String(row.lastMovementAt ?? new Date().toISOString())),
-          updatedById: userId,
-        },
-      });
-    }
-
     const poIdMap = new Map<string, string>();
     for (const row of payload.purchaseOrders ?? []) {
       const shopId = shopIdMap.get(String(row.shopId));
@@ -526,6 +503,32 @@ export class TenantBackupService {
           remarks: (row.remarks as string | null) ?? null,
           idempotencyKey: (row.idempotencyKey as string | null) ?? null,
           createdById: userId,
+        },
+      });
+    }
+
+    // After the ledger: each ledger row's trigger adds its quantity to the stock on hand, so the summaries'
+    // quantities written first would be counted twice. Written last, they set the stock on hand and average cost
+    // the backup recorded; the stock value stays the sum of the restored ledger values.
+    for (const row of payload.stockSummaries ?? []) {
+      const shopId = shopIdMap.get(String(row.shopId));
+      const productId = productIdMap.get(String(row.productId));
+      if (!shopId || !productId) continue;
+      await tx.stockSummary.upsert({
+        where: { shopId_productId: { shopId, productId } },
+        create: {
+          shopId,
+          productId,
+          currentStock: new Prisma.Decimal(String(row.currentStock ?? 0)),
+          avgCost: new Prisma.Decimal(String(row.avgCost ?? 0)),
+          lastMovementAt: new Date(String(row.lastMovementAt ?? new Date().toISOString())),
+          createdById: userId,
+        },
+        update: {
+          currentStock: new Prisma.Decimal(String(row.currentStock ?? 0)),
+          avgCost: new Prisma.Decimal(String(row.avgCost ?? 0)),
+          lastMovementAt: new Date(String(row.lastMovementAt ?? new Date().toISOString())),
+          updatedById: userId,
         },
       });
     }

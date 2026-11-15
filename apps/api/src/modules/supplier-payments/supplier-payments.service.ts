@@ -5,6 +5,7 @@ import { DocumentVoucherService, type VoucherLine } from '../accounting/posting/
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
+import { shopToday } from '../../common/utils/tenant-today';
 import { assertCompanyId } from '../../common/utils/assert-company-id';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
@@ -156,13 +157,15 @@ export class SupplierPaymentsService {
         );
       }
 
-      const paymentDate = dto.paymentDate ? new Date(dto.paymentDate) : new Date();
+      // Undated: today in the shop's own calendar, numbered by the moment itself.
+      const now = new Date();
+      const paymentDate = dto.paymentDate ? new Date(dto.paymentDate) : await shopToday(tx, bill.shopId, now);
       const paymentNumber =
         dto.paymentNumber?.trim() ||
         (await this.numbers.nextConfiguredNumber(tx, {
           shopId: bill.shopId,
           docType: 'SPAY',
-          date: paymentDate,
+          date: dto.paymentDate ? paymentDate : now,
         }));
 
       const payment = await tx.supplierPayment.create({

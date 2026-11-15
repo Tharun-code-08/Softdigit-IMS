@@ -26,6 +26,7 @@ import { computeSalesOrderLineTotals } from '../../common/utils/sales-order-gst'
 import { invoiceOpenBalance, supplierBillOpenBalance } from '../../common/utils/invoice-balance';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { assertShopScope, requireCompanyId, shopListWhere } from '../../common/utils/shop-scope';
+import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
@@ -267,7 +268,9 @@ export class ReturnsService {
     if (!shopId) throw new BadRequestException('shopId is required');
     assertShopScope(user, shopId);
 
-    const returnDate = dto.returnDate ? new Date(dto.returnDate) : new Date();
+    // Undated: today in the shop's own calendar, numbered by the moment itself.
+    const now = new Date();
+    const returnDate = dto.returnDate ? new Date(dto.returnDate) : await shopToday(this.prisma, shopId, now);
     assertNotFuture(returnDate);
     const { salesOrderId, gst } = await this.assertCustomerReturnAgainstSale(shopId, dto);
     let total = new Prisma.Decimal(0);
@@ -310,7 +313,7 @@ export class ReturnsService {
       const number = await this.numbers.nextConfiguredNumber(tx, {
         shopId,
         docType: 'CRT',
-        date: returnDate,
+        date: dto.returnDate ? returnDate : now,
       });
       const created = await tx.customerReturn.create({
         data: {
@@ -819,15 +822,18 @@ export class ReturnsService {
   }
 
   async createSupplierReturn(user: RequestUser, dto: CreateSupplierReturnDto) {
-    const returnDate = dto.returnDate ? new Date(dto.returnDate) : new Date();
-    assertNotFuture(returnDate);
+    const givenDate = dto.returnDate ? new Date(dto.returnDate) : null;
+    if (givenDate) assertNotFuture(givenDate);
+    const now = new Date();
 
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
       const draft = await this.resolveSupplierDraftData(tx, user, dto);
+      // Undated: today in the receipt's shop's own calendar, numbered by the moment itself.
+      const returnDate = givenDate ?? (await shopToday(tx, draft.goodsReceipt.shopId, now));
       const number = await this.numbers.nextConfiguredNumber(tx, {
         shopId: draft.goodsReceipt.shopId,
         docType: 'SRT',
-        date: returnDate,
+        date: givenDate ?? now,
       });
 
       const created = await tx.supplierReturn.create({
