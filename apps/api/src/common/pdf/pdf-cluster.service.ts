@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cluster } from 'puppeteer-cluster';
+import { windowsHeadlessShellPath } from './pdf-browser';
 
 export interface PdfClusterMetrics {
   activeBrowsers: number;
@@ -75,7 +76,10 @@ export class PdfClusterService implements OnModuleInit, OnModuleDestroy {
 
   private async initializeCluster() {
     const maxConcurrency = this.config.get<number>('PDF_CLUSTER_MAX_CONCURRENCY', 4);
-    const executablePath = this.config.get<string>('PUPPETEER_EXECUTABLE_PATH');
+    const configured = this.config.get<string>('PUPPETEER_EXECUTABLE_PATH');
+    // An explicit path wins; otherwise Windows uses the headless shell (see windowsHeadlessShellPath).
+    const shell = configured ? undefined : await windowsHeadlessShellPath();
+    const executablePath = configured || shell;
 
     this.logger.log(`Launching Puppeteer cluster (executable: ${executablePath || 'default'})`);
 
@@ -83,7 +87,7 @@ export class PdfClusterService implements OnModuleInit, OnModuleDestroy {
       concurrency: Cluster.CONCURRENCY_PAGE,
       maxConcurrency,
       puppeteerOptions: {
-        headless: true as any,
+        headless: (shell ? 'shell' : true) as any,
         executablePath: executablePath || undefined,
         args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
       },
