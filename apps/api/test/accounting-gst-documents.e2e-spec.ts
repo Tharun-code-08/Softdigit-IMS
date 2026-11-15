@@ -159,12 +159,14 @@ describe('GST on documents (e2e)', () => {
     expect([Number(returnNote.amount), Number(returnNote.cessAmount)]).toEqual([700100, 60100]);
     expect(await bal('output_cess')).toBe('-60100.00');
 
-    // The GST summary keeps cess apart from GST, and every invoice still reconciles.
-    const summary = ok<{ outward: { cess: number; tax: number }; reconciliation: { unreconciledInvoices: unknown[] } }>(
+    // The GST summary keeps cess apart from GST, and every invoice still reconciles. All three car sales count,
+    // including the invoice made with its own lines (it reads invoice lines first since slice 4.4c).
+    const summary = ok<{ outward: { cess: number; tax: number }; reconciliation: { unreconciledInvoices: unknown[]; invoicesWithoutLines: string[] } }>(
       await api.get('/api/v1/reports/gst-summary').query({ from: today, to: today, shop_id: ctx.shopId }),
     );
-    expect(summary.outward.cess).toBe(120200);
+    expect(summary.outward.cess).toBe(180300);
     expect(summary.reconciliation.unreconciledInvoices).toEqual([]);
+    expect(summary.reconciliation.invoicesWithoutLines).toEqual([]);
 
     expect(ok<{ balanced: boolean }>(await api.get('/api/v1/accounting/reports/trial-balance')).balanced).toBe(true);
   });

@@ -6,15 +6,17 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useGstOverview } from '@/hooks/accounting/use-gst';
 import {
-  downloadGstr1Json,
   downloadGstReportCsv,
+  downloadReturnJson,
   type Gstr1Entry,
+  type Gstr3bAmounts,
   type GstDocumentRow,
   type GstDocumentType,
   type GstItemRow,
   type GstRegisterKind,
   type GstRegisterTotals,
   useGstr1,
+  useGstr3b,
   useGstRegister,
   useHsnSummary,
 } from '@/hooks/accounting/use-gst-reports';
@@ -25,12 +27,13 @@ import { localDateString } from '@/lib/local-date';
 import { formatDate } from './AccountingHomePage';
 import { selectClass } from './StatementTable';
 
-type Tab = GstRegisterKind | 'hsn' | 'gstr1';
+type Tab = GstRegisterKind | 'hsn' | 'gstr1' | 'gstr3b';
 const TABS: { key: Tab; label: string }[] = [
   { key: 'sales', label: 'Sales register' },
   { key: 'purchases', label: 'Purchase register' },
   { key: 'hsn', label: 'HSN summary' },
   { key: 'gstr1', label: 'GSTR-1' },
+  { key: 'gstr3b', label: 'GSTR-3B' },
 ];
 const TYPE_LABEL: Record<GstDocumentType, string> = { INVOICE: 'Invoice', DEBIT_NOTE: 'Debit note', CREDIT_NOTE: 'Credit note', BILL: 'Bill', RETURN: 'Return' };
 const num = 'px-3 py-1.5 text-right tabular-nums';
@@ -39,8 +42,8 @@ const caption = 'text-xs font-medium text-muted-foreground';
 
 /**
  * GST registers: the sales register (invoices, debit notes and credit notes) and the purchase register (supplier bills
- * and returns), by document or by line, the HSN summary, and GSTR-1; this month to date unless dates are chosen, for one
- * GSTIN or shop if asked; the registers download as CSV and GSTR-1 as the GST portal's JSON.
+ * and returns), by document or by line, the HSN summary, GSTR-1 and GSTR-3B; this month to date unless dates are chosen,
+ * for one GSTIN or shop if asked; the registers download as CSV and the returns as the GST portal's JSON.
  */
 export function GstRegistersPage() {
   const [tab, setTab] = useState<Tab>('sales');
@@ -55,8 +58,8 @@ export function GstRegistersPage() {
   const filters = { from, to, registrationId, shopId };
 
   const download = () => {
-    if (tab === 'gstr1') {
-      downloadGstr1Json({ month, registrationId, shopId }).catch((e) => toast.error(getApiErrorMessage(e, 'Could not download GSTR-1')));
+    if (tab === 'gstr1' || tab === 'gstr3b') {
+      downloadReturnJson(tab, { month, registrationId, shopId }).catch((e) => toast.error(getApiErrorMessage(e, `Could not download ${tab === 'gstr1' ? 'GSTR-1' : 'GSTR-3B'}`)));
       return;
     }
     const extra = tab === 'hsn' ? { side } : { view };
@@ -111,7 +114,7 @@ export function GstRegistersPage() {
             ))}
           </select>
         </label>
-        {tab === 'gstr1' ? (
+        {tab === 'gstr1' || tab === 'gstr3b' ? (
           <label className="space-y-1 text-sm">
             <span className={caption}>Return month</span>
             <Input type="month" aria-label="Return month" value={month} onChange={(e) => setMonth(e.target.value)} />
@@ -133,13 +136,15 @@ export function GstRegistersPage() {
             ))}
           </div>
         )}
-        <Button variant="outline" onClick={download} disabled={tab === 'gstr1' && !month}>
-          {tab === 'gstr1' ? 'Download GSTR-1 JSON' : 'Download CSV'}
+        <Button variant="outline" onClick={download} disabled={(tab === 'gstr1' || tab === 'gstr3b') && !month}>
+          {tab === 'gstr1' ? 'Download GSTR-1 JSON' : tab === 'gstr3b' ? 'Download GSTR-3B JSON' : 'Download CSV'}
         </Button>
       </div>
 
       {tab === 'gstr1' ? (
         <Gstr1View filters={filters} />
+      ) : tab === 'gstr3b' ? (
+        <Gstr3bView filters={filters} />
       ) : tab === 'hsn' ? (
         <HsnTable filters={{ ...filters, side }} />
       ) : (
@@ -542,6 +547,121 @@ function Gstr1View({ filters }: { filters: { from: string; to: string; registrat
             </table>
           </div>
         </section>
+      ) : null}
+    </div>
+  );
+}
+
+function Gstr3bRows({ rows, withTaxable, testId }: { rows: [string, Gstr3bAmounts][]; withTaxable: boolean; testId: string }) {
+  return (
+    <div className="overflow-x-auto rounded-xl border border-border bg-card">
+      <table className="w-full min-w-[44rem] text-sm" data-testid={testId}>
+        <thead className="border-b border-border text-xs text-muted-foreground">
+          <tr>
+            <th className={`${head} text-left`}>Nature of supplies</th>
+            {withTaxable ? <th className={`${head} text-right`}>Taxable</th> : null}
+            <th className={`${head} text-right`}>IGST</th>
+            <th className={`${head} text-right`}>CGST</th>
+            <th className={`${head} text-right`}>SGST</th>
+            <th className={`${head} text-right`}>Cess</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, a]) => (
+            <tr key={label} className="border-b border-border/60 last:border-0">
+              <td className="px-3 py-1.5">{label}</td>
+              {withTaxable ? <td className={num}>{formatAmount(a.taxable, true)}</td> : null}
+              <td className={num}>{formatAmount(a.igst, true)}</td>
+              <td className={num}>{formatAmount(a.cgst, true)}</td>
+              <td className={num}>{formatAmount(a.sgst, true)}</td>
+              <td className={num}>{formatAmount(a.cess, true)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Gstr3bView({ filters }: { filters: { from: string; to: string; registrationId: string; shopId: string } }) {
+  const { data, isLoading, isError } = useGstr3b(filters);
+  if (isLoading || isError || !data) return <Loading isError={isError} what="GSTR-3B" />;
+  return (
+    <div className="space-y-5">
+      <Period period={data.period} chosen={Boolean(filters.from || filters.to)} />
+      <p className="text-sm">
+        {data.gstin ? `For GSTIN ${data.gstin}` : data.gstins.length > 1 ? `These shops file under ${data.gstins.length} GSTINs; choose one to download its return.` : 'These shops have no GSTIN.'}
+      </p>
+      <section>
+        <h3 className="mb-1 text-sm font-semibold">3.1 Outward supplies, and inward supplies under reverse charge</h3>
+        <Gstr3bRows
+          testId="gstr3b-supplies"
+          withTaxable
+          rows={[
+            ['(a) Outward taxable supplies', data.outward.taxable],
+            ['(b) Zero-rated supplies', data.outward.zeroRated],
+            ['(c) Nil-rated and exempt supplies', data.outward.nilExempt],
+            ['(d) Inward supplies under reverse charge', data.outward.reverseCharge],
+            ['(e) Non-GST supplies', data.outward.nonGst],
+          ]}
+        />
+      </section>
+      <section>
+        <h3 className="mb-1 text-sm font-semibold">3.2 Inter-state supplies to unregistered persons</h3>
+        {data.interStateUnregistered.length ? (
+          <div className="overflow-x-auto rounded-xl border border-border bg-card">
+            <table className="w-full min-w-[30rem] text-sm" data-testid="gstr3b-inter-state">
+              <thead className="border-b border-border text-xs text-muted-foreground">
+                <tr>
+                  <th className={`${head} text-left`}>Place of supply</th>
+                  <th className={`${head} text-right`}>Taxable</th>
+                  <th className={`${head} text-right`}>IGST</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.interStateUnregistered.map((r) => (
+                  <tr key={r.placeOfSupply} className="border-b border-border/60 last:border-0">
+                    <td className="px-3 py-1.5">{formatPlaceOfSupply(r.placeOfSupply) ?? '—'}</td>
+                    <td className={num}>{formatAmount(r.taxable)}</td>
+                    <td className={num}>{formatAmount(r.igst)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">None.</p>
+        )}
+      </section>
+      <section>
+        <h3 className="mb-1 text-sm font-semibold">4 Input tax credit</h3>
+        <Gstr3bRows
+          testId="gstr3b-itc"
+          withTaxable={false}
+          rows={[
+            ['(A)(1) Import of goods', data.itc.importGoods],
+            ['(A)(2) Import of services', data.itc.importServices],
+            ['(A)(3) Inward supplies under reverse charge', data.itc.reverseCharge],
+            ['(A)(4) From ISD', data.itc.isd],
+            ['(A)(5) All other credit', data.itc.others],
+            ['(B)(1) Reversed: section 17(5) and rules 38, 42, 43', data.itc.reversedRules],
+            ['(B)(2) Reversed: others', data.itc.reversedOthers],
+            ['(C) Net credit available', data.itc.net],
+          ]}
+        />
+      </section>
+      <section>
+        <h3 className="mb-1 text-sm font-semibold">5 Exempt, nil-rated and non-GST inward supplies</h3>
+        <p className="text-sm" data-testid="gstr3b-exempt">
+          Inter-state <span className="font-medium tabular-nums">{formatAmount(data.inwardExempt.interState)}</span> · within the state{' '}
+          <span className="font-medium tabular-nums">{formatAmount(data.inwardExempt.intraState)}</span>
+        </p>
+      </section>
+      {Number(data.reverseChargeCash.igst) + Number(data.reverseChargeCash.cgst) + Number(data.reverseChargeCash.sgst) + Number(data.reverseChargeCash.cess) > 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Tax on reverse charge supplies is paid in cash, not from credit: IGST {formatAmount(data.reverseChargeCash.igst)}, CGST {formatAmount(data.reverseChargeCash.cgst)}, SGST{' '}
+          {formatAmount(data.reverseChargeCash.sgst)}, cess {formatAmount(data.reverseChargeCash.cess)}.
+        </p>
       ) : null}
     </div>
   );

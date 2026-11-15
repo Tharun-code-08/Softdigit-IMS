@@ -119,14 +119,45 @@ export function useGstr1(filters: GstReportFilters) {
   });
 }
 
-/** Downloads one GSTIN's GSTR-1 for a month (YYYY-MM) in the GST portal's JSON. */
-export async function downloadGstr1Json(input: { month: string; registrationId?: string; shopId?: string }) {
-  const res = await api.get('/accounting/gst-reports/gstr1/json', { params: params(input), responseType: 'blob' });
+export type Gstr3bAmounts = { taxable: string; igst: string; cgst: string; sgst: string; cess: string };
+export type Gstr3b = {
+  period: { from: string; to: string };
+  gstin: string | null;
+  gstins: string[];
+  outward: { taxable: Gstr3bAmounts; zeroRated: Gstr3bAmounts; nilExempt: Gstr3bAmounts; reverseCharge: Gstr3bAmounts; nonGst: Gstr3bAmounts };
+  interStateUnregistered: { placeOfSupply: string; taxable: string; igst: string }[];
+  itc: {
+    importGoods: Gstr3bAmounts;
+    importServices: Gstr3bAmounts;
+    reverseCharge: Gstr3bAmounts;
+    isd: Gstr3bAmounts;
+    others: Gstr3bAmounts;
+    available: Gstr3bAmounts;
+    reversedRules: Gstr3bAmounts;
+    reversedOthers: Gstr3bAmounts;
+    net: Gstr3bAmounts;
+  };
+  inwardExempt: { interState: string; intraState: string };
+  reverseChargeCash: Gstr3bAmounts;
+};
+
+/** GSTR-3B for the period: supplies, inter-state B2C by state, input tax credit, exempt purchases. */
+export function useGstr3b(filters: GstReportFilters) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...accountingKeys.all, 'gst-reports', tenant, 'gstr3b', filters],
+    queryFn: async () => unwrap<Gstr3b>(await api.get('/accounting/gst-reports/gstr3b', { params: params(filters) })),
+  });
+}
+
+/** Downloads one GSTIN's GSTR-1 or GSTR-3B for a month (YYYY-MM) in the GST portal's JSON. */
+export async function downloadReturnJson(gstReturn: 'gstr1' | 'gstr3b', input: { month: string; registrationId?: string; shopId?: string }) {
+  const res = await api.get(`/accounting/gst-reports/${gstReturn}/json`, { params: params(input), responseType: 'blob' });
   const disposition = String(res.headers?.['content-disposition'] ?? '');
   const url = URL.createObjectURL(res.data as Blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = /filename="([^"]+)"/.exec(disposition)?.[1] ?? `GSTR1_${input.month}.json`;
+  a.download = /filename="([^"]+)"/.exec(disposition)?.[1] ?? `${gstReturn.toUpperCase()}_${input.month}.json`;
   a.click();
   URL.revokeObjectURL(url);
 }
