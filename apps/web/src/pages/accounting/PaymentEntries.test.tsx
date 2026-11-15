@@ -30,7 +30,20 @@ vi.mock('@/hooks/accounting/use-journal-entries', async (importActual) => ({
   useJournalApprovers: () => ({ data: [{ id: 'u-2', name: 'Asha (Accountant)', email: 'a@x', role: 'ACCOUNTANT' }] }),
 }));
 vi.mock('@/hooks/use-customers', () => ({ useCustomers: () => ({ data: [{ id: 'c-1', customerName: 'Ravi Stores' }] }) }));
-vi.mock('@/hooks/use-suppliers', () => ({ useSuppliers: () => ({ data: [{ id: 's-1', supplierName: 'Acme Supplies' }] }) }));
+vi.mock('@/hooks/use-suppliers', () => ({ useSuppliers: () => ({ data: [{ id: 's-1', supplierName: 'Acme Supplies', tdsSectionId: 'sec-c' }] }) }));
+const tdsPreview = vi.fn((_input: unknown): { isFetching: boolean; data: unknown } => ({ isFetching: false, data: undefined }));
+vi.mock('@/hooks/accounting/use-tds', () => ({
+  useTdsOverview: () => ({
+    data: {
+      sections: [
+        { id: 'sec-c', code: '194C', name: 'Payment to contractors', isActive: true },
+        { id: 'sec-j', code: '194J(b)', name: 'Fees for professional services', isActive: true },
+      ],
+      certificates: [],
+    },
+  }),
+  useTdsPreview: (input: unknown) => tdsPreview(input),
+}));
 vi.mock('@/hooks/use-shops', () => ({ useShops: () => ({ data: [] }) }));
 vi.mock('@/hooks/accounting/use-payment-terms', () => ({
   useModesOfPayment: () => ({ data: [{ id: 'm-1', name: 'UPI', type: 'BANK', accountId: 'bank-1', isActive: true, account: { id: 'bank-1', code: '1121', name: 'HDFC' } }] }),
@@ -110,6 +123,30 @@ describe('PaymentEntryNewPage', () => {
     expect(screen.getByText('An allocation is more than that document has open.')).toBeInTheDocument();
     expect(send).toBeDisabled();
   });
+
+  it("works out TDS on an advance to a supplier under its section, and can pay one without", () => {
+    outstandingResult.mockReturnValue({ isLoading: false, data: { documents: [], advances: [] } });
+    const preview = { sectionId: 'sec-c', sectionCode: '194C', base: '60000.00', advanceBase: '0.00', rate: '2', amount: '1200.00', certificateId: null, note: '194C at 2%' };
+    tdsPreview.mockImplementation((input) => ({ isFetching: false, data: input ? preview : undefined }));
+    render(
+      <MemoryRouter initialEntries={['/accounting/payment-entries/new?type=PAY']}>
+        <Routes>
+          <Route path="/accounting/payment-entries/new" element={<PaymentEntryNewPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 's-1' } });
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '60000' } });
+    // The supplier's own section applies to the whole 60,000 left as an advance.
+    expect(tdsPreview).toHaveBeenLastCalledWith({ supplierId: 's-1', sectionId: 'sec-c', base: 60000, date: undefined });
+    expect(screen.getByTestId('payment-tds-summary')).toHaveTextContent('TDS 1,200.00 on the 60,000.00 advance (194C at 2%) · the bank pays out 58,800.00');
+
+    fireEvent.change(screen.getByLabelText('TDS section'), { target: { value: 'none' } });
+    expect(screen.getByTestId('payment-tds-summary')).toHaveTextContent('No TDS deducted on this payment; the bank pays out 60,000.00.');
+    fireEvent.change(screen.getByLabelText('Approver'), { target: { value: 'u-2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send for approval' }));
+    expect(createMutate).toHaveBeenCalledWith(expect.objectContaining({ paymentType: 'PAY', partyId: 's-1', amount: 60000, skipTds: true, tdsSectionId: undefined }), expect.anything());
+  });
 });
 
 describe('PaymentEntryPage', () => {
@@ -127,6 +164,12 @@ describe('PaymentEntryPage', () => {
     accountId: 'cash',
     accountName: 'Cash',
     amount: '200.00',
+    paidOut: '200.00',
+    tdsSectionId: null,
+    tdsSectionCode: null,
+    tdsBase: '0',
+    tdsRate: '0',
+    tdsAmount: '0',
     allocated: '100.00',
     unallocated: '100.00',
     reference: null,
@@ -166,6 +209,20 @@ describe('PaymentEntryPage', () => {
     expect(allocateMutate).toHaveBeenCalledWith([{ documentType: 'INVOICE', documentId: 'i-2', amount: 60 }], expect.anything());
     // Something is allocated, so it cannot be cancelled yet.
     expect(screen.queryByRole('button', { name: 'Cancel entry' })).not.toBeInTheDocument();
+  });
+
+  it('shows the TDS deducted on an advance and what the bank paid out', () => {
+    entryResult.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: entry({ paymentType: 'PAY', partyName: 'Acme Supplies', amount: '60000.00', paidOut: '58800.00', tdsSectionId: 'sec-c', tdsSectionCode: '194C', tdsBase: '60000', tdsRate: '2', tdsAmount: '1200', allocated: '0.00', unallocated: '60000.00', allocations: [] }),
+    });
+    outstandingResult.mockReturnValue({ isLoading: false, data: { documents: [], advances: [] } });
+    renderEntry();
+    const facts = screen.getByTestId('payment-facts');
+    expect(within(facts).getByText('TDS (194C at 2%)')).toBeInTheDocument();
+    expect(within(facts).getByText('1,200.00')).toBeInTheDocument();
+    expect(within(facts).getByText('58,800.00')).toBeInTheDocument();
   });
 
   it('shows an entry waiting for approval without actions', () => {

@@ -90,3 +90,19 @@ export type TdsCertificateInput = { supplierId: string; sectionId: string; certi
 
 export const useCreateTdsCertificate = () =>
   useTdsMutation(async (input: TdsCertificateInput) => unwrap<TdsCertificate>(await api.post('/accounting/tds/certificates', input)));
+
+/** The TDS an advance (or a bill) would deduct, worked out as posting would; null when no section applies. */
+export type TdsPreview = { sectionId: string; sectionCode: string; base: string; advanceBase: string; rate: string; amount: string; certificateId: string | null; note: string };
+
+export type TdsPreviewInput = { supplierId: string; sectionId?: string; base: number; date?: string; kind?: 'advance' | 'bill' };
+
+/** Asks the server what TDS a payment's advance would deduct; off until there is a supplier and something to tax. */
+export function useTdsPreview(input: TdsPreviewInput | null) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...tdsKey(tenant), 'preview', input],
+    queryFn: async () => unwrap<TdsPreview | null>(await api.post('/accounting/tds/preview', input)),
+    enabled: Boolean(input?.supplierId && input.base > 0),
+    staleTime: 10_000,
+  });
+}

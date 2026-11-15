@@ -71,12 +71,17 @@ export type TdsResult = {
  * bills did not deduct (catch-up). A section taxing only the excess (194Q) takes the part of this bill above the
  * yearly threshold. The rate is the section's for an individual/HUF or for others, or the no-PAN rate; a lower
  * deduction certificate's rate applies, instead, to the part its limit still covers (only with a PAN). In whole rupees.
+ *
+ * `taxedBefore` is the part of a bill's base already taxed when it was paid in advance: it counts towards the year
+ * once (with the advance) and is not taxed again, though the bill's whole value still meets the single-bill threshold.
+ * The same rules work out TDS on an advance itself, with nothing taxed before.
  */
 export function computeTds(
   section: TdsSectionRates,
   args: {
     pan: string | null;
     base: Prisma.Decimal;
+    taxedBefore?: Prisma.Decimal;
     priorBase: Prisma.Decimal;
     priorTds: Prisma.Decimal;
     certificate?: { rate: Prisma.Decimal.Value; remaining: Prisma.Decimal.Value } | null;
@@ -85,11 +90,14 @@ export function computeTds(
   const normalRate = D(!args.pan ? section.rateNoPan : isIndividualPan(args.pan) ? section.rateIndividual : section.rateOther);
   const single = section.singleThreshold === null ? null : D(section.singleThreshold);
   const annual = section.annualThreshold === null ? null : D(section.annualThreshold);
-  const total = args.priorBase.add(args.base);
+  const taxedBefore = Prisma.Decimal.min(args.base, Prisma.Decimal.max(ZERO, args.taxedBefore ?? ZERO));
+  const taxable = args.base.sub(taxedBefore);
+  const advanced = taxedBefore.gt(0) ? `; ${taxedBefore.toFixed(2)} was taxed when paid in advance` : '';
+  const total = args.priorBase.add(taxable);
   const crossesSingle = single !== null && args.base.gt(single);
   const crossesAnnual = annual !== null && total.gt(annual);
   if (single !== null || annual !== null) {
-    if (!crossesSingle && !crossesAnnual) return { rate: normalRate, amount: ZERO, certificateUsed: false, note: `below the ${section.code} thresholds` };
+    if (!crossesSingle && !crossesAnnual) return { rate: normalRate, amount: ZERO, certificateUsed: false, note: `below the ${section.code} thresholds${advanced}` };
   }
 
   const certificate = args.pan && args.certificate && D(args.certificate.remaining).gt(0) ? args.certificate : null;
@@ -103,19 +111,19 @@ export function computeTds(
 
   if (section.onExcessOnly && annual !== null) {
     const excess = Prisma.Decimal.max(ZERO, total.sub(annual)).sub(Prisma.Decimal.max(ZERO, args.priorBase.sub(annual)));
-    return { rate, amount: rupees(on(excess)), certificateUsed: Boolean(certificate), note: `${section.code} on ${excess.toFixed(2)} above the ${annual.toFixed(0)} threshold` };
+    return { rate, amount: rupees(on(excess)), certificateUsed: Boolean(certificate), note: `${section.code} on ${excess.toFixed(2)} above the ${annual.toFixed(0)} threshold${advanced}` };
   }
   if (crossesAnnual && !certificate) {
-    // The year so far is due once the yearly threshold is passed; earlier bills' deductions come off.
+    // The year so far is due once the yearly threshold is passed; earlier deductions come off.
     const due = Prisma.Decimal.max(ZERO, rupees(total.mul(normalRate).div(100)).sub(args.priorTds));
-    const own = rupees(args.base.mul(normalRate).div(100));
+    const own = rupees(taxable.mul(normalRate).div(100));
     const catchUp = due.sub(own);
     return {
       rate,
       amount: due,
       certificateUsed: false,
-      note: catchUp.gt(0) ? `${section.code} at ${normalRate.toString()}%, with ${catchUp.toFixed(2)} on earlier bills this year` : `${section.code} at ${normalRate.toString()}%`,
+      note: `${section.code} at ${normalRate.toString()}%${catchUp.gt(0) ? `, with ${catchUp.toFixed(2)} on earlier bills this year` : ''}${advanced}`,
     };
   }
-  return { rate, amount: rupees(on(args.base)), certificateUsed: Boolean(certificate), note: `${section.code} at ${rate.toString()}%${certificate ? ' (lower deduction certificate)' : ''}` };
+  return { rate, amount: rupees(on(taxable)), certificateUsed: Boolean(certificate), note: `${section.code} at ${rate.toString()}%${certificate ? ' (lower deduction certificate)' : ''}${advanced}` };
 }

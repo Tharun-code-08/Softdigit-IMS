@@ -57,6 +57,7 @@ function tdsColumns(tds: BillTds | null) {
     tdsBase: tds?.base ?? new Prisma.Decimal(0),
     tdsRate: tds?.rate ?? new Prisma.Decimal(0),
     tdsAmount: tds?.amount ?? new Prisma.Decimal(0),
+    tdsAdvanceBase: tds?.advanceBase ?? new Prisma.Decimal(0),
   };
 }
 
@@ -288,7 +289,7 @@ export class SupplierBillsService {
         /** Under reverse charge: the GST you pay the government (not the supplier). */
         reverseChargeTax: draft.reverseCharge ? taxTotal : new Prisma.Decimal(0),
         /** TDS the bill deducts, and what the supplier is then owed. */
-        tds: draft.tds ? { sectionCode: draft.tds.sectionCode, base: draft.tds.base, rate: draft.tds.rate, amount: draft.tds.amount, note: draft.tds.note } : null,
+        tds: draft.tds ? { sectionCode: draft.tds.sectionCode, base: draft.tds.base, advanceBase: draft.tds.advanceBase, rate: draft.tds.rate, amount: draft.tds.amount, note: draft.tds.note } : null,
         payable: roundMoney(draft.totals.totalValue.sub(draft.tds?.amount ?? 0)),
       };
     });

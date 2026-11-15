@@ -61,4 +61,25 @@ describe('TDS', () => {
   it('rounds to whole rupees', () => {
     expect(tds('194C', COMPANY, 30025).amount.toFixed(2)).toBe('601.00');
   });
+
+  describe('a bill partly paid in advance', () => {
+    const bill = (base: number, taxedBefore: number, priorBase = 0, priorTds = 0) =>
+      computeTds(section('194C'), { pan: COMPANY, base: D(base), taxedBefore: D(taxedBefore), priorBase: D(priorBase), priorTds: D(priorTds) });
+
+    it('does not tax again what the advance was taxed on, though the whole bill meets the single-bill threshold', () => {
+      // A 60,000 advance deducted its own TDS; a 50,000 bill against it deducts nothing more.
+      expect(bill(50000, 50000, 60000, 1200)).toMatchObject({ amount: D(0) });
+      // A 40,000 bill with 10,000 of it advanced: over 30,000, so 2% on the other 30,000.
+      const partly = bill(40000, 10000, 60000, 1200);
+      expect(partly.amount.toFixed(2)).toBe('600.00');
+      expect(partly.note).toBe('194C at 2%; 10000.00 was taxed when paid in advance');
+    });
+
+    it('counts the advanced part towards the year once', () => {
+      // The year holds the 60,000 advance; a 25,000 bill, 20,000 of it advanced, adds 5,000: 65,000, under 1,00,000.
+      expect(bill(25000, 20000, 60000, 1200)).toMatchObject({ amount: D(0) });
+      // Taking the year past 1,00,000 catches up on it at 2%, less what the advance deducted.
+      expect(bill(25000, 0, 90000, 1200).amount.toFixed(2)).toBe('1100.00');
+    });
+  });
 });

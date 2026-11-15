@@ -94,7 +94,7 @@ export class StatementsService {
       this.prisma.supplierPayment.findMany({ where: { ...ownPayments, paymentDate: { gte: start, lte: end } }, select: { id: true, paymentNumber: true, paymentDate: true, amount: true, method: true } }),
       this.prisma.supplierReturn.findMany({ where: { supplierId, shopId, returnDate: { gte: start, lte: end }, status: returned }, select: { id: true, returnNumber: true, returnDate: true, totalValue: true } }),
       this.prisma.paymentEntry.aggregate({ where: { ...supplierEntries, postingDate: { lt: start } }, _sum: { amount: true } }),
-      this.prisma.paymentEntry.findMany({ where: { ...supplierEntries, postingDate: { gte: start, lte: end } }, select: { id: true, entryNumber: true, postingDate: true, amount: true, method: true } }),
+      this.prisma.paymentEntry.findMany({ where: { ...supplierEntries, postingDate: { gte: start, lte: end } }, select: { id: true, entryNumber: true, postingDate: true, amount: true, tdsAmount: true, method: true } }),
     ]);
     // Imported opening payables (E21): a credit raises what is owed to the supplier.
     const ob = await this.openingBalanceRows({ supplierId, shopId }, start, end, 'supplier');
@@ -108,7 +108,11 @@ export class StatementsService {
         .filter((row) => Number(row.tdsAmount) > 0)
         .map((row) => ({ date: row.billDate, type: 'TDS', reference: row.billNumber, description: 'TDS deducted', debit: 0, credit: Number(row.tdsAmount), sourceId: row.id })),
       ...payments.map((row) => ({ date: row.paymentDate, type: 'PAYMENT', reference: row.paymentNumber, description: `Payment made${row.method ? ` · ${row.method}` : ''}`, debit: 0, credit: Number(row.amount), sourceId: row.id })),
-      ...entryRows.map((row) => ({ date: row.postingDate, type: 'PAYMENT', reference: row.entryNumber, description: `Payment made · ${row.method}`, debit: 0, credit: Number(row.amount), sourceId: row.id })),
+      // A payment entry settles its whole amount: what the bank paid out, and the TDS deducted on an advance.
+      ...entryRows.map((row) => ({ date: row.postingDate, type: 'PAYMENT', reference: row.entryNumber, description: `Payment made · ${row.method}`, debit: 0, credit: Number(row.amount) - Number(row.tdsAmount), sourceId: row.id })),
+      ...entryRows
+        .filter((row) => Number(row.tdsAmount) > 0)
+        .map((row) => ({ date: row.postingDate, type: 'TDS', reference: row.entryNumber, description: 'TDS deducted on advance', debit: 0, credit: Number(row.tdsAmount), sourceId: row.id })),
       ...returns.map((row) => ({ date: row.returnDate, type: 'RETURN', reference: row.returnNumber, description: 'Purchase return', debit: 0, credit: Number(row.totalValue), sourceId: row.id })),
     ];
     const entries = sortAndBalance(rows, opening); return { party: supplier, period: { from: start, to: end }, openingBalance: opening, closingBalance: entries.at(-1)?.balance ?? opening, entries };
