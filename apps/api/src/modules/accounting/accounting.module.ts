@@ -51,6 +51,8 @@ import { EINVOICE_QUEUE, EinvoiceProcessor, EinvoiceRequestedConsumer } from './
 import { EinvoiceService } from './gsp/einvoice.service';
 import { EinvoicesController, GstPortalController } from './gsp/gst-portal.controller';
 import { GspModule } from './gsp/gsp.module';
+import { BankAccountsController } from './banking/bank-accounts.controller';
+import { BankAccountsService } from './banking/bank-accounts.service';
 
 /**
  * Accounting: chart of accounts, journals, the general ledger and financial
@@ -86,6 +88,7 @@ import { GspModule } from './gsp/gsp.module';
     GstRegistersController,
     GstPortalController,
     EinvoicesController,
+    BankAccountsController,
   ],
   providers: [
     PaymentEntryService,
@@ -98,6 +101,7 @@ import { GspModule } from './gsp/gsp.module';
     TdsService,
     GstRegistersService,
     EinvoiceService,
+    BankAccountsService,
     EinvoiceRequestedConsumer,
     EinvoiceProcessor,
     PaymentEntryApprovalHandler,
