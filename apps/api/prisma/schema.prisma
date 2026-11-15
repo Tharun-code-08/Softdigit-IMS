@@ -574,6 +574,9 @@ model Company {
   recurringJournals           RecurringJournal[]
   recurringJournalLines       RecurringJournalLine[]
   recurringJournalRuns        RecurringJournalRun[]
+  assetCategories             AssetCategory[]
+  fixedAssets                 FixedAsset[]
+  assetDepreciationLines      AssetDepreciationLine[]
 }
 
 model TenantUsageSnapshot {
@@ -938,6 +941,7 @@ model Shop {
 
   costCenters    CostCenter[]
   glEntries      GlEntry[]
+  fixedAssets    FixedAsset[]
   paymentEntries PaymentEntry[]
 
   @@index([gstRegistrationId])
@@ -3532,6 +3536,7 @@ model SupplierBillItem {
   product Product?           @relation(fields: [productId], references: [id], onDelete: Restrict)
   account GlAccount?         @relation(fields: [accountId], references: [id], onDelete: NoAction)
   grItem  GoodsReceiptItem?  @relation(fields: [grItemId], references: [id], onDelete: SetNull)
+  fixedAssets FixedAsset[]
 
   @@index([billHeaderId])
   @@index([grItemId])
@@ -6064,6 +6069,9 @@ model GlAccount {
   deferredBalances     DeferredSchedule[] @relation("DeferredBalanceAccount")
   budgetAccounts       BudgetAccount[]
   recurringLines       RecurringJournalLine[]
+  assetCategoriesAsset        AssetCategory[] @relation("AssetCategoryAsset")
+  assetCategoriesAccumulated  AssetCategory[] @relation("AssetCategoryAccumulated")
+  assetCategoriesDepreciation AssetCategory[] @relation("AssetCategoryDepreciation")
 
   @@unique([companyId, code])
   @@unique([companyId, templateKey])
@@ -6957,6 +6965,135 @@ model RecurringJournalRun {
   @@unique([recurringJournalId, occurrenceDate])
   @@index([companyId, createdAt])
   @@map("recurring_journal_runs")
+}
+
+enum DepreciationMethod {
+  /// The same amount each year over the useful life.
+  STRAIGHT_LINE
+  /// A fixed % of what is left each year, reaching the residual value at the end of the useful life.
+  WRITTEN_DOWN_VALUE
+}
+
+enum FixedAssetStatus {
+  /// Being entered: nothing is depreciated yet.
+  DRAFT
+  /// In use: depreciated month by month.
+  ACTIVE
+  /// Every month posted: carried at its residual value.
+  FULLY_DEPRECIATED
+  /// Sold or scrapped (7.1b).
+  DISPOSED
+  /// Entered by mistake: its depreciation reversed.
+  CANCELLED
+}
+
+enum AssetDepreciationStatus {
+  PENDING
+  POSTED
+  /// Not posted before its asset was cancelled or disposed of.
+  CANCELLED
+  /// Posted, then reversed when its asset was cancelled.
+  REVERSED
+}
+
+/// A class of fixed assets (accounting roadmap 7.1): the accounts its assets sit in and are depreciated through, and
+/// the method, useful life and residual value new assets start with.
+model AssetCategory {
+  id                               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId                        String             @map("company_id") @db.Uuid
+  name                             String
+  /// The fixed asset account the assets' cost is in (charged by their supplier bill or journal).
+  assetAccountId                   String             @map("asset_account_id") @db.Uuid
+  accumulatedDepreciationAccountId String             @map("accumulated_depreciation_account_id") @db.Uuid
+  /// The expense account depreciation is charged to.
+  depreciationAccountId            String             @map("depreciation_account_id") @db.Uuid
+  method                           DepreciationMethod @default(STRAIGHT_LINE)
+  usefulLifeMonths                 Int                @map("useful_life_months")
+  /// Residual value as a % of cost (the Companies Act allows up to 5%).
+  residualPercent                  Decimal            @default(5) @map("residual_percent") @db.Decimal(5, 2)
+  isActive                         Boolean            @default(true) @map("is_active")
+  createdAt                        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById                      String?            @map("created_by") @db.Uuid
+  updatedById                      String?            @map("updated_by") @db.Uuid
+
+  company                        Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  assetAccount                   GlAccount    @relation("AssetCategoryAsset", fields: [assetAccountId], references: [id], onDelete: NoAction)
+  accumulatedDepreciationAccount GlAccount    @relation("AssetCategoryAccumulated", fields: [accumulatedDepreciationAccountId], references: [id], onDelete: NoAction)
+  depreciationAccount            GlAccount    @relation("AssetCategoryDepreciation", fields: [depreciationAccountId], references: [id], onDelete: NoAction)
+  assets                         FixedAsset[]
+
+  @@unique([companyId, name])
+  @@map("asset_categories")
+}
+
+/// One fixed asset in the register. Its cost reaches the ledger through its supplier bill or journal (the register
+/// posts nothing for it); once active it is depreciated month by month.
+model FixedAsset {
+  id                             String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId                      String             @map("company_id") @db.Uuid
+  assetNumber                    String             @map("asset_number")
+  name                           String
+  description                    String?
+  categoryId                     String             @map("category_id") @db.Uuid
+  /// The shop that uses it: its depreciation is that shop's expense.
+  shopId                         String             @map("shop_id") @db.Uuid
+  purchaseDate                   DateTime           @map("purchase_date") @db.Date
+  grossCost                      Decimal            @map("gross_cost") @db.Decimal(16, 2)
+  residualValue                  Decimal            @default(0) @map("residual_value") @db.Decimal(16, 2)
+  method                         DepreciationMethod
+  /// Months of useful life left from the depreciation start date.
+  usefulLifeMonths               Int                @map("useful_life_months")
+  /// The day it is depreciated from (when it was ready for use; for an older asset, the day the books start).
+  depreciationStartDate          DateTime           @map("depreciation_start_date") @db.Date
+  /// Depreciation charged before the depreciation start date (an asset older than the books).
+  openingAccumulatedDepreciation Decimal            @default(0) @map("opening_accumulated_depreciation") @db.Decimal(16, 2)
+  /// Depreciation posted by its schedule so far.
+  accumulatedDepreciation        Decimal            @default(0) @map("accumulated_depreciation") @db.Decimal(16, 2)
+  /// The supplier bill line that bought it, when known.
+  supplierBillItemId             String?            @map("supplier_bill_item_id") @db.Uuid
+  status                         FixedAssetStatus   @default(DRAFT)
+  remarks                        String?
+  activatedAt                    DateTime?          @map("activated_at") @db.Timestamptz(6)
+  cancelledAt                    DateTime?          @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason                   String?            @map("cancel_reason")
+  createdAt                      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById                    String?            @map("created_by") @db.Uuid
+  updatedById                    String?            @map("updated_by") @db.Uuid
+
+  company          Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  category         AssetCategory           @relation(fields: [categoryId], references: [id], onDelete: NoAction)
+  shop             Shop                    @relation(fields: [shopId], references: [id], onDelete: NoAction)
+  supplierBillItem SupplierBillItem?       @relation(fields: [supplierBillItemId], references: [id], onDelete: SetNull)
+  depreciation     AssetDepreciationLine[]
+
+  @@unique([companyId, assetNumber])
+  @@index([companyId, status])
+  @@index([categoryId])
+  @@map("fixed_assets")
+}
+
+/// One month of an asset's depreciation: posted on the month's last day.
+model AssetDepreciationLine {
+  id          String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  assetId     String                  @map("asset_id") @db.Uuid
+  companyId   String                  @map("company_id") @db.Uuid
+  periodStart DateTime                @map("period_start") @db.Date
+  periodEnd   DateTime                @map("period_end") @db.Date
+  amount      Decimal                 @db.Decimal(16, 2)
+  status      AssetDepreciationStatus @default(PENDING)
+  voucherId   String?                 @map("voucher_id") @db.Uuid
+  postedAt    DateTime?               @map("posted_at") @db.Timestamptz(6)
+  /// Why it could not be posted yet (a locked period, a frozen account).
+  note        String?                 @db.VarChar(500)
+
+  asset   FixedAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  company Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, periodStart])
+  @@index([companyId, status, periodEnd])
+  @@map("asset_depreciation_lines")
 }
 
 // ---------------------------------------------------------------------------

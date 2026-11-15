@@ -1,0 +1,151 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/api/client';
+import { useAuthStore } from '@/store/authStore';
+import { accountingKeys } from './use-accounting-status';
+
+/** Fixed assets (accounting roadmap 7.1a). */
+export type DepreciationMethod = 'STRAIGHT_LINE' | 'WRITTEN_DOWN_VALUE';
+export type AssetStatus = 'DRAFT' | 'ACTIVE' | 'FULLY_DEPRECIATED' | 'DISPOSED' | 'CANCELLED';
+export type DepreciationLineStatus = 'PENDING' | 'POSTED' | 'CANCELLED' | 'REVERSED';
+
+export const METHOD_LABEL: Record<DepreciationMethod, string> = { STRAIGHT_LINE: 'Straight line', WRITTEN_DOWN_VALUE: 'Written-down value' };
+export const ASSET_STATUS_LABEL: Record<AssetStatus, string> = { DRAFT: 'Draft', ACTIVE: 'In use', FULLY_DEPRECIATED: 'Fully depreciated', DISPOSED: 'Disposed of', CANCELLED: 'Cancelled' };
+export const LINE_STATUS_LABEL: Record<DepreciationLineStatus, string> = { PENDING: 'To post', POSTED: 'Posted', CANCELLED: 'Cancelled', REVERSED: 'Reversed' };
+
+type Ref = { id: string; code: string; name: string };
+
+export type AssetCategory = {
+  id: string;
+  name: string;
+  assetAccount: Ref;
+  accumulatedDepreciationAccount: Ref;
+  depreciationAccount: Ref;
+  method: DepreciationMethod;
+  usefulLifeMonths: number;
+  residualPercent: string;
+  isActive: boolean;
+  assets: number;
+};
+
+export type AssetCategoryInput = {
+  name: string;
+  assetAccountId: string;
+  accumulatedDepreciationAccountId: string;
+  depreciationAccountId: string;
+  method: DepreciationMethod;
+  usefulLifeMonths: number;
+  residualPercent: number;
+  isActive: boolean;
+};
+
+export type DepreciationLine = { id: string | null; periodStart: string; periodEnd: string; amount: string; status: DepreciationLineStatus; note: string | null };
+
+export type FixedAsset = {
+  id: string;
+  assetNumber: string;
+  name: string;
+  description: string | null;
+  category: { id: string; name: string };
+  shop: { id: string; shopName: string };
+  purchaseDate: string;
+  grossCost: string;
+  residualValue: string;
+  method: DepreciationMethod;
+  /** Written-down value only: the yearly % worked out from the life and residual value. */
+  wdvRatePercent: string | null;
+  usefulLifeMonths: number;
+  depreciationStartDate: string;
+  depreciationEndDate: string;
+  openingAccumulatedDepreciation: string;
+  /** Charged before the start date plus posted since. */
+  accumulatedDepreciation: string;
+  bookValue: string;
+  bill: { itemId: string; billId: string; billNumber: string } | null;
+  status: AssetStatus;
+  remarks: string | null;
+  cancelReason: string | null;
+  next?: DepreciationLine | null;
+};
+
+export type FixedAssetDetail = FixedAsset & { schedule: DepreciationLine[] };
+
+export type FixedAssetInput = {
+  name: string;
+  description?: string;
+  categoryId: string;
+  shopId: string;
+  purchaseDate: string;
+  grossCost: number;
+  residualValue?: number;
+  method?: DepreciationMethod;
+  usefulLifeMonths?: number;
+  depreciationStartDate?: string;
+  openingAccumulatedDepreciation?: number;
+  supplierBillItemId?: string | null;
+  remarks?: string;
+};
+
+export type AssetBillLine = { id: string; billNumber: string; billDate: string; shopId: string; supplierName: string; description: string | null; quantity: string; cost: string; assets: number };
+export type AssetReconciliationRow = { account: Ref; kind: 'COST' | 'DEPRECIATION'; register: string; ledger: string; difference: string };
+export type DepreciationRun = { posted: number; amount: string; failed: { assetNumber: string; periodEnd: string; reason: string }[] };
+
+const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const useTenant = () => useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
+
+export function useAssetCategories() {
+  const tenant = useTenant();
+  return useQuery({ queryKey: [...accountingKeys.all, 'asset-categories', tenant], queryFn: async () => unwrap<AssetCategory[]>(await api.get('/accounting/asset-categories')) });
+}
+
+export function useAssets(filter: { status?: AssetStatus; categoryId?: string } = {}) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...accountingKeys.all, 'assets', tenant, filter.status ?? 'all', filter.categoryId ?? 'all'],
+    queryFn: async () => unwrap<FixedAsset[]>(await api.get('/accounting/assets', { params: { ...(filter.status ? { status: filter.status } : {}), ...(filter.categoryId ? { categoryId: filter.categoryId } : {}) } })),
+  });
+}
+
+export function useAsset(id: string | null) {
+  const tenant = useTenant();
+  return useQuery({ queryKey: [...accountingKeys.all, 'asset', tenant, id ?? ''], queryFn: async () => unwrap<FixedAssetDetail>(await api.get(`/accounting/assets/${id}`)), enabled: Boolean(id) });
+}
+
+/** Bill lines charged to a category's fixed asset account, to register assets from. */
+export function useAssetBillLines(categoryId: string) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...accountingKeys.all, 'asset-bill-lines', tenant, categoryId],
+    queryFn: async () => unwrap<AssetBillLine[]>(await api.get(`/accounting/asset-categories/${categoryId}/bill-lines`)),
+    enabled: Boolean(categoryId),
+  });
+}
+
+export function useAssetReconciliation() {
+  const tenant = useTenant();
+  return useQuery({ queryKey: [...accountingKeys.all, 'asset-reconciliation', tenant], queryFn: async () => unwrap<AssetReconciliationRow[]>(await api.get('/accounting/assets/reconciliation')) });
+}
+
+function useAssetMutation<I, O>(fn: (input: I) => Promise<O>) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
+}
+
+export const useSaveAssetCategory = () =>
+  useAssetMutation(async ({ id, input }: { id?: string; input: AssetCategoryInput }) =>
+    unwrap<AssetCategory>(id ? await api.patch(`/accounting/asset-categories/${id}`, input) : await api.post('/accounting/asset-categories', input)),
+  );
+export const useAddUsualCategories = () => useAssetMutation(async () => unwrap<{ added: number }>(await api.post('/accounting/asset-categories/usual', {})));
+export const useSaveAsset = () =>
+  useAssetMutation(async ({ id, input }: { id?: string; input: FixedAssetInput }) => unwrap<FixedAsset>(id ? await api.patch(`/accounting/assets/${id}`, input) : await api.post('/accounting/assets', input)));
+export const useActivateAsset = () => useAssetMutation(async (id: string) => unwrap<FixedAsset>(await api.post(`/accounting/assets/${id}/activate`, {})));
+export const useCancelAsset = () => useAssetMutation(async ({ id, reason }: { id: string; reason: string }) => unwrap<FixedAsset>(await api.post(`/accounting/assets/${id}/cancel`, { reason })));
+export const useDeleteAsset = () => useAssetMutation(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`/accounting/assets/${id}`)));
+/** Posts the months that have ended, as the nightly job does. */
+export const useRunDepreciation = () => useAssetMutation(async () => unwrap<DepreciationRun>(await api.post('/accounting/assets/depreciation/run', {})));
+
+/** "5 years", "2 years 6 months", "8 months". */
+export function lifeLabel(months: number): string {
+  const years = Math.floor(months / 12);
+  const rest = months % 12;
+  return [years ? `${years} year${years === 1 ? '' : 's'}` : '', rest ? `${rest} month${rest === 1 ? '' : 's'}` : ''].filter(Boolean).join(' ') || '0 months';
+}

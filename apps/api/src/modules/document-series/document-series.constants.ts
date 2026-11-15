@@ -235,6 +235,16 @@ export const DOCUMENT_SERIES_MODULES: DocumentSeriesModuleDef[] = [
     shopScoped: false,
   },
   {
+    // Fixed assets keep one running number for the company: FA-00001.
+    docType: 'FA',
+    moduleLabel: 'Fixed Asset',
+    defaultPrefix: 'FA',
+    defaultStartingNumber: 1,
+    defaultPadWidth: 5,
+    defaultRestartPeriod: DocumentSeriesRestart.NONE,
+    shopScoped: false,
+  },
+  {
     // Stock transfers number via nextShopScopedNumber, so the prefix carries
     // the source shop number (ST-<shopNumber>-…) — hence shopScoped: true.
     docType: 'ST',
