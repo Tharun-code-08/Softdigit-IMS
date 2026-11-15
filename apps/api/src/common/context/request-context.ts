@@ -14,6 +14,8 @@ export type RequestContext = {
   ipAddress?: string | null;
   userAgent?: string | null;
   supportSessionId?: string | null;
+  /** Warnings for whoever made the request, by key (see RequestWarnings); sent back in the X-Warnings header. */
+  warnings?: Map<string, string>;
 };
 
 const storage = new AsyncLocalStorage<RequestContext>();

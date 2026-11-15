@@ -102,6 +102,8 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/accounting/banking/guarantees': { page: 'Bank Guarantees', module: 'Accounting' },
   '/accounting/exchange-rates': { page: 'Exchange Rates', module: 'Accounting' },
   '/accounting/deferred': { page: 'Deferred Revenue and Expense', module: 'Accounting' },
+  '/accounting/budgets': { page: 'Budgets', module: 'Accounting' },
+  '/accounting/reports/budget-variance': { page: 'Budget Variance', module: 'Accounting' },
   '/accounting/gst': { page: 'GST Setup', module: 'Accounting' },
   '/accounting/reports/party-balances': { page: 'Party Balances', module: 'Accounting' },
   '/accounting/reports/party-ledger': { page: 'Party Ledger', module: 'Accounting' },

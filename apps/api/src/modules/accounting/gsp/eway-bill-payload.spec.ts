@@ -45,6 +45,13 @@ const bill = (over: Partial<EwayBillSource> = {}): EwayBillSource => ({
 const NOW = new Date('2026-11-06T00:00:00.000Z');
 
 describe('buildEwayBillPayload', () => {
+  it('takes a document dated today in India just after midnight, and refuses one dated tomorrow', () => {
+    // 00:20 IST on 16 November is still 15 November in UTC.
+    const justAfterMidnight = new Date('2026-11-15T18:50:00.000Z');
+    expect(buildEwayBillPayload(bill({ documentDate: new Date('2026-11-16T00:00:00.000Z') }), justAfterMidnight).problems).toEqual([]);
+    expect(buildEwayBillPayload(bill({ documentDate: new Date('2026-11-17T00:00:00.000Z') }), justAfterMidnight).problems).toEqual(['The document date is in the future.']);
+  });
+
   it("maps a bill to the e-way bill system's JSON", () => {
     const { payload, problems } = buildEwayBillPayload(bill(), NOW);
     expect(problems).toEqual([]);

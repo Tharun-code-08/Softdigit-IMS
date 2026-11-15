@@ -185,6 +185,14 @@ export function AccountingHomePage() {
                 <p className="font-semibold">Deferred revenue and expense</p>
                 <p className="text-sm text-muted-foreground">Services billed or bought ahead of their period, recognized month by month</p>
               </Link>
+              <Link to="/accounting/budgets" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Budgets</p>
+                <p className="text-sm text-muted-foreground">Expense budgets per cost center and year; stop or warn when journals and bills go over</p>
+              </Link>
+              <Link to="/accounting/reports/budget-variance" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Budget variance</p>
+                <p className="text-sm text-muted-foreground">Budget against actual, to date and month by month</p>
+              </Link>
               <Link to="/accounting/gst" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                 <p className="font-semibold">GST setup</p>
                 <p className="text-sm text-muted-foreground">GSTINs, rates and HSN codes, tax rules</p>

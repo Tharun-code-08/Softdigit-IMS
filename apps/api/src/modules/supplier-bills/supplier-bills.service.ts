@@ -23,6 +23,7 @@ import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateBillFromGoodsReceiptDto, CreateStandaloneSupplierBillDto, CreateSupplierBillDto } from './dto/create-supplier-bill.dto';
 import { billLineCost, billVoucherLines, blockedInputTax, buildBillLines, buildReceiptBillLines, foreignBillVoucherLines, supplierInvoiceKey } from './supplier-bill-lines';
 import { DeferredService } from '../accounting/deferred/deferred.service';
+import { BudgetControlService } from '../accounting/budgets/budget-control.service';
 import { baseCurrencyForShop, normalizeCurrencyCode } from '../../common/utils/base-currency';
 import { rateFor } from '../accounting/fx/rate-for';
 import { documentTaxTemplate, templateAccounts } from '../accounting/tax/document-tax';
@@ -75,6 +76,7 @@ export class SupplierBillsService {
     private readonly vouchers: DocumentVoucherService,
     private readonly terms: DocumentTermsService,
     private readonly deferred: DeferredService,
+    private readonly budgets: BudgetControlService,
   ) {}
 
   /** The supplier's invoice number and date, and the key that records that number once for the supplier. */
@@ -411,7 +413,7 @@ export class SupplierBillsService {
       // receipt's value), any difference in the supplier's prices goes to Purchase Price Variance, its input
       // tax to the input accounts (blocked credit to the variance; reverse charge to Input/Output RCM), and
       // the debt to the supplier is the bill total. A foreign-currency bill posts in the base currency at its rate.
-      await this.vouchers.post(tx, {
+      const posted = await this.vouchers.post(tx, {
         shopId: bill.shopId,
         sourceType: 'SUPPLIER_BILL',
         sourceId: bill.id,
@@ -422,6 +424,8 @@ export class SupplierBillsService {
         createdById: user.id,
         lines: fx.rate ? foreignBillVoucherLines(bill, fx.rate, tax.accounts, tds?.accountId) : billVoucherLines(bill, tax.accounts, tds?.accountId),
       });
+      // A price difference (or blocked tax) charged to an expense account is checked against its budgets (6.5).
+      if (posted && !posted.replayed) await this.budgets.checkPosted(tx, posted.voucherId);
 
       await this.audit.logTenant(
         user,
@@ -567,7 +571,7 @@ export class SupplierBillsService {
         created.dueDate = scheduledDue;
       }
 
-      await this.vouchers.post(tx, {
+      const posted = await this.vouchers.post(tx, {
         shopId,
         sourceType: 'SUPPLIER_BILL',
         sourceId: created.id,
@@ -578,6 +582,10 @@ export class SupplierBillsService {
         createdById: user.id,
         lines: () => Promise.resolve(fx.rate ? foreignBillVoucherLines(created, fx.rate, tax.accounts, tds?.accountId) : billVoucherLines(created, tax.accounts, tds?.accountId)),
       });
+      // Its lines charged to expense accounts are checked against their budgets (6.5): over one set to stop, the bill
+      // is refused; set to warn, it is saved with a warning. A deferred line's expense counts in the months it is
+      // recognized, not here.
+      if (posted && !posted.replayed) await this.budgets.checkPosted(tx, posted.voucherId);
       if (deferredRows.length) {
         // Each service line's schedule: recognized into its own account month by month over its service period.
         await this.deferred.createForDocument(tx, {

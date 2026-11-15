@@ -68,6 +68,8 @@ import { ExchangeRatesService } from './fx/exchange-rates.service';
 import { FxRevaluationController } from './fx/fx-revaluation.controller';
 import { FxRevaluationService } from './fx/fx-revaluation.service';
 import { DeferredController } from './deferred/deferred.controller';
+import { BudgetsController } from './budgets/budgets.controller';
+import { BudgetsService } from './budgets/budgets.service';
 import { DEFERRED_RECOGNITION_QUEUE, DeferredRecognitionProcessor, DeferredRecognitionScheduler } from './deferred/deferred-recognition.jobs';
 import { YearEndService } from './periods/year-end.service';
 
@@ -116,8 +118,10 @@ import { YearEndService } from './periods/year-end.service';
     ExchangeRatesController,
     FxRevaluationController,
     DeferredController,
+    BudgetsController,
   ],
   providers: [
+    BudgetsService,
     PaymentEntryService,
     TermsService,
     CollectionsService,

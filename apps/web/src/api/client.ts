@@ -5,6 +5,7 @@ import { CSRF_COOKIE_NAME } from '@/lib/cookie-consent';
 import { installDesktopAuth, isDesktopApp } from '@/platform/desktop';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { activeSupportSessionId } from '@/lib/support-session';
+import { showResponseWarnings } from '@/lib/request-warnings';
 
 const CSRF_HEADER_NAME = 'x-csrf-token';
 
@@ -145,7 +146,11 @@ export function isSessionRejected(error: unknown): boolean {
 }
 
 api.interceptors.response.use(
-  (res) => res,
+  (res) => {
+    // Something went through with a warning (an expense over a budget set to warn): say so.
+    showResponseWarnings(res.headers);
+    return res;
+  },
   async (error) => {
     const status = error.response?.status;
     const gatewayMsg = gatewayErrorMessage(status);
