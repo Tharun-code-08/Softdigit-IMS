@@ -11,9 +11,12 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { VALID_GST_SLABS } from '@/lib/sales-order-gst';
 
 const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
-/** itc: the line's input tax can be claimed (unticked for blocked credit, which is charged to its account). */
-type Line = { description: string; accountId: string; quantity: string; unitCost: string; gstRate: string; hsnCode: string; itc: boolean };
-const blank = (): Line => ({ description: '', accountId: '', quantity: '1', unitCost: '', gstRate: '18', hsnCode: '', itc: true });
+/**
+ * itc: the line's input tax can be claimed (unticked for blocked credit, which is charged to its account).
+ * serviceStart/serviceEnd: a service over a period, its cost deferred and recognized monthly (accounting 6.4b).
+ */
+type Line = { description: string; accountId: string; quantity: string; unitCost: string; gstRate: string; hsnCode: string; itc: boolean; serviceStart: string; serviceEnd: string };
+const blank = (): Line => ({ description: '', accountId: '', quantity: '1', unitCost: '', gstRate: '18', hsnCode: '', itc: true, serviceStart: '', serviceEnd: '' });
 const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** A bill without a goods receipt: services, expenses or assets, each line charged to an account, with GST. */
@@ -41,7 +44,13 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
       ? 'Every line needs a description, a quantity and a price'
       : needsAccounts && lines.some((l) => !l.accountId)
         ? 'Choose the account each line is charged to'
-        : null;
+        : lines.some((l) => Boolean(l.serviceStart) !== Boolean(l.serviceEnd))
+          ? "Give each service period's start and end"
+          : lines.some((l) => l.serviceStart && l.serviceEnd && l.serviceEnd < l.serviceStart)
+            ? 'A service period ends before it starts'
+            : null;
+  // A service period defers the cost in the books (accounting 6.4b): on bills in the base currency, once accounts are in use.
+  const servicePeriods = needsAccounts && !fx.currency;
 
   const save = () =>
     create.mutate(
@@ -63,6 +72,7 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
           ...(l.gstRate !== '' ? { gstRate: Number(l.gstRate) } : {}),
           hsnCode: l.hsnCode.trim() || undefined,
           ...(l.itc ? {} : { itcEligible: false }),
+          ...(servicePeriods && l.serviceStart && l.serviceEnd ? { serviceStartDate: l.serviceStart, serviceEndDate: l.serviceEnd } : {}),
         })),
       },
       {
@@ -156,6 +166,14 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
                 <tr key={i} className="border-b border-border/60 last:border-0">
                   <td className="px-2 py-1">
                     <Input aria-label={`Line ${i + 1} description`} value={l.description} maxLength={300} onChange={(e) => set(i, { description: e.target.value })} />
+                    {servicePeriods ? (
+                      <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground" title="A service over a period: its cost is deferred and recognized month by month into the line's account">
+                        <span>Service</span>
+                        <Input aria-label={`Line ${i + 1} service start`} type="date" className="h-8 w-36 text-xs" value={l.serviceStart} onChange={(e) => set(i, { serviceStart: e.target.value })} />
+                        <span>to</span>
+                        <Input aria-label={`Line ${i + 1} service end`} type="date" className="h-8 w-36 text-xs" value={l.serviceEnd} onChange={(e) => set(i, { serviceEnd: e.target.value })} />
+                      </div>
+                    ) : null}
                   </td>
                   {needsAccounts ? (
                     <td className="px-2 py-1">

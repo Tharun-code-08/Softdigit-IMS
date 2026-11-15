@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { AuditAction, DocumentEmailTrigger, GlPartyType, PaymentAllocationDocType, Prisma, SupplierBillStatus } from '@prisma/client';
+import { AuditAction, DeferredKind, DocumentEmailTrigger, GlPartyType, PaymentAllocationDocType, Prisma, SupplierBillStatus } from '@prisma/client';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { DocumentTermsService } from '../accounting/posting/document-terms.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -21,7 +21,8 @@ import { shopToday } from '../../common/utils/tenant-today';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateBillFromGoodsReceiptDto, CreateStandaloneSupplierBillDto, CreateSupplierBillDto } from './dto/create-supplier-bill.dto';
-import { billVoucherLines, blockedInputTax, buildBillLines, buildReceiptBillLines, foreignBillVoucherLines, supplierInvoiceKey } from './supplier-bill-lines';
+import { billLineCost, billVoucherLines, blockedInputTax, buildBillLines, buildReceiptBillLines, foreignBillVoucherLines, supplierInvoiceKey } from './supplier-bill-lines';
+import { DeferredService } from '../accounting/deferred/deferred.service';
 import { baseCurrencyForShop, normalizeCurrencyCode } from '../../common/utils/base-currency';
 import { rateFor } from '../accounting/fx/rate-for';
 import { documentTaxTemplate, templateAccounts } from '../accounting/tax/document-tax';
@@ -73,6 +74,7 @@ export class SupplierBillsService {
     private readonly documentEmail: DocumentEmailService,
     private readonly vouchers: DocumentVoucherService,
     private readonly terms: DocumentTermsService,
+    private readonly deferred: DeferredService,
   ) {}
 
   /** The supplier's invoice number and date, and the key that records that number once for the supplier. */
@@ -507,6 +509,13 @@ export class SupplierBillsService {
         reverseCharge,
         imported: Boolean(fx.rate),
       });
+      // Lines for a service over a period (6.4b): their cost waits in Deferred Expense and is recognized month by
+      // month into the line's account. Only on a bill in the base currency, with the books active.
+      const deferredRows = rows.filter((r) => r.serviceStartDate && r.serviceEndDate);
+      if (deferredRows.length) {
+        if (fx.rate) throw new BadRequestException('An expense over a service period is deferred on bills in the base currency for now');
+        if (books?.status !== 'ACTIVE') throw new BadRequestException('A service period defers the expense in the books: activate them first');
+      }
       // The purchase tax template the rules pick for it (as its GST was charged): its accounts take the input tax.
       // Reverse-charge tax posts to the Input and Output RCM accounts instead, so no template applies.
       const tax = reverseCharge
@@ -569,6 +578,22 @@ export class SupplierBillsService {
         createdById: user.id,
         lines: () => Promise.resolve(fx.rate ? foreignBillVoucherLines(created, fx.rate, tax.accounts, tds?.accountId) : billVoucherLines(created, tax.accounts, tds?.accountId)),
       });
+      if (deferredRows.length) {
+        // Each service line's schedule: recognized into its own account month by month over its service period.
+        await this.deferred.createForDocument(tx, {
+          companyId: shop.companyId,
+          kind: DeferredKind.EXPENSE,
+          documentType: PaymentAllocationDocType.SUPPLIER_BILL,
+          documentId: created.id,
+          documentNumber: created.billNumber,
+          shopId,
+          deferredKey: 'deferred_expense',
+          createdById: user.id,
+          lines: created.items
+            .filter((i) => i.serviceStartDate && i.serviceEndDate)
+            .map((i) => ({ itemId: i.id, description: i.description ?? 'Service', amount: billLineCost(i), start: i.serviceStartDate!, end: i.serviceEndDate!, recognizeAccountId: i.accountId! })),
+        });
+      }
 
       await this.audit.logTenant(
         user,
@@ -702,6 +727,8 @@ export class SupplierBillsService {
           return updated.fxRateUsed ? foreignBillVoucherLines(updated, updated.fxRateUsed, accounts, section?.accountId) : billVoucherLines(updated, accounts, section?.accountId);
         },
       });
+      // Its deferred expense (6.4b): what was recognized is reversed today, the months still to come cancelled.
+      await this.deferred.cancelForDocument(tx, PaymentAllocationDocType.SUPPLIER_BILL, updated.id, undefined, user.id);
 
       await this.audit.log(
         buildStatusTransitionAudit({

@@ -16,13 +16,15 @@ const td = 'py-1.5 pr-3';
 const STATUS: Record<DeferredSchedule['status'], string> = { ACTIVE: 'Running', COMPLETED: 'Recognized', CANCELLED: 'Cancelled' };
 
 /**
- * Deferred revenue (accounting roadmap 6.4): document lines for a service over a period, held in Deferred Revenue and
- * recognized into income month by month (each month on its last day, by days), by the nightly job or on demand.
+ * Deferred revenue and expense (accounting roadmap 6.4): document lines for a service over a period, held in Deferred
+ * Revenue (invoices) or Deferred Expense (supplier bills) and recognized month by month (each month on its last day, by
+ * days), by the nightly job or on demand.
  */
 export function DeferredPage() {
   const canPost = hasPermission(useAuthStore((s) => s.user), 'accounting:post');
   const [status, setStatus] = useState<DeferredSchedule['status'] | ''>('ACTIVE');
-  const { data: rows = [], isLoading } = useDeferredSchedules({ status: status || undefined });
+  const [kind, setKind] = useState<DeferredSchedule['kind'] | ''>('');
+  const { data: rows = [], isLoading } = useDeferredSchedules({ status: status || undefined, kind: kind || undefined });
   const process = useProcessDeferred();
   const onProcess = () =>
     process.mutate(
@@ -39,7 +41,7 @@ export function DeferredPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Deferred revenue" description="Services billed ahead of their period, recognized month by month" />
+      <PageHeader title="Deferred revenue and expense" description="Services billed or bought ahead of their period, recognized month by month" />
       <section className={section} aria-labelledby="deferred-heading">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -47,10 +49,18 @@ export function DeferredPage() {
               Schedules
             </h2>
             <p className="text-xs text-muted-foreground">
-              Give an invoice line a service period and its revenue waits in Deferred Revenue. Each month is recognized into Sales on its last day, by days, every night; process to catch up now.
+              Give an invoice line a service period and its revenue waits in Deferred Revenue; give a supplier bill line one and its cost waits in Deferred Expense. Each month is recognized on its last day, by days, every night; process to catch up now.
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-3">
+            <label className="space-y-1 text-sm">
+              <span className="block text-xs font-medium text-muted-foreground">Kind</span>
+              <select aria-label="Show kind" className={cn(selectClass, 'w-32')} value={kind} onChange={(e) => setKind(e.target.value as DeferredSchedule['kind'] | '')}>
+                <option value="">Both</option>
+                <option value="REVENUE">Revenue</option>
+                <option value="EXPENSE">Expense</option>
+              </select>
+            </label>
             <label className="space-y-1 text-sm">
               <span className="block text-xs font-medium text-muted-foreground">Show</span>
               <select aria-label="Show schedules" className={cn(selectClass, 'w-36')} value={status} onChange={(e) => setStatus(e.target.value as DeferredSchedule['status'] | '')}>
@@ -75,6 +85,7 @@ export function DeferredPage() {
               <thead className="border-b border-border text-left text-xs text-muted-foreground">
                 <tr>
                   <th className={th}>Document</th>
+                  <th className={th}>Kind</th>
                   <th className={th}>Line</th>
                   <th className={th}>Service period</th>
                   <th className={cn(th, 'text-right')}>Amount</th>
@@ -88,6 +99,7 @@ export function DeferredPage() {
                 {rows.map((r) => (
                   <tr key={r.id} className="border-b border-border/60 align-top last:border-0">
                     <td className={cn(td, 'font-medium')}>{r.documentNumber}</td>
+                    <td className={cn(td, 'text-xs text-muted-foreground')}>{r.kind === 'REVENUE' ? 'Revenue' : 'Expense'}</td>
                     <td className={td}>{r.description}</td>
                     <td className={cn(td, 'whitespace-nowrap')}>
                       {day(r.startDate)} – {day(r.endDate)}
@@ -111,7 +123,7 @@ export function DeferredPage() {
               </tbody>
               <tfoot className="border-t border-border text-sm font-medium">
                 <tr>
-                  <td className={td} colSpan={3}>
+                  <td className={td} colSpan={4}>
                     {rows.length} schedule{rows.length === 1 ? '' : 's'}
                   </td>
                   <td className={cn(td, 'text-right tabular-nums')}>{money(totals.amount)}</td>
@@ -123,7 +135,7 @@ export function DeferredPage() {
             </table>
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">No schedules here. An invoice line with a service period starts one.</p>
+          <p className="text-sm text-muted-foreground">No schedules here. An invoice or supplier bill line with a service period starts one.</p>
         )}
       </section>
     </div>
