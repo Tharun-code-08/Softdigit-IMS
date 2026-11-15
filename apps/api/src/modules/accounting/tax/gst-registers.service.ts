@@ -16,6 +16,7 @@ import {
   type RegisterLine,
   salesOrderLine,
 } from './gst-registers';
+import { buildGstr1, gstr1Json, type IssuedDocument } from './gstr1';
 
 const D = (v: Prisma.Decimal.Value | null | undefined) => new Prisma.Decimal(v ?? 0);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -85,9 +86,7 @@ export class GstRegistersService {
   async hsnSummary(companyId: string, query: GstRegisterQuery & { side?: 'outward' | 'inward' }) {
     const outward = query.side !== 'inward';
     const { period, docs } = outward ? await this.sales(companyId, query) : await this.purchases(companyId, query);
-    const codes = await this.prisma.hsnCode.findMany({ where: { companyId, description: { not: null } }, select: { code: true, description: true } });
-    const descriptions = new Map(codes.map((c) => [c.code, c.description ?? '']));
-    return { period, side: outward ? 'outward' : 'inward', ...hsnSummary(docs, { splitB2b: outward, hsnDescriptions: descriptions }) };
+    return { period, side: outward ? 'outward' : 'inward', ...hsnSummary(docs, { splitB2b: outward, hsnDescriptions: await this.hsnDescriptions(companyId) }) };
   }
 
   async salesRegisterCsv(companyId: string, query: GstRegisterQuery & { view?: RegisterView }) {
@@ -107,6 +106,29 @@ export class GstRegistersService {
   async hsnSummaryCsv(companyId: string, query: GstRegisterQuery & { side?: 'outward' | 'inward' }) {
     const summary = await this.hsnSummary(companyId, query);
     return { filename: `hsn-summary-${summary.side}-${summary.period.from}-to-${summary.period.to}.csv`, content: hsnSummaryCsv(summary.rows, summary.side === 'outward') };
+  }
+
+  /** GSTR-1 for the period (this month to date by default), with the GSTIN it is for when the scope has one. */
+  async gstr1(companyId: string, query: GstRegisterQuery) {
+    const { period, docs } = await this.sales(companyId, query);
+    const [issued, descriptions, gstins] = await Promise.all([this.issued(companyId, query, period), this.hsnDescriptions(companyId), this.gstins(companyId, query)]);
+    return { period, gstin: gstins.length === 1 ? gstins[0] : null, gstins, ...buildGstr1(docs, issued, { hsnDescriptions: descriptions }) };
+  }
+
+  /** GSTR-1 for one GSTIN and month in the GST portal's JSON. GSTR-1 is filed per GSTIN, so the scope must have exactly one. */
+  async gstr1Json(companyId: string, query: { month: string; registrationId?: string; shopId?: string }) {
+    const match = /^(\d{4})-(\d{2})$/.exec(query.month);
+    if (!match || Number(match[2]) < 1 || Number(match[2]) > 12) throw new BadRequestException('The month is YYYY-MM');
+    const [year, month] = [Number(match[1]), Number(match[2])];
+    const from = iso(new Date(Date.UTC(year, month - 1, 1)));
+    const to = iso(new Date(Date.UTC(year, month, 0)));
+    const scope = { from, to, registrationId: query.registrationId, shopId: query.shopId };
+    const gstins = await this.gstins(companyId, scope);
+    if (gstins.length === 0) throw new BadRequestException('These shops have no GSTIN to file GSTR-1 under');
+    if (gstins.length > 1) throw new BadRequestException('GSTR-1 is filed per GSTIN: choose one');
+    const report = await this.gstr1(companyId, scope);
+    const fp = `${match[2]}${match[1]}`;
+    return { filename: `GSTR1_${gstins[0]}_${fp}.json`, content: JSON.stringify(gstr1Json(report, gstins[0], fp), null, 2) };
   }
 
   // ---------------------------------------------------------------- loading
@@ -137,6 +159,33 @@ export class GstRegistersService {
     return new Map(shops.map((s) => [s.id, { gstin: s.gstRegistration?.gstin ?? validGstin(s.taxId), stateCode: shopGstStateCode(s) }]));
   }
 
+  /** The company's HSN code descriptions. */
+  private async hsnDescriptions(companyId: string): Promise<Map<string, string>> {
+    const codes = await this.prisma.hsnCode.findMany({ where: { companyId, description: { not: null } }, select: { code: true, description: true } });
+    return new Map(codes.map((c) => [c.code, c.description ?? '']));
+  }
+
+  /** The distinct GSTINs the shops in scope issue under. */
+  private async gstins(companyId: string, query: GstRegisterQuery): Promise<string[]> {
+    const shops = await this.shops(companyId, query);
+    return [...new Set([...shops.values()].map((s) => s.gstin).filter((g): g is string => Boolean(g)))].sort();
+  }
+
+  /** Every invoice, debit note and credit note numbered in the period, cancelled (void) ones included, for table 13. */
+  private async issued(companyId: string, query: GstRegisterQuery, period: { from: string; to: string }): Promise<IssuedDocument[]> {
+    const shopIds = [...(await this.shops(companyId, query)).keys()];
+    if (!shopIds.length) return [];
+    const range = { gte: new Date(`${period.from}T00:00:00.000Z`), lte: new Date(`${period.to}T00:00:00.000Z`) };
+    const [invoices, credits] = await Promise.all([
+      this.prisma.invoiceHeader.findMany({ where: { shopId: { in: shopIds }, invoiceDate: range, status: { not: InvoiceStatus.DRAFT } }, select: { invoiceNumber: true, kind: true, status: true }, take: MAX_ROWS * 2 }),
+      this.prisma.creditNote.findMany({ where: { shopId: { in: shopIds }, creditDate: range, status: { not: CreditNoteStatus.DRAFT } }, select: { creditNumber: true, status: true }, take: MAX_ROWS * 2 }),
+    ]);
+    return [
+      ...invoices.map((i) => ({ kind: i.kind === InvoiceKind.DEBIT_NOTE ? ('DEBIT_NOTE' as const) : ('INVOICE' as const), number: i.invoiceNumber, cancelled: i.status === InvoiceStatus.VOID })),
+      ...credits.map((c) => ({ kind: 'CREDIT_NOTE' as const, number: c.creditNumber, cancelled: c.status === CreditNoteStatus.VOID })),
+    ];
+  }
+
   /** Invoices, debit notes and credit notes in the period, as signed register documents. */
   private async sales(companyId: string, query: GstRegisterQuery) {
     const { from, to } = await this.period(companyId, query);
@@ -162,7 +211,7 @@ export class GstRegistersService {
               totalIgst: true,
               totalCess: true,
               customer,
-              againstInvoice: { select: { invoiceNumber: true } },
+              againstInvoice: { select: { invoiceNumber: true, totalValue: true } },
               items: { orderBy: { lineNo: 'asc' }, select: lineSelect },
               salesOrder: {
                 select: { items: { select: { quantity: true, uom: true, lineValue: true, taxAmount: true, cgstRate: true, sgstRate: true, igstRate: true, cessAmount: true, product: { select: { hsnCode: true, description: true } } } } },
@@ -184,7 +233,7 @@ export class GstRegistersService {
               igstAmount: true,
               cessAmount: true,
               customer,
-              invoice: { select: { invoiceNumber: true, placeOfSupply: true } },
+              invoice: { select: { invoiceNumber: true, placeOfSupply: true, totalValue: true } },
               items: { orderBy: { lineNo: 'asc' }, select: lineSelect },
               return: {
                 select: {
@@ -219,6 +268,7 @@ export class GstRegistersService {
           documentId: inv.id,
           number: inv.invoiceNumber,
           reference: inv.againstInvoice?.invoiceNumber ?? null,
+          referenceValue: inv.againstInvoice ? D(inv.againstInvoice.totalValue) : null,
           partyId: inv.customer.id,
           partyName: inv.customer.customerName,
           partyGstin: validGstin(inv.customer.taxId),
@@ -245,6 +295,7 @@ export class GstRegistersService {
           documentId: cn.id,
           number: cn.creditNumber,
           reference: cn.invoice?.invoiceNumber ?? null,
+          referenceValue: cn.invoice ? D(cn.invoice.totalValue) : null,
           partyId: cn.customer.id,
           partyName: cn.customer.customerName,
           partyGstin: validGstin(cn.customer.taxId),

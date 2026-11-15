@@ -32,6 +32,8 @@ export type RegisterDocument = {
   number: string;
   /** The invoice a note is against, or the supplier's own invoice number on a bill. */
   reference: string | null;
+  /** A note's invoice value (GSTR-1 reports notes on large inter-state B2C invoices apart). */
+  referenceValue?: Prisma.Decimal | null;
   partyId: string | null;
   partyName: string;
   /** The party's GSTIN, when it is a valid one (B2B); otherwise unregistered. */

@@ -91,6 +91,46 @@ export function useHsnSummary(filters: GstReportFilters & { side: 'outward' | 'i
   });
 }
 
+export type Gstr1RateItem = { rate: string; taxable: string; igst: string; cgst: string; sgst: string; cess: string };
+export type Gstr1Entry = { number: string; date: string; value: string; placeOfSupply: string | null; partyName: string; partyGstin: string | null; items: Gstr1RateItem[]; noteType?: 'C' | 'D'; against?: string | null };
+export type Gstr1Section = 'B2B' | 'B2CL' | 'B2CS' | 'CDNR' | 'CDNUR' | 'NIL';
+export type Gstr1 = {
+  period: { from: string; to: string };
+  gstin: string | null;
+  gstins: string[];
+  b2b: Gstr1Entry[];
+  b2cl: Gstr1Entry[];
+  b2cs: { supplyType: 'INTRA' | 'INTER'; placeOfSupply: string | null; rate: string; taxable: string; igst: string; cgst: string; sgst: string; cess: string }[];
+  cdnr: Gstr1Entry[];
+  cdnur: Gstr1Entry[];
+  nil: { supplyType: 'INTRB2B' | 'INTRAB2B' | 'INTRB2C' | 'INTRAB2C'; nilRated: string }[];
+  hsn: { b2b: HsnSummaryRow[]; b2c: HsnSummaryRow[] };
+  documents: { kind: 'INVOICE' | 'DEBIT_NOTE' | 'CREDIT_NOTE'; from: string; to: string; total: number; cancelled: number; issued: number }[];
+  summary: { section: Gstr1Section; documents: number; taxable: string; igst: string; cgst: string; sgst: string; cess: string }[];
+  warnings: string[];
+};
+
+/** GSTR-1 for the period: its tables, a summary per table, and anything that needs fixing before filing. */
+export function useGstr1(filters: GstReportFilters) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...accountingKeys.all, 'gst-reports', tenant, 'gstr1', filters],
+    queryFn: async () => unwrap<Gstr1>(await api.get('/accounting/gst-reports/gstr1', { params: params(filters) })),
+  });
+}
+
+/** Downloads one GSTIN's GSTR-1 for a month (YYYY-MM) in the GST portal's JSON. */
+export async function downloadGstr1Json(input: { month: string; registrationId?: string; shopId?: string }) {
+  const res = await api.get('/accounting/gst-reports/gstr1/json', { params: params(input), responseType: 'blob' });
+  const disposition = String(res.headers?.['content-disposition'] ?? '');
+  const url = URL.createObjectURL(res.data as Blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = /filename="([^"]+)"/.exec(disposition)?.[1] ?? `GSTR1_${input.month}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 /** Downloads a register or the HSN summary as CSV. */
 export async function downloadGstReportCsv(report: GstRegisterKind | 'hsn', filters: object) {
   const res = await api.get(`/accounting/gst-reports/${report === 'hsn' ? 'hsn-summary' : path(report)}/csv`, { params: params(filters), responseType: 'blob' });

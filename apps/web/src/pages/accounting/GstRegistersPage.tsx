@@ -6,26 +6,31 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useGstOverview } from '@/hooks/accounting/use-gst';
 import {
+  downloadGstr1Json,
   downloadGstReportCsv,
+  type Gstr1Entry,
   type GstDocumentRow,
   type GstDocumentType,
   type GstItemRow,
   type GstRegisterKind,
   type GstRegisterTotals,
+  useGstr1,
   useGstRegister,
   useHsnSummary,
 } from '@/hooks/accounting/use-gst-reports';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatPlaceOfSupply } from '@/lib/gst-states';
+import { localDateString } from '@/lib/local-date';
 import { formatDate } from './AccountingHomePage';
 import { selectClass } from './StatementTable';
 
-type Tab = GstRegisterKind | 'hsn';
+type Tab = GstRegisterKind | 'hsn' | 'gstr1';
 const TABS: { key: Tab; label: string }[] = [
   { key: 'sales', label: 'Sales register' },
   { key: 'purchases', label: 'Purchase register' },
   { key: 'hsn', label: 'HSN summary' },
+  { key: 'gstr1', label: 'GSTR-1' },
 ];
 const TYPE_LABEL: Record<GstDocumentType, string> = { INVOICE: 'Invoice', DEBIT_NOTE: 'Debit note', CREDIT_NOTE: 'Credit note', BILL: 'Bill', RETURN: 'Return' };
 const num = 'px-3 py-1.5 text-right tabular-nums';
@@ -34,8 +39,8 @@ const caption = 'text-xs font-medium text-muted-foreground';
 
 /**
  * GST registers: the sales register (invoices, debit notes and credit notes) and the purchase register (supplier bills
- * and returns), by document or by line, and the HSN summary; this month to date unless dates are chosen, for one GSTIN
- * or shop if asked, each downloadable as CSV.
+ * and returns), by document or by line, the HSN summary, and GSTR-1; this month to date unless dates are chosen, for one
+ * GSTIN or shop if asked; the registers download as CSV and GSTR-1 as the GST portal's JSON.
  */
 export function GstRegistersPage() {
   const [tab, setTab] = useState<Tab>('sales');
@@ -45,10 +50,15 @@ export function GstRegistersPage() {
   const [to, setTo] = useState('');
   const [registrationId, setRegistrationId] = useState('');
   const [shopId, setShopId] = useState('');
+  const [month, setMonth] = useState(() => localDateString().slice(0, 7));
   const { data: setup } = useGstOverview();
   const filters = { from, to, registrationId, shopId };
 
   const download = () => {
+    if (tab === 'gstr1') {
+      downloadGstr1Json({ month, registrationId, shopId }).catch((e) => toast.error(getApiErrorMessage(e, 'Could not download GSTR-1')));
+      return;
+    }
     const extra = tab === 'hsn' ? { side } : { view };
     downloadGstReportCsv(tab, { ...filters, ...extra }).catch((e) => toast.error(getApiErrorMessage(e, 'Could not download the report')));
   };
@@ -101,7 +111,12 @@ export function GstRegistersPage() {
             ))}
           </select>
         </label>
-        {tab === 'hsn' ? (
+        {tab === 'gstr1' ? (
+          <label className="space-y-1 text-sm">
+            <span className={caption}>Return month</span>
+            <Input type="month" aria-label="Return month" value={month} onChange={(e) => setMonth(e.target.value)} />
+          </label>
+        ) : tab === 'hsn' ? (
           <div className="flex gap-1" role="group" aria-label="Supplies">
             {(['outward', 'inward'] as const).map((s) => (
               <Button key={s} size="sm" variant={side === s ? 'default' : 'outline'} aria-pressed={side === s} onClick={() => setSide(s)}>
@@ -118,12 +133,18 @@ export function GstRegistersPage() {
             ))}
           </div>
         )}
-        <Button variant="outline" onClick={download}>
-          Download CSV
+        <Button variant="outline" onClick={download} disabled={tab === 'gstr1' && !month}>
+          {tab === 'gstr1' ? 'Download GSTR-1 JSON' : 'Download CSV'}
         </Button>
       </div>
 
-      {tab === 'hsn' ? <HsnTable filters={{ ...filters, side }} /> : <RegisterTable kind={tab} filters={{ ...filters, view }} />}
+      {tab === 'gstr1' ? (
+        <Gstr1View filters={filters} />
+      ) : tab === 'hsn' ? (
+        <HsnTable filters={{ ...filters, side }} />
+      ) : (
+        <RegisterTable kind={tab} filters={{ ...filters, view }} />
+      )}
     </div>
   );
 }
@@ -351,6 +372,177 @@ function HsnTable({ filters }: { filters: { from: string; to: string; registrati
           </tfoot>
         </table>
       </div>
+    </div>
+  );
+}
+
+const SECTION_LABEL: Record<string, string> = {
+  B2B: 'B2B invoices (4A)',
+  B2CL: 'B2C large, inter-state above ₹1 lakh (5)',
+  B2CS: 'B2C small (7)',
+  CDNR: 'Notes to registered buyers (9B)',
+  CDNUR: 'Notes to unregistered buyers (9B)',
+  NIL: 'Nil-rated supplies (8)',
+};
+const NIL_LABEL: Record<string, string> = { INTRB2B: 'Inter-state, to registered', INTRAB2B: 'Within the state, to registered', INTRB2C: 'Inter-state, to unregistered', INTRAB2C: 'Within the state, to unregistered' };
+const DOC_LABEL: Record<string, string> = { INVOICE: 'Invoices', DEBIT_NOTE: 'Debit notes', CREDIT_NOTE: 'Credit notes' };
+
+function Gstr1Entries({ title, entries, testId }: { title: string; entries: Gstr1Entry[]; testId: string }) {
+  if (!entries.length) return null;
+  return (
+    <section>
+      <h3 className="mb-1 text-sm font-semibold">{title}</h3>
+      <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <table className="w-full min-w-[44rem] text-sm" data-testid={testId}>
+          <thead className="border-b border-border text-xs text-muted-foreground">
+            <tr>
+              <th className={`${head} text-left`}>Document</th>
+              <th className={`${head} text-left`}>Buyer</th>
+              <th className={`${head} text-left`}>Place of supply</th>
+              <th className={`${head} text-left`}>Rates</th>
+              <th className={`${head} text-right`}>Value</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map((e) => (
+              <tr key={e.number} className="border-b border-border/60 last:border-0">
+                <td className="px-3 py-1.5">
+                  {e.number}
+                  <span className="block text-xs text-muted-foreground">
+                    {formatDate(e.date)}
+                    {e.noteType ? ` · ${e.noteType === 'C' ? 'credit' : 'debit'} note${e.against ? ` on ${e.against}` : ''}` : ''}
+                  </span>
+                </td>
+                <td className="px-3 py-1.5">
+                  <Party name={e.partyName} gstin={e.partyGstin} />
+                </td>
+                <td className="px-3 py-1.5">{formatPlaceOfSupply(e.placeOfSupply) ?? '—'}</td>
+                <td className="px-3 py-1.5 text-xs">{e.items.map((i) => `${Number(i.rate)}% on ${formatAmount(i.taxable)}`).join(', ')}</td>
+                <td className={num}>{formatAmount(e.value)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function Gstr1View({ filters }: { filters: { from: string; to: string; registrationId: string; shopId: string } }) {
+  const { data, isLoading, isError } = useGstr1(filters);
+  if (isLoading || isError || !data) return <Loading isError={isError} what="GSTR-1" />;
+  return (
+    <div className="space-y-5">
+      <Period period={data.period} chosen={Boolean(filters.from || filters.to)} />
+      <p className="text-sm">
+        {data.gstin ? `For GSTIN ${data.gstin}` : data.gstins.length > 1 ? `These shops file under ${data.gstins.length} GSTINs; choose one to download its return.` : 'These shops have no GSTIN.'}
+      </p>
+      {data.warnings.length ? (
+        <ul role="alert" className="list-disc space-y-1 rounded-lg border border-amber-300/50 bg-amber-50/50 p-3 pl-8 text-sm dark:bg-amber-950/20" data-testid="gstr1-warnings">
+          {data.warnings.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      ) : null}
+      {data.summary.length === 0 ? (
+        <Empty />
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+          <table className="w-full min-w-[48rem] text-sm" data-testid="gstr1-summary">
+            <thead className="border-b border-border text-xs text-muted-foreground">
+              <tr>
+                <th className={`${head} text-left`}>Table</th>
+                <th className={`${head} text-right`}>Documents</th>
+                <TaxHeads />
+              </tr>
+            </thead>
+            <tbody>
+              {data.summary.map((s) => (
+                <tr key={s.section} className="border-b border-border/60 last:border-0">
+                  <td className="px-3 py-1.5">{SECTION_LABEL[s.section]}</td>
+                  <td className={num}>{s.documents}</td>
+                  <TaxCells row={s} />
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <Gstr1Entries title={SECTION_LABEL.B2B} entries={data.b2b} testId="gstr1-b2b" />
+      <Gstr1Entries title={SECTION_LABEL.B2CL} entries={data.b2cl} testId="gstr1-b2cl" />
+      {data.b2cs.length ? (
+        <section>
+          <h3 className="mb-1 text-sm font-semibold">{SECTION_LABEL.B2CS}</h3>
+          <div className="overflow-x-auto rounded-xl border border-border bg-card">
+            <table className="w-full min-w-[44rem] text-sm" data-testid="gstr1-b2cs">
+              <thead className="border-b border-border text-xs text-muted-foreground">
+                <tr>
+                  <th className={`${head} text-left`}>Place of supply</th>
+                  <th className={`${head} text-right`}>Rate</th>
+                  <TaxHeads />
+                </tr>
+              </thead>
+              <tbody>
+                {data.b2cs.map((r) => (
+                  <tr key={`${r.supplyType}:${r.placeOfSupply}:${r.rate}`} className="border-b border-border/60 last:border-0">
+                    <td className="px-3 py-1.5">
+                      {formatPlaceOfSupply(r.placeOfSupply) ?? '—'}
+                      <span className="block text-xs text-muted-foreground">{r.supplyType === 'INTER' ? 'Inter-state' : 'Within the state'}</span>
+                    </td>
+                    <td className={num}>{Number(r.rate)}%</td>
+                    <TaxCells row={r} />
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
+      <Gstr1Entries title={SECTION_LABEL.CDNR} entries={data.cdnr} testId="gstr1-cdnr" />
+      <Gstr1Entries title={SECTION_LABEL.CDNUR} entries={data.cdnur} testId="gstr1-cdnur" />
+      {data.nil.length ? (
+        <section>
+          <h3 className="mb-1 text-sm font-semibold">{SECTION_LABEL.NIL}</h3>
+          <ul className="space-y-1 text-sm" data-testid="gstr1-nil">
+            {data.nil.map((n) => (
+              <li key={n.supplyType}>
+                {NIL_LABEL[n.supplyType]}: <span className="font-medium tabular-nums">{formatAmount(n.nilRated)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {data.documents.length ? (
+        <section>
+          <h3 className="mb-1 text-sm font-semibold">Documents issued (13)</h3>
+          <div className="overflow-x-auto rounded-xl border border-border bg-card">
+            <table className="w-full min-w-[40rem] text-sm" data-testid="gstr1-documents">
+              <thead className="border-b border-border text-xs text-muted-foreground">
+                <tr>
+                  <th className={`${head} text-left`}>Documents</th>
+                  <th className={`${head} text-left`}>From</th>
+                  <th className={`${head} text-left`}>To</th>
+                  <th className={`${head} text-right`}>Total</th>
+                  <th className={`${head} text-right`}>Cancelled</th>
+                  <th className={`${head} text-right`}>Issued</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.documents.map((d) => (
+                  <tr key={`${d.kind}:${d.from}`} className="border-b border-border/60 last:border-0">
+                    <td className="px-3 py-1.5">{DOC_LABEL[d.kind]}</td>
+                    <td className="px-3 py-1.5">{d.from}</td>
+                    <td className="px-3 py-1.5">{d.to}</td>
+                    <td className={num}>{d.total}</td>
+                    <td className={num}>{d.cancelled}</td>
+                    <td className={num}>{d.issued}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }
