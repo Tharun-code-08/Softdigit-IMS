@@ -35,6 +35,8 @@ import { CollectionsService } from './collections/collections.service';
 import { StatementsModule } from '../statements/statements.module';
 import { InvoicesModule } from '../invoices/invoices.module';
 import { TaxController } from './tax/tax.controller';
+import { GstRegistersController } from './tax/gst-registers.controller';
+import { GstRegistersService } from './tax/gst-registers.service';
 import { TdsController } from './tax/tds.controller';
 import { TdsService } from './tax/tds.service';
 import { TaxMastersService } from './tax/tax-masters.service';
@@ -65,6 +67,7 @@ import { TermsService } from './terms/terms.service';
     PaymentOrdersController,
     TaxController,
     TdsController,
+    GstRegistersController,
   ],
   providers: [
     PaymentEntryService,
@@ -75,6 +78,7 @@ import { TermsService } from './terms/terms.service';
     TaxMastersService,
     TaxResolverService,
     TdsService,
+    GstRegistersService,
     PaymentEntryApprovalHandler,
     OpeningBalancesService,
     LedgerHealthService,

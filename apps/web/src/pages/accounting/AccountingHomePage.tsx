@@ -161,6 +161,10 @@ export function AccountingHomePage() {
                 <p className="font-semibold">TDS</p>
                 <p className="text-sm text-muted-foreground">Sections, rates and thresholds; lower deduction certificates</p>
               </Link>
+              <Link to="/accounting/gst/registers" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">GST registers</p>
+                <p className="text-sm text-muted-foreground">Sales and purchase registers with GST; HSN summary</p>
+              </Link>
               <Link to="/accounting/tds/report" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                 <p className="font-semibold">TDS computation</p>
                 <p className="text-sm text-muted-foreground">TDS deducted per section and supplier; what is left to pay over</p>
