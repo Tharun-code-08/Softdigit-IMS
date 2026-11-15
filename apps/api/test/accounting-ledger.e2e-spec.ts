@@ -98,7 +98,9 @@ describe('General ledger guarantees (e2e)', () => {
     const voucherId = first.voucher.id;
     expect(await errorOf(() => asCompany(books.companyId, () => prisma.$executeRaw`UPDATE gl_entries SET debit = 1 WHERE voucher_id = ${voucherId}::uuid AND debit > 0`))).toMatch(/ACCOUNTING_LEDGER_IMMUTABLE/);
     expect(await errorOf(() => asCompany(books.companyId, () => prisma.$executeRaw`DELETE FROM gl_vouchers WHERE id = ${voucherId}::uuid`))).toMatch(/ACCOUNTING_LEDGER_IMMUTABLE/);
-    expect(await errorOf(() => asCompany(books.companyId, () => prisma.$executeRawUnsafe('TRUNCATE gl_entries')))).toMatch(/ACCOUNTING_LEDGER_IMMUTABLE|permission denied/);
+    // A plain TRUNCATE stops at the bank reconciliation's foreign key first; with CASCADE it reaches the ledger's own guard.
+    expect(await errorOf(() => asCompany(books.companyId, () => prisma.$executeRawUnsafe('TRUNCATE gl_entries')))).toMatch(/ACCOUNTING_LEDGER_IMMUTABLE|permission denied|referenced in a foreign key constraint/);
+    expect(await errorOf(() => asCompany(books.companyId, () => prisma.$executeRawUnsafe('TRUNCATE gl_entries CASCADE')))).toMatch(/ACCOUNTING_LEDGER_IMMUTABLE|permission denied/);
 
     // Unbalanced: a voucher with one line fails when its transaction commits.
     const unbalanced = await errorOf(() =>

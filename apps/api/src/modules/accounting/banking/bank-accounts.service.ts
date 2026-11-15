@@ -56,7 +56,7 @@ export class BankAccountsService {
       this.prisma.bankTransaction.groupBy({ by: ['bankAccountId', 'status'], where: { companyId }, _count: { _all: true } }),
       Promise.all(
         accounts.map((a) =>
-          this.prisma.bankTransaction.findFirst({ where: { bankAccountId: a.id }, orderBy: [{ txnDate: 'desc' }, { createdAt: 'desc' }], select: { txnDate: true, balance: true } }),
+          this.prisma.bankTransaction.findFirst({ where: { bankAccountId: a.id }, orderBy: [{ txnDate: 'desc' }, { seq: 'desc' }], select: { txnDate: true, balance: true } }),
         ),
       ),
     ]);
@@ -144,7 +144,8 @@ export class BankAccountsService {
       ...(query.from || query.to ? { txnDate: { ...(query.from ? { gte: new Date(`${query.from.slice(0, 10)}T00:00:00.000Z`) } : {}), ...(query.to ? { lte: new Date(`${query.to.slice(0, 10)}T00:00:00.000Z`) } : {}) } } : {}),
     };
     const [rows, totals] = await Promise.all([
-      this.prisma.bankTransaction.findMany({ where, orderBy: [{ txnDate: 'desc' }, { createdAt: 'desc' }], take: clampTake(query.take ?? 200) }),
+      // `seq` (a BigInt, only for ordering) would not serialize to JSON.
+      this.prisma.bankTransaction.findMany({ where, omit: { seq: true }, orderBy: [{ txnDate: 'desc' }, { seq: 'desc' }], take: clampTake(query.take ?? 200) }),
       this.prisma.bankTransaction.aggregate({ where, _sum: { deposit: true, withdrawal: true }, _count: { _all: true } }),
     ]);
     return {
@@ -209,7 +210,11 @@ export class BankAccountsService {
     const existing = new Set(
       (await this.prisma.bankTransaction.findMany({ where: { bankAccountId: id, dedupeKey: { in: keys } }, select: { dedupeKey: true } })).map((t) => t.dedupeKey),
     );
-    const fresh = rows.map((row, i) => ({ row, key: keys[i] })).filter((r) => !existing.has(r.key));
+    // Stored oldest first (a statement may run newest first), so the last line of a day is the day's closing line.
+    const newestFirst = rows.length > 1 && rows[0].date.getTime() > rows[rows.length - 1].date.getTime();
+    const ordered = rows.map((row, i) => ({ row, key: keys[i] }));
+    if (newestFirst) ordered.reverse();
+    const fresh = ordered.filter((r) => !existing.has(r.key));
     const range = this.range(rows);
     const created = await this.prisma.$transaction(async (tx) => {
       const record = await tx.bankStatementImport.create({
@@ -268,8 +273,8 @@ export class BankAccountsService {
     await this.account(companyId, id);
     const record = await this.prisma.bankStatementImport.findFirst({ where: { id: importId, bankAccountId: id, companyId }, select: { id: true, fileName: true } });
     if (!record) throw new NotFoundException('Statement import not found');
-    if (await this.prisma.bankTransaction.count({ where: { importId, status: BankTransactionStatus.RECONCILED } })) {
-      throw new ConflictException('Some of its transactions are reconciled; unreconcile them before undoing the import');
+    if (await this.prisma.bankReconciliationMatch.count({ where: { bankTransaction: { importId } } })) {
+      throw new ConflictException('Some of its lines are matched to postings; unmatch them before undoing the import');
     }
     const removed = await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.bankTransaction.deleteMany({ where: { importId } });

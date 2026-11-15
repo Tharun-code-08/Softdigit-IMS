@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
@@ -26,6 +27,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { day, masked, money } from './banking-format';
 import { selectClass } from './StatementTable';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -33,9 +35,6 @@ const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const th = 'py-2 pr-3 font-medium';
 const td = 'py-1.5 pr-3';
 const fail = (fallback: string) => (e: unknown) => toast.error(getApiErrorMessage(e, fallback));
-const money = (v: string | number | null | undefined) => (v === null || v === undefined || v === '' ? '—' : Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—');
-const masked = (n: string) => (n.length > 4 ? `•••• ${n.slice(-4)}` : n);
 const DATE_ORDERS: { value: DateOrder; label: string }[] = [
   { value: 'DMY', label: 'Day first (05/11/2026)' },
   { value: 'MDY', label: 'Month first (11/05/2026)' },
@@ -54,7 +53,13 @@ export function BankAccountsPage() {
   const selected = accounts.find((a) => a.id === selectedId) ?? accounts[0] ?? null;
   return (
     <div className="space-y-6">
-      <PageHeader title="Bank accounts" description="Your bank accounts and their statements, against what the books hold" />
+      <PageHeader title="Bank accounts" description="Your bank accounts and their statements, against what the books hold">
+        {accounts.length ? (
+          <Button asChild variant="outline">
+            <Link to={selected ? `/accounting/banking/reconcile?account=${selected.id}` : '/accounting/banking/reconcile'}>Reconcile</Link>
+          </Button>
+        ) : null}
+      </PageHeader>
       {isLoading ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : (
@@ -271,7 +276,9 @@ function ImportStatement({ account }: { account: BankAccount }) {
       { accountId: account.id, file, sheet: read.sheet, headerRow, mapping, dateOrder },
       {
         onSuccess: (r) => {
-          toast.success(`${r.imported} transaction${r.imported === 1 ? '' : 's'} imported${r.duplicates ? `; ${r.duplicates} were already there` : ''}`);
+          toast.success(
+            `${r.imported} transaction${r.imported === 1 ? '' : 's'} imported${r.duplicates ? `; ${r.duplicates} were already there` : ''}${r.autoMatched ? `; ${r.autoMatched} matched to the books` : ''}`,
+          );
           setFile(null);
           setRead(null);
         },
