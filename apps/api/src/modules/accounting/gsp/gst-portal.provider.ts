@@ -1,6 +1,6 @@
 /**
  * The GST portal, through a GST Suvidha Provider (GSP): e-invoices (IRN) from the Invoice Registration Portal and
- * e-way bills from the e-way bill system; GSTIN lookups in a later slice. Each provider (a licensed GSP's API)
+ * e-way bills from the e-way bill system, and taxpayer (GSTIN) details. Each provider (a licensed GSP's API)
  * implements this; the mock one behaves like the portal for development and tests until a provider is chosen.
  */
 
@@ -138,6 +138,54 @@ export type EwbCancelReason = keyof typeof EWB_CANCEL_REASONS;
 export const EWB_VEHICLE_REASONS = { BREAKDOWN: '1', TRANSHIPMENT: '2', OTHERS: '3', FIRST_TIME: '4' } as const;
 export type EwbVehicleReason = keyof typeof EWB_VEHICLE_REASONS;
 
+/** A taxpayer as the GST portal knows them: who, under what registration, where, and whether still registered. */
+export type GstinDetails = {
+  gstin: string;
+  legalName: string;
+  tradeName: string | null;
+  status: GstinStatus;
+  /** Regular, Composition, SEZ Unit… */
+  registrationType: string;
+  /** Proprietorship, Partnership, Private Limited Company… */
+  constitution: string;
+  /** The principal place of business. */
+  address: string;
+  city: string;
+  stateCode: string;
+  pincode: string;
+  registeredOn: Date | null;
+  cancelledOn: Date | null;
+};
+export const GSTIN_STATUSES = ['ACTIVE', 'CANCELLED', 'SUSPENDED', 'INACTIVE'] as const;
+export type GstinStatus = (typeof GSTIN_STATUSES)[number];
+
+/**
+ * Extending an e-way bill's validity (allowed from 8 hours before to 8 hours after it expires): where the goods are,
+ * how far they still have to go, and whether they are moving (with the vehicle or transport document) or held in
+ * transit (on the road, in a warehouse or elsewhere).
+ */
+export type EwayExtension = {
+  vehicleNo?: string;
+  fromPlace: string;
+  fromState: number;
+  fromPincode: number;
+  remainingDistance: number;
+  transDocNo?: string;
+  transDocDate?: string;
+  /** 1 road, 2 rail, 3 air, 4 ship, 5 in transit. */
+  transMode: '1' | '2' | '3' | '4' | '5';
+  extnRsnCode: string;
+  extnRemarks: string;
+  /** M moving, T in transit. */
+  consignmentStatus: 'M' | 'T';
+  /** In transit: R on the road, W in a warehouse, O elsewhere. */
+  transitType?: 'R' | 'W' | 'O';
+};
+
+/** The e-way bill system's reasons for extending a bill's validity. */
+export const EWB_EXTENSION_REASONS = { NATURAL_CALAMITY: '1', LAW_AND_ORDER: '2', TRANSHIPMENT: '4', ACCIDENT: '5', OTHERS: '99' } as const;
+export type EwbExtensionReason = keyof typeof EWB_EXTENSION_REASONS;
+
 /** The portal's reasons for cancelling an IRN. */
 export const IRN_CANCEL_REASONS = { DUPLICATE: '1', DATA_ENTRY_MISTAKE: '2', ORDER_CANCELLED: '3', OTHERS: '4' } as const;
 export type IrnCancelReason = keyof typeof IRN_CANCEL_REASONS;
@@ -172,4 +220,10 @@ export interface GstPortalProvider {
   cancelEwayBill(session: GspSession, ewayBillNo: string, reason: EwbCancelReason, remark: string): Promise<{ ewayBillNo: string; cancelledAt: Date }>;
   /** Updates Part B (the vehicle) of a live e-way bill; entering Part B the first time starts its validity. */
   updateEwayBillVehicle(session: GspSession, ewayBillNo: string, update: EwayVehicleUpdate): Promise<{ ewayBillNo: string; validUpto: Date | null; updatedAt: Date }>;
+  /** Extends a live e-way bill's validity (within 8 hours of its expiry) for the distance still to go. */
+  extendEwayBill(session: GspSession, ewayBillNo: string, extension: EwayExtension): Promise<{ ewayBillNo: string; validUpto: Date; updatedAt: Date }>;
+  /** Hands a live e-way bill to another transporter (their GSTIN or transporter ID). */
+  updateEwayBillTransporter(session: GspSession, ewayBillNo: string, transporterId: string): Promise<{ ewayBillNo: string; transporterId: string; updatedAt: Date }>;
+  /** A taxpayer's details by GSTIN. */
+  lookupGstin(session: GspSession, gstin: string): Promise<GstinDetails>;
 }

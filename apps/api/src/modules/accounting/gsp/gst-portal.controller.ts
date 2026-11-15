@@ -34,6 +34,19 @@ export class GspCredentialsDto {
   password!: string;
 }
 
+export class GstinLookupDto {
+  @ApiProperty({ example: '29AAACW1234K1Z5' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(15)
+  gstin!: string;
+
+  @ApiPropertyOptional({ description: 'Ask the portal again even if it was checked this week' })
+  @IsOptional()
+  @IsBoolean()
+  refresh?: boolean;
+}
+
 export class EinvoicingDto {
   @ApiProperty()
   @IsBoolean()
@@ -87,6 +100,14 @@ export class GstPortalController {
   @ApiOperation({ summary: "The providers on offer and each GSTIN's portal set-up, what it lacks for e-invoicing, and its e-invoices by status" })
   overview(@CurrentUser() user: RequestUser) {
     return this.portal.overview(requireCompanyId(user));
+  }
+
+  @RequirePermission('shop:write')
+  @Post('gstin/lookup')
+  @HttpCode(200)
+  @ApiOperation({ summary: "A taxpayer's details by GSTIN from the GST portal (cached for a week): names, status, registration, principal place" })
+  lookupGstin(@CurrentUser() user: RequestUser, @Body() dto: GstinLookupDto) {
+    return this.portal.lookupGstin(requireCompanyId(user), dto.gstin, { refresh: dto.refresh });
   }
 
   @RequirePermission('accounting:read')

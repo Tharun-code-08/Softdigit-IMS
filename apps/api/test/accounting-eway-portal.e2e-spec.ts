@@ -3,6 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import type { Response } from 'supertest';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { gstinCheckChar } from '../src/common/utils/gstin';
+import { MockGstPortalProvider } from '../src/modules/accounting/gsp/mock-gst-portal.provider';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { activateBooks } from './helpers/accounting-books';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -24,6 +25,9 @@ type EwayBill = {
   vehicleNumber: string | null;
   validUpto: string | null;
   cancelReason: string | null;
+  transporterId?: string | null;
+  transporterGstin?: string | null;
+  transporterName?: string | null;
   portal?: Portal | null;
 };
 
@@ -166,5 +170,52 @@ describe('E-way bills through the GST portal (e2e)', () => {
     expect(recorded).toMatchObject({ status: 'GENERATED', ewayBillNumber: typedNumber, provider: null });
     expect((await api.patch(`/api/v1/eway-bills/${manual.id}/portal/vehicle`).send({ vehicleNumber: 'KA05MN4321', fromPlace: 'Hubballi', fromStateCode: '29', reason: 'OTHERS', remark: 'x' })).status).toBe(400);
     expect(ok<EwayBill>(await api.post(`/api/v1/eway-bills/${manual.id}/cancel`).send({ reason: 'Not needed' }))).toMatchObject({ status: 'CANCELLED' });
+  });
+
+  it('extends validity within 8 hours of expiry and hands the bill to another transporter (4.5c)', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    await activateBooks(app, ctx);
+    const ownGstin = gstin('29AAACW1234K1Z');
+    const registration = ok<{ id: string }>(
+      await api.post('/api/v1/accounting/tax/registrations').send({ gstin: ownGstin, legalName: 'Welsolved Retail Pvt Ltd', address: '12 MG Road', location: 'Bengaluru', pincode: '560001' }),
+    );
+    ok(await api.patch(`/api/v1/accounting/tax/shops/${ctx.shopId}/registration`).send({ gstRegistrationId: registration.id }));
+    const portal = `/api/v1/accounting/gst-portal/registrations/${registration.id}`;
+    ok(await api.put(`${portal}/credentials`).send({ provider: 'MOCK', username: 'welsolved_api', password: `mock-${randomBytes(6).toString('hex')}` }));
+    ok(await api.patch(`${portal}/ewaybills`).send({ enabled: true }));
+    const buyer = await asSystem(() =>
+      prisma.customer.create({ data: { shopId: ctx.shopId, customerCode: uniqueCode('C'), customerName: `Pune Mart ${uniqueCode('')}`, taxId: gstin('27AAPFU0939F1Z'), street: '9 FC Road', city: 'Pune', postalCode: '411004', state: 'Maharashtra' } }),
+    );
+    const invoice = ok<Invoice>(await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: buyer.id, invoiceDate: todayDateString(), items: [{ description: 'Silk saree', quantity: 1, unitPrice: 10000, gstRate: 5, hsnCode: '5007' }] }));
+    const draft = ok<EwayBill>(await api.post('/api/v1/eway-bills/from-invoice').send({ invoiceId: invoice.id, vehicleNumber: 'KA01AB1234', distanceKm: 840 }));
+    const bill = ok<EwayBill>(await api.post(`/api/v1/eway-bills/${draft.id}/portal/generate`));
+    const extend = `/api/v1/eway-bills/${bill.id}/portal/extend`;
+    const extension = { remainingDistance: 300, fromPlace: 'Hubballi', fromStateCode: '29', fromPincode: '580020', reason: 'TRANSHIPMENT', remark: 'Moved to a new truck', consignmentStatus: 'IN_MOVEMENT', vehicleNumber: 'ka 25 ab 9999' };
+
+    // Days before it expires: too early.
+    const early = await api.post(extend).send(extension);
+    expect(early.status).toBe(400);
+    expect(messageOf(early)).toContain('from 8 hours before to 8 hours after it expires');
+
+    // Two hours from expiry (moved on the mock portal and here): extended for the distance still to go.
+    const soon = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    (app.get(MockGstPortalProvider) as unknown as { ewayBills: Map<string, { validUpto: Date | null }> }).ewayBills.get(bill.ewayBillNumber)!.validUpto = soon;
+    await asSystem(() => prisma.ewayBill.update({ where: { id: bill.id }, data: { validUpto: soon } }));
+    const inTransit = await api.post(extend).send({ ...extension, consignmentStatus: 'IN_TRANSIT', vehicleNumber: undefined });
+    expect(inTransit.status).toBe(400);
+    expect(messageOf(inTransit)).toContain('transit type');
+    const extended = ok<EwayBill>(await api.post(extend).send(extension));
+    expect(extended.vehicleNumber).toBe('KA25AB9999');
+    expect(new Date(extended.validUpto!).getTime()).toBeGreaterThan(soon.getTime() + 24 * 60 * 60 * 1000);
+
+    // Handed to another transporter.
+    const transporter = gstin('29AABCT1332L1Z');
+    expect((await api.patch(`/api/v1/eway-bills/${bill.id}/portal/transporter`).send({ transporterId: 'ABC' })).status).toBe(400);
+    const handed = ok<EwayBill>(await api.patch(`/api/v1/eway-bills/${bill.id}/portal/transporter`).send({ transporterId: transporter.toLowerCase(), transporterName: 'Speedy Logistics' }));
+    expect(handed).toMatchObject({ transporterId: transporter, transporterGstin: transporter, transporterName: 'Speedy Logistics' });
+    const calls = ok<{ operation: string; success: boolean }[]>(await api.get('/api/v1/accounting/gst-portal/requests'));
+    expect(calls).toEqual(expect.arrayContaining([expect.objectContaining({ operation: 'EXTEND_EWB', success: true }), expect.objectContaining({ operation: 'UPDATE_EWB_TRANSPORTER', success: true })]));
   });
 });

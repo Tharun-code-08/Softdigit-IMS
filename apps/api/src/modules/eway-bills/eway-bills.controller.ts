@@ -29,6 +29,8 @@ import {
   EwayBillFilterDto,
   PortalCancelEwayBillDto,
   UpdateEwayVehicleDto,
+  ExtendEwayBillDto,
+  UpdateEwayTransporterDto,
 } from './dto/eway-bill.dto';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 
@@ -152,5 +154,20 @@ export class EwayBillsController {
   @ApiOperation({ summary: 'Change the vehicle (Part B) of an e-way bill generated through the GST portal' })
   updateVehicle(@Param('id') id: string, @Body() dto: UpdateEwayVehicleDto, @CurrentUser() user: RequestUser) {
     return this.portal.updateVehicle(user, id, dto);
+  }
+
+  @Post(':id/portal/extend')
+  @RequirePermission('shop:write')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "Extend the validity of an e-way bill generated through the GST portal (within 8 hours of its expiry)" })
+  extend(@Param('id') id: string, @Body() dto: ExtendEwayBillDto, @CurrentUser() user: RequestUser) {
+    return this.portal.extend(user, id, dto);
+  }
+
+  @Patch(':id/portal/transporter')
+  @RequirePermission('shop:write')
+  @ApiOperation({ summary: 'Hand an e-way bill generated through the GST portal to another transporter' })
+  updateTransporter(@Param('id') id: string, @Body() dto: UpdateEwayTransporterDto, @CurrentUser() user: RequestUser) {
+    return this.portal.updateTransporter(user, id, dto);
   }
 }

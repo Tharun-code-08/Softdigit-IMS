@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { GstinCheck, gstStateNameOf } from '@/components/gst/GstinCheck';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -250,6 +251,20 @@ function CustomerFormFields({
             value={form.taxId}
             onChange={(e) => setForm((p) => ({ ...p, taxId: e.target.value }))}
             placeholder="15-character GSTIN"
+          />
+          <GstinCheck
+            gstin={form.taxId}
+            onUse={(d) =>
+              setForm((p) => ({
+                ...p,
+                customerName: p.customerName.trim() ? p.customerName : d.tradeName ?? d.legalName,
+                pan: p.pan.trim() ? p.pan : d.gstin.slice(2, 12),
+                street: d.address ?? p.street,
+                city: d.city ?? p.city,
+                state: gstStateNameOf(d.stateCode) ?? p.state,
+                postalCode: d.pincode ?? p.postalCode,
+              }))
+            }
           />
         </div>
         <div className="space-y-2">

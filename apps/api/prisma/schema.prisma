@@ -542,6 +542,7 @@ model Company {
   gstRegistrations        GstRegistration[]
   einvoiceDocuments       EinvoiceDocument[]
   gspRequests             GspRequest[]
+  gstinLookups                GstinLookup[]
   itemTaxTemplates        ItemTaxTemplate[]
   hsnCodes                HsnCode[]
   taxCategories           TaxCategory[]
@@ -7047,6 +7048,34 @@ model EinvoiceDocument {
   @@unique([documentType, documentId])
   @@index([companyId, status])
   @@map("einvoice_documents")
+}
+
+/// A taxpayer's details as the GST portal last reported them (accounting roadmap slice 4.5c), one row per GSTIN.
+model GstinLookup {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId        String    @map("company_id") @db.Uuid
+  gstin            String
+  legalName        String    @map("legal_name")
+  tradeName        String?   @map("trade_name")
+  /// ACTIVE, CANCELLED, SUSPENDED or INACTIVE.
+  status           String
+  registrationType String?   @map("registration_type")
+  constitution     String?
+  address          String?
+  city             String?
+  stateCode        String?   @map("state_code")
+  pincode          String?
+  registeredOn     DateTime? @map("registered_on") @db.Date
+  cancelledOn      DateTime? @map("cancelled_on") @db.Date
+  provider         String
+  checkedAt        DateTime  @default(now()) @map("checked_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, gstin])
+  @@map("gstin_lookups")
 }
 
 /// Each call to the GST portal provider: what was asked, whether it worked, and how long it took.

@@ -86,7 +86,24 @@ export class GstRegistersService {
   async gstr1(companyId: string, query: GstRegisterQuery) {
     const { period, docs } = await this.sales(companyId, query);
     const [issued, descriptions, gstins] = await Promise.all([this.issued(companyId, query, period), this.hsnDescriptions(companyId), this.gstins(companyId, query)]);
-    return { period, gstin: gstins.length === 1 ? gstins[0] : null, gstins, ...buildGstr1(docs, issued, { hsnDescriptions: descriptions }) };
+    const report = buildGstr1(docs, issued, { hsnDescriptions: descriptions });
+    const inactive = await this.inactiveGstinWarning(companyId, docs);
+    return { period, gstin: gstins.length === 1 ? gstins[0] : null, gstins, ...report, warnings: inactive ? [...report.warnings, inactive] : report.warnings };
+  }
+
+  /** B2B documents to GSTINs the GST portal last reported as cancelled, suspended or inactive (4.5c lookups). */
+  private async inactiveGstinWarning(companyId: string, docs: RegisterDocument[]): Promise<string | null> {
+    const parties = [...new Set(docs.map((d) => d.partyGstin).filter((g): g is string => Boolean(g)))];
+    if (!parties.length) return null;
+    const inactive = await this.prisma.gstinLookup.findMany({
+      where: { companyId, gstin: { in: parties }, status: { not: 'ACTIVE' } },
+      select: { gstin: true, status: true },
+      orderBy: { gstin: 'asc' },
+    });
+    if (!inactive.length) return null;
+    const count = docs.filter((d) => inactive.some((g) => g.gstin === d.partyGstin)).length;
+    const list = inactive.map((g) => `${g.gstin} (${g.status.toLowerCase()})`).join(', ');
+    return `${count} B2B document${count === 1 ? ' is' : 's are'} to GSTIN${inactive.length === 1 ? '' : 's'} the GST portal reported as not active: ${list}. Check them before filing.`;
   }
 
   /** GSTR-1 for one GSTIN and month in the GST portal's JSON. GSTR-1 is filed per GSTIN, so the scope must have exactly one. */

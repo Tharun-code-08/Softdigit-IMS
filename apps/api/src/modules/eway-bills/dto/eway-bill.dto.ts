@@ -14,6 +14,7 @@ import {
   IsIn,
   IsNotEmpty,
   MaxLength,
+  Max,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import {
@@ -281,4 +282,53 @@ export class UpdateEwayVehicleDto {
 
   @ApiPropertyOptional()
   @IsDateString() @IsOptional() transDocDate?: string;
+}
+
+const EWB_EXTENSION_REASONS = ['NATURAL_CALAMITY', 'LAW_AND_ORDER', 'TRANSHIPMENT', 'ACCIDENT', 'OTHERS'] as const;
+const EWB_TRANSIT_TYPES = ['ROAD', 'WAREHOUSE', 'OTHERS'] as const;
+
+export class ExtendEwayBillDto {
+  @ApiProperty({ example: 120, description: 'Kilometres still to go' })
+  @IsInt() @Min(1) @Max(4000) remainingDistance: number;
+
+  @ApiProperty({ example: 'Hubballi', description: 'Where the goods are now' })
+  @IsString() @IsNotEmpty() @MaxLength(50) fromPlace: string;
+
+  @ApiProperty({ example: '29' })
+  @Matches(/^\d{2}$/, { message: 'fromStateCode is a two-digit GST state code' }) fromStateCode: string;
+
+  @ApiProperty({ example: '580020' })
+  @Matches(/^[1-9]\d{5}$/, { message: 'fromPincode is a six-digit PIN code' }) fromPincode: string;
+
+  @ApiProperty({ enum: EWB_EXTENSION_REASONS })
+  @IsIn(EWB_EXTENSION_REASONS) reason: (typeof EWB_EXTENSION_REASONS)[number];
+
+  @ApiProperty({ example: 'Road closed by floods' })
+  @IsString() @IsNotEmpty() @MaxLength(50) remark: string;
+
+  @ApiProperty({ enum: ['IN_MOVEMENT', 'IN_TRANSIT'] })
+  @IsIn(['IN_MOVEMENT', 'IN_TRANSIT']) consignmentStatus: 'IN_MOVEMENT' | 'IN_TRANSIT';
+
+  @ApiPropertyOptional({ enum: EWB_TRANSIT_TYPES, description: 'In transit: where the goods are held' })
+  @IsIn(EWB_TRANSIT_TYPES) @IsOptional() transitType?: (typeof EWB_TRANSIT_TYPES)[number];
+
+  @ApiPropertyOptional({ example: 'KA01AB1234', description: 'Moving by road' })
+  @IsString() @IsOptional() @MaxLength(20) vehicleNumber?: string;
+
+  @ApiPropertyOptional({ enum: EwayTransportMode })
+  @IsEnum(EwayTransportMode) @IsOptional() transportMode?: EwayTransportMode;
+
+  @ApiPropertyOptional({ description: 'Moving by rail, air or ship' })
+  @IsString() @IsOptional() @MaxLength(15) transDocNumber?: string;
+
+  @ApiPropertyOptional()
+  @IsDateString() @IsOptional() transDocDate?: string;
+}
+
+export class UpdateEwayTransporterDto {
+  @ApiProperty({ example: '29AAACW1234K1Z5', description: "The transporter's GSTIN or transporter ID" })
+  @IsString() @IsNotEmpty() @MaxLength(15) transporterId: string;
+
+  @ApiPropertyOptional({ example: 'Speedy Logistics' })
+  @IsString() @IsOptional() @MaxLength(100) transporterName?: string;
 }

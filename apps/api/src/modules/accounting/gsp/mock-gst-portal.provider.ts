@@ -1,15 +1,19 @@
 import { createHash, randomBytes } from 'crypto';
 import { Injectable } from '@nestjs/common';
-import { isValidGstin } from '../../../common/utils/gstin';
+import { GST_STATES } from '../../../common/utils/gst-states';
+import { gstinCheckChar, isValidGstin } from '../../../common/utils/gstin';
 import {
   type EinvoicePayload,
   type EwayBillPayload,
   type EwayBillResult,
+  type EwayExtension,
   type EwayVehicleUpdate,
   type EwbCancelReason,
   type GspCredentials,
   GspError,
   type GspSession,
+  type GstinDetails,
+  type GstinStatus,
   type GstPortalProvider,
   type IrnCancelReason,
   type IrnResult,
@@ -24,6 +28,66 @@ const validState = (code: number) => Number.isInteger(code) && ((code >= 1 && co
  * Until when an e-way bill is valid (rule 138(10)): a day per 200 km (20 km for over-dimensional cargo), each day
  * ending at midnight, counted from the day after it is generated; in Indian time.
  */
+const HOUR_MS = 60 * 60 * 1000;
+const NAMES = ['Sharma', 'Lakshmi', 'Ganesh', 'Sri Balaji', 'Kaveri', 'Om Sai', 'Annapurna', 'Vinayaka', 'Krishna', 'Shree Ram'];
+const TRADES = ['Traders', 'Enterprises', 'Industries', 'Textiles', 'Agencies', 'Distributors', 'Exports', 'Stores'];
+/** The PAN's fourth character is the holder's type. */
+const CONSTITUTION: Record<string, { name: string; suffix: string }> = {
+  C: { name: 'Private Limited Company', suffix: ' Private Limited' },
+  F: { name: 'Partnership', suffix: ' & Co' },
+  P: { name: 'Proprietorship', suffix: '' },
+  H: { name: 'Hindu Undivided Family', suffix: ' (HUF)' },
+  A: { name: 'Association of Persons', suffix: '' },
+  T: { name: 'Trust', suffix: ' Trust' },
+  B: { name: 'Body of Individuals', suffix: '' },
+  L: { name: 'Local Authority', suffix: '' },
+  J: { name: 'Artificial Juridical Person', suffix: '' },
+  G: { name: 'Government Department', suffix: '' },
+};
+const CITY: Record<string, { city: string; pincode: string }> = {
+  '07': { city: 'New Delhi', pincode: '110001' },
+  '09': { city: 'Lucknow', pincode: '226001' },
+  '19': { city: 'Kolkata', pincode: '700001' },
+  '24': { city: 'Ahmedabad', pincode: '380001' },
+  '27': { city: 'Mumbai', pincode: '400001' },
+  '29': { city: 'Bengaluru', pincode: '560001' },
+  '32': { city: 'Kochi', pincode: '682001' },
+  '33': { city: 'Chennai', pincode: '600001' },
+  '36': { city: 'Hyderabad', pincode: '500001' },
+};
+/** A transporter ID: a GSTIN, or a TRANSIN (state code 88) with the same check character. */
+const validTransporterId = (id: string) => isValidGstin(id) || (/^88[A-Z0-9]{13}$/.test(id) && gstinCheckChar(id.slice(0, 14)) === id[14]);
+
+/**
+ * A taxpayer as the mock portal knows every valid GSTIN: names and dates drawn from the GSTIN itself, the
+ * constitution from the PAN's holder type, the state's capital as the address; the entity number (13th character)
+ * 9 is cancelled, 8 suspended and 7 a composition taxpayer.
+ */
+export function mockGstinDetails(gstin: string): GstinDetails {
+  const hash = createHash('sha256').update(gstin).digest();
+  const entity = gstin[12];
+  const constitution = CONSTITUTION[gstin[5]] ?? { name: 'Others', suffix: '' };
+  const business = `${NAMES[hash[0] % NAMES.length]} ${TRADES[hash[1] % TRADES.length]}`;
+  const stateCode = gstin.slice(0, 2);
+  const place = CITY[stateCode] ?? { city: GST_STATES.find((s) => s.code === stateCode)?.name ?? 'Capital', pincode: '110001' };
+  const status: GstinStatus = entity === '9' ? 'CANCELLED' : entity === '8' ? 'SUSPENDED' : 'ACTIVE';
+  const registeredOn = new Date(Date.UTC(2017, 6, 1) + (hash.readUInt32BE(2) % 2700) * 24 * HOUR_MS);
+  return {
+    gstin,
+    legalName: `${business}${constitution.suffix}`,
+    tradeName: business,
+    status,
+    registrationType: entity === '7' ? 'Composition' : 'Regular',
+    constitution: constitution.name,
+    address: `${NAMES[hash[3] % NAMES.length]} Complex, ${1 + (hash[4] % 98)} Main Road`,
+    city: place.city,
+    stateCode,
+    pincode: place.pincode,
+    registeredOn,
+    cancelledOn: status === 'CANCELLED' ? new Date(registeredOn.getTime() + (200 + (hash[5] % 400)) * 24 * HOUR_MS) : null,
+  };
+}
+
 export function ewayBillValidity(from: Date, distanceKm: number, overDimensional = false): Date {
   const days = Math.max(1, Math.ceil(distanceKm / (overDimensional ? 20 : 200)));
   const ist = new Date(from.getTime() + IST_OFFSET_MS);
@@ -45,7 +109,10 @@ function fiscalYear(date: string): string {
  * cancelled within 24 hours. It signs nothing: the "signed" invoice and QR code carry the data with a mock signature.
  * E-way bills likewise: a 12-digit number (a document already on a live bill gets that bill), validity from Part B by
  * distance, cancel within 24 hours, and vehicle changes while the bill is valid; its error codes resemble the e-way
- * bill system's. Any user name with a password of six or more characters signs in, except the password "invalid".
+ * bill system's; validity can be extended from 8 hours before to 8 hours after it expires, and the bill handed to
+ * another transporter. GSTINs look up as mockGstinDetails says (entity number 9 cancelled, 8 suspended), and an
+ * e-invoice or e-way bill to a cancelled or inactive GSTIN is refused. Any user name with a password of six or more
+ * characters signs in, except the password "invalid".
  */
 @Injectable()
 export class MockGstPortalProvider implements GstPortalProvider {
@@ -149,6 +216,39 @@ export class MockGstPortalProvider implements GstPortalProvider {
     return { ewayBillNo, validUpto: bill.validUpto, updatedAt };
   }
 
+  async extendEwayBill(session: GspSession, ewayBillNo: string, extension: EwayExtension): Promise<{ ewayBillNo: string; validUpto: Date; updatedAt: Date }> {
+    const bill = this.liveEwayBill(session, ewayBillNo);
+    if (!bill.validUpto) throw new GspError('371', 'Part B (the vehicle) is not entered yet, so there is no validity to extend');
+    const now = Date.now();
+    if (now < bill.validUpto.getTime() - 8 * HOUR_MS || now > bill.validUpto.getTime() + 8 * HOUR_MS) {
+      throw new GspError('367', 'The validity can be extended only from 8 hours before to 8 hours after it expires');
+    }
+    if (!Number.isInteger(extension.remainingDistance) || extension.remainingDistance < 1 || extension.remainingDistance > 4000) {
+      throw new GspError('702', `The remaining distance ${extension.remainingDistance} km is out of range (1 to 4000)`);
+    }
+    if (!Number.isInteger(extension.fromPincode) || extension.fromPincode < 100000 || extension.fromPincode > 999999) throw new GspError('614', `The PIN code ${extension.fromPincode} is not valid`);
+    if (!extension.fromPlace.trim() || !validState(extension.fromState)) throw new GspError('617', 'The place and state the goods are at are needed');
+    if (!['1', '2', '4', '5', '99'].includes(extension.extnRsnCode)) throw new GspError('368', 'The reason for extending is not one the portal takes');
+    if (extension.consignmentStatus === 'T' ? !extension.transitType : extension.transMode === '1' ? !VEHICLE.test(extension.vehicleNo ?? '') : !extension.transDocNo) {
+      throw new GspError('369', extension.consignmentStatus === 'T' ? 'Goods in transit need the transit type' : 'Moving goods need the vehicle number (by road) or the transport document');
+    }
+    const updatedAt = new Date();
+    bill.validUpto = ewayBillValidity(updatedAt, extension.remainingDistance, bill.overDimensional);
+    return { ewayBillNo, validUpto: bill.validUpto, updatedAt };
+  }
+
+  async updateEwayBillTransporter(session: GspSession, ewayBillNo: string, transporterId: string): Promise<{ ewayBillNo: string; transporterId: string; updatedAt: Date }> {
+    this.liveEwayBill(session, ewayBillNo);
+    if (!validTransporterId(transporterId)) throw new GspError('376', `The transporter ID ${transporterId} is not valid`);
+    return { ewayBillNo, transporterId, updatedAt: new Date() };
+  }
+
+  async lookupGstin(session: GspSession, gstin: string): Promise<GstinDetails> {
+    if (session.expiresAt.getTime() < Date.now()) throw new GspError('AUTH-1036', 'The session has expired', true);
+    if (!isValidGstin(gstin)) throw new GspError('3028', `The GSTIN ${gstin} is not valid`);
+    return mockGstinDetails(gstin);
+  }
+
   /** A bill of the GSTIN signed in that is not cancelled. */
   private liveEwayBill(session: GspSession, ewayBillNo: string) {
     if (session.expiresAt.getTime() < Date.now()) throw new GspError('AUTH-1036', 'The session has expired', true);
@@ -162,6 +262,7 @@ export class MockGstPortalProvider implements GstPortalProvider {
     if (session.expiresAt.getTime() < Date.now()) throw new GspError('AUTH-1036', 'The session has expired', true);
     if (p.fromGstin !== session.gstin) throw new GspError('240', "The consignor's GSTIN is not the GSTIN signed in");
     if (p.toGstin !== 'URP' && !isValidGstin(p.toGstin)) throw new GspError('211', "The consignee's GSTIN is not valid");
+    if (p.toGstin !== 'URP' && ['CANCELLED', 'INACTIVE'].includes(mockGstinDetails(p.toGstin).status)) throw new GspError('205', "The consignee's GSTIN is cancelled");
     for (const pin of [p.fromPincode, p.toPincode]) {
       if (!Number.isInteger(pin) || pin < 100000 || pin > 999999) throw new GspError('614', `The PIN code ${pin} is not valid`);
     }
@@ -184,6 +285,7 @@ export class MockGstPortalProvider implements GstPortalProvider {
     if (payload.SellerDtls.Gstin !== session.gstin) throw new GspError('2258', "The seller's GSTIN is not the GSTIN signed in");
     if (!isValidGstin(payload.BuyerDtls.Gstin)) throw new GspError('3028', "The buyer's GSTIN is not valid");
     if (payload.BuyerDtls.Gstin === payload.SellerDtls.Gstin) throw new GspError('2211', "The buyer's GSTIN is the seller's");
+    if (['CANCELLED', 'INACTIVE'].includes(mockGstinDetails(payload.BuyerDtls.Gstin).status)) throw new GspError('3029', "The buyer's GSTIN is not active (cancelled)");
     for (const party of [payload.SellerDtls, payload.BuyerDtls]) {
       if (!Number.isInteger(party.Pin) || party.Pin < 100000 || party.Pin > 999999) throw new GspError('2265', `The PIN code ${party.Pin} is not valid`);
     }
