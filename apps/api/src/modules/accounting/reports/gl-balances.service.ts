@@ -68,6 +68,24 @@ export class GlBalancesService {
    * the part-month at the end and every line above the watermark come from the
    * ledger. One statement, so it reads the snapshots and the watermark together.
    */
+  /**
+   * The year-end closing vouchers' totals per account dated within the range (6.3): the profit and loss and cash
+   * flow take them out, so a closed year still shows its profit and the move to equity is not a cash item.
+   */
+  async yearEndTotals(companyId: string, from: Date, to: Date, shopId?: string): Promise<Map<string, AccountTotals>> {
+    const shopLine = shopId ? Prisma.sql`AND e.shop_id = ${shopId}::uuid` : Prisma.empty;
+    const rows = await this.prisma.$queryRaw<{ account_id: string; debit: Prisma.Decimal; credit: Prisma.Decimal }[]>(Prisma.sql`
+      SELECT e.account_id, sum(e.debit) AS debit, sum(e.credit) AS credit
+      FROM gl_entries e
+      JOIN gl_vouchers v ON v.id = e.voucher_id
+      WHERE e.company_id = ${companyId}::uuid
+        AND v.voucher_type = 'PERIOD_CLOSING'
+        AND e.posting_date BETWEEN ${iso(from)}::date AND ${iso(to)}::date
+        ${shopLine}
+      GROUP BY e.account_id`);
+    return new Map(rows.map((r) => [r.account_id, { debit: new Prisma.Decimal(r.debit), credit: new Prisma.Decimal(r.credit) }]));
+  }
+
   async totalsThrough(companyId: string, through: Date, shopId?: string): Promise<Map<string, AccountTotals>> {
     const date = iso(through);
     const shopSnap = shopId ? Prisma.sql`AND s.shop_id = ${shopId}::uuid` : Prisma.empty;
@@ -93,6 +111,17 @@ export class GlBalancesService {
 }
 
 /** An account's debit-positive balance from a totals map. */
+/** Account totals after taking out the year-end closing vouchers (and their reversals) dated within the range. */
+export function withoutYearEnd(totals: Map<string, AccountTotals>, yearEnd: Map<string, AccountTotals>): Map<string, AccountTotals> {
+  if (!yearEnd.size) return totals;
+  const out = new Map(totals);
+  for (const [accountId, y] of yearEnd) {
+    const t = out.get(accountId) ?? NO_TOTALS;
+    out.set(accountId, { debit: t.debit.sub(y.debit), credit: t.credit.sub(y.credit) });
+  }
+  return out;
+}
+
 export function balanceOf(totals: Map<string, AccountTotals>, accountId: string): Prisma.Decimal {
   const t = totals.get(accountId) ?? NO_TOTALS;
   return t.debit.sub(t.credit);

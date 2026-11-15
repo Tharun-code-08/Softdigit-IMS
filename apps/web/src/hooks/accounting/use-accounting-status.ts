@@ -43,7 +43,18 @@ export type GlAccount = {
 };
 
 export type AccountingPeriod = { id: string; periodNumber: number; name: string; startDate: string; endDate: string; status: 'OPEN' | 'LOCKED' | 'CLOSED' };
-export type FiscalYear = { id: string; label: string; startDate: string; endDate: string; isClosed: boolean; periods: AccountingPeriod[] };
+/** A fiscal year's latest closing (6.3): netProfit is positive for a profit. */
+export type FiscalYearClosing = {
+  id: string;
+  sequence: number;
+  status: 'POSTED' | 'REVERSED';
+  netProfit: string;
+  closedAt: string;
+  reopenedAt: string | null;
+  reopenReason: string | null;
+  closingAccount: { code: string; name: string };
+};
+export type FiscalYear = { id: string; label: string; startDate: string; endDate: string; isClosed: boolean; periods: AccountingPeriod[]; closings?: FiscalYearClosing[] };
 
 export const accountingKeys = {
   all: ['accounting'] as const,
