@@ -23,6 +23,8 @@ function build(
   };
   const prisma = {
     customer: { findUnique: jest.fn().mockResolvedValue({ shopId: 'shop-1' }) },
+    // An undated return is dated today in its shop's calendar: no settings found, so India's.
+    shop: { findUnique: jest.fn().mockResolvedValue(null) },
     invoiceHeader: { findUnique: jest.fn() },
     salesOrderHeader: {
       findUnique: jest.fn().mockResolvedValue({

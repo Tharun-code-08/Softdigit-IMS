@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, InternalServerErrorException } from '@nestjs/common';
 import { InventoryLot, Prisma, TransactionType } from '@prisma/client';
+import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StockValuationService } from './stock-valuation.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
@@ -47,7 +48,8 @@ export class InventoryLotService {
       const out = await this.valuation.postOutflow(tx, {
         type: TransactionType.DAMAGE,
         ref: `LOT-SCRAP:${lot.lotNumber}`,
-        date: new Date(),
+        // Scrapped today in the shop's own calendar.
+        date: await shopToday(tx, lot.shopId),
         shopId: lot.shopId,
         productId: lot.productId,
         qty: lot.qtyOnHand,

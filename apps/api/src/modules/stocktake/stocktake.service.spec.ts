@@ -12,6 +12,8 @@ describe('StocktakeService', () => {
       stockCountItem: { update: jest.fn().mockResolvedValue({ id: 'item1', countedQty: 5 }) },
       approvalRequest: { create: jest.fn().mockResolvedValue({ id: 'approval1' }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       stockSummary: { findUnique: jest.fn().mockResolvedValue({ avgCost: new Prisma.Decimal(10) }) },
+      // Variances move stock today in the shop's calendar: no settings found, so India's.
+      shop: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const prisma: any = { $transaction: jest.fn((work: any) => work(tx)), user: { findFirst: jest.fn().mockResolvedValue({ id: 'approver' }) }, stockCountSession: { findUnique: jest.fn() } };
     const stock: any = { resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(4)), postMovementOnce: jest.fn() };

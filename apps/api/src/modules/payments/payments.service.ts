@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { invoiceOpenBalance } from '../../common/utils/invoice-balance';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
+import { shopToday } from '../../common/utils/tenant-today';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { asMoney, assertNonNegativeMoney, assertPositiveMoney, roundMoney } from '../../common/utils/money';
@@ -138,18 +139,22 @@ export class PaymentsService {
         await emitInvoicePaid(this.outbox, tx, { ...invoice, paidValue: newPaid });
       }
 
+      // Undated: today in the shop's own calendar (the UTC date is still yesterday from midnight to 05:30 IST),
+      // numbered by the moment itself.
+      const now = new Date();
+      const receiptDate = dto.receiptDate ? new Date(dto.receiptDate) : await shopToday(tx, invoice.shopId, now);
       const receiptNumber =
         dto.receiptNumber?.trim() ||
         (await this.numbers.nextConfiguredNumber(tx, {
           shopId: invoice.shopId,
           docType: 'RCPT',
-          date: dto.receiptDate ? new Date(dto.receiptDate) : new Date(),
+          date: dto.receiptDate ? receiptDate : now,
         }));
 
       const payment = await tx.paymentReceipt.create({
         data: {
           receiptNumber,
-          receiptDate: dto.receiptDate ? new Date(dto.receiptDate) : new Date(),
+          receiptDate,
           invoiceId: invoice.id,
           shopId: invoice.shopId,
           amount,

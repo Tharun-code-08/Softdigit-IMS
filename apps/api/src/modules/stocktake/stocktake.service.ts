@@ -3,6 +3,7 @@ import { ApprovalStatus, ApprovalType, AuditAction, Prisma, StockCountStatus, Tr
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope } from '../../common/utils/shop-scope';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
+import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
@@ -101,7 +102,8 @@ export class StocktakeService {
       // consumes FIFO layers in a FIFO shop, and a surplus comes in at the
       // current average cost.
       const method = await this.valuation.costingMethodFor(tx, locked.shopId);
-      const postedAt = new Date();
+      // The variances move stock today in the shop's own calendar.
+      const postedAt = await shopToday(tx, locked.shopId);
       // Net book value the count added (surpluses) less what it removed (shortfalls).
       let netValue = new Prisma.Decimal(0);
       for (const item of locked.items) {

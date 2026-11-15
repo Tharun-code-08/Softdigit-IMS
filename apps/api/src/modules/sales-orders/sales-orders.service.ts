@@ -25,6 +25,7 @@ import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { tryGetIdempotentResult, trySetIdempotentResult } from '../../common/utils/idempotency';
+import { shopToday } from '../../common/utils/tenant-today';
 import { CreateSalesOrderDto, CreateSalesOrderItemDto } from './dto/create-sales-order.dto';
 import { UpdateSalesOrderDto } from './dto/update-sales-order.dto';
 import { SubscriptionService } from '../billing/subscription.service';
@@ -202,7 +203,9 @@ export class SalesOrdersService {
       }
     }
 
-    const orderDate = dto.orderDate ? new Date(dto.orderDate) : new Date();
+    // Undated: today in the shop's own calendar, numbered by the moment itself.
+    const now = new Date();
+    const orderDate = dto.orderDate ? new Date(dto.orderDate) : await shopToday(this.prisma, shopId, now);
     const { supplyType, placeOfSupply } = await this.resolveSupplyType(shopId, dto.customerId, {
       placeOfSupply: parsePlaceOfSupply(dto.placeOfSupply),
       supplyType: dto.gstSupplyType,
@@ -247,7 +250,7 @@ export class SalesOrdersService {
       const soNumber = await this.numbers.nextConfiguredShopScopedNumber(tx, {
         shopId,
         docType: 'SO',
-        date: orderDate,
+        date: dto.orderDate ? orderDate : now,
       });
 
       // Explicit currency: the column defaults to USD, which is wrong for an INR tenant.
@@ -713,7 +716,8 @@ export class SalesOrdersService {
       const shipped = await this.valuation.postOutflow(tx, {
         type: TransactionType.GOODS_ISSUE,
         ref: so.soNumber,
-        date: new Date(),
+        // Shipped today in the shop's own calendar, the date the day's other movements carry.
+        date: await shopToday(tx, so.shopId),
         shopId: so.shopId,
         productId: item.productId,
         qty: requestedQty,

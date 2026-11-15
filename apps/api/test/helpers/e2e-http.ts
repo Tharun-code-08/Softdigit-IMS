@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import request = require('supertest');
+import { businessDate } from '../../src/common/utils/business-date';
 
 export type Envelope<T> = { success: boolean; data: T; meta?: unknown; message?: string };
 
@@ -38,8 +39,13 @@ export function uniqueCode(prefix: string) {
   return `${prefix}-${stamp}`.replace(/[^A-Z0-9_-]/g, '').slice(0, 40);
 }
 
+/**
+ * Today as the books see it: the calendar date in the tenants' default time zone (India). From midnight to
+ * 05:30 IST the UTC date is still yesterday, and a document dated with it would fall before books activated
+ * today. (Date guards accept any date that is already today somewhere, so this is never "in the future".)
+ */
 export function todayDateString() {
-  return new Date().toISOString().slice(0, 10);
+  return businessDate().toISOString().slice(0, 10);
 }
 
 export function tomorrowDateString() {

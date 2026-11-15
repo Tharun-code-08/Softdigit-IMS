@@ -45,6 +45,8 @@ function makePrisma(tx: any) {
     customer: {
       findUnique: jest.fn().mockResolvedValue({ shopId: 's1', taxId: null }),
     },
+    // An undated invoice is dated today in its shop's calendar: no settings found, so India's.
+    shop: { findUnique: jest.fn().mockResolvedValue(null) },
   } as any;
 }
 

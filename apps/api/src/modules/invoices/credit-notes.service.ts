@@ -4,6 +4,7 @@ import { OutboxService } from '../../common/event-platform/outbox.service';
 import { renderHtmlToPdfBuffer } from '../../common/pdf/html-to-pdf.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
+import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { creditNoteLines } from '../accounting/posting/sales-lines';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
@@ -93,10 +94,12 @@ export class CreditNotesService {
         : await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, partyStateCode: placeOfSupply, supply: supplyType });
       const totals = totalsOf(rows);
       if (totals.totalValue.lte(0)) throw new BadRequestException('A credit note credits more than nothing');
-      const creditDate = dto.creditDate ? new Date(dto.creditDate) : new Date();
+      // Undated: today in the shop's own calendar, numbered by the moment itself.
+      const now = new Date();
+      const creditDate = dto.creditDate ? new Date(dto.creditDate) : await shopToday(tx, shopId, now);
       const note = await tx.creditNote.create({
         data: {
-          creditNumber: await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'CN', date: creditDate }),
+          creditNumber: await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'CN', date: dto.creditDate ? creditDate : now }),
           creditDate,
           shopId,
           customerId: dto.customerId,

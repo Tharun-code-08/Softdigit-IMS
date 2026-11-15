@@ -5,6 +5,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { asMoney, assertNonNegativeMoney, roundMoney } from '../../common/utils/money';
 import { baseCurrencyForShop } from '../../common/utils/base-currency';
+import { shopToday } from '../../common/utils/tenant-today';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { tryGetIdempotentResult, trySetIdempotentResult } from '../../common/utils/idempotency';
 import { AuditService } from '../audit/audit.service';
@@ -162,7 +163,10 @@ export class InvoicesService {
     const clientTotal = dto.totalValue === undefined ? null : roundMoney(asMoney(dto.totalValue));
     if (clientTotal) assertNonNegativeMoney(clientTotal, 'Invoice total');
 
-    const invoiceDate = dto.invoiceDate ? new Date(dto.invoiceDate) : new Date();
+    // Undated: today in the shop's own calendar (the UTC date is still yesterday from midnight to 05:30 IST).
+    // Numbering then takes the moment itself.
+    const now = new Date();
+    const invoiceDate = dto.invoiceDate ? new Date(dto.invoiceDate) : await shopToday(this.prisma, shopId, now);
 
     const idempotencyScope = user.companyId
       ? `company:${user.companyId}`
@@ -271,7 +275,7 @@ export class InvoicesService {
         (await this.numbers.nextConfiguredNumber(tx, {
           shopId,
           docType: debitNote ? 'DN' : 'INV',
-          date: invoiceDate,
+          date: dto.invoiceDate ? invoiceDate : now,
         }));
 
       // An invoice is in its sales order's currency, or else the tenant's base

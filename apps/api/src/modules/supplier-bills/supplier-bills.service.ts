@@ -17,6 +17,7 @@ import {
 } from '../../common/utils/shop-scope';
 import { assertNonNegativeMoney, roundMoney } from '../../common/utils/money';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
+import { shopToday } from '../../common/utils/tenant-today';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateBillFromGoodsReceiptDto, CreateStandaloneSupplierBillDto, CreateSupplierBillDto } from './dto/create-supplier-bill.dto';
@@ -471,10 +472,13 @@ export class SupplierBillsService {
       const invoice = this.supplierInvoice(dto.supplierId, dto);
       await this.assertInvoiceNumberFree(tx, invoice.supplierInvoiceKey, invoice.supplierInvoiceNumber);
 
-      const billDate = dto.billDate ? new Date(dto.billDate) : new Date();
+      // Undated: today in the shop's own calendar, numbered by the moment itself.
+      const now = new Date();
+      const billDate = dto.billDate ? new Date(dto.billDate) : await shopToday(tx, shopId, now);
       // TDS under the section given (else the supplier's), on the bill's value before GST.
       const tds = await billTds(tx, { companyId: shop.companyId, supplier, sectionId: dto.tdsSectionId, skip: dto.skipTds, billDate, base: totals.taxableValue });
-      const billNumber = dto.billNumber?.trim() || (await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'SBILL', date: billDate }));
+      const billNumber =
+        dto.billNumber?.trim() || (await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'SBILL', date: dto.billDate ? billDate : now }));
       const created = await tx.supplierBillHeader.create({
         data: {
           billNumber,
