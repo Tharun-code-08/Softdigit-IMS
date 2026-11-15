@@ -38,11 +38,16 @@ export function JournalEntriesPage() {
   return (
     <div>
       <PageHeader title="Journal entries" description="Manual postings to the ledger; a posted entry is cancelled by its reversal">
-        {canPost ? (
-          <Button asChild>
-            <Link to="/accounting/journals/new">New journal entry</Link>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" asChild>
+            <Link to="/accounting/recurring-journals">Recurring journals</Link>
           </Button>
-        ) : null}
+          {canPost ? (
+            <Button asChild>
+              <Link to="/accounting/journals/new">New journal entry</Link>
+            </Button>
+          ) : null}
+        </div>
       </PageHeader>
 
       <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter by status">

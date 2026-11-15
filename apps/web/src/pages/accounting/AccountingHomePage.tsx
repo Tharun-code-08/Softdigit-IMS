@@ -111,6 +111,10 @@ export function AccountingHomePage() {
                 <p className="font-semibold">Journal entries</p>
                 <p className="text-sm text-muted-foreground">Manual postings, with approval above a threshold</p>
               </Link>
+              <Link to="/accounting/recurring-journals" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Recurring journals</p>
+                <p className="text-sm text-muted-foreground">Rent, provisions and other journals made again on a schedule</p>
+              </Link>
               {status.books === 'ACTIVE' ? (
                 <Link to="/accounting/payment-entries" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                   <p className="font-semibold">Payment entries</p>
