@@ -43,6 +43,15 @@ vi.mock('@/components/shared', () => ({
   ),
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+// The currency picker needs the books' currencies; here a plain select stands in for it.
+vi.mock('@/components/fx/ForeignCurrencyFields', () => ({
+  BillCurrencyFields: ({ currency, onChange }: { currency: string; onChange: (next: { currency: string; rate: string }) => void }) => (
+    <select aria-label="Bill currency" value={currency || 'INR'} onChange={(e) => onChange({ currency: e.target.value === 'INR' ? '' : e.target.value, rate: '' })}>
+      <option value="INR">INR</option>
+      <option value="USD">USD</option>
+    </select>
+  ),
+}));
 
 const line = (over: Partial<ReceiptBillPreview['lines'][number]>): ReceiptBillPreview['lines'][number] => ({
   lineNo: 1,
@@ -145,5 +154,25 @@ describe('ReceiptBillForm', () => {
     expect(screen.getByText('none: no GSTIN')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent("more than the receipt's 300.00");
     expect(screen.getByRole('button', { name: 'Create bill' })).toBeDisabled();
+  });
+
+  it('bills in a foreign currency: typed prices go with the currency, and the variance shows in the base currency', async () => {
+    preview = bill({ currency: 'USD', exchangeRate: '83', baseCurrency: 'INR', taxableInBase: '800383', varianceAmount: '83', totals: { ...bill().totals, taxableValue: '9642.17' } });
+    render(<ReceiptBillForm shopId="s-1" />);
+    fireEvent.change(screen.getByLabelText('Posted GR'), { target: { value: 'gr-1' } });
+    const price = () => screen.getByLabelText('Supplier price for Basmati rice 5 kg') as HTMLInputElement;
+    fireEvent.change(price(), { target: { value: '31.5' } });
+    // A price typed in one currency means nothing in another: switching clears it.
+    fireEvent.change(screen.getByLabelText('Bill currency'), { target: { value: 'USD' } });
+    expect(price().value).toBe('');
+    expect(screen.getByTestId('receipt-bill-import')).toHaveTextContent('A bill in USD is an import');
+    // In a foreign currency even a price equal to the receipt's (30, in rupees) is the supplier's price in dollars.
+    fireEvent.change(price(), { target: { value: '30' } });
+    const lines = [{ grItemId: 'i1', unitCost: 30 }];
+    expect(previewCalls.at(-1)).toEqual({ grId: 'gr-1', payload: { currency: 'USD', lines } });
+    expect(screen.getByTestId('gr-bill-variance')).toHaveTextContent("the bill is USD 9,642.17 (8,00,383.00 INR at 83) against the receipt's 8,00,300.00: a difference of 83.00");
+    fireEvent.click(screen.getByRole('button', { name: 'Create bill' }));
+    await vi.waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ grId: 'gr-1', currency: 'USD', lines }));
   });
 });

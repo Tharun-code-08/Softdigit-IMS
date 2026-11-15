@@ -12,7 +12,7 @@ import {
   SupplierBillStatus,
 } from '@prisma/client';
 import { baseCurrencyFor } from '../../../common/utils/base-currency';
-import { assertBaseCurrencyInvoice, baseCurrencyInvoiceWhere } from '../posting/document-fx';
+import { assertBaseCurrencyBill, assertBaseCurrencyInvoice, baseCurrencyBillWhere, baseCurrencyInvoiceWhere } from '../posting/document-fx';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type { RequestUser } from '../../../common/types/request-user';
 import { OutboxService } from '../../../common/event-platform/outbox.service';
@@ -120,7 +120,8 @@ export class PaymentEntryService {
           }))
         : (
             await this.prisma.supplierBillHeader.findMany({
-              where: { supplierId: partyId, shop: { companyId }, status: { in: [SupplierBillStatus.ISSUED, SupplierBillStatus.PARTIALLY_PAID] } },
+              // Payment entries are in the base currency: foreign-currency bills are settled by supplier payments on them.
+              where: { supplierId: partyId, shop: { companyId }, status: { in: [SupplierBillStatus.ISSUED, SupplierBillStatus.PARTIALLY_PAID] }, ...baseCurrencyBillWhere(await baseCurrencyFor(this.prisma, companyId)) },
               orderBy: [{ billDate: 'asc' }, { createdAt: 'asc' }],
               select: { id: true, billNumber: true, billDate: true, dueDate: true, shopId: true, totalValue: true, paidValue: true, debitedValue: true, tdsAmount: true },
             })
@@ -487,6 +488,7 @@ export class PaymentEntryService {
     if (user) assertShopScope(user, row.shopId);
     if (row.status === SupplierBillStatus.VOID) throw new BadRequestException(`Bill ${row.billNumber} is void`);
     assertSupplierBillAction(row.status, SupplierBillAction.RECORD_PAYMENT);
+    await assertBaseCurrencyBill(tx, row, 'A payment entry');
     const open = supplierBillOpenBalance(row);
     if (r.amount.gt(open)) throw new BadRequestException(`Bill ${row.billNumber} has ${open.toFixed(2)} left to pay`);
     return { kind: 'bill' as const, row };

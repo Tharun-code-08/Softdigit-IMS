@@ -634,9 +634,10 @@ export class ReturnsService {
       tx.shop.findUnique({ where: { id: args.shopId }, select: { companyId: true, taxId: true, gstRegistration: { select: { stateCode: true } } } }),
       args.supplierId ? tx.supplier.findUnique({ where: { id: args.supplierId }, select: { taxId: true, state: true } }) : null,
       // With no supplier recorded the return posts to Stock Received But Not Billed, without GST: no bill applies.
+      // A foreign-currency bill's prices are not in the base currency: such a return is priced from the receipt (6.1c).
       args.supplierId && args.goodsReceiptId
         ? tx.supplierBillHeader.findFirst({
-            where: { goodsReceiptId: args.goodsReceiptId, status: { not: SupplierBillStatus.VOID } },
+            where: { goodsReceiptId: args.goodsReceiptId, status: { not: SupplierBillStatus.VOID }, fxRateUsed: null },
             orderBy: { createdAt: 'desc' },
             select: {
               taxTemplateId: true,
@@ -1595,6 +1596,8 @@ export async function applyDebitToSupplierBill(
       shopId: ret.shopId,
       ...(ret.supplierId ? { supplierId: ret.supplierId } : {}),
       status: { in: [SupplierBillStatus.ISSUED, SupplierBillStatus.PARTIALLY_PAID] },
+      // Not against a foreign-currency bill (only a rate makes one): the return stays a credit on the supplier's account (6.1c).
+      fxRateUsed: null,
       OR: links,
     },
     orderBy: [{ billDate: 'asc' }, { createdAt: 'asc' }],

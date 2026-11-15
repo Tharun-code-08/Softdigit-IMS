@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { baseCurrencyInvoiceWhere, documentRate, foreignReceiptLines, isForeignDocument, linesInBase } from './document-fx';
+import { baseCurrencyBillWhere, baseCurrencyInvoiceWhere, documentRate, foreignPaymentLines, foreignReceiptLines, isForeignDocument, linesInBase } from './document-fx';
 import type { VoucherLine } from './document-voucher.service';
 
 const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v);
@@ -88,5 +88,36 @@ describe('document currency in the books', () => {
       settled = settled.add(part);
     }
     expect(debtors.toFixed(2)).toBe(D('100.01').mul(rate).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toFixed(2));
+  });
+
+  it('pays a foreign bill from the bank at its rate and off Creditors at the bill’s, the difference a loss or gain', () => {
+    const from = { accountId: 'bank' };
+    // 1,000 USD booked at 83 (83,000); 600 paid at 83.50: the bank gives 50,100, Creditors comes off 49,800, a loss of 300.
+    const loss = foreignPaymentLines({ shopId: 's', amount: '600' }, 'v', from, { bill: '83', payment: '83.5' }, 0);
+    expect(show(loss)).toEqual([
+      ['creditors', '49800.00'],
+      ['bank', '-50100.00'],
+      ['exchange_gain_loss', '300.00'],
+    ]);
+    expect(loss[2].remarks).toBe('Exchange loss');
+    // The other 400 at 82: a gain of 400.
+    const gain = foreignPaymentLines({ shopId: 's', amount: '400' }, 'v', from, { bill: '83', payment: '82' }, 600);
+    expect(show(gain)).toEqual([
+      ['creditors', '33200.00'],
+      ['bank', '-32800.00'],
+      ['exchange_gain_loss', '-400.00'],
+    ]);
+    expect(sum(loss)).toBe('0.00');
+    expect(sum(gain)).toBe('0.00');
+    // In odd parts, Creditors comes off by exactly what the bill was booked at.
+    let settled = D(0);
+    let creditors = D(0);
+    for (const part of ['33.33', '33.33', '33.35']) {
+      const lines = foreignPaymentLines({ shopId: 's', amount: part }, 'v', from, { bill: '83.3333', payment: '84' }, settled);
+      creditors = creditors.add(lines[0].amount);
+      settled = settled.add(part);
+    }
+    expect(creditors.toFixed(2)).toBe('8334.16');
+    expect(baseCurrencyBillWhere('INR')).toEqual({ OR: [{ currency: null }, { currency: 'INR' }, { fxRateUsed: null }] });
   });
 });

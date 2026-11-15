@@ -21,7 +21,9 @@ import { shopToday } from '../../common/utils/tenant-today';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateBillFromGoodsReceiptDto, CreateStandaloneSupplierBillDto, CreateSupplierBillDto } from './dto/create-supplier-bill.dto';
-import { billVoucherLines, blockedInputTax, buildBillLines, buildReceiptBillLines, supplierInvoiceKey } from './supplier-bill-lines';
+import { billVoucherLines, blockedInputTax, buildBillLines, buildReceiptBillLines, foreignBillVoucherLines, supplierInvoiceKey } from './supplier-bill-lines';
+import { baseCurrencyForShop, normalizeCurrencyCode } from '../../common/utils/base-currency';
+import { rateFor } from '../accounting/fx/rate-for';
 import { documentTaxTemplate, templateAccounts } from '../accounting/tax/document-tax';
 import { billTds, type BillTds } from '../accounting/tax/tds.service';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
@@ -127,6 +129,9 @@ export class SupplierBillsService {
         status: true,
         totalValue: true,
         paidValue: true,
+        // Amounts are in the bill's currency; a payment on a foreign-currency bill asks for its rate (6.1c).
+        currency: true,
+        fxRateUsed: true,
         supplierInvoiceNumber: true,
         supplierInvoiceDate: true,
         tdsAmount: true,
@@ -157,6 +162,24 @@ export class SupplierBillsService {
     if (!bill) throw new NotFoundException('Supplier bill not found');
     assertShopScope(user, bill.shopId);
     return bill;
+  }
+
+  /**
+   * A bill's currency and rate (accounting roadmap 6.1c). A currency other than the base takes the rate given, else the
+   * company's rate on the bill date (refused when there is none or it is stale), whether or not the books are active.
+   * Such a bill is an import: it deducts no TDS (payments abroad, section 195, are not covered yet) and its GST is IGST.
+   * The base currency is kept as no currency.
+   */
+  private async billCurrency(
+    tx: Prisma.TransactionClient,
+    args: { shopId: string; companyId: string; dto: CreateSupplierBillDto; billDate: Date },
+  ): Promise<{ base: string; currency: string | null; rate: Prisma.Decimal | null }> {
+    const base = await baseCurrencyForShop(tx, args.shopId);
+    const currency = normalizeCurrencyCode(args.dto.currency);
+    if (!currency || currency === base) return { base, currency: null, rate: null };
+    if (args.dto.tdsSectionId) throw new BadRequestException(`TDS is not deducted on a bill in ${currency}: payments to suppliers abroad (section 195) are not covered yet`);
+    const rate = args.dto.exchangeRate ? new Prisma.Decimal(args.dto.exchangeRate) : (await rateFor(tx, args.companyId, currency, args.billDate)).rate;
+    return { base, currency, rate };
   }
 
   /**
@@ -221,6 +244,9 @@ export class SupplierBillsService {
 
     if (dto.lines && dto.lineCosts) throw new BadRequestException('Give lines or lineCosts, not both');
     const reverseCharge = Boolean(dto.reverseCharge);
+    const billDate = dto.billDate ? new Date(dto.billDate) : gr.grDate;
+    // In a foreign currency (an import) the lines are in it, at its rate to the base currency.
+    const fx = await this.billCurrency(tx, { shopId: gr.shopId, companyId, dto, billDate });
     // Each receipt line at the supplier's price where it differs (the difference is the bill's variance), with the
     // GST they charged: given on the line, else the product's HSN code rate or its own, when the supplier is registered.
     const built = await buildReceiptBillLines(tx, {
@@ -230,22 +256,25 @@ export class SupplierBillsService {
       supplierTaxId: supplier.taxId,
       supplierState: supplier.state,
       reverseCharge,
+      rate: fx.rate,
       items: gr.items,
       lines: dto.lines ?? dto.lineCosts,
     });
     assertNonNegativeMoney(built.totals.totalValue, 'Supplier bill total');
 
-    // Over-billing compares values before GST: the supplier's prices may exceed the receipt's by the allowance.
+    // Over-billing compares values before GST (in the base currency): the supplier's prices may exceed the receipt's
+    // by the allowance.
     let overBilling: { allowancePercent: Prisma.Decimal; ceiling: Prisma.Decimal; message: string } | null = null;
     if (built.varianceAmount.gt(0)) {
       const settings = await tx.accountingSettings.findUnique({ where: { companyId }, select: { overBillingPercent: true } });
       const allowance = settings?.overBillingPercent ?? new Prisma.Decimal(0);
       const ceiling = roundMoney(built.receiptValue.mul(allowance.add(100)).div(100));
-      if (built.totals.taxableValue.gt(ceiling)) {
+      if (built.beforeTaxInBase.gt(ceiling)) {
+        const comesTo = fx.rate ? `${built.beforeTaxInBase.toFixed(2)} ${fx.base} (${built.totals.taxableValue.toFixed(2)} ${fx.currency})` : built.totals.taxableValue.toFixed(2);
         overBilling = {
           allowancePercent: allowance,
           ceiling,
-          message: `The bill comes to ${built.totals.taxableValue.toFixed(2)} before GST, more than the receipt's ${built.receiptValue.toFixed(2)}${allowance.gt(0) ? ` plus the ${allowance.toFixed(2)}% allowed` : ''}`,
+          message: `The bill comes to ${comesTo} before GST, more than the receipt's ${built.receiptValue.toFixed(2)}${allowance.gt(0) ? ` plus the ${allowance.toFixed(2)}% allowed` : ''}`,
         };
       }
     }
@@ -255,10 +284,9 @@ export class SupplierBillsService {
     const tax = reverseCharge
       ? { templateId: null, accounts: {} }
       : await documentTaxTemplate(tx, gr.shopId, { kind: 'PURCHASE', partyGstin: supplier.taxId, supply: built.supplyType });
-    // TDS under the section given (else the supplier's), on the bill's value before GST.
-    const billDate = dto.billDate ? new Date(dto.billDate) : gr.grDate;
-    const tds = await billTds(tx, { companyId, supplier, sectionId: dto.tdsSectionId, skip: dto.skipTds, billDate, base: built.totals.taxableValue });
-    return { gr, companyId, supplier, reverseCharge, ...built, overBilling, tax, tds, billDate };
+    // TDS under the section given (else the supplier's), on the bill's value before GST; none on an import.
+    const tds = await billTds(tx, { companyId, supplier, sectionId: dto.tdsSectionId, skip: dto.skipTds || Boolean(fx.rate), billDate, base: built.totals.taxableValue });
+    return { gr, companyId, supplier, reverseCharge, ...built, overBilling, tax, tds, billDate, fx };
   }
 
   /** A bill from a goods receipt as it would be created, without saving it: the bill form shows its lines and totals. */
@@ -274,7 +302,13 @@ export class SupplierBillsService {
         supplier: { id: draft.supplier.id, supplierName: draft.supplier.supplierName, taxId: draft.supplier.taxId, registered: draft.supplierRegistered },
         supplyType: draft.supplyType,
         reverseCharge: draft.reverseCharge,
+        /** A foreign-currency bill (an import): its currency and rate; the lines and totals are in it. */
+        currency: draft.fx.currency,
+        exchangeRate: draft.fx.rate,
+        baseCurrency: draft.fx.base,
+        /** The receipt's value, the bill's value before GST and the variance, in the base currency. */
         receiptValue: draft.receiptValue,
+        taxableInBase: draft.beforeTaxInBase,
         varianceAmount: draft.varianceAmount,
         overBilling: draft.overBilling,
         lines: draft.rows.map((row) => ({
@@ -304,7 +338,7 @@ export class SupplierBillsService {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'gr-bill:' + goodsReceiptId}::text))`;
 
       const draft = await this.receiptBill(tx, user, goodsReceiptId, dto);
-      const { gr, supplier, rows, totals, varianceAmount, reverseCharge, tax, tds, billDate } = draft;
+      const { gr, supplier, rows, totals, varianceAmount, reverseCharge, tax, tds, billDate, fx } = draft;
       if (draft.overBilling) throw new BadRequestException(draft.overBilling.message);
       const supplierId = supplier.id;
 
@@ -330,6 +364,9 @@ export class SupplierBillsService {
           goodsReceiptId: gr.id,
           status: SupplierBillStatus.ISSUED,
           ...totals,
+          // In a foreign currency the totals are in it; the variance is in the base currency.
+          currency: fx.currency,
+          fxRateUsed: fx.rate,
           varianceAmount,
           reverseCharge,
           taxTemplateId: tax.templateId,
@@ -371,7 +408,7 @@ export class SupplierBillsService {
       // Books active: the bill clears what its goods receipt put into Stock Received But Not Billed (at the
       // receipt's value), any difference in the supplier's prices goes to Purchase Price Variance, its input
       // tax to the input accounts (blocked credit to the variance; reverse charge to Input/Output RCM), and
-      // the debt to the supplier is the bill total.
+      // the debt to the supplier is the bill total. A foreign-currency bill posts in the base currency at its rate.
       await this.vouchers.post(tx, {
         shopId: bill.shopId,
         sourceType: 'SUPPLIER_BILL',
@@ -381,7 +418,7 @@ export class SupplierBillsService {
         reference: bill.billNumber,
         description: `Supplier bill ${bill.billNumber} from ${bill.supplier.supplierName}`,
         createdById: user.id,
-        lines: billVoucherLines(bill, tax.accounts, tds?.accountId),
+        lines: fx.rate ? foreignBillVoucherLines(bill, fx.rate, tax.accounts, tds?.accountId) : billVoucherLines(bill, tax.accounts, tds?.accountId),
       });
 
       await this.audit.logTenant(
@@ -457,12 +494,18 @@ export class SupplierBillsService {
 
       const books = await tx.accountingSettings.findUnique({ where: { companyId: shop.companyId }, select: { status: true } });
       const reverseCharge = Boolean(dto.reverseCharge);
+      // Undated: today in the shop's own calendar, numbered by the moment itself.
+      const now = new Date();
+      const billDate = dto.billDate ? new Date(dto.billDate) : await shopToday(tx, shopId, now);
+      // In a foreign currency (an import) the lines are in it, at its rate to the base currency, and its GST is IGST.
+      const fx = await this.billCurrency(tx, { shopId, companyId: shop.companyId, dto, billDate });
       const { rows, totals, supplyType } = await buildBillLines(tx, {
         shopId,
         supplierId: dto.supplierId,
         items: dto.items,
         requireAccounts: books?.status === 'ACTIVE',
         reverseCharge,
+        imported: Boolean(fx.rate),
       });
       // The purchase tax template the rules pick for it (as its GST was charged): its accounts take the input tax.
       // Reverse-charge tax posts to the Input and Output RCM accounts instead, so no template applies.
@@ -473,11 +516,8 @@ export class SupplierBillsService {
       const invoice = this.supplierInvoice(dto.supplierId, dto);
       await this.assertInvoiceNumberFree(tx, invoice.supplierInvoiceKey, invoice.supplierInvoiceNumber);
 
-      // Undated: today in the shop's own calendar, numbered by the moment itself.
-      const now = new Date();
-      const billDate = dto.billDate ? new Date(dto.billDate) : await shopToday(tx, shopId, now);
-      // TDS under the section given (else the supplier's), on the bill's value before GST.
-      const tds = await billTds(tx, { companyId: shop.companyId, supplier, sectionId: dto.tdsSectionId, skip: dto.skipTds, billDate, base: totals.taxableValue });
+      // TDS under the section given (else the supplier's), on the bill's value before GST; none on an import.
+      const tds = await billTds(tx, { companyId: shop.companyId, supplier, sectionId: dto.tdsSectionId, skip: dto.skipTds || Boolean(fx.rate), billDate, base: totals.taxableValue });
       const billNumber =
         dto.billNumber?.trim() || (await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'SBILL', date: dto.billDate ? billDate : now }));
       const created = await tx.supplierBillHeader.create({
@@ -489,6 +529,8 @@ export class SupplierBillsService {
           supplierId: dto.supplierId,
           status: SupplierBillStatus.ISSUED,
           ...totals,
+          currency: fx.currency,
+          fxRateUsed: fx.rate,
           ...invoice,
           paidValue: new Prisma.Decimal(0),
           remarks: dto.remarks ?? null,
@@ -525,7 +567,7 @@ export class SupplierBillsService {
         reference: created.billNumber,
         description: `Supplier bill ${created.billNumber} from ${created.supplier.supplierName}`,
         createdById: user.id,
-        lines: () => Promise.resolve(billVoucherLines(created, tax.accounts, tds?.accountId)),
+        lines: () => Promise.resolve(fx.rate ? foreignBillVoucherLines(created, fx.rate, tax.accounts, tds?.accountId) : billVoucherLines(created, tax.accounts, tds?.accountId)),
       });
 
       await this.audit.logTenant(
@@ -656,7 +698,8 @@ export class SupplierBillsService {
         createdById: user.id,
         lines: async () => {
           const section = updated.tdsSectionId ? await tx.tdsSection.findUnique({ where: { id: updated.tdsSectionId }, select: { accountId: true } }) : null;
-          return billVoucherLines(updated, await templateAccounts(tx, updated.taxTemplateId), section?.accountId);
+          const accounts = await templateAccounts(tx, updated.taxTemplateId);
+          return updated.fxRateUsed ? foreignBillVoucherLines(updated, updated.fxRateUsed, accounts, section?.accountId) : billVoucherLines(updated, accounts, section?.accountId);
         },
       });
 

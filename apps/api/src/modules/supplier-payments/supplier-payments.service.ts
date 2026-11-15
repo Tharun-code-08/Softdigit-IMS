@@ -2,6 +2,8 @@ import { supplierBillCredits, supplierBillOpenBalance } from '../../common/utils
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, DocumentEmailTrigger, GlPartyType, Prisma, SupplierBillStatus } from '@prisma/client';
 import { DocumentVoucherService, type VoucherLine } from '../accounting/posting/document-voucher.service';
+import { documentRate, foreignPaymentLines, isForeignDocument } from '../accounting/posting/document-fx';
+import { booksFxSettings, rateFor } from '../accounting/fx/rate-for';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
@@ -38,14 +40,20 @@ export class SupplierPaymentsService {
     private readonly vouchers: DocumentVoucherService,
   ) {}
 
-  /** A payment's ledger lines: Dr Creditors (the bill's supplier, shop) / Cr Cash or the bank account, or null when the books are not active. */
+  /**
+   * A payment's ledger lines: Dr Creditors (the bill's supplier, shop) / Cr Cash or the bank account, or null when the
+   * books are not active. On a foreign-currency bill (`fx`, 6.1c) the bank gives the amount at the payment's rate and
+   * Creditors comes off at the bill's, the difference a realized exchange gain or loss.
+   */
   private async paymentLines(
     tx: Prisma.TransactionClient,
     payment: { shopId: string; amount: Prisma.Decimal; method: string | null },
     supplierId: string,
+    fx: { bill: Prisma.Decimal; payment: Prisma.Decimal; settledBefore: Prisma.Decimal } | null = null,
   ): Promise<VoucherLine[] | null> {
     const paidFrom = await this.vouchers.cashOrBankAccount(tx, payment.shopId, payment.method);
     if (!paidFrom) return null;
+    if (fx) return foreignPaymentLines(payment, supplierId, paidFrom, { bill: fx.bill, payment: fx.payment }, fx.settledBefore);
     return [
       { key: 'creditors', shopId: payment.shopId, amount: payment.amount, partyType: GlPartyType.SUPPLIER, partyId: supplierId },
       { ...paidFrom, shopId: payment.shopId, amount: payment.amount.neg() },
@@ -73,13 +81,16 @@ export class SupplierPaymentsService {
         paymentNumber: true,
         paymentDate: true,
         amount: true,
+        // In the bill's currency, at its own rate (6.1c).
+        currency: true,
+        fxRateUsed: true,
         method: true,
         reference: true,
         supplierBillId: true,
         shopId: true,
         reversedAt: true,
         supplierBill: {
-          select: { id: true, billNumber: true, totalValue: true, paidValue: true, debitedValue: true, tdsAmount: true },
+          select: { id: true, billNumber: true, totalValue: true, paidValue: true, debitedValue: true, tdsAmount: true, currency: true, fxRateUsed: true },
         },
       },
     });
@@ -168,6 +179,12 @@ export class SupplierPaymentsService {
           date: dto.paymentDate ? paymentDate : now,
         }));
 
+      // A foreign-currency bill with the books active: the payment has its own rate (given, else the company's on its
+      // date, not stale). A bill without a rate is in the base currency (see isForeignDocument).
+      const booksCompany = await this.vouchers.activeCompany(tx, bill.shopId);
+      const foreign = booksCompany ? isForeignDocument(bill, (await booksFxSettings(tx, booksCompany)).baseCurrency) : false;
+      const paymentRate = foreign ? (dto.exchangeRate ? new Prisma.Decimal(dto.exchangeRate) : (await rateFor(tx, booksCompany!, bill.currency!, paymentDate)).rate) : null;
+
       const payment = await tx.supplierPayment.create({
         data: {
           paymentNumber,
@@ -175,6 +192,9 @@ export class SupplierPaymentsService {
           supplierBillId: bill.id,
           shopId: bill.shopId,
           amount,
+          // A payment is in the currency of the bill it pays, at its own rate.
+          currency: bill.currency,
+          fxRateUsed: paymentRate ?? bill.fxRateUsed,
           method: dto.method ?? null,
           reference: dto.reference ?? null,
           remarks: dto.remarks ?? null,
@@ -183,8 +203,10 @@ export class SupplierPaymentsService {
         include: { supplierBill: { include: { supplier: true } }, shop: true },
       });
 
-      // Books active: Dr Creditors (supplier) / Cr Cash or Bank, on the payment date.
-      const lines = await this.paymentLines(tx, payment, bill.supplierId);
+      // Books active: Dr Creditors (supplier) / Cr Cash or Bank, on the payment date. On a foreign-currency bill
+      // Creditors comes off at the bill's rate for what this payment settles after what was settled before it.
+      const settledBefore = asMoney(bill.paidValue).add(supplierBillCredits(bill));
+      const lines = await this.paymentLines(tx, payment, bill.supplierId, paymentRate ? { bill: documentRate(bill), payment: paymentRate, settledBefore } : null);
       if (lines) {
         await this.vouchers.post(tx, {
           shopId: payment.shopId,
@@ -322,8 +344,15 @@ export class SupplierPaymentsService {
       if (reversed.count === 0) throw new ConflictException('Supplier payment is already reversed');
 
       // Books active: the payment's voucher is reversed (dated today); a payment from before the books is undone
-      // against the opening balance instead (Dr Cash or Bank / Cr Creditors).
-      const lines = await this.paymentLines(tx, payment, bill.supplierId);
+      // against the opening balance instead (Dr Cash or Bank / Cr Creditors), on a foreign-currency bill at its rates.
+      const booksCompany = await this.vouchers.activeCompany(tx, payment.shopId);
+      const foreign = booksCompany ? isForeignDocument(bill, (await booksFxSettings(tx, booksCompany)).baseCurrency) : false;
+      const lines = await this.paymentLines(
+        tx,
+        payment,
+        bill.supplierId,
+        foreign ? { bill: documentRate(bill), payment: documentRate(payment), settledBefore: newPaid.add(supplierBillCredits(bill)) } : null,
+      );
       if (lines) {
         await this.vouchers.reverseOrMirror(tx, {
           shopId: payment.shopId,

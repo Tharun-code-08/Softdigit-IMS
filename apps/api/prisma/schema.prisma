@@ -3421,6 +3421,10 @@ model SupplierBillHeader {
   paidValue             Decimal            @default(0) @map("paid_value") @db.Decimal(14, 2)
   /// Supplier returns (debit notes) applied to this bill (RET-06).
   debitedValue          Decimal            @default(0) @map("debited_value") @db.Decimal(14, 2)
+  /// A foreign-currency bill's currency and its rate to the base currency (6.1c); amounts are in that currency.
+  /// Without a rate (null currency or not) the bill is in the base currency.
+  currency              String?
+  fxRateUsed            Decimal?           @map("fx_rate_used") @db.Decimal(18, 8)
   /// The supplier's own invoice number and date, as on their invoice.
   supplierInvoiceNumber String?            @map("supplier_invoice_number")
   supplierInvoiceDate   DateTime?          @map("supplier_invoice_date") @db.Date
@@ -3524,6 +3528,9 @@ model SupplierPayment {
   supplierBillId   String       @map("supplier_bill_id") @db.Uuid
   shopId           String       @map("shop_id") @db.Uuid
   amount           Decimal      @db.Decimal(14, 2)
+  /// A payment on a foreign-currency bill: in the bill's currency, at its own rate to the base currency (6.1c).
+  currency         String?
+  fxRateUsed       Decimal?     @map("fx_rate_used") @db.Decimal(18, 8)
   method           String?
   reference        String?
   remarks          String?
