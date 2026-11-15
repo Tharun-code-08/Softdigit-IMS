@@ -58,7 +58,7 @@ export class PartyReportsService {
       ? (
           await this.prisma.$queryRaw<{ id: string; number: string; kind: string; party_id: string; document_date: Date; due_date: Date | null; total: Prisma.Decimal; open: Prisma.Decimal }[]>(Prisma.sql`
             SELECT i.id, i.invoice_number AS number, i.kind::text AS kind, i.customer_id AS party_id, i.invoice_date AS document_date, i.due_date,
-                   i.total_value AS total, i.total_value - i.paid_value - i.credited_value AS open
+                   round(i.total_value * coalesce(i.fx_rate_used, 1), 2) AS total, (round(i.total_value * coalesce(i.fx_rate_used, 1), 2) - round((i.paid_value + i.credited_value) * coalesce(i.fx_rate_used, 1), 2)) AS open
             FROM invoice_header i JOIN shops s ON s.id = i.shop_id
             WHERE s.company_id = ${companyId}::uuid AND i.status::text IN ('ISSUED', 'PARTIALLY_PAID')
               AND i.total_value - i.paid_value - i.credited_value > 0 ${shop}

@@ -6,14 +6,14 @@ import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../../commo
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { isStaleRate, rateAgeDays } from './exchange-rates';
+import { rateFor, type RateUsed, staleRateMessage } from './rate-for';
 
 type Db = PrismaService | Prisma.TransactionClient;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const dateOnly = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00.000Z`);
 
 export type RateInput = { currency: string; rateDate: string; rate: number };
-/** The rate a document dated on a day uses, and how old it is then. */
-export type RateUsed = { currency: string; rate: Prisma.Decimal; rateDate: Date; ageDays: number; stale: boolean };
+export type { RateUsed } from './rate-for';
 
 /**
  * Company exchange rates (accounting roadmap slice 6.1a): what one unit of a foreign currency is worth in the base
@@ -118,32 +118,16 @@ export class ExchangeRatesService {
       ageDays,
       stale,
       usable: !stale || settings.allowStaleRates,
-      message: stale ? this.staleMessage(currency, found.rateDate, ageDays, date, settings.allowStaleRates) : null,
+      message: stale ? staleRateMessage(currency, found.rateDate, ageDays, date, settings.allowStaleRates) : null,
     };
   }
 
-  /**
-   * The rate a document dated on a day uses: the latest on or before it. Refused when there is none, or when it is
-   * stale and stale rates are not allowed. The base currency is always 1. Takes the caller's transaction.
-   */
-  async rateFor(db: Db, companyId: string, currencyRaw: string, date: Date): Promise<RateUsed> {
-    const settings = await this.settings(db, companyId);
-    const currency = normalizeCurrencyCode(currencyRaw) ?? settings.baseCurrency;
-    if (currency === settings.baseCurrency) return { currency, rate: new Prisma.Decimal(1), rateDate: date, ageDays: 0, stale: false };
-    const found = await this.latestOnOrBefore(db, companyId, currency, date);
-    if (!found) throw new BadRequestException(`There is no ${currency} exchange rate on or before ${iso(date)}; enter one under Exchange rates`);
-    const ageDays = rateAgeDays(found.rateDate, date);
-    const stale = isStaleRate(ageDays, settings.staleRateDays);
-    if (stale && !settings.allowStaleRates) throw new BadRequestException(this.staleMessage(currency, found.rateDate, ageDays, date, false));
-    return { currency, rate: new Prisma.Decimal(found.rate), rateDate: found.rateDate, ageDays, stale };
+  /** The rate a document dated on a day uses (see rate-for.ts); takes the caller's transaction. */
+  rateFor(db: Db, companyId: string, currency: string, date: Date): Promise<RateUsed> {
+    return rateFor(db, companyId, currency, date);
   }
 
   // ---------------------------------------------------------------- helpers
-
-  private staleMessage(currency: string, rateDate: Date, ageDays: number, date: Date, allowed: boolean) {
-    const base = `The latest ${currency} rate is from ${iso(rateDate)}, ${ageDays} days before ${iso(date)}`;
-    return allowed ? `${base} (stale, but stale rates are allowed)` : `${base}; enter a rate for ${iso(date)} under Exchange rates, or allow stale rates`;
-  }
 
   private latestOnOrBefore(db: Db, companyId: string, currency: string, date: Date) {
     return db.companyExchangeRate.findFirst({ where: { companyId, currency, rateDate: { lte: date } }, orderBy: { rateDate: 'desc' }, select: { rate: true, rateDate: true } });

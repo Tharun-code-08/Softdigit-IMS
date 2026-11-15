@@ -11,6 +11,9 @@ export type Invoice = {
   invoiceDate: string;
   status: string;
   totalValue: string | number;
+  /** The invoice's currency, and for a foreign one its rate to the base currency (accounting 6.1b). */
+  currency?: string | null;
+  fxRateUsed?: string | number | null;
   paidValue?: string | number;
   /** Settled by credit notes; open = total − paid − credited. */
   creditedValue?: string | number;
@@ -39,6 +42,9 @@ export type CreateInvoicePayload = {
   items?: InvoiceLinePayload[];
   /** Only for an invoice with neither lines nor a sales order (the server checks it otherwise). */
   totalValue?: number;
+  /** A foreign currency, and its rate to the base currency (left out: the company rate on the invoice date). */
+  currency?: string;
+  exchangeRate?: number;
   dueDate?: string;
   /** Payment terms for the schedule; defaults to the customer's, then the company's. */
   paymentTermsTemplateId?: string;

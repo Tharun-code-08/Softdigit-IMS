@@ -26,6 +26,8 @@ export type CreatePaymentPayload = {
   invoiceId: string;
   amount: number;
   method?: string;
+  /** A receipt on a foreign-currency invoice: its rate to the base currency (left out: the company rate on its date). */
+  exchangeRate?: number;
   reference?: string;
   remarks?: string;
   idempotencyKey?: string;

@@ -13,6 +13,8 @@ function mockTx(over: { note?: object; invoice?: object; invCount?: number; cnCo
   return {
     creditNote: { findUniqueOrThrow: jest.fn().mockResolvedValue(note), updateMany: jest.fn().mockResolvedValue({ count: over.cnCount ?? 1 }) },
     invoiceHeader: { findUniqueOrThrow: jest.fn().mockResolvedValue(invoice), updateMany: jest.fn().mockResolvedValue({ count: over.invCount ?? 1 }) },
+    // A company without regional settings: the base currency is INR (6.1b's guard looks it up).
+    shop: { findUnique: jest.fn().mockResolvedValue({ companyId: null }) },
   };
 }
 const run = (tx: ReturnType<typeof mockTx>, amount?: number) =>

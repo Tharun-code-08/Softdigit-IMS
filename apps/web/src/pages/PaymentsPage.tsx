@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { ReceiptRateField } from '@/components/sales/ForeignCurrencyFields';
 import { useNavigate } from 'react-router-dom';
 import { Download } from '@/components/ui/icons';
 import { toast } from 'sonner';
@@ -25,7 +26,7 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
   const { data: payments = [] } = usePayments();
   const { data: invoices = [] } = useInvoices();
   const createPayment = useCreatePayment();
-  const [form, setForm] = useState({ invoiceId: '', amount: '0', method: '', reference: '', remarks: '' });
+  const [form, setForm] = useState({ invoiceId: '', amount: '0', method: '', reference: '', remarks: '', exchangeRate: '' });
 
   const selectedInvoice = invoices.find((inv) => inv.id === form.invoiceId);
   const totalValue = Number(selectedInvoice?.totalValue ?? 0);
@@ -47,12 +48,13 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
         invoiceId: form.invoiceId,
         amount: Number(form.amount),
         method: form.method || undefined,
+        ...(Number(form.exchangeRate) > 0 ? { exchangeRate: Number(form.exchangeRate) } : {}),
         reference: form.reference || undefined,
         remarks: form.remarks || undefined,
         idempotencyKey: idempotencyKeyRef.current,
       });
       idempotencyKeyRef.current = null;
-      setForm({ invoiceId: '', amount: '0', method: '', reference: '', remarks: '' });
+      setForm({ invoiceId: '', amount: '0', method: '', reference: '', remarks: '', exchangeRate: '' });
       toast.success('Payment recorded');
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, 'Failed to record payment'));
@@ -148,6 +150,7 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
             </div>
             <div className="space-y-2"><Label>Amount</Label><Input type="number" min="0.01" max={openBalance || undefined} value={form.amount} onChange={(e) => updateForm({ amount: e.target.value })} /></div>
             <div className="space-y-2"><Label>Method</Label><Input value={form.method} onChange={(e) => setForm((p) => ({ ...p, method: e.target.value }))} placeholder="Bank Transfer / Cash / UPI" /></div>
+            <ReceiptRateField invoiceCurrency={selectedInvoice?.currency} invoiceRate={selectedInvoice?.fxRateUsed} rate={form.exchangeRate} onChange={(exchangeRate) => setForm((p) => ({ ...p, exchangeRate }))} />
             <div className="space-y-2"><Label>Reference</Label><Input value={form.reference} onChange={(e) => setForm((p) => ({ ...p, reference: e.target.value }))} /></div>
             <div className="space-y-2 md:col-span-2"><Label>Remarks</Label><Input value={form.remarks} onChange={(e) => setForm((p) => ({ ...p, remarks: e.target.value }))} /></div>
             <div className="surface-2 space-y-1 rounded-md border px-3 py-2 text-sm md:col-span-2">

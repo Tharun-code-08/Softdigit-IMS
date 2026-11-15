@@ -21,6 +21,8 @@ import { OutboxService } from '../../common/event-platform/outbox.service';
 import { emitInvoicePaid } from '../invoices/invoice-paid.event';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { receiptLines } from '../accounting/posting/sales-lines';
+import { documentRate, foreignReceiptLines, isForeignDocument } from '../accounting/posting/document-fx';
+import { booksFxSettings, rateFor } from '../accounting/fx/rate-for';
 
 @Injectable()
 export class PaymentsService {
@@ -151,6 +153,14 @@ export class PaymentsService {
           date: dto.receiptDate ? receiptDate : now,
         }));
 
+      // A foreign-currency invoice with the books active: the receipt has its own rate (given, else the company's on
+      // its date, not stale); Debtors comes off at the invoice's, the difference a realized exchange gain or loss.
+      // An invoice without a rate is in the base currency, whatever its currency says (see isForeignDocument).
+      const booksCompany = await this.vouchers.activeCompany(tx, invoice.shopId);
+      const foreign = booksCompany ? isForeignDocument(invoice, (await booksFxSettings(tx, booksCompany)).baseCurrency) : false;
+      const receiptRate = foreign ? (dto.exchangeRate ? new Prisma.Decimal(dto.exchangeRate) : (await rateFor(tx, booksCompany!, invoice.currency, receiptDate)).rate) : null;
+      const settledBefore = asMoney(invoice.paidValue).add(invoice.creditedValue);
+
       const payment = await tx.paymentReceipt.create({
         data: {
           receiptNumber,
@@ -160,7 +170,7 @@ export class PaymentsService {
           amount,
           // A receipt is in the currency of the invoice it pays.
           currency: invoice.currency,
-          fxRateUsed: invoice.fxRateUsed,
+          fxRateUsed: receiptRate ?? invoice.fxRateUsed,
           method: dto.method ?? null,
           reference: dto.reference ?? null,
           remarks: dto.remarks ?? null,
@@ -181,7 +191,9 @@ export class PaymentsService {
           reference: payment.receiptNumber,
           description: `Receipt ${payment.receiptNumber} from ${payment.invoice.customer.customerName} for ${invoice.invoiceNumber}`,
           createdById: user.id,
-          lines: receiptLines(payment, invoice.customerId, receivedInto),
+          lines: receiptRate
+            ? foreignReceiptLines(payment, invoice.customerId, receivedInto, { invoice: documentRate(invoice), receipt: receiptRate }, settledBefore)
+            : receiptLines(payment, invoice.customerId, receivedInto),
         });
       }
 

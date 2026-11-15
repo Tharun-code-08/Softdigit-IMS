@@ -122,7 +122,8 @@ export class LedgerHealthService {
           WHERE company_id = ${companyId}::uuid AND account_id = ${acc.get('debtors')}::uuid AND party_id IS NOT NULL GROUP BY party_id`))
       : new Map<string, Prisma.Decimal>();
     const openInvoices = await db.$queryRaw<{ key: string; amount: Prisma.Decimal }[]>(Prisma.sql`
-      SELECT i.customer_id::text AS key, sum(i.total_value - i.paid_value - i.credited_value) AS amount
+      -- In the base currency, as the books carry it (6.1b).
+      SELECT i.customer_id::text AS key, sum(round(i.total_value * coalesce(i.fx_rate_used, 1), 2) - round((i.paid_value + i.credited_value) * coalesce(i.fx_rate_used, 1), 2)) AS amount
       FROM invoice_header i JOIN shops s ON s.id = i.shop_id
       WHERE s.company_id = ${companyId}::uuid AND i.status::text NOT IN ('DRAFT', 'VOID') GROUP BY i.customer_id`);
     const unappliedCredit = await db.$queryRaw<{ key: string; amount: Prisma.Decimal }[]>(Prisma.sql`

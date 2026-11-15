@@ -1,4 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { toBase } from '../accounting/fx/exchange-rates';
+import { documentRate } from '../accounting/posting/document-fx';
 import { partyGstStateCode, shopGstStateCode } from '../../common/utils/place-of-supply';
 import { EwayBillStatus, EwayDocumentType, EwaySubType, EwayTransactionType, EwayVehicleType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -192,6 +194,12 @@ export class EwayBillsService {
           total: Number(item.lineValue),
         }))
       : [this.summaryLine(invoice)];
+    // An e-way bill's values are in rupees: a foreign-currency invoice's at its rate (accounting roadmap 6.1b).
+    const rate = documentRate(invoice);
+    if (!rate.eq(1)) {
+      const inr = (v: number) => toBase(v, rate).toNumber();
+      for (const item of lineItems) Object.assign(item, { taxableAmount: inr(item.taxableAmount), cgst: inr(item.cgst ?? 0), sgst: inr(item.sgst ?? 0), igst: inr(item.igst ?? 0), cess: inr(item.cess ?? 0), total: inr(item.total ?? 0) });
+    }
 
     const summary = this.summariseItems(lineItems);
 
