@@ -270,9 +270,10 @@ DROP TRIGGER IF EXISTS credit_note_items_posted_guard ON credit_note_items;
 CREATE TRIGGER credit_note_items_posted_guard BEFORE UPDATE OR DELETE ON credit_note_items FOR EACH ROW
   EXECUTE FUNCTION posted_document_guard('CREDIT_NOTE', '{credit_note_id,quantity,unit_price,discount_amount,gst_rate,taxable_value,cgst_amount,sgst_amount,igst_amount,cess_amount,line_value}', 'credit_note_id');
 
+-- (latest: 20261207100000_deferred_revenue)
 DROP TRIGGER IF EXISTS invoice_items_posted_guard ON invoice_items;
 CREATE TRIGGER invoice_items_posted_guard BEFORE UPDATE OR DELETE ON invoice_items FOR EACH ROW
-  EXECUTE FUNCTION posted_document_guard('INVOICE', '{invoice_id,product_id,quantity,unit_price,discount_amount,gst_rate,taxable_value,cgst_amount,sgst_amount,igst_amount,cess_amount,line_value}', 'invoice_id');
+  EXECUTE FUNCTION posted_document_guard('INVOICE', '{invoice_id,product_id,quantity,unit_price,discount_amount,gst_rate,taxable_value,cgst_amount,sgst_amount,igst_amount,cess_amount,line_value,service_start_date,service_end_date}', 'invoice_id');
 
 -- (latest: 20261205100000_foreign_currency_purchases)
 DROP TRIGGER IF EXISTS payment_receipts_posted_guard ON payment_receipts;

@@ -67,6 +67,8 @@ import { ExchangeRatesController } from './fx/exchange-rates.controller';
 import { ExchangeRatesService } from './fx/exchange-rates.service';
 import { FxRevaluationController } from './fx/fx-revaluation.controller';
 import { FxRevaluationService } from './fx/fx-revaluation.service';
+import { DeferredController } from './deferred/deferred.controller';
+import { DEFERRED_RECOGNITION_QUEUE, DeferredRecognitionProcessor, DeferredRecognitionScheduler } from './deferred/deferred-recognition.jobs';
 import { YearEndService } from './periods/year-end.service';
 
 /**
@@ -87,6 +89,7 @@ import { YearEndService } from './periods/year-end.service';
     BullModule.registerQueue({ name: LEDGER_HEALTH_QUEUE }),
     BullModule.registerQueue({ name: EINVOICE_QUEUE }),
     BullModule.registerQueue({ name: BANK_AUTO_MATCH_QUEUE }),
+    BullModule.registerQueue({ name: DEFERRED_RECOGNITION_QUEUE }),
   ],
   controllers: [
     AccountingController,
@@ -112,6 +115,7 @@ import { YearEndService } from './periods/year-end.service';
     YearEndController,
     ExchangeRatesController,
     FxRevaluationController,
+    DeferredController,
   ],
   providers: [
     PaymentEntryService,
@@ -132,6 +136,8 @@ import { YearEndService } from './periods/year-end.service';
     YearEndService,
     ExchangeRatesService,
     FxRevaluationService,
+    DeferredRecognitionScheduler,
+    DeferredRecognitionProcessor,
     BankAutoMatchScheduler,
     BankAutoMatchProcessor,
     EinvoiceRequestedConsumer,

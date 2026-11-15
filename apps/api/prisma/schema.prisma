@@ -565,6 +565,8 @@ model Company {
   companyExchangeRates        CompanyExchangeRate[]
   fxRevaluations              FxRevaluation[]
   fxRevaluationLines          FxRevaluationLine[]
+  deferredSchedules           DeferredSchedule[]
+  deferredScheduleLines       DeferredScheduleLine[]
 }
 
 model TenantUsageSnapshot {
@@ -2913,6 +2915,9 @@ model InvoiceItem {
   cessPerUnit    Decimal  @default(0) @map("cess_per_unit") @db.Decimal(14, 4)
   cessAmount     Decimal  @default(0) @map("cess_amount") @db.Decimal(14, 2)
   lineValue      Decimal  @map("line_value") @db.Decimal(14, 2)
+  /// A service over a period (6.4a): its revenue is deferred and recognized month by month over these dates.
+  serviceStartDate DateTime? @map("service_start_date") @db.Date
+  serviceEndDate   DateTime? @map("service_end_date") @db.Date
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   invoice InvoiceHeader @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
@@ -6045,6 +6050,8 @@ model GlAccount {
   tdsSections       TdsSection[]
   bankMatchingRules BankMatchingRule[]
   periodClosings    PeriodClosingVoucher[]
+  deferredRecognitions DeferredSchedule[] @relation("DeferredRecognizeAccount")
+  deferredBalances     DeferredSchedule[] @relation("DeferredBalanceAccount")
 
   @@unique([companyId, code])
   @@unique([companyId, templateKey])
@@ -6167,6 +6174,87 @@ model CompanyExchangeRate {
 
   @@unique([companyId, currency, rateDate])
   @@map("company_exchange_rates")
+}
+
+enum DeferredKind {
+  /// Revenue received ahead of the service: Deferred Revenue, recognized into income.
+  REVENUE
+  /// An expense paid ahead of the service: Deferred Expense, recognized into the expense.
+  EXPENSE
+}
+
+enum DeferredScheduleStatus {
+  ACTIVE
+  /// Every month recognized.
+  COMPLETED
+  /// Its document was voided.
+  CANCELLED
+}
+
+enum DeferredLineStatus {
+  PENDING
+  POSTED
+  /// Not posted before its document was voided.
+  CANCELLED
+  /// Posted, then reversed when its document was voided.
+  REVERSED
+}
+
+/// A deferral (accounting roadmap 6.4): one document line's amount held in Deferred Revenue or Deferred Expense and
+/// recognized month by month over its service period, by days.
+model DeferredSchedule {
+  id                 String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId          String                   @map("company_id") @db.Uuid
+  kind               DeferredKind
+  documentType       PaymentAllocationDocType @map("document_type")
+  documentId         String                   @map("document_id") @db.Uuid
+  documentNumber     String                   @map("document_number")
+  itemId             String                   @unique @map("item_id") @db.Uuid
+  shopId             String                   @map("shop_id") @db.Uuid
+  description        String
+  /// The income or expense account it is recognized into, and the Deferred Revenue or Expense account it waits in.
+  recognizeAccountId String                   @map("recognize_account_id") @db.Uuid
+  deferredAccountId  String                   @map("deferred_account_id") @db.Uuid
+  /// In the base currency.
+  amount             Decimal                  @db.Decimal(16, 2)
+  startDate          DateTime                 @map("start_date") @db.Date
+  endDate            DateTime                 @map("end_date") @db.Date
+  status             DeferredScheduleStatus   @default(ACTIVE)
+  recognizedAmount   Decimal                  @default(0) @map("recognized_amount") @db.Decimal(16, 2)
+  createdAt          DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById        String?                  @map("created_by") @db.Uuid
+  cancelledAt        DateTime?                @map("cancelled_at") @db.Timestamptz(6)
+
+  company          Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  recognizeAccount GlAccount              @relation("DeferredRecognizeAccount", fields: [recognizeAccountId], references: [id], onDelete: NoAction)
+  deferredAccount  GlAccount              @relation("DeferredBalanceAccount", fields: [deferredAccountId], references: [id], onDelete: NoAction)
+  lines            DeferredScheduleLine[]
+
+  @@index([companyId, status])
+  @@index([documentId])
+  @@map("deferred_schedules")
+}
+
+/// One month of a deferral: what is recognized on the period's last day.
+model DeferredScheduleLine {
+  id          String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  scheduleId  String             @map("schedule_id") @db.Uuid
+  companyId   String             @map("company_id") @db.Uuid
+  periodStart DateTime           @map("period_start") @db.Date
+  periodEnd   DateTime           @map("period_end") @db.Date
+  amount      Decimal            @db.Decimal(16, 2)
+  status      DeferredLineStatus @default(PENDING)
+  voucherId   String?            @map("voucher_id") @db.Uuid
+  postedAt    DateTime?          @map("posted_at") @db.Timestamptz(6)
+  /// Why it could not be posted yet (a locked period, a frozen account).
+  note        String?            @db.VarChar(500)
+
+  schedule DeferredSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  company  Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([scheduleId, periodStart])
+  @@index([companyId, status, periodEnd])
+  @@map("deferred_schedule_lines")
 }
 
 enum FxRevaluationStatus {

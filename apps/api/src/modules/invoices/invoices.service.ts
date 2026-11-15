@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, CreditNoteStatus, DocumentEmailTrigger, EinvoiceDocumentType, EwayBillStatus, GlPartyType, GstSupplyType, InvoiceKind, InvoiceStatus, PaymentAllocationDocType, Prisma, SalesOrderStatus } from '@prisma/client';
+import { AuditAction, CreditNoteStatus, DeferredKind, DocumentEmailTrigger, EinvoiceDocumentType, EwayBillStatus, GlPartyType, GstSupplyType, InvoiceKind, InvoiceStatus, PaymentAllocationDocType, Prisma, SalesOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
@@ -25,6 +25,7 @@ import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { DocumentTermsService } from '../accounting/posting/document-terms.service';
+import { DeferredService } from '../accounting/deferred/deferred.service';
 import { EINVOICE_SUMMARY_SELECT, EinvoiceRequestService, einvoiceStatuses } from '../accounting/gsp/einvoice-request.service';
 import { invoiceGst, invoiceLines } from '../accounting/posting/sales-lines';
 import { documentTaxTemplate, templateAccounts } from '../accounting/tax/document-tax';
@@ -58,6 +59,7 @@ export class InvoicesService {
     private readonly vouchers: DocumentVoucherService,
     private readonly terms: DocumentTermsService,
     private readonly einvoices: EinvoiceRequestService,
+    private readonly deferred: DeferredService,
   ) {}
 
   async list(user: RequestUser, query: InvoiceListQuery = {}) {
@@ -322,6 +324,16 @@ export class InvoicesService {
           order: dto.salesOrderId ? { rate: orderRate, createdAt: orderCreatedAt! } : null,
         });
       }
+      // Lines for a service over a period (6.4a): their revenue waits in Deferred Revenue and is recognized month by
+      // month. Only on an invoice of its own lines, in the base currency, with the books active.
+      const deferredRows = rows.filter((r) => r.serviceStartDate && r.serviceEndDate);
+      let deferralCompany: string | null = null;
+      if (deferredRows.length) {
+        if (debitNote) throw new BadRequestException('A debit note cannot defer revenue over a service period');
+        if (fxRateUsed) throw new BadRequestException('Revenue over a service period is deferred on invoices in the base currency for now');
+        deferralCompany = await this.vouchers.activeCompany(tx, shopId);
+        if (!deferralCompany) throw new BadRequestException('A service period defers revenue in the books: activate them first');
+      }
       // Books active: refused if it takes the customer past their credit limit (unless an approver overrides).
       const credit = internal?.skipCreditLimit
         ? { overridden: false }
@@ -390,6 +402,7 @@ export class InvoicesService {
       });
 
       // Books active: Dr Debtors (customer) / Cr Output GST on its tax template's accounts / Cr Sales, on the invoice date.
+      // A service line's value goes to Deferred Revenue instead.
       await this.vouchers.post(tx, {
         shopId: invoice.shopId,
         sourceType: 'INVOICE',
@@ -400,8 +413,28 @@ export class InvoicesService {
         description: `${invoice.kind === InvoiceKind.DEBIT_NOTE ? 'Debit note' : 'Invoice'} ${invoice.invoiceNumber}`,
         createdById: user.id,
         // In the base currency: a foreign-currency invoice's amounts at its rate.
-        lines: async () => linesInBase(invoiceLines(invoice, await invoiceGst(tx, invoice), tax.accounts), documentRate(invoice)),
+        lines: async () =>
+          linesInBase(
+            invoiceLines(invoice, await invoiceGst(tx, invoice), tax.accounts, deferredRows.map((r) => r.taxableValue)),
+            documentRate(invoice),
+          ),
       });
+      if (deferralCompany) {
+        // Each service line's schedule: recognized into Sales month by month over its service period.
+        const itemOf = new Map(invoice.items.map((item) => [item.lineNo, item]));
+        await this.deferred.createForDocument(tx, {
+          companyId: deferralCompany,
+          kind: DeferredKind.REVENUE,
+          documentType: PaymentAllocationDocType.INVOICE,
+          documentId: invoice.id,
+          documentNumber: invoice.invoiceNumber,
+          shopId: invoice.shopId,
+          recognizeKey: 'sales',
+          deferredKey: 'deferred_revenue',
+          createdById: user.id,
+          lines: deferredRows.map((r) => ({ itemId: itemOf.get(r.lineNo)!.id, description: r.description, amount: r.taxableValue, start: r.serviceStartDate!, end: r.serviceEndDate! })),
+        });
+      }
       // B2B under a GSTIN with e-invoicing on: its IRN is asked for once this commits, and its email waits for the IRN.
       const einvoice = await this.einvoices.requestInTx(tx, { documentType: invoiceEinvoiceType(invoice.kind), documentId: invoice.id, userId: user.id, holdEmail: true });
       if (internal?.afterCreate) await internal.afterCreate(tx, invoice);
@@ -623,6 +656,8 @@ export class InvoicesService {
         createdById: user.id,
         lines: async () => linesInBase(invoiceLines(invoice, await invoiceGst(tx, invoice), await templateAccounts(tx, invoice.taxTemplateId)), documentRate(invoice)),
       });
+      // Its deferred revenue (6.4a): what was recognized is reversed today, the months still to come cancelled.
+      await this.deferred.cancelForDocument(tx, PaymentAllocationDocType.INVOICE, invoice.id, undefined, user.id);
 
       await this.audit.logTenant(
         user,

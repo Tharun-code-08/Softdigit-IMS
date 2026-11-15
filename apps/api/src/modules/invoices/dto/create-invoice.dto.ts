@@ -69,6 +69,16 @@ export class InvoiceItemDto {
   @IsString()
   @MaxLength(20)
   hsnCode?: string;
+
+  @ApiPropertyOptional({ example: '2026-12-01', description: 'A service over a period: its first day (with serviceEndDate). The revenue is deferred and recognized month by month.' })
+  @IsOptional()
+  @IsDateString()
+  serviceStartDate?: string;
+
+  @ApiPropertyOptional({ example: '2027-11-30', description: "A service over a period: its last day (with serviceStartDate)" })
+  @IsOptional()
+  @IsDateString()
+  serviceEndDate?: string;
 }
 
 export class CreateInvoiceDto {
