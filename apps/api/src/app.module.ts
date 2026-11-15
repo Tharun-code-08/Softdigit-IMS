@@ -6,6 +6,7 @@ import { TenantRlsInterceptor } from './common/tenant/tenant-rls.interceptor';
 import { ModuleEnabledGuard } from './common/config/module-enabled.guard';
 import { CustomFieldsInterceptor } from './common/config/custom-fields.interceptor';
 import { ModuleFieldsInterceptor } from './common/config/module-fields.interceptor';
+import { WarningsHeaderInterceptor } from './common/interceptors/warnings-header.interceptor';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -272,6 +273,8 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     // After TenantRlsInterceptor: applies company field config (mandatory/hidden) to opted-in controllers.
     { provide: APP_INTERCEPTOR, useClass: ModuleFieldsInterceptor },
     { provide: APP_INTERCEPTOR, useClass: CustomFieldsInterceptor },
+    // Warnings about what went through anyway (an expense over a budget set to warn) go back in the X-Warnings header.
+    { provide: APP_INTERCEPTOR, useClass: WarningsHeaderInterceptor },
   ],
 })
 export class AppModule implements NestModule {

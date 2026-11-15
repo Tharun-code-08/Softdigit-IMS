@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { businessDate } from '../../../common/utils/business-date';
 import { isValidGstin } from '../../../common/utils/gstin';
 import { uqcFor } from '../tax/gstr1';
 import { portalDate } from './einvoice-payload';
@@ -102,7 +103,9 @@ export function buildEwayBillPayload(bill: EwayBillSource, now = new Date()): { 
   const vehicleNo = normaliseVehicleNumber(bill.vehicleNumber);
   const docNo = bill.documentNumber?.trim() ?? '';
   if (!DOCUMENT_NUMBER.test(docNo)) problems.push(`The document number ${docNo || '(none)'} is not one the portal takes (up to 16 letters, digits, "/" or "-").`);
-  if (bill.documentDate.getTime() > now.getTime()) problems.push('The document date is in the future.');
+  // A calendar date, against today in India (the e-way bill system's clock): compared with the UTC instant, a document
+  // dated today looked like it was in the future between midnight and 05:30 IST.
+  if (bill.documentDate.getTime() > businessDate(now, 'Asia/Kolkata').getTime()) problems.push('The document date is in the future.');
   if (!isValidGstin(bill.fromGstin)) problems.push("The consignor's GSTIN is missing or not valid.");
   if (!bill.fromAddress1?.trim()) problems.push("The consignor's address is missing.");
   if (!bill.fromPlace?.trim()) problems.push("The consignor's place is missing.");

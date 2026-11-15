@@ -28,8 +28,9 @@ function setup(found: unknown) {
       findUniqueOrThrow: jest.fn().mockResolvedValue({ ...(found as object), status: JournalEntryStatus.POSTED }),
     },
   };
-  const service = new JournalEntryService({} as never, { logTenant: jest.fn() } as never, ledger as never, {} as never);
-  return { service, tx, ledger };
+  const budgets = { checkPosted: jest.fn().mockResolvedValue([]), warnAhead: jest.fn().mockResolvedValue([]) };
+  const service = new JournalEntryService({} as never, { logTenant: jest.fn() } as never, ledger as never, {} as never, budgets as never);
+  return { service, tx, ledger, budgets };
 }
 
 describe('JournalEntryService approval decisions', () => {
@@ -54,9 +55,28 @@ describe('JournalEntryService approval decisions', () => {
     expect(ledger.post).not.toHaveBeenCalled();
   });
 
-  it('an opening-balance entry posts as an OPENING voucher', async () => {
-    const { service, tx, ledger } = setup(entry({ entryType: 'OPENING' }));
+  it('an opening-balance entry posts as an OPENING voucher, checked against no budget', async () => {
+    const { service, tx, ledger, budgets } = setup(entry({ entryType: 'OPENING' }));
     await service.approveInTx(tx as never, 'co-1', 'je1', 'checker');
     expect(ledger.post).toHaveBeenCalledWith(tx, expect.objectContaining({ voucherType: 'OPENING' }));
+    expect(budgets.checkPosted).not.toHaveBeenCalled();
+  });
+
+  it('checks the posted voucher against the budgets, and an overrun of a stop budget refuses the approval', async () => {
+    const { service, tx, budgets } = setup(entry());
+    await service.approveInTx(tx as never, 'co-1', 'je1', 'checker');
+    expect(budgets.checkPosted).toHaveBeenCalledWith(tx, 'v1');
+
+    const refused = setup(entry());
+    refused.budgets.checkPosted.mockRejectedValue(new ConflictException({ code: 'BUDGET_EXCEEDED', message: 'Over budget' }));
+    await expect(refused.service.approveInTx(refused.tx as never, 'co-1', 'je1', 'checker')).rejects.toBeInstanceOf(ConflictException);
+    expect(refused.tx.journalEntry.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('a replayed post (already posted) is not checked again', async () => {
+    const { service, tx, ledger, budgets } = setup(entry());
+    ledger.post.mockResolvedValue({ voucher: { id: 'v1' }, replayed: true });
+    await service.approveInTx(tx as never, 'co-1', 'je1', 'checker');
+    expect(budgets.checkPosted).not.toHaveBeenCalled();
   });
 });

@@ -16,6 +16,7 @@ import { resolveRolePermissions } from '../../../common/auth/role-permissions';
 import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../../common/utils/business-date';
 import { AuditService } from '../../audit/audit.service';
 import { DocumentNumberService } from '../../stock/document-number.service';
+import { BudgetControlService } from '../budgets/budget-control.service';
 import { assertBooksSetUp, assertCanApprove } from '../core/books-guards';
 import { LedgerPostingService, type NormalisedLine, type PostLine, toLedgerHttpError } from '../ledger/ledger-posting.service';
 import type { CancelJournalEntryDto, ListJournalEntriesDto, SaveJournalEntryDto, SubmitJournalEntryDto } from './dto/journal-entry.dto';
@@ -40,6 +41,7 @@ export class JournalEntryService {
     private readonly audit: AuditService,
     private readonly ledger: LedgerPostingService,
     private readonly numbers: DocumentNumberService,
+    private readonly budgets: BudgetControlService,
   ) {}
 
   list(companyId: string, query: ListJournalEntriesDto) {
@@ -209,6 +211,10 @@ export class JournalEntryService {
         });
         if (moved.count !== 1) throw new ConflictException('The journal entry changed meanwhile; refresh and retry');
         await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'JOURNAL_ENTRY', entityId: id, newValues: { status: 'PENDING_APPROVAL', approverId: dto.approverId } }, tx);
+        // Nothing posts until it is approved, when budgets are checked for real; say now what it would go over.
+        if (entry.entryType !== JournalEntryType.OPENING) {
+          await this.budgets.warnAhead(tx, companyId, entry.postingDate, this.postLines(entry), 'When approved, this goes over budget: ');
+        }
         return tx.journalEntry.findUniqueOrThrow({ where: { id }, include: withItems });
       }
 
@@ -281,7 +287,7 @@ export class JournalEntryService {
     fromStatus: JournalEntryStatus,
     user: RequestUser | null,
   ): Promise<JournalEntryWithItems> {
-    const { voucher } = await this.ledger.post(tx, {
+    const { voucher, replayed } = await this.ledger.post(tx, {
       companyId: entry.companyId,
       voucherType: entry.entryType === JournalEntryType.OPENING ? GlVoucherType.OPENING : GlVoucherType.JOURNAL,
       sourceType: 'JOURNAL_ENTRY',
@@ -293,6 +299,9 @@ export class JournalEntryService {
       lines: this.postLines(entry),
       createdById: actorId,
     });
+    // Over a budget set to stop: refused (the whole transaction rolls back); set to warn: posted, with a warning.
+    // Opening balances stand for what came before the books, so no budget applies to them.
+    if (!replayed && entry.entryType !== JournalEntryType.OPENING) await this.budgets.checkPosted(tx, voucher.id);
     const moved = await tx.journalEntry.updateMany({
       where: { id: entry.id, status: fromStatus },
       data: { status: JournalEntryStatus.POSTED, voucherId: voucher.id, postedAt: new Date(), updatedById: actorId },

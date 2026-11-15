@@ -567,6 +567,10 @@ model Company {
   fxRevaluationLines          FxRevaluationLine[]
   deferredSchedules           DeferredSchedule[]
   deferredScheduleLines       DeferredScheduleLine[]
+  monthlyDistributions        MonthlyDistribution[]
+  monthlyDistributionMonths   MonthlyDistributionMonth[]
+  budgets                     Budget[]
+  budgetAccounts              BudgetAccount[]
 }
 
 model TenantUsageSnapshot {
@@ -6055,6 +6059,7 @@ model GlAccount {
   periodClosings    PeriodClosingVoucher[]
   deferredRecognitions DeferredSchedule[] @relation("DeferredRecognizeAccount")
   deferredBalances     DeferredSchedule[] @relation("DeferredBalanceAccount")
+  budgetAccounts       BudgetAccount[]
 
   @@unique([companyId, code])
   @@unique([companyId, templateKey])
@@ -6079,6 +6084,7 @@ model FiscalYear {
   company  Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
   periods  AccountingPeriod[]
   closings PeriodClosingVoucher[]
+  budgets  Budget[]
 
   @@unique([companyId, label])
   @@unique([companyId, startDate])
@@ -6130,6 +6136,7 @@ model CostCenter {
   children CostCenter[] @relation("CostCenterTree")
   entries  GlEntry[]
   shop     Shop?        @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  budgets  Budget[]
 
   @@unique([companyId, code])
   @@index([companyId, parentId])
@@ -6258,6 +6265,112 @@ model DeferredScheduleLine {
   @@unique([scheduleId, periodStart])
   @@index([companyId, status, periodEnd])
   @@map("deferred_schedule_lines")
+}
+
+enum BudgetAction {
+  /// The posting is refused.
+  STOP
+  /// The posting goes through, and whoever posted it is warned.
+  WARN
+  /// Not checked.
+  IGNORE
+}
+
+enum BudgetStatus {
+  /// Being prepared: nothing is checked against it yet.
+  DRAFT
+  /// Checked when expenses are posted.
+  ACTIVE
+  /// No longer checked.
+  CANCELLED
+}
+
+/// How a year's budget is spread over its months (accounting roadmap 6.5); a budget without one is spread evenly.
+model MonthlyDistribution {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  name        String
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById String?  @map("created_by") @db.Uuid
+  updatedById String?  @map("updated_by") @db.Uuid
+
+  company Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  months  MonthlyDistributionMonth[]
+  budgets Budget[]
+
+  @@unique([companyId, name])
+  @@map("monthly_distributions")
+}
+
+/// One calendar month's share of the year, in percent; the twelve add up to 100.
+model MonthlyDistributionMonth {
+  id             String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  distributionId String  @map("distribution_id") @db.Uuid
+  companyId      String  @map("company_id") @db.Uuid
+  /// 1 = January … 12 = December.
+  month          Int
+  percent        Decimal @db.Decimal(7, 4)
+
+  distribution MonthlyDistribution @relation(fields: [distributionId], references: [id], onDelete: Cascade)
+  company      Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([distributionId, month])
+  @@map("monthly_distribution_months")
+}
+
+/// A cost center's budget for a fiscal year (accounting roadmap 6.5): an amount per expense account, spread over the
+/// year's months, checked when expenses are posted.
+model Budget {
+  id                    String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId             String       @map("company_id") @db.Uuid
+  fiscalYearId          String       @map("fiscal_year_id") @db.Uuid
+  costCenterId          String       @map("cost_center_id") @db.Uuid
+  monthlyDistributionId String?      @map("monthly_distribution_id") @db.Uuid
+  /// What happens when a posting takes an account over its budget for the year…
+  annualAction          BudgetAction @default(STOP) @map("annual_action")
+  /// …or over its budget for the year to the end of the posting's month.
+  monthlyAction         BudgetAction @default(WARN) @map("monthly_action")
+  status                BudgetStatus @default(DRAFT)
+  /// "<fiscal year id>:<cost center id>" until cancelled: one live budget per cost center and year.
+  liveKey               String?      @unique @map("live_key")
+  remarks               String?
+  activatedAt           DateTime?    @map("activated_at") @db.Timestamptz(6)
+  activatedById         String?      @map("activated_by") @db.Uuid
+  cancelledAt           DateTime?    @map("cancelled_at") @db.Timestamptz(6)
+  cancelledById         String?      @map("cancelled_by") @db.Uuid
+  cancelReason          String?      @map("cancel_reason")
+  createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById           String?      @map("created_by") @db.Uuid
+  updatedById           String?      @map("updated_by") @db.Uuid
+
+  company             Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fiscalYear          FiscalYear           @relation(fields: [fiscalYearId], references: [id], onDelete: NoAction)
+  costCenter          CostCenter           @relation(fields: [costCenterId], references: [id], onDelete: NoAction)
+  monthlyDistribution MonthlyDistribution? @relation(fields: [monthlyDistributionId], references: [id], onDelete: SetNull)
+  accounts            BudgetAccount[]
+
+  @@index([companyId, fiscalYearId, status])
+  @@map("budgets")
+}
+
+/// One expense account's budget for the year.
+model BudgetAccount {
+  id        String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  budgetId  String  @map("budget_id") @db.Uuid
+  companyId String  @map("company_id") @db.Uuid
+  accountId String  @map("account_id") @db.Uuid
+  amount    Decimal @db.Decimal(16, 2)
+
+  budget  Budget    @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  company Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  account GlAccount @relation(fields: [accountId], references: [id], onDelete: NoAction)
+
+  @@unique([budgetId, accountId])
+  @@index([companyId, accountId])
+  @@map("budget_accounts")
 }
 
 enum FxRevaluationStatus {

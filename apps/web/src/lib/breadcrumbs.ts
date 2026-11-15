@@ -414,6 +414,16 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Services billed or bought ahead of their period, recognized month by month.',
   },
   {
+    path: '/accounting/budgets',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Budgets' }],
+    subtitle: () => 'Expense budgets per cost center and year, and how they are spread over the months.',
+  },
+  {
+    path: '/accounting/reports/budget-variance',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Budgets', href: '/accounting/budgets' }, { label: 'Budget variance' }],
+    subtitle: () => 'Budget against actual, per cost center and account.',
+  },
+  {
     path: '/accounting/gst',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup' }],
     subtitle: () => 'GSTINs, rates, HSN codes and tax rules.',
