@@ -220,6 +220,13 @@ export function ReceiptBillForm({ shopId, onCreated }: { shopId?: string; onCrea
                   ? ` · Payable to the supplier ${money(totals.totalValue)} · GST you pay under reverse charge ${money(bill.reverseChargeTax)}`
                   : ` · Total ${money(totals.totalValue)}`}
               </p>
+              {bill.tds ? (
+                <p data-testid="gr-bill-tds">
+                  {Number(bill.tds.amount) > 0
+                    ? `TDS ${bill.tds.sectionCode} ${money(bill.tds.amount)} (${bill.tds.note}) · Payable to the supplier ${money(bill.payable)}`
+                    : `No TDS yet: ${bill.tds.note}`}
+                </p>
+              ) : null}
               {Number(bill.blockedTax) > 0 ? (
                 <p className="text-muted-foreground">Input tax not claimed: {money(bill.blockedTax)}, charged to purchase price variance.</p>
               ) : null}

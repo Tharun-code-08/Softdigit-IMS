@@ -148,7 +148,7 @@ export class LedgerHealthService {
           WHERE company_id = ${companyId}::uuid AND account_id = ${acc.get('creditors')}::uuid AND party_id IS NOT NULL GROUP BY party_id`))
       : new Map<string, Prisma.Decimal>();
     const openBills = await db.$queryRaw<{ key: string; amount: Prisma.Decimal }[]>(Prisma.sql`
-      SELECT b.supplier_id::text AS key, sum(b.total_value - b.paid_value - b.debited_value) AS amount
+      SELECT b.supplier_id::text AS key, sum(b.total_value - b.paid_value - b.debited_value - b.tds_amount) AS amount
       FROM supplier_bill_header b JOIN shops s ON s.id = b.shop_id
       WHERE s.company_id = ${companyId}::uuid AND b.status::text NOT IN ('DRAFT', 'VOID') GROUP BY b.supplier_id`);
     // Returns whose stock has left (a submitted return has posted nothing until the supplier acknowledges it).

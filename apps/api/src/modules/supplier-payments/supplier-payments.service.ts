@@ -1,4 +1,4 @@
-import { supplierBillOpenBalance } from '../../common/utils/invoice-balance';
+import { supplierBillCredits, supplierBillOpenBalance } from '../../common/utils/invoice-balance';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, DocumentEmailTrigger, GlPartyType, Prisma, SupplierBillStatus } from '@prisma/client';
 import { DocumentVoucherService, type VoucherLine } from '../accounting/posting/document-voucher.service';
@@ -78,7 +78,7 @@ export class SupplierPaymentsService {
         shopId: true,
         reversedAt: true,
         supplierBill: {
-          select: { id: true, billNumber: true, totalValue: true, paidValue: true, debitedValue: true },
+          select: { id: true, billNumber: true, totalValue: true, paidValue: true, debitedValue: true, tdsAmount: true },
         },
       },
     });
@@ -133,7 +133,8 @@ export class SupplierPaymentsService {
       }
 
       const newPaid = roundMoney(asMoney(bill.paidValue).add(amount));
-      const status = newPaid.add(bill.debitedValue).greaterThanOrEqualTo(bill.totalValue)
+      // Settled by payments, returns set against it and the TDS it deducted.
+      const status = newPaid.add(supplierBillCredits(bill)).greaterThanOrEqualTo(bill.totalValue)
         ? SupplierBillStatus.PAID
         : SupplierBillStatus.PARTIALLY_PAID;
 
@@ -282,8 +283,9 @@ export class SupplierPaymentsService {
         throw new BadRequestException('Payment reversal would make the bill paid value negative');
       }
 
-      const settledBy = newPaid.add(bill.debitedValue);
-      const newStatus = settledBy.eq(0)
+      // Back to issued once no payment or return is left (its TDS is not a payment); paid once settled in full.
+      const settledBy = newPaid.add(supplierBillCredits(bill));
+      const newStatus = newPaid.add(bill.debitedValue).eq(0)
         ? SupplierBillStatus.ISSUED
         : settledBy.greaterThanOrEqualTo(bill.totalValue)
           ? SupplierBillStatus.PAID
@@ -440,6 +442,7 @@ export class SupplierPaymentsService {
         totalValue: Prisma.Decimal;
         paidValue: Prisma.Decimal;
         debitedValue?: Prisma.Decimal;
+        tdsAmount?: Prisma.Decimal;
         supplier: { supplierName: string };
       };
     },
@@ -469,6 +472,7 @@ export class SupplierPaymentsService {
         totalValue: Prisma.Decimal;
         paidValue: Prisma.Decimal;
         debitedValue?: Prisma.Decimal;
+        tdsAmount?: Prisma.Decimal;
         supplier: { supplierName: string; email: string | null };
       };
     },

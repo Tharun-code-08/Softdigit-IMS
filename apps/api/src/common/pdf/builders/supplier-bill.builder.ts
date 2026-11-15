@@ -21,6 +21,7 @@ export async function loadSupplierBillForPdf(prisma: PrismaService, id: string) 
       supplier: true,
       purchaseOrder: { select: { poNumber: true } },
       goodsReceipt: { select: { grNumber: true } },
+      tdsSection: { select: { code: true } },
       items: { include: { product: { select: { productCode: true, description: true } } }, orderBy: { lineNo: 'asc' } },
     },
   });
@@ -57,7 +58,16 @@ export async function buildSupplierBillPdfViewModel(
   ].filter((t) => t.value > 0);
   const grandTotal = Number(bill.totalValue);
   const paid = Number(bill.paidValue);
-  const balance = Math.max(grandTotal - paid - Number(bill.debitedValue ?? 0), 0);
+  // TDS deducted from the bill is paid to the government for the supplier: they are owed the rest.
+  const tds = Number(bill.tdsAmount ?? 0);
+  const balance = Math.max(grandTotal - tds - paid - Number(bill.debitedValue ?? 0), 0);
+  const tdsRows =
+    tds > 0
+      ? [
+          { label: `TDS deducted${bill.tdsSection ? ` (${bill.tdsSection.code} at ${Number(bill.tdsRate)}%)` : ''}`, value: formatDocumentCurrency(-tds) },
+          { label: 'Payable after TDS', value: formatDocumentCurrency(grandTotal - tds), bold: true },
+        ]
+      : [];
 
   const metaRows = [
     { label: 'Status', value: bill.status },
@@ -88,7 +98,8 @@ export async function buildSupplierBillPdfViewModel(
     totals: [
       { label: 'Subtotal', value: formatDocumentCurrency(subtotal) },
       ...taxRows.map((t) => ({ label: t.label, value: formatDocumentCurrency(t.value) })),
-      { label: bill.reverseCharge ? 'Payable to Supplier' : 'Grand Total', value: formatDocumentCurrency(grandTotal), bold: true },
+      { label: bill.reverseCharge ? 'Payable to Supplier' : 'Grand Total', value: formatDocumentCurrency(grandTotal), bold: tds === 0 },
+      ...tdsRows,
       ...(paid > 0 ? [{ label: 'Paid', value: formatDocumentCurrency(paid) }] : []),
       ...(balance > 0 && paid > 0
         ? [{ label: 'Balance Due', value: formatDocumentCurrency(balance), bold: true }]

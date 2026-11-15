@@ -546,6 +546,8 @@ model Company {
   taxTemplates            TaxTemplate[]
   taxTemplateItems        TaxTemplateItem[]
   taxRules                TaxRule[]
+  tdsSections             TdsSection[]
+  lowerDeductionCertificates LowerDeductionCertificate[]
   journalEntryItems       JournalEntryItem[]
 
   @@map("companies")
@@ -1701,6 +1703,8 @@ model Supplier {
   companyId     String?  @map("company_id") @db.Uuid
   taxId         String?  @map("tax_id")
   vatNumber     String?  @map("vat_number")
+  /// The TDS section its bills deduct under by default. (Its PAN, for TDS, is vatNumber, else the one inside its GSTIN.)
+  tdsSectionId  String?  @map("tds_section_id") @db.Uuid
   rating        Int      @default(0)
   categories    String[] @default([])
   contactPerson String?  @map("contact_person")
@@ -1725,6 +1729,8 @@ model Supplier {
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
 
   company             Company?                  @relation(fields: [companyId], references: [id])
+  tdsSection          TdsSection?               @relation(fields: [tdsSectionId], references: [id], onDelete: SetNull)
+  tdsCertificates     LowerDeductionCertificate[]
   rfqLinks            RfqSupplier[]
   contracts           ContractHeader[]
   quotations          SupplierQuotationHeader[]
@@ -3415,6 +3421,13 @@ model SupplierBillHeader {
   taxTemplateId         String?            @map("tax_template_id") @db.Uuid
   /// Reverse charge: the buyer pays the GST to the government, so totalValue (owed to the supplier) is the value before GST.
   reverseCharge         Boolean            @default(false) @map("reverse_charge")
+  /// TDS: the section, the certificate whose lower rate applied, the base (value before GST), the rate, and the TDS
+  /// deducted. The supplier is owed totalValue less tdsAmount (paid to the government for them).
+  tdsSectionId          String?            @map("tds_section_id") @db.Uuid
+  tdsCertificateId      String?            @map("tds_certificate_id") @db.Uuid
+  tdsBase               Decimal            @default(0) @map("tds_base") @db.Decimal(14, 2)
+  tdsRate               Decimal            @default(0) @map("tds_rate") @db.Decimal(7, 4)
+  tdsAmount             Decimal            @default(0) @map("tds_amount") @db.Decimal(14, 2)
   /// A bill from a goods receipt: its value before GST less the receipt's value (the supplier's prices differ).
   varianceAmount        Decimal            @default(0) @map("variance_amount") @db.Decimal(14, 2)
   remarks               String?
@@ -3432,7 +3445,9 @@ model SupplierBillHeader {
   paymentOrderLines PaymentOrderLine[]
   debitReturns      SupplierReturn[]
 
-  taxTemplate TaxTemplate? @relation(fields: [taxTemplateId], references: [id], onDelete: SetNull)
+  taxTemplate    TaxTemplate?               @relation(fields: [taxTemplateId], references: [id], onDelete: SetNull)
+  tdsSection     TdsSection?                @relation(fields: [tdsSectionId], references: [id], onDelete: SetNull)
+  tdsCertificate LowerDeductionCertificate? @relation(fields: [tdsCertificateId], references: [id], onDelete: SetNull)
 
   @@unique([shopId, billNumber])
   @@index([shopId, billDate])
@@ -3440,6 +3455,7 @@ model SupplierBillHeader {
   @@index([supplierId])
   @@index([purchaseOrderId])
   @@index([goodsReceiptId])
+  @@index([supplierId, tdsSectionId, billDate])
   @@map("supplier_bill_header")
 }
 
@@ -5995,6 +6011,7 @@ model GlAccount {
   modesOfPayment    ModeOfPayment[]
   supplierBillItems SupplierBillItem[]
   taxTemplateItems  TaxTemplateItem[]
+  tdsSections       TdsSection[]
 
   @@unique([companyId, code])
   @@unique([companyId, templateKey])
@@ -7064,4 +7081,65 @@ model TaxRule {
 
   @@index([companyId, kind, priority])
   @@map("tax_rules")
+}
+
+/// A TDS section (194C contractors, 194J fees, …): its rates, thresholds and TDS Payable account.
+model TdsSection {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId       String   @map("company_id") @db.Uuid
+  code            String
+  name            String
+  /// % for an individual or HUF (the PAN's fourth letter P or H).
+  rateIndividual  Decimal  @map("rate_individual") @db.Decimal(7, 4)
+  /// % for anyone else (a company, firm, trust, …).
+  rateOther       Decimal  @map("rate_other") @db.Decimal(7, 4)
+  /// % when the supplier has no PAN (section 206AA).
+  rateNoPan       Decimal  @map("rate_no_pan") @db.Decimal(7, 4)
+  /// TDS applies to a bill above this, whatever the year's total.
+  singleThreshold Decimal? @map("single_threshold") @db.Decimal(14, 2)
+  /// TDS applies once the supplier's total in the fiscal year passes this (then on the year so far).
+  annualThreshold Decimal? @map("annual_threshold") @db.Decimal(14, 2)
+  /// Only the amount above the yearly threshold is taxed (194Q purchase of goods).
+  onExcessOnly    Boolean  @default(false) @map("on_excess_only")
+  /// The TDS Payable account it posts to (else the default one).
+  accountId       String?  @map("account_id") @db.Uuid
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById     String?  @map("created_by") @db.Uuid
+  updatedById     String?  @map("updated_by") @db.Uuid
+
+  company      Company                     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  account      GlAccount?                  @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  suppliers    Supplier[]
+  bills        SupplierBillHeader[]
+  certificates LowerDeductionCertificate[]
+
+  @@unique([companyId, code])
+  @@map("tds_sections")
+}
+
+/// A supplier's lower deduction certificate (section 197): a lower TDS rate under a section, up to an amount, for a period.
+model LowerDeductionCertificate {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId         String   @map("company_id") @db.Uuid
+  supplierId        String   @map("supplier_id") @db.Uuid
+  sectionId         String   @map("section_id") @db.Uuid
+  certificateNumber String   @map("certificate_number")
+  rate              Decimal  @db.Decimal(7, 4)
+  /// Bases (values before GST) up to this take the lower rate.
+  limitAmount       Decimal  @map("limit_amount") @db.Decimal(14, 2)
+  validFrom         DateTime @map("valid_from") @db.Date
+  validTo           DateTime @map("valid_to") @db.Date
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById       String?  @map("created_by") @db.Uuid
+
+  company  Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  supplier Supplier             @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  section  TdsSection           @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  bills    SupplierBillHeader[]
+
+  @@unique([companyId, certificateNumber])
+  @@index([supplierId, sectionId])
+  @@map("lower_deduction_certificates")
 }

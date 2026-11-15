@@ -393,7 +393,9 @@ export function blockedInputTax(items: TaxedLine[]): ByComponent {
  *    or (from a goods receipt, whose stock is already valued) Purchase Price Variance.
  *  - Reverse charge: the input tax goes to the Input RCM accounts and the same tax is owed on the Output
  *    RCM accounts; the supplier is owed the value before GST.
- *  - Cr Creditors at the bill total.
+ *  - TDS: what the bill deducts is owed to the government (Cr TDS Payable, on the section's account), not
+ *    to the supplier.
+ *  - Cr Creditors at the bill total, less its TDS.
  */
 export function billVoucherLines(bill: {
   shopId: string;
@@ -406,8 +408,9 @@ export function billVoucherLines(bill: {
   totalIgst: Prisma.Decimal;
   totalCess?: Prisma.Decimal;
   reverseCharge?: boolean;
+  tdsAmount?: Prisma.Decimal;
   items: BillTaxItem[];
-}, accounts?: TaxAccounts): VoucherLine[] {
+}, accounts?: TaxAccounts, tdsAccountId?: string | null): VoucherLine[] {
   const shopId = bill.shopId;
   const reverseCharge = Boolean(bill.reverseCharge);
   const tax: ByComponent = { CGST: bill.totalCgst, SGST: bill.totalSgst, IGST: bill.totalIgst, CESS: bill.totalCess ?? ZERO };
@@ -417,7 +420,9 @@ export function billVoucherLines(bill: {
     return reverseCharge ? { key: RCM_INPUT_KEYS[c], shopId, amount: claimed } : taxLine(accounts, c, INPUT_KEYS[c], shopId, claimed);
   });
   const owedOnReverseCharge = reverseCharge ? GST_COMPONENTS.map((c): VoucherLine => ({ key: RCM_OUTPUT_KEYS[c], shopId, amount: tax[c].neg() })) : [];
-  const creditors: VoucherLine = { key: 'creditors', shopId, amount: bill.totalValue.neg(), partyType: GlPartyType.SUPPLIER, partyId: bill.supplierId };
+  const tds = bill.tdsAmount ?? ZERO;
+  const withheld: VoucherLine[] = tds.gt(0) ? [tdsAccountId ? { accountId: tdsAccountId, shopId, amount: tds.neg() } : { key: 'tds_payable', shopId, amount: tds.neg() }] : [];
+  const creditors: VoucherLine = { key: 'creditors', shopId, amount: bill.totalValue.sub(tds).neg(), partyType: GlPartyType.SUPPLIER, partyId: bill.supplierId };
 
   if (bill.goodsReceiptId) {
     const beforeTax = reverseCharge ? bill.totalValue : bill.totalValue.sub(sumOf(tax));
@@ -426,6 +431,7 @@ export function billVoucherLines(bill: {
       { key: 'purchase_variance', shopId, amount: bill.varianceAmount.add(sumOf(blocked)) },
       ...inputs,
       ...owedOnReverseCharge,
+      ...withheld,
       creditors,
     ];
   }
@@ -437,6 +443,7 @@ export function billVoucherLines(bill: {
       .map((i): VoucherLine => ({ accountId: i.accountId!, shopId, amount: i.itcEligible === false ? i.taxableValue.add(sumOf(itemTax(i))) : i.taxableValue })),
     ...inputs,
     ...owedOnReverseCharge,
+    ...withheld,
     creditors,
   ];
 }

@@ -66,6 +66,16 @@ export class CreateSupplierBillDto {
   @IsOptional()
   @IsBoolean()
   reverseCharge?: boolean;
+
+  @ApiPropertyOptional({ description: "The TDS section the bill deducts under; defaults to the supplier's" })
+  @IsOptional()
+  @IsUUID()
+  tdsSectionId?: string;
+
+  @ApiPropertyOptional({ description: "Deduct no TDS on this bill, whatever the supplier's section" })
+  @IsOptional()
+  @IsBoolean()
+  skipTds?: boolean;
 }
 
 /** One goods-receipt line on its bill: the supplier's price where their invoice differs from the receipt, and the GST they charged. */

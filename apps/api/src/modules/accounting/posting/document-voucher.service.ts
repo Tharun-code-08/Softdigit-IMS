@@ -32,7 +32,8 @@ export type AccountKey =
   | 'output_igst_rcm'
   | 'input_cgst_rcm'
   | 'input_sgst_rcm'
-  | 'input_igst_rcm';
+  | 'input_igst_rcm'
+  | 'tds_payable';
 
 export type VoucherLine = {
   /** The account by template key… */

@@ -213,7 +213,8 @@ export class ReportsService {
       SELECT b.shop_id, s.id AS supplier_id, s.supplier_code, s.supplier_name,
         SUM(b.total_value) AS billed, SUM(b.paid_value) AS paid,
         SUM(b.debited_value) AS debit_notes,
-        SUM(b.total_value-b.paid_value-b.debited_value) AS outstanding,
+        SUM(b.tds_amount) AS tds,
+        SUM(b.total_value-b.paid_value-b.debited_value-b.tds_amount) AS outstanding,
         COUNT(*)::int AS bill_count
       FROM supplier_bill_header b JOIN suppliers s ON s.id=b.supplier_id
       WHERE b.shop_id=ANY(${scope}) AND b.status NOT IN ('DRAFT','VOID')

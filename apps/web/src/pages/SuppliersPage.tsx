@@ -28,6 +28,7 @@ import { CustomFieldCells, CustomFieldHeads, CustomFieldsSection, CustomFieldVal
 import { useCustomFieldFilters, useCustomFieldForm } from '@/hooks/use-custom-fields';
 import { Input } from '@/components/ui/input';
 import { GstStateInput } from '@/components/shared/GstStateInput';
+import { useTdsOverview } from '@/hooks/accounting/use-tds';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -75,6 +76,8 @@ type SupplierFormState = {
   supplierName: string;
   taxId: string;
   vatNumber: string;
+  /** '' for none. */
+  tdsSectionId: string;
   categories: string;
   contactPerson: string;
   email: string;
@@ -100,6 +103,7 @@ const emptyForm = (): SupplierFormState => ({
   supplierName: '',
   taxId: '',
   vatNumber: '',
+  tdsSectionId: '',
   categories: '',
   contactPerson: '',
   email: '',
@@ -124,6 +128,7 @@ function formFromSupplier(s: Supplier): SupplierFormState {
     supplierName: s.supplierName ?? '',
     taxId: s.taxId ?? '',
     vatNumber: s.vatNumber ?? '',
+    tdsSectionId: s.tdsSectionId ?? '',
     categories: (s.categories ?? []).join(', '),
     contactPerson: s.contactPerson ?? '',
     email: s.email ?? '',
@@ -149,6 +154,7 @@ function formToPayload(form: SupplierFormState): CreateSupplierPayload {
     supplierName: form.supplierName,
     taxId: form.taxId ? form.taxId.toUpperCase() : undefined,
     vatNumber: form.vatNumber ? form.vatNumber.toUpperCase() : undefined,
+    tdsSectionId: form.tdsSectionId || undefined,
     rating: form.rating,
     categories: form.categories
       .split(',')
@@ -181,6 +187,7 @@ function formToUpdatePayload(form: SupplierFormState) {
     ...formToPayload(form),
     taxId: form.taxId.trim() ? form.taxId.trim().toUpperCase() : null,
     vatNumber: form.vatNumber.trim() ? form.vatNumber.trim().toUpperCase() : null,
+    tdsSectionId: form.tdsSectionId || null,
     contactPerson: clearable(form.contactPerson),
     email: clearable(form.email),
     phone: clearable(form.phone),
@@ -290,6 +297,8 @@ function SupplierFormFields({
   codeHint?: string;
 }) {
   const postalLookup = usePostalCodeLookup(form.postalCode);
+  // TDS sections (accounting): none for a company without it, so the picker stays hidden.
+  const tdsSections = (useTdsOverview({ quiet: true }).data?.sections ?? []).filter((s) => s.isActive || s.id === form.tdsSectionId);
 
   useEffect(() => {
     if (!postalLookup.data) return;
@@ -364,6 +373,25 @@ function SupplierFormFields({
               onChange={(e) => setForm((p) => ({ ...p, vatNumber: e.target.value }))}
             />
           </div>
+          {tdsSections.length ? (
+            <div className="space-y-2">
+              <Label htmlFor="supplier-tds-section">TDS section</Label>
+              <select
+                id="supplier-tds-section"
+                className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                value={form.tdsSectionId}
+                onChange={(e) => setForm((p) => ({ ...p, tdsSectionId: e.target.value }))}
+              >
+                <option value="">None: no TDS on their bills</option>
+                {tdsSections.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.code} {s.name}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-muted-foreground">TDS is worked out on each of their bills (rates and thresholds in Accounting, TDS).</p>
+            </div>
+          ) : null}
           <div className="space-y-2 md:col-span-2">
             <Label>Supply categories (comma separated)</Label>
             <Input

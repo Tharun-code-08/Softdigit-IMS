@@ -157,6 +157,10 @@ export function AccountingHomePage() {
                 <p className="font-semibold">GST setup</p>
                 <p className="text-sm text-muted-foreground">GSTINs, rates and HSN codes, tax rules</p>
               </Link>
+              <Link to="/accounting/tds" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">TDS</p>
+                <p className="text-sm text-muted-foreground">Sections, rates and thresholds; lower deduction certificates</p>
+              </Link>
               <Link to="/accounting/reports/aging" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                 <p className="font-semibold">Aging</p>
                 <p className="text-sm text-muted-foreground">Who owes what, and how overdue</p>

@@ -10,6 +10,8 @@ export type Supplier = {
   companyId?: string | null;
   taxId?: string | null;
   vatNumber?: string | null;
+  /** The TDS section its bills deduct under by default. */
+  tdsSectionId?: string | null;
   contactPerson?: string | null;
   email?: string | null;
   phone?: string | null;
@@ -34,6 +36,7 @@ export type CreateSupplierPayload = {
   companyId?: string;
   taxId?: string;
   vatNumber?: string;
+  tdsSectionId?: string | null;
   rating?: number;
   categories?: string[];
   contactPerson?: string;

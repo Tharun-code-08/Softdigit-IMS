@@ -1,0 +1,158 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags, PartialType } from '@nestjs/swagger';
+import { IsBoolean, IsDateString, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { RequiresModule } from '../../../common/config/requires-module.decorator';
+import { CurrentUser } from '../../../common/decorators/current-user.decorator';
+import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
+import type { RequestUser } from '../../../common/types/request-user';
+import { requireCompanyId } from '../../../common/utils/shop-scope';
+import { TdsService } from './tds.service';
+
+export class TdsSectionDto {
+  @ApiProperty({ example: '194C' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(20)
+  code!: string;
+
+  @ApiProperty({ example: 'Payment to contractors' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(120)
+  name!: string;
+
+  @ApiProperty({ example: 1, description: '% for an individual or HUF' })
+  @IsNumber({ maxDecimalPlaces: 4 })
+  @Min(0)
+  @Max(100)
+  rateIndividual!: number;
+
+  @ApiProperty({ example: 2, description: '% for anyone else' })
+  @IsNumber({ maxDecimalPlaces: 4 })
+  @Min(0)
+  @Max(100)
+  rateOther!: number;
+
+  @ApiProperty({ example: 20, description: '% when the supplier has no PAN' })
+  @IsNumber({ maxDecimalPlaces: 4 })
+  @Min(0)
+  @Max(100)
+  rateNoPan!: number;
+
+  @ApiPropertyOptional({ example: 30000, description: 'TDS applies to a bill above this' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  singleThreshold?: number | null;
+
+  @ApiPropertyOptional({ example: 100000, description: "TDS applies once the supplier's total in the fiscal year passes this" })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  annualThreshold?: number | null;
+
+  @ApiPropertyOptional({ description: 'Only the amount above the yearly threshold is taxed (194Q)' })
+  @IsOptional()
+  @IsBoolean()
+  onExcessOnly?: boolean;
+
+  @ApiPropertyOptional({ description: 'The TDS Payable account it posts to (else the default one)' })
+  @IsOptional()
+  @IsUUID()
+  accountId?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class UpdateTdsSectionDto extends PartialType(TdsSectionDto) {}
+
+export class TdsCertificateDto {
+  @ApiProperty()
+  @IsUUID()
+  supplierId!: string;
+
+  @ApiProperty()
+  @IsUUID()
+  sectionId!: string;
+
+  @ApiProperty({ example: 'LDC/2026/000123' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(40)
+  certificateNumber!: string;
+
+  @ApiProperty({ example: 0.5 })
+  @IsNumber({ maxDecimalPlaces: 4 })
+  @Min(0)
+  @Max(100)
+  rate!: number;
+
+  @ApiProperty({ example: 500000, description: 'Bills (values before GST) up to this take the lower rate' })
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  limitAmount!: number;
+
+  @ApiProperty({ example: '2026-04-01' })
+  @IsDateString()
+  validFrom!: string;
+
+  @ApiProperty({ example: '2027-03-31' })
+  @IsDateString()
+  validTo!: string;
+}
+
+export class UpdateTdsCertificateDto extends PartialType(TdsCertificateDto) {}
+
+/** TDS masters: reading needs accounting:read; changing them needs accounting:tax. */
+@ApiTags('accounting')
+@ApiBearerAuth()
+@RequiresModule('accounting')
+@Controller('accounting/tds')
+export class TdsController {
+  constructor(private readonly tds: TdsService) {}
+
+  @RequirePermission('accounting:read')
+  @Get()
+  @ApiOperation({ summary: "The TDS sections, and suppliers' lower deduction certificates with how much of each is used" })
+  overview(@CurrentUser() user: RequestUser) {
+    return this.tds.overview(requireCompanyId(user));
+  }
+
+  @RequirePermission('accounting:tax')
+  @Post('seed-defaults')
+  @ApiOperation({ summary: 'Add the standard sections (194C, 194J, 194H, 194I, 194Q) the company does not have yet' })
+  seed(@CurrentUser() user: RequestUser) {
+    return this.tds.seedDefaults(user, requireCompanyId(user));
+  }
+
+  @RequirePermission('accounting:tax')
+  @Post('sections')
+  @ApiOperation({ summary: 'Add a TDS section' })
+  createSection(@CurrentUser() user: RequestUser, @Body() dto: TdsSectionDto) {
+    return this.tds.createSection(user, requireCompanyId(user), dto);
+  }
+
+  @RequirePermission('accounting:tax')
+  @Patch('sections/:id')
+  @ApiOperation({ summary: 'Change a TDS section (bills from now on)' })
+  updateSection(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: UpdateTdsSectionDto) {
+    return this.tds.updateSection(user, requireCompanyId(user), id, dto);
+  }
+
+  @RequirePermission('accounting:tax')
+  @Post('certificates')
+  @ApiOperation({ summary: "Record a supplier's lower deduction certificate (section 197)" })
+  createCertificate(@CurrentUser() user: RequestUser, @Body() dto: TdsCertificateDto) {
+    return this.tds.createCertificate(user, requireCompanyId(user), dto);
+  }
+
+  @RequirePermission('accounting:tax')
+  @Patch('certificates/:id')
+  @ApiOperation({ summary: "Change a lower deduction certificate's rate, limit or dates" })
+  updateCertificate(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: UpdateTdsCertificateDto) {
+    return this.tds.updateCertificate(user, requireCompanyId(user), id, dto);
+  }
+}

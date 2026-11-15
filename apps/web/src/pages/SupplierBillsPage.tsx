@@ -84,6 +84,7 @@ export function SupplierBillsPage() {
                   <TableHead>PO</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Total</TableHead>
+                  <TableHead className="text-right">TDS</TableHead>
                   <TableHead className="text-right">Paid</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -91,7 +92,7 @@ export function SupplierBillsPage() {
               <TableBody>
                 {bills.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={9}>No supplier bills found.</TableCell>
+                    <TableCell colSpan={10}>No supplier bills found.</TableCell>
                   </TableRow>
                 ) : (
                   bills.map((bill) => (
@@ -110,6 +111,9 @@ export function SupplierBillsPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         {Number(bill.totalValue ?? 0).toFixed(2)}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {Number(bill.tdsAmount ?? 0) > 0 ? Number(bill.tdsAmount).toFixed(2) : '—'}
                       </TableCell>
                       <TableCell className="text-right">
                         {Number(bill.paidValue ?? 0).toFixed(2)}

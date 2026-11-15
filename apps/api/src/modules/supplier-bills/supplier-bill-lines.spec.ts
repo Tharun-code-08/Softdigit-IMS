@@ -286,6 +286,20 @@ describe('bill vouchers', () => {
     expect(balance(standalone)).toBe('0.00');
   });
 
+  it('owes the government the TDS a bill deducts, and the supplier the rest', () => {
+    const bill = { ...base, goodsReceiptId: null, totalValue: D(11800), totalCgst: D(900), totalSgst: D(900), tdsAmount: D(200), items: [{ accountId: 'rent', taxableValue: D(10000) }] };
+    expect(posted(billVoucherLines(bill))).toEqual([
+      ['rent', '10000.00'],
+      ['input_cgst', '900.00'],
+      ['input_sgst', '900.00'],
+      ['tds_payable', '-200.00'],
+      ['creditors', '-11600.00'],
+    ]);
+    // On the section's own TDS Payable account when it has one.
+    expect(posted(billVoucherLines(bill, undefined, 'tds-194c')).map(([account]) => account)).toContain('tds-194c');
+    expect(balance(billVoucherLines(bill))).toBe('0.00');
+  });
+
   it('charges a blocked line its tax on a bill without a goods receipt', () => {
     const lines = billVoucherLines({
       ...base,
