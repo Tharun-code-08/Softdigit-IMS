@@ -562,6 +562,7 @@ model Company {
   chequePrintTemplates        ChequePrintTemplate[]
   bankGuarantees              BankGuarantee[]
   periodClosingVouchers       PeriodClosingVoucher[]
+  companyExchangeRates        CompanyExchangeRate[]
 }
 
 model TenantUsageSnapshot {
@@ -5877,6 +5878,10 @@ model AccountingSettings {
   lateFeeGraceDays         Int                   @default(0) @map("late_fee_grace_days")
   /// GST % on the late fee's debit note.
   lateFeeGstRate           Decimal               @default(18) @map("late_fee_gst_rate") @db.Decimal(5, 2)
+  /// An exchange rate older than this many days on the date it is used is stale (6.1).
+  staleRateDays            Int                   @default(3) @map("stale_rate_days")
+  /// Whether a stale exchange rate may still be used; otherwise a fresher rate must be entered first.
+  allowStaleRates          Boolean               @default(false) @map("allow_stale_rates")
   createdAt                DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById              String?               @map("created_by") @db.Uuid
@@ -6132,6 +6137,27 @@ enum GlVoucherType {
 enum GlPartyType {
   CUSTOMER
   SUPPLIER
+}
+
+/// A company's exchange rate for a foreign currency on a date (accounting roadmap slice 6.1): how many units of the
+/// base currency one unit of the foreign currency is worth. A document uses the latest rate on or before its date.
+model CompanyExchangeRate {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  /// The foreign currency (ISO 4217).
+  currency    String   @db.VarChar(3)
+  rateDate    DateTime @map("rate_date") @db.Date
+  rate        Decimal  @db.Decimal(18, 8)
+  /// MANUAL, or IMPORT when pasted in bulk.
+  source      String   @default("MANUAL") @db.VarChar(20)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById String?  @map("created_by") @db.Uuid
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, currency, rateDate])
+  @@map("company_exchange_rates")
 }
 
 enum PeriodClosingStatus {

@@ -63,6 +63,8 @@ import { BankGuaranteesService } from './banking/bank-guarantees.service';
 import { ChequePrintService } from './banking/cheque-print.service';
 import { ChequesController } from './banking/cheques.controller';
 import { YearEndController } from './periods/year-end.controller';
+import { ExchangeRatesController } from './fx/exchange-rates.controller';
+import { ExchangeRatesService } from './fx/exchange-rates.service';
 import { YearEndService } from './periods/year-end.service';
 
 /**
@@ -106,6 +108,7 @@ import { YearEndService } from './periods/year-end.service';
     ChequesController,
     BankGuaranteesController,
     YearEndController,
+    ExchangeRatesController,
   ],
   providers: [
     PaymentEntryService,
@@ -124,6 +127,7 @@ import { YearEndService } from './periods/year-end.service';
     ChequePrintService,
     BankGuaranteesService,
     YearEndService,
+    ExchangeRatesService,
     BankAutoMatchScheduler,
     BankAutoMatchProcessor,
     EinvoiceRequestedConsumer,

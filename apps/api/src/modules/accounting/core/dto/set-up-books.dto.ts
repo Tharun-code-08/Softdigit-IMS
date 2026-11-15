@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { AccountingPeriodStatus } from '@prisma/client';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, Min, ValidateIf } from 'class-validator';
 
 export class SetUpBooksDto {
   @ApiPropertyOptional({ default: 'INDIA_STANDARD', enum: ['INDIA_STANDARD'] })
@@ -18,6 +18,18 @@ export class SetUpBooksDto {
 }
 
 export class UpdateBooksSettingsDto {
+  @ApiPropertyOptional({ example: 3, description: 'An exchange rate older than this many days on the date it is used is stale (6.1)' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(365)
+  staleRateDays?: number;
+
+  @ApiPropertyOptional({ description: 'Whether a stale exchange rate may still be used' })
+  @IsOptional()
+  @IsBoolean()
+  allowStaleRates?: boolean;
+
   @ApiPropertyOptional({ nullable: true, example: 100000, description: 'Journal entries totalling at least this need approval by someone else; null turns approval off' })
   @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsNumber({ maxDecimalPlaces: 2 })
