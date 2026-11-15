@@ -1,14 +1,17 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { BankTransactionStatus } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import type { Response } from 'express';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
+import { clearanceCsv } from './bank-clearance';
 import { BankReconciliationService } from './bank-reconciliation.service';
+import { BankRulesService } from './bank-rules.service';
 
 export class ReconciliationLinesQueryDto {
   @ApiPropertyOptional({ enum: BankTransactionStatus }) @IsOptional() @IsEnum(BankTransactionStatus) status?: BankTransactionStatus;
@@ -43,6 +46,12 @@ export class RecordJournalDto {
   @ApiPropertyOptional({ description: 'Who approves it, when the journal reaches the approval threshold' }) @IsOptional() @IsUUID() approverId?: string;
 }
 
+export class ClearanceQueryDto {
+  @ApiPropertyOptional({ example: '2026-11-01', description: 'Defaults to the first of the month' }) @IsOptional() @IsDateString() from?: string;
+  @ApiPropertyOptional({ example: '2026-11-30', description: 'Defaults to today' }) @IsOptional() @IsDateString() to?: string;
+  @ApiPropertyOptional({ enum: ['ALL', 'CLEARED', 'UNCLEARED'] }) @IsOptional() @IsIn(['ALL', 'CLEARED', 'UNCLEARED']) status?: 'ALL' | 'CLEARED' | 'UNCLEARED';
+}
+
 export class StatementQueryDto {
   @ApiPropertyOptional({ example: '2026-11-30', description: 'Defaults to today' }) @IsOptional() @IsDateString() asOf?: string;
 }
@@ -53,7 +62,10 @@ export class StatementQueryDto {
 @RequiresModule('accounting')
 @Controller('accounting/bank-reconciliation')
 export class BankReconciliationController {
-  constructor(private readonly reconciliation: BankReconciliationService) {}
+  constructor(
+    private readonly reconciliation: BankReconciliationService,
+    private readonly rules: BankRulesService,
+  ) {}
 
   @RequirePermission('accounting:read')
   @Get('accounts/:id/lines')
@@ -65,9 +77,25 @@ export class BankReconciliationController {
   @RequirePermission('accounting:bank')
   @Post('accounts/:id/auto-match')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Match the lines that match beyond doubt (one posting of the amount and dates, or one named by reference)' })
+  @ApiOperation({ summary: 'Match the lines that match beyond doubt (one posting of the amount and dates, or one named by reference), then run the bank rules on what is left' })
   autoMatch(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
-    return this.reconciliation.autoMatch(user, requireCompanyId(user), id);
+    return this.rules.autoReconcile(user, requireCompanyId(user), id);
+  }
+
+  @RequirePermission('accounting:report')
+  @Get('accounts/:id/clearance')
+  @ApiOperation({ summary: "Bank clearance summary: the ledger's postings in a period with when and how the bank cleared them" })
+  clearance(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Query() query: ClearanceQueryDto) {
+    return this.reconciliation.clearance(requireCompanyId(user), id, query);
+  }
+
+  @RequirePermission('accounting:report')
+  @Get('accounts/:id/clearance/csv')
+  @ApiOperation({ summary: 'The bank clearance summary as CSV' })
+  async clearanceCsv(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Query() query: ClearanceQueryDto, @Res() res: Response) {
+    const summary = await this.reconciliation.clearance(requireCompanyId(user), id, query);
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="bank-clearance-${summary.period.from}-to-${summary.period.to}.csv"` });
+    res.send(clearanceCsv(summary.rows));
   }
 
   @RequirePermission('accounting:read')

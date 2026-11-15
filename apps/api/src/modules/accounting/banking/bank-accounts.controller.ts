@@ -13,7 +13,7 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import type { DateOrder, StatementMapping } from './bank-statement';
 import { BankAccountsService } from './bank-accounts.service';
-import { BankReconciliationService } from './bank-reconciliation.service';
+import { BankRulesService } from './bank-rules.service';
 
 /** Statements are small: 5 MB, one file, in memory (checked before it is read). */
 const statementUpload: MulterOptions = {
@@ -109,7 +109,7 @@ const parseMapping = (raw: string): StatementMapping => {
 export class BankAccountsController {
   constructor(
     private readonly banks: BankAccountsService,
-    private readonly reconciliation: BankReconciliationService,
+    private readonly rules: BankRulesService,
   ) {}
 
   @RequirePermission('accounting:read')
@@ -161,12 +161,13 @@ export class BankAccountsController {
   @Post(':id/statements')
   @UseInterceptors(FileInterceptor('file', statementUpload))
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Import a statement with the given columns (lines already imported are not added again), then match what matches beyond doubt' })
+  @ApiOperation({ summary: 'Import a statement with the given columns (lines already imported are not added again), then match what matches beyond doubt and run the bank rules' })
   async import(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @UploadedFile() file: Express.Multer.File | undefined, @Body() dto: StatementImportDto) {
     const companyId = requireCompanyId(user);
     const result = await this.banks.import(user, companyId, id, file, { sheet: dto.sheet, headerRow: dto.headerRow, mapping: parseMapping(dto.mapping), dateOrder: dto.dateOrder });
-    const { matched } = result.imported ? await this.reconciliation.autoMatch(user, companyId, id) : { matched: 0 };
-    return { ...result, autoMatched: matched };
+    if (!result.imported) return { ...result, autoMatched: 0, rules: null };
+    const { matched, rules } = await this.rules.autoReconcile(user, companyId, id);
+    return { ...result, autoMatched: matched, rules };
   }
 
   @RequirePermission('accounting:bank')

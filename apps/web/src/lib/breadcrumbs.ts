@@ -384,6 +384,16 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => "Match the bank's statement to the books.",
   },
   {
+    path: '/accounting/banking/rules',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Bank accounts', href: '/accounting/banking' }, { label: 'Bank rules' }],
+    subtitle: () => 'Record bank-only lines as journals, or set lines aside, by their words.',
+  },
+  {
+    path: '/accounting/reports/bank-clearance',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Bank clearance summary' }],
+    subtitle: () => 'Postings on a bank account and when the bank cleared them.',
+  },
+  {
     path: '/accounting/gst',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup' }],
     subtitle: () => 'GSTINs, rates, HSN codes and tax rules.',

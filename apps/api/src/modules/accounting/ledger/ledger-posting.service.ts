@@ -45,6 +45,9 @@ const ZERO = new Prisma.Decimal(0);
 
 /** Accounts whose lines must say which shop (branch) they belong to. */
 const SHOP_REQUIRED_TYPES = new Set<GlAccountType>([GlAccountType.STOCK, GlAccountType.RECEIVABLE, GlAccountType.PAYABLE, GlAccountType.TAX]);
+/** Whether a line on the account must say which shop: income, expense, stock, receivable, payable and tax accounts. */
+export const accountNeedsShop = (account: { rootType: GlRootType; accountType: GlAccountType | null }) =>
+  account.rootType === GlRootType.INCOME || account.rootType === GlRootType.EXPENSE || (account.accountType !== null && SHOP_REQUIRED_TYPES.has(account.accountType));
 /** Accounts whose lines must name the customer or supplier, for the party sub-ledger. */
 const PARTY_REQUIRED_TYPES = new Map<GlAccountType, GlPartyType>([
   [GlAccountType.RECEIVABLE, GlPartyType.CUSTOMER],
@@ -263,11 +266,7 @@ export class LedgerPostingService {
       if (account.isGroup) throw new BadRequestException(`${at}: ${label} is a group; post to an account under it`);
       if (!account.isActive) throw new BadRequestException(`${at}: ${label} is inactive`);
       if (account.isFrozen) throw new BadRequestException(`${at}: ${label} is frozen`);
-      const needsShop =
-        account.rootType === GlRootType.INCOME ||
-        account.rootType === GlRootType.EXPENSE ||
-        (account.accountType !== null && SHOP_REQUIRED_TYPES.has(account.accountType));
-      if (needsShop && !line.shopId) throw new BadRequestException(`${at}: ${label} needs a shop`);
+      if (accountNeedsShop(account) && !line.shopId) throw new BadRequestException(`${at}: ${label} needs a shop`);
       const party = account.accountType ? PARTY_REQUIRED_TYPES.get(account.accountType) : undefined;
       if (party && line.partyType !== party) {
         throw new BadRequestException(`${at}: ${label} needs a ${party.toLowerCase()}`);

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { toast } from 'sonner';
 import { BankReconciliationPage } from './BankReconciliationPage';
 
 const render = () =>
@@ -78,6 +79,7 @@ const reconciled = [
     status: 'RECONCILED',
     matched: '12500.50',
     remaining: '0.00',
+    rule: { id: 'r-1', name: 'Supplier NEFT' },
     matches: [
       {
         id: 'm1',
@@ -95,7 +97,8 @@ const suggestions = [
 ];
 const cleared = [{ id: 'c1', clearedOn: '2026-10-31T00:00:00.000Z', amount: '7500.00', posting: posting({ id: 'g-old', side: 'IN', amount: '7500.00', postingDate: '2026-10-28T00:00:00.000Z', reference: 'RCPT-0001' }) }];
 
-vi.mock('@/hooks/accounting/use-banking', () => ({
+vi.mock('@/hooks/accounting/use-banking', async (importOriginal) => ({
+  describeRules: (await importOriginal<typeof import('@/hooks/accounting/use-banking')>()).describeRules,
   useBankAccounts: () => ({ data: [account], isLoading: false }),
   useReconciliationStatement: (...args: unknown[]) => {
     statementHook(...args);
@@ -162,8 +165,10 @@ describe('BankReconciliationPage', () => {
     fireEvent.change(screen.getByLabelText('Statement on'), { target: { value: '2026-11-10' } });
     expect(statementHook).toHaveBeenCalledWith('b-hdfc', '2026-11-10');
 
+    mutates.autoMatch.mockImplementation((_input, { onSuccess }) => onSuccess({ matched: 1, rules: { journals: 2, ignored: 1, needsApproval: 0, skipped: 1, failed: 0 } }));
     fireEvent.click(screen.getByRole('button', { name: 'Match automatically' }));
     expect(mutates.autoMatch).toHaveBeenCalledWith({ accountId: 'b-hdfc' }, expect.anything());
+    expect(toast.success).toHaveBeenCalledWith('1 line matched; 2 recorded as journals by rules; 1 set aside by rules; 1 left for you (the books may already hold it)');
   });
 
   it('matches a line to several postings that come to what is left of it', () => {
@@ -207,6 +212,7 @@ describe('BankReconciliationPage', () => {
     const row = lineRow('l-neft');
     expect(row).toHaveTextContent('NEFT DR-SUPPLIER LTD');
     expect(row).toHaveTextContent('1 posting, matched automatically');
+    expect(row).toHaveTextContent('by the rule “Supplier NEFT”');
     fireEvent.click(within(row).getByRole('button', { name: 'Details' }));
     const matches = screen.getByTestId('line-matches');
     expect(matches).toHaveTextContent('Journal JV-2026-27-00001');

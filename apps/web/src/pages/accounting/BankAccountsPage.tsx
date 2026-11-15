@@ -14,6 +14,7 @@ import {
   type StatementField,
   type StatementMapping,
   type StatementPreview,
+  describeRules,
   useBankAccounts,
   useBankTransactions,
   useCreateBankAccount,
@@ -276,8 +277,9 @@ function ImportStatement({ account }: { account: BankAccount }) {
       { accountId: account.id, file, sheet: read.sheet, headerRow, mapping, dateOrder },
       {
         onSuccess: (r) => {
+          const rules = describeRules(r.rules);
           toast.success(
-            `${r.imported} transaction${r.imported === 1 ? '' : 's'} imported${r.duplicates ? `; ${r.duplicates} were already there` : ''}${r.autoMatched ? `; ${r.autoMatched} matched to the books` : ''}`,
+            `${r.imported} transaction${r.imported === 1 ? '' : 's'} imported${r.duplicates ? `; ${r.duplicates} were already there` : ''}${r.autoMatched ? `; ${r.autoMatched} matched to the books` : ''}${rules ? `; ${rules}` : ''}`,
           );
           setFile(null);
           setRead(null);

@@ -161,6 +161,14 @@ export function AccountingHomePage() {
                 <p className="font-semibold">Bank reconciliation</p>
                 <p className="text-sm text-muted-foreground">Match statements to the books; reconciliation statement</p>
               </Link>
+              <Link to="/accounting/banking/rules" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Bank rules</p>
+                <p className="text-sm text-muted-foreground">Record charges and interest as journals, or set lines aside, by their words</p>
+              </Link>
+              <Link to="/accounting/reports/bank-clearance" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Bank clearance summary</p>
+                <p className="text-sm text-muted-foreground">Postings on a bank account and when the bank cleared them</p>
+              </Link>
               <Link to="/accounting/gst" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                 <p className="font-semibold">GST setup</p>
                 <p className="text-sm text-muted-foreground">GSTINs, rates and HSN codes, tax rules</p>

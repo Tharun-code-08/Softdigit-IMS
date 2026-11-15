@@ -55,6 +55,9 @@ import { BankAccountsController } from './banking/bank-accounts.controller';
 import { BankAccountsService } from './banking/bank-accounts.service';
 import { BankReconciliationController } from './banking/bank-reconciliation.controller';
 import { BankReconciliationService } from './banking/bank-reconciliation.service';
+import { BANK_AUTO_MATCH_QUEUE, BankAutoMatchProcessor, BankAutoMatchScheduler } from './banking/bank-auto-match.jobs';
+import { BankRulesController } from './banking/bank-rules.controller';
+import { BankRulesService } from './banking/bank-rules.service';
 
 /**
  * Accounting: chart of accounts, journals, the general ledger and financial
@@ -73,6 +76,7 @@ import { BankReconciliationService } from './banking/bank-reconciliation.service
     GspModule,
     BullModule.registerQueue({ name: LEDGER_HEALTH_QUEUE }),
     BullModule.registerQueue({ name: EINVOICE_QUEUE }),
+    BullModule.registerQueue({ name: BANK_AUTO_MATCH_QUEUE }),
   ],
   controllers: [
     AccountingController,
@@ -92,6 +96,7 @@ import { BankReconciliationService } from './banking/bank-reconciliation.service
     EinvoicesController,
     BankAccountsController,
     BankReconciliationController,
+    BankRulesController,
   ],
   providers: [
     PaymentEntryService,
@@ -106,6 +111,9 @@ import { BankReconciliationService } from './banking/bank-reconciliation.service
     EinvoiceService,
     BankAccountsService,
     BankReconciliationService,
+    BankRulesService,
+    BankAutoMatchScheduler,
+    BankAutoMatchProcessor,
     EinvoiceRequestedConsumer,
     EinvoiceProcessor,
     PaymentEntryApprovalHandler,
