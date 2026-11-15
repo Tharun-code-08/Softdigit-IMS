@@ -229,6 +229,15 @@ describe('AllExceptionsFilter', () => {
     expect((filter as any).logger.error).not.toHaveBeenCalled();
   });
 
+  it('maps a write conflict the driver adapter reports at commit to 409 TRANSACTION_CONFLICT without logging it', () => {
+    const err = Object.assign(new Error('TransactionWriteConflict'), { name: 'DriverAdapterError', cause: { kind: 'TransactionWriteConflict' } });
+    const { host, status, json } = fakeHost();
+    filter.catch(err, host);
+    expect(status).toHaveBeenCalledWith(409);
+    expect(json.mock.calls[0][0].error.code).toBe('TRANSACTION_CONFLICT');
+    expect((filter as any).logger.error).not.toHaveBeenCalled();
+  });
+
   it('logs HttpExceptions with a 5xx status', () => {
     const { host } = fakeHost();
     filter.catch(new ServiceUnavailableException('down'), host);
