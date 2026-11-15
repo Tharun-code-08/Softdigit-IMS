@@ -44,6 +44,7 @@ import {
   type EwayTransportMode,
 } from '@/hooks/use-eway-bills';
 import { localDateString } from '@/lib/local-date';
+import { EwayBillPortalActions } from '@/components/eway-bills/EwayBillPortalActions';
 
 const TABS: { key: EwayBillStatus | 'ALL'; label: string }[] = [
   { key: 'ALL', label: 'All' },
@@ -576,6 +577,7 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
             <div className="flex flex-1 flex-col gap-4 py-4">
               <dl className="space-y-3 text-sm">
                 <DetailRow label="Status" value={<StatusBadge status={active.status} />} />
+                {active.provider ? <DetailRow label="Generated through" value={active.provider === 'MOCK' ? 'Mock GST portal (test)' : active.provider} /> : null}
                 <DetailRow label="Consignor" value={active.fromName} />
                 <DetailRow label="Consignee" value={active.toName} />
                 {active.toGstin && <DetailRow label="Consignee GSTIN" value={active.toGstin} />}
@@ -595,10 +597,12 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
                 )}
               </dl>
 
+              <EwayBillPortalActions bill={active} onDone={() => setActive(null)} />
+
               {active.status === 'DRAFT' && (
                 <div className="space-y-3 rounded-lg border border-border p-3">
                   <p className="text-xs text-muted-foreground">
-                    Generate this e-way bill on{' '}
+                    {active.portal?.enabled ? 'Or, if the GST portal cannot be reached, generate it on ' : 'Generate this e-way bill on '}
                     <a
                       href="https://ewaybillgst.gov.in"
                       target="_blank"
@@ -646,6 +650,8 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
                     <Download className="mr-2 h-4 w-4" />
                     Download PDF
                   </Button>
+                  {/* One generated through the GST portal is changed and cancelled there (above). */}
+                  {!active.provider && (<>
                   <Textarea
                     placeholder="Reason for cancellation…"
                     value={cancelReason}
@@ -661,6 +667,7 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
                     <XCircle className="mr-2 h-4 w-4" />
                     Cancel e-way bill
                   </Button>
+                  </>)}
                 </div>
               )}
             </div>

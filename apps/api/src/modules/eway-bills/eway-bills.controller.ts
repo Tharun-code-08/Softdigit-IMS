@@ -19,6 +19,7 @@ import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { RequirePermission } from '@/common/decorators/require-permission.decorator';
 import type { RequestUser } from '@/common/types/request-user';
 import { EwayBillsService } from './eway-bills.service';
+import { EwayBillPortalService } from './eway-bill-portal.service';
 import {
   CreateEwayBillDto,
   UpdateEwayBillDto,
@@ -26,6 +27,8 @@ import {
   CancelEwayBillDto,
   RecordEwayBillNumberDto,
   EwayBillFilterDto,
+  PortalCancelEwayBillDto,
+  UpdateEwayVehicleDto,
 } from './dto/eway-bill.dto';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 
@@ -36,12 +39,17 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 @RequirePermission('shop:read')
 @ApiBearerAuth()
 export class EwayBillsController {
-  constructor(private readonly service: EwayBillsService) {}
+  constructor(
+    private readonly service: EwayBillsService,
+    private readonly portal: EwayBillPortalService,
+  ) {}
 
   @Get()
-  @ApiOperation({ summary: 'List e-way bills for the current shop/company' })
-  list(@Query() filter: EwayBillFilterDto, @CurrentUser() user: RequestUser) {
-    return this.service.list(user, filter);
+  @ApiOperation({ summary: "List e-way bills for the current shop/company, each with whether its shop's GSTIN generates them through the GST portal" })
+  async list(@Query() filter: EwayBillFilterDto, @CurrentUser() user: RequestUser) {
+    const bills = await this.service.list(user, filter);
+    const portal = await this.portal.statusForShops(bills.map((b) => b.shopId));
+    return bills.map((b) => ({ ...b, portal: portal.get(b.shopId) ?? null }));
   }
 
   @Get('stats/summary')
@@ -66,8 +74,10 @@ export class EwayBillsController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get a single e-way bill' })
-  get(@Param('id') id: string, @CurrentUser() user: RequestUser) {
-    return this.service.get(user, id);
+  async get(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    const bill = await this.service.get(user, id);
+    const portal = await this.portal.statusForShops([bill.shopId]);
+    return { ...bill, portal: portal.get(bill.shopId) ?? null };
   }
 
   @Post()
@@ -119,5 +129,28 @@ export class EwayBillsController {
     @CurrentUser() user: RequestUser,
   ) {
     return this.service.cancel(user, id, dto.reason);
+  }
+
+  @Post(':id/portal/generate')
+  @RequirePermission('shop:write')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "Generate a draft on the GST portal through the shop GSTIN's provider" })
+  generateOnPortal(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.portal.generate(user, id);
+  }
+
+  @Post(':id/portal/cancel')
+  @RequirePermission('shop:write')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Cancel an e-way bill generated through the GST portal, there (within 24 hours)' })
+  cancelOnPortal(@Param('id') id: string, @Body() dto: PortalCancelEwayBillDto, @CurrentUser() user: RequestUser) {
+    return this.portal.cancel(user, id, dto);
+  }
+
+  @Patch(':id/portal/vehicle')
+  @RequirePermission('shop:write')
+  @ApiOperation({ summary: 'Change the vehicle (Part B) of an e-way bill generated through the GST portal' })
+  updateVehicle(@Param('id') id: string, @Body() dto: UpdateEwayVehicleDto, @CurrentUser() user: RequestUser) {
+    return this.portal.updateVehicle(user, id, dto);
   }
 }

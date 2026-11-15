@@ -119,6 +119,13 @@ export class GstPortalController {
   }
 
   @RequirePermission('accounting:tax')
+  @Patch('registrations/:id/ewaybills')
+  @ApiOperation({ summary: 'Generate e-way bills through the provider (once the credentials verify), or stop' })
+  setEwaybills(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: EinvoicingDto) {
+    return this.portal.setEwaybills(user, requireCompanyId(user), id, dto.enabled);
+  }
+
+  @RequirePermission('accounting:tax')
   @Patch('registrations/:id/einvoicing')
   @ApiOperation({ summary: 'Switch e-invoicing on (once the credentials verify and the seller details are complete) or off' })
   setEinvoicing(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: EinvoicingDto) {

@@ -27,6 +27,8 @@ export type EinvoiceSource = {
 };
 
 const PIN = /^[1-9]\d{5}$/;
+/** The IRP's document numbers: up to 16 letters, digits, "/" or "-", not starting with 0, "/" or "-". */
+const DOCUMENT_NUMBER = /^[A-Za-z1-9][A-Za-z0-9/-]{0,15}$/;
 const TYPE = { INVOICE: 'INV', DEBIT_NOTE: 'DBN', CREDIT_NOTE: 'CRN' } as const;
 
 /**
@@ -47,6 +49,7 @@ export function buildEinvoicePayload(src: EinvoiceSource): { payload: EinvoicePa
   if (!b.street?.trim()) problems.push(`${b.name} has no street address.`);
   if (!b.city?.trim()) problems.push(`${b.name} has no city.`);
   if (!PIN.test(b.pincode?.trim() ?? '')) problems.push(`${b.name} has no valid PIN code.`);
+  if (!DOCUMENT_NUMBER.test(src.number)) problems.push(`The document number ${src.number} is not one the portal takes (up to 16 letters, digits, "/" or "-", not starting with 0, "/" or "-").`);
   if (!src.lines.length) problems.push('The document has no lines.');
   const missingHsn = src.lines.filter((l) => !l.hsn).length;
   if (missingHsn) problems.push(`${missingHsn} line${missingHsn === 1 ? ' has' : 's have'} no HSN code.`);

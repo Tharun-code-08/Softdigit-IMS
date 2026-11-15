@@ -3001,6 +3001,8 @@ model EwayBill {
   totalValue   Decimal @default(0) @map("total_value") @db.Decimal(14, 2)
 
   // EWB lifecycle
+  /// The GST portal provider it was generated through (MOCK marks a test bill); null when its number was typed in.
+  provider     String?
   validUpto    DateTime? @map("valid_upto") @db.Timestamptz(6)
   generatedAt  DateTime? @map("generated_at") @db.Timestamptz(6)
   cancelledAt  DateTime? @map("cancelled_at") @db.Timestamptz(6)
@@ -6970,6 +6972,8 @@ model GstRegistration {
   gspVerifiedAt    DateTime? @map("gsp_verified_at") @db.Timestamptz(6)
   /// B2B invoices and notes issued under this GSTIN get an IRN (only once the credentials verify).
   einvoiceEnabled  Boolean   @default(false) @map("einvoice_enabled")
+  /// E-way bills dispatched under this GSTIN are generated through the provider (only once the credentials verify).
+  ewaybillEnabled  Boolean   @default(false) @map("ewaybill_enabled")
   isDefault        Boolean  @default(false) @map("is_default")
   isActive         Boolean  @default(true) @map("is_active")
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)

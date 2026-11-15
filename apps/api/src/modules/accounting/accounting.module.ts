@@ -2,7 +2,6 @@ import { BullModule } from '@nestjs/bullmq';
 import { Module, OnModuleInit } from '@nestjs/common';
 import { EventBus } from '../../common/event-platform/event-bus';
 import { PrismaModule } from '../../prisma/prisma.module';
-import { SecretVaultModule } from '../secret-vault/secret-vault.module';
 import { AuditModule } from '../audit/audit.module';
 import { ApprovalsModule } from '../approvals/approvals.module';
 import { ApprovalHandlerRegistry } from '../approvals/services/approval-handler.registry';
@@ -51,9 +50,7 @@ import { TermsService } from './terms/terms.service';
 import { EINVOICE_QUEUE, EinvoiceProcessor, EinvoiceRequestedConsumer } from './gsp/einvoice.jobs';
 import { EinvoiceService } from './gsp/einvoice.service';
 import { EinvoicesController, GstPortalController } from './gsp/gst-portal.controller';
-import { GstPortalService } from './gsp/gst-portal.service';
-import { GspProviderRegistry } from './gsp/gsp-providers';
-import { MockGstPortalProvider } from './gsp/mock-gst-portal.provider';
+import { GspModule } from './gsp/gsp.module';
 
 /**
  * Accounting: chart of accounts, journals, the general ledger and financial
@@ -69,7 +66,7 @@ import { MockGstPortalProvider } from './gsp/mock-gst-portal.provider';
     StatementsModule,
     InvoicesModule,
     AccountingPostingModule,
-    SecretVaultModule,
+    GspModule,
     BullModule.registerQueue({ name: LEDGER_HEALTH_QUEUE }),
     BullModule.registerQueue({ name: EINVOICE_QUEUE }),
   ],
@@ -100,9 +97,6 @@ import { MockGstPortalProvider } from './gsp/mock-gst-portal.provider';
     TaxResolverService,
     TdsService,
     GstRegistersService,
-    MockGstPortalProvider,
-    GspProviderRegistry,
-    GstPortalService,
     EinvoiceService,
     EinvoiceRequestedConsumer,
     EinvoiceProcessor,

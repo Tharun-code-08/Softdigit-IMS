@@ -166,7 +166,7 @@ export class EwayBillsService {
       },
       include: {
         customer: true,
-        shop: true,
+        shop: { include: { gstRegistration: { select: { gstin: true, stateCode: true, address: true, location: true, pincode: true } } } },
         items: { orderBy: { lineNo: 'asc' } },
         salesOrder: { select: { totalCgst: true, totalSgst: true, totalIgst: true, totalCess: true } },
       },
@@ -208,10 +208,13 @@ export class EwayBillsService {
         documentType: EwayDocumentType.TAX_INVOICE,
         documentNumber: invoice.invoiceNumber,
         documentDate: invoice.invoiceDate,
-        fromGstin: invoice.shop.taxId ?? null,
+        // Dispatched from the shop, under its GSTIN, in its registration's city and PIN code.
+        fromGstin: invoice.shop.gstRegistration?.gstin ?? invoice.shop.taxId ?? null,
         fromStateCode: shopGstStateCode(invoice.shop),
         fromName: invoice.shop.shopName,
-        fromAddress1: invoice.shop.address ?? null,
+        fromAddress1: invoice.shop.address || invoice.shop.gstRegistration?.address || null,
+        fromPlace: invoice.shop.gstRegistration?.location ?? null,
+        fromPincode: invoice.shop.gstRegistration?.pincode ?? null,
         toGstin: invoice.customer.taxId ?? null,
         toName: invoice.customer.customerName,
         toAddress1: invoice.customer.street ?? null,
@@ -356,6 +359,10 @@ export class EwayBillsService {
     const bill = await this.get(user, id);
     if (bill.status === EwayBillStatus.CANCELLED) {
       throw new BadRequestException('E-way bill is already cancelled');
+    }
+    // One generated through the GST portal is cancelled there, or the portal would still hold it live.
+    if (bill.status === EwayBillStatus.GENERATED && bill.provider) {
+      throw new BadRequestException('This e-way bill was generated through the GST portal: cancel it there (within 24 hours)');
     }
     return this.prisma.ewayBill.update({
       where: { id },

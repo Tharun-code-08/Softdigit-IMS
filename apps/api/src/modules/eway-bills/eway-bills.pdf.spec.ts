@@ -27,4 +27,10 @@ describe('generateEwayBillHtml', () => {
     expect(html).toContain('Sharma &amp; Sons');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
   });
+
+  it('marks a bill generated on the mock GST portal as a test', () => {
+    const base = { ewayBillNumber: '123456789012', documentNumber: 'INV-1', documentDate: '2026-10-01', supplyType: 'OUTWARD', documentType: 'TAX_INVOICE', fromName: 'A', toName: 'B', taxableValue: 100, cgstValue: 0, sgstValue: 0, igstValue: 18, cessValue: 0, totalValue: 118, items: [] };
+    expect(generateEwayBillHtml({ ...base, status: 'GENERATED', provider: 'MOCK' })).toContain('generated on the mock GST portal: not a valid e-way bill');
+    expect(generateEwayBillHtml({ ...base, status: 'GENERATED', provider: null })).toContain('as issued by the GST e-way bill portal');
+  });
 });

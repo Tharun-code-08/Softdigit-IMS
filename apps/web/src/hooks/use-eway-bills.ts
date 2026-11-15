@@ -43,7 +43,33 @@ export type EwayBill = {
   remarks?: string | null;
   createdAt: string;
   invoice?: { invoiceNumber: string } | null;
+  /** The GST portal provider it was generated through (MOCK: a test bill); null when its number was typed in. */
+  provider?: string | null;
+  /** Whether its shop's GSTIN generates e-way bills through the GST portal. */
+  portal?: EwayPortalStatus | null;
 };
+
+export type EwayPortalStatus = { enabled: boolean; gstin: string | null; provider: string | null; testOnly: boolean };
+
+/** The e-way bill system's reasons for cancelling a bill, and for changing its vehicle. */
+export const EWB_CANCEL_REASONS = [
+  { value: 'DATA_ENTRY_MISTAKE', label: 'Data entry mistake' },
+  { value: 'DUPLICATE', label: 'Duplicate' },
+  { value: 'ORDER_CANCELLED', label: 'Order cancelled' },
+  { value: 'OTHERS', label: 'Other' },
+] as const;
+export type EwbCancelReason = (typeof EWB_CANCEL_REASONS)[number]['value'];
+export const EWB_VEHICLE_REASONS = [
+  { value: 'BREAKDOWN', label: 'Breakdown' },
+  { value: 'TRANSHIPMENT', label: 'Transhipment' },
+  { value: 'FIRST_TIME', label: 'First time (Part B)' },
+  { value: 'OTHERS', label: 'Other' },
+] as const;
+export type EwbVehicleReason = (typeof EWB_VEHICLE_REASONS)[number]['value'];
+
+/** The portal cancels an e-way bill within 24 hours of its generation. */
+export const canCancelOnPortal = (bill: Pick<EwayBill, 'status' | 'provider' | 'generatedAt'>, now = Date.now()) =>
+  bill.status === 'GENERATED' && Boolean(bill.provider) && Boolean(bill.generatedAt) && now - new Date(bill.generatedAt!).getTime() <= 24 * 60 * 60 * 1000;
 
 export type EwayBillStats = { draft: number; generated: number; cancelled: number; expired: number };
 
@@ -158,6 +184,42 @@ export function useCancelEwayBill() {
   return useMutation({
     mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
       const res = await api.post(`/eway-bills/${id}/cancel`, { reason });
+      return res.data.data as EwayBill;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
+  });
+}
+
+/** Generates a draft on the GST portal through its shop GSTIN's provider. */
+export function useGenerateEwayBillOnPortal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const res = await api.post(`/eway-bills/${id}/portal/generate`, {});
+      return res.data.data as EwayBill;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
+  });
+}
+
+/** Cancels a bill generated through the GST portal, there. */
+export function useCancelEwayBillOnPortal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, reason, remark }: { id: string; reason: EwbCancelReason; remark: string }) => {
+      const res = await api.post(`/eway-bills/${id}/portal/cancel`, { reason, remark });
+      return res.data.data as EwayBill;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
+  });
+}
+
+/** Changes the vehicle (Part B) of a bill generated through the GST portal. */
+export function useUpdateEwayBillVehicle() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ...input }: { id: string; vehicleNumber: string; fromPlace: string; fromStateCode: string; reason: EwbVehicleReason; remark: string }) => {
+      const res = await api.patch(`/eway-bills/${id}/portal/vehicle`, input);
       return res.data.data as EwayBill;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),

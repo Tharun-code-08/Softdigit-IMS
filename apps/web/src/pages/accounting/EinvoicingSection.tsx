@@ -19,6 +19,7 @@ import {
   useRemoveGspCredentials,
   useSaveGspCredentials,
   useSetEinvoicing,
+  useSetEwaybills,
   useVerifyGspCredentials,
 } from '@/hooks/accounting/use-gst-portal';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -45,10 +46,11 @@ export function EinvoicingSection({ canEdit }: { canEdit: boolean }) {
     <section className={section} aria-labelledby="einvoicing-heading">
       <div>
         <h2 id="einvoicing-heading" className="font-semibold">
-          E-invoicing
+          GST portal: e-invoices and e-way bills
         </h2>
         <p className="text-sm text-muted-foreground">
           B2B invoices, debit notes and credit notes issued under a GSTIN with e-invoicing on get their IRN from the GST portal right after they are saved.
+          With e-way bills on, drafts are generated on the portal from the E-way bills page.
         </p>
       </div>
       {isLoading || !data ? (
@@ -82,6 +84,7 @@ function PortalCard({ registration: r, providers, canEdit }: { registration: Por
   const verify = useVerifyGspCredentials();
   const remove = useRemoveGspCredentials();
   const toggle = useSetEinvoicing();
+  const toggleEwaybills = useSetEwaybills();
   const [address, setAddress] = useState(r.address ?? '');
   const [city, setCity] = useState(r.location ?? '');
   const [pincode, setPincode] = useState(r.pincode ?? '');
@@ -112,6 +115,11 @@ function PortalCard({ registration: r, providers, canEdit }: { registration: Por
     if (!window.confirm(`Forget the GST portal credentials of ${r.gstin}? E-invoicing switches off.`)) return;
     remove.mutate(r.id, { onSuccess: () => toast.success(`${r.gstin}: credentials removed`), onError: fail('Could not remove the credentials') });
   };
+  const onToggleEwaybills = (enabled: boolean) =>
+    toggleEwaybills.mutate(
+      { registrationId: r.id, enabled },
+      { onSuccess: () => toast.success(`${r.gstin}: e-way bills on the portal ${enabled ? 'on' : 'off'}`), onError: fail('Could not change e-way bills') },
+    );
   const onToggle = (enabled: boolean) =>
     toggle.mutate({ registrationId: r.id, enabled }, { onSuccess: () => toast.success(`${r.gstin}: e-invoicing ${enabled ? 'on' : 'off'}`), onError: fail('Could not change e-invoicing') });
 
@@ -128,6 +136,9 @@ function PortalCard({ registration: r, providers, canEdit }: { registration: Por
         >
           E-invoicing {r.einvoiceEnabled ? 'on' : 'off'}
         </span>
+        {r.ewaybillEnabled ? (
+          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300">E-way bills on</span>
+        ) : null}
         {r.providerTestOnly ? (
           <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">Test IRNs only</span>
         ) : null}
@@ -233,6 +244,18 @@ function PortalCard({ registration: r, providers, canEdit }: { registration: Por
             onChange={(e) => onToggle(e.target.checked)}
           />
           Get an IRN for B2B invoices, debit notes and credit notes issued under {r.gstin}
+        </label>
+      ) : null}
+      {canEdit ? (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            aria-label={`E-way bills for ${r.gstin}`}
+            checked={r.ewaybillEnabled}
+            disabled={toggleEwaybills.isPending || (!r.ewaybillEnabled && r.ewaybillMissing.length > 0)}
+            onChange={(e) => onToggleEwaybills(e.target.checked)}
+          />
+          Generate e-way bills dispatched under {r.gstin} on the GST portal
         </label>
       ) : null}
     </div>

@@ -132,6 +132,8 @@ describe('buildEinvoicePayload', () => {
       '2 lines have no HSN code.',
     ]);
     expect(buildEinvoicePayload(source({ lines: [] })).problems).toEqual(['The document has no lines.']);
+    expect(buildEinvoicePayload(source({ number: '0001/26' })).problems).toEqual(['The document number 0001/26 is not one the portal takes (up to 16 letters, digits, "/" or "-", not starting with 0, "/" or "-").']);
+    expect(buildEinvoicePayload(source({ number: 'INV/2026-27/00001' })).problems).toHaveLength(1);
   });
 
   it('writes dates as the portal does', () => {
