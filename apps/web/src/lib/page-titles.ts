@@ -118,6 +118,7 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/accounting/reports/party-ledger': { page: 'Party Ledger', module: 'Accounting' },
   '/accounting/modes-of-payment': { page: 'Modes of Payment', module: 'Accounting' },
   '/accounting/opening-balances': { page: 'Opening Balances', module: 'Accounting' },
+  '/accounting/opening-invoices': { page: 'Opening Invoices', module: 'Accounting' },
   '/payments/new': { page: 'New Payment', module: 'Sales & Finance' },
   '/eway-bills': { page: 'E-way bill', module: 'Sales & Finance' },
   '/eway-bills/new': { page: 'New E-way bill', module: 'Sales & Finance' },

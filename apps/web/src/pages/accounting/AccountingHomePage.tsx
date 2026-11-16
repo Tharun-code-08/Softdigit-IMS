@@ -116,6 +116,12 @@ export function AccountingHomePage() {
                 <p className="text-sm text-muted-foreground">Rent, provisions and other journals made again on a schedule</p>
               </Link>
               {status.books === 'ACTIVE' ? (
+                <Link to="/accounting/opening-invoices" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                  <p className="font-semibold">Opening invoices and bills</p>
+                  <p className="text-sm text-muted-foreground">What was owed when the books started, from the previous system</p>
+                </Link>
+              ) : null}
+              {status.books === 'ACTIVE' ? (
                 <Link to="/accounting/payment-entries" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                   <p className="font-semibold">Payment entries</p>
                   <p className="text-sm text-muted-foreground">Money received and paid, advances and allocations</p>

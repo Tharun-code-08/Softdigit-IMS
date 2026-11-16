@@ -288,6 +288,11 @@ export function OpeningBalancesPage() {
   return (
     <div className="space-y-5">
       <PageHeader title="Opening balances" description={`Proposed from your open documents and stock as at ${formatDate(proposal.asOf)}`}>
+        {proposal.books === 'ACTIVE' ? (
+          <Button variant="outline" asChild>
+            <Link to="/accounting/opening-invoices">Invoices and bills from the previous system</Link>
+          </Button>
+        ) : null}
         <Button variant="outline" asChild>
           <Link to="/accounting">Back to accounting</Link>
         </Button>

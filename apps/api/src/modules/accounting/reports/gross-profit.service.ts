@@ -80,6 +80,8 @@ export class GrossProfitService {
         ...(shopId ? { shopId } : {}),
         kind: { in: [InvoiceKind.INVOICE, InvoiceKind.DEBIT_NOTE] },
         status: { notIn: [InvoiceStatus.VOID, InvoiceStatus.DRAFT] },
+        // Balances taken on from a previous system, not sales made here.
+        isOpening: false,
         invoiceDate: { gte: from, lte: to },
       },
       select: {

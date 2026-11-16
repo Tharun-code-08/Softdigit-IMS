@@ -193,7 +193,7 @@ export class GstRegistersService {
     if (!shopIds.length) return [];
     const range = { gte: new Date(`${period.from}T00:00:00.000Z`), lte: new Date(`${period.to}T00:00:00.000Z`) };
     const [invoices, credits] = await Promise.all([
-      this.prisma.invoiceHeader.findMany({ where: { shopId: { in: shopIds }, invoiceDate: range, status: { not: InvoiceStatus.DRAFT } }, select: { invoiceNumber: true, kind: true, status: true }, take: MAX_ROWS * 2 }),
+      this.prisma.invoiceHeader.findMany({ where: { shopId: { in: shopIds }, invoiceDate: range, status: { not: InvoiceStatus.DRAFT }, isOpening: false }, select: { invoiceNumber: true, kind: true, status: true }, take: MAX_ROWS * 2 }),
       this.prisma.creditNote.findMany({ where: { shopId: { in: shopIds }, creditDate: range, status: { not: CreditNoteStatus.DRAFT } }, select: { creditNumber: true, status: true }, take: MAX_ROWS * 2 }),
     ]);
     return [
@@ -212,7 +212,7 @@ export class GstRegistersService {
     const [invoices, credits] = shopIds.length
       ? await Promise.all([
           this.prisma.invoiceHeader.findMany({
-            where: { shopId: { in: shopIds }, invoiceDate: { gte: from, lte: to }, status: { notIn: [InvoiceStatus.VOID, InvoiceStatus.DRAFT] } },
+            where: { shopId: { in: shopIds }, invoiceDate: { gte: from, lte: to }, status: { notIn: [InvoiceStatus.VOID, InvoiceStatus.DRAFT] }, isOpening: false },
             select: {
               id: true,
               invoiceNumber: true,
@@ -340,7 +340,7 @@ export class GstRegistersService {
     const [bills, returns] = shopIds.length
       ? await Promise.all([
           this.prisma.supplierBillHeader.findMany({
-            where: { shopId: { in: shopIds }, billDate: { gte: from, lte: to }, status: { notIn: [SupplierBillStatus.VOID, SupplierBillStatus.DRAFT] } },
+            where: { shopId: { in: shopIds }, billDate: { gte: from, lte: to }, status: { notIn: [SupplierBillStatus.VOID, SupplierBillStatus.DRAFT] }, isOpening: false },
             select: {
               id: true,
               billNumber: true,

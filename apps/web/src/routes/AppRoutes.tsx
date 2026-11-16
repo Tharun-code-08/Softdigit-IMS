@@ -75,6 +75,7 @@ const PartyBalancesPage = lazyPage(() => import('@/pages/accounting/PartyBalance
 const PartyLedgerPage = lazyPage(() => import('@/pages/accounting/PartyLedgerPage'), 'PartyLedgerPage');
 const ModesOfPaymentPage = lazyPage(() => import('@/pages/accounting/ModesOfPaymentPage'), 'ModesOfPaymentPage');
 const OpeningBalancesPage = lazyPage(() => import('@/pages/accounting/OpeningBalancesPage'), 'OpeningBalancesPage');
+const OpeningInvoicesPage = lazyPage(() => import('@/pages/accounting/OpeningInvoicesPage'), 'OpeningInvoicesPage');
 const StatementsPage = lazyPage(() => import('@/pages/StatementsPage'), 'StatementsPage');
 const EnterpriseReportsPage = lazyPage(() => import('@/pages/EnterpriseReportsPage'), 'EnterpriseReportsPage');
 const WorkflowEnginePage = lazyPage(() => import('@/pages/WorkflowEnginePage'), 'WorkflowEnginePage');
@@ -596,6 +597,7 @@ export function AppRoutes() {
           <Route path="/accounting/reports/party-ledger" element={<AccountingPage subscription={subscription}><PartyLedgerPage /></AccountingPage>} />
           <Route path="/accounting/modes-of-payment" element={<AccountingPage subscription={subscription}><ModesOfPaymentPage /></AccountingPage>} />
           <Route path="/accounting/opening-balances" element={<AccountingPage subscription={subscription}><OpeningBalancesPage /></AccountingPage>} />
+          <Route path="/accounting/opening-invoices" element={<AccountingPage subscription={subscription}><OpeningInvoicesPage /></AccountingPage>} />
           <Route path="/reports/enterprise" element={<Protected><TrialFeatureGate subscription={subscription} feature="reports"><EnterpriseReportsPage /></TrialFeatureGate></Protected>} />
           <Route path="/workflow-engine" element={<Protected><AdminOnly><WorkflowEnginePage /></AdminOnly></Protected>} />
           <Route path="/settings" element={<Protected><SettingsPage /></Protected>} />

@@ -209,7 +209,9 @@ export class LedgerRepostService {
       const problem =
         invoice.status === InvoiceStatus.DRAFT || invoice.status === InvoiceStatus.VOID
           ? `it is ${invoice.status.toLowerCase()}`
-          : isForeign(invoice, base)
+          : invoice.isOpening
+            ? 'it is an opening invoice from the previous system, posted against Temporary Opening'
+            : isForeign(invoice, base)
             ? `it is in ${invoice.currency}; foreign-currency documents are not reposted here`
             : invoice.items.some((i) => i.serviceStartDate)
               ? 'its revenue is deferred over a service period'
@@ -263,7 +265,9 @@ export class LedgerRepostService {
       const problem =
         bill.status === SupplierBillStatus.DRAFT || bill.status === SupplierBillStatus.VOID
           ? `it is ${bill.status.toLowerCase()}`
-          : bill.fxRateUsed
+          : bill.isOpening
+            ? 'it is an opening bill from the previous system, posted against Temporary Opening'
+            : bill.fxRateUsed
             ? `it is in ${bill.currency}; foreign-currency documents are not reposted here`
             : bill.items.some((i) => i.serviceStartDate)
               ? 'its expense is deferred over a service period'
