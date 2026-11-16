@@ -31,6 +31,38 @@ const receipt = (amount: number) => ({
 });
 
 describe('DocumentVoucherService', () => {
+  describe('reverseOrMirror', () => {
+    const undo = { shopId: 's1', sourceType: 'SUPPLIER_PAYMENT', sourceId: 'p1', originalEvent: 'POST', event: 'REVERSE', reference: 'PAY-1', lines: receipt(200).lines };
+    const withVouchers = (original: { id: string } | null, reposted: { id: string } | null) => {
+      const ctx = setup({ status: 'ACTIVE' });
+      const tx = { ...ctx.tx, glVoucher: { findUnique: jest.fn().mockResolvedValue(original), findFirst: jest.fn().mockResolvedValue(reposted) } };
+      const ledger = { ...ctx.ledger, reverse: jest.fn().mockResolvedValue({ voucher: { id: 'rev' }, replayed: false }) };
+      return { tx, ledger, service: new DocumentVoucherService(ledger as never) };
+    };
+
+    it('reverses the original voucher when it was never reposted', async () => {
+      const { tx, ledger, service } = withVouchers({ id: 'orig' }, null);
+      expect(await service.reverseOrMirror(tx as never, undo)).toEqual({ voucherId: 'rev', replayed: false });
+      expect(ledger.reverse).toHaveBeenCalledWith(tx, expect.objectContaining({ voucherId: 'orig' }));
+    });
+
+    it('reverses the latest repost that stands, not the original it replaced (8.2b)', async () => {
+      const { tx, ledger, service } = withVouchers({ id: 'orig' }, { id: 'repost-2' });
+      await service.reverseOrMirror(tx as never, undo);
+      expect(tx.glVoucher.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ sourceEvent: { startsWith: 'REPOST:' }, reversesVoucherId: null, reversal: { is: null } }), orderBy: { createdAt: 'desc' } }),
+      );
+      expect(ledger.reverse).toHaveBeenCalledWith(tx, expect.objectContaining({ voucherId: 'repost-2' }));
+    });
+
+    it('posts the mirror of the lines for a document from before the books', async () => {
+      const { tx, ledger, service } = withVouchers(null, null);
+      await service.reverseOrMirror(tx as never, undo);
+      expect(ledger.reverse).not.toHaveBeenCalled();
+      expect(ledger.post).toHaveBeenCalledWith(tx, expect.objectContaining({ sourceEvent: 'REVERSE', lines: [expect.objectContaining({ credit: D(200) }), expect.objectContaining({ debit: D(200) })] }));
+    });
+  });
+
   it('posts nothing while the books are not active', async () => {
     for (const books of [null, { status: 'SETTING_UP' }]) {
       const { tx, ledger, service } = setup(books);

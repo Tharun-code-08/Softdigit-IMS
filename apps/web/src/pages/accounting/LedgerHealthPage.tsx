@@ -2,14 +2,29 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { type LedgerHealthRun, useAccountingStatus, useRunLedgerHealth } from '@/hooks/accounting/use-accounting-status';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
-import { DOCUMENT_LABEL, downloadHealthCsv, issuesOf, useLedgerHealthHistory, useMissingVouchers } from '@/hooks/accounting/use-ledger-health';
+import {
+  DOCUMENT_LABEL,
+  downloadHealthCsv,
+  issuesOf,
+  REPOST_TYPES,
+  type RepostLine,
+  type RepostTarget,
+  type RepostType,
+  useLedgerHealthHistory,
+  useMissingVouchers,
+  useRepost,
+  useRepostHistory,
+  useRepostPreview,
+} from '@/hooks/accounting/use-ledger-health';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day } from './banking-format';
+import { journalSelectClass } from './JournalLinesEditor';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const th = 'py-2 pr-3 font-medium';
@@ -30,6 +45,7 @@ export function LedgerHealthPage() {
   const { data: runs = [], isLoading, isError } = useLedgerHealthHistory(HISTORY);
   const runNow = useRunLedgerHealth();
   const [selected, setSelected] = useState<string | null>(null);
+  const [picked, setPicked] = useState<RepostTarget | null>(null);
   const run = runs.find((r) => r.id === selected) ?? runs[0] ?? null;
 
   const onRun = () =>
@@ -97,7 +113,8 @@ export function LedgerHealthPage() {
 
         <div className="space-y-6">
           {run ? <RunDetail run={run} canReport={canReport} /> : null}
-          <MissingVouchers />
+          <MissingVouchers canRepost={canRun} onPost={setPicked} />
+          <RepostPanel canRepost={canRun} picked={picked} onPicked={setPicked} />
         </div>
       </div>
     </div>
@@ -174,7 +191,7 @@ function RunDetail({ run, canReport }: { run: LedgerHealthRun; canReport: boolea
 }
 
 /** The documents missing a voucher now (not as of a run). */
-function MissingVouchers() {
+function MissingVouchers({ canRepost, onPost }: { canRepost: boolean; onPost: (t: RepostTarget) => void }) {
   const { data = [], isLoading, isError } = useMissingVouchers();
   return (
     <section className={section} aria-labelledby="missing-heading">
@@ -201,6 +218,7 @@ function MissingVouchers() {
                 <th className={th}>Number</th>
                 <th className={th}>Date</th>
                 <th className={cn(th, 'text-right')}>Amount</th>
+                <th className={th} />
               </tr>
             </thead>
             <tbody>
@@ -210,6 +228,13 @@ function MissingVouchers() {
                   <td className={td}>{m.number}</td>
                   <td className={td}>{day(m.date)}</td>
                   <td className={cn(td, 'text-right tabular-nums')}>{formatAmount(m.amount)}</td>
+                  <td className={cn(td, 'text-right')}>
+                    {canRepost && m.documentType !== 'GOODS_RECEIPT' ? (
+                      <Button size="sm" variant="ghost" onClick={() => onPost({ documentType: m.documentType as RepostType, documentId: m.documentId })}>
+                        Post its voucher
+                      </Button>
+                    ) : null}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -219,6 +244,152 @@ function MissingVouchers() {
         <p className="text-sm text-emerald-700 dark:text-emerald-300">None: every posted document dated in the books has its voucher.</p>
       )}
     </section>
+  );
+}
+
+const REPOST_KIND = { POSTED_MISSING: 'Missing voucher posted', REPOSTED: 'Reposted' } as const;
+
+/**
+ * Reposting (8.2b): a document's voucher posted again with the books' current accounts, its old one reversed, both on
+ * the document's date; or a missing voucher posted. A preview first shows what changes.
+ */
+function RepostPanel({ canRepost, picked, onPicked }: { canRepost: boolean; picked: RepostTarget | null; onPicked: (t: RepostTarget | null) => void }) {
+  const [type, setType] = useState<RepostType>('INVOICE');
+  const [number, setNumber] = useState('');
+  const [reason, setReason] = useState('');
+  const { data: preview, isFetching, isError, error } = useRepostPreview(picked);
+  const { data: history = [] } = useRepostHistory();
+  const repost = useRepost();
+  const onRepost = () =>
+    picked &&
+    repost.mutate(
+      { ...picked, reason: reason.trim() },
+      {
+        onSuccess: (done) => {
+          toast.success(`${done.documentNumber}: ${done.kind === 'POSTED_MISSING' ? 'its voucher is posted' : 'reposted'}`);
+          setReason('');
+          onPicked(null);
+        },
+        onError: (e) => toast.error(getApiErrorMessage(e, 'Could not repost it')),
+      },
+    );
+  return (
+    <section className={section} aria-labelledby="repost-heading">
+      <div>
+        <h2 id="repost-heading" className="font-semibold">
+          Repost a document
+        </h2>
+        <p className="text-xs text-muted-foreground">
+          Posts a document's voucher again with the books' accounts as they are now (a mode of payment pointed at another bank, a tax template's accounts changed): the voucher that stands is reversed and a new one posted, both on the document's
+          date. Invoices, receipts, supplier bills and payments, and credit notes, in rupees.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="space-y-1 text-sm">
+          <span className="block text-xs font-medium text-muted-foreground">Document</span>
+          <select aria-label="Document type" className={cn(journalSelectClass, 'w-44')} value={type} onChange={(e) => setType(e.target.value as RepostType)}>
+            {REPOST_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {DOCUMENT_LABEL[t]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className="block text-xs font-medium text-muted-foreground">Number</span>
+          <Input aria-label="Document number" className="w-44" value={number} maxLength={60} placeholder="INV-00042" onChange={(e) => setNumber(e.target.value)} />
+        </label>
+        <Button size="sm" variant="outline" disabled={!number.trim()} onClick={() => onPicked({ documentType: type, number: number.trim() })}>
+          Preview
+        </Button>
+      </div>
+      {!picked ? null : isFetching ? (
+        <p className="text-sm text-muted-foreground">Working it out…</p>
+      ) : isError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {getApiErrorMessage(error, 'Could not find that document')}
+        </p>
+      ) : preview ? (
+        <div className="space-y-3 rounded-lg border border-border/60 p-3" data-testid="repost-preview">
+          <p className="text-sm font-medium">
+            {preview.document.description}, {day(preview.document.date)}
+          </p>
+          <div className="grid gap-3 md:grid-cols-2">
+            <VoucherTable title={preview.kind === 'POSTED_MISSING' ? 'Now: no voucher' : 'Now'} lines={preview.current} testId="repost-current" />
+            <VoucherTable title="Posted afresh" lines={preview.proposed} testId="repost-proposed" />
+          </div>
+          {preview.canRepost ? (
+            canRepost ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Input aria-label="Why it is reposted" className="h-8 w-72 text-sm" placeholder="Why (kept with the repost)" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+                <Button size="sm" disabled={reason.trim().length < 3 || repost.isPending} onClick={onRepost}>
+                  {preview.kind === 'POSTED_MISSING' ? 'Post its voucher' : 'Repost'}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => onPicked(null)}>
+                  Close
+                </Button>
+              </div>
+            ) : null
+          ) : (
+            <p className="text-sm text-muted-foreground" data-testid="repost-problem">
+              It cannot be reposted: {preview.problem}.
+            </p>
+          )}
+        </div>
+      ) : null}
+      {history.length ? (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[36rem] text-xs" data-testid="repost-history">
+            <thead className="text-left text-muted-foreground">
+              <tr>
+                <th className={th}>When</th>
+                <th className={th}>What</th>
+                <th className={th}>Document</th>
+                <th className={th}>Why</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history.map((h) => (
+                <tr key={h.id} className="border-t border-border/60">
+                  <td className={cn(td, 'whitespace-nowrap')}>{when(h.at)}</td>
+                  <td className={td}>{REPOST_KIND[h.kind]}</td>
+                  <td className={td}>
+                    {DOCUMENT_LABEL[h.documentType] ?? h.documentType} {h.documentNumber}, {day(h.documentDate)}
+                  </td>
+                  <td className={td}>{h.reason}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function VoucherTable({ title, lines, testId }: { title: string; lines: RepostLine[]; testId: string }) {
+  return (
+    <div>
+      <p className="text-xs font-medium text-muted-foreground">{title}</p>
+      {lines.length ? (
+        <table className="mt-1 w-full text-xs" data-testid={testId}>
+          <tbody>
+            {lines.map((l, i) => (
+              <tr key={i} className="border-t border-border/60">
+                <td className={td}>
+                  {l.account.code} {l.account.name}
+                  {l.party ? <span className="text-muted-foreground"> · {l.party}</span> : null}
+                </td>
+                <td className={cn(td, 'text-right tabular-nums')}>{Number(l.debit) ? formatAmount(l.debit) : ''}</td>
+                <td className={cn(td, 'text-right tabular-nums')}>{Number(l.credit) ? formatAmount(l.credit) : ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="mt-1 text-xs text-muted-foreground">—</p>
+      )}
+    </div>
   );
 }
 
