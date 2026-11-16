@@ -1,7 +1,17 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
-import { chartTree, useGlAccounts } from '@/hooks/accounting/use-accounting-status';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { describeReferences, useMergeAccounts, useMergeHistory, useMergePreview } from '@/hooks/accounting/use-account-merge';
+import { chartTree, type GlAccount, useGlAccounts } from '@/hooks/accounting/use-accounting-status';
+import { formatAmount } from '@/hooks/accounting/use-journal-entries';
+import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
+import { day } from './banking-format';
+import { journalSelectClass } from './JournalLinesEditor';
 
 const ROOT_LABEL = { ASSET: 'Asset', LIABILITY: 'Liability', EQUITY: 'Equity', INCOME: 'Income', EXPENSE: 'Expense' } as const;
 
@@ -10,14 +20,21 @@ function typeLabel(accountType: string | null): string {
   return accountType.charAt(0) + accountType.slice(1).toLowerCase().replace(/_/g, ' ');
 }
 
-/** The chart of accounts as a tree: groups in bold, accounts indented under them. */
+/** An account that can be merged into another: postable, not one the books post to by themselves, not merged already. */
+const mergeable = (a: GlAccount) => !a.isGroup && !a.templateKey && !a.mergedIntoId;
+
+/** The chart of accounts as a tree: groups in bold, accounts indented under them; an account can be merged into another (8.2c). */
 export function ChartOfAccountsPage() {
+  const canMerge = hasPermission(useAuthStore((s) => s.user), 'accounting:close');
   const { data: accounts, isLoading, isError } = useGlAccounts();
   const rows = useMemo(() => chartTree(accounts ?? []), [accounts]);
+  const byId = useMemo(() => new Map((accounts ?? []).map((a) => [a.id, a])), [accounts]);
+  const [merging, setMerging] = useState<GlAccount | null>(null);
 
   return (
-    <div>
+    <div className="space-y-6">
       <PageHeader title="Chart of accounts" description="Groups hold accounts; postings go to accounts, never to groups" />
+      {merging && accounts ? <MergePanel source={merging} accounts={accounts} onDone={() => setMerging(null)} /> : null}
       {isError ? (
         <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
           Could not load the chart of accounts.
@@ -28,13 +45,14 @@ export function ChartOfAccountsPage() {
         <p className="text-sm text-muted-foreground">The books are not set up yet, so there is no chart of accounts.</p>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border bg-card">
-          <table className="w-full text-sm">
+          <table className="w-full text-sm" data-testid="chart-table">
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
                 <th className="px-4 py-2 font-medium">Code</th>
                 <th className="px-4 py-2 font-medium">Account</th>
                 <th className="px-4 py-2 font-medium">Type</th>
                 <th className="px-4 py-2 font-medium">Root</th>
+                {canMerge ? <th className="px-4 py-2" /> : null}
               </tr>
             </thead>
             <tbody>
@@ -43,18 +61,134 @@ export function ChartOfAccountsPage() {
                   <td className="px-4 py-1.5 font-mono text-xs text-muted-foreground">{account.code}</td>
                   <td className="px-4 py-1.5" style={{ paddingLeft: `${1 + depth * 1.25}rem` }}>
                     <span className={cn(account.isGroup && 'font-semibold')}>{account.name}</span>
-                    {account.isFrozen ? <span className="ml-2 rounded bg-muted px-1.5 text-xs text-muted-foreground">Frozen</span> : null}
-                    {!account.isActive ? <span className="ml-2 rounded bg-muted px-1.5 text-xs text-muted-foreground">Inactive</span> : null}
+                    {account.mergedIntoId ? (
+                      <span className="ml-2 rounded bg-muted px-1.5 text-xs text-muted-foreground">Merged into {byId.get(account.mergedIntoId)?.code ?? 'another account'}</span>
+                    ) : account.isFrozen ? (
+                      <span className="ml-2 rounded bg-muted px-1.5 text-xs text-muted-foreground">Frozen</span>
+                    ) : null}
+                    {!account.isActive && !account.mergedIntoId ? <span className="ml-2 rounded bg-muted px-1.5 text-xs text-muted-foreground">Inactive</span> : null}
                   </td>
                   <td className="px-4 py-1.5 text-muted-foreground">{account.isGroup ? 'Group' : typeLabel(account.accountType)}</td>
                   <td className="px-4 py-1.5 text-muted-foreground">{ROOT_LABEL[account.rootType]}</td>
+                  {canMerge ? (
+                    <td className="px-4 py-1 text-right">
+                      {mergeable(account) ? (
+                        <Button size="sm" variant="ghost" aria-label={`Merge ${account.code} into another account`} onClick={() => setMerging(account)}>
+                          Merge into…
+                        </Button>
+                      ) : null}
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+      <MergeHistory />
     </div>
+  );
+}
+
+function MergePanel({ source, accounts, onDone }: { source: GlAccount; accounts: GlAccount[]; onDone: () => void }) {
+  const targets = accounts.filter((a) => a.id !== source.id && !a.isGroup && a.isActive && !a.isFrozen && !a.mergedIntoId && a.rootType === source.rootType && (a.accountType ?? null) === (source.accountType ?? null));
+  const [targetId, setTargetId] = useState('');
+  const [reason, setReason] = useState('');
+  const { data: preview, isFetching, isError, error } = useMergePreview(source.id, targetId || null);
+  const merge = useMergeAccounts();
+  const onMerge = () =>
+    merge.mutate(
+      { sourceAccountId: source.id, targetAccountId: targetId, reason: reason.trim() },
+      {
+        onSuccess: (done) => {
+          toast.success(`${source.code} ${source.name} merged: ${formatAmount(done.balance)} moved`);
+          onDone();
+        },
+        onError: (e) => toast.error(getApiErrorMessage(e, 'Could not merge the accounts')),
+      },
+    );
+  return (
+    <section className="space-y-3 rounded-xl border border-border bg-card p-4" aria-label={`Merge ${source.code} ${source.name}`} data-testid="merge-panel">
+      <div>
+        <h2 className="font-semibold">
+          Merge {source.code} {source.name} into another account
+        </h2>
+        <p className="text-xs text-muted-foreground">
+          The ledger is never rewritten: its balance moves to the other account by a voucher dated today (shop by shop, cost center by cost center), what is set up to post to it is pointed at the other account, and it is frozen. Its past
+          entries stay where they were posted.
+        </p>
+      </div>
+      <label className="block space-y-1 text-sm">
+        <span className="block text-xs font-medium text-muted-foreground">Into</span>
+        <select aria-label="Merge into" className={cn(journalSelectClass, 'w-80')} value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+          <option value="">Choose…</option>
+          {targets.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.code} {a.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {!targets.length ? <p className="text-sm text-muted-foreground">No other active account of the same kind to merge into.</p> : null}
+      {!targetId ? null : isFetching ? (
+        <p className="text-sm text-muted-foreground">Working it out…</p>
+      ) : isError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {getApiErrorMessage(error, 'Could not work out the merge')}
+        </p>
+      ) : preview ? (
+        <div className="space-y-2 rounded-lg border border-border/60 p-3 text-sm" data-testid="merge-preview">
+          <p>
+            Balance to move on {day(preview.mergeDate)}: <span className="font-medium tabular-nums">{formatAmount(preview.balance)}</span>
+            {preview.dimensions > 1 ? ` (${preview.dimensions} shop and cost center parts)` : ''}.
+          </p>
+          <p>Pointed at {preview.target.code}: {describeReferences(preview.references)}.</p>
+          {preview.blockers.length ? (
+            <ul className="list-disc pl-5 text-destructive" data-testid="merge-blockers">
+              {preview.blockers.map((b) => (
+                <li key={b}>{b}</li>
+              ))}
+            </ul>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Input aria-label="Why they are merged" className="h-8 w-72" placeholder="Why (kept with the merge)" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+              <Button size="sm" variant="destructive" disabled={reason.trim().length < 3 || merge.isPending} onClick={onMerge}>
+                Merge for good
+              </Button>
+            </div>
+          )}
+        </div>
+      ) : null}
+      <Button size="sm" variant="ghost" onClick={onDone}>
+        Close
+      </Button>
+    </section>
+  );
+}
+
+function MergeHistory() {
+  const { data = [] } = useMergeHistory();
+  if (!data.length) return null;
+  return (
+    <section className="space-y-2 rounded-xl border border-border bg-card p-4" aria-labelledby="merges-heading">
+      <h2 id="merges-heading" className="font-semibold">
+        Accounts merged
+      </h2>
+      <table className="w-full text-xs" data-testid="merge-history">
+        <tbody>
+          {data.map((m) => (
+            <tr key={m.id} className="border-t border-border/60">
+              <td className="py-1.5 pr-3 whitespace-nowrap">{day(m.mergeDate)}</td>
+              <td className="py-1.5 pr-3">
+                {m.source.code} {m.source.name} into {m.target.code} {m.target.name}
+              </td>
+              <td className="py-1.5 pr-3 text-right tabular-nums">{formatAmount(m.moved.balance)}</td>
+              <td className="py-1.5 pr-3 text-muted-foreground">{m.reason}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
 

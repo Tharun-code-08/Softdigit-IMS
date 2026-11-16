@@ -40,6 +40,8 @@ export type GlAccount = {
   isFrozen: boolean;
   isActive: boolean;
   templateKey: string | null;
+  /** Merged into this account (8.2c). */
+  mergedIntoId?: string | null;
 };
 
 export type AccountingPeriod = { id: string; periodNumber: number; name: string; startDate: string; endDate: string; status: 'OPEN' | 'LOCKED' | 'CLOSED' };

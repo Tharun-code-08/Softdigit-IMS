@@ -100,6 +100,8 @@ export class ChartOfAccountsService {
       const settings = await assertBooksSetUp(tx, companyId);
       const account = await tx.glAccount.findFirst({ where: { id, companyId } });
       if (!account) throw new NotFoundException('Account not found');
+      // A merged account stays closed (8.2c): its balance and set-up live in the account it was merged into.
+      if (account.mergedIntoId && (dto.isFrozen === false || dto.isActive === true)) throw new BadRequestException(`${account.name} was merged into another account and stays frozen`);
       if (settings.status === AccountingBooksStatus.ACTIVE && isRequiredAccountKey(account.templateKey)) {
         // Automatic posting resolves these by key: once the books are live they cannot be switched off or retyped.
         if (dto.isActive === false) throw new BadRequestException(`${account.name} is a default account and cannot be deactivated while the books are active`);

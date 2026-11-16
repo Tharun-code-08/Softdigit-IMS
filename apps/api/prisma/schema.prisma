@@ -589,6 +589,7 @@ model Company {
   statementTemplates          FinancialStatementTemplate[]
   statementRows               FinancialStatementRow[]
   ledgerReposts               LedgerRepost[]
+  accountMerges               AccountMerge[]
 }
 
 model TenantUsageSnapshot {
@@ -6066,6 +6067,8 @@ model GlAccount {
   isActive    Boolean        @default(true) @map("is_active")
   /// Stable key from the chart template (e.g. "debtors"), used to map default accounts.
   templateKey String?        @map("template_key")
+  /// Merged into this account (8.2c): frozen, its balance moved there.
+  mergedIntoId String?       @map("merged_into_id") @db.Uuid
   createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById String?        @map("created_by") @db.Uuid
@@ -6074,6 +6077,10 @@ model GlAccount {
   company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
   parent            GlAccount?         @relation("GlAccountTree", fields: [parentId], references: [id], onDelete: NoAction)
   children          GlAccount[]        @relation("GlAccountTree")
+  mergedInto        GlAccount?         @relation("GlAccountMerged", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedFrom        GlAccount[]        @relation("GlAccountMerged")
+  mergesOut         AccountMerge[]     @relation("AccountMergeSource")
+  mergesIn          AccountMerge[]     @relation("AccountMergeTarget")
   entries           GlEntry[]
   journalEntryItems JournalEntryItem[]
   paymentEntries    PaymentEntry[]
@@ -6991,6 +6998,30 @@ model RecurringJournalRun {
   @@unique([recurringJournalId, occurrenceDate])
   @@index([companyId, createdAt])
   @@map("recurring_journal_runs")
+}
+
+/// One account folded into another (accounting roadmap 8.2c).
+model AccountMerge {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId       String   @map("company_id") @db.Uuid
+  sourceAccountId String   @unique @map("source_account_id") @db.Uuid
+  targetAccountId String   @map("target_account_id") @db.Uuid
+  /// The day the balance moved.
+  mergeDate       DateTime @map("merge_date") @db.Date
+  /// The voucher that moved the balance; none when it had none.
+  voucherId       String?  @map("voucher_id") @db.Uuid
+  /// What was pointed at the new account, by kind, and the balance moved.
+  moved           Json
+  reason          String
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById     String?  @map("created_by") @db.Uuid
+
+  company Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  source  GlAccount @relation("AccountMergeSource", fields: [sourceAccountId], references: [id], onDelete: NoAction)
+  target  GlAccount @relation("AccountMergeTarget", fields: [targetAccountId], references: [id], onDelete: NoAction)
+
+  @@index([companyId, createdAt])
+  @@map("account_merges")
 }
 
 enum LedgerRepostKind {
