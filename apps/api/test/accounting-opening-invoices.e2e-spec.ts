@@ -8,7 +8,7 @@ import { authed, todayDateString, unwrap } from './helpers/e2e-http';
 import { seedWorkflowMasterData } from './helpers/workflow-fixture';
 
 type Checked = { row: number; partyId: string | null; date: string | null; amount: string | null; errors: string[] };
-type Preview = { booksStart: string; summary: { rows: number; ready: number; withProblems: number; total: string }; rows: Checked[] };
+type Preview = { booksStart: string; blocker: string | null; summary: { rows: number; ready: number; withProblems: number; total: string }; rows: Checked[] };
 type Imported = { created: number; total: string; documents: { id: string; number: string; reference: string }[] };
 type Listed = { id: string; number: string; reference: string; status: string; amount: string; open: string; dueDate: string | null };
 type Aging = { rows: { partyId: string; total: string; documents?: { number: string; days: number; open: string }[] }[] };
@@ -60,7 +60,7 @@ describe('Opening invoices and bills (e2e)', () => {
     ];
     const badRows = [...rows, { party: customer.customerCode, number: 'OLD/1001', date: today, amount: '10' }, { party: 'NOBODY', number: 'OLD/1002', date: shift(today, -3), amount: '10' }];
     const preview = ok<Preview>(await api.post('/api/v1/accounting/opening-invoices/preview').send({ kind: 'INVOICE', rows: badRows }));
-    expect(preview.booksStart).toBe(today);
+    expect([preview.booksStart, preview.blocker]).toEqual([today, null]);
     expect(preview.summary).toEqual({ rows: 4, ready: 2, withProblems: 2, total: '13300.00' });
     expect(preview.rows.map((r) => [r.partyId, r.amount])).toEqual([[ctx.customerId, '12500.00'], [ctx.customerId, '800.00'], [ctx.customerId, '10'], [null, '10']]);
     expect(preview.rows[2].errors).toEqual([`The date must be before the books start (${today}); later documents are entered as usual`]);

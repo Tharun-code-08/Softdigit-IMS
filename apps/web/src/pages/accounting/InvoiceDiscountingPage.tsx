@@ -32,6 +32,8 @@ const td = 'py-1.5 pr-3';
 const failed = (fallback: string) => (e: unknown) => toast.error(getApiErrorMessage(e, fallback));
 const STATUS_CLASS = { DRAFT: 'text-muted-foreground', DISBURSED: 'text-amber-700 dark:text-amber-300', SETTLED: 'text-emerald-700 dark:text-emerald-300', CANCELLED: 'text-muted-foreground' } as const;
 const postable = (a: GlAccount) => !a.isGroup && a.isActive;
+/** The seeded accounts an advance may be owed on (as the API allows). */
+const LOAN_TEMPLATE_KEYS = ['secured_loans', 'unsecured_loans', 'bank_overdraft'];
 
 /**
  * Invoice discounting (accounting roadmap 7.4): open sales invoices pledged to a bank or financier for an advance, with
@@ -338,7 +340,16 @@ function DiscountingEditor({ row, onDone }: { row: InvoiceDiscounting | null; on
     return [...own, ...open];
   }, [open, row, effectiveShop]);
   const banks = accounts.filter((a) => postable(a) && a.accountType === 'BANK');
-  const liabilities = accounts.filter((a) => postable(a) && a.rootType === 'LIABILITY' && a.accountType !== 'PAYABLE' && a.accountType !== 'TAX');
+  // Loan accounts only: not the accounts the books post to by themselves (received-not-billed, customer advances…).
+  const liabilities = accounts.filter(
+    (a) =>
+      postable(a) &&
+      a.rootType === 'LIABILITY' &&
+      a.accountType !== 'PAYABLE' &&
+      a.accountType !== 'TAX' &&
+      a.accountType !== 'STOCK_RECEIVED_NOT_BILLED' &&
+      (!a.templateKey || LOAN_TEMPLATE_KEYS.includes(a.templateKey)),
+  );
   const expenses = accounts.filter((a) => postable(a) && a.rootType === 'EXPENSE');
   const defaultLoan = liabilities.find((a) => a.templateKey === 'secured_loans');
   const loanAccount = loanAccountId || defaultLoan?.id || '';

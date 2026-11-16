@@ -78,7 +78,7 @@ describe('OpeningInvoicesPage', () => {
     previewMutate.mockImplementation((_input, opts: { onSuccess: (p: OpeningPreview) => void }) =>
       opts.onSuccess({
         kind: 'INVOICE',
-        booksStart: '2026-11-01',
+        booksStart: '2026-11-01', blocker: null,
         summary: { rows: 2, ready: 1, withProblems: 1, total: '12500.00' },
         rows: [checked({}), checked({ row: 2, shopName: null, number: 'OLD/0950', amount: '800', errors: ['No shop "002" in this company'] })],
       }),
@@ -95,7 +95,7 @@ describe('OpeningInvoicesPage', () => {
 
   it('takes on a clean upload after confirming', async () => {
     previewMutate.mockImplementation((_input, opts: { onSuccess: (p: OpeningPreview) => void }) =>
-      opts.onSuccess({ kind: 'INVOICE', booksStart: '2026-11-01', summary: { rows: 2, ready: 2, withProblems: 0, total: '13300.00' }, rows: [checked({}), checked({ row: 2, number: 'OLD/0950', amount: '800.00' })] }),
+      opts.onSuccess({ kind: 'INVOICE', booksStart: '2026-11-01', blocker: null, summary: { rows: 2, ready: 2, withProblems: 0, total: '13300.00' }, rows: [checked({}), checked({ row: 2, number: 'OLD/0950', amount: '800.00' })] }),
     );
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     render();
@@ -104,6 +104,16 @@ describe('OpeningInvoicesPage', () => {
     fireEvent.click(button);
     expect(confirm).toHaveBeenCalledWith('Take on 2 invoices for 13,300.00? Each posts against Temporary Opening on 1 Nov 2026; a mistake is undone by voiding the document.');
     expect(importMutate).toHaveBeenCalledWith({ kind: 'INVOICE', rows: mapSheetRows(goodSheet).rows }, expect.anything());
+  });
+
+  it('says when the books start in a closed period, and does not take the file on', async () => {
+    previewMutate.mockImplementation((_input, opts: { onSuccess: (p: OpeningPreview) => void }) =>
+      opts.onSuccess({ kind: 'INVOICE', booksStart: '2025-04-01', blocker: 'Apr 2025, when the books start, is closed: open it on the Fiscal years page to take documents on', summary: { rows: 1, ready: 1, withProblems: 0, total: '12500.00' }, rows: [checked({})] }),
+    );
+    render();
+    upload();
+    expect(await screen.findByTestId('opening-blocker')).toHaveTextContent('Apr 2025, when the books start, is closed');
+    expect(screen.getByRole('button', { name: 'Take on 1 invoices' })).toBeDisabled();
   });
 
   it('says which columns a file lacks instead of checking it', async () => {

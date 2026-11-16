@@ -13,6 +13,8 @@ const render = () =>
   );
 
 const mergeMutate = vi.fn();
+const createMutate = vi.fn();
+const updateMutate = vi.fn();
 const previewFor = vi.fn();
 const perms = { close: true };
 let preview: MergePreview | undefined;
@@ -32,6 +34,8 @@ const refs = { assetCategories: 1, bankRules: 2, budgetLines: 1, deferredSchedul
 vi.mock('@/hooks/accounting/use-accounting-status', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/accounting/use-accounting-status')>()),
   useGlAccounts: () => ({ data: accounts, isLoading: false, isError: false }),
+  useCreateGlAccount: () => ({ mutate: createMutate, isPending: false }),
+  useUpdateGlAccount: () => ({ mutate: updateMutate, isPending: false }),
 }));
 vi.mock('@/hooks/accounting/use-account-merge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/accounting/use-account-merge')>()),
@@ -61,10 +65,11 @@ describe('ChartOfAccountsPage', () => {
     const rows = within(screen.getByTestId('chart-table')).getAllByRole('row').slice(1);
     const row = (code: string) => rows.find((r) => r.textContent?.includes(code))!;
     expect(row('5242')).toHaveTextContent('PostageMerged into 5241');
+    // A merged account is closed: neither edited nor merged again.
     expect(within(row('5242')).queryByRole('button')).not.toBeInTheDocument();
-    // Groups and the accounts the books post to by themselves are not merged.
-    expect(within(row('5200')).queryByRole('button')).not.toBeInTheDocument();
-    expect(within(row('5202')).queryByRole('button')).not.toBeInTheDocument();
+    // Groups and the accounts the books post to by themselves are edited, not merged.
+    expect(within(row('5200')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Edit']);
+    expect(within(row('5202')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Edit']);
     expect(within(row('5240')).getByRole('button', { name: 'Merge 5240 into another account' })).toBeInTheDocument();
   });
 
@@ -102,6 +107,34 @@ describe('ChartOfAccountsPage', () => {
     render();
     expect(screen.getByTestId('merge-history')).toHaveTextContent('16 Nov 20265242 Postage into 5241 Courier and postage420.00One postage account');
     expect(screen.queryByRole('button', { name: /Merge .* into another account/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New account' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit 5240' })).not.toBeInTheDocument();
+  });
+
+  it('adds an account under a group, with the next code and the usual type', () => {
+    render();
+    fireEvent.click(screen.getByRole('button', { name: 'New account' }));
+    const form = screen.getByTestId('new-account');
+    // Only groups are offered as the parent.
+    expect(within(within(form).getByLabelText('Group')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose…', '5200 Indirect Expenses']);
+    fireEvent.change(within(form).getByLabelText('Group'), { target: { value: 'g-exp' } });
+    expect(within(form).getByLabelText('Account code')).toHaveValue('5243');
+    expect(within(form).getByLabelText('Account type')).toHaveValue('EXPENSE_ACCOUNT');
+    fireEvent.change(within(form).getByLabelText('Account name'), { target: { value: 'Courier charges' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Add account' }));
+    expect(createMutate).toHaveBeenCalledWith({ parentId: 'g-exp', code: '5243', name: 'Courier charges', accountType: 'EXPENSE_ACCOUNT' }, expect.anything());
+  });
+
+  it('renames and freezes an account, sending only what changed', () => {
+    render();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit 5240' }));
+    const form = screen.getByTestId('edit-account');
+    const save = within(form).getByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+    fireEvent.change(within(form).getByLabelText('Account name'), { target: { value: 'Courier' } });
+    fireEvent.click(within(form).getByRole('checkbox', { name: 'Frozen' }));
+    fireEvent.click(save);
+    expect(updateMutate).toHaveBeenCalledWith({ id: 'a-old', name: 'Courier', isFrozen: true }, expect.anything());
   });
 
   it('says what a merge repoints in words', () => {

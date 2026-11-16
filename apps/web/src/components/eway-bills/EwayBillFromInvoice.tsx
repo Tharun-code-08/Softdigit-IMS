@@ -1,0 +1,71 @@
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { useCreateEwayBillFromInvoice, type EwayBill } from '@/hooks/use-eway-bills';
+import { useInvoices } from '@/hooks/use-invoices';
+import { getApiErrorMessage } from '@/lib/api-error';
+
+const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';
+const caption = 'block text-xs font-medium text-muted-foreground';
+
+/**
+ * A draft e-way bill made from an issued invoice: its lines, the customer's address, and the sender's GSTIN, address
+ * and PIN code from the shop's GST registration, which generating on the GST portal needs (a hand-made draft has no
+ * sender GSTIN).
+ */
+export function EwayBillFromInvoice({ onCreated }: { onCreated: (bill: EwayBill) => void }) {
+  const { data: invoices = [], isLoading } = useInvoices();
+  const fromInvoice = useCreateEwayBillFromInvoice();
+  const [invoiceId, setInvoiceId] = useState('');
+  const [vehicleNumber, setVehicleNumber] = useState('');
+  const [distanceKm, setDistanceKm] = useState('');
+  const issued = invoices.filter((i) => i.status !== 'DRAFT' && i.status !== 'VOID');
+
+  const onCreate = () =>
+    fromInvoice.mutate(
+      { invoiceId, transportMode: 'ROAD', vehicleNumber: vehicleNumber.trim().toUpperCase() || undefined, distanceKm: distanceKm ? Number(distanceKm) : undefined },
+      {
+        onSuccess: (bill) => {
+          toast.success(`Draft e-way bill made from ${bill.documentNumber}`);
+          onCreated(bill);
+        },
+        onError: (e) => toast.error(getApiErrorMessage(e, 'Could not make the e-way bill from the invoice')),
+      },
+    );
+
+  return (
+    <Card data-testid="eway-from-invoice">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base">From an invoice</CardTitle>
+        <p className="text-sm text-muted-foreground">Takes the invoice’s lines, the customer’s address and your GSTIN and address, ready to generate on the GST portal. Or fill in the form below by hand.</p>
+      </CardHeader>
+      <CardContent className="flex flex-wrap items-end gap-3">
+        <label className="min-w-64 flex-1 space-y-1 text-sm">
+          <span className={caption}>Invoice</span>
+          <select aria-label="Invoice for the e-way bill" className={selectClass} value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} disabled={isLoading}>
+            <option value="">{isLoading ? 'Loading…' : 'Choose…'}</option>
+            {issued.map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.invoiceNumber}
+                {i.customer ? ` · ${i.customer.customerName}` : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className={caption}>Vehicle no.</span>
+          <Input aria-label="Vehicle number for the invoice's e-way bill" className="w-36" value={vehicleNumber} onChange={(e) => setVehicleNumber(e.target.value)} placeholder="KA01AB1234" />
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className={caption}>Distance (km)</span>
+          <Input aria-label="Distance for the invoice's e-way bill" className="w-28" type="number" min={0} value={distanceKm} onChange={(e) => setDistanceKm(e.target.value)} />
+        </label>
+        <Button onClick={onCreate} disabled={!invoiceId || fromInvoice.isPending}>
+          Make the draft
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}

@@ -12,7 +12,7 @@ import { assertBooksActive, assertBooksSetUp } from '../core/books-guards';
 import { baseCurrencyInvoiceWhere } from '../posting/document-fx';
 import { LedgerPostingService, toLedgerHttpError } from '../ledger/ledger-posting.service';
 import type { SaveInvoiceDiscountingDto, SettleInvoiceDiscountingDto } from './dto/invoice-discounting.dto';
-import { coverage, discountingFigures, disbursementLines, type DiscountingLine, settlementLines, termsProblem } from './invoice-discounting';
+import { coverage, discountingFigures, disbursementLines, type DiscountingLine, isLoanAccount, settlementLines, termsProblem } from './invoice-discounting';
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const dateOnly = (value: string) => new Date(`${value.slice(0, 10)}T00:00:00.000Z`);
@@ -46,7 +46,7 @@ const withInvoices = {
 } satisfies Prisma.InvoiceDiscountingInclude;
 type DiscountingRow = Prisma.InvoiceDiscountingGetPayload<{ include: typeof withInvoices }>;
 
-type Account = { id: string; code: string; name: string; rootType: GlRootType; accountType: GlAccountType | null; isGroup: boolean; isActive: boolean };
+type Account = { id: string; code: string; name: string; rootType: GlRootType; accountType: GlAccountType | null; templateKey: string | null; isGroup: boolean; isActive: boolean };
 
 /**
  * Invoice discounting (accounting roadmap 7.4): open sales invoices pledged to a bank or financier for an advance, with
@@ -314,9 +314,7 @@ export class InvoiceDiscountingService {
     const accounts = await this.accounts(tx, companyId, [dto.bankAccountId, dto.loanAccountId, chargesAccountId]);
     assertBank(accounts.get(dto.bankAccountId), 'The advance comes into a bank account');
     const loan = accounts.get(dto.loanAccountId);
-    if (!loan || loan.isGroup || !loan.isActive || loan.rootType !== GlRootType.LIABILITY || loan.accountType === GlAccountType.PAYABLE || loan.accountType === GlAccountType.TAX) {
-      throw new BadRequestException('The advance is owed on a loan (liability) account');
-    }
+    if (!isLoanAccount(loan)) throw new BadRequestException('The advance is owed on a loan account: a liability of your own, or Secured Loans, Unsecured Loans or Bank Overdraft');
     if (chargesAccountId) assertExpense(accounts.get(chargesAccountId), 'The charges go to an expense account');
 
     return {
@@ -340,7 +338,7 @@ export class InvoiceDiscountingService {
 
   private async accounts(tx: Prisma.TransactionClient, companyId: string, ids: (string | null | undefined)[]): Promise<Map<string, Account>> {
     const wanted = ids.filter((id): id is string => Boolean(id));
-    const rows = await tx.glAccount.findMany({ where: { companyId, id: { in: wanted } }, select: { id: true, code: true, name: true, rootType: true, accountType: true, isGroup: true, isActive: true } });
+    const rows = await tx.glAccount.findMany({ where: { companyId, id: { in: wanted } }, select: { id: true, code: true, name: true, rootType: true, accountType: true, templateKey: true, isGroup: true, isActive: true } });
     return new Map(rows.map((a) => [a.id, a]));
   }
 

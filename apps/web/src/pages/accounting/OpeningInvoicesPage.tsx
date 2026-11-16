@@ -185,8 +185,13 @@ function Upload({ kind, canTakeOn }: { kind: OpeningKind; canTakeOn: boolean }) 
               </tbody>
             </table>
           </div>
+          {preview.blocker ? (
+            <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive" data-testid="opening-blocker">
+              {preview.blocker}
+            </p>
+          ) : null}
           {canTakeOn ? (
-            <Button onClick={onTakeOn} disabled={summary.withProblems > 0 || importMutation.isPending}>
+            <Button onClick={onTakeOn} disabled={summary.withProblems > 0 || Boolean(preview.blocker) || importMutation.isPending}>
               Take on {summary.ready} {words.plural}
             </Button>
           ) : (

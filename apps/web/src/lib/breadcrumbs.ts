@@ -479,6 +479,21 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'GSTINs, rates, HSN codes and tax rules.',
   },
   {
+    path: '/accounting/gst/registers',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup', href: '/accounting/gst' }, { label: 'GST registers' }],
+    subtitle: () => 'Sales and purchase registers, the HSN summary, GSTR-1 and GSTR-3B.',
+  },
+  {
+    path: '/accounting/tds',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'TDS' }],
+    subtitle: () => 'TDS sections, rates and thresholds, and lower deduction certificates.',
+  },
+  {
+    path: '/accounting/tds/report',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'TDS', href: '/accounting/tds' }, { label: 'TDS computation' }],
+    subtitle: () => 'TDS deducted under each section and supplier, and what is still to pay over.',
+  },
+  {
     path: '/accounting/reports/aging',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Aging' }],
     subtitle: () => 'Open invoices and bills by how overdue they are.',

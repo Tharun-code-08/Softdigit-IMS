@@ -65,7 +65,7 @@ export class LedgerRepostService {
         const resolved = await this.vouchers.resolveLines(tx, companyId, await doc.lines(), `${doc.type} ${doc.number}`);
         proposed = await this.describe(tx, companyId, resolved);
         if (!proposed.length) problem = 'It posts nothing (every line comes to nil)';
-        else if (live && sameLines(current, proposed)) problem = 'Its voucher already posts exactly this: nothing would change';
+        else if (live && sameLines(current, proposed)) problem = 'its voucher already posts exactly this, so nothing would change';
       }
       return {
         document: { type: doc.type, id: doc.id, number: doc.number, date: iso(doc.date), description: doc.description },

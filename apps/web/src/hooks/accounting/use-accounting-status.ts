@@ -174,6 +174,16 @@ export function useCreateGlAccount() {
   });
 }
 
+/** Rename, recode, freeze or deactivate an account (PATCH /accounting/accounts/:id). */
+export function useUpdateGlAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ...input }: { id: string; code?: string; name?: string; accountType?: string; isFrozen?: boolean; isActive?: boolean }) =>
+      unwrap<GlAccount>(await api.patch(`/accounting/accounts/${id}`, input)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: accountingKeys.all }),
+  });
+}
+
 export type LedgerHealthCheck = {
   key: string;
   title: string;
