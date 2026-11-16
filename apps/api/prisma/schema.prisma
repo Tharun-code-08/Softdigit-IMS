@@ -581,6 +581,9 @@ model Company {
   customerSubscriptions       CustomerSubscription[]
   customerSubscriptionItems   CustomerSubscriptionItem[]
   customerSubscriptionPeriods CustomerSubscriptionPeriod[]
+  shareTypes                  ShareType[]
+  shareholders                Shareholder[]
+  shareTransfers              ShareTransfer[]
 }
 
 model TenantUsageSnapshot {
@@ -6081,6 +6084,8 @@ model GlAccount {
   assetCategoriesAccumulated  AssetCategory[] @relation("AssetCategoryAccumulated")
   assetCategoriesDepreciation AssetCategory[] @relation("AssetCategoryDepreciation")
   assetDisposals              FixedAsset[]    @relation("AssetDisposalAccount")
+  shareMoneyEntries           ShareTransfer[] @relation("ShareTransferAccount")
+  sharePremiumEntries         ShareTransfer[] @relation("ShareTransferPremiumAccount")
 
   @@unique([companyId, code])
   @@unique([companyId, templateKey])
@@ -6974,6 +6979,124 @@ model RecurringJournalRun {
   @@unique([recurringJournalId, occurrenceDate])
   @@index([companyId, createdAt])
   @@map("recurring_journal_runs")
+}
+
+enum ShareClass {
+  EQUITY
+  PREFERENCE
+}
+
+enum ShareholderKind {
+  INDIVIDUAL
+  COMPANY
+  OTHER
+}
+
+enum ShareEntryKind {
+  /// New shares to a shareholder.
+  ISSUE
+  /// From one shareholder to another.
+  TRANSFER
+  /// The company takes shares back from a shareholder.
+  BUYBACK
+}
+
+/// A class of share a company has (accounting roadmap 7.3): equity or preference, at a face value.
+model ShareType {
+  id               String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId        String     @map("company_id") @db.Uuid
+  name             String
+  shareClass       ShareClass @default(EQUITY) @map("share_class")
+  /// The nominal value of one share; fixed once shares of the class are in the register.
+  faceValue        Decimal    @map("face_value") @db.Decimal(14, 2)
+  /// The most that may be in issue (authorised capital, in shares); none is not checked.
+  authorisedShares Int?       @map("authorised_shares")
+  isActive         Boolean    @default(true) @map("is_active")
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById      String?    @map("created_by") @db.Uuid
+  updatedById      String?    @map("updated_by") @db.Uuid
+
+  company   Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  transfers ShareTransfer[]
+
+  @@unique([companyId, name])
+  @@map("share_types")
+}
+
+/// A member of the company: a row of the register of members, by folio.
+model Shareholder {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId   String          @map("company_id") @db.Uuid
+  folioNumber String          @map("folio_number")
+  name        String
+  kind        ShareholderKind @default(INDIVIDUAL)
+  pan         String?
+  email       String?
+  phone       String?
+  address     String?
+  remarks     String?
+  isActive    Boolean         @default(true) @map("is_active")
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById String?         @map("created_by") @db.Uuid
+  updatedById String?         @map("updated_by") @db.Uuid
+
+  company   Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  sharesOut ShareTransfer[] @relation("ShareTransferFrom")
+  sharesIn  ShareTransfer[] @relation("ShareTransferTo")
+
+  @@unique([companyId, folioNumber])
+  @@map("shareholders")
+}
+
+/// One entry of the share register: an issue (to a shareholder), a transfer (from one to another) or a buy-back (from
+/// a shareholder). Never edited or deleted (a database trigger); a wrong entry is undone by an entry that reverses it.
+model ShareTransfer {
+  id                String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId         String         @map("company_id") @db.Uuid
+  /// A running number for the company, in the order the entries were made.
+  entryNumber       Int            @map("entry_number")
+  kind              ShareEntryKind
+  transferDate      DateTime       @map("transfer_date") @db.Date
+  shareTypeId       String         @map("share_type_id") @db.Uuid
+  /// Who the shares leave; none for an issue (and for the reversal of a buy-back).
+  fromShareholderId String?        @map("from_shareholder_id") @db.Uuid
+  /// Who the shares go to; none for a buy-back (and for the reversal of an issue).
+  toShareholderId   String?        @map("to_shareholder_id") @db.Uuid
+  shares            Int
+  pricePerShare     Decimal?       @map("price_per_share") @db.Decimal(14, 4)
+  amount            Decimal?       @db.Decimal(16, 2)
+  certificateNumber String?        @map("certificate_number")
+  distinctiveFrom   Int?           @map("distinctive_from")
+  distinctiveTo     Int?           @map("distinctive_to")
+  remarks           String?
+  /// The entry this one undoes.
+  reversesId        String?        @unique @map("reverses_id") @db.Uuid
+  /// An issue posted to the books: the cash or bank account the money came into.
+  accountId         String?        @map("account_id") @db.Uuid
+  /// An issue above face value posted to the books: the equity account the premium went to.
+  premiumAccountId  String?        @map("premium_account_id") @db.Uuid
+  /// The voucher the entry posted, if it posted one.
+  voucherId         String?        @map("voucher_id") @db.Uuid
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById       String?        @map("created_by") @db.Uuid
+
+  company        Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shareType      ShareType      @relation(fields: [shareTypeId], references: [id], onDelete: NoAction)
+  from           Shareholder?   @relation("ShareTransferFrom", fields: [fromShareholderId], references: [id], onDelete: NoAction)
+  to             Shareholder?   @relation("ShareTransferTo", fields: [toShareholderId], references: [id], onDelete: NoAction)
+  reverses       ShareTransfer? @relation("ShareTransferReversal", fields: [reversesId], references: [id], onDelete: NoAction)
+  reversedBy     ShareTransfer? @relation("ShareTransferReversal")
+  account        GlAccount?     @relation("ShareTransferAccount", fields: [accountId], references: [id], onDelete: NoAction)
+  premiumAccount GlAccount?     @relation("ShareTransferPremiumAccount", fields: [premiumAccountId], references: [id], onDelete: NoAction)
+
+  @@unique([companyId, entryNumber])
+  @@index([companyId, transferDate])
+  @@index([shareTypeId])
+  @@index([fromShareholderId])
+  @@index([toShareholderId])
+  @@map("share_transfers")
 }
 
 enum CustomerSubscriptionStatus {

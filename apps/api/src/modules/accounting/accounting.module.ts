@@ -74,6 +74,8 @@ import { RECURRING_JOURNALS_QUEUE, RecurringJournalsProcessor, RecurringJournals
 import { RecurringJournalsService } from './journals/recurring-journals.service';
 import { AssetsController } from './assets/assets.controller';
 import { AssetsService } from './assets/assets.service';
+import { ShareRegisterController } from './equity/share-register.controller';
+import { ShareRegisterService } from './equity/share-register.service';
 import { CustomerSubscriptionsController } from './subscriptions/customer-subscriptions.controller';
 import { CUSTOMER_SUBSCRIPTIONS_QUEUE, CustomerSubscriptionsProcessor, CustomerSubscriptionsScheduler } from './subscriptions/customer-subscriptions.jobs';
 import { CustomerSubscriptionsService } from './subscriptions/customer-subscriptions.service';
@@ -108,6 +110,7 @@ import { YearEndService } from './periods/year-end.service';
   controllers: [
     AssetsController,
     CustomerSubscriptionsController,
+    ShareRegisterController,
     AccountingController,
     JournalEntriesController,
     RecurringJournalsController,
@@ -140,6 +143,7 @@ import { YearEndService } from './periods/year-end.service';
     AssetDepreciationScheduler,
     AssetDepreciationProcessor,
     CustomerSubscriptionsService,
+    ShareRegisterService,
     CustomerSubscriptionsScheduler,
     CustomerSubscriptionsProcessor,
     BudgetsService,

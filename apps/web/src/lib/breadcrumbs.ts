@@ -324,6 +324,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Journals made again on a schedule, every night as their dates come.',
   },
   {
+    path: '/accounting/shares',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Share register' }],
+    subtitle: () => 'Shareholders, the shares they hold, and every issue, transfer and buy-back.',
+  },
+  {
     path: '/accounting/subscriptions',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Customer subscriptions' }],
     subtitle: () => 'Plans your customers pay for every period, invoiced as each period comes.',
