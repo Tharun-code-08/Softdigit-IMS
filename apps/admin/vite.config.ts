@@ -37,7 +37,7 @@ export default defineConfig({
     },
     dedupe: ['react', 'react-dom'],
   },
-  build: { outDir: 'dist', emptyOutDir: true, sourcemap: true },
+  build: { outDir: 'dist', emptyOutDir: true, sourcemap: false },
   test: {
     alias: testEsm,
     environment: 'jsdom',

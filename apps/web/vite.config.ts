@@ -82,7 +82,9 @@ export default defineConfig(({ mode }) => ({
   build: {
     outDir: mode === 'desktop' ? 'dist-desktop' : 'dist',
     emptyOutDir: true,
-    sourcemap: true,
+    // No source maps in shipped bundles: they would publish the original source
+    // to anyone who opens the deployed site or unpacks the desktop app.
+    sourcemap: false,
     rolldownOptions: {
       output: {
         // Vite 8 bundles with Rolldown, whose manualChunks shim no longer
