@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { LedgerHealthCard } from './LedgerHealthCard';
 
+const render = (ui: ReactElement) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
 const healthResult = vi.fn();
 const runMutate = vi.fn();
 vi.mock('@/hooks/accounting/use-accounting-status', () => ({
@@ -34,6 +37,7 @@ describe('LedgerHealthCard', () => {
     healthResult.mockReturnValue({ isLoading: false, isError: false, data: [run(false)] });
     render(<LedgerHealthCard canRun />);
     expect(screen.getByTestId('ledger-health')).toHaveTextContent('Differences found · nightly check');
+    expect(screen.getByRole('link', { name: 'All runs' })).toHaveAttribute('href', '/accounting/health');
     const stock = screen.getByTestId('health-stock_matches');
     expect(within(stock).getByText('1 shop(s) differ.')).toBeInTheDocument();
     expect(within(stock).getByText('-30.00')).toBeInTheDocument();

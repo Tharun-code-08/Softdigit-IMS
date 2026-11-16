@@ -1,4 +1,5 @@
-import { Controller, Get, Post } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
@@ -17,9 +18,33 @@ export class LedgerHealthController {
 
   @RequirePermission('accounting:read')
   @Get()
-  @ApiOperation({ summary: 'The last ten ledger health runs, newest first' })
-  history(@CurrentUser() user: RequestUser) {
-    return this.health.history(requireCompanyId(user));
+  @ApiOperation({ summary: 'The latest ledger health runs, newest first (ten unless take says otherwise, at most 60)' })
+  history(@CurrentUser() user: RequestUser, @Query('take') take?: string) {
+    const n = Number(take);
+    return this.health.history(requireCompanyId(user), Number.isInteger(n) && n > 0 ? n : 10);
+  }
+
+  @RequirePermission('accounting:read')
+  @Get('missing-vouchers')
+  @ApiOperation({ summary: 'Posted documents dated in the books that have no voucher' })
+  missingVouchers(@CurrentUser() user: RequestUser) {
+    return this.health.missingVouchers(requireCompanyId(user));
+  }
+
+  @RequirePermission('accounting:read')
+  @Get(':id')
+  @ApiOperation({ summary: 'One ledger health run, as recorded' })
+  get(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.health.get(requireCompanyId(user), id);
+  }
+
+  @RequirePermission('accounting:report')
+  @Get(':id/csv')
+  @ApiOperation({ summary: "A run's differences as CSV" })
+  async csv(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    const file = await this.health.csv(requireCompanyId(user), id);
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${file.filename}"` });
+    res.send(file.content);
   }
 
   @RequirePermission('accounting:close')
