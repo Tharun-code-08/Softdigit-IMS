@@ -12,6 +12,7 @@ import { JournalEntryService } from './journals/journal-entry.service';
 import { AccountingReportsController } from './reports/accounting-reports.controller';
 import { FinancialAnalysisController } from './reports/financial-analysis.controller';
 import { FinancialAnalysisService } from './reports/financial-analysis.service';
+import { GrossProfitService } from './reports/gross-profit.service';
 import { AccountingReportsService } from './reports/accounting-reports.service';
 import { FinancialStatementsService } from './reports/financial-statements.service';
 import { GlBalancesService } from './reports/gl-balances.service';
@@ -198,6 +199,7 @@ import { YearEndService } from './periods/year-end.service';
     GlBalancesService,
     FinancialStatementsService,
     FinancialAnalysisService,
+    GrossProfitService,
     PartyReportsService,
   ],
   exports: [AccountingStatusService, ChartOfAccountsService, FiscalYearService, AccountingPostingModule, TaxResolverService],

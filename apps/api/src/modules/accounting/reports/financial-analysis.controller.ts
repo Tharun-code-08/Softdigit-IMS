@@ -1,6 +1,6 @@
 import { Controller, Get, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { IsIn, IsOptional } from 'class-validator';
+import { IsIn, IsOptional, IsUUID } from 'class-validator';
 import type { Response } from 'express';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
@@ -9,6 +9,8 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { ReportRangeDto } from './accounting-reports.controller';
 import { type BranchStatementKind, type Dimension, FinancialAnalysisService } from './financial-analysis.service';
+import type { GroupBy } from './gross-profit';
+import { GrossProfitService } from './gross-profit.service';
 
 export class ProfitabilityQueryDto extends ReportRangeDto {
   @ApiPropertyOptional({ enum: ['SHOP', 'COST_CENTER'], default: 'SHOP' })
@@ -24,18 +26,44 @@ export class BranchStatementQueryDto extends ReportRangeDto {
   statement?: BranchStatementKind;
 }
 
+export class GrossProfitQueryDto extends ReportRangeDto {
+  @ApiPropertyOptional({ enum: ['INVOICE', 'PRODUCT', 'CUSTOMER', 'SHOP'], default: 'INVOICE' })
+  @IsOptional()
+  @IsIn(['INVOICE', 'PRODUCT', 'CUSTOMER', 'SHOP'])
+  groupBy?: GroupBy;
+
+  @ApiPropertyOptional({ description: 'One shop only' }) @IsOptional() @IsUUID() shopId?: string;
+}
+
 const sendCsv = (res: Response, file: { filename: string; content: string }) => {
   res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${file.filename}"` });
   res.send(file.content);
 };
 
-/** Financial ratios, profitability and statements by branch (accounting roadmap 8.1a); all need accounting:report. */
+/** Financial ratios, profitability, statements by branch (8.1a) and gross profit (8.1b); all need accounting:report. */
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
 @Controller('accounting/reports')
 export class FinancialAnalysisController {
-  constructor(private readonly analysis: FinancialAnalysisService) {}
+  constructor(
+    private readonly analysis: FinancialAnalysisService,
+    private readonly grossProfit: GrossProfitService,
+  ) {}
+
+  @RequirePermission('accounting:report')
+  @Get('gross-profit')
+  @ApiOperation({ summary: 'Gross profit on sales by invoice, product, customer or shop: revenue before GST against what the goods cost' })
+  grossProfitReport(@CurrentUser() user: RequestUser, @Query() query: GrossProfitQueryDto) {
+    return this.grossProfit.report(requireCompanyId(user), query);
+  }
+
+  @RequirePermission('accounting:report')
+  @Get('gross-profit/csv')
+  @ApiOperation({ summary: 'Gross profit as CSV' })
+  async grossProfitCsv(@CurrentUser() user: RequestUser, @Query() query: GrossProfitQueryDto, @Res() res: Response) {
+    sendCsv(res, await this.grossProfit.csv(requireCompanyId(user), query));
+  }
 
   @RequirePermission('accounting:report')
   @Get('financial-ratios')

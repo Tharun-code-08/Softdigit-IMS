@@ -43,6 +43,21 @@ export type BranchStatement = {
 
 export type Range = { from?: string; to?: string };
 
+/** Gross profit on sales (8.1b). */
+export type GrossProfitGroup = 'INVOICE' | 'PRODUCT' | 'CUSTOMER' | 'SHOP';
+export type GrossProfitFigures = { revenue: string; cost: string; grossProfit: string; margin: string | null; estimatedRevenue: string; lines: number };
+export type GrossProfit = {
+  from: string;
+  to: string;
+  groupBy: GrossProfitGroup;
+  rows: (GrossProfitFigures & { key: string; label: string; detail: string | null })[];
+  total: GrossProfitFigures;
+  /** Revenue by how its cost was found: shipped (what left stock), average (an estimate), none (no goods). */
+  revenueByBasis: { SHIPPED: string; AVERAGE: string; NONE: string };
+  /** Credit notes in the range, before GST, not taken off the figures. */
+  creditNotes: { count: number; amount: string };
+};
+
 const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
 const useTenant = () => useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
 const clean = (params: Record<string, string | undefined>) => Object.fromEntries(Object.entries(params).filter(([, v]) => v));
@@ -72,8 +87,16 @@ export function useBranchStatement(range: Range, statement: BranchStatementKind)
   });
 }
 
+export function useGrossProfit(range: Range, groupBy: GrossProfitGroup) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...accountingKeys.all, 'gross-profit', tenant, range.from ?? '', range.to ?? '', groupBy],
+    queryFn: async () => unwrap<GrossProfit>(await api.get(`${BASE}/gross-profit`, { params: clean({ ...range, groupBy }) })),
+  });
+}
+
 /** Downloads one of the analysis reports as CSV. */
-export async function downloadAnalysisCsv(report: 'financial-ratios' | 'profitability' | 'branch-statements', params: Record<string, string | undefined>, filename: string) {
+export async function downloadAnalysisCsv(report: 'financial-ratios' | 'profitability' | 'branch-statements' | 'gross-profit', params: Record<string, string | undefined>, filename: string) {
   const res = await api.get(`${BASE}/${report}/csv`, { params: clean(params), responseType: 'blob' });
   const url = URL.createObjectURL(res.data as Blob);
   const a = document.createElement('a');

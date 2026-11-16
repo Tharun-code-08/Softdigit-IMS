@@ -7,18 +7,21 @@ import {
   type BranchStatementKind,
   type Dimension,
   downloadAnalysisCsv,
+  type GrossProfitGroup,
   type Range,
   RATIO_GROUP_LABEL,
   type RatioGroup,
   ratioText,
   useBranchStatement,
   useFinancialRatios,
+  useGrossProfit,
   useProfitability,
 } from '@/hooks/accounting/use-financial-analysis';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { localDateString } from '@/lib/local-date';
+import { day } from './banking-format';
 import { journalSelectClass } from './JournalLinesEditor';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
@@ -27,10 +30,11 @@ const th = 'py-2 pr-3 font-medium';
 const td = 'py-1.5 pr-3';
 const signed = (value: string) => cn('text-right tabular-nums', Number(value) < 0 && 'text-destructive');
 
-type Tab = 'ratios' | 'profitability' | 'branches';
+type Tab = 'ratios' | 'profitability' | 'gross' | 'branches';
 const TABS: { key: Tab; label: string }[] = [
   { key: 'ratios', label: 'Financial ratios' },
   { key: 'profitability', label: 'Profitability' },
+  { key: 'gross', label: 'Gross profit' },
   { key: 'branches', label: 'Statements by shop' },
 ];
 
@@ -45,7 +49,7 @@ export function FinancialAnalysisPage() {
   const range: Range = { from: from || undefined, to: to || undefined };
   return (
     <div className="space-y-6">
-      <PageHeader title="Financial analysis" description="Ratios, profitability by shop or cost center, and statements side by side by shop" />
+      <PageHeader title="Financial analysis" description="Ratios, profitability by shop or cost center, gross profit on sales, and statements side by side by shop" />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="Report">
           {TABS.map((t) => (
@@ -65,7 +69,7 @@ export function FinancialAnalysisPage() {
           </label>
         </div>
       </div>
-      {tab === 'ratios' ? <RatiosTab range={range} /> : tab === 'profitability' ? <ProfitabilityTab range={range} /> : <BranchesTab range={range} />}
+      {tab === 'ratios' ? <RatiosTab range={range} /> : tab === 'profitability' ? <ProfitabilityTab range={range} /> : tab === 'gross' ? <GrossProfitTab range={range} /> : <BranchesTab range={range} />}
     </div>
   );
 }
@@ -233,6 +237,101 @@ function ProfitabilityTab({ range }: { range: Range }) {
             </tfoot>
           </table>
         </div>
+      )}
+    </section>
+  );
+}
+
+const GROUPS: { value: GrossProfitGroup; label: string }[] = [
+  { value: 'INVOICE', label: 'Invoice' },
+  { value: 'PRODUCT', label: 'Product' },
+  { value: 'CUSTOMER', label: 'Customer' },
+  { value: 'SHOP', label: 'Shop' },
+];
+
+function GrossProfitTab({ range }: { range: Range }) {
+  const [groupBy, setGroupBy] = useState<GrossProfitGroup>('INVOICE');
+  const { data, isLoading, isError, error } = useGrossProfit(range, groupBy);
+  const group = GROUPS.find((g) => g.value === groupBy)!;
+  const detail = groupBy === 'INVOICE' ? 'Date' : groupBy === 'PRODUCT' ? 'Quantity' : null;
+  return (
+    <section className={section} aria-labelledby="gross-heading">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 id="gross-heading" className="font-semibold">
+            Gross profit
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Revenue before GST against what the goods cost. A line shipped from a sales order, or sold at the POS, costs what left stock for it; a product line with nothing shipped is costed at its current average cost, an estimate; a line
+            without a product costs nothing.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="space-y-1 text-sm">
+            <span className={caption}>By</span>
+            <select aria-label="Gross profit by" className={cn(journalSelectClass, 'w-36')} value={groupBy} onChange={(e) => setGroupBy(e.target.value as GrossProfitGroup)}>
+              {GROUPS.map((g) => (
+                <option key={g.value} value={g.value}>
+                  {g.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {data ? <CsvButton run={() => downloadAnalysisCsv('gross-profit', { ...range, groupBy }, `gross-profit-by-${groupBy.toLowerCase()}-${data.from}-to-${data.to}.csv`)} /> : null}
+        </div>
+      </div>
+      {isError ? (
+        <Problem error={error} />
+      ) : isLoading || !data ? (
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      ) : !data.rows.length ? (
+        <p className="text-sm text-muted-foreground">No invoices in this range.</p>
+      ) : (
+        <>
+          <p className="text-xs text-muted-foreground" data-testid="gross-basis">
+            Revenue costed at what shipped {formatAmount(data.revenueByBasis.SHIPPED)} · at the average cost (an estimate) {formatAmount(data.revenueByBasis.AVERAGE)} · with no goods {formatAmount(data.revenueByBasis.NONE)}
+            {data.creditNotes.count ? ` · ${data.creditNotes.count} credit ${data.creditNotes.count === 1 ? 'note' : 'notes'} for ${formatAmount(data.creditNotes.amount)} in the range, not taken off` : ''}.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[48rem] text-sm" data-testid="gross-table">
+              <thead className="border-b border-border text-left text-xs text-muted-foreground">
+                <tr>
+                  <th className={th}>{group.label}</th>
+                  {detail ? <th className={cn(th, groupBy === 'PRODUCT' && 'text-right')}>{detail}</th> : null}
+                  <th className={cn(th, 'text-right')}>Revenue</th>
+                  <th className={cn(th, 'text-right')}>Cost</th>
+                  <th className={cn(th, 'text-right')}>Gross profit</th>
+                  <th className={cn(th, 'text-right')}>Margin</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.rows.map((r) => (
+                  <tr key={r.key} className="border-b border-border/60 last:border-0">
+                    <td className={td}>
+                      {r.label}
+                      {Number(r.estimatedRevenue) > 0 ? <span className="ml-1 text-xs text-amber-700 dark:text-amber-300">{Number(r.estimatedRevenue) === Number(r.revenue) ? 'estimated cost' : 'partly estimated'}</span> : null}
+                    </td>
+                    {detail ? <td className={cn(td, groupBy === 'PRODUCT' && 'text-right tabular-nums')}>{groupBy === 'INVOICE' && r.detail ? day(r.detail) : r.detail}</td> : null}
+                    <td className={cn(td, 'text-right tabular-nums')}>{formatAmount(r.revenue)}</td>
+                    <td className={cn(td, 'text-right tabular-nums')}>{formatAmount(r.cost)}</td>
+                    <td className={cn(td, signed(r.grossProfit))}>{formatAmount(r.grossProfit)}</td>
+                    <td className={cn(td, 'text-right tabular-nums')}>{r.margin === null ? '—' : `${r.margin}%`}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="border-t border-border font-semibold">
+                <tr>
+                  <td className={td}>Total</td>
+                  {detail ? <td className={td} /> : null}
+                  <td className={cn(td, 'text-right tabular-nums')}>{formatAmount(data.total.revenue)}</td>
+                  <td className={cn(td, 'text-right tabular-nums')}>{formatAmount(data.total.cost)}</td>
+                  <td className={cn(td, signed(data.total.grossProfit))}>{formatAmount(data.total.grossProfit)}</td>
+                  <td className={cn(td, 'text-right tabular-nums')}>{data.total.margin === null ? '—' : `${data.total.margin}%`}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </>
       )}
     </section>
   );

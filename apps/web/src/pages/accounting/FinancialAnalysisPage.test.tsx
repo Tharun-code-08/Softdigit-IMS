@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { type BranchStatement, type FinancialRatios, type Profitability, ratioText } from '@/hooks/accounting/use-financial-analysis';
+import { type BranchStatement, type FinancialRatios, type GrossProfit, type Profitability, ratioText } from '@/hooks/accounting/use-financial-analysis';
 import { FinancialAnalysisPage } from './FinancialAnalysisPage';
 
 const render = () =>
@@ -11,10 +11,11 @@ const render = () =>
     </MemoryRouter>,
   );
 
-const calls = { ratios: vi.fn(), profitability: vi.fn(), branch: vi.fn() };
+const calls = { ratios: vi.fn(), profitability: vi.fn(), branch: vi.fn(), gross: vi.fn() };
 let ratios: FinancialRatios;
 let profitability: Profitability;
 let branch: BranchStatement;
+let gross: GrossProfit;
 
 vi.mock('@/hooks/accounting/use-financial-analysis', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/accounting/use-financial-analysis')>()),
@@ -29,6 +30,10 @@ vi.mock('@/hooks/accounting/use-financial-analysis', async (importOriginal) => (
   useBranchStatement: (range: unknown, statement: string) => {
     calls.branch(range, statement);
     return { data: branch, isLoading: false, isError: false };
+  },
+  useGrossProfit: (range: unknown, groupBy: string) => {
+    calls.gross(range, groupBy);
+    return { data: gross, isLoading: false, isError: false };
   },
   downloadAnalysisCsv: vi.fn(),
 }));
@@ -86,6 +91,19 @@ describe('FinancialAnalysisPage', () => {
       ],
       netProfit: ['25000.00', '-15000.00', '10000.00'],
     };
+    gross = {
+      from: '2026-04-01',
+      to: '2026-11-16',
+      groupBy: 'INVOICE',
+      rows: [
+        { key: 'i-1', label: 'INV-00014', detail: '2026-11-10', revenue: '150.00', cost: '90.00', grossProfit: '60.00', margin: '40.00', estimatedRevenue: '0.00', lines: 1 },
+        { key: 'i-2', label: 'INV-00015', detail: '2026-11-16', revenue: '190.00', cost: '68.00', grossProfit: '122.00', margin: '64.21', estimatedRevenue: '90.00', lines: 2 },
+        { key: 'i-3', label: 'INV-00016', detail: '2026-11-16', revenue: '40.00', cost: '55.00', grossProfit: '-15.00', margin: '-37.50', estimatedRevenue: '40.00', lines: 1 },
+      ],
+      total: { revenue: '380.00', cost: '213.00', grossProfit: '167.00', margin: '43.95', estimatedRevenue: '130.00', lines: 4 },
+      revenueByBasis: { SHIPPED: '150.00', AVERAGE: '130.00', NONE: '100.00' },
+      creditNotes: { count: 1, amount: '25.00' },
+    };
   });
 
   it('shows the ratios for each fiscal year, by group, with the reason when one has no value', () => {
@@ -135,6 +153,22 @@ describe('FinancialAnalysisPage', () => {
     fireEvent.change(screen.getByLabelText('Statement'), { target: { value: 'BALANCE_SHEET' } });
     expect(calls.branch).toHaveBeenLastCalledWith({ from: undefined, to: undefined }, 'BALANCE_SHEET');
     expect(screen.getByText(/a shop’s column does not balance on its own; the total does/)).toBeInTheDocument();
+  });
+
+  it('shows gross profit by invoice, marks estimated costs, says how revenue was costed, and regroups', () => {
+    render();
+    fireEvent.click(screen.getByRole('tab', { name: 'Gross profit' }));
+    const table = screen.getByTestId('gross-table');
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Invoice', 'Date', 'Revenue', 'Cost', 'Gross profit', 'Margin']);
+    const [shipped, partly, loss] = within(table).getAllByRole('row').slice(1, 4);
+    expect(shipped).toHaveTextContent('INV-0001410 Nov 2026150.0090.0060.0040.00%');
+    expect(partly).toHaveTextContent('INV-00015partly estimated16 Nov 2026190.0068.00122.0064.21%');
+    expect(loss).toHaveTextContent('INV-00016estimated cost');
+    expect(within(loss).getByText('-15.00')).toHaveClass('text-destructive');
+    expect(table).toHaveTextContent('Total380.00213.00167.0043.95%');
+    expect(screen.getByTestId('gross-basis')).toHaveTextContent('Revenue costed at what shipped 150.00 · at the average cost (an estimate) 130.00 · with no goods 100.00 · 1 credit note for 25.00 in the range, not taken off.');
+    fireEvent.change(screen.getByLabelText('Gross profit by'), { target: { value: 'PRODUCT' } });
+    expect(calls.gross).toHaveBeenLastCalledWith({ from: undefined, to: undefined }, 'PRODUCT');
   });
 
   it('writes a ratio with its unit', () => {
