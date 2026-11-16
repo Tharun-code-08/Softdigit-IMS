@@ -74,6 +74,9 @@ import { RECURRING_JOURNALS_QUEUE, RecurringJournalsProcessor, RecurringJournals
 import { RecurringJournalsService } from './journals/recurring-journals.service';
 import { AssetsController } from './assets/assets.controller';
 import { AssetsService } from './assets/assets.service';
+import { CustomerSubscriptionsController } from './subscriptions/customer-subscriptions.controller';
+import { CUSTOMER_SUBSCRIPTIONS_QUEUE, CustomerSubscriptionsProcessor, CustomerSubscriptionsScheduler } from './subscriptions/customer-subscriptions.jobs';
+import { CustomerSubscriptionsService } from './subscriptions/customer-subscriptions.service';
 import { ASSET_DEPRECIATION_QUEUE, AssetDepreciationProcessor, AssetDepreciationScheduler } from './assets/asset-depreciation.jobs';
 import { BudgetsService } from './budgets/budgets.service';
 import { DEFERRED_RECOGNITION_QUEUE, DeferredRecognitionProcessor, DeferredRecognitionScheduler } from './deferred/deferred-recognition.jobs';
@@ -100,9 +103,11 @@ import { YearEndService } from './periods/year-end.service';
     BullModule.registerQueue({ name: DEFERRED_RECOGNITION_QUEUE }),
     BullModule.registerQueue({ name: RECURRING_JOURNALS_QUEUE }),
     BullModule.registerQueue({ name: ASSET_DEPRECIATION_QUEUE }),
+    BullModule.registerQueue({ name: CUSTOMER_SUBSCRIPTIONS_QUEUE }),
   ],
   controllers: [
     AssetsController,
+    CustomerSubscriptionsController,
     AccountingController,
     JournalEntriesController,
     RecurringJournalsController,
@@ -134,6 +139,9 @@ import { YearEndService } from './periods/year-end.service';
     AssetsService,
     AssetDepreciationScheduler,
     AssetDepreciationProcessor,
+    CustomerSubscriptionsService,
+    CustomerSubscriptionsScheduler,
+    CustomerSubscriptionsProcessor,
     BudgetsService,
     RecurringJournalsService,
     RecurringJournalsScheduler,

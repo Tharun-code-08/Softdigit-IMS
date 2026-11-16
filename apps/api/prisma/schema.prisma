@@ -577,6 +577,10 @@ model Company {
   assetCategories             AssetCategory[]
   fixedAssets                 FixedAsset[]
   assetDepreciationLines      AssetDepreciationLine[]
+  billingPlans                BillingPlan[]
+  customerSubscriptions       CustomerSubscription[]
+  customerSubscriptionItems   CustomerSubscriptionItem[]
+  customerSubscriptionPeriods CustomerSubscriptionPeriod[]
 }
 
 model TenantUsageSnapshot {
@@ -942,6 +946,7 @@ model Shop {
   costCenters    CostCenter[]
   glEntries      GlEntry[]
   fixedAssets    FixedAsset[]
+  customerSubscriptions CustomerSubscription[]
   paymentEntries PaymentEntry[]
 
   @@index([gstRegistrationId])
@@ -2684,6 +2689,7 @@ model Customer {
   customerReturns     CustomerReturn[]
   creditNotes         CreditNote[]
   openingBalanceLines OpeningBalanceLine[]
+  subscriptions       CustomerSubscription[]
 
   @@unique([shopId, customerCode])
   @@index([shopId, customerName])
@@ -2890,6 +2896,7 @@ model InvoiceHeader {
   paymentRequests  PaymentRequest[]
   lateFeeCharges   LateFeeCharge[]   @relation("LateFeeInvoice")
   lateFeeDebitNote LateFeeCharge?    @relation("LateFeeDebitNote")
+  subscriptionPeriods CustomerSubscriptionPeriod[]
 
   taxTemplate TaxTemplate? @relation(fields: [taxTemplateId], references: [id], onDelete: SetNull)
 
@@ -5953,6 +5960,7 @@ model PaymentTermsTemplate {
   partyProfiles         PartyFinanceProfile[]
   defaultForCustomersOf AccountingSettings[]       @relation("DefaultCustomerTerms")
   defaultForSuppliersOf AccountingSettings[]       @relation("DefaultSupplierTerms")
+  customerSubscriptions CustomerSubscription[]
 
   @@unique([companyId, name])
   @@map("payment_terms_templates")
@@ -6966,6 +6974,136 @@ model RecurringJournalRun {
   @@unique([recurringJournalId, occurrenceDate])
   @@index([companyId, createdAt])
   @@map("recurring_journal_runs")
+}
+
+enum CustomerSubscriptionStatus {
+  /// Invoiced period by period.
+  ACTIVE
+  /// Not invoiced until resumed; the periods while paused are not billed.
+  PAUSED
+  /// Stopped by hand.
+  CANCELLED
+  /// Past its end date.
+  ENDED
+}
+
+enum CustomerSubscriptionPeriodStatus {
+  INVOICED
+  /// No invoice could be made (see the note); it can be tried again.
+  FAILED
+}
+
+/// A price a customer can subscribe to (accounting roadmap 7.2): so much per day, week, month, quarter, half-year or
+/// year, before GST. Nothing to do with the tenant's own plan for this software.
+model BillingPlan {
+  id          String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId   String             @map("company_id") @db.Uuid
+  name        String
+  description String?
+  /// Per unit, per period, before GST.
+  price       Decimal            @db.Decimal(14, 2)
+  frequency   RecurringFrequency
+  /// GST % on its invoice lines; none leaves it to the HSN/SAC code's rate.
+  gstRate     Decimal?           @map("gst_rate") @db.Decimal(5, 2)
+  hsnCode     String?            @map("hsn_code")
+  isActive    Boolean            @default(true) @map("is_active")
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById String?            @map("created_by") @db.Uuid
+  updatedById String?            @map("updated_by") @db.Uuid
+
+  company Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  items   CustomerSubscriptionItem[]
+
+  @@unique([companyId, name])
+  @@map("billing_plans")
+}
+
+/// A customer's subscription: plans billed every period from a start date, each period on one invoice.
+model CustomerSubscription {
+  id                     String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId              String                     @map("company_id") @db.Uuid
+  subscriptionNumber     String                     @map("subscription_number")
+  customerId             String                     @map("customer_id") @db.Uuid
+  /// The customer's shop: its invoices are that shop's.
+  shopId                 String                     @map("shop_id") @db.Uuid
+  /// How long a period is (its plans' frequency).
+  frequency              RecurringFrequency
+  /// The first day of the first period; later periods start on the same day of the month.
+  startDate              DateTime                   @map("start_date") @db.Date
+  /// No period starting after this day is billed.
+  endDate                DateTime?                  @map("end_date") @db.Date
+  /// Invoice each period when it starts; otherwise when it has ended.
+  billInAdvance          Boolean                    @default(true) @map("bill_in_advance")
+  /// Give the invoice lines the period as their service period, so the revenue is recognized over it (6.4a).
+  spreadRevenue          Boolean                    @default(false) @map("spread_revenue")
+  paymentTermsTemplateId String?                    @map("payment_terms_template_id") @db.Uuid
+  status                 CustomerSubscriptionStatus @default(ACTIVE)
+  /// The first day of the next period to invoice; null once ended or cancelled.
+  nextPeriodStart        DateTime?                  @map("next_period_start") @db.Date
+  remarks                String?
+  cancelledAt            DateTime?                  @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason           String?                    @map("cancel_reason")
+  createdAt              DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById            String?                    @map("created_by") @db.Uuid
+  updatedById            String?                    @map("updated_by") @db.Uuid
+
+  company      Company                      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  customer     Customer                     @relation(fields: [customerId], references: [id], onDelete: NoAction)
+  shop         Shop                         @relation(fields: [shopId], references: [id], onDelete: NoAction)
+  paymentTerms PaymentTermsTemplate?        @relation(fields: [paymentTermsTemplateId], references: [id], onDelete: SetNull)
+  items        CustomerSubscriptionItem[]
+  periods      CustomerSubscriptionPeriod[]
+
+  @@unique([companyId, subscriptionNumber])
+  @@index([companyId, status, nextPeriodStart])
+  @@index([customerId])
+  @@map("customer_subscriptions")
+}
+
+/// One plan on a subscription: how many, and its own price when it differs from the plan's.
+model CustomerSubscriptionItem {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  subscriptionId String   @map("subscription_id") @db.Uuid
+  companyId      String   @map("company_id") @db.Uuid
+  lineNo         Int      @map("line_no")
+  planId         String   @map("plan_id") @db.Uuid
+  description    String?
+  quantity       Decimal  @default(1) @db.Decimal(12, 3)
+  /// This customer's price per unit per period; none follows the plan's price as it is when each period is invoiced.
+  unitPrice      Decimal? @map("unit_price") @db.Decimal(14, 2)
+
+  subscription CustomerSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  company      Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  plan         BillingPlan          @relation(fields: [planId], references: [id], onDelete: NoAction)
+
+  @@unique([subscriptionId, lineNo])
+  @@map("customer_subscription_items")
+}
+
+/// One period of a subscription: the invoice it was billed on, or why it could not be.
+model CustomerSubscriptionPeriod {
+  id             String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  subscriptionId String                           @map("subscription_id") @db.Uuid
+  companyId      String                           @map("company_id") @db.Uuid
+  periodStart    DateTime                         @map("period_start") @db.Date
+  periodEnd      DateTime                         @map("period_end") @db.Date
+  status         CustomerSubscriptionPeriodStatus
+  invoiceId      String?                          @map("invoice_id") @db.Uuid
+  /// The invoice's total, with GST.
+  amount         Decimal?                         @db.Decimal(14, 2)
+  note           String?                          @db.VarChar(500)
+  createdAt      DateTime                         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime                         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  subscription CustomerSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  company      Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoice      InvoiceHeader?       @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+
+  @@unique([subscriptionId, periodStart])
+  @@index([invoiceId])
+  @@map("customer_subscription_periods")
 }
 
 enum DepreciationMethod {

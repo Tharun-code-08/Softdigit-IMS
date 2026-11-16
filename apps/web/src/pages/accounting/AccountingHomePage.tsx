@@ -189,6 +189,10 @@ export function AccountingHomePage() {
                 <p className="font-semibold">Deferred revenue and expense</p>
                 <p className="text-sm text-muted-foreground">Services billed or bought ahead of their period, recognized month by month</p>
               </Link>
+              <Link to="/accounting/subscriptions" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Customer subscriptions</p>
+                <p className="text-sm text-muted-foreground">Plans customers pay for every period, invoiced as each period comes</p>
+              </Link>
               <Link to="/accounting/assets" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                 <p className="font-semibold">Fixed assets</p>
                 <p className="text-sm text-muted-foreground">The asset register; depreciation posted month by month; sale and scrap</p>

@@ -245,6 +245,16 @@ export const DOCUMENT_SERIES_MODULES: DocumentSeriesModuleDef[] = [
     shopScoped: false,
   },
   {
+    // Customer subscriptions keep one running number for the company: CSUB-00001.
+    docType: 'CSUB',
+    moduleLabel: 'Customer Subscription',
+    defaultPrefix: 'CSUB',
+    defaultStartingNumber: 1,
+    defaultPadWidth: 5,
+    defaultRestartPeriod: DocumentSeriesRestart.NONE,
+    shopScoped: false,
+  },
+  {
     // Stock transfers number via nextShopScopedNumber, so the prefix carries
     // the source shop number (ST-<shopNumber>-…) — hence shopScoped: true.
     docType: 'ST',
