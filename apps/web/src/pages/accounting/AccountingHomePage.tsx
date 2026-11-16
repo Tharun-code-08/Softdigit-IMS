@@ -193,6 +193,10 @@ export function AccountingHomePage() {
                 <p className="font-semibold">Customer subscriptions</p>
                 <p className="text-sm text-muted-foreground">Plans customers pay for every period, invoiced as each period comes</p>
               </Link>
+              <Link to="/accounting/shares" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Share register</p>
+                <p className="text-sm text-muted-foreground">Shareholders, what they hold, and every issue, transfer and buy-back</p>
+              </Link>
               <Link to="/accounting/assets" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                 <p className="font-semibold">Fixed assets</p>
                 <p className="text-sm text-muted-foreground">The asset register; depreciation posted month by month; sale and scrap</p>

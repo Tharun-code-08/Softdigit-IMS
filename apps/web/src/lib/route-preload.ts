@@ -49,6 +49,7 @@ const importers: Record<string, () => Promise<unknown>> = {
   '/accounting/recurring-journals': () => import('@/pages/accounting/RecurringJournalsPage'),
   '/accounting/assets': () => import('@/pages/accounting/FixedAssetsPage'),
   '/accounting/subscriptions': () => import('@/pages/accounting/CustomerSubscriptionsPage'),
+  '/accounting/shares': () => import('@/pages/accounting/ShareRegisterPage'),
   '/accounting/reports/income-tax-depreciation': () => import('@/pages/accounting/IncomeTaxDepreciationPage'),
   '/accounting/reports/trial-balance': () => import('@/pages/accounting/TrialBalancePage'),
   '/accounting/reports/general-ledger': () => import('@/pages/accounting/GeneralLedgerPage'),

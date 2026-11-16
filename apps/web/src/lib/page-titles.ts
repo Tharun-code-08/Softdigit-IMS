@@ -85,6 +85,7 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/accounting/recurring-journals': { page: 'Recurring Journals', module: 'Accounting' },
   '/accounting/assets': { page: 'Fixed Assets', module: 'Accounting' },
   '/accounting/subscriptions': { page: 'Customer Subscriptions', module: 'Accounting' },
+  '/accounting/shares': { page: 'Share Register', module: 'Accounting' },
   '/accounting/reports/income-tax-depreciation': { page: 'Income Tax Depreciation', module: 'Accounting' },
   '/accounting/journals/new': { page: 'New Journal Entry', module: 'Accounting' },
   '/accounting/reports/trial-balance': { page: 'Trial Balance', module: 'Accounting' },

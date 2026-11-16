@@ -320,3 +320,17 @@ $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS payment_entry_allocations_immutable ON payment_entry_allocations;
 CREATE TRIGGER payment_entry_allocations_immutable BEFORE UPDATE OR DELETE ON payment_entry_allocations
   FOR EACH ROW EXECUTE FUNCTION payment_entry_allocations_immutable();
+
+-- Share register entries are history (latest: 20261214100000_share_register).
+CREATE OR REPLACE FUNCTION share_transfers_immutable() RETURNS trigger AS $$
+BEGIN
+  IF pg_trigger_depth() > 1 THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+  RAISE EXCEPTION 'ACCOUNTING_LEDGER_IMMUTABLE: share register entries cannot be changed or deleted; reverse the entry instead'
+    USING ERRCODE = 'check_violation';
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS share_transfers_immutable ON share_transfers;
+CREATE TRIGGER share_transfers_immutable BEFORE UPDATE OR DELETE ON share_transfers
+  FOR EACH ROW EXECUTE FUNCTION share_transfers_immutable();
