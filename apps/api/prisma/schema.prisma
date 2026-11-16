@@ -586,6 +586,8 @@ model Company {
   shareTransfers              ShareTransfer[]
   invoiceDiscountings         InvoiceDiscounting[]
   invoiceDiscountingInvoices  InvoiceDiscountingInvoice[]
+  statementTemplates          FinancialStatementTemplate[]
+  statementRows               FinancialStatementRow[]
 }
 
 model TenantUsageSnapshot {
@@ -6988,6 +6990,72 @@ model RecurringJournalRun {
   @@unique([recurringJournalId, occurrenceDate])
   @@index([companyId, createdAt])
   @@map("recurring_journal_runs")
+}
+
+enum StatementBasis {
+  /// What moved in each period, year-end closings left out (as the profit and loss reads it).
+  PERIOD
+  /// The position at the end of each period (as the balance sheet reads it).
+  BALANCE
+}
+
+enum StatementRowKind {
+  /// A title line with no figures.
+  HEADING
+  /// The sum of chosen accounts, groups (everything under them) and account types.
+  ACCOUNTS
+  /// Arithmetic over other rows' codes.
+  FORMULA
+}
+
+/// A financial statement a company lays out itself (accounting roadmap 8.1c).
+model FinancialStatementTemplate {
+  id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId   String         @map("company_id") @db.Uuid
+  name        String
+  description String?
+  basis       StatementBasis @default(PERIOD)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById String?        @map("created_by") @db.Uuid
+  updatedById String?        @map("updated_by") @db.Uuid
+
+  company Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  rows    FinancialStatementRow[]
+
+  @@unique([companyId, name])
+  @@map("financial_statement_templates")
+}
+
+/// One line of a custom statement.
+model FinancialStatementRow {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  templateId     String           @map("template_id") @db.Uuid
+  companyId      String           @map("company_id") @db.Uuid
+  lineNo         Int              @map("line_no")
+  kind           StatementRowKind
+  label          String
+  /// What formulas call the row (letters, digits, underscores; starting with a letter).
+  code           String?
+  /// Accounts or groups (a group counts everything under it).
+  accountIds     String[]         @default([]) @map("account_ids") @db.Uuid
+  /// Account types (BANK, RECEIVABLE…): every postable account of the type.
+  accountTypes   String[]         @default([]) @map("account_types")
+  /// Credits shown positive (income, liabilities, equity); otherwise debits are.
+  creditPositive Boolean          @default(false) @map("credit_positive")
+  formula        String?
+  /// Shown as a percentage.
+  isPercent      Boolean          @default(false) @map("is_percent")
+  bold           Boolean          @default(false)
+  indent         Int              @default(0)
+  /// Worked out for formulas but not shown.
+  hidden         Boolean          @default(false)
+
+  template FinancialStatementTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  company  Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([templateId, lineNo])
+  @@map("financial_statement_rows")
 }
 
 enum InvoiceDiscountingStatus {

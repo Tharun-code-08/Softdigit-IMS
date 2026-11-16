@@ -32,17 +32,19 @@ export type ChartClasses = {
   equity: Set<string>;
 };
 
+/** The group just below the root that holds the account with this template key, or null. */
+export function topGroupId(accounts: ChartAccount[], key: string): string | null {
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  let at = accounts.find((a) => a.templateKey === key);
+  const path: ChartAccount[] = [];
+  for (let guard = 0; at && guard < 100; guard++, at = at.parentId ? byId.get(at.parentId) : undefined) path.push(at);
+  // path: the account … its root group. The group under the root is the second from the end.
+  return path.length >= 3 ? path[path.length - 2].id : null;
+}
+
 export function classifyChart(accounts: ChartAccount[]): ChartClasses {
   const byId = new Map(accounts.map((a) => [a.id, a]));
-  const byKey = new Map(accounts.filter((a) => a.templateKey).map((a) => [a.templateKey!, a]));
-  /** The group just below the root that holds the account with this key. */
-  const topGroupOf = (key: string): string | null => {
-    let at = byKey.get(key);
-    const path: ChartAccount[] = [];
-    for (let guard = 0; at && guard < 100; guard++, at = at.parentId ? byId.get(at.parentId) : undefined) path.push(at);
-    // path: the account … its root group. The group under the root is the second from the end.
-    return path.length >= 3 ? path[path.length - 2].id : null;
-  };
+  const topGroupOf = (key: string) => topGroupId(accounts, key);
   const children = new Map<string, string[]>();
   for (const a of accounts) if (a.parentId) children.set(a.parentId, [...(children.get(a.parentId) ?? []), a.id]);
   const postableUnder = (groupId: string | null): Set<string> => {
