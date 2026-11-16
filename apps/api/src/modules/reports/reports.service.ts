@@ -115,7 +115,7 @@ export class ReportsService {
         WITH invoices AS (
           SELECT shop_id, currency, COUNT(*)::int transactions, SUM(total_value) sales,
             SUM(discount_amount) discounts, SUM(tax_amount) tax
-          FROM invoice_header WHERE shop_id=ANY(${scope}) AND status NOT IN ('DRAFT','VOID')
+          FROM invoice_header WHERE shop_id=ANY(${scope}) AND status NOT IN ('DRAFT','VOID') AND NOT is_opening
             AND invoice_date BETWEEN ${from} AND ${to}
           GROUP BY shop_id,currency
         ), credits AS (
@@ -260,7 +260,7 @@ export class ReportsService {
           SUM(discount_amount) AS discounts, SUM(tax_amount) AS tax,
           SUM(total_value) AS invoice_total
         FROM invoice_header
-        WHERE shop_id = ANY(${scope}) AND status NOT IN ('DRAFT', 'VOID')
+        WHERE shop_id = ANY(${scope}) AND status NOT IN ('DRAFT', 'VOID') AND NOT is_opening
           AND invoice_date BETWEEN ${from} AND ${to}
         GROUP BY shop_id, invoice_date, currency
       ), credits AS (
@@ -404,7 +404,7 @@ export class ReportsService {
       this.prisma.$queryRaw<[{ count: bigint; total: Prisma.Decimal | null }]>(Prisma.sql`
         SELECT COUNT(*)::bigint AS count, COALESCE(SUM(total_value),0) AS total
         FROM invoice_header
-        WHERE shop_id=ANY(${scope}) AND status NOT IN ('DRAFT','VOID')
+        WHERE shop_id=ANY(${scope}) AND status NOT IN ('DRAFT','VOID') AND NOT is_opening
           AND invoice_date BETWEEN ${from} AND ${to}
           AND (sales_order_id IS NULL OR NOT EXISTS (
             SELECT 1 FROM sales_order_header soh WHERE soh.id=invoice_header.sales_order_id AND soh.shop_id=invoice_header.shop_id
@@ -443,7 +443,7 @@ export class ReportsService {
       this.prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
         WITH sales AS (
           SELECT invoice_date AS day,currency,SUM(total_value) sales,COUNT(*)::int transactions
-          FROM invoice_header WHERE shop_id=ANY(${scope}) AND status NOT IN ('DRAFT','VOID')
+          FROM invoice_header WHERE shop_id=ANY(${scope}) AND status NOT IN ('DRAFT','VOID') AND NOT is_opening
             AND invoice_date BETWEEN ${from} AND ${to}
           GROUP BY invoice_date,currency
         ), credits AS (

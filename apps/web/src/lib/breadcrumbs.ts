@@ -374,6 +374,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'The starting position, proposed from open documents and stock.',
   },
   {
+    path: '/accounting/opening-invoices',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Opening invoices and bills' }],
+    subtitle: () => 'What customers and suppliers owed when the books started, from the previous system.',
+  },
+  {
     path: '/accounting/reports/general-ledger',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'General ledger' }],
     subtitle: () => 'Every posting to one account, with a running balance.',

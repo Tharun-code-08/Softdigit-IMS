@@ -33,6 +33,8 @@ import { FiscalYearService } from './periods/fiscal-year.service';
 import { AccountingPostingModule } from './posting/accounting-posting.module';
 import { AccountingOpeningBalancesController } from './opening/opening-balances.controller';
 import { OpeningBalancesService } from './opening/opening-balances.service';
+import { AccountingOpeningInvoicesController } from './opening/opening-invoices.controller';
+import { OpeningInvoicesService } from './opening/opening-invoices.service';
 import { LedgerHealthController } from './health/ledger-health.controller';
 import { LEDGER_HEALTH_QUEUE, LedgerHealthProcessor, LedgerHealthScheduler } from './health/ledger-health.jobs';
 import { LedgerHealthService } from './health/ledger-health.service';
@@ -132,6 +134,7 @@ import { YearEndService } from './periods/year-end.service';
     LedgerRepostController,
     AccountMergeController,
     AccountingOpeningBalancesController,
+    AccountingOpeningInvoicesController,
     LedgerHealthController,
     PaymentEntriesController,
     TermsController,
@@ -193,6 +196,7 @@ import { YearEndService } from './periods/year-end.service';
     EinvoiceProcessor,
     PaymentEntryApprovalHandler,
     OpeningBalancesService,
+    OpeningInvoicesService,
     LedgerHealthService,
     LedgerHealthScheduler,
     LedgerHealthProcessor,

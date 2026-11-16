@@ -75,7 +75,7 @@ export class GstSummaryService {
         : { shop: shopListWhere(user) };
 
     const invoices = await this.prisma.invoiceHeader.findMany({
-      where: { ...shopWhere, invoiceDate: { gte: start, lte: end }, status: { not: InvoiceStatus.VOID } },
+      where: { ...shopWhere, invoiceDate: { gte: start, lte: end }, status: { not: InvoiceStatus.VOID }, isOpening: false },
       select: {
         invoiceNumber: true,
         taxAmount: true,

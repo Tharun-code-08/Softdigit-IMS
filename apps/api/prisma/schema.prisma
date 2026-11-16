@@ -2883,6 +2883,9 @@ model InvoiceHeader {
   /// An invoice, or a debit note: a further charge on the invoice in againstInvoiceId.
   kind             InvoiceKind   @default(INVOICE)
   againstInvoiceId String?       @map("against_invoice_id") @db.Uuid
+  /// What a customer owed when the books started, taken on from a previous system (8.2d): no lines or tax, posted
+  /// against Temporary Opening, left out of the GST registers and sales reports.
+  isOpening        Boolean       @default(false) @map("is_opening")
   remarks          String?
   /// Set when an unpaid invoice is voided (status VOID); the invoice is kept, never deleted.
   voidedAt         DateTime?     @map("voided_at") @db.Timestamptz(6)
@@ -3488,6 +3491,9 @@ model SupplierBillHeader {
   tdsAdvanceBase        Decimal            @default(0) @map("tds_advance_base") @db.Decimal(14, 2)
   /// A bill from a goods receipt: its value before GST less the receipt's value (the supplier's prices differ).
   varianceAmount        Decimal            @default(0) @map("variance_amount") @db.Decimal(14, 2)
+  /// What was owed to a supplier when the books started, taken on from a previous system (8.2d): no lines or tax,
+  /// posted against Temporary Opening, left out of the GST registers.
+  isOpening             Boolean            @default(false) @map("is_opening")
   remarks               String?
   createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)

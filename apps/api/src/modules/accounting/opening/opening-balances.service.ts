@@ -272,7 +272,7 @@ export class OpeningBalancesService {
       db.$queryRaw<{ shop_id: string; customer_id: string; name: string; open: Prisma.Decimal; n: bigint }[]>(Prisma.sql`
         SELECT i.shop_id, i.customer_id, c.customer_name AS name, sum(round(i.total_value * coalesce(i.fx_rate_used, 1), 2) - round((i.paid_value + i.credited_value) * coalesce(i.fx_rate_used, 1), 2)) AS open, count(*)::bigint AS n
         FROM invoice_header i JOIN shops s ON s.id = i.shop_id JOIN customers c ON c.id = i.customer_id
-        WHERE s.company_id = ${companyId}::uuid AND i.status IN ('ISSUED', 'PARTIALLY_PAID')
+        WHERE s.company_id = ${companyId}::uuid AND i.status IN ('ISSUED', 'PARTIALLY_PAID') AND NOT i.is_opening
           AND i.total_value - i.paid_value - i.credited_value <> 0
         GROUP BY i.shop_id, i.customer_id, c.customer_name`),
       db.$queryRaw<{ shop_id: string; customer_id: string; name: string; unapplied: Prisma.Decimal; n: bigint }[]>(Prisma.sql`
@@ -284,7 +284,7 @@ export class OpeningBalancesService {
         SELECT b.shop_id, b.supplier_id, sp.supplier_name AS name,
                sum(round(b.total_value * coalesce(b.fx_rate_used, 1), 2) - round((b.paid_value + b.debited_value + b.tds_amount) * coalesce(b.fx_rate_used, 1), 2)) AS open, count(*)::bigint AS n
         FROM supplier_bill_header b JOIN shops s ON s.id = b.shop_id JOIN suppliers sp ON sp.id = b.supplier_id
-        WHERE s.company_id = ${companyId}::uuid AND b.status IN ('ISSUED', 'PARTIALLY_PAID')
+        WHERE s.company_id = ${companyId}::uuid AND b.status IN ('ISSUED', 'PARTIALLY_PAID') AND NOT b.is_opening
           AND b.total_value - b.paid_value - b.debited_value - b.tds_amount <> 0
         GROUP BY b.shop_id, b.supplier_id, sp.supplier_name`),
       db.$queryRaw<{ id: string; shop_id: string; value: Prisma.Decimal }[]>(Prisma.sql`
