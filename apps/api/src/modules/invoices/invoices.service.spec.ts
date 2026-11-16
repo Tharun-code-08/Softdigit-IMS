@@ -259,7 +259,7 @@ describe('InvoicesService.voidInvoice', () => {
     creditedValue: new Prisma.Decimal('0.00'),
   };
 
-  function setup(invoice: Record<string, unknown> | null = issued, counts = { eway: 0, credit: 0 }, updated = 1) {
+  function setup(invoice: Record<string, unknown> | null = issued, counts = { eway: 0, credit: 0 }, updated = 1, pledgedIn: string | null = null) {
     const tx = {
       invoiceHeader: {
         findUnique: jest.fn().mockResolvedValue(invoice),
@@ -268,6 +268,7 @@ describe('InvoicesService.voidInvoice', () => {
       },
       ewayBill: { count: jest.fn().mockResolvedValue(counts.eway) },
       creditNote: { count: jest.fn().mockResolvedValue(counts.credit) },
+      invoiceDiscountingInvoice: { findUnique: jest.fn().mockResolvedValue(pledgedIn ? { discounting: { discountingNumber: pledgedIn } } : null) },
     };
     const audit = auditFactory();
     const service = makeInvoicesService({ $transaction: async (fn: (t: any) => any) => fn(tx) }, audit);
@@ -295,6 +296,13 @@ describe('InvoicesService.voidInvoice', () => {
       await expect(service.voidInvoice(adminUser, 'inv-1', { reason: 'mistake' })).rejects.toBeInstanceOf(BadRequestException);
       expect(tx.invoiceHeader.updateMany).not.toHaveBeenCalled();
     }
+  });
+
+  it('refuses an invoice pledged to a bank in a live invoice discounting', async () => {
+    const { service, tx } = setup(issued, { eway: 0, credit: 0 }, 1, 'INVD-00003');
+    await expect(service.voidInvoice(adminUser, 'inv-1', { reason: 'mistake' })).rejects.toThrow('The invoice is pledged in invoice discounting INVD-00003: settle or cancel that first');
+    expect(tx.invoiceDiscountingInvoice.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { liveInvoiceId: 'inv-1' } }));
+    expect(tx.invoiceHeader.updateMany).not.toHaveBeenCalled();
   });
 
   it('refuses an invoice with a live e-way bill or a credit note', async () => {

@@ -632,6 +632,9 @@ export class InvoicesService {
       ]);
       if (liveEwayBills > 0) throw new BadRequestException('Cancel the invoice\'s e-way bill before voiding it');
       if (liveCreditNotes > 0) throw new BadRequestException('The invoice has credit notes; it cannot be voided');
+      // A bank has advanced money against it (accounting roadmap 7.4).
+      const pledged = await tx.invoiceDiscountingInvoice.findUnique({ where: { liveInvoiceId: id }, select: { discounting: { select: { discountingNumber: true } } } });
+      if (pledged) throw new BadRequestException(`The invoice is pledged in invoice discounting ${pledged.discounting.discountingNumber}: settle or cancel that first`);
       // A live IRN must be cancelled first; a pending or failed e-invoice request is withdrawn with the invoice.
       await this.einvoices.beforeVoid(tx, invoiceEinvoiceType(invoice.kind), id, user.id);
 

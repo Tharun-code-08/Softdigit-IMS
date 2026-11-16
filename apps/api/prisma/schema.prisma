@@ -584,6 +584,8 @@ model Company {
   shareTypes                  ShareType[]
   shareholders                Shareholder[]
   shareTransfers              ShareTransfer[]
+  invoiceDiscountings         InvoiceDiscounting[]
+  invoiceDiscountingInvoices  InvoiceDiscountingInvoice[]
 }
 
 model TenantUsageSnapshot {
@@ -950,6 +952,7 @@ model Shop {
   glEntries      GlEntry[]
   fixedAssets    FixedAsset[]
   customerSubscriptions CustomerSubscription[]
+  invoiceDiscountings InvoiceDiscounting[]
   paymentEntries PaymentEntry[]
 
   @@index([gstRegistrationId])
@@ -2900,6 +2903,7 @@ model InvoiceHeader {
   lateFeeCharges   LateFeeCharge[]   @relation("LateFeeInvoice")
   lateFeeDebitNote LateFeeCharge?    @relation("LateFeeDebitNote")
   subscriptionPeriods CustomerSubscriptionPeriod[]
+  discountings     InvoiceDiscountingInvoice[]
 
   taxTemplate TaxTemplate? @relation(fields: [taxTemplateId], references: [id], onDelete: SetNull)
 
@@ -6086,6 +6090,11 @@ model GlAccount {
   assetDisposals              FixedAsset[]    @relation("AssetDisposalAccount")
   shareMoneyEntries           ShareTransfer[] @relation("ShareTransferAccount")
   sharePremiumEntries         ShareTransfer[] @relation("ShareTransferPremiumAccount")
+  discountingBank             InvoiceDiscounting[] @relation("DiscountingBankAccount")
+  discountingLoan             InvoiceDiscounting[] @relation("DiscountingLoanAccount")
+  discountingCharges          InvoiceDiscounting[] @relation("DiscountingChargesAccount")
+  discountingSettlement       InvoiceDiscounting[] @relation("DiscountingSettlementAccount")
+  discountingInterest         InvoiceDiscounting[] @relation("DiscountingInterestAccount")
 
   @@unique([companyId, code])
   @@unique([companyId, templateKey])
@@ -6979,6 +6988,96 @@ model RecurringJournalRun {
   @@unique([recurringJournalId, occurrenceDate])
   @@index([companyId, createdAt])
   @@map("recurring_journal_runs")
+}
+
+enum InvoiceDiscountingStatus {
+  /// Being put together: invoices and terms can change; nothing is posted.
+  DRAFT
+  /// The advance was received: posted to the books.
+  DISBURSED
+  /// The advance was repaid: posted to the books.
+  SETTLED
+  CANCELLED
+}
+
+/// Sales invoices pledged to a bank or financier for an advance (accounting roadmap 7.4), with recourse: the invoices
+/// stay in Debtors, since the customer still owes them, and the advance is a loan until it is repaid.
+model InvoiceDiscounting {
+  id                    String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId             String                   @map("company_id") @db.Uuid
+  discountingNumber     String                   @map("discounting_number")
+  /// The shop whose invoices are pledged; its expense lines are that shop's.
+  shopId                String                   @map("shop_id") @db.Uuid
+  /// The bank or financier, as named on its sanction.
+  financier             String
+  /// Its loan or bill reference.
+  reference             String?
+  status                InvoiceDiscountingStatus @default(DRAFT)
+  /// The day the advance is (or was) received.
+  discountDate          DateTime                 @map("discount_date") @db.Date
+  /// When the advance is to be repaid.
+  dueDate               DateTime                 @map("due_date") @db.Date
+  /// What the invoices had outstanding when they were pledged (as last checked).
+  invoiceTotal          Decimal                  @map("invoice_total") @db.Decimal(14, 2)
+  /// The advance: what is owed to the financier.
+  loanAmount            Decimal                  @map("loan_amount") @db.Decimal(14, 2)
+  /// Discount, interest and fees kept back from the advance.
+  charges               Decimal                  @default(0) @db.Decimal(14, 2)
+  /// The bank account the advance came into.
+  bankAccountId         String                   @map("bank_account_id") @db.Uuid
+  /// The liability account the advance is owed on.
+  loanAccountId         String                   @map("loan_account_id") @db.Uuid
+  /// The expense account the charges went to.
+  chargesAccountId      String?                  @map("charges_account_id") @db.Uuid
+  disbursementVoucherId String?                  @map("disbursement_voucher_id") @db.Uuid
+  disbursedAt           DateTime?                @map("disbursed_at") @db.Timestamptz(6)
+  settledDate           DateTime?                @map("settled_date") @db.Date
+  /// The bank account the advance was repaid from.
+  settlementAccountId   String?                  @map("settlement_account_id") @db.Uuid
+  /// Interest paid on repayment beyond the charges kept back.
+  interest              Decimal?                 @db.Decimal(14, 2)
+  interestAccountId     String?                  @map("interest_account_id") @db.Uuid
+  settlementVoucherId   String?                  @map("settlement_voucher_id") @db.Uuid
+  remarks               String?
+  cancelledAt           DateTime?                @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason          String?                  @map("cancel_reason")
+  createdAt             DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById           String?                  @map("created_by") @db.Uuid
+  updatedById           String?                  @map("updated_by") @db.Uuid
+
+  company           Company                     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop              Shop                        @relation(fields: [shopId], references: [id], onDelete: NoAction)
+  bankAccount       GlAccount                   @relation("DiscountingBankAccount", fields: [bankAccountId], references: [id], onDelete: NoAction)
+  loanAccount       GlAccount                   @relation("DiscountingLoanAccount", fields: [loanAccountId], references: [id], onDelete: NoAction)
+  chargesAccount    GlAccount?                  @relation("DiscountingChargesAccount", fields: [chargesAccountId], references: [id], onDelete: NoAction)
+  settlementAccount GlAccount?                  @relation("DiscountingSettlementAccount", fields: [settlementAccountId], references: [id], onDelete: NoAction)
+  interestAccount   GlAccount?                  @relation("DiscountingInterestAccount", fields: [interestAccountId], references: [id], onDelete: NoAction)
+  invoices          InvoiceDiscountingInvoice[]
+
+  @@unique([companyId, discountingNumber])
+  @@index([companyId, status])
+  @@map("invoice_discountings")
+}
+
+/// One invoice pledged in a discounting.
+model InvoiceDiscountingInvoice {
+  id            String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  discountingId String  @map("discounting_id") @db.Uuid
+  companyId     String  @map("company_id") @db.Uuid
+  invoiceId     String  @map("invoice_id") @db.Uuid
+  /// What it had outstanding when pledged (as last checked).
+  outstanding   Decimal @db.Decimal(14, 2)
+  /// The invoice while its discounting is a draft or disbursed, so it is pledged once at a time; cleared afterwards.
+  liveInvoiceId String? @unique @map("live_invoice_id") @db.Uuid
+
+  discounting InvoiceDiscounting @relation(fields: [discountingId], references: [id], onDelete: Cascade)
+  company     Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoice     InvoiceHeader      @relation(fields: [invoiceId], references: [id], onDelete: NoAction)
+
+  @@unique([discountingId, invoiceId])
+  @@index([invoiceId])
+  @@map("invoice_discounting_invoices")
 }
 
 enum ShareClass {
