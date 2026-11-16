@@ -93,6 +93,7 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/accounting/reports/general-ledger': { page: 'General Ledger', module: 'Accounting' },
   '/accounting/reports/profit-and-loss': { page: 'Profit and Loss', module: 'Accounting' },
   '/accounting/reports/analysis': { page: 'Financial Analysis', module: 'Accounting' },
+  '/accounting/reports/custom-statements': { page: 'Custom Statements', module: 'Accounting' },
   '/accounting/reports/balance-sheet': { page: 'Balance Sheet', module: 'Accounting' },
   '/accounting/reports/cash-flow': { page: 'Cash Flow', module: 'Accounting' },
   '/accounting/payment-entries': { page: 'Payment Entries', module: 'Accounting' },
