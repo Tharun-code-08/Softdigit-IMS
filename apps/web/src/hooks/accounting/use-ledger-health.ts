@@ -1,0 +1,47 @@
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/api/client';
+import { useAuthStore } from '@/store/authStore';
+import { accountingKeys, type LedgerHealthRun } from './use-accounting-status';
+
+/** The ledger health monitor (accounting roadmap 8.2a). */
+export type MissingVoucher = { documentType: string; documentId: string; number: string; date: string; amount: string };
+
+export const DOCUMENT_LABEL: Record<string, string> = {
+  INVOICE: 'Invoice',
+  PAYMENT_RECEIPT: 'Receipt',
+  SUPPLIER_BILL: 'Supplier bill',
+  SUPPLIER_PAYMENT: 'Supplier payment',
+  CREDIT_NOTE: 'Credit note',
+  GOODS_RECEIPT: 'Goods receipt',
+};
+
+const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const useTenant = () => useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
+
+/** Up to `take` runs, newest first. */
+export function useLedgerHealthHistory(take: number) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...accountingKeys.all, 'health-history', tenant, take],
+    queryFn: async () => unwrap<(LedgerHealthRun & { ranBy: string | null })[]>(await api.get('/accounting/health', { params: { take } })),
+  });
+}
+
+/** Posted documents dated in the books that have no voucher, as of now. */
+export function useMissingVouchers() {
+  const tenant = useTenant();
+  return useQuery({ queryKey: [...accountingKeys.all, 'missing-vouchers', tenant], queryFn: async () => unwrap<MissingVoucher[]>(await api.get('/accounting/health/missing-vouchers')) });
+}
+
+export async function downloadHealthCsv(runId: string, filename: string) {
+  const res = await api.get(`/accounting/health/${runId}/csv`, { responseType: 'blob' });
+  const url = URL.createObjectURL(res.data as Blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/** How many checks of a run found differences. */
+export const issuesOf = (run: Pick<LedgerHealthRun, 'checks'>) => run.checks.filter((c) => !c.ok).length;

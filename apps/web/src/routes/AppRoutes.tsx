@@ -37,6 +37,7 @@ const FiscalYearsPage = lazyPage(() => import('@/pages/accounting/FiscalYearsPag
 const JournalEntriesPage = lazyPage(() => import('@/pages/accounting/JournalEntriesPage'), 'JournalEntriesPage');
 const JournalEntryPage = lazyPage(() => import('@/pages/accounting/JournalEntryPage'), 'JournalEntryPage');
 const RecurringJournalsPage = lazyPage(() => import('@/pages/accounting/RecurringJournalsPage'), 'RecurringJournalsPage');
+const LedgerHealthPage = lazyPage(() => import('@/pages/accounting/LedgerHealthPage'), 'LedgerHealthPage');
 const CustomStatementsPage = lazyPage(() => import('@/pages/accounting/CustomStatementsPage'), 'CustomStatementsPage');
 const FinancialAnalysisPage = lazyPage(() => import('@/pages/accounting/FinancialAnalysisPage'), 'FinancialAnalysisPage');
 const InvoiceDiscountingPage = lazyPage(() => import('@/pages/accounting/InvoiceDiscountingPage'), 'InvoiceDiscountingPage');
@@ -561,6 +562,7 @@ export function AppRoutes() {
           <Route path="/accounting/invoice-discounting" element={<AccountingPage subscription={subscription}><InvoiceDiscountingPage /></AccountingPage>} />
           <Route path="/accounting/reports/analysis" element={<AccountingPage subscription={subscription}><FinancialAnalysisPage /></AccountingPage>} />
           <Route path="/accounting/reports/custom-statements" element={<AccountingPage subscription={subscription}><CustomStatementsPage /></AccountingPage>} />
+          <Route path="/accounting/health" element={<AccountingPage subscription={subscription}><LedgerHealthPage /></AccountingPage>} />
           <Route path="/accounting/reports/income-tax-depreciation" element={<AccountingPage subscription={subscription}><IncomeTaxDepreciationPage /></AccountingPage>} />
           <Route path="/accounting/journals/new" element={<AccountingPage subscription={subscription}><JournalEntryPage /></AccountingPage>} />
           <Route path="/accounting/journals/:id" element={<AccountingPage subscription={subscription}><JournalEntryPage /></AccountingPage>} />

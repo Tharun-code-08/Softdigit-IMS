@@ -324,6 +324,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Journals made again on a schedule, every night as their dates come.',
   },
   {
+    path: '/accounting/health',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Ledger health' }],
+    subtitle: () => 'Whether the books agree with stock, invoices and bills, checked every night.',
+  },
+  {
     path: '/accounting/reports/custom-statements',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Custom statements' }],
     subtitle: () => 'Statements laid out row by row, run over any range from the books.',

@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useLedgerHealth, useRunLedgerHealth } from '@/hooks/accounting/use-accounting-status';
@@ -35,11 +36,16 @@ export function LedgerHealthCard({ canRun }: { canRun: boolean }) {
                   : 'Not checked yet. It runs every night.'}
           </p>
         </div>
-        {canRun ? (
-          <Button variant="outline" size="sm" onClick={onRun} disabled={runNow.isPending}>
-            {runNow.isPending ? 'Checking…' : 'Run now'}
+        <div className="flex flex-wrap gap-2">
+          <Button variant="ghost" size="sm" asChild>
+            <Link to="/accounting/health">All runs</Link>
           </Button>
-        ) : null}
+          {canRun ? (
+            <Button variant="outline" size="sm" onClick={onRun} disabled={runNow.isPending}>
+              {runNow.isPending ? 'Checking…' : 'Run now'}
+            </Button>
+          ) : null}
+        </div>
       </div>
       {latest ? (
         <ul className="mt-3 space-y-2">

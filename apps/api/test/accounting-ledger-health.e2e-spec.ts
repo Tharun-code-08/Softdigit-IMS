@@ -65,7 +65,9 @@ describe('Ledger health check (e2e)', () => {
       ['stock_matches', true],
       ['receivables_match', true],
       ['payables_match', true],
+      ['vouchers_complete', true],
     ]);
+    expect(ok<unknown[]>(await api.get('/api/v1/accounting/health/missing-vouchers'))).toEqual([]);
 
     // Stock written straight to the stock ledger (no document, no voucher) is caught for that shop.
     await TenantContext.runWithSystemAccess(() =>
@@ -79,9 +81,33 @@ describe('Ledger health check (e2e)', () => {
     expect(stock.ok).toBe(false);
     expect(stock.differences).toEqual([expect.objectContaining({ difference: '-30.00' })]);
 
-    // Runs are kept, newest first.
-    const history = ok<Run[]>(await api.get('/api/v1/accounting/health'));
-    expect(history.slice(0, 2).map((r) => r.id)).toEqual([second.id, first.id]);
+    // An invoice that reached the database without its voucher (written straight in) is named.
+    const [lastInvoice] = await TenantContext.runWithSystemAccess(() => prisma.invoiceHeader.findMany({ where: { id: invoice.id }, select: { invoiceNumber: true } }));
+    const stray = await TenantContext.runWithSystemAccess(() =>
+      prisma.invoiceHeader.create({
+        data: { invoiceNumber: `${lastInvoice.invoiceNumber}-X`, invoiceDate: new Date(`${today}T00:00:00.000Z`), customerId: ctx.customerId, shopId: ctx.shopId, totalValue: 250, status: 'ISSUED', currency: 'INR' },
+      }),
+    );
+    expect(ok<{ documentType: string; documentId: string; number: string; amount: string }[]>(await api.get('/api/v1/accounting/health/missing-vouchers'))).toEqual([
+      { documentType: 'INVOICE', documentId: stray.id, number: stray.invoiceNumber, date: today, amount: '250.00' },
+    ]);
+    const third = ok<Run>(await api.post('/api/v1/accounting/health/run'));
+    const vouchers = third.checks.find((c) => c.key === 'vouchers_complete')!;
+    expect(vouchers.ok).toBe(false);
+    expect(vouchers.differences).toEqual([expect.objectContaining({ label: `${stray.invoiceNumber} (invoice, ${today})`, difference: '-250.00' })]);
+
+    // Runs are kept, newest first; one run can be read again, and its differences downloaded.
+    const history = ok<Run[]>(await api.get('/api/v1/accounting/health?take=3'));
+    expect(history.map((r) => r.id)).toEqual([third.id, second.id, first.id]);
+    expect(ok<Run>(await api.get(`/api/v1/accounting/health/${second.id}`)).checks.find((c) => c.key === 'stock_matches')?.ok).toBe(false);
+    const csv = await api.get(`/api/v1/accounting/health/${third.id}/csv`);
+    expect(csv.status).toBe(200);
+    expect(csv.text).toContain(`"Every posted document has its voucher","No","${stray.invoiceNumber} (invoice, ${today})","0","250","-250"`);
+    expect(csv.text).toContain('"Ledger balances","Yes","","","",""');
+    // Another company's run is not found.
+    const other = await seedWorkflowMasterData(app);
+    await activateBooks(app, other);
+    expect((await authed(app, other.token).get(`/api/v1/accounting/health/${third.id}`)).status).toBe(404);
 
     // The nightly job runs it for every company with active books, this one included.
     await app.get(LedgerHealthProcessor).process({} as never);
