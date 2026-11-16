@@ -44,6 +44,7 @@ import {
   type EwayTransportMode,
 } from '@/hooks/use-eway-bills';
 import { localDateString } from '@/lib/local-date';
+import { EwayBillFromInvoice } from '@/components/eway-bills/EwayBillFromInvoice';
 import { EwayBillPortalActions } from '@/components/eway-bills/EwayBillPortalActions';
 
 const TABS: { key: EwayBillStatus | 'ALL'; label: string }[] = [
@@ -272,6 +273,7 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
             </>
           }
         >
+          <EwayBillFromInvoice onCreated={() => navigate('/eway-bills')} />
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
               <CardHeader className="pb-3">

@@ -3,6 +3,20 @@ import { Prisma } from '@prisma/client';
 const ZERO = new Prisma.Decimal(0);
 const money = (value: Prisma.Decimal.Value) => new Prisma.Decimal(value).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 
+/** The seeded accounts an advance may be owed on; every other account the books post to by themselves is not a loan. */
+export const LOAN_TEMPLATE_KEYS = ['secured_loans', 'unsecured_loans', 'bank_overdraft'];
+
+/**
+ * Whether an advance can be owed on the account: an active liability that is posted to, not payable or tax, and not one
+ * of the accounts the books post to by themselves (received-not-billed, customer advances, deferred revenue…) other
+ * than the loan accounts.
+ */
+export function isLoanAccount(a: { rootType: string; accountType: string | null; templateKey: string | null; isGroup: boolean; isActive: boolean } | null | undefined): boolean {
+  if (!a || a.isGroup || !a.isActive || a.rootType !== 'LIABILITY') return false;
+  if (a.accountType === 'PAYABLE' || a.accountType === 'TAX' || a.accountType === 'STOCK_RECEIVED_NOT_BILLED') return false;
+  return !a.templateKey || LOAN_TEMPLATE_KEYS.includes(a.templateKey);
+}
+
 export type DiscountingTerms = {
   /** What the pledged invoices have outstanding. */
   invoiceTotal: Prisma.Decimal.Value;

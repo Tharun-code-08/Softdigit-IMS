@@ -33,7 +33,7 @@ export function TdsSetupPage() {
   const canEdit = hasPermission(useAuthStore((s) => s.user), 'accounting:tax');
   const { data, isLoading } = useTdsOverview();
   const seed = useSeedTdsSections();
-  const onSeed = () => seed.mutate(undefined, { onSuccess: (r) => toast.success(`${r.created} standard section(s) added`), onError: fail('Could not add the standard sections') });
+  const onSeed = () => seed.mutate(undefined, { onSuccess: (r) => toast.success(r.created === 0 ? 'Every standard section is already there' : `${r.created} standard ${r.created === 1 ? 'section' : 'sections'} added`), onError: fail('Could not add the standard sections') });
   return (
     <div className="space-y-6">
       <PageHeader

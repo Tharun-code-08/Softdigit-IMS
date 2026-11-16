@@ -1,4 +1,4 @@
-import { coverage, discountingFigures, disbursementLines, linesBalance, settlementLines, termsProblem } from './invoice-discounting';
+import { coverage, discountingFigures, disbursementLines, isLoanAccount, linesBalance, settlementLines, termsProblem } from './invoice-discounting';
 
 const d = (value: string) => new Date(`${value}T00:00:00.000Z`);
 const flat = (lines: { account: string; amount: { toFixed: (n: number) => string } }[]) => lines.map((l) => [l.account, l.amount.toFixed(2)]);
@@ -67,5 +67,21 @@ describe('invoice discounting', () => {
     expect(coverage(invoices, 150000, today).covered).toBe(true);
     // A credit note that took an invoice below what was pledged counts as settled too.
     expect(coverage([{ pledged: 1000, outstanding: 0, dueDate: null }], 500, today)).toMatchObject({ paidUp: 1, covered: true });
+  });
+
+  it('owes an advance only on a loan account', () => {
+    const acc = (over: Partial<Parameters<typeof isLoanAccount>[0] & object>) => ({ rootType: 'LIABILITY', accountType: null, templateKey: null, isGroup: false, isActive: true, ...over });
+    expect(isLoanAccount(acc({ templateKey: 'secured_loans' }))).toBe(true);
+    expect(isLoanAccount(acc({ templateKey: 'bank_overdraft', accountType: 'BANK' }))).toBe(true);
+    // An account of the company's own under the liabilities.
+    expect(isLoanAccount(acc({}))).toBe(true);
+    // Accounts the books post to by themselves are not loans.
+    expect(isLoanAccount(acc({ templateKey: 'customer_advances' }))).toBe(false);
+    expect(isLoanAccount(acc({ templateKey: 'deferred_revenue' }))).toBe(false);
+    expect(isLoanAccount(acc({ templateKey: 'stock_received_not_billed', accountType: 'STOCK_RECEIVED_NOT_BILLED' }))).toBe(false);
+    expect(isLoanAccount(acc({ accountType: 'PAYABLE' }))).toBe(false);
+    expect(isLoanAccount(acc({ rootType: 'ASSET' }))).toBe(false);
+    expect(isLoanAccount(acc({ isGroup: true }))).toBe(false);
+    expect(isLoanAccount(null)).toBe(false);
   });
 });

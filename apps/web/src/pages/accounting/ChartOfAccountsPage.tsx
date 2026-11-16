@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { EditAccountForm, NewAccountForm } from './AccountForm';
 import { day } from './banking-format';
 import { journalSelectClass } from './JournalLinesEditor';
 
@@ -23,18 +24,37 @@ function typeLabel(accountType: string | null): string {
 /** An account that can be merged into another: postable, not one the books post to by themselves, not merged already. */
 const mergeable = (a: GlAccount) => !a.isGroup && !a.templateKey && !a.mergedIntoId;
 
-/** The chart of accounts as a tree: groups in bold, accounts indented under them; an account can be merged into another (8.2c). */
+/** The chart of accounts as a tree: groups in bold, accounts indented under them; accounts are added and edited here, and one can be merged into another (8.2c). */
 export function ChartOfAccountsPage() {
   const canMerge = hasPermission(useAuthStore((s) => s.user), 'accounting:close');
   const { data: accounts, isLoading, isError } = useGlAccounts();
   const rows = useMemo(() => chartTree(accounts ?? []), [accounts]);
   const byId = useMemo(() => new Map((accounts ?? []).map((a) => [a.id, a])), [accounts]);
   const [merging, setMerging] = useState<GlAccount | null>(null);
+  const [editing, setEditing] = useState<GlAccount | null>(null);
+  const [adding, setAdding] = useState(false);
+  const open = (panel: 'add' | 'edit' | 'merge', account?: GlAccount) => {
+    setAdding(panel === 'add');
+    setEditing(panel === 'edit' ? account! : null);
+    setMerging(panel === 'merge' ? account! : null);
+  };
+  // The chart is long: a panel opened from a row far down is brought into view.
+  const panels = useRef<HTMLDivElement>(null);
+  const openPanel = adding ? 'add' : (editing?.id ?? merging?.id ?? null);
+  useEffect(() => {
+    if (openPanel) panels.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }, [openPanel]);
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Chart of accounts" description="Groups hold accounts; postings go to accounts, never to groups" />
-      {merging && accounts ? <MergePanel source={merging} accounts={accounts} onDone={() => setMerging(null)} /> : null}
+      <PageHeader title="Chart of accounts" description="Groups hold accounts; postings go to accounts, never to groups">
+        {canMerge && rows.length ? <Button onClick={() => open('add')}>New account</Button> : null}
+      </PageHeader>
+      <div ref={panels} className="scroll-mt-20 space-y-6 empty:hidden">
+        {adding && accounts ? <NewAccountForm accounts={accounts} onDone={() => setAdding(false)} /> : null}
+        {editing ? <EditAccountForm key={editing.id} account={editing} onDone={() => setEditing(null)} /> : null}
+        {merging && accounts ? <MergePanel key={merging.id} source={merging} accounts={accounts} onDone={() => setMerging(null)} /> : null}
+      </div>
       {isError ? (
         <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
           Could not load the chart of accounts.
@@ -71,9 +91,14 @@ export function ChartOfAccountsPage() {
                   <td className="px-4 py-1.5 text-muted-foreground">{account.isGroup ? 'Group' : typeLabel(account.accountType)}</td>
                   <td className="px-4 py-1.5 text-muted-foreground">{ROOT_LABEL[account.rootType]}</td>
                   {canMerge ? (
-                    <td className="px-4 py-1 text-right">
+                    <td className="px-4 py-1 text-right whitespace-nowrap">
+                      {!account.mergedIntoId ? (
+                        <Button size="sm" variant="ghost" aria-label={`Edit ${account.code}`} onClick={() => open('edit', account)}>
+                          Edit
+                        </Button>
+                      ) : null}
                       {mergeable(account) ? (
-                        <Button size="sm" variant="ghost" aria-label={`Merge ${account.code} into another account`} onClick={() => setMerging(account)}>
+                        <Button size="sm" variant="ghost" aria-label={`Merge ${account.code} into another account`} onClick={() => open('merge', account)}>
                           Merge into…
                         </Button>
                       ) : null}

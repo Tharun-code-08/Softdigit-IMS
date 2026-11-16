@@ -35,8 +35,18 @@ export class OpeningInvoicesService {
 
   /** Every row checked, with what it resolves to; nothing is written. */
   async preview(user: RequestUser, companyId: string, input: { kind: OpeningKind; rows: OpeningRowInput[] }) {
-    const { booksStart, rows } = await this.check(this.prisma as unknown as Prisma.TransactionClient, user, companyId, input);
-    return { kind: input.kind, booksStart, summary: summarize(rows), rows: rows.map(publicRow) };
+    const db = this.prisma as unknown as Prisma.TransactionClient;
+    const { booksStart, rows } = await this.check(db, user, companyId, input);
+    return { kind: input.kind, booksStart, blocker: await this.periodBlocker(db, companyId, booksStart), summary: summarize(rows), rows: rows.map(publicRow) };
+  }
+
+  /** Why nothing can be posted on the books start (its period closed or locked), so the preview says so before the upload. */
+  private async periodBlocker(db: Prisma.TransactionClient, companyId: string, booksStart: string): Promise<string | null> {
+    const on = asDate(booksStart);
+    const period = await db.accountingPeriod.findFirst({ where: { companyId, startDate: { lte: on }, endDate: { gte: on } }, select: { name: true, status: true } });
+    if (!period) return `No accounting period covers ${booksStart}, the books start: add its fiscal year first`;
+    if (period.status !== 'OPEN') return `${period.name}, when the books start, is ${period.status.toLowerCase()}: open it on the Fiscal years page to take documents on`;
+    return null;
   }
 
   /** All the rows taken on in one go, or none: a row with a problem refuses the upload. */

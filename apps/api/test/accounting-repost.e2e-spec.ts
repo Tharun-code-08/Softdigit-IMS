@@ -65,7 +65,7 @@ describe('Reposting vouchers (e2e)', () => {
     expect(health.checks.filter((c) => ['vouchers_complete', 'receivables_match'].includes(c.key)).map((c) => c.ok)).toEqual([true, true]);
     // Its voucher now posts exactly this: nothing to repost.
     const same = ok<Preview>(await api.get(`/api/v1/accounting/reposts/preview?documentType=INVOICE&documentId=${stray.id}`));
-    expect([same.kind, same.canRepost, same.problem]).toEqual(['REPOSTED', false, 'Its voucher already posts exactly this: nothing would change']);
+    expect([same.kind, same.canRepost, same.problem]).toEqual(['REPOSTED', false, 'its voucher already posts exactly this, so nothing would change']);
     expect((await api.post('/api/v1/accounting/reposts').send({ documentType: 'INVOICE', documentId: stray.id, reason: 'Again' })).status).toBe(409);
 
     // 2. A receipt and a supplier payment by UPI go to the first bank account: UPI had no mode of payment of its own.

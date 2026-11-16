@@ -26,6 +26,8 @@ export type CheckedRow = {
 export type OpeningPreview = {
   kind: OpeningKind;
   booksStart: string;
+  /** Why nothing can be posted on the books start (its period closed or locked), if so. */
+  blocker: string | null;
   summary: { rows: number; ready: number; withProblems: number; total: string };
   rows: CheckedRow[];
 };

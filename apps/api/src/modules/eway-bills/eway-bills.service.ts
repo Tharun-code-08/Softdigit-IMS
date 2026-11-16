@@ -168,7 +168,7 @@ export class EwayBillsService {
       },
       include: {
         customer: true,
-        shop: { include: { gstRegistration: { select: { gstin: true, stateCode: true, address: true, location: true, pincode: true } } } },
+        shop: { include: { gstRegistration: { select: { gstin: true, stateCode: true, legalName: true, address: true, location: true, pincode: true } } } },
         items: { orderBy: { lineNo: 'asc' } },
         salesOrder: { select: { totalCgst: true, totalSgst: true, totalIgst: true, totalCess: true } },
       },
@@ -219,7 +219,8 @@ export class EwayBillsService {
         // Dispatched from the shop, under its GSTIN, in its registration's city and PIN code.
         fromGstin: invoice.shop.gstRegistration?.gstin ?? invoice.shop.taxId ?? null,
         fromStateCode: shopGstStateCode(invoice.shop),
-        fromName: invoice.shop.shopName,
+        // The business as registered for GST, else the shop's name.
+        fromName: invoice.shop.gstRegistration?.legalName || invoice.shop.shopName,
         fromAddress1: invoice.shop.address || invoice.shop.gstRegistration?.address || null,
         fromPlace: invoice.shop.gstRegistration?.location ?? null,
         fromPincode: invoice.shop.gstRegistration?.pincode ?? null,

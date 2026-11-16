@@ -85,6 +85,7 @@ function PortalCard({ registration: r, providers, canEdit }: { registration: Por
   const remove = useRemoveGspCredentials();
   const toggle = useSetEinvoicing();
   const toggleEwaybills = useSetEwaybills();
+  const [legalName, setLegalName] = useState(r.legalName ?? '');
   const [address, setAddress] = useState(r.address ?? '');
   const [city, setCity] = useState(r.location ?? '');
   const [pincode, setPincode] = useState(r.pincode ?? '');
@@ -92,11 +93,11 @@ function PortalCard({ registration: r, providers, canEdit }: { registration: Por
   const [username, setUsername] = useState(r.gspUsername ?? '');
   const [password, setPassword] = useState('');
   const providerLabel = providers.find((p) => p.name === r.gspProvider)?.label ?? r.gspProvider;
-  const detailsChanged = address !== (r.address ?? '') || city !== (r.location ?? '') || pincode !== (r.pincode ?? '');
+  const detailsChanged = legalName !== (r.legalName ?? '') || address !== (r.address ?? '') || city !== (r.location ?? '') || pincode !== (r.pincode ?? '');
 
   const saveDetails = () =>
     updateRegistration.mutate(
-      { id: r.id, address: address.trim(), location: city.trim(), pincode: pincode.trim() },
+      { id: r.id, ...(legalName.trim() && legalName.trim() !== (r.legalName ?? '') ? { legalName: legalName.trim() } : {}), address: address.trim(), location: city.trim(), pincode: pincode.trim() },
       { onSuccess: () => toast.success(`${r.gstin}: seller details saved`), onError: fail('Could not save the details') },
     );
   const saveCredentials = () =>
@@ -148,6 +149,10 @@ function PortalCard({ registration: r, providers, canEdit }: { registration: Por
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
+        <label className="space-y-1 text-sm">
+          <span className={caption}>Legal name, as registered for GST</span>
+          <Input aria-label={`Legal name of ${r.gstin}`} className="w-64" maxLength={200} value={legalName} disabled={!canEdit} onChange={(e) => setLegalName(e.target.value)} />
+        </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Address</span>
           <Input aria-label={`Address of ${r.gstin}`} className="w-72" maxLength={500} value={address} disabled={!canEdit} onChange={(e) => setAddress(e.target.value)} />

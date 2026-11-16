@@ -122,6 +122,16 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 describe('EinvoicingSection', () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it('saves the legal name with the seller details', () => {
+    render(<EinvoicingSection canEdit />);
+    const card = screen.getByTestId('portal-29AAACW1234K1Z5');
+    const legalName = within(card).getByLabelText('Legal name of 29AAACW1234K1Z5');
+    expect(legalName).toHaveValue('Welsolved Pvt Ltd');
+    fireEvent.change(legalName, { target: { value: 'Welsolved Private Limited' } });
+    fireEvent.click(within(card).getByRole('button', { name: 'Save details' }));
+    expect(mutates.updateRegistration).toHaveBeenCalledWith(expect.objectContaining({ id: 'r-ka', legalName: 'Welsolved Private Limited' }), expect.anything());
+  });
+
   it('says what a GSTIN lacks, saves its city and PIN code, and verifies credentials before e-invoicing can go on', () => {
     render(<EinvoicingSection canEdit />);
     const card = screen.getByTestId('portal-29AAACW1234K1Z5');
