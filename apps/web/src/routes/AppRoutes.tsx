@@ -37,6 +37,7 @@ const FiscalYearsPage = lazyPage(() => import('@/pages/accounting/FiscalYearsPag
 const JournalEntriesPage = lazyPage(() => import('@/pages/accounting/JournalEntriesPage'), 'JournalEntriesPage');
 const JournalEntryPage = lazyPage(() => import('@/pages/accounting/JournalEntryPage'), 'JournalEntryPage');
 const RecurringJournalsPage = lazyPage(() => import('@/pages/accounting/RecurringJournalsPage'), 'RecurringJournalsPage');
+const InvoiceDiscountingPage = lazyPage(() => import('@/pages/accounting/InvoiceDiscountingPage'), 'InvoiceDiscountingPage');
 const ShareRegisterPage = lazyPage(() => import('@/pages/accounting/ShareRegisterPage'), 'ShareRegisterPage');
 const CustomerSubscriptionsPage = lazyPage(() => import('@/pages/accounting/CustomerSubscriptionsPage'), 'CustomerSubscriptionsPage');
 const FixedAssetsPage = lazyPage(() => import('@/pages/accounting/FixedAssetsPage'), 'FixedAssetsPage');
@@ -555,6 +556,7 @@ export function AppRoutes() {
           <Route path="/accounting/assets" element={<AccountingPage subscription={subscription}><FixedAssetsPage /></AccountingPage>} />
           <Route path="/accounting/subscriptions" element={<AccountingPage subscription={subscription}><CustomerSubscriptionsPage /></AccountingPage>} />
           <Route path="/accounting/shares" element={<AccountingPage subscription={subscription}><ShareRegisterPage /></AccountingPage>} />
+          <Route path="/accounting/invoice-discounting" element={<AccountingPage subscription={subscription}><InvoiceDiscountingPage /></AccountingPage>} />
           <Route path="/accounting/reports/income-tax-depreciation" element={<AccountingPage subscription={subscription}><IncomeTaxDepreciationPage /></AccountingPage>} />
           <Route path="/accounting/journals/new" element={<AccountingPage subscription={subscription}><JournalEntryPage /></AccountingPage>} />
           <Route path="/accounting/journals/:id" element={<AccountingPage subscription={subscription}><JournalEntryPage /></AccountingPage>} />

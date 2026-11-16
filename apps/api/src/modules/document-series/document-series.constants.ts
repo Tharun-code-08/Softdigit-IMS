@@ -255,6 +255,16 @@ export const DOCUMENT_SERIES_MODULES: DocumentSeriesModuleDef[] = [
     shopScoped: false,
   },
   {
+    // Invoice discountings keep one running number for the company: INVD-00001.
+    docType: 'INVD',
+    moduleLabel: 'Invoice Discounting',
+    defaultPrefix: 'INVD',
+    defaultStartingNumber: 1,
+    defaultPadWidth: 5,
+    defaultRestartPeriod: DocumentSeriesRestart.NONE,
+    shopScoped: false,
+  },
+  {
     // Stock transfers number via nextShopScopedNumber, so the prefix carries
     // the source shop number (ST-<shopNumber>-…) — hence shopScoped: true.
     docType: 'ST',
