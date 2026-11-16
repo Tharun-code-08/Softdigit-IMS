@@ -10,6 +10,8 @@ import { JournalEntriesController } from './journals/journal-entries.controller'
 import { JournalEntryApprovalHandler } from './journals/journal-entry-approval.handler';
 import { JournalEntryService } from './journals/journal-entry.service';
 import { AccountingReportsController } from './reports/accounting-reports.controller';
+import { FinancialAnalysisController } from './reports/financial-analysis.controller';
+import { FinancialAnalysisService } from './reports/financial-analysis.service';
 import { AccountingReportsService } from './reports/accounting-reports.service';
 import { FinancialStatementsService } from './reports/financial-statements.service';
 import { GlBalancesService } from './reports/gl-balances.service';
@@ -118,6 +120,7 @@ import { YearEndService } from './periods/year-end.service';
     JournalEntriesController,
     RecurringJournalsController,
     AccountingReportsController,
+    FinancialAnalysisController,
     AccountingOpeningBalancesController,
     LedgerHealthController,
     PaymentEntriesController,
@@ -194,6 +197,7 @@ import { YearEndService } from './periods/year-end.service';
     AccountingReportsService,
     GlBalancesService,
     FinancialStatementsService,
+    FinancialAnalysisService,
     PartyReportsService,
   ],
   exports: [AccountingStatusService, ChartOfAccountsService, FiscalYearService, AccountingPostingModule, TaxResolverService],

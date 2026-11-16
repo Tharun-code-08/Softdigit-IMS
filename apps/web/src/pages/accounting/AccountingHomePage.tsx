@@ -137,6 +137,10 @@ export function AccountingHomePage() {
                 <p className="font-semibold">General ledger</p>
                 <p className="text-sm text-muted-foreground">One account's postings with a running balance</p>
               </Link>
+              <Link to="/accounting/reports/analysis" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
+                <p className="font-semibold">Financial analysis</p>
+                <p className="text-sm text-muted-foreground">Ratios, profitability by shop or cost center, and statements by shop</p>
+              </Link>
               <Link to="/accounting/reports/profit-and-loss" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                 <p className="font-semibold">Profit and loss</p>
                 <p className="text-sm text-muted-foreground">Income less expenses, by period and shop</p>
