@@ -4,6 +4,7 @@ import { BillingCycle, SubscriptionPlan, SubscriptionStatus } from '@prisma/clie
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, login, unwrap } from './helpers/e2e-http';
+import { deleteTestCompanies } from './helpers/delete-test-companies';
 
 const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL ?? 'admin@retailims.com';
 
@@ -68,9 +69,12 @@ describe('Platform subscriptions across tenants (e2e)', () => {
   afterAll(async () => {
     if (!E2E_DB_ENABLED) return;
     process.env.PLATFORM_ADMIN_EMAILS = previousAllowlist;
-    await prisma.subscriptionPayment.deleteMany({ where: { id: failedPaymentId } });
-    await prisma.company.deleteMany({ where: { id: { in: created } } });
-    await app.close();
+    try {
+      await prisma.subscriptionPayment.deleteMany({ where: { id: failedPaymentId } });
+      await deleteTestCompanies(prisma, created);
+    } finally {
+      await app.close();
+    }
   });
 
   it("dashboard counts every tenant, not just the admin's own company", async () => {

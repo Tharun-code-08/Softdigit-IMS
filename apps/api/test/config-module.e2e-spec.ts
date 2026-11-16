@@ -9,6 +9,7 @@ import { ModuleRegistryService } from '../src/common/config/module-registry.serv
 import { UserPreferenceService } from '../src/common/config/user-preference.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { deleteTestCompanies } from './helpers/delete-test-companies';
 
 /**
  * Boots the real AppModule with TenantConfigModule registered and drives the
@@ -63,8 +64,11 @@ describe('TenantConfigModule in AppModule (e2e)', () => {
 
   afterAll(async () => {
     if (!enabled) return;
-    await prisma.company.deleteMany({ where: { id: { in: companies } } });
-    await app.close();
+    try {
+      await deleteTestCompanies(prisma, companies);
+    } finally {
+      await app.close();
+    }
   });
 
   it('boots with every config provider available', () => {

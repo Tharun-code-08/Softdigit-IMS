@@ -48,7 +48,7 @@ export class DashboardLayoutService {
   }
   private async write(companyId: string, actorId: string, update: (state: Stored) => Stored) {
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${companyId + KEY}, 0))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${companyId + KEY}, 0))`;
       const row = await tx.companySetting.findUnique({ where: { companyId_key: { companyId, key: KEY } } });
       const state: Stored = row ? JSON.parse(row.value) : { version: 0, draft: DEFAULT_DASHBOARD_LAYOUT, published: DEFAULT_DASHBOARD_LAYOUT, history: [] };
       const next = update(state);

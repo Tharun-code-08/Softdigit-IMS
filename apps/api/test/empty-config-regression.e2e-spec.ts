@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
+import { isDeepStrictEqual } from 'util';
 import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -24,7 +25,7 @@ const RECORD = process.env.RECORD_EMPTY_CONFIG_BASELINE === '1';
 
 /**
  * Fields added to responses since the baseline, with the exact value each must
- * have for a company with no config. A client written before them can ignore
+ * have for a company with no config (compared deeply, after normalise). A client written before them can ignore
  * them. Any other difference fails the suite, including one of these fields
  * holding some other value, such as custom fields showing up for this company.
  */
@@ -42,6 +43,81 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
   // The session user reports their onboarding stage (Google-first onboarding,
   // PR 1). DONE for an existing user with nothing left to set up.
   { field: 'onboardingStage', value: 'DONE', on: (row) => 'permissions' in row && 'isPlatformAdmin' in row },
+  // Customers carry payment terms, a credit limit and a shipping address (#433). Null until set.
+  { field: 'creditLimit', value: null, on: (row) => 'customerCode' in row },
+  { field: 'paymentTerms', value: null, on: (row) => 'customerCode' in row },
+  { field: 'shippingAddress', value: null, on: (row) => 'customerCode' in row },
+  // Plants can be tied to a GST registration (#439). Null until one is assigned.
+  { field: 'gstRegistrationId', value: null, on: (row) => 'shopNumber' in row && 'costingMethod' in row },
+  // Document lines and totals carry GST cess (#439, #440). Zero for goods with no cess.
+  { field: 'cessRate', value: '0', on: (row) => 'cgstRate' in row },
+  { field: 'cessPerUnit', value: '0', on: (row) => 'cgstRate' in row },
+  { field: 'cessAmount', value: '0', on: (row) => 'cgstRate' in row },
+  { field: 'totalCess', value: '0', on: (row) => 'totalCgst' in row },
+  // Sales documents record a place of supply (#444). Null when it is the seller's own state.
+  { field: 'placeOfSupply', value: null, on: (row) => 'totalCgst' in row },
+  // Products report the GST rate that applies and where it came from (#440, HSN rates).
+  // With no HSN rates configured, that is the product's own rate.
+  { field: 'effectiveGstRate', value: '0', on: (row) => 'productCode' in row && row.gstRate === 0 },
+  { field: 'effectiveCessRate', value: '0', on: (row) => 'productCode' in row },
+  { field: 'effectiveCessPerUnit', value: '0', on: (row) => 'productCode' in row },
+  { field: 'gstRateSource', value: 'PRODUCT', on: (row) => 'productCode' in row },
+  // Suppliers can be assigned a TDS section (#446). Null until assigned.
+  { field: 'tdsSectionId', value: null, on: (row) => 'supplierCode' in row },
+  // Customer receipts can be reversed, keeping who, when and why, and can come
+  // from a payment entry (#433). Null for a receipt recorded directly.
+  { field: 'paymentEntryId', value: null, on: (row) => 'receiptNumber' in row },
+  { field: 'reversedAt', value: null, on: (row) => 'receiptNumber' in row },
+  { field: 'reversedById', value: null, on: (row) => 'receiptNumber' in row },
+  { field: 'reversalReason', value: null, on: (row) => 'receiptNumber' in row },
+  // Invoices can be debit notes against another invoice (#435), opening balances
+  // taken on from a previous system (#487), and carry a tax template (#439).
+  { field: 'kind', value: 'INVOICE', on: (row) => 'invoiceNumber' in row },
+  { field: 'againstInvoiceId', value: null, on: (row) => 'invoiceNumber' in row },
+  { field: 'isOpening', value: false, on: (row) => 'invoiceNumber' in row },
+  { field: 'taxTemplateId', value: null, on: (row) => 'invoiceNumber' in row },
+  // The invoice list shows each invoice's currency and exchange rate (#467): the
+  // tenant's base currency (INR, see CHANGED_SINCE_BASELINE) and no rate. Invoice
+  // detail already returned both, so only list rows (no brandingMode) match.
+  { field: 'currency', value: 'INR', on: (row) => 'invoiceNumber' in row && !('brandingMode' in row) },
+  { field: 'fxRateUsed', value: null, on: (row) => 'invoiceNumber' in row && !('brandingMode' in row) },
+  // Invoices report their e-invoice (IRN) status (#458). Null until one is requested.
+  { field: 'einvoice', value: null, on: (row) => 'invoiceNumber' in row },
+  // Invoices carry their GST split and their lines, copied from the sales order
+  // (#439, #440; service dates #470). Values for this file's one sales order.
+  { field: 'totalCgst', value: '5.31', on: (row) => 'invoiceNumber' in row },
+  { field: 'totalSgst', value: '5.31', on: (row) => 'invoiceNumber' in row },
+  { field: 'totalIgst', value: '0', on: (row) => 'invoiceNumber' in row },
+  {
+    field: 'items',
+    value: [
+      {
+        cessAmount: '0',
+        cessPerUnit: '0',
+        cessRate: '0',
+        cgstAmount: '5.31',
+        createdAt: '<date>',
+        description: 'E2E Widget E2E-RUN',
+        discountAmount: '1',
+        gstRate: '18',
+        hsnCode: null,
+        id: '<uuid>',
+        igstAmount: '0',
+        invoiceId: '<uuid>',
+        lineNo: 1,
+        lineValue: '69.62',
+        productId: '<uuid>',
+        quantity: '3',
+        serviceEndDate: null,
+        serviceStartDate: null,
+        sgstAmount: '5.31',
+        taxableValue: '59',
+        unitPrice: '20',
+        uom: 'PCS',
+      },
+    ],
+    on: (row) => 'invoiceNumber' in row,
+  },
 ];
 
 /**
@@ -58,14 +134,29 @@ const CHANGED_SINCE_BASELINE: { field: string; now: unknown; was: unknown; on: (
     was: 'USD',
     on: (row) => ['poNumber', 'soNumber', 'invoiceNumber', 'receiptNumber'].some((key) => key in row),
   },
+  // An invoice's total is optional when it has lines or a sales order, which
+  // work it out (#440, #444), so an empty form no longer fails the total's
+  // own check. The service still refuses an invoice with no lines, no sales
+  // order and no total, so the status stays 400.
+  {
+    field: 'message',
+    now: 'customerId must be a UUID',
+    was: 'customerId must be a UUID, totalValue must not be less than 0',
+    on: (row) => row.code === 'BAD_REQUEST',
+  },
 ];
 
 /** Items added to lists since the baseline; only these exact items are ignored. */
 const ITEMS_ADDED_SINCE_BASELINE: { field: string; items: readonly unknown[] }[] = [
-  // Accounting permissions granted to OWNER and ADMIN (#404, slice 0.7).
+  // One entry per field: only the first entry for a field is applied.
   {
     field: 'permissions',
-    items: ['accounting:read', 'accounting:post', 'accounting:approve', 'accounting:close', 'accounting:bank', 'accounting:tax', 'accounting:report'],
+    items: [
+      // Accounting permissions granted to OWNER and ADMIN (#404, slice 0.7).
+      'accounting:read', 'accounting:post', 'accounting:approve', 'accounting:close', 'accounting:bank', 'accounting:tax', 'accounting:report',
+      // Guided onboarding and recoverable data import (E21, docs/E21_TENANT_ONBOARDING_MIGRATION.md).
+      'onboarding:manage', 'data_import:read', 'data_import:write', 'data_import:rollback',
+    ],
   },
 ];
 
@@ -101,7 +192,7 @@ function withoutAddedFields(value: unknown): unknown {
       Object.entries(value as Record<string, unknown>)
         .filter(([key, item]) => {
           const row = value as Record<string, unknown>;
-          return !ADDED_SINCE_BASELINE.some((a) => a.field === key && a.value === item && a.on(row));
+          return !ADDED_SINCE_BASELINE.some((a) => a.field === key && isDeepStrictEqual(a.value, item) && a.on(row));
         })
         .map(([key, item]) => {
           const row = value as Record<string, unknown>;

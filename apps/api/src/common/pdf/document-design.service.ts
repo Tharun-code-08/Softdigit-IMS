@@ -39,7 +39,7 @@ export class DocumentDesignService {
     const scope = await this.scope(user, kind, shopId);
     const design = action === 'draft' ? parseDesign(input) : null;
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${scope.companyId + scope.key}, 0))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${scope.companyId + scope.key}, 0))`;
       const row = await tx.companySetting.findUnique({ where: { companyId_key: scope } });
       const state: State = row ? JSON.parse(row.value) as State : empty();
       if (action === 'draft') state.draft = design!;
@@ -65,7 +65,7 @@ export class DocumentDesignService {
     if (preview?.kind === kind) return preview.design;
     return this.prisma.$transaction(async (tx) => {
       const key = `document-design:binding:${kind}:${id}`;
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${companyId + key}, 0))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${companyId + key}, 0))`;
       const bound = await tx.companySetting.findUnique({ where: { companyId_key: { companyId, key } } });
       if (bound) return (JSON.parse(bound.value) as { design: DocumentDesign | null }).design;
       let selected: Version | undefined;

@@ -11,6 +11,7 @@ import { PlatformAdminGuard } from '../src/modules/platform/platform-admin.guard
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, login, unwrap } from './helpers/e2e-http';
+import { deleteTestCompanies } from './helpers/delete-test-companies';
 
 const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL ?? 'admin@retailims.com';
 const PASSWORD = 'E2eConfig@123';
@@ -113,8 +114,11 @@ describe('Platform config admin API (e2e)', () => {
   afterAll(async () => {
     if (!E2E_DB_ENABLED) return;
     process.env.PLATFORM_ADMIN_EMAILS = previousAllowlist;
-    await prisma.company.deleteMany({ where: { id: { in: created } } });
-    await app.close();
+    try {
+      await deleteTestCompanies(prisma, created);
+    } finally {
+      await app.close();
+    }
   });
 
   const admin = () => authed(app, adminToken);
@@ -362,10 +366,11 @@ describe('Platform config admin API (e2e)', () => {
     await admin().put(`${base}/${whatsapp.id}`).send({ enabled: true }).expect(404);
     expect(unwrap<Row[]>((await admin().get(base).expect(200)).body).map((r) => r.id)).toEqual([email.id]);
 
-    // A rule stored earlier through the looser tenant API can still be switched off here.
-    const legacy = await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, () =>
-      app.get(PolicyService).create(companyId, { name: 'legacy', condition: { fact: 'customerTier', op: 'eq', value: 'VIP' }, action: { suppress: true } }),
-    );
+    // A rule stored before conditions were checked against the scope's facts
+    // (PolicyService now rejects it, #441) can still be switched off here.
+    const legacy = await prisma.notificationPolicy.create({
+      data: { companyId, name: 'legacy', scope: 'dunning', condition: { fact: 'customerTier', op: 'eq', value: 'VIP' }, action: { suppress: true } },
+    });
     await admin().put(`${base}/${legacy.id}`).send({ enabled: false }).expect(200);
     await admin().put(`${base}/${legacy.id}`).send({ action: { suppress: true } }).expect(422);
 

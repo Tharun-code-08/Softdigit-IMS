@@ -7,6 +7,7 @@ import request = require('supertest');
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, unwrap } from './helpers/e2e-http';
+import { deleteTestCompanies } from './helpers/delete-test-companies';
 
 const PASSWORD = 'E2eStage@123';
 
@@ -70,10 +71,11 @@ describe('Onboarding stage guard and owner MFA requirement (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     if (previousRoles === undefined) delete process.env.MFA_REQUIRED_ROLES;
     else process.env.MFA_REQUIRED_ROLES = previousRoles;
-    // Best effort: requests by these tenants leave append-only usage events
-    // that keep the company rows, as in the other fixtures of this suite.
-    await prisma.company.deleteMany({ where: { id: { in: created } } }).catch(() => undefined);
-    await app.close();
+    try {
+      await deleteTestCompanies(prisma, created);
+    } finally {
+      await app.close();
+    }
   });
 
   it('holds an owner without MFA at SECURITY, refuses tenant routes, and returns them to DONE after enrollment', async () => {
