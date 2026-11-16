@@ -38,7 +38,7 @@ function mutatingRoutes(): string[] {
   for (const ctrl of CONFIG_CONTROLLERS) {
     const base = String(Reflect.getMetadata(PATH_METADATA, ctrl) ?? '');
     for (const name of Object.getOwnPropertyNames(ctrl.prototype)) {
-      const handler = (ctrl.prototype as Record<string, unknown>)[name];
+      const handler: unknown = Reflect.get(ctrl.prototype, name);
       if (typeof handler !== 'function' || name === 'constructor') continue;
       const sub = Reflect.getMetadata(PATH_METADATA, handler);
       const method = Reflect.getMetadata(METHOD_METADATA, handler) as RequestMethod | undefined;

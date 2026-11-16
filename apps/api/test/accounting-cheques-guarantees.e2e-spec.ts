@@ -12,13 +12,6 @@ type Guarantee = { id: string; kind: string; bankName: string; partyName: string
 type Register = { asOf: string; rows: Guarantee[]; summary: Record<'given' | 'received', { active: number; activeAmount: string; expiring: number; lapsed: number; marginMoney: string }> };
 
 const shift = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-/** Reads a binary response (the PDF) into a Buffer. */
-const binary = (res: NodeJS.ReadableStream, done: (err: Error | null, body: Buffer) => void) => {
-  const chunks: Buffer[] = [];
-  res.on('data', (c: Buffer) => chunks.push(c));
-  res.on('end', () => done(null, Buffer.concat(chunks)));
-};
-
 /**
  * Cheque printing and the bank guarantee register (accounting roadmap slice 5.2c): templates checked as they are
  * written; cheques printed as PDFs for a supplier payment, a payment entry (net of TDS, with the payee and date
@@ -74,7 +67,13 @@ describe('Cheque printing and bank guarantees (e2e)', () => {
     ok(await api.delete(`${T}/${spare.id}`));
     expect(ok<Template[]>(await api.get(T)).map((t) => t.name)).toEqual(['HDFC cheque']);
 
-    const print = (body: Record<string, unknown>) => api.post(`${T}/${template.id}/print`).send(body).buffer(true).parse(binary);
+    // Reads the binary response (the PDF) into a Buffer.
+    const print = (body: Record<string, unknown>) =>
+      api.post(`${T}/${template.id}/print`).send(body).buffer(true).parse((res, done) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => done(null, Buffer.concat(chunks)));
+      });
     const printed = async (body: Record<string, unknown>) => {
       const res = await print(body);
       expect(res.status).toBe(200);

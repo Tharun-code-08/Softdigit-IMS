@@ -260,7 +260,7 @@ describe('Platform config admin API (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     const flagRows = (company: string, name: string) =>
       prisma.notificationPolicy.count({ where: { companyId: company, scope: 'feature-flag', name } });
-    const flag = (list: { feature: string; enabled: boolean; source: string }[], name: string) =>
+    const flag = <T extends { feature: string }>(list: T[], name: string) =>
       list.find((f) => f.feature === name);
 
     // Platform admin: any known flag, for any company; unknown flag 400, unknown company 404.

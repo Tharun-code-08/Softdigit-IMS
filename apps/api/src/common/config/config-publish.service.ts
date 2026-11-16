@@ -1,12 +1,11 @@
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AuditAction, ConfigVersion, Prisma } from '@prisma/client';
-import type Redis from 'ioredis';
 import { AuditService } from '../../modules/audit/audit.service';
 import { customFieldHasValues } from './custom-field.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { REDIS_CLIENT } from '../cache/redis.provider';
 import { readSnapshot, releaseInfo } from './config-compatibility';
-import { ConfigResolverService } from './config-resolver.service';
+import { ConfigResolverService, type ConfigCacheRedis } from './config-resolver.service';
 import { SnapshotIncompatibleError } from './snapshot-migrations';
 import type { DraftImport } from './config-transfer';
 import {
@@ -50,7 +49,7 @@ export class ConfigPublishService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    @Inject(REDIS_CLIENT) private readonly redis: Pick<Redis, 'del'>,
+    @Inject(REDIS_CLIENT) private readonly redis: Pick<ConfigCacheRedis, 'del'>,
     private readonly resolver: ConfigResolverService,
   ) {}
 
