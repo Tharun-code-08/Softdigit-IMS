@@ -85,6 +85,12 @@ export function goodsIssueAccount(issueType: string | null | undefined): Account
   return 'stock_adjustment';
 }
 
+/** A voucher line with its account found: what posting writes and a repost's preview shows. */
+export type ResolvedLine = { accountId: string; shopId: string; partyType: GlPartyType | null; partyId: string | null; remarks?: string; amount: Prisma.Decimal };
+
+/** The source event of a voucher posted again by a repost (8.2b): REPOST:1, REPOST:2… */
+export const REPOST_PREFIX = 'REPOST:';
+
 const lineKey = (l: VoucherLine) => `${l.key ?? ''}:${l.accountId ?? ''}:${l.shopId}:${l.partyType ?? ''}:${l.partyId ?? ''}`;
 
 /** Lines with the same account, shop and party netted together; zero lines dropped. */
@@ -118,21 +124,8 @@ export class DocumentVoucherService {
     const companyId = await this.activeCompany(tx, input.shopId);
     if (!companyId) return null;
 
-    const lines = netLines(typeof input.lines === 'function' ? await input.lines() : input.lines);
-    if (!lines.length) return null;
-    const total = lines.reduce((sum, l) => sum.add(l.amount), ZERO);
-    if (!total.eq(0)) {
-      throw new InternalServerErrorException(`Voucher for ${input.sourceType} ${input.reference ?? input.sourceId} does not balance (${total.toFixed(2)})`);
-    }
-
-    const keys = [...new Set(lines.filter((l) => l.key).map((l) => l.key!))];
-    const accounts = keys.length ? await tx.glAccount.findMany({ where: { companyId, templateKey: { in: keys } }, select: { id: true, templateKey: true } }) : [];
-    const accountOf = new Map(accounts.map((a) => [a.templateKey!, a.id]));
-    const missing = keys.filter((k) => !accountOf.has(k));
-    if (missing.length) {
-      // Activation checks these accounts and locks them afterwards, so this means the chart was changed outside the API.
-      throw new InternalServerErrorException(`Default account missing from the chart: ${missing.join(', ')}`);
-    }
+    const resolved = await this.resolveLines(tx, companyId, typeof input.lines === 'function' ? await input.lines() : input.lines, `${input.sourceType} ${input.reference ?? input.sourceId}`);
+    if (!resolved.length) return null;
 
     const postingDate = input.postingDate ?? (await this.today(tx, companyId));
     try {
@@ -146,11 +139,11 @@ export class DocumentVoucherService {
         reference: input.reference ?? null,
         description: input.description,
         createdById: input.createdById ?? null,
-        lines: lines.map((l) => ({
-          accountId: l.accountId ?? accountOf.get(l.key!)!,
+        lines: resolved.map((l) => ({
+          accountId: l.accountId,
           shopId: l.shopId,
-          partyType: l.partyType ?? null,
-          partyId: l.partyId ?? null,
+          partyType: l.partyType,
+          partyId: l.partyId,
           remarks: l.remarks,
           ...(l.amount.gt(0) ? { debit: l.amount } : { credit: l.amount.neg() }),
         })),
@@ -160,6 +153,26 @@ export class DocumentVoucherService {
       // A locked period, a date before the books start or a frozen account: the document cannot be posted.
       throw toLedgerHttpError(error);
     }
+  }
+
+  /**
+   * A voucher's lines as they would post: netted by account, shop and party, zero lines dropped, balanced, and each
+   * template key turned into the company's account. Shared by posting and by a repost's preview (8.2b).
+   */
+  async resolveLines(tx: Prisma.TransactionClient, companyId: string, raw: VoucherLine[], what: string): Promise<ResolvedLine[]> {
+    const lines = netLines(raw);
+    if (!lines.length) return [];
+    const total = lines.reduce((sum, l) => sum.add(l.amount), ZERO);
+    if (!total.eq(0)) throw new InternalServerErrorException(`Voucher for ${what} does not balance (${total.toFixed(2)})`);
+    const keys = [...new Set(lines.filter((l) => l.key).map((l) => l.key!))];
+    const accounts = keys.length ? await tx.glAccount.findMany({ where: { companyId, templateKey: { in: keys } }, select: { id: true, templateKey: true } }) : [];
+    const accountOf = new Map(accounts.map((a) => [a.templateKey!, a.id]));
+    const missing = keys.filter((k) => !accountOf.has(k));
+    if (missing.length) {
+      // Activation checks these accounts and locks them afterwards, so this means the chart was changed outside the API.
+      throw new InternalServerErrorException(`Default account missing from the chart: ${missing.join(', ')}`);
+    }
+    return lines.map((l) => ({ accountId: l.accountId ?? accountOf.get(l.key!)!, shopId: l.shopId, partyType: l.partyType ?? null, partyId: l.partyId ?? null, remarks: l.remarks, amount: l.amount }));
   }
 
   /**
@@ -177,10 +190,16 @@ export class DocumentVoucherService {
       select: { id: true },
     });
     if (original) {
+      // A repost (8.2b) reverses the original and posts it again under REPOST:<n>: undo whichever stands now.
+      const reposted = await tx.glVoucher.findFirst({
+        where: { companyId, sourceType: input.sourceType, sourceId: input.sourceId, sourceEvent: { startsWith: REPOST_PREFIX }, reversesVoucherId: null, reversal: { is: null } },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true },
+      });
       try {
         const result = await this.ledger.reverse(tx, {
           companyId,
-          voucherId: original.id,
+          voucherId: (reposted ?? original).id,
           postingDate: input.postingDate ?? (await this.today(tx, companyId)),
           description: input.description,
           createdById: input.createdById ?? null,

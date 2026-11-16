@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { LedgerHealthRun } from '@/hooks/accounting/use-accounting-status';
-import { issuesOf, type MissingVoucher } from '@/hooks/accounting/use-ledger-health';
+import { issuesOf, type MissingVoucher, type RepostPreview, type RepostRecord, type RepostTarget } from '@/hooks/accounting/use-ledger-health';
 import { LedgerHealthPage } from './LedgerHealthPage';
 
 const render = () =>
@@ -13,6 +13,10 @@ const render = () =>
   );
 
 const runMutate = vi.fn();
+const repostMutate = vi.fn();
+const previewFor = vi.fn();
+let preview: RepostPreview | undefined;
+let reposts: RepostRecord[] = [];
 const perms: Record<string, boolean> = { 'accounting:close': true, 'accounting:report': true };
 const books = { status: 'ACTIVE' };
 let runs: (LedgerHealthRun & { ranBy: string | null })[] = [];
@@ -28,6 +32,12 @@ vi.mock('@/hooks/accounting/use-ledger-health', async (importOriginal) => ({
   useLedgerHealthHistory: () => ({ data: runs, isLoading: false, isError: false }),
   useMissingVouchers: () => ({ data: missing, isLoading: false, isError: false }),
   downloadHealthCsv: vi.fn(),
+  useRepostPreview: (target: RepostTarget | null) => {
+    previewFor(target);
+    return { data: target ? preview : undefined, isFetching: false, isError: false };
+  },
+  useRepostHistory: () => ({ data: reposts }),
+  useRepost: () => ({ mutate: repostMutate, isPending: false }),
 }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
@@ -59,6 +69,22 @@ describe('LedgerHealthPage', () => {
       { id: 'r-2', status: 'OK', trigger: 'SCHEDULED', ranAt: '2026-11-15T21:00:00.000Z', ranBy: null, checks: [check('ledger_balanced', 'Ledger balances', true), check('stock_matches', 'Stock In Hand matches the stock ledger', true)] },
     ];
     missing = [{ documentType: 'INVOICE', documentId: 'i-12', number: 'INV-00012', date: '2026-11-16', amount: '125000.00' }];
+    reposts = [{ id: 'rp-1', kind: 'REPOSTED', documentType: 'PAYMENT_RECEIPT', documentId: 'r-1', documentNumber: 'RCPT-00007', documentDate: '2026-11-10', reason: 'UPI settles into HDFC', at: '2026-11-16T10:00:00.000Z' }];
+    const acc = (code: string, name: string) => ({ id: `a-${code}`, code, name });
+    preview = {
+      document: { type: 'PAYMENT_RECEIPT', id: 'r-9', number: 'RCPT-00009', date: '2026-11-12', description: 'Receipt RCPT-00009 from Kaveri Mills for INV-00031' },
+      kind: 'REPOSTED',
+      current: [
+        { account: acc('1111', 'Debtors'), shop: 'Main Shop', party: 'Kaveri Mills', debit: '0.00', credit: '400.00' },
+        { account: acc('1121', 'Bank'), shop: 'Main Shop', party: null, debit: '400.00', credit: '0.00' },
+      ],
+      proposed: [
+        { account: acc('1111', 'Debtors'), shop: 'Main Shop', party: 'Kaveri Mills', debit: '0.00', credit: '400.00' },
+        { account: acc('1122', 'UPI collections'), shop: 'Main Shop', party: null, debit: '400.00', credit: '0.00' },
+      ],
+      canRepost: true,
+      problem: null,
+    };
   });
 
   it('lists the runs, shows the latest with every check and its differences, and the documents without a voucher', () => {
@@ -100,6 +126,7 @@ describe('LedgerHealthPage', () => {
     render();
     expect(screen.queryByRole('button', { name: 'Run now' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Download CSV' })).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('missing-vouchers')).queryByRole('button', { name: 'Post its voucher' })).not.toBeInTheDocument();
   });
 
   it('shows only a note while the books are not active', () => {
@@ -107,6 +134,40 @@ describe('LedgerHealthPage', () => {
     render();
     expect(screen.getByText('The health check runs once the books are active.')).toBeInTheDocument();
     expect(screen.queryByTestId('health-runs')).not.toBeInTheDocument();
+  });
+
+  it('previews a repost by document number, shows the voucher now and afresh, and reposts with a reason', () => {
+    render();
+    fireEvent.change(screen.getByLabelText('Document type'), { target: { value: 'PAYMENT_RECEIPT' } });
+    fireEvent.change(screen.getByLabelText('Document number'), { target: { value: ' RCPT-00009 ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(previewFor).toHaveBeenLastCalledWith({ documentType: 'PAYMENT_RECEIPT', number: 'RCPT-00009' });
+    const panel = screen.getByTestId('repost-preview');
+    expect(panel).toHaveTextContent('Receipt RCPT-00009 from Kaveri Mills for INV-00031, 12 Nov 2026');
+    expect(within(panel).getByTestId('repost-current')).toHaveTextContent('1121 Bank400.00');
+    expect(within(panel).getByTestId('repost-proposed')).toHaveTextContent('1122 UPI collections400.00');
+    expect(within(panel).getByTestId('repost-proposed')).toHaveTextContent('1111 Debtors · Kaveri Mills400.00');
+    const button = within(panel).getByRole('button', { name: 'Repost' });
+    expect(button).toBeDisabled();
+    fireEvent.change(within(panel).getByLabelText('Why it is reposted'), { target: { value: 'UPI now settles into the collections account' } });
+    fireEvent.click(button);
+    expect(repostMutate).toHaveBeenCalledWith({ documentType: 'PAYMENT_RECEIPT', number: 'RCPT-00009', reason: 'UPI now settles into the collections account' }, expect.anything());
+    expect(screen.getByTestId('repost-history')).toHaveTextContent('RepostedReceipt RCPT-00007, 10 Nov 2026UPI settles into HDFC');
+  });
+
+  it('posts a missing voucher from the list, and says why a document cannot be reposted', () => {
+    preview = { ...preview!, kind: 'POSTED_MISSING', current: [], document: { ...preview!.document, type: 'INVOICE', id: 'i-12', number: 'INV-00012' } };
+    render();
+    fireEvent.click(within(screen.getByTestId('missing-vouchers')).getByRole('button', { name: 'Post its voucher' }));
+    expect(previewFor).toHaveBeenLastCalledWith({ documentType: 'INVOICE', documentId: 'i-12' });
+    const panel = screen.getByTestId('repost-preview');
+    expect(panel).toHaveTextContent('Now: no voucher');
+    expect(within(panel).getByRole('button', { name: 'Post its voucher' })).toBeInTheDocument();
+
+    preview = { ...preview!, canRepost: false, problem: 'it is void' };
+    render();
+    fireEvent.click(within(screen.getAllByTestId('missing-vouchers')[1]).getByRole('button', { name: 'Post its voucher' }));
+    expect(screen.getAllByTestId('repost-problem')[0]).toHaveTextContent('It cannot be reposted: it is void.');
   });
 
   it('counts the checks with differences', () => {

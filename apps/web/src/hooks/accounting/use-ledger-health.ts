@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys, type LedgerHealthRun } from './use-accounting-status';
@@ -41,6 +41,44 @@ export async function downloadHealthCsv(runId: string, filename: string) {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+/** Reposting (8.2b). */
+export type RepostType = 'INVOICE' | 'PAYMENT_RECEIPT' | 'SUPPLIER_BILL' | 'SUPPLIER_PAYMENT' | 'CREDIT_NOTE';
+export const REPOST_TYPES = Object.keys(DOCUMENT_LABEL).filter((t) => t !== 'GOODS_RECEIPT') as RepostType[];
+export type RepostLine = { account: { id: string; code: string; name: string }; shop: string | null; party: string | null; debit: string; credit: string };
+export type RepostPreview = {
+  document: { type: RepostType; id: string; number: string; date: string; description: string };
+  kind: 'POSTED_MISSING' | 'REPOSTED';
+  current: RepostLine[];
+  proposed: RepostLine[];
+  canRepost: boolean;
+  problem: string | null;
+};
+export type RepostRecord = { id: string; kind: 'POSTED_MISSING' | 'REPOSTED'; documentType: RepostType; documentId: string; documentNumber: string; documentDate: string; reason: string; at: string };
+export type RepostTarget = { documentType: RepostType; documentId?: string; number?: string };
+
+export function useRepostPreview(target: RepostTarget | null) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...accountingKeys.all, 'repost-preview', tenant, target?.documentType ?? '', target?.documentId ?? '', target?.number ?? ''],
+    queryFn: async () => unwrap<RepostPreview>(await api.get('/accounting/reposts/preview', { params: target })),
+    enabled: Boolean(target),
+    retry: false,
+  });
+}
+
+export function useRepostHistory() {
+  const tenant = useTenant();
+  return useQuery({ queryKey: [...accountingKeys.all, 'reposts', tenant], queryFn: async () => unwrap<RepostRecord[]>(await api.get('/accounting/reposts')) });
+}
+
+export function useRepost() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: RepostTarget & { reason: string }) => unwrap<RepostRecord & { voucherId: string }>(await api.post('/accounting/reposts', input)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }),
+  });
 }
 
 /** How many checks of a run found differences. */

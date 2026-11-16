@@ -588,6 +588,7 @@ model Company {
   invoiceDiscountingInvoices  InvoiceDiscountingInvoice[]
   statementTemplates          FinancialStatementTemplate[]
   statementRows               FinancialStatementRow[]
+  ledgerReposts               LedgerRepost[]
 }
 
 model TenantUsageSnapshot {
@@ -6990,6 +6991,36 @@ model RecurringJournalRun {
   @@unique([recurringJournalId, occurrenceDate])
   @@index([companyId, createdAt])
   @@map("recurring_journal_runs")
+}
+
+enum LedgerRepostKind {
+  /// A posted document had no voucher; one was posted.
+  POSTED_MISSING
+  /// A document's voucher was reversed and posted again with the books' current accounts.
+  REPOSTED
+}
+
+/// One repost (accounting roadmap 8.2b): the document, the voucher reversed (if any), the voucher posted, and why.
+model LedgerRepost {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId         String           @map("company_id") @db.Uuid
+  kind              LedgerRepostKind
+  /// The voucher source type: INVOICE, PAYMENT_RECEIPT, SUPPLIER_BILL, SUPPLIER_PAYMENT or CREDIT_NOTE.
+  documentType      String           @map("document_type")
+  documentId        String           @map("document_id") @db.Uuid
+  documentNumber    String           @map("document_number")
+  documentDate      DateTime         @map("document_date") @db.Date
+  reversedVoucherId String?          @map("reversed_voucher_id") @db.Uuid
+  voucherId         String           @map("voucher_id") @db.Uuid
+  reason            String
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById       String?          @map("created_by") @db.Uuid
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt])
+  @@index([documentId])
+  @@map("ledger_reposts")
 }
 
 enum StatementBasis {
