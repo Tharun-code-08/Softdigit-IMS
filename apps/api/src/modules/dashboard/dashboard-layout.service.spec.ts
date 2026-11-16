@@ -14,7 +14,7 @@ describe('DashboardLayoutService', () => {
       findUnique: jest.fn().mockResolvedValue(null),
       upsert: jest.fn().mockResolvedValue({}),
     };
-    const tx = { companySetting, userPreference, $queryRaw: jest.fn() };
+    const tx = { companySetting, userPreference, $executeRaw: jest.fn() };
     const prisma = { companySetting, userPreference, $transaction: async (fn: any) => fn(tx) };
     const config = { resolve: jest.fn().mockResolvedValue({ modules: { dashboard: { enabled: true }, products: { enabled: true }, 'goods-receipts': { enabled: true }, 'goods-issues': { enabled: false }, reports: { enabled: true } } }) };
     return { service: new DashboardLayoutService(prisma as never, config as never), companySetting, userPreference };

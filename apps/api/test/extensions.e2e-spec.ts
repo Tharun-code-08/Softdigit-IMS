@@ -10,6 +10,7 @@ import example from '../src/modules/extensions/examples/pharma-cold-chain.extens
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, login, unwrap } from './helpers/e2e-http';
+import { deleteTestCompanies } from './helpers/delete-test-companies';
 
 /**
  * Declarative tenant extensions (#196), end to end against Postgres: lifecycle,
@@ -131,8 +132,11 @@ describe('Tenant extensions (e2e)', () => {
   afterAll(async () => {
     if (!app) return;
     // Companies cascade to every extension table (the history triggers allow the cascade).
-    await prisma.company.deleteMany({ where: { id: { in: created } } });
-    await app.close();
+    try {
+      await deleteTestCompanies(prisma, created);
+    } finally {
+      await app.close();
+    }
   });
 
   describe('validation preview', () => {

@@ -11,6 +11,7 @@ import type { MeConfigResponse } from '../src/modules/me-config/me-config.servic
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, login, unwrap } from './helpers/e2e-http';
+import { deleteTestCompanies } from './helpers/delete-test-companies';
 
 const PASSWORD = 'E2eMeConfig@123';
 
@@ -115,8 +116,11 @@ describe('GET /me/config and PUT /me/preferences (e2e)', () => {
 
   afterAll(async () => {
     if (!E2E_DB_ENABLED) return;
-    await prisma.company.deleteMany({ where: { id: { in: created } } });
-    await app.close();
+    try {
+      await deleteTestCompanies(prisma, created);
+    } finally {
+      await app.close();
+    }
   });
 
   it('requires authentication', async () => {

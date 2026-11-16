@@ -12,7 +12,7 @@ describe('Document design lifecycle and isolation', () => {
       upsert: jest.fn(async ({ where, create }: { where: { companyId_key: unknown }; create: { value: string } }) => { records.set(JSON.stringify(where.companyId_key), create); return create; }),
       create: jest.fn(async ({ data }: { data: { companyId: string; key: string; value: string } }) => { records.set(JSON.stringify({ companyId: data.companyId, key: data.key }), data); return data; }),
     };
-    const tx = { companySetting: setting, $queryRaw: jest.fn(), shop: { findFirst: jest.fn().mockResolvedValue({ id: 'branch-a' }) } };
+    const tx = { companySetting: setting, $executeRaw: jest.fn(), shop: { findFirst: jest.fn().mockResolvedValue({ id: 'branch-a' }) } };
     const db = { ...tx, $transaction: async (fn: (value: typeof tx) => unknown) => fn(tx) };
     return { service: new DocumentDesignService(db as unknown as PrismaService), records, tx };
   };

@@ -12,6 +12,7 @@ import { UserPreferenceService } from '../src/common/config/user-preference.serv
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
+import { deleteTestCompanies } from './helpers/delete-test-companies';
 
 type Tenant = { companyId: string; shopId: string; userId: string };
 
@@ -109,8 +110,11 @@ describe('Tenant config isolation (e2e)', () => {
 
   afterAll(async () => {
     if (!E2E_DB_ENABLED) return;
-    await prisma.company.deleteMany({ where: { id: { in: created } } });
-    await app.close();
+    try {
+      await deleteTestCompanies(prisma, created);
+    } finally {
+      await app.close();
+    }
   });
 
   describe("company A cannot read company B's config, preferences or snapshots", () => {
