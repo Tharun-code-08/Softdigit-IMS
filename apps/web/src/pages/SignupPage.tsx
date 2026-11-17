@@ -31,6 +31,7 @@ import { useAuthStore } from '@/store/authStore';
 import { dashboardHomePath } from '@/lib/roles';
 import { PLAN_CATALOG, type BillingInterval, type PlanId } from '@/lib/plans';
 import { useRazorpayCheckout } from '@/hooks/use-razorpay-checkout';
+import { passwordProblem, PASSWORD_RULE } from '@/lib/password-policy';
 
 type Step = 'details' | 'verify' | 'method' | 'mfa' | 'backup' | 'complete';
 
@@ -225,6 +226,11 @@ function LegacySignupPage() {
     if (isSubmitting) return;
     if (!agreedToTerms) {
       setErr('You must accept the Terms of Service and Privacy Policy to continue.');
+      return;
+    }
+    const problem = passwordProblem(password);
+    if (problem) {
+      setErr(problem);
       return;
     }
     setIsSubmitting(true);
@@ -642,6 +648,7 @@ function LegacySignupPage() {
                       </button>
                     </div>
                     <PasswordStrengthBar password={password} />
+                    <p className="mt-1 text-xs text-muted-foreground">{PASSWORD_RULE}</p>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="confirmPassword">Confirm password</Label>

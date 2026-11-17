@@ -132,6 +132,14 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/notifications': { page: 'Notifications', module: 'Operations' },
   '/barcode-print': { page: 'Barcode Print', module: 'Operations' },
   '/settings': { page: 'Settings', module: 'System' },
+  '/settings/security': { page: 'Sessions and security', module: 'Admin' },
+  '/settings/regional': { page: 'Regional', module: 'Admin' },
+  '/settings/form-studio': { page: 'Form studio', module: 'Admin' },
+  '/settings/document-templates': { page: 'Document templates', module: 'Admin' },
+  '/settings/dashboard-builder': { page: 'Dashboard builder', module: 'Admin' },
+  '/settings/industry-templates': { page: 'Industry templates', module: 'Admin' },
+  '/settings/usage': { page: 'Usage', module: 'Admin' },
+  '/settings/support-access': { page: 'Support access', module: 'Admin' },
   '/onboarding': { page: 'Get started', module: 'System' },
   '/onboarding/setup': { page: 'Setup', module: 'System' },
   '/onboarding/templates': { page: 'Industry templates', module: 'System' },
@@ -177,7 +185,8 @@ function resolveDynamicRoute(pathname: string): RouteTitleMeta | null {
 }
 
 function resolveRouteMeta(pathname: string, searchParams: URLSearchParams): RouteTitleMeta {
-  if (pathname === '/settings' || pathname.startsWith('/settings/')) {
+  // The Settings page titles itself by tab; its sub-pages have their own titles.
+  if (pathname === '/settings' || (pathname.startsWith('/settings/') && !ROUTE_TITLES[pathname])) {
     return resolveSettingsPage(searchParams);
   }
 

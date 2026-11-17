@@ -280,6 +280,14 @@ export const APP_MANIFEST: AppManifest[] = [
         ],
       },
       {
+        id: 'security-health',
+        title: 'Security and health',
+        icon: 'platformAdmin',
+        links: [
+          { id: 'security-sessions', label: 'Sessions and security', hint: 'Two-step status and every signed-in device', path: '/settings/security', module: 'settings', permission: 'user:manage', keywords: ['sessions', 'mfa', 'two-step', 'devices', 'sign out'] },
+        ],
+      },
+      {
         id: 'account',
         title: 'Account',
         icon: 'upgrade',

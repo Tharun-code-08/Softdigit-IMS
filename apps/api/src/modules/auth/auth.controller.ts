@@ -635,9 +635,23 @@ export class AuthController {
 
   @ApiBearerAuth()
   @Get('sessions')
-  @ApiOperation({ summary: 'List active refresh sessions for the current user' })
-  async listSessions(@CurrentUser() user: RequestUser) {
-    return { sessions: await this.auth.listSessions(user.id) };
+  @ApiOperation({ summary: 'List active refresh sessions for the current user; `current` marks this browser' })
+  async listSessions(@CurrentUser() user: RequestUser, @Req() req: any) {
+    const token = (req.cookies?.[this.cookieName()] ?? req.signedCookies?.[this.cookieName()]) as string | undefined;
+    const currentId = await this.auth.getSessionIdFromRefreshToken(token);
+    const sessions = await this.auth.listSessions(user.id);
+    return { sessions: sessions.map((s) => ({ ...s, current: s.id === currentId })) };
+  }
+
+  @ApiBearerAuth()
+  @RequirePermission('user:manage')
+  @Get('security-overview')
+  @ApiOperation({ summary: 'Admin: every active user with role, two-step status and live sessions' })
+  async securityOverview(@CurrentUser() actor: RequestUser) {
+    if ((actor.role !== RoleName.OWNER && actor.role !== RoleName.ADMIN) || !actor.companyId) {
+      throw new ForbiddenException('Only an administrator can see the company sessions');
+    }
+    return this.auth.securityOverview(actor.companyId);
   }
 
   @ApiBearerAuth()
@@ -649,7 +663,7 @@ export class AuthController {
     @Param('id', new ParseUUIDPipe()) sessionId: string,
   ) {
     const isAdmin = user.role === RoleName.OWNER || user.role === RoleName.ADMIN;
-    return this.auth.revokeSession(user.id, sessionId, isAdmin);
+    return this.auth.revokeSession({ id: user.id, companyId: user.companyId, isAdmin }, sessionId);
   }
 
   @ApiBearerAuth()
@@ -664,6 +678,6 @@ export class AuthController {
     if (actor.role !== RoleName.OWNER && actor.role !== RoleName.ADMIN) {
       throw new ForbiddenException('Only an administrator can revoke another user');
     }
-    return this.auth.revokeAllForUser(userId);
+    return this.auth.revokeAllForUser(userId, actor.companyId);
   }
 }
