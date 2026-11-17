@@ -152,6 +152,7 @@ const SupportAccessPage = lazyPage(() => import('@/pages/SupportAccessPage'), 'S
 const RegionalSettingsPage = lazyPage(() => import('@/pages/RegionalSettingsPage'), 'RegionalSettingsPage');
 const SecuritySessionsPage = lazyPage(() => import('@/pages/SecuritySessionsPage'), 'SecuritySessionsPage');
 const AuditLogPage = lazyPage(() => import('@/pages/AuditLogPage'), 'AuditLogPage');
+const EmailLogPage = lazyPage(() => import('@/pages/EmailLogPage'), 'EmailLogPage');
 const OnboardingPage = lazyPage(() => import('@/pages/OnboardingPage'), 'OnboardingPage');
 const OnboardingSetupPage = lazyPage(() => import('@/pages/OnboardingSetupPage'), 'OnboardingSetupPage');
 const TemplateGalleryPage = lazyPage(() => import('@/pages/TemplateGalleryPage'), 'TemplateGalleryPage');
@@ -609,6 +610,7 @@ export function AppRoutes() {
           <Route path="/settings/regional" element={<Protected><AdminOnly><RegionalSettingsPage /></AdminOnly></Protected>} />
           <Route path="/settings/security" element={<Protected><AdminOnly><SecuritySessionsPage /></AdminOnly></Protected>} />
           <Route path="/settings/audit" element={<Protected><AdminOnly><AuditLogPage /></AdminOnly></Protected>} />
+          <Route path="/settings/email-log" element={<Protected><AdminOnly><EmailLogPage /></AdminOnly></Protected>} />
           <Route path="/settings/dashboard-builder" element={<Protected><AdminOnly><DashboardBuilderPage /></AdminOnly></Protected>} />
           <Route path="/settings/document-templates" element={<Protected><AdminOnly><DocumentDesignerPage /></AdminOnly></Protected>} />
           <Route path="/settings/industry-templates" element={<Protected><AdminOnly><IndustryTemplatesPage /></AdminOnly></Protected>} />
