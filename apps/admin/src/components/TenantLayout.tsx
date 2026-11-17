@@ -11,6 +11,7 @@ const TABS: [string, string][] = [
   ['templates', 'Templates & files'],
   ['publish', 'Preview & publish'],
   ['versions', 'Versions'],
+  ['audit', 'Audit log'],
   ['effective', 'Effective config'],
   ['usage', 'Usage'],
   ['approval-chain', 'Approval chain'],
