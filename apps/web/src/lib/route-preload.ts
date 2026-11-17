@@ -16,7 +16,9 @@ const importers: Record<string, () => Promise<unknown>> = {
   // Auth + public pages
   '/':                  () => import('@/pages/HomePage'),
   '/login':             () => import('@/pages/LoginPage'),
-  '/signup':            () => import('@/pages/SignupPage'),
+  '/signup':            () => import('@/pages/LoginPage'),
+  '/welcome/about':     () => import('@/pages/onboarding/AboutYouPage'),
+  '/welcome/plan':      () => import('@/pages/onboarding/ChoosePlanPage'),
   '/forgot-password':   () => import('@/pages/ForgotPasswordPage'),
   '/reset-password':    () => import('@/pages/ResetPasswordPage'),
   // ERP pages

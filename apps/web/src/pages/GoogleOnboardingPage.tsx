@@ -81,7 +81,7 @@ export function GoogleOnboardingPage() {
       const state = unwrap<Snapshot>(await api.get('/auth/onboarding/session'));
       setSnapshot(state);
       if (state.next === 'finish') await handle(await finishGoogleSignIn());
-      if (state.next === 'linked') navigate('/settings?section=security&google=linked', { replace: true });
+      if (state.next === 'linked') navigate('/settings?tab=profile&google=linked', { replace: true });
     });
     // Run once for this page mount: repeated renders must not create OAuth intents.
     // eslint-disable-next-line react-hooks/exhaustive-deps

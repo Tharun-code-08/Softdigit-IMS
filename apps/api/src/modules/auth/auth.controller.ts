@@ -570,6 +570,13 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @Get('account-security')
+  @ApiOperation({ summary: 'Whether two-step verification is on (and recommended for this role) and whether Google is connected' })
+  accountSecurity(@CurrentUser() user: RequestUser) {
+    return this.auth.accountSecurity(user.id);
+  }
+
+  @ApiBearerAuth()
   @UseGuards(CsrfGuard)
   @Post('google/link/start')
   @ApiOperation({ summary: 'Connect Google to the signed-in account (redirects through Google, then back to Settings)' })
