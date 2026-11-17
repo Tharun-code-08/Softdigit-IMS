@@ -1,5 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { BillingCycle, SubscriptionPlan } from '@prisma/client';
+import { BillingCycle, RoleName, SubscriptionPlan } from '@prisma/client';
 import { buildSubscriptionInvoicePdfHtml } from '../../common/pdf/builders/subscription-invoice.builder';
 import { renderHtmlToPdfBuffer } from '../../common/pdf/html-to-pdf.service';
 import { getTrialDays } from '../../common/plans/plan-config';
@@ -7,6 +7,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { PlatformRevenueService } from '../platform-notifications/platform-revenue.service';
 import { PlatformLifecycleMailService } from './platform-lifecycle-mail.service';
 import { SubscriptionInvoiceService } from './subscription-invoice.service';
+import { memberOf } from '../../common/auth/company-members';
 function planLabel(plan: SubscriptionPlan): string {
   if (plan === 'PLUS') return 'Plus';
   if (plan === 'PRO') return 'Pro';
@@ -213,8 +214,7 @@ export class LifecycleOrchestratorService {
   async resolveOwnerEmail(companyId: string): Promise<{ email: string; companyName: string } | null> {
     const owner = await this.prisma.user.findFirst({
       where: {
-        shop: { companyId },
-        role: { name: 'OWNER' },
+        ...memberOf(companyId, { roles: [RoleName.OWNER] }),
         isActive: true,
         deletedAt: null,
       },

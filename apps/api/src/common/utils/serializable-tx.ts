@@ -31,6 +31,9 @@ export async function runSerializableTxWithRetry<T>(
       });
     } catch (error) {
       if (isRetryableSerializationError(error) && attempt < maxAttempts) {
+        // Jittered backoff: transactions that conflicted together must not all retry at once,
+        // or they collide again (seen with concurrent requests metering one company's quota).
+        await new Promise((resolve) => setTimeout(resolve, Math.floor(Math.random() * 20 * attempt) + 5 * attempt));
         continue;
       }
       throw error;

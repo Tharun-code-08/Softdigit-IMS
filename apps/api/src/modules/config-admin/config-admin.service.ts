@@ -20,6 +20,7 @@ import { buildMeta, prismaCursorArgs } from '../../common/utils/pagination';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PlatformAuditService } from '../platform/platform-audit.service';
 import type { ListTenantsQueryDto, SetDraftModuleDto } from './dto/config-admin.dto';
+import { memberOf, roleInCompany } from '../../common/auth/company-members';
 
 type TenantSummary = {
   id: string;
@@ -338,11 +339,11 @@ export class ConfigAdminService {
       if (!userId) return { config };
 
       const user = await this.prisma.user.findFirst({
-        where: { id: userId, deletedAt: null, shop: { companyId } },
-        select: { id: true, email: true, role: { select: { name: true, permissions: true } } },
+        where: { id: userId, deletedAt: null, ...memberOf(companyId) },
+        select: { id: true, email: true, role: { select: { name: true, permissions: true } }, memberships: { where: { companyId }, select: { role: { select: { name: true, permissions: true } } }, take: 1 } },
       });
       if (!user) throw new NotFoundException('User not found in this company');
-      const permissions = new Set(await resolveRolePermissions(this.prisma, companyId, user.role));
+      const permissions = new Set(await resolveRolePermissions(this.prisma, companyId, roleInCompany(user)));
       return {
         config,
         user: {

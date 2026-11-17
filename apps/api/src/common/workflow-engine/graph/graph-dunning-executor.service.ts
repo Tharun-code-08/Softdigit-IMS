@@ -8,6 +8,7 @@ import { WorkflowRegistryService } from './workflow-registry.service';
 import { NotificationService } from '@/modules/notifications/services';
 import { advanceThread, ThreadFacts } from './workflow-thread-runner';
 import { graphActionToStepPayload, graphEscalateToStepPayload, StepContext } from './graph-step-payload';
+import { memberOf } from '../../../common/auth/company-members';
 
 const DUNNING_ENTITY_TYPE = 'invoice';
 const WORKFLOW_KEY = 'invoice-dunning';
@@ -262,7 +263,7 @@ export class GraphDunningExecutor {
     const role = typeof params?.approverRole === 'string' ? params.approverRole : DEFAULT_APPROVER_ROLE;
     if (!(Object.values(RoleName) as string[]).includes(role)) return null;
     const user = await this.prisma.user.findFirst({
-      where: { isActive: true, deletedAt: null, role: { name: role as RoleName }, shop: { companyId } },
+      where: { isActive: true, deletedAt: null, ...memberOf(companyId, { roles: [role as RoleName] }) },
       orderBy: { createdAt: 'asc' },
       select: { id: true },
     });

@@ -22,6 +22,7 @@ import {
 } from '../../common/plans/plan-config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
+import { memberOf } from '../../common/auth/company-members';
 
 export type SubscriptionSnapshot = {
   plan: SubscriptionPlan;
@@ -64,6 +65,8 @@ export class SubscriptionService {
   constructor(private readonly prisma: PrismaService) {}
 
   async resolveCompanyIdForUser(user: RequestUser): Promise<string | null> {
+    // The request's active company (from the membership); older callers without one use the shop.
+    if (user.companyId) return user.companyId;
     if (!user.shopId) return null;
     const shop = await this.prisma.shop.findUnique({
       where: { id: user.shopId },
@@ -295,8 +298,8 @@ export class SubscriptionService {
     if (max == null) return;
     await this.lockLimit(tx, 'users', companyId);
     const count = await (tx ?? this.prisma).user.count({
-      // Removed users are soft-deleted and must not use up the plan quota.
-      where: { shop: { companyId }, deletedAt: null },
+      // Seats = the company's ACTIVE members; removed and suspended people free theirs.
+      where: { ...memberOf(companyId), deletedAt: null },
     });
     if (count >= max) {
       throw new ForbiddenException(`Your plan allows up to ${max} users. Upgrade to add more.`);

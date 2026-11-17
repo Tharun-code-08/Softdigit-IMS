@@ -58,6 +58,8 @@ function setup(opts: { orders?: unknown[]; more?: boolean; linked?: string[]; pr
       }),
     },
     user: { findFirst: jest.fn(async () => (opts.user === false ? null : { id: USER, email: 'owner@acme.test', shopId: SHOP, role: { name: 'OWNER', permissions: ['sales_order:create'] } })) },
+    // The sync creator acts through their ACTIVE membership in the company.
+    companyMembership: { findUnique: jest.fn(async () => (opts.user === false ? null : { status: 'ACTIVE', defaultShopId: SHOP, role: { name: 'OWNER', permissions: ['sales_order:create'] } })) },
     shop: { findMany: jest.fn(async () => [{ id: SHOP }]) },
     systemSetting: { findUnique: jest.fn(async () => null) },
   };

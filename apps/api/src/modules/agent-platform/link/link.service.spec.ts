@@ -56,7 +56,8 @@ function buildPrismaMock() {
       findMany: jest.fn().mockResolvedValue([{ id: 'shop-1' }]),
     },
     companyMembership: {
-      findUnique: jest.fn().mockResolvedValue(null),
+      // An ACTIVE member of their shop's company, with the same role.
+      findUnique: jest.fn(async () => { const u = await prisma.user.findUnique.mock.results.at(-1)?.value; return u ? { status: 'ACTIVE', defaultShopId: u.shopId, role: u.role } : null; }),
     },
   };
   // Array form resolves all ops; callback form runs against the same mock (tx = prisma).

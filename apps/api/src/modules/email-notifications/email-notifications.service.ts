@@ -1,6 +1,6 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma, RoleName } from '@prisma/client';
+import { Prisma, MembershipStatus, RoleName } from '@prisma/client';
 import { mergeTemplateContent, type TemplateContext } from '../../common/mail/email-template.renderer';
 import { MailService } from '../../common/mail/mail.service';
 import type { RequestUser } from '../../common/types/request-user';
@@ -411,8 +411,9 @@ export class EmailNotificationsService {
       where: {
         isActive: true,
         deletedAt: null,
-        ...(shopId ? { shopId } : {}),
-        role: { name: { in: [...roleNames] } },
+        // Members holding these roles (in the shop's company when a shop is given; otherwise
+        // the current tenant, which row-level security on memberships enforces).
+        memberships: { some: { status: MembershipStatus.ACTIVE, role: { name: { in: [...roleNames] } }, ...(shopId ? { defaultShopId: shopId } : {}) } },
       },
       select: { email: true },
       take: 30,

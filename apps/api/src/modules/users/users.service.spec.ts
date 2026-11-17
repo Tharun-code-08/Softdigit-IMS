@@ -21,11 +21,13 @@ const ownerRow = {
   shopId: 'shop-1',
   isActive: true,
   role: { id: 'role-owner', name: RoleName.OWNER },
+  // Their membership in co-1: role and home shop as the company sees them.
+  memberships: [{ roleId: 'role-owner', defaultShopId: 'shop-1', role: { id: 'role-owner', name: RoleName.OWNER }, defaultShop: null }],
 };
 
 function build(prismaOverrides: Record<string, unknown> = {}) {
   const prisma = {
-    user: { findUnique: jest.fn().mockResolvedValue(ownerRow), count: jest.fn().mockResolvedValue(0), update: jest.fn() },
+    user: { findFirst: jest.fn().mockResolvedValue(ownerRow), findUnique: jest.fn().mockResolvedValue(ownerRow), count: jest.fn().mockResolvedValue(0), update: jest.fn() },
     shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }) },
     role: { findFirst: jest.fn(), findMany: jest.fn() },
     systemSetting: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
@@ -59,11 +61,29 @@ describe('UsersService owner protection', () => {
   it('never selects credential columns', async () => {
     const { service, prisma } = build();
     await service.get(owner, 'owner-1');
-    expect(prisma.user.findUnique.mock.calls[0][0].omit).toEqual({
+    expect(prisma.user.findFirst.mock.calls[0][0].omit).toEqual({
       passwordHash: true,
       refreshTokenHash: true,
       mfaSecretEncrypted: true,
     });
+  });
+});
+
+describe('UsersService per-company view (multi-workspace)', () => {
+  it('finds a person only among the company members and shows their role and shop there', async () => {
+    const elsewhere = { ...ownerRow, roleId: 'role-viewer', shopId: 'other-shop', role: { id: 'role-viewer', name: RoleName.VIEWER }, memberships: [{ roleId: 'role-sales', defaultShopId: 'shop-1', role: { id: 'role-sales', name: RoleName.SALES }, defaultShop: { id: 'shop-1' } }] };
+    const { service, prisma } = build({ user: { findFirst: jest.fn().mockResolvedValue(elsewhere) } });
+    const shown = await service.get(owner, 'owner-1');
+    expect(prisma.user.findFirst.mock.calls[0][0].where).toEqual(expect.objectContaining({ id: 'owner-1', memberships: { some: expect.objectContaining({ companyId: 'co-1' }) } }));
+    expect(shown).toMatchObject({ roleId: 'role-sales', role: { name: RoleName.SALES }, shopId: 'shop-1' });
+    expect(shown).not.toHaveProperty('memberships');
+  });
+
+  it('counts other Owners among the company members when protecting the last Owner', async () => {
+    const { service, prisma } = build();
+    const other: RequestUser = { ...owner, id: 'owner-2' };
+    await expect(service.remove(other, 'owner-1')).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.user.count.mock.calls[0][0].where).toEqual(expect.objectContaining({ memberships: { some: expect.objectContaining({ companyId: 'co-1', role: { name: { in: [RoleName.OWNER] } } }) } }));
   });
 });
 

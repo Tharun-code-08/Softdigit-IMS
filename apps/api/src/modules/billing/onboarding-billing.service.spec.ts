@@ -4,7 +4,7 @@ describe('Onboarding payment integrity', () => {
   function setup(overrides = {}) {
     const intent = { id: 'i1', status: 'PAYMENT_PENDING', companyId: 'c1', userId: 'u1', orderId: 'order1', amountPaise: 39900, plan: 'PRO', billingCycle: 'MONTHLY', securityVerifiedAt: new Date(), expiresAt: new Date(Date.now() + 3600000), ...overrides };
     const prisma = { signupIntent: { findUnique: jest.fn().mockResolvedValue(intent), findUniqueOrThrow: jest.fn().mockResolvedValue(intent), update: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, role: { name: 'OWNER' }, shop: { companyId: 'c1' } }), update: jest.fn(), updateMany: jest.fn() },
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, memberships: [{ status: 'ACTIVE', role: { name: 'OWNER' } }] }), update: jest.fn(), updateMany: jest.fn() },
       company: { findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'c1', isActive: true, subscriptionPlan: 'TRIAL' }), update: jest.fn() },
       subscriptionPayment: { create: jest.fn(), findUnique: jest.fn().mockResolvedValue({ status: 'paid', razorpayPaymentId: 'pay1' }), findFirst: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       $queryRaw: jest.fn(), $transaction: jest.fn() };
@@ -59,7 +59,12 @@ describe('Onboarding payment integrity', () => {
     await expect(service.capture('order1', 'pay1')).rejects.toThrow('expired'); expect(prisma.company.update).not.toHaveBeenCalled();
   });
   it('rejects cross-tenant membership after payment', async () => {
-    const { service, prisma } = setup(); prisma.user.findUnique.mockResolvedValue({ isActive: true, role: { name: 'OWNER' }, shop: { companyId: 'other' } });
+    // Not a member of the paying company (their memberships there: none).
+    const { service, prisma } = setup(); prisma.user.findUnique.mockResolvedValue({ isActive: true, memberships: [] });
+    await expect(service.capture('order1', 'pay1')).rejects.toThrow('membership'); expect(prisma.company.update).not.toHaveBeenCalled();
+  });
+  it('rejects a payer who is only staff in the paying company, whatever they are elsewhere', async () => {
+    const { service, prisma } = setup(); prisma.user.findUnique.mockResolvedValue({ isActive: true, memberships: [{ status: 'ACTIVE', role: { name: 'SALES' } }] });
     await expect(service.capture('order1', 'pay1')).rejects.toThrow('membership'); expect(prisma.company.update).not.toHaveBeenCalled();
   });
   it('rejects a plan downgrade instead of applying a tampered association', async () => {

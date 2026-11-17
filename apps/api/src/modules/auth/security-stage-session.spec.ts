@@ -90,10 +90,12 @@ describe('owner/admin MFA requirement at sign-in', () => {
 
   it('puts the current database stage on the request user, so a stage change applies on the next request', async () => {
     const row = userRow('OWNER', false, OnboardingStage.SECURITY);
-    const prisma = {
+    // Typed loosely: the mock refers to itself.
+    const prisma: any = {
       user: { findUnique: jest.fn().mockResolvedValue(row) },
       shop: { findMany: jest.fn().mockResolvedValue([{ id: 'shop-1' }]) },
-      companyMembership: { findUnique: jest.fn().mockResolvedValue(null) },
+      // Each person is an ACTIVE member of their shop's company, with the same role.
+      companyMembership: { findUnique: jest.fn(async () => { const u = await prisma.user.findUnique.mock.results.at(-1)?.value; return u ? { status: 'ACTIVE', defaultShopId: u.shopId, role: u.role } : null; }) },
       systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const strategy = new JwtStrategy(prisma as never, config);

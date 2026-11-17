@@ -9,6 +9,7 @@ import { isValidGstin } from '../../../common/utils/gstin';
 import { AuditService } from '../../audit/audit.service';
 import { assertBooksSetUp, lockBooksConfig } from './books-guards';
 import { isValidPan, REQUIRED_ACCOUNT_KEYS, requiredAccountTypes } from './required-accounts';
+import { memberOf, roleInCompany } from '../../../common/auth/company-members';
 
 /** BLOCKER checks must pass before activation; WARNING checks are advice. */
 export type ReadinessSeverity = 'BLOCKER' | 'WARNING';
@@ -117,7 +118,7 @@ export class AccountingReadinessService {
         SELECT count(*)::bigint AS n FROM stock_summary ss JOIN shops s ON s.id = ss.shop_id
         WHERE s.company_id = ${companyId}::uuid AND ss.current_stock > 0 AND ss.stock_value <= 0`),
       db.integrationConnection.count({ where: { companyId, kind: 'ZOHO_BOOKS' } }),
-      db.user.findMany({ where: { isActive: true, deletedAt: null, shop: { companyId } }, select: { id: true, role: true } }),
+      db.user.findMany({ where: { isActive: true, deletedAt: null, ...memberOf(companyId) }, select: { id: true, role: true, memberships: { where: { companyId }, select: { role: true }, take: 1 } } }),
     ]);
 
     const checks: ReadinessCheck[] = [];
@@ -223,10 +224,12 @@ export class AccountingReadinessService {
     const roles = new Map<string, boolean>();
     let approvers = 0;
     for (const user of users) {
-      if (!roles.has(user.role.name)) {
-        roles.set(user.role.name, holdsPermission(await resolveRolePermissions(db as never, companyId, user.role), 'accounting:approve'));
+      // The role they hold in THIS company (their membership), not their last-used one.
+      const role = roleInCompany(user);
+      if (!roles.has(role.name)) {
+        roles.set(role.name, holdsPermission(await resolveRolePermissions(db as never, companyId, role), 'accounting:approve'));
       }
-      if (roles.get(user.role.name)) approvers++;
+      if (roles.get(role.name)) approvers++;
     }
     checks.push({
       key: 'maker_checker',

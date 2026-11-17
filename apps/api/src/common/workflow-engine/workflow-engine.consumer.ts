@@ -12,6 +12,7 @@ import {
 } from './notification-rules';
 import { DecisionOutcome, WorkflowDecisionLogService } from './workflow-decision-log.service';
 import { CustomerDispatchService } from './dispatch/customer-dispatch.service';
+import { memberOf } from '../../common/auth/company-members';
 
 /** Staff notifications deliver IN_APP; matched rules are the code defaults. */
 const CHANNEL = DeliveryChannel.IN_APP;
@@ -113,8 +114,7 @@ export class WorkflowEngineConsumer implements EventConsumer {
 
     const users = await this.prisma.user.findMany({
       where: {
-        role: { name: { in: rule.recipient.roles as RoleName[] } },
-        shop: { companyId: envelope.companyId },
+        ...memberOf(envelope.companyId, { roles: rule.recipient.roles as RoleName[] }),
         isActive: true,
         deletedAt: null,
       },

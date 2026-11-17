@@ -41,6 +41,7 @@ import type {
   UpdateEmailSenderDto,
 } from './dto/email-sender.dto';
 import { TenantContext } from '../../common/tenant/tenant-context';
+import { memberOf } from '../../common/auth/company-members';
 
 @Injectable()
 export class EmailSenderService implements OnApplicationBootstrap {
@@ -140,8 +141,7 @@ export class EmailSenderService implements OnApplicationBootstrap {
     const admin = await this.prisma.user.findFirst({
       where: {
         isActive: true,
-        role: { name: { in: [RoleName.OWNER, RoleName.ADMIN] } },
-        shop: { companyId },
+        ...memberOf(companyId, { roles: [RoleName.OWNER, RoleName.ADMIN] }),
       },
       select: { email: true, name: true },
       orderBy: { createdAt: 'asc' },

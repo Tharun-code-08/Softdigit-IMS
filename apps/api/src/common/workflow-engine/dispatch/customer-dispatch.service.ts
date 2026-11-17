@@ -37,6 +37,7 @@ import {
   CustomerMessageSender,
   SendableChannel,
 } from './customer-message-sender';
+import { memberOf } from '../../../common/auth/company-members';
 
 const DEFAULT_CAPS: RateCaps = { whatsappPerDay: 2, emailPerDay: 5 };
 const DEFAULT_SEND_WINDOW = { businessUtcOffsetMinutes: 330, quietStartHour: 21, quietEndHour: 8 };
@@ -433,8 +434,7 @@ export class CustomerDispatchService {
   private async escalateToStaff(envelope: EventEnvelope, payload: DunningStepEventPayload): Promise<void> {
     const users = await this.prisma.user.findMany({
       where: {
-        role: { name: { in: [RoleName.OWNER, RoleName.PURCHASE_MANAGER] } },
-        shop: { companyId: envelope.companyId },
+        ...memberOf(envelope.companyId, { roles: [RoleName.OWNER, RoleName.PURCHASE_MANAGER] }),
         isActive: true,
         deletedAt: null,
       },

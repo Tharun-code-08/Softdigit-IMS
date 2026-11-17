@@ -31,9 +31,9 @@ const logger = new Logger('MembershipResolver');
  * A membership that is not ACTIVE, or a company the person does not belong to, resolves to
  * null and the caller refuses the request.
  *
- * Transitional (slice 4a): when no membership row exists for the last-used company (a
- * write path the trigger did not see), the person's own role and shop are used, exactly as
- * before memberships, and the gap is logged.
+ * Strict since slice 4b: no membership in the company means no access there. (Every user
+ * with a shop gets one: explicit writes, plus the users_sync_company_membership trigger as
+ * the backstop until the last-used pointer columns are retired.)
  */
 export async function resolveRequestUser(db: Db, user: ResolvableUser, cid?: string | null): Promise<RequestUser | null> {
   const homeCompany = user.shop?.companyId ?? null;
@@ -46,15 +46,12 @@ export async function resolveRequestUser(db: Db, user: ResolvableUser, cid?: str
       where: { userId_companyId: { userId: user.id, companyId } },
       include: { role: true },
     })) as MembershipRow | null;
-    if (membership) {
-      if (membership.status !== MembershipStatus.ACTIVE) return null;
-      role = membership.role;
-      shopId = membership.defaultShopId ?? (companyId === homeCompany ? user.shopId : null);
-    } else if (companyId === homeCompany) {
-      logger.warn(JSON.stringify({ event: 'MEMBERSHIP_MISSING', userId: user.id, companyId }));
-    } else {
+    if (!membership || membership.status !== MembershipStatus.ACTIVE) {
+      if (!membership) logger.warn(JSON.stringify({ event: 'MEMBERSHIP_MISSING', userId: user.id, companyId }));
       return null;
     }
+    role = membership.role;
+    shopId = membership.defaultShopId ?? (companyId === homeCompany ? user.shopId : null);
   }
 
   let tenantShopIds: string[] = [];

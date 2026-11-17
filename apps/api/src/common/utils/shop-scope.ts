@@ -1,6 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
-import { Prisma, RoleName } from '@prisma/client';
+import { Prisma, RoleName, MembershipStatus } from '@prisma/client';
 import type { RequestUser } from '../types/request-user';
+import { memberOf } from '../auth/company-members';
 
 const SHOP_SCOPED_ROLES = new Set<RoleName>([
   RoleName.SHOP_USER,
@@ -116,21 +117,21 @@ export function assertCompanyInTenant(actor: RequestUser, targetCompanyId: strin
 }
 
 /**
- * Tenant-aware user filter used by the Users module.
- * - Tenant admins: all users whose shopId is in their tenant's shops.
- * - Shop users: only their own shop.
- * - Platform/demo admins (no company/shop): only users with no shopId.
+ * Tenant-aware user filter used by the Users module: the members of the actor's company
+ * (active or suspended there), narrowed to the shops the actor may see. People belong to
+ * a company through their membership, so a person in several companies is listed in each.
+ * - Tenant admins: members whose home shop in this company is one of its shops.
+ * - Shop users: members of their own shop.
+ * - Platform/demo admins (no company/shop): fail closed.
  */
 export function userListWhere(actor: RequestUser): Prisma.UserWhereInput {
+  const statuses = [MembershipStatus.ACTIVE, MembershipStatus.SUSPENDED];
   const tenantShops = shopIdsForUser(actor);
-  if (tenantShops && tenantShops.length > 0) {
-    return { shopId: { in: tenantShops } };
+  if (actor.companyId) {
+    return memberOf(actor.companyId, { statuses, ...(tenantShops && tenantShops.length > 0 ? { shopIds: tenantShops } : {}) });
   }
   if (actor.shopId) {
     return { shopId: actor.shopId };
-  }
-  if (actor.companyId) {
-    return { shop: { companyId: actor.companyId } };
   }
   // No tenant context -> fail closed
   return { shopId: { in: [] } };
