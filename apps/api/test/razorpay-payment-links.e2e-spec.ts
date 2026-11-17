@@ -137,7 +137,7 @@ describe('Razorpay payment links (e2e)', () => {
 
     // Syncs: invoices only, with notify and expiry options checked.
     const sync = (body: Record<string, unknown>) => api.put('/api/v1/integrations/syncs/rzp-links').send({ connection: 'rzp', intervalMinutes: 15, ...body });
-    expect((await sync({ entity: 'order' })).body.error).toMatchObject({ code: 'BAD_SYNC', message: 'entity must be one of invoice for a RAZORPAY connection' });
+    expect((await sync({ entity: 'order' })).body.error).toMatchObject({ code: 'BAD_SYNC', message: 'entity must be one of invoice, payment for a RAZORPAY connection' });
     expect((await sync({ entity: 'invoice', options: { expireDays: 0 } })).body.error.code).toBe('BAD_SYNC');
     expect((await sync({ entity: 'invoice', options: { notifySms: 'yes' } })).body.error.code).toBe('BAD_SYNC');
     expect((await sync({ entity: 'invoice', options: { taxes: {} } })).body.error.code).toBe('BAD_SYNC');

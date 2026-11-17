@@ -37,7 +37,10 @@ export type ConnectionTest = { ok: boolean; status: number | null; latencyMs: nu
 
 export type Secret = { name: string; version: number; lastUsedAt: string | null; createdAt: string; updatedAt: string };
 
-export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order';
+export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order' | 'payment';
+
+/** Syncs that read the other system instead of sending our changes: they have nothing to send again. */
+export const INBOUND_SYNC_ENTITIES: readonly SyncEntity[] = ['order', 'payment'];
 
 export type Sync = {
   id: string;
@@ -90,7 +93,10 @@ export const SYNC_ENTITIES: Record<ConnectionKind, { value: SyncEntity; label: s
     { value: 'invoice', label: 'Invoices out, as orders' },
   ],
   ZOHO_BOOKS: [{ value: 'invoice', label: 'Invoices out, as invoices' }],
-  RAZORPAY: [{ value: 'invoice', label: 'Invoices out, as payment links' }],
+  RAZORPAY: [
+    { value: 'invoice', label: 'Invoices out, as payment links' },
+    { value: 'payment', label: 'Payments in, as receipts' },
+  ],
   // A mail server takes no syncs: a workflow's email step uses it.
   SMTP: [],
 };
