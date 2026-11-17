@@ -3,6 +3,7 @@ import { OnboardingStage } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
+import { membershipOfLoadedUser } from './testing/membership-mock';
 
 jest.mock('bcrypt');
 
@@ -38,6 +39,7 @@ function setup(row: ReturnType<typeof userRow>) {
     systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
     $transaction: jest.fn(async (work: (tx: unknown) => unknown) => work({ user: { update: jest.fn() } })),
   };
+  Object.assign(prisma, { companyMembership: membershipOfLoadedUser(prisma) });
   const jwt = { signAsync: jest.fn().mockResolvedValue('signed') };
   const audit = { log: jest.fn() };
   (bcrypt.hash as jest.Mock).mockResolvedValue('hash');
@@ -138,7 +140,7 @@ describe('Google sign-in sessions', () => {
   it('still refuses a finished account without a workspace', async () => {
     const row = { ...userRow('SALES', false), shopId: null, shop: null };
     const { service } = setup(row as never);
-    await expect(service.issueSessionForUser('u1')).rejects.toThrow('not properly configured');
+    await expect(service.issueSessionForUser('u1')).rejects.toThrow('not a member of any workspace');
   });
 
   it.each([['google', 0], ['password', 1]] as const)('refresh of a %s session applies the same rule', async (authMethod, updates) => {

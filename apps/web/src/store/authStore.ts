@@ -45,7 +45,11 @@ export type AuthUser = {
   avatarUrl?: string | null;
   /** First-run onboarding stage from the API; anything but DONE limits what the API serves. */
   onboardingStage?: 'PROFILE' | 'COMPANY' | 'PLAN' | 'SECURITY' | 'SETUP' | 'DONE';
+  /** Every company this person can work in; `active` marks the one this session is in. */
+  workspaces?: Workspace[];
 };
+
+export type Workspace = { companyId: string; companyName: string; role: string; active: boolean };
 
 type AuthState = {
   accessToken: string | null;

@@ -118,30 +118,106 @@ export class AuthService {
     return new Date(Date.now() + this.lockoutDurationMs() * multiplier);
   }
 
-  private async toSessionUser(user: SessionUserRecord) {
-    const permissions = await resolveRolePermissions(this.prisma, user.shop?.companyId, user.role);
+  /**
+   * The signed-in person as the app sees them in one company (the session's active one):
+   * role, home shop and permissions from their membership there, plus every workspace
+   * they can switch to. Memberships span companies, so they are read with system access.
+   */
+  private async toSessionUser(user: SessionUserRecord, companyId: string | null = user.shop?.companyId ?? null) {
+    let role: { name: string; permissions: unknown } = user.role;
+    let shop = user.shop;
+    let shopId = user.shopId;
+    const { membership, workspaces } = await TenantContext.runWithSystemAccess(async () => ({
+      membership: companyId
+        ? await this.prisma.companyMembership.findUnique({ where: { userId_companyId: { userId: user.id, companyId } }, include: { role: true, defaultShop: true } })
+        : null,
+      workspaces: await this.workspacesOf(user.id, companyId),
+    }));
+    if (membership) {
+      role = membership.role;
+      shop = membership.defaultShop;
+      shopId = membership.defaultShopId;
+    }
+    const permissions = await resolveRolePermissions(this.prisma, companyId, role);
     const allowlist = parsePlatformAdminEmailsFromConfig(this.config);
     return {
       id: user.id,
       name: user.name,
       email: user.email,
-      role: user.role.name,
-      shopId: user.shopId,
-      companyId: user.shop?.companyId ?? null,
+      role: role.name,
+      shopId,
+      companyId,
       permissions,
       isPlatformAdmin: isPlatformAdminEmail(user.email, allowlist),
       avatarUrl: user.avatarUrl,
       onboardingStage: user.onboardingStage ?? OnboardingStage.DONE,
-      shop: user.shop
+      shop: shop
         ? {
-            id: user.shop.id,
-            shopNumber: user.shop.shopNumber,
-            shopName: user.shop.shopName,
-            isActive: user.shop.isActive,
-            companyId: user.shop.companyId,
+            id: shop.id,
+            shopNumber: shop.shopNumber,
+            shopName: shop.shopName,
+            isActive: shop.isActive,
+            companyId: shop.companyId,
           }
         : null,
+      workspaces,
     };
+  }
+
+  /** The companies a person may work in (ACTIVE memberships), oldest first, the active one marked. */
+  private async workspacesOf(userId: string, activeCompanyId: string | null) {
+    const rows = await this.prisma.companyMembership.findMany({
+      where: { userId, status: MembershipStatus.ACTIVE },
+      include: { company: { select: { companyName: true } }, role: { select: { name: true } } },
+      orderBy: { joinedAt: 'asc' },
+    });
+    return rows.map((row) => ({ companyId: row.companyId, companyName: row.company.companyName, role: row.role.name, active: row.companyId === activeCompanyId }));
+  }
+
+  /**
+   * The company a sign-in opens: the last-used one while the person is still an active
+   * member there, otherwise their earliest remaining membership (which becomes last-used).
+   * Null when they belong to none.
+   */
+  private async chooseSignInCompany(user: { id: string; shop: { companyId: string | null } | null }): Promise<string | null> {
+    return TenantContext.runWithSystemAccess(async () => {
+      const active = await this.prisma.companyMembership.findMany({ where: { userId: user.id, status: MembershipStatus.ACTIVE }, orderBy: { joinedAt: 'asc' } });
+      const home = user.shop?.companyId ?? null;
+      if (home && active.some((m) => m.companyId === home)) return home;
+      const first = active[0];
+      if (!first) return null;
+      await this.prisma.user.update({ where: { id: user.id }, data: { shopId: first.defaultShopId, roleId: first.roleId } });
+      return first.companyId;
+    });
+  }
+
+  /**
+   * Switches the session behind `refreshToken` to another company the person belongs to,
+   * then rotates its tokens: the new access token carries the new active company. The
+   * last-used workspace follows, so the next sign-in opens it too. Audited in both.
+   */
+  async switchWorkspace(refreshToken: string | undefined, actor: { id: string; companyId: string | null }, companyId: string, ctx: LoginContext = {}) {
+    if (!refreshToken) throw new UnauthorizedException('Missing refresh token');
+    let payload: RefreshPayload;
+    try {
+      payload = await this.jwt.verifyAsync<RefreshPayload>(refreshToken, { secret: this.config.getOrThrow<string>('REFRESH_SECRET') });
+    } catch {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+    if (payload.sub !== actor.id) throw new UnauthorizedException('Invalid refresh token');
+    await TenantContext.runWithSystemAccess(async () => {
+      const membership = await this.prisma.companyMembership.findUnique({ where: { userId_companyId: { userId: actor.id, companyId } } });
+      if (!membership || membership.status !== MembershipStatus.ACTIVE) throw new ForbiddenException('You are not a member of that workspace.');
+      const updated = await this.prisma.session.updateMany({ where: { id: payload.sid, userId: actor.id, revokedAt: null }, data: { activeCompanyId: companyId } });
+      if (updated.count !== 1) throw new UnauthorizedException('Invalid refresh token');
+      await this.prisma.user.update({ where: { id: actor.id }, data: { shopId: membership.defaultShopId, roleId: membership.roleId } });
+      for (const [side, id] of [['left', actor.companyId], ['joined', companyId]] as const) {
+        if (!id) continue;
+        await this.audit.log({ companyId: id, userId: actor.id, action: AuditAction.UPDATE, entityType: 'WORKSPACE_SWITCH', entityId: actor.id, newValues: { side, from: actor.companyId, to: companyId }, ipAddress: ctx.ip ?? null, userAgent: ctx.userAgent ?? null, requestId: ctx.requestId });
+      }
+    });
+    // The rotation reads the person's row in the NEW company: done with system access.
+    return TenantContext.runWithSystemAccess(() => this.refreshFromToken(refreshToken, ctx));
   }
 
   private refreshTtl() {
@@ -453,7 +529,7 @@ export class AuthService {
       accessToken,
       refreshCookieValue: newRefreshToken,
       sessionId: session.id,
-      user: await this.toSessionUser(user as SessionUserRecord),
+      user: await this.toSessionUser(user as SessionUserRecord, activeCompanyId),
     };
   }
 
@@ -653,7 +729,7 @@ export class AuthService {
     };
   }
 
-  async me(userId: string) {
+  async me(userId: string, companyId?: string | null) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: { role: true, shop: true },
@@ -661,7 +737,7 @@ export class AuthService {
     if (!user || !user.isActive) {
       throw new UnauthorizedException();
     }
-    return await this.toSessionUser(user as SessionUserRecord);
+    return companyId === undefined ? await this.toSessionUser(user as SessionUserRecord) : await this.toSessionUser(user as SessionUserRecord, companyId);
   }
 
   async updateProfile(
@@ -808,6 +884,22 @@ export class AuthService {
       throw new UnauthorizedException('Account is not active');
     }
     if (user.onboardingRequired) throw new UnauthorizedException('Complete Google onboarding and verified checkout before opening this workspace.');
+
+    // The workspace this sign-in opens (may move the last-used pointer to another membership).
+    const companyId = await this.chooseSignInCompany(user);
+    if (companyId && companyId !== (user.shop?.companyId ?? null)) {
+      Object.assign(user, await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, include: { role: true, shop: true } }));
+    }
+    // A Google sign-up has no workspace until a plan is chosen: its session is limited
+    // to the onboarding routes by OnboardingAccessGuard. Everyone else needs a company.
+    const preWorkspace = user.onboardingStage === OnboardingStage.PROFILE || user.onboardingStage === OnboardingStage.PLAN;
+    if (!companyId && !preWorkspace) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'NO_WORKSPACE',
+        message: 'You are not a member of any workspace any more. Ask an administrator to invite you again.',
+      });
+    }
     await this.applySecurityPolicy(user, ctx.method);
 
     const accessToken = await this.signAccessToken({
@@ -815,18 +907,10 @@ export class AuthService {
       email: user.email,
       roleName: String(user.role.name),
       passwordChangedAt: user.passwordChangedAt,
-      // Slice 4a: the active company is the last-used one; switching arrives in 4c.
-      companyId: user.shop?.companyId ?? null,
+      companyId,
     });
 
     // Create session and log LOGIN in same transaction
-    const companyId = user.shop?.companyId ?? null;
-    // A Google sign-up has no workspace until a plan is chosen: its session is limited
-    // to the onboarding routes by OnboardingAccessGuard. Everyone else needs a company.
-    const preWorkspace = user.onboardingStage === OnboardingStage.PROFILE || user.onboardingStage === OnboardingStage.PLAN;
-    if (!companyId && !preWorkspace) {
-      throw new UnauthorizedException('User shop or company not properly configured');
-    }
 
     const result = await this.prisma.$transaction(async (tx) => {
       const session = await this.issueSession(user.id, ctx, companyId);
@@ -861,7 +945,7 @@ export class AuthService {
         requestId: ctx.requestId,
         event: 'LOGIN_SUCCESS',
         userId: user.id,
-        companyId: user.shop?.companyId,
+        companyId,
       }),
     );
 
@@ -869,7 +953,7 @@ export class AuthService {
       accessToken,
       refreshCookieValue: result.refreshToken,
       sessionId: result.sessionId,
-      user: await this.toSessionUser(user as SessionUserRecord),
+      user: await this.toSessionUser(user as SessionUserRecord, companyId),
     };
   }
 }

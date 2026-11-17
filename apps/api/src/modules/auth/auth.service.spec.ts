@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
+import { membershipOfLoadedUser } from './testing/membership-mock';
 
 jest.mock('bcrypt');
 
@@ -38,7 +39,7 @@ function makePrisma(overrides: Record<string, unknown> = {}) {
     user: { update: jest.fn().mockResolvedValue({ failedLoginCount: 1 }) },
     session: { updateMany: jest.fn() },
   };
-  return {
+  const prisma = {
     user: {
       findUnique: jest.fn(),
       update: jest.fn(),
@@ -55,7 +56,9 @@ function makePrisma(overrides: Record<string, unknown> = {}) {
       return arg(tx);
     }),
     ...overrides,
-  } as unknown as ReturnType<typeof Object>;
+  } as Record<string, unknown> & { user: { findUnique: jest.Mock } };
+  if (!('companyMembership' in overrides)) prisma.companyMembership = membershipOfLoadedUser(prisma);
+  return prisma as unknown as ReturnType<typeof Object>;
 }
 
 const avatarStub = {} as never;

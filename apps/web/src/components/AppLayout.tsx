@@ -32,6 +32,8 @@ import { AccountSecurityBanner } from '@/components/AccountSecurityBanner';
 import { useSubscription } from '@/hooks/use-subscription';
 import { resolvePageTitle } from '@/lib/page-titles';
 import { PageTransition, RouteProgressBar } from '@/components/motion';
+import { WorkspaceSwitcher } from '@/components/WorkspaceSwitcher';
+import { activeWorkspace } from '@/lib/workspaces';
 
 function useIsMobile() {
   const [isMobile, setIsMobile] = useState(() =>
@@ -327,7 +329,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
                   </div>
                   <div className="hidden text-left md:block">
                     <div className="text-sm font-medium leading-tight text-foreground dark:text-slate-100">{user?.name}</div>
-                    <div className="text-xs text-muted-foreground dark:text-muted-foreground">{user?.role}</div>
+                    <div className="text-xs text-muted-foreground dark:text-muted-foreground">{(user?.workspaces?.length ?? 0) > 1 ? activeWorkspace(user?.workspaces)?.companyName ?? user?.role : user?.role}</div>
                   </div>
                   <ChevronDown className="hidden h-4 w-4 text-muted-foreground md:block" />
                 </button>
@@ -337,10 +339,13 @@ export function AppLayout({ children, active }: AppLayoutProps) {
                     <div className="border-b border-border px-4 py-3 dark:border-slate-700">
                       <div className="text-sm font-medium text-foreground dark:text-slate-100">{user?.name}</div>
                       <div className="text-xs text-muted-foreground">{user?.email}</div>
-                      {user?.shop && (
-                        <div className="mt-0.5 text-xs text-primary">{user.shop.shopName}</div>
+                      {(activeWorkspace(user?.workspaces) || user?.shop) && (
+                        <div className="mt-0.5 text-xs text-primary">
+                          {[activeWorkspace(user?.workspaces)?.companyName, user?.shop?.shopName].filter(Boolean).join(' · ')}
+                        </div>
                       )}
                     </div>
+                    <WorkspaceSwitcher />
                     <ProfileMenuLinks
                       variant="header"
                       onNavigate={(path) => {
