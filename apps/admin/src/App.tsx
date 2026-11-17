@@ -9,6 +9,7 @@ import { ModulesPage } from '@/pages/config/ModulesPage';
 import { PublishPage } from '@/pages/config/PublishPage';
 import { TemplatesPage } from '@/pages/config/TemplatesPage';
 import { VersionsPage } from '@/pages/config/VersionsPage';
+import { AuditPage } from '@/pages/config/AuditPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { TenantDetailPage } from '@/pages/TenantDetailPage';
 import { TenantsPage } from '@/pages/TenantsPage';
@@ -33,6 +34,7 @@ export function App() {
             <Route path="templates" element={<TemplatesPage />} />
             <Route path="publish" element={<PublishPage />} />
             <Route path="versions" element={<VersionsPage />} />
+            <Route path="audit" element={<AuditPage />} />
             <Route path="effective" element={<EffectivePage />} />
             <Route path="usage" element={<UsagePage />} />
             <Route path="approval-chain" element={<ApprovalChainPage />} />

@@ -1,4 +1,5 @@
 import { api, unwrap } from './api';
+import type { ConfigAuditPage } from './config-audit';
 import type { AdminUser } from './session';
 
 export type SubscriptionPlan = 'TRIAL' | 'PRO' | 'PLUS';
@@ -163,6 +164,8 @@ export type EffectiveConfig = {
   user?: { id: string; email: string; role: string; usableModules: string[] };
 };
 
+export const AUDIT_PAGE_SIZE = 20;
+
 const tenantPath = (companyId: string) => `/platform/tenants/${encodeURIComponent(companyId)}`;
 const draftPath = (companyId: string, key: string, shopId?: string | null) =>
   `${tenantPath(companyId)}/draft/${shopId ? `shops/${encodeURIComponent(shopId)}/` : ''}modules/${encodeURIComponent(key)}`;
@@ -200,6 +203,13 @@ export const configApi = {
   async diff(companyId: string, from: number, to: number): Promise<ConfigChange[]> {
     const res = await api.get(`${tenantPath(companyId)}/versions/${from}/diff/${to}`);
     return unwrap<{ changes: ConfigChange[] }>(res.data).changes;
+  },
+  /** One page of the tenant's config audit trail, newest first (#181). */
+  async audit(companyId: string, cursor?: string): Promise<ConfigAuditPage> {
+    const res = await api.get(`${tenantPath(companyId)}/audit`, {
+      params: { type: 'config', take: AUDIT_PAGE_SIZE, ...(cursor ? { cursor } : {}) },
+    });
+    return unwrap<ConfigAuditPage>(res.data);
   },
   async rollback(companyId: string, version: number, expectedBaseVersion: number, note?: string): Promise<PublishResult> {
     const res = await api.post(`${tenantPath(companyId)}/versions/${version}/rollback`, {
