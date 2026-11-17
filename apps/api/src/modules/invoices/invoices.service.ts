@@ -601,7 +601,17 @@ export class InvoicesService {
   async get(user: RequestUser, id: string) {
     const invoice = await this.prisma.invoiceHeader.findUnique({
       where: { id },
-      include: { customer: true, salesOrder: true, payments: true, items: { orderBy: { lineNo: 'asc' } } },
+      include: {
+        customer: true,
+        salesOrder: true,
+        payments: true,
+        items: { orderBy: { lineNo: 'asc' } },
+        // The invoice page's cross-links (apps plan S11a).
+        creditNotes: { select: { id: true, creditNumber: true, creditDate: true, amount: true, appliedAmt: true, status: true }, orderBy: { creditDate: 'asc' } },
+        ewayBills: { select: { id: true, ewayBillNumber: true, status: true, validUpto: true }, orderBy: { createdAt: 'asc' } },
+        debitNotes: { select: { id: true, invoiceNumber: true, invoiceDate: true, totalValue: true, status: true }, orderBy: { invoiceDate: 'asc' } },
+        againstInvoice: { select: { id: true, invoiceNumber: true } },
+      },
     });
     if (!invoice) throw new NotFoundException('Invoice not found');
     assertShopScope(user, invoice.shopId);

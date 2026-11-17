@@ -56,6 +56,13 @@ describe('Voucher lookup and ledger line ids (e2e)', () => {
     expect(ledger.lines.map((l) => [l.sourceType, l.sourceId])).toEqual(expect.arrayContaining([['INVOICE', invoice.id], ['PAYMENT_RECEIPT', receipt.id]]));
     expect(ledger.lines.every((l) => /^[0-9a-f-]{36}$/.test(l.voucherId))).toBe(true);
 
+    // Apps plan S11a: the invoice detail carries its related documents for the invoice page.
+    ok(await api.post('/api/v1/credit-notes').send({ customerId: ctx.customerId, invoiceId: invoice.id, reason: 'Damaged', items: [{ description: 'Discount', quantity: 1, unitPrice: 50 }] }));
+    const full = ok<{ payments: { id: string }[]; creditNotes: { creditNumber: string }[]; ewayBills: unknown[]; debitNotes: unknown[]; againstInvoice: unknown }>(await api.get(`/api/v1/invoices/${invoice.id}`));
+    expect(full.payments.map((p) => p.id)).toContain(receipt.id);
+    expect(full.creditNotes).toHaveLength(1);
+    expect(full).toMatchObject({ ewayBills: [], debitNotes: [], againstInvoice: null });
+
     // The general ledger lines name their document too.
     const gl = ok<{ lines: { sourceType: string; sourceId: string }[] }>(await api.get('/api/v1/accounting/reports/general-ledger').query({ accountId: accounts.debtors }));
     expect(gl.lines.map((l) => l.sourceId)).toEqual(expect.arrayContaining([invoice.id, receipt.id]));

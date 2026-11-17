@@ -34,6 +34,8 @@ const PurchaseOrdersPage = lazyPage(() => import('@/pages/PurchaseOrdersPage'), 
 const ReportsPage = lazyPage(() => import('@/pages/ReportsPage'), 'ReportsPage');
 const AccountingWorkspacePage = lazyPage(() => import('@/pages/accounting/AccountingWorkspacePage'), 'AccountingWorkspacePage');
 const AccountingSetupPage = lazyPage(() => import('@/pages/accounting/AccountingSetupPage'), 'AccountingSetupPage');
+const InvoiceDetailPage = lazyPage(() => import('@/pages/InvoiceDetailPage'), 'InvoiceDetailPage');
+const CreditNoteDetailPage = lazyPage(() => import('@/pages/CreditNoteDetailPage'), 'CreditNoteDetailPage');
 const EinvoicingPage = lazyPage(() => import('@/pages/accounting/EinvoicingPage'), 'EinvoicingPage');
 const ChartOfAccountsPage = lazyPage(() => import('@/pages/accounting/ChartOfAccountsPage'), 'ChartOfAccountsPage');
 const FiscalYearsPage = lazyPage(() => import('@/pages/accounting/FiscalYearsPage'), 'FiscalYearsPage');
@@ -499,6 +501,26 @@ export function AppRoutes() {
               <Protected>
                 <TrialFeatureGate subscription={subscription} feature="invoices">
                   <InvoicesPage />
+                </TrialFeatureGate>
+              </Protected>
+            }
+          />
+          <Route
+            path="/invoices/:id"
+            element={
+              <Protected>
+                <TrialFeatureGate subscription={subscription} feature="invoices">
+                  <InvoiceDetailPage />
+                </TrialFeatureGate>
+              </Protected>
+            }
+          />
+          <Route
+            path="/credit-notes/:id"
+            element={
+              <Protected>
+                <TrialFeatureGate subscription={subscription} feature="invoices">
+                  <CreditNoteDetailPage />
                 </TrialFeatureGate>
               </Protected>
             }

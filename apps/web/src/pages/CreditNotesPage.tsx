@@ -16,6 +16,7 @@ import { useInvoices } from '@/hooks/use-invoices';
 import { type Product, useProducts } from '@/hooks/use-products';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { emptyInvoiceLine, estimateInvoice, formatPaise, invoiceLinesProblem, type InvoiceLineDraft, toInvoiceItems } from '@/lib/invoice-lines';
+import { Link } from 'react-router-dom';
 
 const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
 const money = (v: string | number) => Number(v ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -88,7 +89,7 @@ export function CreditNotesPage() {
                 ) : (
                   notes.map((note) => (
                     <TableRow key={note.id}>
-                      <TableCell>{note.creditNumber}</TableCell>
+                      <TableCell><Link to={`/credit-notes/${note.id}`} className="font-medium hover:underline">{note.creditNumber}</Link></TableCell>
                       <TableCell>{new Date(note.creditDate).toLocaleDateString()}</TableCell>
                       <TableCell>{note.customer?.customerName ?? '—'}</TableCell>
                       <TableCell className="max-w-64 truncate">
