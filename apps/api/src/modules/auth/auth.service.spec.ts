@@ -49,6 +49,7 @@ function makePrisma(overrides: Record<string, unknown> = {}) {
       updateMany: jest.fn(),
       update: jest.fn(),
     },
+    companySetting: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(async (arg) => {
       if (Array.isArray(arg)) return Promise.all(arg);
       return arg(tx);

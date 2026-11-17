@@ -34,6 +34,7 @@ function setup(row: ReturnType<typeof userRow>) {
   const prisma = {
     user: { findUnique: jest.fn().mockResolvedValue(row), update: jest.fn() },
     session: { create: jest.fn().mockResolvedValue({ id: 's1' }) },
+    companySetting: { findMany: jest.fn().mockResolvedValue([]) },
     systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
     $transaction: jest.fn(async (work: (tx: unknown) => unknown) => work({ user: { update: jest.fn() } })),
   };

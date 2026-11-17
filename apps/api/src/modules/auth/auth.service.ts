@@ -11,6 +11,14 @@ import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
 import { AuditAction, OnboardingStage, RoleName } from '@prisma/client';
 import { mfaRequiredFor, securityStageUpdate } from '../../common/auth/onboarding-stage';
+import {
+  IDLE_TIMEOUT_KEY,
+  MAX_SESSIONS_KEY,
+  inactiveMs,
+  sessionPolicyFrom,
+  type SessionPolicy,
+} from '../../common/auth/session-policy';
+import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
 import { resolveRolePermissions } from '../../common/auth/role-permissions';
 import { AvatarStorageService } from '../../common/upload/avatar-storage.service';
@@ -65,6 +73,8 @@ export type LoginContext = {
   userAgent?: string | null;
   deviceId?: string | null;
   requestId?: string;
+  /** How long the browser says its user has been idle (B1.2 idle timeout). */
+  idleMs?: number;
 };
 
 @Injectable()
@@ -184,6 +194,7 @@ export class AuthService {
         expiresAt: new Date(Date.now() + this.refreshTtlMs()),
       },
     });
+    await this.enforceSessionLimit(userId, session.id);
     const refreshToken = await this.jwt.signAsync(
       { sub: userId, sid: session.id, refreshId } satisfies RefreshPayload,
       {
@@ -381,6 +392,13 @@ export class AuthService {
     }
     await this.applySecurityPolicy(user);
 
+    const policy = await this.sessionPolicy(user.shop?.companyId ?? null);
+    const idleFor = inactiveMs(session.lastSeenAt, ctx.idleMs);
+    if (policy.idleTimeoutHours > 0 && idleFor > policy.idleTimeoutHours * 3600_000) {
+      await this.prisma.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
+      throw new UnauthorizedException(`Signed out after ${policy.idleTimeoutHours} hours without activity. Please sign in again.`);
+    }
+
     // Issue the new secret BEFORE rotating, then atomic compare-and-swap on the
     // OLD hash. Replays of the old cookie observe count=0 and are rejected.
     const newRefreshId = randomUUID();
@@ -389,7 +407,8 @@ export class AuthService {
       where: { id: session.id, refreshHash: session.refreshHash, revokedAt: null },
       data: {
         refreshHash: newRefreshHash,
-        lastSeenAt: new Date(),
+        // The last real activity: now, less what the browser reports as idle.
+        lastSeenAt: new Date(Date.now() - (ctx.idleMs ?? 0)),
         ip: ctx.ip ?? session.ip,
         userAgent: ctx.userAgent?.slice(0, 512) ?? session.userAgent,
       },
@@ -512,6 +531,75 @@ export class AuthService {
    * Admin -> Sessions and security (B1.2): each active person in the company with
    * their role, two-step status and live sessions, newest activity first.
    */
+  /** The company's session rules (idle timeout, session limit); defaults without a company. */
+  async sessionPolicy(companyId: string | null): Promise<SessionPolicy> {
+    if (!companyId) return sessionPolicyFrom([]);
+    const rows = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.companySetting.findMany({
+        where: { companyId, key: { in: [IDLE_TIMEOUT_KEY, MAX_SESSIONS_KEY] } },
+        select: { key: true, value: true },
+      }),
+    );
+    return sessionPolicyFrom(rows);
+  }
+
+  async updateSessionPolicy(companyId: string, policy: SessionPolicy): Promise<SessionPolicy> {
+    for (const [key, value] of [
+      [IDLE_TIMEOUT_KEY, policy.idleTimeoutHours],
+      [MAX_SESSIONS_KEY, policy.maxSessionsPerUser],
+    ] as const) {
+      await this.prisma.companySetting.upsert({
+        where: { companyId_key: { companyId, key } },
+        create: { companyId, key, value: String(value) },
+        update: { value: String(value) },
+      });
+    }
+    return this.sessionPolicy(companyId);
+  }
+
+  /** With a session limit set, signs out the person's least recently used sessions beyond it. */
+  private async enforceSessionLimit(userId: string, keepId: string) {
+    const owner = await this.prisma.user.findUnique({ where: { id: userId }, select: { shop: { select: { companyId: true } } } });
+    const { maxSessionsPerUser } = await this.sessionPolicy(owner?.shop?.companyId ?? null);
+    if (maxSessionsPerUser <= 0) return;
+    const active = await this.prisma.session.findMany({
+      where: { userId, revokedAt: null, id: { not: keepId } },
+      orderBy: { lastSeenAt: 'desc' },
+      select: { id: true },
+    });
+    const extra = active.slice(Math.max(0, maxSessionsPerUser - 1)).map((s) => s.id);
+    if (extra.length) {
+      await this.prisma.session.updateMany({ where: { id: { in: extra } }, data: { revokedAt: new Date() } });
+    }
+  }
+
+  /**
+   * Separation of duties (B1.2): in the last 90 days, did one person post every
+   * journal entry and also decide every approval? Null when duties are shared.
+   */
+  async separationOfDuties(companyId: string, now = new Date()) {
+    const since = new Date(now.getTime() - 90 * 24 * 3600_000);
+    const [posters, approvers] = await Promise.all([
+      this.prisma.journalEntry.groupBy({
+        by: ['createdById'],
+        where: { companyId, status: 'POSTED', createdAt: { gte: since } },
+        _count: { _all: true },
+      }),
+      this.prisma.approvalRequest.groupBy({
+        by: ['assignedTo'],
+        where: { companyId, status: { in: ['APPROVED', 'REJECTED'] }, updatedAt: { gte: since } },
+        _count: { _all: true },
+      }),
+    ]);
+    if (posters.length !== 1 || approvers.length !== 1) return null;
+    const personId = posters[0].createdById;
+    if (!personId || personId !== approvers[0].assignedTo) return null;
+    const person = await this.prisma.user.findUnique({ where: { id: personId }, select: { id: true, name: true } });
+    return person
+      ? { userId: person.id, name: person.name, journals: posters[0]._count._all, approvals: approvers[0]._count._all }
+      : null;
+  }
+
   async securityOverview(companyId: string) {
     const users = await this.prisma.user.findMany({
       where: { isActive: true, shop: { companyId } },
@@ -530,7 +618,10 @@ export class AuthService {
         },
       },
     });
+    const [policy, soleOperator] = await Promise.all([this.sessionPolicy(companyId), this.separationOfDuties(companyId)]);
     return {
+      policy,
+      soleOperator,
       users: users.map((u) => ({
         id: u.id,
         name: u.name,

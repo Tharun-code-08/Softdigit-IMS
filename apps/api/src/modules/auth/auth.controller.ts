@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -46,6 +47,8 @@ import { MobileLogoutDto } from './dto/mobile-logout.dto';
 import { MobileRefreshDto } from './dto/mobile-refresh.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UpdatePasswordDto } from './dto/update-password.dto';
+import { SessionPolicyDto } from './dto/session-policy.dto';
+import { parseIdleMs } from '../../common/auth/session-policy';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { InviteTokenDto } from './dto/invite-token.dto';
 import { InviteAcceptDto } from './dto/invite-accept.dto';
@@ -476,7 +479,7 @@ export class AuthController {
     description: 'Accepts refresh token in JSON body. No CSRF cookie required.',
   })
   async mobileRefresh(@Req() req: Request, @Body() dto: MobileRefreshDto) {
-    const result = await this.auth.refreshFromToken(dto.refreshToken, this.loginCtx(req));
+    const result = await this.auth.refreshFromToken(dto.refreshToken, { ...this.loginCtx(req), idleMs: dto.idleMs });
     return this.mobileAuthResponse(result);
   }
 
@@ -532,7 +535,8 @@ export class AuthController {
       req.signedCookies?.[this.cookieName()]) as
       | string
       | undefined;
-    const result = await this.auth.refreshFromToken(token, this.loginCtx(req));
+    // The browser reports how long its user has been idle, for the idle timeout (B1.2).
+    const result = await this.auth.refreshFromToken(token, { ...this.loginCtx(req), idleMs: parseIdleMs(req.body?.idleMs) });
     this.writeAuthCookies(res, result.refreshCookieValue);
     return { accessToken: result.accessToken, user: result.user };
   }
@@ -641,6 +645,18 @@ export class AuthController {
     const currentId = await this.auth.getSessionIdFromRefreshToken(token);
     const sessions = await this.auth.listSessions(user.id);
     return { sessions: sessions.map((s) => ({ ...s, current: s.id === currentId })) };
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(CsrfGuard)
+  @RequirePermission('user:manage')
+  @Put('session-policy')
+  @ApiOperation({ summary: 'Admin: set the idle timeout (hours, 0 = off) and per-person session limit (0 = none)' })
+  async updateSessionPolicy(@CurrentUser() actor: RequestUser, @Body() dto: SessionPolicyDto) {
+    if ((actor.role !== RoleName.OWNER && actor.role !== RoleName.ADMIN) || !actor.companyId) {
+      throw new ForbiddenException('Only an administrator can change the session rules');
+    }
+    return this.auth.updateSessionPolicy(actor.companyId, dto);
   }
 
   @ApiBearerAuth()
