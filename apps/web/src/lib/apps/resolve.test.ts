@@ -77,7 +77,7 @@ describe('visibleApps', () => {
     const apps = visibleApps(owner, config(['products', 'customers', 'invoices', 'payments', 'supplier-bills', 'eway-bills', 'settings', 'reports']), 'NOT_SET_UP');
     expect(apps.map((a) => a.id)).toEqual(['inventory', 'accounting', 'compliance', 'admin']);
     expect(paths(apps, 'accounting')).toEqual(['/invoices', '/credit-notes', '/payments', '/customers', '/statements', '/supplier-bills']);
-    expect(paths(apps, 'compliance')).toEqual(['/eway-bills']);
+    expect(paths(apps, 'compliance')).toEqual(['/compliance', '/eway-bills']);
     expect(paths(apps, 'inventory')).toContain('/pos');
   });
 
@@ -85,7 +85,7 @@ describe('visibleApps', () => {
     const apps = visibleApps(owner, config(['invoices', 'accounting', 'eway-bills']), 'ACTIVE');
     const accounting = apps.find((a) => a.id === 'accounting')!;
     expect(accounting.sections.map((s) => s.id)).toEqual(['overview', 'receivables', 'payables', 'cash-bank', 'ledger', 'assets-equity', 'planning', 'acc-reports', 'setup']);
-    expect(paths(apps, 'compliance')).toEqual(['/accounting/gst', '/accounting/gst/registers', '/accounting/tds', '/accounting/tds/report', '/eway-bills']);
+    expect(paths(apps, 'compliance')).toEqual(['/compliance', '/accounting/gst', '/accounting/gst/registers', '/accounting/tds', '/accounting/tds/report', '/eway-bills']);
   });
 
   it('hides book-only sections until the books are set up', () => {

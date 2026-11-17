@@ -215,6 +215,12 @@ export const APP_MANIFEST: AppManifest[] = [
     icon: 'ewayBills',
     sections: [
       {
+        id: 'compliance-overview',
+        title: 'Overview',
+        icon: 'dashboard',
+        links: [{ id: 'compliance-home', label: 'Compliance home', hint: 'Tax identity and what GST documents still need', path: '/compliance', overview: true, keywords: ['tax identity', 'GSTIN', 'PAN', 'legal name'] }],
+      },
+      {
         id: 'gst',
         title: 'GST',
         icon: 'invoices',

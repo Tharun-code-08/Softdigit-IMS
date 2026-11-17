@@ -15,6 +15,7 @@ const EXEMPT: Record<string, string> = {
   GoogleOnboardingController: 'public sign-up before a company exists',
   UsersController: 'user admin and /users/me',
   SupportSessionController: 'support access review must stay reachable, like user admin',
+  ComplianceController: 'needs e-way bills or accounting (either); the service checks both and refuses when neither is on',
   DeviceRegistrationController: 'personal devices',
   BillingController: 'subscription billing must stay reachable',
   BillingWebhookController: 'payment provider webhook',

@@ -52,6 +52,9 @@ export const businessProfileSchema = z
     tax: z.strictObject({
       regime: z.enum(['GST', 'VAT', 'NONE']),
       registrationNumber: z.string().trim().max(20).optional().default(''),
+      /** B1.1: the company's PAN and its legal name as registered for GST (both optional here). */
+      pan: z.string().trim().toUpperCase().max(10).optional().default(''),
+      legalName: z.string().trim().max(200).optional().default(''),
       pricesIncludeTax: z.boolean().default(false),
       defaultRate: z.number().min(0).max(100).default(0),
     }),
@@ -69,6 +72,11 @@ export const businessProfileSchema = z
       if (value.currency !== 'INR') ctx.addIssue({ code: 'custom', path: ['tax', 'regime'], message: 'GST applies to INR accounts' });
       if (value.tax.registrationNumber && !isValidGstin(value.tax.registrationNumber)) {
         ctx.addIssue({ code: 'custom', path: ['tax', 'registrationNumber'], message: 'Not a valid GSTIN' });
+      }
+      if (value.tax.pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(value.tax.pan)) {
+        ctx.addIssue({ code: 'custom', path: ['tax', 'pan'], message: 'Not a valid PAN' });
+      } else if (value.tax.pan && value.tax.registrationNumber && isValidGstin(value.tax.registrationNumber) && value.tax.registrationNumber.toUpperCase().slice(2, 12) !== value.tax.pan) {
+        ctx.addIssue({ code: 'custom', path: ['tax', 'pan'], message: 'The PAN does not match the one inside the GSTIN' });
       }
     }
     if (value.tax.regime === 'NONE' && value.tax.defaultRate > 0) {

@@ -26,6 +26,11 @@ export type AppLink = {
   matches?: string[];
   /** Extra words the search matches on. */
   keywords?: string[];
+  /**
+   * An app's own overview page (Compliance home): shown only when some other link of
+   * the app is, so it never makes an app appear on its own.
+   */
+  overview?: boolean;
   /** Quick actions offered by search ("New invoice"), shown when the page is. */
   actions?: { label: string; path: string }[];
 };
