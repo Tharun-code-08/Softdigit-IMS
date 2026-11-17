@@ -46,7 +46,7 @@ export default function SupplierDetailScreen() {
             <Card>
               {shows('paymentTerms') ? <DetailField label="Payment terms" value={supplier.paymentTerms || '—'} /> : null}
               {shows('taxId') ? <DetailField label="Tax ID" value={supplier.taxId || '—'} /> : null}
-              {shows('vatNumber') ? <DetailField label="VAT number" value={supplier.vatNumber || '—'} /> : null}
+              {shows('vatNumber') ? <DetailField label="PAN" value={supplier.vatNumber || '—'} /> : null}
               {shows('rating') && supplier.rating != null ? <DetailField label="Rating" value={`${supplier.rating} / 5`} /> : null}
               {shows('categories') && supplier.categories?.length ? (
                 <DetailField label="Categories" value={supplier.categories.join(', ')} />

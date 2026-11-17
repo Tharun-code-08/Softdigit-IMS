@@ -27,7 +27,8 @@ export class CreateSupplierDto {
   @IsString()
   taxId?: string;
 
-  @ApiPropertyOptional()
+  /** Stored as vatNumber for history; the forms and documents call it the supplier's PAN (apps plan S13). */
+  @ApiPropertyOptional({ description: "The supplier's PAN", example: 'ABCDE1234F' })
   @IsOptional()
   @IsString()
   vatNumber?: string;
