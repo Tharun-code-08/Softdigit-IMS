@@ -43,6 +43,8 @@ export type TrialBalance = {
 export type GeneralLedgerLine = {
   entryId: string;
   voucherId: string;
+  /** The document that posted the line (apps plan S10), opened with documentPath(sourceType, sourceId). */
+  sourceId: string;
   postingDate: string;
   reference: string | null;
   sourceType: string;
@@ -156,7 +158,7 @@ export class AccountingReportsService {
     const entries = await this.prisma.glEntry.findMany({
       where: { companyId, accountId: account.id, postingDate: { gte: from, lte: to } },
       orderBy: [{ postingDate: 'asc' }, { seq: 'asc' }],
-      include: { voucher: { select: { id: true, reference: true, sourceType: true, voucherType: true, description: true } } },
+      include: { voucher: { select: { id: true, reference: true, sourceType: true, sourceId: true, voucherType: true, description: true } } },
       take: 5000,
     });
     let debits = ZERO;
@@ -168,6 +170,7 @@ export class AccountingReportsService {
       return {
         entryId: entry.id,
         voucherId: entry.voucherId,
+        sourceId: entry.voucher.sourceId,
         postingDate: iso(entry.postingDate),
         reference: entry.voucher.reference,
         sourceType: entry.voucher.sourceType,

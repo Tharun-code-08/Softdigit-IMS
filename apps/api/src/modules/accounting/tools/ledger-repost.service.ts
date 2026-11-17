@@ -5,9 +5,10 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { billVoucherLines } from '../../supplier-bills/supplier-bill-lines';
 import { LedgerPostingService, toLedgerHttpError } from '../ledger/ledger-posting.service';
-import { DocumentVoucherService, REPOST_PREFIX, type ResolvedLine, type VoucherLine } from '../posting/document-voucher.service';
+import { DocumentVoucherService, REPOST_PREFIX, type VoucherLine } from '../posting/document-voucher.service';
 import { creditNoteLines, invoiceGst, invoiceLines, receiptLines } from '../posting/sales-lines';
 import { templateAccounts } from '../tax/document-tax';
+import { describeLines, liveVoucher, voucherLines, type DescribedLine } from '../ledger/voucher-lookup';
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -27,7 +28,8 @@ type Loaded = {
   lines: () => Promise<VoucherLine[]>;
 };
 
-export type RepostLine = { account: { id: string; code: string; name: string }; shop: string | null; party: string | null; debit: string; credit: string };
+/** A voucher line as people read it (account, shop and party named). Kept as RepostLine for the repost API. */
+export type RepostLine = DescribedLine;
 
 /**
  * Reposting (accounting roadmap 8.2b). A document's voucher posted again with the books' current accounts (a mode of
@@ -57,13 +59,13 @@ export class LedgerRepostService {
   async preview(companyId: string, query: { documentType: RepostType; documentId?: string; number?: string }) {
     return this.prisma.$transaction(async (tx) => {
       const doc = await this.load(tx, companyId, query);
-      const live = await this.liveVoucher(tx, companyId, doc);
-      const current = live ? await this.voucherLines(tx, companyId, live.id) : [];
+      const live = await liveVoucher(tx, companyId, doc.type, doc.id);
+      const current = live ? await voucherLines(tx, companyId, live.id) : [];
       let proposed: RepostLine[] = [];
       let problem = doc.problem;
       if (!problem) {
         const resolved = await this.vouchers.resolveLines(tx, companyId, await doc.lines(), `${doc.type} ${doc.number}`);
-        proposed = await this.describe(tx, companyId, resolved);
+        proposed = await describeLines(tx, companyId, resolved);
         if (!proposed.length) problem = 'It posts nothing (every line comes to nil)';
         else if (live && sameLines(current, proposed)) problem = 'its voucher already posts exactly this, so nothing would change';
       }
@@ -89,10 +91,10 @@ export class LedgerRepostService {
           // One repost of a document at a time.
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'repost:' + doc.id}::text))`;
           if (doc.problem) throw new ConflictException(`${doc.number} cannot be reposted: ${doc.problem}`);
-          const live = await this.liveVoucher(tx, companyId, doc);
+          const live = await liveVoucher(tx, companyId, doc.type, doc.id);
           const resolved = await this.vouchers.resolveLines(tx, companyId, await doc.lines(), `${doc.type} ${doc.number}`);
           if (!resolved.length) throw new ConflictException(`${doc.number} posts nothing (every line comes to nil)`);
-          if (live && sameLines(await this.voucherLines(tx, companyId, live.id), await this.describe(tx, companyId, resolved))) {
+          if (live && sameLines(await voucherLines(tx, companyId, live.id), await describeLines(tx, companyId, resolved))) {
             throw new ConflictException(`${doc.number}'s voucher already posts exactly this: nothing would change`);
           }
           let event = 'POST';
@@ -145,54 +147,6 @@ export class LedgerRepostService {
   // ---------------------------------------------------------------------------------------------------------------
 
   /** The voucher that stands for the document: its latest repost not reversed, else its original if not reversed. */
-  private async liveVoucher(tx: Prisma.TransactionClient, companyId: string, doc: Loaded) {
-    const vouchers = await tx.glVoucher.findMany({
-      where: { companyId, sourceType: doc.type, sourceId: doc.id, OR: [{ sourceEvent: 'POST' }, { sourceEvent: { startsWith: REPOST_PREFIX } }], reversesVoucherId: null, reversal: { is: null } },
-      orderBy: { createdAt: 'desc' },
-      select: { id: true, sourceEvent: true },
-      take: 1,
-    });
-    return vouchers[0] ?? null;
-  }
-
-  private async voucherLines(tx: Prisma.TransactionClient, companyId: string, voucherId: string): Promise<RepostLine[]> {
-    const entries = await tx.glEntry.findMany({ where: { companyId, voucherId }, select: { accountId: true, shopId: true, partyType: true, partyId: true, debit: true, credit: true } });
-    return this.describe(
-      tx,
-      companyId,
-      entries.map((e) => ({ accountId: e.accountId, shopId: e.shopId ?? '', partyType: e.partyType, partyId: e.partyId, amount: new Prisma.Decimal(e.debit).sub(e.credit) })),
-    );
-  }
-
-  /** Lines with their account, shop and party named, netted per account, shop and party, in account-code order. */
-  private async describe(tx: Prisma.TransactionClient, companyId: string, lines: Pick<ResolvedLine, 'accountId' | 'shopId' | 'partyType' | 'partyId' | 'amount'>[]): Promise<RepostLine[]> {
-    const net = new Map<string, (typeof lines)[number]>();
-    for (const l of lines) {
-      const key = `${l.accountId}:${l.shopId}:${l.partyType ?? ''}:${l.partyId ?? ''}`;
-      const cur = net.get(key);
-      net.set(key, cur ? { ...cur, amount: cur.amount.add(l.amount) } : { ...l, amount: new Prisma.Decimal(l.amount) });
-    }
-    const kept = [...net.values()].filter((l) => !l.amount.eq(0));
-    const [accounts, shops, customers, suppliers] = await Promise.all([
-      tx.glAccount.findMany({ where: { companyId, id: { in: kept.map((l) => l.accountId) } }, select: { id: true, code: true, name: true } }),
-      tx.shop.findMany({ where: { companyId, id: { in: kept.map((l) => l.shopId).filter(Boolean) } }, select: { id: true, shopName: true } }),
-      tx.customer.findMany({ where: { id: { in: kept.filter((l) => l.partyType === GlPartyType.CUSTOMER).map((l) => l.partyId!) } }, select: { id: true, customerName: true } }),
-      tx.supplier.findMany({ where: { id: { in: kept.filter((l) => l.partyType === GlPartyType.SUPPLIER).map((l) => l.partyId!) } }, select: { id: true, supplierName: true } }),
-    ]);
-    const account = new Map(accounts.map((a) => [a.id, a]));
-    const shop = new Map(shops.map((s) => [s.id, s.shopName]));
-    const party = new Map([...customers.map((c) => [c.id, c.customerName] as const), ...suppliers.map((s) => [s.id, s.supplierName] as const)]);
-    return kept
-      .map((l) => ({
-        account: account.get(l.accountId) ?? { id: l.accountId, code: '?', name: 'Unknown account' },
-        shop: l.shopId ? (shop.get(l.shopId) ?? null) : null,
-        party: l.partyId ? (party.get(l.partyId) ?? null) : null,
-        debit: l.amount.gt(0) ? l.amount.toFixed(2) : '0.00',
-        credit: l.amount.lt(0) ? l.amount.neg().toFixed(2) : '0.00',
-      }))
-      .sort((a, b) => a.account.code.localeCompare(b.account.code, undefined, { numeric: true }) || (a.shop ?? '').localeCompare(b.shop ?? '') || (a.party ?? '').localeCompare(b.party ?? ''));
-  }
-
   /** The document, why it cannot be reposted (if so), and its lines as it posts them today. */
   private async load(tx: Prisma.TransactionClient, companyId: string, query: { documentType: RepostType; documentId?: string; number?: string }): Promise<Loaded> {
     if (!query.documentId && !query.number?.trim()) throw new BadRequestException('Give the document or its number');

@@ -22,6 +22,8 @@ import { StatementTemplatesService } from './reports/statement-templates.service
 import { AccountingReportsService } from './reports/accounting-reports.service';
 import { FinancialStatementsService } from './reports/financial-statements.service';
 import { GlBalancesService } from './reports/gl-balances.service';
+import { VoucherLookupService } from './ledger/voucher-lookup.service';
+import { VouchersController } from './ledger/vouchers.controller';
 import { PartyReportsService } from './reports/party-reports.service';
 import { AccountingController } from './accounting.controller';
 import { ChartOfAccountsService } from './chart/chart-of-accounts.service';
@@ -123,6 +125,7 @@ import { YearEndService } from './periods/year-end.service';
     BullModule.registerQueue({ name: CUSTOMER_SUBSCRIPTIONS_QUEUE }),
   ],
   controllers: [
+    VouchersController,
     AssetsController,
     CustomerSubscriptionsController,
     ShareRegisterController,
@@ -214,6 +217,7 @@ import { YearEndService } from './periods/year-end.service';
     JournalEntryApprovalHandler,
     AccountingReportsService,
     GlBalancesService,
+    VoucherLookupService,
     FinancialStatementsService,
     FinancialAnalysisService,
     GrossProfitService,
