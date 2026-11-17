@@ -12,7 +12,7 @@ beforeEach(() => { vi.clearAllMocks(); useAuthStore.setState({ meConfig:null, us
 function Destination() { const location = useLocation(); return <p>{location.pathname + location.search}</p>; }
 function setup() {
   const client = new QueryClient({ defaultOptions:{ queries:{ retry:false } } });
-  render(<QueryClientProvider client={client}><MemoryRouter><Routes><Route path="/" element={<CommandSpotlight open onOpenChange={vi.fn()} />} /><Route path="/products" element={<Destination />} /><Route path="/invoices" element={<Destination />} /><Route path="/invoices/new" element={<Destination />} /></Routes></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><MemoryRouter><Routes><Route path="/" element={<CommandSpotlight open onOpenChange={vi.fn()} />} /><Route path="/products" element={<Destination />} /><Route path="/invoices" element={<Destination />} /><Route path="/invoices/new" element={<Destination />} /><Route path="/invoices/:id" element={<Destination />} /></Routes></MemoryRouter></QueryClientProvider>);
   return userEvent.setup();
 }
 describe('workspace record search', () => {
@@ -36,7 +36,7 @@ describe('workspace record search', () => {
     await screen.findByRole('button', { name:/Alpha item/ });
     await waitFor(() => expect(screen.getByText(/Some records could not be searched/)).toBeInTheDocument());
   });
-  it('searches invoices only when the invoices module is usable, and opens the list on the record', async () => {
+  it('searches invoices only when the invoices module is usable, and opens the invoice page', async () => {
     const owner = { ...useAuthStore.getState().user!, role:'OWNER' as const };
     const usable = (on: boolean) => ({ usable:on, label:'x', config:{ mandatoryFields:[], hiddenFields:[] } });
     useAuthStore.setState({ user:owner, meConfig:{ userId:owner.id, data:{ version:2, modules:{ products:usable(false), customers:usable(false), suppliers:usable(false), 'purchase-orders':usable(false), 'supplier-bills':usable(false), invoices:usable(true) }, sidebar:[], preferences:{} } as never } as never });
@@ -47,6 +47,6 @@ describe('workspace record search', () => {
     expect(api.get).not.toHaveBeenCalledWith('/products', expect.anything());
     expect(api.get).not.toHaveBeenCalledWith('/supplier-bills', expect.anything());
     await user.click(result);
-    expect(await screen.findByText('/invoices?search=INV-1&record=i1')).toBeInTheDocument();
+    expect(await screen.findByText('/invoices/i1')).toBeInTheDocument();
   });
 });

@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { Download, Plus } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
@@ -48,7 +48,7 @@ const INVOICE_COLUMNS: TableColumn<Invoice>[] = [
     locked: true,
     cell: (inv) => (
       <>
-        {inv.invoiceNumber}
+        <Link to={`/invoices/${inv.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{inv.invoiceNumber}</Link>
         {inv.kind === 'DEBIT_NOTE' ? <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">Debit note</span> : null}
       </>
     ),

@@ -5,9 +5,9 @@
  * their list until their detail pages arrive (S11), then this map changes alone.
  */
 const ROUTES: Record<string, (id: string) => string> = {
-  INVOICE: () => '/invoices',
-  DEBIT_NOTE: () => '/invoices',
-  CREDIT_NOTE: () => '/credit-notes',
+  INVOICE: (id) => `/invoices/${id}`,
+  DEBIT_NOTE: (id) => `/invoices/${id}`,
+  CREDIT_NOTE: (id) => `/credit-notes/${id}`,
   PAYMENT_RECEIPT: () => '/payments',
   SUPPLIER_BILL: () => '/supplier-bills',
   SUPPLIER_PAYMENT: () => '/supplier-payments',

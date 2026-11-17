@@ -167,7 +167,10 @@ describe('documentPath', () => {
     expect(documentPath('payment_entry', 'p1')).toBe('/accounting/payment-entries/p1');
     expect(documentPath('SALES_ORDER', 's1')).toBe('/sales/s1');
     expect(documentPath('GOODS_RECEIPT', 'g 1')).toBe('/goods-receipts?record=g%201');
-    expect(documentPath('INVOICE', 'i1')).toBe('/invoices');
+    // Apps plan S11a: invoices, debit notes and credit notes have their own pages.
+    expect(documentPath('INVOICE', 'i1')).toBe('/invoices/i1');
+    expect(documentPath('DEBIT_NOTE', 'd1')).toBe('/invoices/d1');
+    expect(documentPath('CREDIT_NOTE', 'c1')).toBe('/credit-notes/c1');
     expect(documentPath('SUPPLIER_BILL', 'b1')).toBe('/supplier-bills');
     expect(documentPath('PERIOD_CLOSING', 'x')).toBeNull();
     expect(documentPath(null, 'x')).toBeNull();
