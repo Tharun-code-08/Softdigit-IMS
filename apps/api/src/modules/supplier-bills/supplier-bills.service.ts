@@ -47,6 +47,7 @@ export type SupplierBillListQuery = {
   shop_id?: string;
   status?: SupplierBillStatus;
   supplier_id?: string;
+  search?: string;
   date_from?: string;
   date_to?: string;
   cursor?: string;
@@ -114,6 +115,14 @@ export class SupplierBillsService {
     };
     if (query.status) where.status = query.status;
     if (query.supplier_id) where.supplierId = query.supplier_id;
+    const term = query.search?.trim();
+    if (term) {
+      where.OR = [
+        { billNumber: { contains: term, mode: 'insensitive' } },
+        { supplierInvoiceNumber: { contains: term, mode: 'insensitive' } },
+        { supplier: { supplierName: { contains: term, mode: 'insensitive' } } },
+      ];
+    }
     if (query.date_from || query.date_to) {
       where.billDate = {};
       if (query.date_from) where.billDate.gte = new Date(query.date_from);
