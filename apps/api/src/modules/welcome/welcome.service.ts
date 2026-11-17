@@ -166,6 +166,10 @@ export class WelcomeService {
   private async ensureWorkspace(tx: Tx, user: Awaited<ReturnType<WelcomeService['loadUser']>>, subscription: Record<string, unknown>) {
     const existing = user.shop?.company;
     if (existing) {
+      // Only the person's own placeholder workspace is reused: one they OWN, that never had a
+      // plan. A company they merely joined is never touched by their sign-up.
+      const own = await tx.companyMembership.findUnique({ where: { userId_companyId: { userId: user.id, companyId: existing.id } }, include: { role: true } });
+      if (own?.status !== 'ACTIVE' || own.role.name !== RoleName.OWNER) throw new ConflictException('You already work in a workspace. Ask its owner about plans.');
       if (existing.paidActivatedAt || existing.trialStartsAt) throw new ConflictException('This workspace already has a plan.');
       return tx.company.update({ where: { id: existing.id }, data: subscription as Prisma.CompanyUpdateInput });
     }

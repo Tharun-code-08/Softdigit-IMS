@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, ForbiddenException, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { OnboardingStage } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -552,6 +553,21 @@ export class AuthController {
   async me(@CurrentUser() user: RequestUser) {
     // As the session's active company sees them (role, shop), with their other workspaces.
     return this.auth.me(user.id, user.companyId);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(CsrfGuard)
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  // Joining is also how someone who has not created their own workspace gets their first one.
+  @AllowDuringOnboarding(OnboardingStage.PROFILE, OnboardingStage.PLAN)
+  @Post('invite/join')
+  @ApiOperation({ summary: 'Signed in: accept an invitation sent to your email, join that workspace and switch to it' })
+  async inviteJoin(@CurrentUser() user: RequestUser, @Body() dto: InviteTokenDto, @Req() req: any, @Res({ passthrough: true }) res: Response) {
+    const companyId = await this.invite.joinSignedIn(dto.token, user);
+    const token = (req.cookies?.[this.cookieName()] ?? req.signedCookies?.[this.cookieName()]) as string | undefined;
+    const result = await this.auth.switchWorkspace(token, user, companyId, this.loginCtx(req));
+    this.writeAuthCookies(res, result.refreshCookieValue);
+    return { accessToken: result.accessToken, user: result.user };
   }
 
   @ApiBearerAuth()
