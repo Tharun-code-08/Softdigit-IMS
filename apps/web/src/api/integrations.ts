@@ -6,7 +6,7 @@ import { api } from '@/api/client';
  * a plan with integrations.
  */
 
-export type ConnectionKind = 'REST' | 'SHOPIFY' | 'WOOCOMMERCE' | 'ZOHO_BOOKS' | 'SMTP';
+export type ConnectionKind = 'REST' | 'SHOPIFY' | 'WOOCOMMERCE' | 'ZOHO_BOOKS' | 'SMTP' | 'RAZORPAY';
 
 export type Connection = {
   id: string;
@@ -90,6 +90,7 @@ export const SYNC_ENTITIES: Record<ConnectionKind, { value: SyncEntity; label: s
     { value: 'invoice', label: 'Invoices out, as orders' },
   ],
   ZOHO_BOOKS: [{ value: 'invoice', label: 'Invoices out, as invoices' }],
+  RAZORPAY: [{ value: 'invoice', label: 'Invoices out, as payment links' }],
   // A mail server takes no syncs: a workflow's email step uses it.
   SMTP: [],
 };
@@ -102,7 +103,10 @@ export const ZOHO_SCOPES =
   'ZohoBooks.settings.READ,ZohoBooks.settings.CREATE,ZohoBooks.contacts.READ,ZohoBooks.contacts.CREATE,ZohoBooks.invoices.READ,ZohoBooks.invoices.CREATE,ZohoBooks.customerpayments.CREATE';
 
 /** What the hub calls each kind of connection. */
-export const CONNECTION_KIND_LABELS: Record<ConnectionKind, string> = { REST: 'REST', SHOPIFY: 'Shopify', WOOCOMMERCE: 'WooCommerce', ZOHO_BOOKS: 'Zoho Books', SMTP: 'Mail server' };
+export const CONNECTION_KIND_LABELS: Record<ConnectionKind, string> = { REST: 'REST', SHOPIFY: 'Shopify', WOOCOMMERCE: 'WooCommerce', ZOHO_BOOKS: 'Zoho Books', SMTP: 'Mail server', RAZORPAY: 'Razorpay' };
+
+/** Razorpay's API host: a Razorpay connection's address, which the API checks. */
+export const RAZORPAY_API_URL = 'https://api.razorpay.com';
 
 /** The ports a mail server connection may use, with how each is secured. */
 export const SMTP_PORTS: { value: string; label: string; secure: boolean }[] = [

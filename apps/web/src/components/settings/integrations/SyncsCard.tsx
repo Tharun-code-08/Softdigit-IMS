@@ -29,8 +29,26 @@ type Draft = {
   taxes: Record<string, string>;
   /** A Zoho Books invoice sync's shops; none for every shop. */
   shopIds: string[];
+  /** A Razorpay invoice sync: whether Razorpay texts or emails each link to the customer, and the days a link stays open (blank: until paid or cancelled). */
+  notifySms: boolean;
+  notifyEmail: boolean;
+  expireDays: string;
 };
-const EMPTY: Draft = { name: '', connection: '', entity: '', intervalMinutes: '15', startFrom: 'now', shopId: '', locationId: '', path: '', taxes: {}, shopIds: [] };
+const EMPTY: Draft = {
+  name: '',
+  connection: '',
+  entity: '',
+  intervalMinutes: '15',
+  startFrom: 'now',
+  shopId: '',
+  locationId: '',
+  path: '',
+  taxes: {},
+  shopIds: [],
+  notifySms: false,
+  notifyEmail: false,
+  expireDays: '',
+};
 
 /**
  * Why a Zoho Books invoice sync's shops cannot all go to one organization, which keeps one GSTIN's
@@ -83,6 +101,10 @@ export function syncBody(d: Draft, kind: Connection['kind']): Record<string, unk
     ...(entity === 'order' ? { options: { shopId: d.shopId } } : {}),
     // A Zoho Books invoice sync names the Zoho tax for each GST rate, and the shops it sends, if not every shop.
     ...(kind === 'ZOHO_BOOKS' && entity === 'invoice' ? { options: { taxes: d.taxes, ...(d.shopIds.length ? { shopIds: d.shopIds } : {}) } } : {}),
+    // A Razorpay invoice sync: who Razorpay tells about each link, and how long a link stays open.
+    ...(kind === 'RAZORPAY' && entity === 'invoice'
+      ? { options: { notifySms: d.notifySms, notifyEmail: d.notifyEmail, ...(d.expireDays.trim() ? { expireDays: Number(d.expireDays) } : {}) } }
+      : {}),
   };
 }
 
@@ -180,6 +202,8 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
   const needsShop = entity === 'stock' || entity === 'order';
   const needsLocation = entity === 'stock' && kind === 'SHOPIFY';
   const needsTaxes = kind === 'ZOHO_BOOKS' && entity === 'invoice';
+  const razorpayLinks = kind === 'RAZORPAY' && entity === 'invoice';
+  const expireDaysValid = !draft.expireDays.trim() || (/^\d+$/.test(draft.expireDays.trim()) && Number(draft.expireDays) >= 1 && Number(draft.expireDays) <= 180);
   const shopsProblem = needsTaxes ? zohoShopsProblem(shops.data ?? [], draft.shopIds) : null;
   const toggleShop = (id: string) => setDraft((d) => ({ ...d, shopIds: d.shopIds.includes(id) ? d.shopIds.filter((x) => x !== id) : [...d.shopIds, id] }));
   const ready =
@@ -188,7 +212,8 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
     Number(draft.intervalMinutes) >= 5 &&
     (!needsShop || draft.shopId) &&
     (!needsLocation || draft.locationId) &&
-    (!needsTaxes || (Object.keys(draft.taxes).length > 0 && !shopsProblem));
+    (!needsTaxes || (Object.keys(draft.taxes).length > 0 && !shopsProblem)) &&
+    expireDaysValid;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className={needsTaxes ? 'max-w-2xl' : 'max-w-lg'}>
@@ -266,6 +291,37 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
                 </SelectContent>
               </Select>
             </div>
+          )}
+          {razorpayLinks && (
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">Payment links</legend>
+              <p className="text-xs text-muted-foreground">
+                Each unpaid invoice gets one Razorpay link for its balance. Razorpay sends it to the customer only by the ways chosen here, using the customer's phone or email.
+              </p>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={draft.notifySms} onChange={(e) => set({ notifySms: e.target.checked })} />
+                Text the link to the customer
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={draft.notifyEmail} onChange={(e) => set({ notifyEmail: e.target.checked })} />
+                Email the link to the customer
+              </label>
+              <div className="space-y-1.5">
+                <Label htmlFor="sync-expire-days">Link expires after (days)</Label>
+                <Input
+                  id="sync-expire-days"
+                  inputMode="numeric"
+                  value={draft.expireDays}
+                  onChange={(e) => set({ expireDays: e.target.value })}
+                  placeholder="Never"
+                  aria-invalid={!expireDaysValid}
+                  aria-describedby="sync-expire-days-hint"
+                />
+                <p id="sync-expire-days-hint" className={expireDaysValid ? 'text-xs text-muted-foreground' : 'text-xs text-destructive'}>
+                  {expireDaysValid ? 'Blank keeps a link open until it is paid or cancelled.' : 'Enter a whole number of days from 1 to 180.'}
+                </p>
+              </div>
+            </fieldset>
           )}
           {needsTaxes && (
             <fieldset className="space-y-1.5">

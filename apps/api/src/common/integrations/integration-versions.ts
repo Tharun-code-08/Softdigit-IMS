@@ -1,5 +1,6 @@
 import { SHOPIFY_API_VERSION } from './shopify/shopify-admin';
 import { WOO_API_PATH } from './woocommerce/woocommerce-rest';
+import { RAZORPAY_API_VERSION } from './razorpay/razorpay-api';
 import { ZOHO_BOOKS_API_VERSION } from './zoho/zoho-books';
 
 /**
@@ -23,10 +24,11 @@ export const ADAPTER_API_VERSIONS: Readonly<Record<string, { readonly api: strin
   SHOPIFY: { api: 'Shopify Admin GraphQL API', version: SHOPIFY_API_VERSION },
   WOOCOMMERCE: { api: 'WooCommerce REST API', version: WOO_API_PATH.slice(WOO_API_PATH.lastIndexOf('/') + 1) },
   ZOHO_BOOKS: { api: 'Zoho Books API', version: ZOHO_BOOKS_API_VERSION },
+  RAZORPAY: { api: 'Razorpay API', version: RAZORPAY_API_VERSION },
 };
 
 /** The action types of the adapters, by prefix: each one reaches a connection of its kind. */
-export const ADAPTER_ACTION_PREFIXES = ['shopify.', 'woocommerce.', 'zoho.', 'smtp.'] as const;
+export const ADAPTER_ACTION_PREFIXES = ['shopify.', 'woocommerce.', 'zoho.', 'smtp.', 'razorpay.'] as const;
 
 /** A connector action: a webhook, or an adapter's. */
 export const isConnectorAction = (type: string) => type === 'webhook' || ADAPTER_ACTION_PREFIXES.some((p) => type.startsWith(p));

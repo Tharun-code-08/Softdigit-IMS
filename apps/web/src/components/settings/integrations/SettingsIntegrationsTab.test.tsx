@@ -118,7 +118,7 @@ describe('Settings → Integrations', () => {
 });
 
 describe('what the forms send', () => {
-  const smtpFields = { smtpHost: '', smtpPort: '587', smtpUser: '', smtpFrom: '' };
+  const smtpFields = { smtpHost: '', smtpPort: '587', smtpUser: '', smtpFrom: '', keyId: '' };
   const zohoFields = { zohoDc: 'in', organizationId: '', refreshSecret: '', ...smtpFields };
 
   it('a Shopify connection names its credentials in the vault, one way', () => {
@@ -178,6 +178,12 @@ describe('what the forms send', () => {
     expect(connectionBody({ ...base, smtpPort: '2525' })).toMatchObject({ baseUrl: 'smtp://smtp.example.com:2525' });
   });
 
+  it("a Razorpay connection is Razorpay's API host, with its key id and the key secret named in the vault", () => {
+    expect(
+      connectionBody({ kind: 'RAZORPAY', name: 'razorpay', baseUrl: '', testPath: '', headers: '', shopifyAuth: 'token', clientId: '', secret: 'RAZORPAY_SECRET', keySecret: '', ...zohoFields, keyId: ' rzp_live_AbCdEf123456 ' }),
+    ).toEqual({ kind: 'RAZORPAY', baseUrl: 'https://api.razorpay.com', auth: { type: 'razorpay_api_key', keyId: 'rzp_live_AbCdEf123456', keySecret: '{{secret:RAZORPAY_SECRET}}' } });
+  });
+
   it('a REST connection takes its headers one per line', () => {
     expect(parseHeaders('Authorization: Bearer {{secret:ERP}}\n\nX-Tenant:  acme \nbroken line')).toEqual({ Authorization: 'Bearer {{secret:ERP}}', 'X-Tenant': 'acme' });
     expect(
@@ -186,7 +192,20 @@ describe('what the forms send', () => {
   });
 
   it("a sync takes options only where its entity does, and a path only to a REST connection", () => {
-    const draft = { name: 's', connection: 'shop', intervalMinutes: '30', startFrom: 'all' as const, shopId: 's1', locationId: 'gid://shopify/Location/7', path: '/x', taxes: { 'intra:18': '9001' }, shopIds: [] as string[] };
+    const draft = {
+      name: 's',
+      connection: 'shop',
+      intervalMinutes: '30',
+      startFrom: 'all' as const,
+      shopId: 's1',
+      locationId: 'gid://shopify/Location/7',
+      path: '/x',
+      taxes: { 'intra:18': '9001' },
+      shopIds: [] as string[],
+      notifySms: false,
+      notifyEmail: false,
+      expireDays: '',
+    };
     expect(syncBody({ ...draft, entity: 'stock' }, 'SHOPIFY')).toEqual({
       connection: 'shop',
       entity: 'stock',
@@ -205,6 +224,15 @@ describe('what the forms send', () => {
     // A Zoho Books invoice sync names the Zoho tax for each GST rate.
     expect(syncBody({ ...draft, connection: 'books', entity: '' }, 'ZOHO_BOOKS')).toEqual({ connection: 'books', entity: 'invoice', intervalMinutes: 30, startFrom: 'all', options: { taxes: { 'intra:18': '9001' } } });
     expect(syncBody({ ...draft, connection: 'books', entity: '', shopIds: ['s1'] }, 'ZOHO_BOOKS')).toMatchObject({ options: { taxes: { 'intra:18': '9001' }, shopIds: ['s1'] } });
+    // A Razorpay invoice sync says who Razorpay tells about each link, and how long a link stays open.
+    expect(syncBody({ ...draft, connection: 'razorpay', entity: '' }, 'RAZORPAY')).toEqual({
+      connection: 'razorpay',
+      entity: 'invoice',
+      intervalMinutes: 30,
+      startFrom: 'all',
+      options: { notifySms: false, notifyEmail: false },
+    });
+    expect(syncBody({ ...draft, connection: 'razorpay', entity: '', notifyEmail: true, expireDays: ' 30 ' }, 'RAZORPAY')).toMatchObject({ options: { notifySms: false, notifyEmail: true, expireDays: 30 } });
   });
 
   it('only a run that failed or gave up can run again', () => {
