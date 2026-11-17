@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, TenantModuleConfig } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { configPiiIssues } from './config-pii';
 import { ConfigValidationException, validateDraftRow } from './config-snapshot';
 
 export class DraftRevisionConflictException extends ConflictException {
@@ -42,7 +43,7 @@ export class ConfigDraftService {
       enabled: args.enabled ?? null,
       config: args.config ?? {},
     };
-    await this.validate(args.companyId, row);
+    await this.validate(args.companyId, row, true);
     try {
       return await this.prisma.tenantModuleConfig.create({
         data: { companyId: args.companyId, ...row, config: row.config as Prisma.InputJsonValue, updatedBy: args.actorId },
@@ -74,7 +75,9 @@ export class ConfigDraftService {
       enabled: args.enabled === undefined ? existing.enabled : args.enabled,
       config: args.config ?? existing.config,
     };
-    await this.validate(args.companyId, next);
+    // Personal data is checked only in config this call writes, so a draft saved
+    // before that check can still be enabled, disabled or reset.
+    await this.validate(args.companyId, next, args.config !== undefined);
 
     const { count } = await this.prisma.tenantModuleConfig.updateMany({
       where: { id: args.id, companyId: args.companyId, revision: args.expectedRevision },
@@ -99,8 +102,10 @@ export class ConfigDraftService {
   private async validate(
     companyId: string,
     row: { shopId: string | null; moduleKey: string; enabled: boolean | null; config: unknown },
+    checkPersonalData: boolean,
   ): Promise<void> {
     const issues = validateDraftRow(row);
+    if (checkPersonalData) issues.push(...configPiiIssues(row.config, 'config'));
     if (row.shopId !== null) {
       const shop = await this.prisma.shop.findFirst({ where: { id: row.shopId, companyId }, select: { id: true } });
       if (!shop) issues.push({ path: 'shopId', message: 'Shop does not belong to this company' });
