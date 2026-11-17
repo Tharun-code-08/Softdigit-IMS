@@ -112,6 +112,9 @@ describe('Google Sheets (e2e)', () => {
       entity: 'invoice',
       options: { spreadsheetId: SPREADSHEET_ID, sheet: 'Invoices' },
     });
+    // Switched off in the app (a PATCH of `enabled` alone): the spreadsheet stays.
+    const off = await api.patch('/api/v1/integrations/syncs/sheet-invoices').send({ enabled: false }).expect(200);
+    expect(unwrap<{ options: unknown }>(off.body).options).toEqual({ spreadsheetId: SPREADSHEET_ID, sheet: 'Invoices' });
     const clash = await sync('s5', { entity: 'stock', options: { spreadsheet: SPREADSHEET_ID, sheet: 'invoices', shopId: t.shopId } });
     expect(clash.body.error).toMatchObject({ code: 'BAD_SYNC', message: 'Sync sheet-invoices already keeps the tab "invoices" of this spreadsheet: choose another tab' });
   });
