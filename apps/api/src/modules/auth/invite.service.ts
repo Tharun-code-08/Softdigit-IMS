@@ -8,7 +8,8 @@ import {
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
-import { OnboardingStage } from '@prisma/client';
+import { MembershipStatus, OnboardingStage, Prisma } from '@prisma/client';
+import { TenantContext } from '../../common/tenant/tenant-context';
 import { verifyTurnstile } from '../../common/security/turnstile';
 import { tagFlowError } from './google-flow-errors';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -64,7 +65,11 @@ export class InviteService {
 
   async preview(token: string) {
     const invite = await this.findValidInvite(token);
+    // Shown to whoever holds the invitation link (the invitee): an existing account joins by
+    // signing in instead of creating a new one.
+    const accountExists = Boolean(await this.prisma.user.findUnique({ where: { email: invite.email.trim().toLowerCase() }, select: { id: true } }));
     return {
+      accountExists,
       email: invite.email,
       name: invite.name,
       roleName: invite.role.name,
@@ -85,7 +90,7 @@ export class InviteService {
       where: { email: invite.email },
     });
     if (existing) {
-      throw new ConflictException('An account with this email already exists. Please sign in.');
+      throw new ConflictException('You already have an account. Sign in, then join this workspace.');
     }
 
     await this.verifyTurnstile(dto.turnstileToken);
@@ -155,18 +160,11 @@ export class InviteService {
       // Claim the invitation first: two concurrent acceptances cannot both join.
       const claimed = await tx.userInvitation.updateMany({ where: { id: invite.id, consumedAt: null }, data: { consumedAt: new Date() } });
       if (claimed.count !== 1) throw new ConflictException('This invitation was already accepted.');
-      if (invite.shop?.companyId) await this.subscriptions.assertUserLimit(invite.shop.companyId, tx);
+      if (!existingUserId && invite.shop?.companyId) await this.subscriptions.assertUserLimit(invite.shop.companyId, tx);
 
       if (existingUserId) {
-        const user = await tx.user.findUniqueOrThrow({ where: { id: existingUserId } });
-        if (user.shopId) {
-          throw tagFlowError(new ConflictException('This account already belongs to a workspace. Joining a second workspace with the same account is coming soon; for now, use a different Google account.'), 'already-member');
-        }
-        await tx.user.update({
-          where: { id: user.id },
-          data: { roleId: invite.roleId, shopId: invite.shopId ?? null, onboardingStage: OnboardingStage.DONE },
-        });
-        return user.id;
+        await this.joinExisting(tx, invite, existingUserId);
+        return existingUserId;
       }
 
       const created = await tx.user.create({
@@ -185,6 +183,62 @@ export class InviteService {
       });
       await tx.oAuthAccount.create({ data: { provider: 'google', providerSubject: identity.subject, verifiedEmail: identity.email, userId: created.id } });
       return created.id;
+    });
+  }
+
+  /**
+   * An existing account joins the invited company: a new membership, or a removed or
+   * suspended one reinstated, with the invitation's role and shop. Joining takes a seat.
+   * Already an active member: nothing changes. The company becomes their last-used one, so
+   * the session that follows opens it.
+   */
+  private async joinExisting(
+    tx: Prisma.TransactionClient,
+    invite: { roleId: string; shopId: string | null; invitedById: string; shop: { companyId: string | null } | null },
+    userId: string,
+  ): Promise<string> {
+    const companyId = invite.shop?.companyId;
+    if (!companyId) throw new BadRequestException('This invitation is not linked to a workspace.');
+    const current = await tx.companyMembership.findUnique({ where: { userId_companyId: { userId, companyId } } });
+    if (current?.status !== MembershipStatus.ACTIVE) {
+      await this.subscriptions.assertUserLimit(companyId, tx);
+      await tx.companyMembership.upsert({
+        where: { userId_companyId: { userId, companyId } },
+        create: { userId, companyId, roleId: invite.roleId, defaultShopId: invite.shopId, invitedById: invite.invitedById },
+        update: { status: MembershipStatus.ACTIVE, removedAt: null, roleId: invite.roleId, defaultShopId: invite.shopId, invitedById: invite.invitedById, joinedAt: new Date() },
+      });
+    }
+    const membership = await tx.companyMembership.findUniqueOrThrow({ where: { userId_companyId: { userId, companyId } } });
+    const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { onboardingStage: true } });
+    await tx.user.update({
+      where: { id: userId },
+      data: {
+        shopId: membership.defaultShopId,
+        roleId: membership.roleId,
+        // Someone who had not finished their own sign-up now has a workspace.
+        ...(user.onboardingStage === OnboardingStage.PROFILE || user.onboardingStage === OnboardingStage.PLAN ? { onboardingStage: OnboardingStage.DONE } : {}),
+      },
+    });
+    return companyId;
+  }
+
+  /**
+   * A signed-in person accepts an invitation sent to their own email address: they join that
+   * company with the invitation's role. Returns the company, for the caller to switch to.
+   * Invitations belong to the inviting company, so this reads them with system access.
+   */
+  async joinSignedIn(token: string, actor: { id: string; email: string }): Promise<string> {
+    return TenantContext.runWithSystemAccess(async () => {
+      const found = await this.findValidInvite(token);
+      if (found.email.trim().toLowerCase() !== actor.email.trim().toLowerCase()) {
+        throw new ForbiddenException(`This invitation is for ${found.email}. Sign in with that account to join.`);
+      }
+      assertNotPlatformAdminEmail(found.email, this.config);
+      return this.prisma.$transaction(async (tx) => {
+        const claimed = await tx.userInvitation.updateMany({ where: { id: found.id, consumedAt: null }, data: { consumedAt: new Date() } });
+        if (claimed.count !== 1) throw new ConflictException('This invitation was already accepted.');
+        return this.joinExisting(tx, { roleId: found.roleId, shopId: found.shopId, invitedById: found.invitedById, shop: found.shop ? { companyId: found.shop.companyId } : null }, actor.id);
+      });
     });
   }
 }

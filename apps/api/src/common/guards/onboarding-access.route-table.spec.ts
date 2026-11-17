@@ -13,6 +13,8 @@ const OPEN_DURING_ONBOARDING = [
   "modules/auth/auth.controller.ts @Get('mfa/status')",
   "modules/auth/auth.controller.ts @Post('mfa/settings/enroll/start')",
   "modules/auth/auth.controller.ts @Post('mfa/settings/enroll/verify')",
+  // Joining a workspace by invitation, before having one of your own.
+  "modules/auth/auth.controller.ts @Post('invite/join')",
   // Google-first onboarding: "about you" and the plan, before a workspace exists.
   "modules/welcome/welcome.controller.ts @Put('profile')",
   "modules/welcome/welcome.controller.ts @Get('plan')",

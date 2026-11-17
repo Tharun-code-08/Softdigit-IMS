@@ -13,8 +13,14 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { TurnstileField } from '@/components/TurnstileField';
 import { GoogleSignIn } from '@/components/auth/GoogleSignIn';
 import { passwordProblem, PASSWORD_RULE } from '@/lib/password-policy';
+import { api, applyAccessToken } from '@/api/client';
+import { resetClientSessionState } from '@/lib/reset-session-state';
+import { dashboardHomePath } from '@/lib/roles';
+import { useAuthStore } from '@/store/authStore';
 
 type InvitePreview = {
+  /** The invited email already has an account: they join by signing in, not by creating one. */
+  accountExists?: boolean;
   email: string;
   name?: string | null;
   roleName: string;
@@ -28,6 +34,8 @@ export function InviteAcceptPage() {
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token') ?? '';
   const nav = useNavigate();
+  const signedIn = useAuthStore((s) => (s.accessToken ? s.user : null));
+  const [joining, setJoining] = useState(false);
   const queryClient = useQueryClient();
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [preview, setPreview] = useState<InvitePreview | null>(null);
@@ -102,7 +110,30 @@ export function InviteAcceptPage() {
     }
   };
 
-  return <AuthLayout headline="Good work starts\nwith good people." description="Join your team’s connected business workspace."><div className="auth-form-heading"><span className="auth-eyebrow">YOU'RE INVITED</span><h2>Join your workspace</h2><p>Complete your invitation to get started.</p></div>        <Card className="auth-inner-card">
+  /** Signed in as the invited email: join that workspace and switch to it. */
+  const join = async () => {
+    setJoining(true);
+    try {
+      const response = await api.post('/auth/invite/join', { token });
+      resetClientSessionState(queryClient);
+      await initializeSessionFromAuthResponse(response.data, queryClient);
+      window.location.assign(dashboardHomePath(useAuthStore.getState().user?.role));
+    } catch (err) {
+      setJoining(false);
+      toast.error(getApiErrorMessage(err, 'Could not join this workspace.'));
+    }
+  };
+  /** Signed in as someone else: sign out here and stay on the invitation. */
+  const signOut = async () => {
+    try { await api.post('/auth/logout'); } catch { /* the session still clears locally */ }
+    applyAccessToken(null);
+    useAuthStore.getState().clear();
+    resetClientSessionState(queryClient);
+  };
+  const returnHere = `/login?returnTo=${encodeURIComponent(`/invite/accept?token=${token}`)}`;
+  const sameEmail = Boolean(signedIn && preview && signedIn.email.trim().toLowerCase() === preview.email.trim().toLowerCase());
+
+  return <AuthLayout headline={'Good work starts\nwith good people.'} description="Join your team’s connected business workspace."><div className="auth-form-heading"><span className="auth-eyebrow">YOU'RE INVITED</span><h2>Join your workspace</h2><p>Complete your invitation to get started.</p></div>        <Card className="auth-inner-card">
           <CardContent className="space-y-4">
             {state === 'loading' && <p className="text-sm text-muted-foreground">Loading invitation…</p>}
             {state === 'error' && (
@@ -123,6 +154,36 @@ export function InviteAcceptPage() {
                   <p>Email: {preview.email}</p>
                   {preview.inviterName && <p>Invited by: {preview.inviterName}</p>}
                 </div>
+                {signedIn && sameEmail && (
+                  <div className="space-y-3">
+                    <p className="text-sm">You are signed in as <strong>{signedIn.email}</strong>.</p>
+                    <Button type="button" className="w-full" loading={joining} disabled={joining} onClick={() => void join()}>
+                      Join {preview.companyName ?? 'this workspace'} as {preview.roleName.replace(/_/g, ' ').toLowerCase()}
+                    </Button>
+                    <p className="text-xs text-muted-foreground">Your other workspaces stay as they are; switch between them from your account menu.</p>
+                  </div>
+                )}
+                {signedIn && !sameEmail && (
+                  <div className="space-y-3">
+                    <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm">
+                      This invitation is for <strong>{preview.email}</strong>, but you are signed in as <strong>{signedIn.email}</strong>. Sign out, then sign in with the invited account.
+                    </p>
+                    <Button type="button" variant="outline" className="w-full" onClick={() => void signOut()}>Sign out</Button>
+                  </div>
+                )}
+                {!signedIn && preview.accountExists && (
+                  <div className="space-y-3">
+                    <p className="text-sm"><strong>{preview.email}</strong> already has an account. Sign in to join; your other workspaces stay as they are.</p>
+                    <GoogleSignIn
+                      mode="signin"
+                      start={{ purpose: 'invite', inviteToken: token }}
+                      onMfa={(challenge) => nav('/login', { replace: true, state: { mfaChallenge: challenge } })}
+                      destination={() => '/dashboard'}
+                    />
+                    <Link to={returnHere} className="block text-center text-sm font-medium text-primary hover:underline">Sign in with email and password</Link>
+                  </div>
+                )}
+                {!signedIn && !preview.accountExists && <>
                 {/* Google first: the Google account must use the invited email. You join with the
                     invitation's role and skip plans entirely. */}
                 <p className="text-sm">Continue with the Google account for <strong>{preview.email}</strong>.</p>
@@ -177,8 +238,9 @@ export function InviteAcceptPage() {
               </form>
                 )}
                 <p className="text-xs text-muted-foreground text-center">
-                  Already have an account? <Link to="/login" className="text-primary">Sign in</Link>
+                  Already have an account? <Link to={returnHere} className="text-primary">Sign in</Link>
                 </p>
+                </>}
               </div>
             )}
           </CardContent>

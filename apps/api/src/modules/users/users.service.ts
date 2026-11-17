@@ -276,7 +276,8 @@ export class UsersService {
     const exists = await this.prisma.user.findUnique({
       where: { email: dto.email.toLowerCase().trim() },
     });
-    if (exists) throw new ConflictException('Email already in use');
+    // A password can only be set for a new account; an existing one is invited instead.
+    if (exists) throw new ConflictException('This email already has an account. Invite them instead; they join by signing in.');
 
     const roleId = await this.resolveRoleId(dto.roleId);
     await this.assertRoleAssignable(actor, roleId);
@@ -332,10 +333,21 @@ export class UsersService {
       include: { shop: { include: { company: true } } },
     });
 
-    const exists = await this.prisma.user.findUnique({
-      where: { email },
-    });
-    if (exists) throw new ConflictException('Email already in use');
+    // Someone with an account elsewhere can be invited: they join by signing in. Only people
+    // already in THIS workspace are refused (a suspended one is reactivated from the list).
+    if (actor.companyId) {
+      const member = await this.prisma.user.findFirst({
+        where: { email, ...memberOf(actor.companyId, { statuses: [MembershipStatus.ACTIVE, MembershipStatus.SUSPENDED] }) },
+        include: { memberships: { where: { companyId: actor.companyId }, select: { status: true }, take: 1 } },
+      });
+      if (member) {
+        throw new ConflictException(member.memberships[0]?.status === MembershipStatus.SUSPENDED
+          ? 'This person is already in your workspace but deactivated. Reactivate them from the list.'
+          : 'This person is already a member of your workspace.');
+      }
+    } else if (await this.prisma.user.findUnique({ where: { email } })) {
+      throw new ConflictException('Email already in use');
+    }
 
     const roleId = await this.resolveRoleId(dto.roleId);
     await this.assertRoleAssignable(actor, roleId);

@@ -13,6 +13,7 @@ function setup(user = userRow(), otpAvailable = true) {
   const prisma = {
     user: { findUnique: jest.fn().mockResolvedValue(user), findUniqueOrThrow: jest.fn().mockResolvedValue({ onboardingStage: 'DONE' }), update: jest.fn(), updateMany: jest.fn() },
     signupSurvey: { upsert: jest.fn() },
+    companyMembership: { findUnique: jest.fn().mockResolvedValue({ status: 'ACTIVE', role: { name: 'OWNER' } }) },
     trialClaim: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null), create: jest.fn() },
     signupIntent: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'checkout-1' }), updateMany: jest.fn() },
     company: { create: jest.fn().mockResolvedValue({ id: 'c1', companyName: "Asha's Workspace" }), update: jest.fn() },
@@ -178,5 +179,18 @@ describe('Welcome: Pro or Plus checkout and recovery', () => {
   it('only the workspace creator can buy', async () => {
     const { service } = setup(userRow({ role: { name: 'VIEWER' } }));
     await expect(service.checkout(actor, dto, ctx)).rejects.toThrow('administrator');
+  });
+});
+
+describe('Welcome: never takes over a company the person merely joined (multi-workspace 4d)', () => {
+  const joined = userRow({ shopId: 's-b', shop: { company: { id: 'B', paidActivatedAt: null, trialStartsAt: null } } });
+
+  it('refuses to start a trial on a workspace where they are staff, not owner', async () => {
+    const { service, prisma, billing } = setup(joined);
+    prisma.companyMembership.findUnique.mockResolvedValue({ status: 'ACTIVE', role: { name: 'SALES' } });
+    prisma.signupIntent.findFirst.mockResolvedValue(null);
+    await expect(service.verifyTrial(actor, { mobile: '9876543210', code: '000000', agreedToTerms: true }, ctx)).rejects.toThrow('already work in a workspace');
+    expect(prisma.company.update).not.toHaveBeenCalled();
+    expect(billing.checkout).not.toHaveBeenCalled();
   });
 });
