@@ -101,3 +101,53 @@ describe('owner/admin MFA requirement at sign-in', () => {
     expect((await strategy.validate({ sub: 'u1' })).onboardingStage).toBe(OnboardingStage.DONE);
   });
 });
+
+describe('Google sign-in sessions', () => {
+  const previous = process.env.MFA_REQUIRED_ROLES;
+  beforeEach(() => { delete process.env.MFA_REQUIRED_ROLES; });
+  afterAll(() => {
+    if (previous === undefined) delete process.env.MFA_REQUIRED_ROLES;
+    else process.env.MFA_REQUIRED_ROLES = previous;
+  });
+
+  it('does not hold an owner without MFA at SECURITY, and records the method on the session', async () => {
+    const { service, prisma } = setup(userRow('OWNER', false));
+    const result = await service.issueSessionForUser('u1', { method: 'google' });
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(result.user.onboardingStage).toBe(OnboardingStage.DONE);
+    expect(prisma.session.create).toHaveBeenCalledWith({ data: expect.objectContaining({ authMethod: 'google' }) });
+  });
+
+  it('password sessions are recorded as password', async () => {
+    const { service, prisma } = setup(userRow('SALES', false));
+    await service.issueSessionForUser('u1');
+    expect(prisma.session.create).toHaveBeenCalledWith({ data: expect.objectContaining({ authMethod: 'password' }) });
+  });
+
+  it.each([OnboardingStage.PROFILE, OnboardingStage.PLAN])('opens a session for a new sign-up at %s that has no workspace yet', async (stage) => {
+    const row = { ...userRow('OWNER', false, stage), shopId: null, shop: null };
+    const { service } = setup(row as never);
+    const result = await service.issueSessionForUser('u1', { method: 'google' });
+    expect(result.user.companyId).toBeNull();
+    expect(result.user.onboardingStage).toBe(stage);
+  });
+
+  it('still refuses a finished account without a workspace', async () => {
+    const row = { ...userRow('SALES', false), shopId: null, shop: null };
+    const { service } = setup(row as never);
+    await expect(service.issueSessionForUser('u1')).rejects.toThrow('not properly configured');
+  });
+
+  it.each([['google', 0], ['password', 1]] as const)('refresh of a %s session applies the same rule', async (authMethod, updates) => {
+    const { service, prisma } = setup(userRow('OWNER', false));
+    const jwt = (service as unknown as { jwt: { verifyAsync: jest.Mock; signAsync: jest.Mock } }).jwt;
+    jwt.verifyAsync = jest.fn().mockResolvedValue({ sub: 'u1', sid: 's1', refreshId: 'r' });
+    (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+    Object.assign(prisma.session, {
+      findUnique: jest.fn().mockResolvedValue({ id: 's1', userId: 'u1', revokedAt: null, expiresAt: null, refreshHash: 'h', lastSeenAt: new Date(), authMethod }),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    });
+    await service.refreshFromToken('token');
+    expect(prisma.user.update).toHaveBeenCalledTimes(updates);
+  });
+});

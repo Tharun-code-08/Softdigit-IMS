@@ -50,6 +50,25 @@ export function securityStageUpdate(
   return { onboardingStage: OnboardingStage.SECURITY, securityReturnStage: user.onboardingStage };
 }
 
+/** How a session was signed in. Stored on the session so refresh applies the same policy. */
+export type SignInMethod = 'password' | 'google';
+
+/**
+ * The security stage update for a sign-in or refresh. Password sessions keep the
+ * required-authenticator rule. Google sessions do not force enrollment (the user
+ * chose: Google alone is enough unless they turned 2FA on, in which case sign-in
+ * asks for the code); a Google session that finds the user parked at SECURITY
+ * without MFA returns them to where they were.
+ */
+export function securityStageUpdateFor(
+  user: StageUser & { securityReturnStage?: OnboardingStage | null },
+  method: SignInMethod = 'password',
+  raw?: string,
+): { onboardingStage: OnboardingStage; securityReturnStage: OnboardingStage | null } | null {
+  if (method === 'password') return securityStageUpdate(user, raw);
+  return user.mfaEnabled ? null : stageAfterSecurity(user);
+}
+
 /** The stage update applied when a user at SECURITY finishes enrolling. */
 export function stageAfterSecurity(user: {
   onboardingStage: OnboardingStage;

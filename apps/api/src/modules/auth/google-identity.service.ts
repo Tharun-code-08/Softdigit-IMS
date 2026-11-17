@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { OAuth2Client, CodeChallengeMethod } from 'google-auth-library';
+import { OAuth2Client, CodeChallengeMethod, type TokenPayload } from 'google-auth-library';
 import { createHash, timingSafeEqual } from 'crypto';
 
 export const hashOAuthValue = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -34,6 +34,13 @@ export class GoogleIdentityService {
     return { clientId, clientSecret, redirectUri, appUrl: appUrl.replace(/\/$/, '') };
   }
 
+  /** One Tap (Google Identity Services) only needs the public client ID, not the secret or redirect URI. */
+  oneTapClientId(): string {
+    const clientId = this.config.get<string>('GOOGLE_CLIENT_ID')?.trim();
+    if (!clientId) throw new ServiceUnavailableException('Google sign-in is not configured. Contact the workspace administrator.');
+    return clientId;
+  }
+
   private client() {
     const cfg = this.settings();
     return new OAuth2Client(cfg.clientId, cfg.clientSecret, cfg.redirectUri);
@@ -55,15 +62,39 @@ export class GoogleIdentityService {
       if (!tokens.id_token) throw new Error('Missing ID token');
       // Google's library validates the signature, issuer, audience and expiry.
       const ticket = await client.verifyIdToken({ idToken: tokens.id_token, audience: this.settings().clientId });
-      const claims = ticket.getPayload();
-      const nonce = (claims as typeof claims & { nonce?: string })?.nonce;
-      if (!claims?.sub || !claims.email || claims.email_verified !== true || !nonce || !matchesOAuthHash(nonce, nonceHash)) {
-        throw new Error('Invalid verified identity');
-      }
-      return { subject: claims.sub, email: claims.email.trim().toLowerCase(), name: claims.name?.slice(0, 150) || 'Workspace owner', picture: claims.picture?.startsWith('https://') ? claims.picture : null };
+      return toVerifiedIdentity(ticket.getPayload(), nonceHash);
     } catch {
       // Never include provider responses, authorization codes or tokens in logs/errors.
       throw new BadRequestException('Google identity could not be verified. Start again.');
     }
   }
+
+  /**
+   * One Tap / "Sign in with Google" button: the browser receives an ID token (credential) and
+   * posts it here. Same checks as the redirect flow: signature, issuer, audience, expiry,
+   * verified email, and the nonce we issued (single use, checked by the caller's hash).
+   */
+  async verifyCredential(idToken: string, nonceHash: string) {
+    try {
+      const clientId = this.oneTapClientId();
+      const ticket = await new OAuth2Client(clientId).verifyIdToken({ idToken, audience: clientId });
+      return toVerifiedIdentity(ticket.getPayload(), nonceHash);
+    } catch (error) {
+      if (error instanceof ServiceUnavailableException) throw error;
+      throw new BadRequestException('Google identity could not be verified. Start again.');
+    }
+  }
+}
+
+export type VerifiedGoogleIdentity = { subject: string; email: string; name: string; picture: string | null };
+
+const GOOGLE_ISSUERS = new Set(['accounts.google.com', 'https://accounts.google.com']);
+
+function toVerifiedIdentity(claims: (TokenPayload & { nonce?: string }) | undefined, nonceHash: string): VerifiedGoogleIdentity {
+  const nonce = claims?.nonce;
+  if (!claims?.sub || !claims.email || claims.email_verified !== true || !GOOGLE_ISSUERS.has(claims.iss)
+    || !claims.exp || claims.exp * 1000 <= Date.now() || !nonce || !matchesOAuthHash(nonce, nonceHash)) {
+    throw new Error('Invalid verified identity');
+  }
+  return { subject: claims.sub, email: claims.email.trim().toLowerCase(), name: claims.name?.slice(0, 150) || 'Workspace owner', picture: claims.picture?.startsWith('https://') ? claims.picture : null };
 }

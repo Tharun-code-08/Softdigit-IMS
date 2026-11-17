@@ -22,6 +22,7 @@ import { OnboardingAccessGuard } from './common/guards/onboarding-access.guard';
 import { PermissionsGuard } from './common/guards/permissions.guard';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { WelcomeModule } from './modules/welcome/welcome.module';
 import { ShopsModule } from './modules/shops/shops.module';
 import { ProductsModule } from './modules/products/products.module';
 import { StockModule } from './modules/stock/stock.module';
@@ -206,6 +207,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     WooCommerceOrdersModule,
     StockModule,
     AuthModule,
+    WelcomeModule,
     ShopsModule,
     ProductsModule,
     GoodsReceiptsModule,

@@ -1,0 +1,182 @@
+import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
+import { WelcomeService } from './welcome.service';
+
+const actor = { id: 'u1' } as never;
+const ctx = { ip: '10.0.0.1', userAgent: 'jest' };
+
+function userRow(overrides: Record<string, unknown> = {}) {
+  return { id: 'u1', name: 'Asha Rao', email: 'asha@example.com', isActive: true, deletedAt: null, onboardingStage: 'PLAN', role: { name: 'OWNER' }, shopId: null, shop: null, ...overrides };
+}
+
+function setup(user = userRow(), otpAvailable = true) {
+  const prisma = {
+    user: { findUnique: jest.fn().mockResolvedValue(user), findUniqueOrThrow: jest.fn().mockResolvedValue({ onboardingStage: 'DONE' }), update: jest.fn(), updateMany: jest.fn() },
+    signupSurvey: { upsert: jest.fn() },
+    trialClaim: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null), create: jest.fn() },
+    signupIntent: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'checkout-1' }), updateMany: jest.fn() },
+    company: { create: jest.fn().mockResolvedValue({ id: 'c1', companyName: "Asha's Workspace" }), update: jest.fn() },
+    shop: { create: jest.fn().mockResolvedValue({ id: 's1' }), updateMany: jest.fn() },
+    userConsent: { create: jest.fn() },
+    $queryRaw: jest.fn(),
+    $transaction: jest.fn(),
+  };
+  prisma.$transaction.mockImplementation((work: (tx: unknown) => unknown) => work(prisma));
+  const otp = { available: jest.fn().mockReturnValue(otpAvailable), isTestMode: jest.fn().mockReturnValue(true), sendVerification: jest.fn().mockResolvedValue({ expiresAt: new Date() }), verifyVerification: jest.fn().mockResolvedValue('pv1') };
+  const billing = { checkout: jest.fn().mockResolvedValue({ order_id: 'order_1' }), verify: jest.fn() };
+  const lifecycle = { onTrialStarted: jest.fn().mockResolvedValue(undefined) };
+  const service = new WelcomeService(prisma as never, new ConfigService({ TERMS_VERSION: '2.0', PRIVACY_POLICY_VERSION: '2.1' }), otp as never, billing as never, lifecycle as never);
+  return { service, prisma, otp, billing, lifecycle };
+}
+
+describe('Welcome: about you', () => {
+  it('saves the answers and moves PROFILE to PLAN; jobRole never touches the workspace role', async () => {
+    const { service, prisma } = setup(userRow({ onboardingStage: 'PROFILE' }));
+    await service.saveProfile(actor, { jobRole: 'founder', businessSize: '6-20', source: 'linkedin', sourceOther: 'ignored unless other' });
+    expect(prisma.signupSurvey.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ jobRole: 'founder', businessSize: '6-20', source: 'linkedin', sourceOther: null, skippedAt: null }) }));
+    expect(prisma.user.updateMany).toHaveBeenCalledWith({ where: { id: 'u1', onboardingStage: 'PROFILE' }, data: { onboardingStage: 'PLAN' } });
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+  it('records a skip', async () => {
+    const { service, prisma } = setup(userRow({ onboardingStage: 'PROFILE' }));
+    await service.saveProfile(actor, { skip: true, jobRole: 'founder' });
+    expect(prisma.signupSurvey.upsert.mock.calls[0][0].create).toEqual(expect.objectContaining({ jobRole: null, skippedAt: expect.any(Date) }));
+  });
+  it('is refused once onboarding is done', async () => {
+    const { service } = setup(userRow({ onboardingStage: 'DONE' }));
+    await expect(service.saveProfile(actor, { skip: true })).rejects.toThrow('not available');
+  });
+});
+
+describe('Welcome: plan snapshot', () => {
+  it('reports the trial unavailable when no OTP provider is configured (production today)', async () => {
+    const { service } = setup(userRow(), false);
+    await expect(service.snapshot(actor)).resolves.toMatchObject({ trial: { available: false } });
+  });
+  it('returns an open checkout to resume after signing in again', async () => {
+    const { service, prisma } = setup();
+    prisma.signupIntent.findFirst.mockImplementation(({ where }) => (where.amountPaise?.gt === 0 ? { plan: 'PRO', billingCycle: 'YEARLY', amountPaise: 418800, status: 'PAYMENT_PENDING', orderId: 'order_1' } : null));
+    await expect(service.snapshot(actor)).resolves.toMatchObject({ stage: 'PLAN', pendingCheckout: { plan: 'pro', billing: 'yearly', status: 'PAYMENT_PENDING', hasOrder: true } });
+  });
+  it('a user who already had a trial is not eligible again', async () => {
+    const { service, prisma } = setup();
+    prisma.trialClaim.findUnique.mockResolvedValue({ userId: 'u1' });
+    await expect(service.snapshot(actor)).resolves.toMatchObject({ trial: { eligible: false } });
+  });
+});
+
+describe('Welcome: free trial', () => {
+  it('is unavailable without an OTP provider, before any captcha or code', async () => {
+    const { service, otp } = setup(userRow(), false);
+    await expect(service.startTrial(actor, { mobile: '9876543210' })).rejects.toThrow('not available');
+    expect(otp.sendVerification).not.toHaveBeenCalled();
+  });
+  it('sends a code to the normalised phone', async () => {
+    const { service, otp } = setup();
+    await expect(service.startTrial(actor, { mobile: '98765 43210' })).resolves.toMatchObject({ phoneMasked: '+91••••••3210', testMode: true });
+    expect(otp.sendVerification).toHaveBeenCalledWith('u1', '+919876543210', 'TRIAL');
+  });
+  it('refuses a second trial for the same user', async () => {
+    const { service, prisma, otp } = setup();
+    prisma.trialClaim.findFirst.mockResolvedValue({ userId: 'u1', phoneE164: '+919999999999' });
+    await expect(service.startTrial(actor, { mobile: '9876543210' })).rejects.toThrow('already used your free trial');
+    expect(otp.sendVerification).not.toHaveBeenCalled();
+  });
+  it('refuses a phone already used for another account’s trial', async () => {
+    const { service, prisma } = setup();
+    prisma.trialClaim.findFirst.mockResolvedValue({ userId: 'someone-else', phoneE164: '+919876543210' });
+    await expect(service.startTrial(actor, { mobile: '9876543210' })).rejects.toThrow('phone number has already been used');
+  });
+  it('rejects an invalid number', async () => {
+    const { service } = setup();
+    await expect(service.startTrial(actor, { mobile: '12345678' })).rejects.toThrow('valid mobile');
+  });
+  it('only the workspace creator can start it', async () => {
+    const { service } = setup(userRow({ role: { name: 'SALES' } }));
+    await expect(service.startTrial(actor, { mobile: '9876543210' })).rejects.toThrow('administrator');
+  });
+
+  const verify = { mobile: '9876543210', code: '000000', agreedToTerms: true as const };
+  it('verifies, then creates the workspace, the trial claim and the consent, and finishes onboarding', async () => {
+    const { service, prisma, otp, lifecycle } = setup();
+    await expect(service.verifyTrial(actor, verify, ctx)).resolves.toEqual({ stage: 'DONE', companyId: 'c1' });
+    expect(otp.verifyVerification).toHaveBeenCalledWith('u1', '+919876543210', 'TRIAL', '000000');
+    expect(prisma.$queryRaw).toHaveBeenCalled(); // user row locked
+    expect(prisma.company.create).toHaveBeenCalledWith({ data: expect.objectContaining({ companyName: "Asha's Workspace", subscriptionPlan: 'TRIAL', subscriptionStatus: 'ACTIVE', trialStartsAt: expect.any(Date), trialEndsAt: expect.any(Date) }) });
+    expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { shopId: 's1' } });
+    expect(prisma.trialClaim.create).toHaveBeenCalledWith({ data: { phoneE164: '+919876543210', userId: 'u1', companyId: 'c1' } });
+    expect(prisma.userConsent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: 'u1', termsVersion: '2.0', privacyPolicyVersion: '2.1', marketingOptIn: false, ipAddress: '10.0.0.1', acceptedAt: expect.any(Date) }) });
+    expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { onboardingStage: 'DONE', onboardingRequired: false } });
+    expect(lifecycle.onTrialStarted).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'c1' }));
+  });
+  it('when two accounts race for the same phone, the database claim refuses the second', async () => {
+    const { service, prisma, lifecycle } = setup();
+    prisma.trialClaim.create.mockRejectedValue(new Prisma.PrismaClientKnownRequestError('dup', { code: 'P2002', clientVersion: 'x' }));
+    await expect(service.verifyTrial(actor, verify, ctx)).rejects.toThrow('phone number has already been used');
+    expect(lifecycle.onTrialStarted).not.toHaveBeenCalled();
+  });
+  it('repeating the call after success creates nothing', async () => {
+    const { service, prisma, otp } = setup();
+    prisma.trialClaim.findUnique.mockResolvedValue({ userId: 'u1', companyId: 'c1' });
+    await expect(service.verifyTrial(actor, verify, ctx)).resolves.toEqual({ stage: 'DONE', companyId: 'c1' });
+    expect(otp.verifyVerification).not.toHaveBeenCalled();
+    expect(prisma.company.create).not.toHaveBeenCalled();
+  });
+  it('a wrong code creates nothing', async () => {
+    const { service, prisma, otp } = setup();
+    otp.verifyVerification.mockRejectedValue(new Error('That code is not correct.'));
+    await expect(service.verifyTrial(actor, verify, ctx)).rejects.toThrow('not correct');
+    expect(prisma.company.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('Welcome: Pro or Plus checkout and recovery', () => {
+  const dto = { plan: 'pro' as const, billing: 'yearly' as const, agreedToTerms: true as const, marketingOptIn: true };
+  it('creates a suspended workspace, records consent, and opens a server-priced checkout', async () => {
+    const { service, prisma, billing } = setup();
+    await expect(service.checkout(actor, dto, ctx)).resolves.toEqual({ order_id: 'order_1' });
+    expect(prisma.company.create).toHaveBeenCalledWith({ data: expect.objectContaining({ subscriptionStatus: 'SUSPENDED', trialEndsAt: new Date(0) }) });
+    expect(prisma.userConsent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ marketingOptIn: true, termsVersion: '2.0' }) });
+    expect(prisma.signupIntent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: 'u1', companyId: 'c1', plan: 'PRO', billingCycle: 'YEARLY', amountPaise: expect.any(Number), status: 'CHECKOUT_PENDING' }) });
+    expect(prisma.signupIntent.create.mock.calls[0][0].data.amountPaise).toBeGreaterThan(0);
+    expect(billing.checkout).toHaveBeenCalledWith('checkout-1');
+  });
+  it('resumes an open checkout for the same plan (same order, no new intent)', async () => {
+    const { service, prisma, billing } = setup(userRow({ shopId: 's1', shop: { company: { id: 'c1' } } }));
+    prisma.signupIntent.findFirst.mockResolvedValue({ id: 'open-1', plan: 'PRO', billingCycle: 'YEARLY' });
+    await service.checkout(actor, dto, ctx);
+    expect(prisma.signupIntent.create).not.toHaveBeenCalled();
+    expect(prisma.signupIntent.updateMany).not.toHaveBeenCalled();
+    expect(billing.checkout).toHaveBeenCalledWith('open-1');
+  });
+  it('switching plan before paying cancels only the unpaid checkout', async () => {
+    const { service, prisma } = setup(userRow({ shopId: 's1', shop: { company: { id: 'c1' } } }));
+    prisma.signupIntent.findFirst.mockResolvedValue({ id: 'open-1', plan: 'PLUS', billingCycle: 'MONTHLY' });
+    await service.checkout(actor, dto, ctx);
+    expect(prisma.signupIntent.updateMany).toHaveBeenCalledWith({ where: { id: 'open-1', status: { in: ['CHECKOUT_PENDING', 'PAYMENT_PENDING'] } }, data: { status: 'CANCELLED' } });
+    expect(prisma.company.create).not.toHaveBeenCalled(); // the existing workspace is reused
+    expect(prisma.signupIntent.create).toHaveBeenCalled();
+  });
+  it('verifies a payment only against the signed-in user’s own checkout', async () => {
+    const { service, prisma, billing } = setup();
+    await expect(service.verifyPayment(actor, 'order_x', 'pay', 'sig')).rejects.toThrow('verification failed');
+    expect(prisma.signupIntent.findFirst).toHaveBeenCalledWith({ where: { orderId: 'order_x', userId: 'u1' } });
+    expect(billing.verify).not.toHaveBeenCalled();
+  });
+  it('repeated verification (or a webhook first) still reports the finished stage', async () => {
+    const { service, prisma, billing } = setup();
+    prisma.signupIntent.findFirst.mockResolvedValue({ id: 'checkout-1' });
+    await expect(service.verifyPayment(actor, 'order_1', 'pay', 'sig')).resolves.toEqual({ ok: true, stage: 'DONE' });
+    await expect(service.verifyPayment(actor, 'order_1', 'pay', 'sig')).resolves.toEqual({ ok: true, stage: 'DONE' });
+    expect(billing.verify).toHaveBeenCalledTimes(2);
+  });
+  it('"choose a different plan" cancels only open checkouts', async () => {
+    const { service, prisma } = setup();
+    await service.cancelCheckout(actor);
+    expect(prisma.signupIntent.updateMany).toHaveBeenCalledWith({ where: expect.objectContaining({ userId: 'u1', status: { in: ['CHECKOUT_PENDING', 'PAYMENT_PENDING'] } }), data: { status: 'CANCELLED' } });
+  });
+  it('only the workspace creator can buy', async () => {
+    const { service } = setup(userRow({ role: { name: 'VIEWER' } }));
+    await expect(service.checkout(actor, dto, ctx)).rejects.toThrow('administrator');
+  });
+});

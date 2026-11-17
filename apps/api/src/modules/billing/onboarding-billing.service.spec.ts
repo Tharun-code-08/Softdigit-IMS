@@ -4,7 +4,7 @@ describe('Onboarding payment integrity', () => {
   function setup(overrides = {}) {
     const intent = { id: 'i1', status: 'PAYMENT_PENDING', companyId: 'c1', userId: 'u1', orderId: 'order1', amountPaise: 39900, plan: 'PRO', billingCycle: 'MONTHLY', securityVerifiedAt: new Date(), expiresAt: new Date(Date.now() + 3600000), ...overrides };
     const prisma = { signupIntent: { findUnique: jest.fn().mockResolvedValue(intent), findUniqueOrThrow: jest.fn().mockResolvedValue(intent), update: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, role: { name: 'OWNER' }, shop: { companyId: 'c1' } }), update: jest.fn() },
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, role: { name: 'OWNER' }, shop: { companyId: 'c1' } }), update: jest.fn(), updateMany: jest.fn() },
       company: { findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'c1', isActive: true, subscriptionPlan: 'TRIAL' }), update: jest.fn() },
       subscriptionPayment: { create: jest.fn(), findUnique: jest.fn().mockResolvedValue({ status: 'paid', razorpayPaymentId: 'pay1' }), findFirst: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       $queryRaw: jest.fn(), $transaction: jest.fn() };
@@ -21,7 +21,7 @@ describe('Onboarding payment integrity', () => {
     expect(razorpay.createOrder).toHaveBeenCalledWith(expect.objectContaining({ amountPaise: 39900 }));
     expect(prisma.subscriptionPayment.create).toHaveBeenCalledWith({ data: expect.objectContaining({ companyId: 'c1', plan: 'PRO', amountPaise: 39900 }) });
   });
-  it.each([{ expiresAt: new Date(0) }, { companyId: null }, { securityVerifiedAt: null }, { status: 'FAILED' }])('rejects invalid checkout state %j', async (invalid) => {
+  it.each([{ expiresAt: new Date(0) }, { companyId: null }, { userId: null }, { loginOnly: true }, { status: 'FAILED' }])('rejects invalid checkout state %j', async (invalid) => {
     const { service, razorpay } = setup(invalid); await expect(service.checkout('i1')).rejects.toThrow('unavailable'); expect(razorpay.createOrder).not.toHaveBeenCalled();
   });
   it('rejects a payment from another signup order', async () => {
@@ -39,6 +39,13 @@ describe('Onboarding payment integrity', () => {
     const { service, prisma } = setup(); await service.capture('order1', 'pay1');
     expect(prisma.subscriptionPayment.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ companyId: 'c1', plan: 'PRO', billingCycle: 'MONTHLY', amountPaise: 39900, consumedAt: null }) }));
     expect(prisma.company.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ subscriptionPlan: 'PRO', subscriptionStatus: 'ACTIVE' }) }));
+    // The paid workspace opens: a user still in onboarding finishes it.
+    expect(prisma.user.updateMany).toHaveBeenCalledWith({ where: { id: 'u1', onboardingStage: { in: ['PROFILE', 'COMPANY', 'PLAN'] } }, data: { onboardingStage: 'DONE' } });
+  });
+  it('no longer waits for authenticator setup before checkout (2FA is optional for Google sign-ups)', async () => {
+    const { service, razorpay } = setup({ status: 'CHECKOUT_PENDING', orderId: null, securityVerifiedAt: null });
+    await expect(service.checkout('i1')).resolves.toMatchObject({ order_id: 'neworder' });
+    expect(razorpay.createOrder).toHaveBeenCalled();
   });
   it('accepts duplicate captured webhooks without extending access twice', async () => {
     const { service, prisma } = setup({ status: 'SUBSCRIPTION_ACTIVE' }); await expect(service.capture('order1', 'pay1')).resolves.toBe(true); expect(prisma.company.update).not.toHaveBeenCalled();

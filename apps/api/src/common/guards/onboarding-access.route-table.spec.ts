@@ -13,6 +13,14 @@ const OPEN_DURING_ONBOARDING = [
   "modules/auth/auth.controller.ts @Get('mfa/status')",
   "modules/auth/auth.controller.ts @Post('mfa/settings/enroll/start')",
   "modules/auth/auth.controller.ts @Post('mfa/settings/enroll/verify')",
+  // Google-first onboarding: "about you" and the plan, before a workspace exists.
+  "modules/welcome/welcome.controller.ts @Put('profile')",
+  "modules/welcome/welcome.controller.ts @Get('plan')",
+  "modules/welcome/welcome.controller.ts @Post('trial/start')",
+  "modules/welcome/welcome.controller.ts @Post('trial/verify')",
+  "modules/welcome/welcome.controller.ts @Post('checkout')",
+  "modules/welcome/welcome.controller.ts @Post('payment/verify')",
+  "modules/welcome/welcome.controller.ts @Post('checkout/cancel')",
 ].sort();
 
 const SRC = join(__dirname, '..', '..');

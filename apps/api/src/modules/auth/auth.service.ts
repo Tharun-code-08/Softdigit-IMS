@@ -10,7 +10,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
 import { AuditAction, OnboardingStage, RoleName } from '@prisma/client';
-import { mfaRequiredFor, securityStageUpdate } from '../../common/auth/onboarding-stage';
+import { mfaRequiredFor, securityStageUpdateFor, type SignInMethod } from '../../common/auth/onboarding-stage';
 import {
   IDLE_TIMEOUT_KEY,
   MAX_SESSIONS_KEY,
@@ -75,6 +75,8 @@ export type LoginContext = {
   requestId?: string;
   /** How long the browser says its user has been idle (B1.2 idle timeout). */
   idleMs?: number;
+  /** How the user signed in; Google sessions skip forced authenticator enrollment. */
+  method?: SignInMethod;
 };
 
 @Injectable()
@@ -192,6 +194,7 @@ export class AuthService {
         ip: ctx.ip ?? null,
         userAgent: ctx.userAgent?.slice(0, 512) ?? null,
         expiresAt: new Date(Date.now() + this.refreshTtlMs()),
+        authMethod: ctx.method ?? 'password',
       },
     });
     await this.enforceSessionLimit(userId, session.id);
@@ -390,7 +393,7 @@ export class AuthService {
     if (!user || !user.isActive || user.onboardingRequired) {
       throw new UnauthorizedException('Invalid refresh token');
     }
-    await this.applySecurityPolicy(user);
+    await this.applySecurityPolicy(user, session.authMethod === 'google' ? 'google' : 'password');
 
     const policy = await this.sessionPolicy(user.shop?.companyId ?? null);
     const idleFor = inactiveMs(session.lastSeenAt, ctx.idleMs);
@@ -758,8 +761,8 @@ export class AuthService {
     mfaEnabled: boolean;
     onboardingStage: OnboardingStage;
     securityReturnStage: OnboardingStage | null;
-  }): Promise<void> {
-    const update = securityStageUpdate(user);
+  }, method: SignInMethod = 'password'): Promise<void> {
+    const update = securityStageUpdateFor(user, method);
     if (!update) return;
     await this.prisma.user.update({ where: { id: user.id }, data: update });
     Object.assign(user, update);
@@ -775,7 +778,7 @@ export class AuthService {
       throw new UnauthorizedException('Account is not active');
     }
     if (user.onboardingRequired) throw new UnauthorizedException('Complete Google onboarding and verified checkout before opening this workspace.');
-    await this.applySecurityPolicy(user);
+    await this.applySecurityPolicy(user, ctx.method);
 
     const accessToken = await this.signAccessToken({
       userId: user.id,
@@ -785,8 +788,11 @@ export class AuthService {
     });
 
     // Create session and log LOGIN in same transaction
-    const companyId = user.shop?.companyId;
-    if (!companyId) {
+    const companyId = user.shop?.companyId ?? null;
+    // A Google sign-up has no workspace until a plan is chosen: its session is limited
+    // to the onboarding routes by OnboardingAccessGuard. Everyone else needs a company.
+    const preWorkspace = user.onboardingStage === OnboardingStage.PROFILE || user.onboardingStage === OnboardingStage.PLAN;
+    if (!companyId && !preWorkspace) {
       throw new UnauthorizedException('User shop or company not properly configured');
     }
 

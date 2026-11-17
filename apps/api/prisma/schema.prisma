@@ -410,6 +410,7 @@ model Company {
   operations              TenantOperation[]
   usageSnapshot           TenantUsageSnapshot?
   signupIntents           SignupIntent[]
+  trialClaim              TrialClaim?
   id                      String                   @id @default(uuid()) @db.Uuid
   companyCode             String                   @unique @map("company_code")
   companyName             String                   @map("company_name")
@@ -1210,6 +1211,9 @@ model User {
   securityReturnStage OnboardingStage? @map("security_return_stage")
   oauthAccounts       OAuthAccount[]
   signupIntents       SignupIntent[]
+  signupSurvey        SignupSurvey?
+  phoneVerifications  PhoneVerification[]
+  trialClaim          TrialClaim?
   id                  String           @id @default(uuid()) @db.Uuid
   name                String
   email               String           @unique
@@ -1343,6 +1347,12 @@ model SignupIntent {
   securityVerifiedAt DateTime?          @map("security_verified_at") @db.Timestamptz(6)
   linkAttempts       Int                @default(0) @map("link_attempts")
   orderId            String?            @unique @map("order_id")
+  /// Why this Google round trip started; the identity resolver never creates an account for LOGIN.
+  purpose            SignupPurpose      @default(SIGNUP)
+  /// INVITE: the invitation being accepted (its email must match the Google email).
+  inviteId           String?            @map("invite_id") @db.Uuid
+  /// Acquisition data captured on the landing page (utm_*, referrer); never shown to the user.
+  attribution        Json?
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   user               User?              @relation(fields: [userId], references: [id])
@@ -1362,11 +1372,76 @@ model UserConsent {
   privacyPolicyVersion String   @map("privacy_policy_version") @db.VarChar(20)
   ipAddress            String?  @map("ip_address") @db.VarChar(45)
   userAgent            String?  @map("user_agent") @db.VarChar(512)
+  /// Separate, optional choice to receive marketing email; never required to sign up.
+  marketingOptIn       Boolean  @default(false) @map("marketing_opt_in")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@map("user_consents")
+}
+
+enum SignupPurpose {
+  SIGNUP
+  LOGIN
+  LINK
+  INVITE
+}
+
+/// Optional "about you" answers after Google sign-up. Marketing data only: jobRole never
+/// grants permissions (the backend assigns the workspace role).
+model SignupSurvey {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @unique @map("user_id") @db.Uuid
+  jobRole      String?   @map("job_role") @db.VarChar(40)
+  businessSize String?   @map("business_size") @db.VarChar(20)
+  source       String?   @db.VarChar(40)
+  sourceOther  String?   @map("source_other") @db.VarChar(120)
+  attribution  Json?
+  skippedAt    DateTime? @map("skipped_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("signup_surveys")
+}
+
+enum PhoneVerificationPurpose {
+  TRIAL
+}
+
+/// One phone OTP challenge, bound to a user, phone, purpose and expiry.
+model PhoneVerification {
+  id          String                   @id @default(uuid()) @db.Uuid
+  userId      String                   @map("user_id") @db.Uuid
+  phoneE164   String                   @map("phone_e164") @db.VarChar(20)
+  purpose     PhoneVerificationPurpose
+  provider    String                   @db.VarChar(20)
+  codeHash    String?                  @map("code_hash")
+  providerRef String?                  @map("provider_ref")
+  attempts    Int                      @default(0)
+  sentAt      DateTime                 @default(now()) @map("sent_at") @db.Timestamptz(6)
+  expiresAt   DateTime                 @map("expires_at") @db.Timestamptz(6)
+  verifiedAt  DateTime?                @map("verified_at") @db.Timestamptz(6)
+  user        User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, sentAt])
+  @@index([phoneE164, sentAt])
+  @@map("phone_verifications")
+}
+
+/// The one free trial a user and a phone number may ever start. The unique indexes are the
+/// guard: two accounts racing with the same phone cannot both claim a trial.
+model TrialClaim {
+  id        String   @id @default(uuid()) @db.Uuid
+  phoneE164 String   @unique @map("phone_e164") @db.VarChar(20)
+  userId    String   @unique @map("user_id") @db.Uuid
+  companyId String   @unique @map("company_id") @db.Uuid
+  claimedAt DateTime @default(now()) @map("claimed_at") @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id])
+  company   Company  @relation(fields: [companyId], references: [id])
+
+  @@map("trial_claims")
 }
 
 model Session {
@@ -1380,6 +1455,8 @@ model Session {
   lastSeenAt  DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
   revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(6)
   expiresAt   DateTime? @map("expires_at") @db.Timestamptz(6)
+  /// 'password' or 'google': refresh applies the same security policy as the sign-in did.
+  authMethod  String    @default("password") @map("auth_method") @db.VarChar(20)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

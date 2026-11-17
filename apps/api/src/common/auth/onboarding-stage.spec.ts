@@ -4,6 +4,7 @@ import {
   mfaRequiredRoles,
   needsSecuritySetup,
   securityStageUpdate,
+  securityStageUpdateFor,
   stageAfterSecurity,
 } from './onboarding-stage';
 
@@ -56,5 +57,24 @@ describe('owner/admin/accountant MFA policy', () => {
       .toEqual({ onboardingStage: OnboardingStage.DONE, securityReturnStage: null });
     expect(stageAfterSecurity({ onboardingStage: OnboardingStage.DONE, securityReturnStage: null })).toBeNull();
     expect(stageAfterSecurity({ onboardingStage: OnboardingStage.PLAN, securityReturnStage: null })).toBeNull();
+  });
+});
+
+describe('Google sessions and the authenticator rule', () => {
+  it('password sessions keep the required-authenticator rule', () => {
+    expect(securityStageUpdateFor(user(RoleName.OWNER, false), 'password', DEFAULT))
+      .toEqual({ onboardingStage: OnboardingStage.SECURITY, securityReturnStage: OnboardingStage.DONE });
+  });
+  it('Google sessions never force enrollment', () => {
+    expect(securityStageUpdateFor(user(RoleName.OWNER, false), 'google', DEFAULT)).toBeNull();
+    expect(securityStageUpdateFor(user(RoleName.ACCOUNTANT, false, OnboardingStage.PROFILE), 'google', DEFAULT)).toBeNull();
+  });
+  it('a Google session returns a user parked at SECURITY without MFA to where they were', () => {
+    expect(securityStageUpdateFor({ ...user(RoleName.OWNER, false, OnboardingStage.SECURITY), securityReturnStage: OnboardingStage.PLAN }, 'google', DEFAULT))
+      .toEqual({ onboardingStage: OnboardingStage.PLAN, securityReturnStage: null });
+  });
+  it('leaves an enrolled user alone either way', () => {
+    expect(securityStageUpdateFor(user(RoleName.OWNER, true), 'google', DEFAULT)).toBeNull();
+    expect(securityStageUpdateFor(user(RoleName.OWNER, true), 'password', DEFAULT)).toBeNull();
   });
 });

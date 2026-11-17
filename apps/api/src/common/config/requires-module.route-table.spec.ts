@@ -13,6 +13,7 @@ const EXEMPT: Record<string, string> = {
   // Identity, billing, platform and personal routes (spec §9.1).
   AuthController: 'sign-in and session',
   GoogleOnboardingController: 'public sign-up before a company exists',
+  WelcomeController: 'first-run plan choice before a company exists (no modules to gate yet)',
   UsersController: 'user admin and /users/me',
   SupportSessionController: 'support access review must stay reachable, like user admin',
   ComplianceController: 'needs e-way bills or accounting (either); the service checks both and refuses when neither is on',

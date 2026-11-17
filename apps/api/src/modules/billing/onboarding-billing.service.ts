@@ -18,7 +18,8 @@ export class OnboardingBillingService {
       // Serialize checkout creation. Concurrent clicks reuse the same order.
       await tx.$queryRaw`SELECT id FROM signup_intents WHERE id = ${intentId}::uuid FOR UPDATE`;
       const intent = await tx.signupIntent.findUniqueOrThrow({ where: { id: intentId } });
-      if (intent.loginOnly || !intent.companyId || !intent.userId || !intent.securityVerifiedAt || intent.expiresAt <= new Date() || !['CHECKOUT_PENDING', 'PAYMENT_PENDING'].includes(intent.status)) throw new BadRequestException('Checkout is unavailable or expired.');
+      // Two-step verification is optional for Google sign-ups, so checkout no longer waits for it.
+      if (intent.loginOnly || !intent.companyId || !intent.userId || intent.expiresAt <= new Date() || !['CHECKOUT_PENDING', 'PAYMENT_PENDING'].includes(intent.status)) throw new BadRequestException('Checkout is unavailable or expired.');
       const orderId = intent.orderId;
       if (orderId) return { order_id: orderId, amount: intent.amountPaise, currency: 'INR', key_id: this.razorpay.keyId() };
       const order = await this.razorpay.createOrder({ amountPaise: intent.amountPaise, receipt: `onb_${randomUUID().replace(/-/g, '').slice(0, 24)}` });
@@ -47,7 +48,7 @@ export class OnboardingBillingService {
       return true;
     }
     const activated = await this.prisma.$transaction(async tx => {
-      const claimed = await tx.signupIntent.updateMany({ where: { id: intent.id, status: 'PAYMENT_PENDING', expiresAt: { gt: new Date() }, securityVerifiedAt: { not: null } }, data: { status: 'PAYMENT_VERIFIED' } });
+      const claimed = await tx.signupIntent.updateMany({ where: { id: intent.id, status: 'PAYMENT_PENDING', expiresAt: { gt: new Date() } }, data: { status: 'PAYMENT_VERIFIED' } });
       if (!claimed.count) {
         const current = await tx.signupIntent.findUniqueOrThrow({ where: { id: intent.id } });
         if (current.status === 'SUBSCRIPTION_ACTIVE') return false;
@@ -65,7 +66,9 @@ export class OnboardingBillingService {
       const renewalStart = company.subscriptionPlan === intent.plan && company.subscriptionEndsAt && company.subscriptionEndsAt > now ? company.subscriptionEndsAt : now;
       await tx.company.update({ where: { id: company.id }, data: { subscriptionPlan: intent.plan, billingCycle: intent.billingCycle, subscriptionStatus: 'ACTIVE', subscriptionEndsAt: subscriptionEndDate(intent.plan, intent.billingCycle, renewalStart), trialEndsAt: null, paidActivatedAt: company.paidActivatedAt ?? now } });
       await tx.signupIntent.update({ where: { id: intent.id }, data: { status: 'SUBSCRIPTION_ACTIVE' } });
+      // Paid: the workspace opens. A user still in onboarding finishes it here.
       await tx.user.update({ where: { id: intent.userId! }, data: { onboardingRequired: false } });
+      await tx.user.updateMany({ where: { id: intent.userId!, onboardingStage: { in: ['PROFILE', 'COMPANY', 'PLAN'] } }, data: { onboardingStage: 'DONE' } });
       return true;
     });
     this.subscriptions.clearWriteBlockCache(intent.companyId!);

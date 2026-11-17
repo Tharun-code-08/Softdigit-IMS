@@ -57,4 +57,26 @@ describe('Google identity verification', () => {
     expect(() => new GoogleIdentityService(new ConfigService({})).settings()).toThrow('not configured');
     expect(() => new GoogleIdentityService(new ConfigService({ ...settings, GOOGLE_REDIRECT_URI: 'https://app.example/wrong' })).settings()).toThrow('callback');
   });
+  describe('One Tap credential', () => {
+    it('verifies a signed credential with only the client ID configured', async () => {
+      const oneTapOnly = new GoogleIdentityService(new ConfigService({ GOOGLE_CLIENT_ID: settings.GOOGLE_CLIENT_ID }));
+      await expect(oneTapOnly.verifyCredential(token(), hashOAuthValue(nonce))).resolves.toMatchObject({ subject: 'google-subject', email: 'owner@example.com' });
+    });
+    it.each([
+      ['expired token', { exp: Math.floor(Date.now() / 1000) - 3600 }],
+      ['wrong audience', { aud: 'attacker-client' }],
+      ['wrong issuer', { iss: 'https://attacker.example' }],
+      ['wrong nonce', { nonce: 'different-transaction' }],
+      ['missing nonce', { nonce: undefined }],
+      ['unverified email', { email_verified: false }],
+    ])('rejects %s', async (_label, overrides) => {
+      await expect(service.verifyCredential(token(overrides), hashOAuthValue(nonce))).rejects.toThrow('could not be verified');
+    });
+    it('rejects an invalid signature', async () => {
+      await expect(service.verifyCredential(token({}, true), hashOAuthValue(nonce))).rejects.toThrow('could not be verified');
+    });
+    it('reports missing configuration instead of a verification failure', async () => {
+      await expect(new GoogleIdentityService(new ConfigService({})).verifyCredential(token(), hashOAuthValue(nonce))).rejects.toThrow('not configured');
+    });
+  });
 });

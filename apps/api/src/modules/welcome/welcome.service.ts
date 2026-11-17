@@ -1,0 +1,242 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { OnboardingStage, Prisma, RoleName, SignupPurpose, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { randomBytes, randomUUID } from 'crypto';
+import { PrismaService } from '../../prisma/prisma.service';
+import { TenantContext } from '../../common/tenant/tenant-context';
+import type { RequestUser } from '../../common/types/request-user';
+import { verifyTurnstile } from '../../common/security/turnstile';
+import { OtpService } from '../../common/otp/otp.service';
+import { maskPhone, toE164 } from '../../common/otp/phone';
+import { sanitizeAttribution } from '../../common/onboarding/attribution';
+import { orderAmountPaise, toBillingCycle, toSubscriptionPlan, trialEndDate } from '../../common/plans/plan-config';
+import { hashOAuthValue } from '../auth/google-identity.service';
+import type { LoginContext } from '../auth/auth.service';
+import { OnboardingBillingService } from '../billing/onboarding-billing.service';
+import { LifecycleOrchestratorService } from '../subscription-lifecycle/lifecycle-orchestrator.service';
+import { TrialStartDto, TrialVerifyDto, WelcomeCheckoutDto, WelcomeProfileDto } from './dto/welcome.dto';
+
+const CHECKOUT_WINDOW_MS = 24 * 3600_000;
+const OPEN_CHECKOUT = ['CHECKOUT_PENDING', 'PAYMENT_PENDING'] as const;
+const token = () => randomBytes(32).toString('base64url');
+type Tx = Prisma.TransactionClient;
+
+/**
+ * After Google sign-up: optional "about you" (PROFILE), then a plan (PLAN), then DONE.
+ * The workspace is created only when a plan is chosen: a trial creates it active; a paid
+ * plan creates it suspended and OnboardingBillingService activates it after server-side
+ * payment verification. A user here has no company yet, so the rows this touches
+ * (survey, phone codes, trial claims, signup intents, the new company) are written with
+ * system access; every query is keyed by the signed-in user's id.
+ */
+@Injectable()
+export class WelcomeService {
+  private readonly logger = new Logger(WelcomeService.name);
+  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService, private readonly otp: OtpService,
+    private readonly billing: OnboardingBillingService, private readonly lifecycle: LifecycleOrchestratorService) {}
+
+  private system<T>(fn: () => Promise<T>) { return TenantContext.runWithSystemAccess(fn); }
+
+  private async loadUser(userId: string, tx: Tx | PrismaService = this.prisma) {
+    const user = await tx.user.findUnique({ where: { id: userId }, include: { role: true, shop: { include: { company: true } } } });
+    if (!user?.isActive || user.deletedAt) throw new ForbiddenException('Account unavailable.');
+    return user;
+  }
+
+  /** Only the person creating the workspace chooses its plan; the survey never decides this. */
+  private assertCreator(user: { role: { name: RoleName } }) {
+    if (user.role.name !== RoleName.OWNER && user.role.name !== RoleName.ADMIN) throw new ForbiddenException('Ask your workspace administrator to choose a plan.');
+  }
+
+  private assertStage(user: { onboardingStage: OnboardingStage }, ...stages: OnboardingStage[]) {
+    if (!stages.includes(user.onboardingStage)) throw new BadRequestException('This step is not available any more. Reload to continue.');
+  }
+
+  /** "About you": saves the answers (or the skip) and moves on to the plan step. */
+  async saveProfile(actor: RequestUser, dto: WelcomeProfileDto) {
+    return this.system(async () => {
+      const user = await this.loadUser(actor.id);
+      this.assertStage(user, OnboardingStage.PROFILE, OnboardingStage.PLAN);
+      const answers = dto.skip ? { jobRole: null, businessSize: null, source: null, sourceOther: null, skippedAt: new Date() } : {
+        jobRole: dto.jobRole ?? null, businessSize: dto.businessSize ?? null, source: dto.source ?? null,
+        sourceOther: dto.source === 'other' ? dto.sourceOther?.trim().slice(0, 120) || null : null, skippedAt: null,
+      };
+      const attribution = sanitizeAttribution(dto.attribution) as Prisma.InputJsonValue | undefined;
+      await this.prisma.signupSurvey.upsert({
+        where: { userId: user.id },
+        create: { userId: user.id, ...answers, attribution },
+        update: { ...answers, ...(attribution ? { attribution } : {}) },
+      });
+      await this.prisma.user.updateMany({ where: { id: user.id, onboardingStage: OnboardingStage.PROFILE }, data: { onboardingStage: OnboardingStage.PLAN } });
+      return { stage: OnboardingStage.PLAN };
+    });
+  }
+
+  /** Everything the plan page needs, including a checkout to resume. */
+  async snapshot(actor: RequestUser) {
+    return this.system(async () => {
+      const user = await this.loadUser(actor.id);
+      const [claim, checkout, preselect] = await Promise.all([
+        this.prisma.trialClaim.findUnique({ where: { userId: user.id } }),
+        this.openCheckout(user.id),
+        this.prisma.signupIntent.findFirst({ where: { userId: user.id, purpose: SignupPurpose.SIGNUP, amountPaise: 0 }, orderBy: { createdAt: 'desc' }, select: { plan: true, billingCycle: true } }),
+      ]);
+      const hadTrial = Boolean(claim || user.shop?.company?.trialStartsAt || user.shop?.company?.paidActivatedAt);
+      return {
+        stage: user.onboardingStage,
+        firstName: user.name.split(/\s+/)[0] || user.name,
+        trial: { available: this.otp.available(), testMode: this.otp.isTestMode(), eligible: !hadTrial },
+        preselect: preselect && preselect.plan !== SubscriptionPlan.TRIAL ? { plan: preselect.plan.toLowerCase(), billing: preselect.billingCycle.toLowerCase() } : null,
+        pendingCheckout: checkout ? { plan: checkout.plan.toLowerCase(), billing: checkout.billingCycle.toLowerCase(), amountPaise: checkout.amountPaise, status: checkout.status, hasOrder: Boolean(checkout.orderId) } : null,
+      };
+    });
+  }
+
+  private openCheckout(userId: string, tx: Tx | PrismaService = this.prisma) {
+    return tx.signupIntent.findFirst({
+      where: { userId, purpose: SignupPurpose.SIGNUP, amountPaise: { gt: 0 }, status: { in: [...OPEN_CHECKOUT] }, expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  private trialPhone(mobile: string) {
+    const phone = toE164(mobile);
+    if (!phone) throw new BadRequestException('Enter a valid mobile number.');
+    return phone;
+  }
+
+  /** Trial, step 1: captcha, eligibility, then a code to the phone. */
+  async startTrial(actor: RequestUser, dto: TrialStartDto) {
+    if (!this.otp.available()) throw new ServiceUnavailableException('The free trial is not available yet. Choose Pro or Plus, or try again later.');
+    await verifyTurnstile(this.config, dto.turnstileToken);
+    const phone = this.trialPhone(dto.mobile);
+    return this.system(async () => {
+      const user = await this.loadUser(actor.id);
+      this.assertCreator(user);
+      this.assertStage(user, OnboardingStage.PROFILE, OnboardingStage.PLAN);
+      // Friendly early answer; the unique indexes on trial_claims are the real guard.
+      const used = await this.prisma.trialClaim.findFirst({ where: { OR: [{ userId: user.id }, { phoneE164: phone }] } });
+      if (used || user.shop?.company?.trialStartsAt) throw new ConflictException(used?.userId === user.id || !used ? 'You have already used your free trial. Choose Pro or Plus to continue.' : 'This phone number has already been used for a free trial.');
+      const sent = await this.otp.sendVerification(user.id, phone, 'TRIAL');
+      return { phoneMasked: maskPhone(phone), expiresAt: sent.expiresAt.toISOString(), testMode: this.otp.isTestMode() };
+    });
+  }
+
+  /**
+   * Trial, step 2: the code, then the workspace and the trial in one transaction. The
+   * trial_claims row (unique phone, user and company) makes the database refuse a second
+   * trial even when two accounts verify the same phone at the same moment. Repeating the
+   * call after success creates nothing.
+   */
+  async verifyTrial(actor: RequestUser, dto: TrialVerifyDto, ctx: LoginContext) {
+    const phone = this.trialPhone(dto.mobile);
+    const done = await this.system(async () => this.prisma.trialClaim.findUnique({ where: { userId: actor.id } }));
+    if (done) return { stage: OnboardingStage.DONE, companyId: done.companyId };
+    await this.otp.verifyVerification(actor.id, phone, 'TRIAL', dto.code);
+    const now = new Date();
+    const result = await this.system(async () => {
+      try {
+        return await this.prisma.$transaction(async tx => {
+          await tx.$queryRaw`SELECT id FROM users WHERE id = ${actor.id}::uuid FOR UPDATE`;
+          const user = await this.loadUser(actor.id, tx);
+          this.assertCreator(user);
+          this.assertStage(user, OnboardingStage.PROFILE, OnboardingStage.PLAN);
+          const trial = { subscriptionPlan: SubscriptionPlan.TRIAL, subscriptionStatus: SubscriptionStatus.ACTIVE, billingCycle: null, trialStartsAt: now, trialEndsAt: trialEndDate(now), subscriptionEndsAt: null };
+          const company = await this.ensureWorkspace(tx, user, trial);
+          await tx.trialClaim.create({ data: { phoneE164: phone, userId: user.id, companyId: company.id } });
+          await tx.shop.updateMany({ where: { companyId: company.id, mobile: '' }, data: { mobile: phone } });
+          await this.recordConsent(tx, user.id, dto.marketingOptIn === true, ctx);
+          await tx.user.update({ where: { id: user.id }, data: { onboardingStage: OnboardingStage.DONE, onboardingRequired: false } });
+          return { companyId: company.id, companyName: company.companyName, email: user.email };
+        });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException('This phone number has already been used for a free trial.');
+        throw error;
+      }
+    });
+    await this.lifecycle.onTrialStarted({ companyId: result.companyId, ownerEmail: result.email, companyName: result.companyName })
+      .catch(() => this.logger.warn('Trial welcome could not be queued.'));
+    return { stage: OnboardingStage.DONE, companyId: result.companyId };
+  }
+
+  /**
+   * The user's workspace, created on first need: "<first name>'s Workspace", renamable in
+   * Settings. A placeholder left by the old paid flow (suspended, never activated) is reused.
+   */
+  private async ensureWorkspace(tx: Tx, user: Awaited<ReturnType<WelcomeService['loadUser']>>, subscription: Record<string, unknown>) {
+    const existing = user.shop?.company;
+    if (existing) {
+      if (existing.paidActivatedAt || existing.trialStartsAt) throw new ConflictException('This workspace already has a plan.');
+      return tx.company.update({ where: { id: existing.id }, data: subscription as Prisma.CompanyUpdateInput });
+    }
+    const name = `${user.name.split(/\s+/)[0] || 'My'}'s Workspace`.slice(0, 100);
+    const company = await tx.company.create({ data: { companyCode: `WS-${randomUUID()}`, companyName: name, isActive: true, ...(subscription as object) } as Prisma.CompanyUncheckedCreateInput });
+    const shop = await tx.shop.create({ data: { companyId: company.id, shopNumber: `HQ-${randomUUID()}`, shopName: 'Head Office', address: '', contactPerson: user.name, mobile: '', email: user.email } });
+    await tx.user.update({ where: { id: user.id }, data: { shopId: shop.id } });
+    return company;
+  }
+
+  private recordConsent(tx: Tx, userId: string, marketingOptIn: boolean, ctx: LoginContext) {
+    return tx.userConsent.create({ data: {
+      userId, acceptedAt: new Date(), marketingOptIn,
+      termsVersion: this.config.get<string>('TERMS_VERSION', '1.0'), privacyPolicyVersion: this.config.get<string>('PRIVACY_POLICY_VERSION', '1.0'),
+      ipAddress: ctx.ip?.slice(0, 45) ?? null, userAgent: ctx.userAgent?.slice(0, 512) ?? null,
+    } });
+  }
+
+  /**
+   * Pro or Plus: the suspended workspace, the consent, and a Razorpay order. An open
+   * checkout for the same plan is resumed (same order); one for a different plan that was
+   * never paid is cancelled first.
+   */
+  async checkout(actor: RequestUser, dto: WelcomeCheckoutDto, ctx: LoginContext) {
+    const intentId = await this.system(async () => this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${actor.id}::uuid FOR UPDATE`;
+      const user = await this.loadUser(actor.id, tx);
+      this.assertCreator(user);
+      this.assertStage(user, OnboardingStage.PROFILE, OnboardingStage.PLAN);
+      const plan = toSubscriptionPlan(dto.plan), billingCycle = toBillingCycle(dto.billing);
+      const open = await this.openCheckout(user.id, tx);
+      if (open && open.plan === plan && open.billingCycle === billingCycle) return open.id;
+      if (open) await tx.signupIntent.updateMany({ where: { id: open.id, status: { in: [...OPEN_CHECKOUT] } }, data: { status: 'CANCELLED' } });
+      const company = user.shop?.company ?? await this.ensureWorkspace(tx, user, {
+        // Suspended until payment is verified server-side (the trial-eligibility backfill
+        // treats this exact shape as "never had a trial").
+        subscriptionPlan: SubscriptionPlan.TRIAL, subscriptionStatus: SubscriptionStatus.SUSPENDED, trialEndsAt: new Date(0),
+      });
+      await this.recordConsent(tx, user.id, dto.marketingOptIn === true, ctx);
+      const now = Date.now();
+      const intent = await tx.signupIntent.create({ data: {
+        purpose: SignupPurpose.SIGNUP, status: 'CHECKOUT_PENDING', userId: user.id, companyId: company.id,
+        plan, billingCycle, amountPaise: orderAmountPaise(dto.plan, dto.billing), pricingVersion: 'catalog-2026-01-tax-zero',
+        // Session columns are unique and required; a checkout is driven by the signed-in user, not a cookie.
+        sessionHash: hashOAuthValue(token()), stateHash: hashOAuthValue(token()), nonceHash: hashOAuthValue(token()),
+        oauthExpiresAt: new Date(now), expiresAt: new Date(now + CHECKOUT_WINDOW_MS),
+      } });
+      return intent.id;
+    }));
+    return this.system(() => this.billing.checkout(intentId));
+  }
+
+  /** The browser's Razorpay success callback; the webhook may already have done the work. */
+  async verifyPayment(actor: RequestUser, orderId: string, paymentId: string, signature: string) {
+    return this.system(async () => {
+      const intent = await this.prisma.signupIntent.findFirst({ where: { orderId, userId: actor.id } });
+      if (!intent) throw new BadRequestException('Payment verification failed.');
+      await this.billing.verify(intent.id, orderId, paymentId, signature);
+      const user = await this.prisma.user.findUniqueOrThrow({ where: { id: actor.id }, select: { onboardingStage: true } });
+      return { ok: true, stage: user.onboardingStage };
+    });
+  }
+
+  /** "Choose a different plan": drops an unpaid checkout. A paid one is never touched. */
+  async cancelCheckout(actor: RequestUser) {
+    return this.system(async () => {
+      await this.prisma.signupIntent.updateMany({
+        where: { userId: actor.id, purpose: SignupPurpose.SIGNUP, amountPaise: { gt: 0 }, status: { in: [...OPEN_CHECKOUT] } },
+        data: { status: 'CANCELLED' },
+      });
+      return { ok: true };
+    });
+  }
+}

@@ -6,7 +6,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { request } from 'undici';
+import { verifyTurnstile } from '../../common/security/turnstile';
 import {
   BillingCycle,
   MfaMethod,
@@ -171,33 +171,8 @@ export class SignupService {
     }
   }
 
-  private async verifyTurnstile(responseToken?: string) {
-    const secret = this.config.get<string>('TURNSTILE_SECRET_KEY')?.trim();
-    if (!secret) return;
-    if (!responseToken) {
-      throw new BadRequestException('Captcha verification failed. Please try again.');
-    }
-    try {
-      const { statusCode, body } = await request(
-        'https://challenges.cloudflare.com/turnstile/v0/siteverify',
-        {
-          method: 'POST',
-          headers: { 'content-type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({ secret, response: responseToken }).toString(),
-        },
-      );
-      if (statusCode >= 500) {
-        throw new ServiceUnavailableException('Captcha verification is unavailable. Try again.');
-      }
-      const result = (await body.json()) as { success: boolean };
-      if (!result.success) {
-        throw new BadRequestException('Captcha verification failed. Please try again.');
-      }
-    } catch (err) {
-      if (err instanceof BadRequestException || err instanceof ServiceUnavailableException) throw err;
-      this.logger.error('Turnstile verification error', err);
-      throw new ServiceUnavailableException('Captcha verification is unavailable. Try again.');
-    }
+  private verifyTurnstile(responseToken?: string) {
+    return verifyTurnstile(this.config, responseToken);
   }
 
   private isPaidSignupPlan(plan: PlanId): plan is 'pro' | 'plus' {

@@ -1,0 +1,64 @@
+import { Body, Controller, Get, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { OnboardingStage } from '@prisma/client';
+import type { Request } from 'express';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { AllowDuringOnboarding } from '../../common/decorators/onboarding-stage.decorator';
+import { CsrfGuard } from '../../common/guards/csrf.guard';
+import type { RequestUser } from '../../common/types/request-user';
+import { VerifyPaymentDto } from '../billing/dto/billing.dto';
+import { TrialStartDto, TrialVerifyDto, WelcomeCheckoutDto, WelcomeProfileDto } from './dto/welcome.dto';
+import { WelcomeService } from './welcome.service';
+
+const WELCOME_STAGES = [OnboardingStage.PROFILE, OnboardingStage.PLAN];
+
+/**
+ * First run after Google sign-up: "about you", then the plan. Each route is opened to the
+ * PROFILE and PLAN stages on purpose (OnboardingAccessGuard denies everything else).
+ */
+@ApiTags('welcome')
+@ApiBearerAuth()
+@Controller('welcome')
+export class WelcomeController {
+  constructor(private readonly welcome: WelcomeService) {}
+
+  private ctx(req: Request) { return { ip: req.ip, userAgent: req.headers['user-agent'] ?? null }; }
+
+  @AllowDuringOnboarding(...WELCOME_STAGES)
+  @Put('profile') @UseGuards(CsrfGuard)
+  @ApiOperation({ summary: 'Save the optional "about you" answers (or skip) and go to the plan step' })
+  saveProfile(@CurrentUser() user: RequestUser, @Body() dto: WelcomeProfileDto) { return this.welcome.saveProfile(user, dto); }
+
+  @AllowDuringOnboarding(...WELCOME_STAGES)
+  @Get('plan')
+  @ApiOperation({ summary: 'Plan step: trial availability and eligibility, preselected plan, checkout to resume' })
+  snapshot(@CurrentUser() user: RequestUser) { return this.welcome.snapshot(user); }
+
+  @AllowDuringOnboarding(...WELCOME_STAGES)
+  @Post('trial/start') @UseGuards(CsrfGuard)
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @ApiOperation({ summary: 'Free trial: captcha and eligibility, then a code to the mobile number' })
+  startTrial(@CurrentUser() user: RequestUser, @Body() dto: TrialStartDto) { return this.welcome.startTrial(user, dto); }
+
+  @AllowDuringOnboarding(...WELCOME_STAGES)
+  @Post('trial/verify') @UseGuards(CsrfGuard)
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @ApiOperation({ summary: 'Free trial: verify the code, create the workspace and start the trial' })
+  verifyTrial(@CurrentUser() user: RequestUser, @Body() dto: TrialVerifyDto, @Req() req: Request) { return this.welcome.verifyTrial(user, dto, this.ctx(req)); }
+
+  @AllowDuringOnboarding(...WELCOME_STAGES)
+  @Post('checkout') @UseGuards(CsrfGuard)
+  @ApiOperation({ summary: 'Pro or Plus: suspended workspace, consent and a Razorpay order (resumed if open)' })
+  checkout(@CurrentUser() user: RequestUser, @Body() dto: WelcomeCheckoutDto, @Req() req: Request) { return this.welcome.checkout(user, dto, this.ctx(req)); }
+
+  @AllowDuringOnboarding(...WELCOME_STAGES)
+  @Post('payment/verify') @UseGuards(CsrfGuard)
+  @ApiOperation({ summary: 'Verify the Razorpay payment server-side; idempotent with the webhook' })
+  verifyPayment(@CurrentUser() user: RequestUser, @Body() dto: VerifyPaymentDto) { return this.welcome.verifyPayment(user, dto.razorpay_order_id, dto.razorpay_payment_id, dto.razorpay_signature); }
+
+  @AllowDuringOnboarding(...WELCOME_STAGES)
+  @Post('checkout/cancel') @UseGuards(CsrfGuard)
+  @ApiOperation({ summary: 'Drop an unpaid checkout to choose a different plan' })
+  cancelCheckout(@CurrentUser() user: RequestUser) { return this.welcome.cancelCheckout(user); }
+}
