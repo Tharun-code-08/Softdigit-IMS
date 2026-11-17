@@ -24,6 +24,13 @@ export class SupplierPaymentsController {
     return this.supplierPayments.list(user, query);
   }
 
+  @RequirePermission('shop:read')
+  @Get(':id')
+  @ApiOperation({ summary: 'One supplier payment, with its bill and supplier (apps plan S10)' })
+  get(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.supplierPayments.get(user, id);
+  }
+
   @RequireAnyPermission('shop:write', 'billing:write')
   @Post()
   @ApiOperation({ summary: 'Record a payment against a supplier bill (idempotent)' })

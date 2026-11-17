@@ -159,9 +159,9 @@ export class PartyReportsService {
       SELECT sum(e.debit - e.credit) AS balance FROM gl_entries e JOIN gl_accounts a ON a.id = e.account_id
       WHERE ${scope} AND e.posting_date < ${iso(from)}::date`);
     const lines = await this.prisma.$queryRaw<
-      { id: string; posting_date: Date; reference: string | null; source_type: string; description: string | null; debit: Prisma.Decimal; credit: Prisma.Decimal }[]
+      { id: string; voucher_id: string; source_id: string; posting_date: Date; reference: string | null; source_type: string; description: string | null; debit: Prisma.Decimal; credit: Prisma.Decimal }[]
     >(Prisma.sql`
-      SELECT e.id, e.posting_date, v.reference, v.source_type, v.description, e.debit, e.credit
+      SELECT e.id, e.voucher_id, v.source_id, e.posting_date, v.reference, v.source_type, v.description, e.debit, e.credit
       FROM gl_entries e JOIN gl_accounts a ON a.id = e.account_id JOIN gl_vouchers v ON v.id = e.voucher_id
       WHERE ${scope} AND e.posting_date >= ${iso(from)}::date AND e.posting_date <= ${iso(to)}::date
       ORDER BY e.posting_date, e.seq
@@ -176,6 +176,9 @@ export class PartyReportsService {
       credits = credits.add(l.credit);
       return {
         entryId: l.id,
+        // Apps plan S10: the voucher and the document behind each line.
+        voucherId: l.voucher_id,
+        sourceId: l.source_id,
         postingDate: iso(l.posting_date),
         reference: l.reference,
         sourceType: l.source_type,
