@@ -133,6 +133,7 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/barcode-print': { page: 'Barcode Print', module: 'Operations' },
   '/settings': { page: 'Settings', module: 'System' },
   '/settings/security': { page: 'Sessions and security', module: 'Admin' },
+  '/settings/audit': { page: 'Audit log', module: 'Admin' },
   '/settings/regional': { page: 'Regional', module: 'Admin' },
   '/settings/form-studio': { page: 'Form studio', module: 'Admin' },
   '/settings/document-templates': { page: 'Document templates', module: 'Admin' },

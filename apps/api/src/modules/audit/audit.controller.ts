@@ -18,6 +18,7 @@ import { RequirePermission } from '@/common/decorators/require-permission.decora
 import { requireCompanyId } from '@/common/utils/shop-scope';
 import type { RequestUser } from '@/common/types/request-user';
 import { AuditService } from './audit.service';
+import { SkipEnvelope } from '../../common/decorators/skip-envelope.decorator';
 import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 import {
   AuditFilterDto,
@@ -189,6 +190,8 @@ export class AuditController {
    * Export audit logs as CSV file
    */
   @UseGuards(AuditExportRateLimitGuard)
+  // The file is the CSV itself, not the JSON envelope around it (B1.5).
+  @SkipEnvelope()
   @Get('export/csv')
   @HttpCode(HttpStatus.OK)
   @Header('Content-Type', 'text/csv; charset=utf-8')
