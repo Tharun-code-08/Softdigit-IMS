@@ -31,6 +31,7 @@ import { MobileRefreshDto } from './dto/mobile-refresh.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UpdatePasswordDto } from './dto/update-password.dto';
 import { SessionPolicyDto } from './dto/session-policy.dto';
+import { MobileSwitchWorkspaceDto, SwitchWorkspaceDto } from './dto/switch-workspace.dto';
 import { parseIdleMs } from '../../common/auth/session-policy';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { InviteTokenDto } from './dto/invite-token.dto';
@@ -549,7 +550,29 @@ export class AuthController {
   @Get('me')
   @ApiOperation({ summary: 'Return the current session user' })
   async me(@CurrentUser() user: RequestUser) {
-    return this.auth.me(user.id);
+    // As the session's active company sees them (role, shop), with their other workspaces.
+    return this.auth.me(user.id, user.companyId);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(CsrfGuard)
+  @Throttle({ auth: { ttl: 60_000, limit: 20 } })
+  @Post('workspaces/switch')
+  @ApiOperation({ summary: 'Switch this session to another workspace the person belongs to; rotates the session cookie and returns a new access token' })
+  async switchWorkspace(@CurrentUser() user: RequestUser, @Body() dto: SwitchWorkspaceDto, @Req() req: any, @Res({ passthrough: true }) res: Response) {
+    const token = (req.cookies?.[this.cookieName()] ?? req.signedCookies?.[this.cookieName()]) as string | undefined;
+    const result = await this.auth.switchWorkspace(token, user, dto.companyId, this.loginCtx(req));
+    this.writeAuthCookies(res, result.refreshCookieValue);
+    return { accessToken: result.accessToken, user: result.user };
+  }
+
+  @ApiBearerAuth()
+  @Throttle({ auth: { ttl: 60_000, limit: 20 } })
+  @Post('mobile/workspaces/switch')
+  @ApiOperation({ summary: 'Apps: switch to another workspace; refresh token in the body, new tokens returned' })
+  async mobileSwitchWorkspace(@CurrentUser() user: RequestUser, @Body() dto: MobileSwitchWorkspaceDto, @Req() req: Request) {
+    const result = await this.auth.switchWorkspace(dto.refreshToken, user, dto.companyId, this.loginCtx(req));
+    return this.mobileAuthResponse(result);
   }
 
   @ApiBearerAuth()

@@ -1,4 +1,4 @@
-import { AuditAction, ChannelLinkStatus, ChatChannel, type Role, RoleName, type Shop } from '@prisma/client';
+import { AuditAction, ChannelLinkStatus, ChatChannel, MembershipStatus, Prisma, type Role, RoleName, type Shop } from '@prisma/client';
 import {
   BadRequestException,
   ConflictException,
@@ -90,11 +90,20 @@ export class UsersService {
    * A person as this company sees them: their role and home shop HERE (the membership),
    * not their last-used workspace. The response shape is unchanged.
    */
-  private present<U extends { roleId: string; shopId: string | null; role: Role; shop: Shop | null; memberships: Array<{ roleId: string; defaultShopId: string | null; role: Role; defaultShop: Shop | null }> }>(user: U): Omit<U, 'memberships'> {
+  private present<U extends { isActive: boolean; roleId: string; shopId: string | null; role: Role; shop: Shop | null; memberships: Array<{ status: MembershipStatus; roleId: string; defaultShopId: string | null; role: Role; defaultShop: Shop | null }> }>(user: U): Omit<U, 'memberships'> {
     const { memberships, ...rest } = user;
     const membership = memberships[0];
     if (!membership) return rest;
-    return { ...rest, roleId: membership.roleId, role: membership.role, shopId: membership.defaultShopId, shop: membership.defaultShop };
+    // Active here = the account is enabled AND their membership in this company is ACTIVE.
+    return { ...rest, isActive: rest.isActive && membership.status === MembershipStatus.ACTIVE, roleId: membership.roleId, role: membership.role, shopId: membership.defaultShopId, shop: membership.defaultShop };
+  }
+
+  /** Ends the person's sessions working in this company (and older ones from before the active company, when it is their last-used one). */
+  private async endSessionsIn(tx: Prisma.TransactionClient, userId: string, companyId: string, pointerHere: boolean) {
+    await tx.session.updateMany({
+      where: { userId, revokedAt: null, OR: [{ activeCompanyId: companyId }, ...(pointerHere ? [{ activeCompanyId: null }] : [])] },
+      data: { revokedAt: new Date() },
+    });
   }
 
   private isOwner(user: RequestUser) {
@@ -494,6 +503,10 @@ export class UsersService {
 
     const passwordHash = dto.password ? await bcrypt.hash(dto.password, this.bcryptRounds()) : undefined;
     const passwordChangedAt = dto.password ? new Date() : undefined;
+    // The person's last-used workspace (users.shop_id/role_id) moves only with their own
+    // switching: an admin here writes it only when it already points at this company.
+    const account = await this.prisma.user.findUniqueOrThrow({ where: { id }, select: { isActive: true, shop: { select: { companyId: true } } } });
+    const pointerHere = Boolean(actor.companyId) && account.shop?.companyId === actor.companyId;
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const nextUser = await tx.user.update({
@@ -503,21 +516,37 @@ export class UsersService {
           email: dto.email ? dto.email.toLowerCase().trim() : undefined,
           passwordHash,
           passwordChangedAt,
-          roleId: resolvedRoleId,
-          shopId: dto.shopId === null ? null : dto.shopId,
-          isActive: dto.isActive,
+          roleId: pointerHere || !actor.companyId ? resolvedRoleId : undefined,
+          shopId: pointerHere || !actor.companyId ? (dto.shopId === null ? null : dto.shopId) : undefined,
+          // Deactivating is per company (the membership, below); reactivating also re-enables
+          // an account switched off before memberships existed.
+          isActive: actor.companyId ? (dto.isActive === true && !account.isActive ? true : undefined) : dto.isActive,
           failedLoginCount: dto.password ? 0 : undefined,
           lockedUntil: dto.password ? null : undefined,
         },
         include: { role: true, shop: true },
       omit: USER_SECRET_FIELDS,
       });
-      // Role and home shop are per company: write this company's membership.
-      if (actor.companyId && (resolvedRoleId || dto.shopId !== undefined)) {
-        await tx.companyMembership.update({
-          where: { userId_companyId: { userId: id, companyId: actor.companyId } },
-          data: { roleId: resolvedRoleId, defaultShopId: dto.shopId === undefined ? undefined : dto.shopId },
-        });
+      if (actor.companyId) {
+        const membershipKey = { userId_companyId: { userId: id, companyId: actor.companyId } };
+        // Role and home shop are per company: write this company's membership.
+        if (resolvedRoleId || dto.shopId !== undefined) {
+          await tx.companyMembership.update({
+            where: membershipKey,
+            data: { roleId: resolvedRoleId, defaultShopId: dto.shopId === undefined ? undefined : dto.shopId },
+          });
+        }
+        if (dto.isActive === false) {
+          await tx.companyMembership.update({ where: membershipKey, data: { status: MembershipStatus.SUSPENDED } });
+          await this.endSessionsIn(tx, id, actor.companyId, pointerHere);
+        } else if (dto.isActive === true) {
+          const current = await tx.companyMembership.findUniqueOrThrow({ where: membershipKey, select: { status: true } });
+          if (current.status !== MembershipStatus.ACTIVE) {
+            // Coming back takes a seat again.
+            await this.subscriptions.assertUserLimit(actor.companyId, tx);
+            await tx.companyMembership.update({ where: membershipKey, data: { status: MembershipStatus.ACTIVE, removedAt: null } });
+          }
+        }
       }
 
       if (dto.password) {
@@ -579,21 +608,28 @@ export class UsersService {
       }
     }
 
-    await this.prisma.user.update({
-      where: { id },
-      data: { isActive: false, deletedAt: new Date() },
+    const companyId = assertCompanyId(actor);
+    // Removal ends this company's membership and their sessions here. The account, its
+    // sign-in and any other workspaces they belong to are not this company's to remove.
+    const account = await this.prisma.user.findUniqueOrThrow({ where: { id }, select: { shop: { select: { companyId: true } } } });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.companyMembership.update({
+        where: { userId_companyId: { userId: id, companyId } },
+        data: { status: MembershipStatus.REMOVED, removedAt: new Date() },
+      });
+      await this.endSessionsIn(tx, id, companyId, account.shop?.companyId === companyId);
     });
 
     await this.invalidateWhatsAppAuthCache(id);
 
     await this.audit.log({
       userId: actor.id,
-      companyId: assertCompanyId(actor),
+      companyId,
       action: AuditAction.UPDATE,
       entityType: 'USER',
       entityId: existing.id,
-      oldValues: { isActive: existing.isActive, deletedAt: null },
-      newValues: { isActive: false, deletedAt: new Date().toISOString() },
+      oldValues: { membership: existing.isActive ? 'ACTIVE' : 'SUSPENDED' },
+      newValues: { membership: 'REMOVED' },
     });
 
     return { ok: true };

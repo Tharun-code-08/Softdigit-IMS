@@ -52,6 +52,7 @@ const NATIVE_AUTH_ROUTES: Record<string, string> = {
   '/auth/mfa/login/verify': '/auth/mobile/mfa/login/verify',
   '/auth/refresh': '/auth/mobile/refresh',
   '/auth/logout': '/auth/mobile/logout',
+  '/auth/workspaces/switch': '/auth/mobile/workspaces/switch',
 };
 
 export function nativeAuthRoute(url: string | undefined): string | undefined {
@@ -81,7 +82,8 @@ async function rewriteRequest(config: InternalAxiosRequestConfig): Promise<Inter
   config.url = mapped;
   (config as DesktopConfig).__desktopAuth = true;
 
-  if (mapped.startsWith('/auth/mobile/refresh') || mapped.startsWith('/auth/mobile/logout')) {
+  // These need the stored refresh token (switching rotates it, like a refresh).
+  if (mapped.startsWith('/auth/mobile/refresh') || mapped.startsWith('/auth/mobile/logout') || mapped.startsWith('/auth/mobile/workspaces/switch')) {
     const refreshToken = await readStoredRefreshToken();
     if (!refreshToken) {
       if (mapped.startsWith('/auth/mobile/logout')) {

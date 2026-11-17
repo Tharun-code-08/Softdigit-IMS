@@ -154,3 +154,68 @@ describe('UsersService platform admin emails', () => {
     expect(prisma.user.findUnique).not.toHaveBeenCalled();
   });
 });
+
+describe('UsersService per-company suspend and remove (multi-workspace)', () => {
+  const staffRow = (pointerCompany = 'co-1') => ({
+    id: 'staff-1', email: 'staff@example.com', roleId: 'role-sales', shopId: 'shop-1', isActive: true,
+    role: { id: 'role-sales', name: RoleName.SALES }, shop: { id: 'shop-1', companyId: pointerCompany },
+    memberships: [{ status: 'ACTIVE', roleId: 'role-sales', defaultShopId: 'shop-1', role: { id: 'role-sales', name: RoleName.SALES }, defaultShop: { id: 'shop-1' } }],
+  });
+  function harness(row = staffRow(), membershipStatus = 'ACTIVE') {
+    const tx = {
+      user: { update: jest.fn().mockResolvedValue(row), findUniqueOrThrow: jest.fn().mockResolvedValue(row) },
+      companyMembership: { update: jest.fn(), findUniqueOrThrow: jest.fn().mockResolvedValue({ status: membershipStatus }) },
+      session: { updateMany: jest.fn() },
+      trustedMfaDevice: { updateMany: jest.fn() },
+    };
+    const prisma = {
+      user: { findFirst: jest.fn().mockResolvedValue(row), findUniqueOrThrow: jest.fn().mockResolvedValue({ isActive: row.isActive, shop: { companyId: row.shop.companyId } }), count: jest.fn().mockResolvedValue(1), update: jest.fn() },
+      role: { findFirst: jest.fn().mockResolvedValue({ id: 'role-viewer', name: RoleName.VIEWER }), findMany: jest.fn(), findUnique: jest.fn().mockResolvedValue({ id: 'role-viewer', name: RoleName.VIEWER }) },
+      systemSetting: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
+      userChannelLink: { findMany: jest.fn().mockResolvedValue([]) },
+      $transaction: jest.fn(async (work: (t: unknown) => unknown) => work(tx)),
+    } as any;
+    const subscriptions = { assertUserLimit: jest.fn() };
+    const audit = { log: jest.fn(), logTenant: jest.fn() } as any;
+    const service = new UsersService(prisma, { get: jest.fn() } as any, audit, {} as any, subscriptions as any, {} as any, { del: jest.fn() } as any);
+    return { service, prisma, tx, subscriptions, audit };
+  }
+
+  it('removing ends the membership here and their sessions here, never the account', async () => {
+    const { service, prisma, tx } = harness();
+    await service.remove(admin, 'staff-1');
+    expect(tx.companyMembership.update).toHaveBeenCalledWith({ where: { userId_companyId: { userId: 'staff-1', companyId: 'co-1' } }, data: { status: 'REMOVED', removedAt: expect.any(Date) } });
+    expect(tx.session.updateMany).toHaveBeenCalledWith({ where: { userId: 'staff-1', revokedAt: null, OR: [{ activeCompanyId: 'co-1' }, { activeCompanyId: null }] }, data: { revokedAt: expect.any(Date) } });
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('deactivating suspends the membership here and leaves the account enabled', async () => {
+    const { service, tx } = harness();
+    await service.update(admin, 'staff-1', { isActive: false } as any);
+    expect(tx.companyMembership.update).toHaveBeenCalledWith({ where: { userId_companyId: { userId: 'staff-1', companyId: 'co-1' } }, data: { status: 'SUSPENDED' } });
+    expect(tx.user.update.mock.calls[0][0].data.isActive).toBeUndefined();
+    expect(tx.session.updateMany).toHaveBeenCalled();
+  });
+
+  it('reactivating a suspended member takes a seat again', async () => {
+    const { service, tx, subscriptions } = harness(staffRow(), 'SUSPENDED');
+    await service.update(admin, 'staff-1', { isActive: true } as any);
+    expect(subscriptions.assertUserLimit).toHaveBeenCalledWith('co-1', tx);
+    expect(tx.companyMembership.update).toHaveBeenCalledWith({ where: { userId_companyId: { userId: 'staff-1', companyId: 'co-1' } }, data: { status: 'ACTIVE', removedAt: null } });
+  });
+
+  it('changing the role of someone working in another company leaves their last-used workspace alone', async () => {
+    const { service, tx } = harness(staffRow('co-2'));
+    await service.update(admin, 'staff-1', { roleId: RoleName.VIEWER } as any);
+    expect(tx.user.update.mock.calls[0][0].data.roleId).toBeUndefined();
+    expect(tx.user.update.mock.calls[0][0].data.shopId).toBeUndefined();
+    expect(tx.companyMembership.update).toHaveBeenCalledWith({ where: { userId_companyId: { userId: 'staff-1', companyId: 'co-1' } }, data: { roleId: 'role-viewer', defaultShopId: undefined } });
+  });
+
+  it('a suspended member is shown as inactive here', async () => {
+    const row = staffRow();
+    row.memberships[0].status = 'SUSPENDED';
+    const { service } = harness(row);
+    await expect(service.get(admin, 'staff-1')).resolves.toMatchObject({ isActive: false });
+  });
+});
