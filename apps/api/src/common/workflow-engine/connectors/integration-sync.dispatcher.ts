@@ -11,6 +11,7 @@ import { SHOPIFY_ORDERS_ACTION } from '@/common/integrations/shopify/shopify-ord
 import { WOO_INVOICE_ACTION } from '@/common/integrations/woocommerce/woocommerce-invoice-orders';
 import { ZOHO_INVOICE_ACTION } from '@/common/integrations/zoho/zoho-invoices';
 import { RAZORPAY_PAYMENT_LINK_ACTION } from '@/common/integrations/razorpay/razorpay-payment-links';
+import { RAZORPAY_PAYMENTS_ACTION } from '@/common/integrations/razorpay/razorpay-payments';
 import { WOO_ORDERS_ACTION } from '@/common/integrations/woocommerce/woocommerce-orders';
 import { SHOPIFY_INVENTORY_ACTION, SHOPIFY_PRODUCT_ACTION } from './shopify-actions';
 import { WOO_INVENTORY_ACTION, WOO_PRODUCT_ACTION } from './woocommerce-actions';
@@ -138,6 +139,13 @@ const SOURCES: Record<string, Source> = {
       if (!shopId) return { problem: 'its shop is not set' };
       return { actionType: kind === 'WOOCOMMERCE' ? WOO_ORDERS_ACTION : SHOPIFY_ORDERS_ACTION, params: { connection, shopId } };
     },
+    read: async () => NOTHING_CHANGED,
+  },
+  // Captured payments in from Razorpay, against their invoices: one import per run.
+  payment: {
+    noun: 'import(s)',
+    inbound: true,
+    action: (_sync, connection, kind) => (kind === 'RAZORPAY' ? { actionType: RAZORPAY_PAYMENTS_ACTION, params: { connection } } : { problem: `${kind} has no payments to import` }),
     read: async () => NOTHING_CHANGED,
   },
 };

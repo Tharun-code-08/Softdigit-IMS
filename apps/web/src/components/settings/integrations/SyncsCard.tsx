@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { integrationKeys, integrationsApi, SYNC_ENTITIES, takesSyncs, type Connection, type Sync, type SyncEntity, type ZohoTax } from '@/api/integrations';
+import { INBOUND_SYNC_ENTITIES, integrationKeys, integrationsApi, SYNC_ENTITIES, takesSyncs, type Connection, type Sync, type SyncEntity, type ZohoTax } from '@/api/integrations';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -452,7 +452,7 @@ export function SyncsCard({ canChange, connections }: { canChange: boolean; conn
                   <TableCell>
                     <div className="font-medium">{s.name}</div>
                     <div className="text-xs text-muted-foreground">
-                      to {s.connection}, every {s.intervalMinutes} min
+                      {INBOUND_SYNC_ENTITIES.includes(s.entity as SyncEntity) ? 'from' : 'to'} {s.connection}, every {s.intervalMinutes} min
                     </div>
                   </TableCell>
                   <TableCell>
@@ -482,7 +482,7 @@ export function SyncsCard({ canChange, connections }: { canChange: boolean; conn
                           <PlayCircle className="h-4 w-4" />
                           Run now
                         </Button>
-                        {s.entity !== 'order' && (
+                        {!INBOUND_SYNC_ENTITIES.includes(s.entity as SyncEntity) && (
                           <Button
                             size="sm"
                             variant="ghost"

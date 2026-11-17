@@ -23,9 +23,9 @@ export const SYNC_ENTITIES: Readonly<Record<string, readonly SyncEntity[]>> = {
   SHOPIFY: ['product', 'stock', 'order', 'invoice'],
   WOOCOMMERCE: ['product', 'stock', 'order', 'invoice'],
   ZOHO_BOOKS: ['invoice'],
-  RAZORPAY: ['invoice'],
+  RAZORPAY: ['invoice', 'payment'],
 };
-export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order';
+export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order' | 'payment';
 
 /**
  * A stock sync's options: whose stock it sends, and for Shopify the location it goes to (a

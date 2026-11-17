@@ -136,8 +136,9 @@ A sync pushes the company's changed records to a connection on a schedule. It us
   | WOOCOMMERCE | `invoice` | changed invoices | `woocommerce.invoice.sync`, as WooCommerce orders |
   | ZOHO_BOOKS | `invoice` | changed invoices, of `options.shopIds` when given | `zoho.invoice.sync`, as Zoho Books invoices, with `options.taxes` |
   | RAZORPAY | `invoice` | changed invoices | `razorpay.payment-link.sync`, as payment links, with `options.notifySms`, `notifyEmail`, `expireDays` |
+  | RAZORPAY | `payment` | captured payments (inbound) | `razorpay.payments.import`, as payment receipts against their invoices |
 
-  A Shopify stock sync takes `options { shopId, locationId }`; a WooCommerce stock sync and an order sync take `options { shopId }`; a Zoho Books invoice sync takes `options { taxes, shopIds? }`, its tax map and its shops; a Razorpay invoice sync takes `options { notifySms?, notifyEmail?, expireDays? }`; no other sync takes options. A WooCommerce store keeps one stock count per product, so it takes one stock sync (a second is 400 `BAD_SYNC`). A Shopify or WooCommerce sync takes no `path` or `body` (400 `BAD_SYNC`).
+  A Shopify stock sync takes `options { shopId, locationId }`; a WooCommerce stock sync and an order sync take `options { shopId }`; a Zoho Books invoice sync takes `options { taxes, shopIds? }`, its tax map and its shops; a Razorpay invoice sync takes `options { notifySms?, notifyEmail?, expireDays? }`; no other sync takes options (a Razorpay payment sync takes none). A WooCommerce store keeps one stock count per product, so it takes one stock sync (a second is 400 `BAD_SYNC`). A Shopify or WooCommerce sync takes no `path` or `body` (400 `BAD_SYNC`).
 - `PATCH /integrations/syncs/:name` changes one; `DELETE /integrations/syncs/:name` removes it.
 - `POST /integrations/syncs/:name/reset { from: 'all' | 'now' | <ISO time> }` moves where the next run starts.
 - `POST /integrations/syncs/:name/run` makes it due now.
@@ -472,6 +473,18 @@ An invoice sync on a Razorpay connection (`razorpay.payment-link.sync`) gives ea
 - **Not sent:** drafts, invoices in a currency other than INR, and balances under ₹1. Partial payments of one link are off: a link asks for its whole amount.
 - The link (`integration_links`, entity `razorpay:payment-link`) keeps the link's id, its reference, amount, status and short URL, which the sync's execution history also shows.
 
+### Razorpay syncs: payments in
+
+A payment sync on a Razorpay connection (`razorpay.payments.import`, inbound) records captured payments as payment receipts against their invoices, through the same payment rules as a receipt entered by hand (the plan, the open balance, the ledger voucher, the audit trail):
+
+- **Which payments.** Payments through the invoice sync's own links are read off each link that is open or paid and not yet recorded, so they always match their invoice. Any other payment is recorded only when its notes name one of the company's invoices (`notes.invoice_id`, as a checkout integration can set it). The rest are listed by id in the run's detail, for a person to record; nothing is guessed.
+- **Exactly once.** Each payment is recorded with the idempotency key `razorpay-payment:{id}` and linked to its receipt (`integration_links`, entity `razorpay:payment`), so a retry, an overlapping window or two runs at once never record it twice.
+- **Never more than is owed.** A payment over the invoice's open balance (net of credit notes) records the balance and says how much was over; one for an invoice already settled, or voided, is not recorded and is reported for a refund or a hand entry. Invoices and payments in a currency other than INR are reported, not recorded.
+- **The receipt** is dated the day the payment was made, in India; its method is `Razorpay` (booked to the mode of payment of that name when the company has one, else to the bank) and its reference the Razorpay payment id. It is made as the user who created the sync.
+- **The window.** Each run reads payments from a day before its cursor (a payment captured a while after it was made is still seen) up to a minute ago, then moves the cursor there. Its first run with `startFrom: "all"` reads 30 days back. A window with more than 1,000 payments is read on at once by the next run.
+- **Failures.** A conflict with another payment on the invoice at the same moment, or Razorpay or the database failing, retries the run with its cursor where it was. A payment the payment rules refuse (the plan, a validation) is reported, and a link's payment is looked at again on the next run.
+- **Not imported:** refunds. A receipt is the payment's full amount: Razorpay takes its fees from the settlement to the bank, not from the payment.
+
 ### Email from a workflow: `smtp.send`
 
 A workflow step that sends a plain-text email through an SMTP connection, to addresses the workflow's author chose: the accounts team, the owner, a shared inbox.
@@ -541,5 +554,6 @@ A workflow step that sends a plain-text email through an SMTP connection, to add
 | `zoho.invoice.sync` (v1) | Sends an invoice to Zoho Books under its number, with its contact, items and GST, then records its payments or voids it (an invoice sync) | `connection`, `taxes` |
 | `smtp.send` (v1) | Sends a plain-text email through the company's own mail server, to addresses the workflow names | `connection`, `to`, `subject`, `text` |
 | `razorpay.payment-link.sync` (v1) | Makes a Razorpay payment link for an invoice's balance, then cancels or replaces it as the invoice changes (an invoice sync) | `connection` |
+| `razorpay.payments.import` (v1) | Records captured Razorpay payments as payment receipts against their invoices (a payment sync) | `connection` |
 
 Email and WhatsApp messages to customers are sent by the customer dispatch pipeline (`notify.customer`), not as connectors: it checks consent and the send window, and sends from the company's sender email. `smtp.send` is for the company's own people and systems. Razorpay is also the platform's own billing provider; that is separate from a tenant's Razorpay connection, which uses the company's own key. Adapters for tenant-owned WhatsApp accounts are future connectors under these same rules.
