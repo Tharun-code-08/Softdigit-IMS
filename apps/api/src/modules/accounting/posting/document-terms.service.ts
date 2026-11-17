@@ -93,7 +93,7 @@ export class DocumentTermsService {
     const after = owed.add(input.amount);
     if (after.lte(customer.creditLimit)) return { overridden: false };
     if (input.override) {
-      if (!holdsPermission(input.user.permissions ?? [], 'accounting:approve')) throw new ConflictException('Only someone with accounting:approve can go over a credit limit');
+      if (!holdsPermission(input.user.permissions ?? [], 'accounting:approve')) throw new ConflictException('Only a credit controller (the accounting:approve permission) can go over a credit limit');
       return { overridden: true };
     }
     throw new ConflictException(

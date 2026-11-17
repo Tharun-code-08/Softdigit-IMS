@@ -2667,6 +2667,9 @@ enum AlertType {
 
   // Receivables
   INVOICE_OVERDUE
+
+  // Accounting close (B1.4): last month's periods are still open; lock them.
+  PERIOD_LOCK_REMINDER
 }
 
 model Customer {

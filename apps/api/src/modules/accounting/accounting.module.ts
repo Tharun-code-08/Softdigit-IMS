@@ -37,6 +37,7 @@ import { AccountingOpeningInvoicesController } from './opening/opening-invoices.
 import { OpeningInvoicesService } from './opening/opening-invoices.service';
 import { LedgerHealthController } from './health/ledger-health.controller';
 import { LEDGER_HEALTH_QUEUE, LedgerHealthProcessor, LedgerHealthScheduler } from './health/ledger-health.jobs';
+import { PERIOD_LOCK_REMINDER_QUEUE, PeriodLockReminderProcessor, PeriodLockReminderScheduler } from './periods/period-lock-reminder.jobs';
 import { LedgerHealthService } from './health/ledger-health.service';
 import { PaymentEntriesController } from './payment-entries/payment-entries.controller';
 import { PaymentEntryApprovalHandler } from './payment-entries/payment-entry-approval.handler';
@@ -113,6 +114,7 @@ import { YearEndService } from './periods/year-end.service';
     AccountingPostingModule,
     GspModule,
     BullModule.registerQueue({ name: LEDGER_HEALTH_QUEUE }),
+    BullModule.registerQueue({ name: PERIOD_LOCK_REMINDER_QUEUE }),
     BullModule.registerQueue({ name: EINVOICE_QUEUE }),
     BullModule.registerQueue({ name: BANK_AUTO_MATCH_QUEUE }),
     BullModule.registerQueue({ name: DEFERRED_RECOGNITION_QUEUE }),
@@ -200,6 +202,8 @@ import { YearEndService } from './periods/year-end.service';
     LedgerHealthService,
     LedgerHealthScheduler,
     LedgerHealthProcessor,
+    PeriodLockReminderScheduler,
+    PeriodLockReminderProcessor,
     AccountingStatusService,
     AccountingSetupService,
     AccountingReadinessService,
