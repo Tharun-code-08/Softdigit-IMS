@@ -30,6 +30,7 @@ import {
   buildRejectAudit,
   buildEscalateAudit,
 } from '../../../common/state-machines/approval-audit';
+import { memberOf } from '../../../common/auth/company-members';
 
 /** Public-safe user fields for embedding in approval responses (never the full row). */
 const USER_SUMMARY_SELECT = { id: true, name: true, email: true } satisfies Prisma.UserSelect;
@@ -545,7 +546,7 @@ export class ApprovalService {
   /** Look up a user only if they belong to the given organisation. */
   private findCompanyUser(userId: string, companyId: string) {
     return this.prisma.user.findFirst({
-      where: { id: userId, shop: { companyId } },
+      where: { id: userId, ...memberOf(companyId) },
       select: { id: true },
     });
   }

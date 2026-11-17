@@ -159,7 +159,10 @@ export class BackupService {
       include: { role: true, shop: { select: { companyId: true } } },
     });
     if (!user?.shop?.companyId) throw new ForbiddenException('Organisation context is required');
-    if (user.role.name !== RoleName.OWNER && user.role.name !== RoleName.ADMIN) {
+    // Their role in that company (membership), not wherever else they work.
+    const membership = await this.prisma.companyMembership.findUnique({ where: { userId_companyId: { userId: user.id, companyId: user.shop.companyId } }, include: { role: true } });
+    const role = membership?.status === 'ACTIVE' ? membership.role.name : null;
+    if (role !== RoleName.OWNER && role !== RoleName.ADMIN) {
       throw new ForbiddenException('Only organisation admins can connect Google Drive');
     }
     await this.subscriptions.assertFeature(user.shop.companyId, 'backups');

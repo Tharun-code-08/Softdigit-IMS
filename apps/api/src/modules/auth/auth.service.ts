@@ -9,7 +9,8 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
-import { AuditAction, OnboardingStage, RoleName } from '@prisma/client';
+import { AuditAction, MembershipStatus, OnboardingStage, RoleName } from '@prisma/client';
+import { memberOf, roleInCompany } from '../../common/auth/company-members';
 import { mfaRecommendedFor, mfaRequiredFor, securityStageUpdateFor, type SignInMethod } from '../../common/auth/onboarding-stage';
 import {
   IDLE_TIMEOUT_KEY,
@@ -201,7 +202,7 @@ export class AuthService {
         activeCompanyId,
       },
     });
-    await this.enforceSessionLimit(userId, session.id);
+    await this.enforceSessionLimit(userId, session.id, activeCompanyId);
     const refreshToken = await this.jwt.signAsync(
       { sub: userId, sid: session.id, refreshId } satisfies RefreshPayload,
       {
@@ -399,7 +400,9 @@ export class AuthService {
     }
     await this.applySecurityPolicy(user, session.authMethod === 'google' ? 'google' : 'password');
 
-    const policy = await this.sessionPolicy(user.shop?.companyId ?? null);
+    // The session's active company; sessions from before it existed use the last-used one.
+    const activeCompanyId = session.activeCompanyId ?? user.shop?.companyId ?? null;
+    const policy = await this.sessionPolicy(activeCompanyId);
     const idleFor = inactiveMs(session.lastSeenAt, ctx.idleMs);
     if (policy.idleTimeoutHours > 0 && idleFor > policy.idleTimeoutHours * 3600_000) {
       await this.prisma.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
@@ -418,7 +421,7 @@ export class AuthService {
         lastSeenAt: new Date(Date.now() - (ctx.idleMs ?? 0)),
         ip: ctx.ip ?? session.ip,
         userAgent: ctx.userAgent?.slice(0, 512) ?? session.userAgent,
-        activeCompanyId: user.shop?.companyId ?? null,
+        activeCompanyId,
       },
     });
     if (rotated.count === 0) {
@@ -436,8 +439,7 @@ export class AuthService {
       email: user.email,
       roleName: String(user.role.name),
       passwordChangedAt: user.passwordChangedAt,
-      // Slice 4a: the active company is the last-used one; switching arrives in 4c.
-      companyId: user.shop?.companyId ?? null,
+      companyId: activeCompanyId,
     });
     const newRefreshToken = await this.jwt.signAsync(
       { sub: user.id, sid: session.id, refreshId: newRefreshId } satisfies RefreshPayload,
@@ -499,17 +501,18 @@ export class AuthService {
   }
 
   /**
-   * Revokes one session. Your own always; another person's only as an org admin
-   * of the same company (sessions carry no company, so it is checked through the user).
+   * Revokes one session. Your own always; another person's only as an org admin of
+   * the company that session works in (its active company).
    */
   async revokeSession(actor: { id: string; companyId: string | null; isAdmin: boolean }, sessionId: string) {
     const session = await this.prisma.session.findUnique({
       where: { id: sessionId },
-      select: { userId: true, user: { select: { shop: { select: { companyId: true } } } } },
+      select: { userId: true, activeCompanyId: true, user: { select: { shop: { select: { companyId: true } } } } },
     });
     if (!session) throw new NotFoundException('Session not found');
     if (session.userId !== actor.id) {
-      const sameCompany = Boolean(actor.companyId) && session.user.shop?.companyId === actor.companyId;
+      const sessionCompany = session.activeCompanyId ?? session.user.shop?.companyId ?? null;
+      const sameCompany = Boolean(actor.companyId) && sessionCompany === actor.companyId;
       // Another company's session answers as not found, so its id cannot be probed.
       if (!sameCompany) throw new NotFoundException('Session not found');
       if (!actor.isAdmin) throw new ForbiddenException('Cannot revoke another user session');
@@ -521,17 +524,20 @@ export class AuthService {
     return { ok: true };
   }
 
-  /** Revokes every session of a user in the admin's own company. */
+  /**
+   * Revokes a member's sessions in the admin's own company: those working in it. Their
+   * sessions in other companies they belong to are not this admin's to end.
+   */
   async revokeAllForUser(userId: string, companyId: string | null) {
-    const target = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { shop: { select: { companyId: true } } },
-    });
-    if (!target || !companyId || target.shop?.companyId !== companyId) {
+    const target = companyId
+      ? await this.prisma.user.findFirst({ where: { id: userId, ...memberOf(companyId, { statuses: [MembershipStatus.ACTIVE, MembershipStatus.SUSPENDED] }) }, select: { shop: { select: { companyId: true } } } })
+      : null;
+    if (!target || !companyId) {
       throw new NotFoundException('User not found');
     }
+    const legacy = target.shop?.companyId === companyId; // sessions from before the active company existed
     const result = await this.prisma.session.updateMany({
-      where: { userId, revokedAt: null },
+      where: { userId, revokedAt: null, OR: [{ activeCompanyId: companyId }, ...(legacy ? [{ activeCompanyId: null }] : [])] },
       data: { revokedAt: new Date() },
     });
     return { revoked: result.count };
@@ -568,9 +574,9 @@ export class AuthService {
   }
 
   /** With a session limit set, signs out the person's least recently used sessions beyond it. */
-  private async enforceSessionLimit(userId: string, keepId: string) {
-    const owner = await this.prisma.user.findUnique({ where: { id: userId }, select: { shop: { select: { companyId: true } } } });
-    const { maxSessionsPerUser } = await this.sessionPolicy(owner?.shop?.companyId ?? null);
+  private async enforceSessionLimit(userId: string, keepId: string, companyId: string | null) {
+    // The limit of the company the new session works in.
+    const { maxSessionsPerUser } = await this.sessionPolicy(companyId);
     if (maxSessionsPerUser <= 0) return;
     const active = await this.prisma.session.findMany({
       where: { userId, revokedAt: null, id: { not: keepId } },
@@ -612,7 +618,7 @@ export class AuthService {
 
   async securityOverview(companyId: string) {
     const users = await this.prisma.user.findMany({
-      where: { isActive: true, shop: { companyId } },
+      where: { isActive: true, ...memberOf(companyId) },
       orderBy: { name: 'asc' },
       select: {
         id: true,
@@ -621,8 +627,10 @@ export class AuthService {
         mfaEnabled: true,
         lastLoginAt: true,
         role: { select: { name: true } },
+        memberships: { where: { companyId }, select: { role: { select: { name: true } } }, take: 1 },
+        // Sessions working in this company (and older ones from before the active company).
         sessions: {
-          where: { revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+          where: { revokedAt: null, AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }, { OR: [{ activeCompanyId: companyId }, { activeCompanyId: null }] }] },
           orderBy: { lastSeenAt: 'desc' },
           select: { id: true, ip: true, userAgent: true, createdAt: true, lastSeenAt: true, expiresAt: true },
         },
@@ -636,9 +644,9 @@ export class AuthService {
         id: u.id,
         name: u.name,
         email: u.email,
-        role: u.role.name,
+        role: roleInCompany(u).name,
         mfaEnabled: u.mfaEnabled,
-        mfaRequired: mfaRequiredFor(u.role.name),
+        mfaRequired: mfaRequiredFor(roleInCompany(u).name),
         lastLoginAt: u.lastLoginAt,
         sessions: u.sessions,
       })),

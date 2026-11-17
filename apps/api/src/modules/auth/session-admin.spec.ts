@@ -54,6 +54,14 @@ describe('revokeSession', () => {
     await expect(svc.revokeSession({ id: 'me', companyId: 'co-1', isAdmin: false }, 's1')).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('judges a session by the company it works in, not the person’s last-used one', async () => {
+    const update = jest.fn();
+    // The person's last-used shop is in co-2, but this session works in co-1.
+    const svc = service({ session: { findUnique: jest.fn().mockResolvedValue({ userId: 'other', activeCompanyId: 'co-1', user: { shop: { companyId: 'co-2' } } }), update } });
+    await expect(svc.revokeSession({ id: 'me', companyId: 'co-1', isAdmin: true }, 's1')).resolves.toEqual({ ok: true });
+    await expect(svc.revokeSession({ id: 'me', companyId: 'co-2', isAdmin: true }, 's1')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it("answers not found for another company's session, even to an admin", async () => {
     const update = jest.fn();
     const svc = service({ session: { findUnique: jest.fn().mockResolvedValue(session('other', 'co-2')), update } });
@@ -63,21 +71,31 @@ describe('revokeSession', () => {
 });
 
 describe('revokeAllForUser', () => {
-  it('only revokes users of the same company', async () => {
+  it('only revokes members of the same company', async () => {
     const updateMany = jest.fn().mockResolvedValue({ count: 2 });
-    const findUnique = jest.fn().mockResolvedValue({ shop: { companyId: 'co-2' } });
-    const svc = service({ user: { findUnique }, session: { updateMany } });
+    const findFirst = jest.fn().mockResolvedValue(null); // not a member of co-1
+    const svc = service({ user: { findFirst }, session: { updateMany } });
     await expect(svc.revokeAllForUser('u2', 'co-1')).rejects.toBeInstanceOf(NotFoundException);
     expect(updateMany).not.toHaveBeenCalled();
-    findUnique.mockResolvedValue({ shop: { companyId: 'co-1' } });
+    findFirst.mockResolvedValue({ shop: { companyId: 'co-1' } });
     await expect(svc.revokeAllForUser('u2', 'co-1')).resolves.toEqual({ revoked: 2 });
+    expect(findFirst.mock.calls[0][0].where).toEqual(expect.objectContaining({ id: 'u2', memberships: { some: expect.objectContaining({ companyId: 'co-1' }) } }));
+  });
+
+  it("ends only the sessions working in the admin's company", async () => {
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    // A member of co-1 whose last-used workspace is co-2: their co-2 sessions are not this admin's.
+    const svc = service({ user: { findFirst: jest.fn().mockResolvedValue({ shop: { companyId: 'co-2' } }) }, session: { updateMany } });
+    await svc.revokeAllForUser('u2', 'co-1');
+    expect(updateMany).toHaveBeenCalledWith({ where: { userId: 'u2', revokedAt: null, OR: [{ activeCompanyId: 'co-1' }] }, data: { revokedAt: expect.any(Date) } });
   });
 });
 
 describe('securityOverview', () => {
   it("lists the company's active users with two-step status and live sessions", async () => {
     const findMany = jest.fn().mockResolvedValue([
-      { id: 'u1', name: 'Asha', email: 'a@x.in', mfaEnabled: false, lastLoginAt: null, role: { name: RoleName.ACCOUNTANT }, sessions: [{ id: 's1' }] },
+      // Last-used role VIEWER elsewhere; ACCOUNTANT in co-1 (their membership here).
+      { id: 'u1', name: 'Asha', email: 'a@x.in', mfaEnabled: false, lastLoginAt: null, role: { name: RoleName.VIEWER }, memberships: [{ role: { name: RoleName.ACCOUNTANT } }], sessions: [{ id: 's1' }] },
     ]);
     const svc = service({
       user: { findMany },
@@ -88,7 +106,7 @@ describe('securityOverview', () => {
     const result = await svc.securityOverview('co-1');
     expect(result.policy).toEqual({ idleTimeoutHours: 12, maxSessionsPerUser: 0 });
     expect(result.soleOperator).toBeNull();
-    expect(findMany.mock.calls[0][0].where).toEqual({ isActive: true, shop: { companyId: 'co-1' } });
+    expect(findMany.mock.calls[0][0].where).toEqual({ isActive: true, memberships: { some: { companyId: 'co-1', status: 'ACTIVE' } } });
     expect(result.users[0]).toMatchObject({ role: RoleName.ACCOUNTANT, mfaEnabled: false, mfaRequired: true, sessions: [{ id: 's1' }] });
   });
 });
@@ -115,21 +133,19 @@ describe('session limit', () => {
   it("signs out the person's least recently used sessions beyond the limit", async () => {
     const updateMany = jest.fn();
     const svc = service({
-      user: { findUnique: jest.fn().mockResolvedValue({ shop: { companyId: 'co-1' } }) },
       companySetting: { findMany: jest.fn().mockResolvedValue([{ key: 'security.maxSessionsPerUser', value: '2' }]) },
       session: { findMany: jest.fn().mockResolvedValue([{ id: 'newer' }, { id: 'older' }, { id: 'oldest' }]), updateMany },
     });
-    await (svc as unknown as { enforceSessionLimit: (u: string, k: string) => Promise<void> }).enforceSessionLimit('u1', 'just-made');
+    await (svc as unknown as { enforceSessionLimit: (u: string, k: string, c: string) => Promise<void> }).enforceSessionLimit('u1', 'just-made', 'co-1');
     expect(updateMany).toHaveBeenCalledWith({ where: { id: { in: ['older', 'oldest'] } }, data: { revokedAt: expect.any(Date) } });
   });
   it('does nothing with no limit', async () => {
     const findMany = jest.fn();
     const svc = service({
-      user: { findUnique: jest.fn().mockResolvedValue({ shop: { companyId: 'co-1' } }) },
       companySetting: { findMany: jest.fn().mockResolvedValue([]) },
       session: { findMany },
     });
-    await (svc as unknown as { enforceSessionLimit: (u: string, k: string) => Promise<void> }).enforceSessionLimit('u1', 'just-made');
+    await (svc as unknown as { enforceSessionLimit: (u: string, k: string, c: string) => Promise<void> }).enforceSessionLimit('u1', 'just-made', 'co-1');
     expect(findMany).not.toHaveBeenCalled();
   });
 });

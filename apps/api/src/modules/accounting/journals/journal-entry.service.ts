@@ -20,6 +20,7 @@ import { BudgetControlService } from '../budgets/budget-control.service';
 import { assertBooksSetUp, assertCanApprove } from '../core/books-guards';
 import { LedgerPostingService, type NormalisedLine, type PostLine, toLedgerHttpError } from '../ledger/ledger-posting.service';
 import type { CancelJournalEntryDto, ListJournalEntriesDto, SaveJournalEntryDto, SubmitJournalEntryDto } from './dto/journal-entry.dto';
+import { memberOf, roleInCompany } from '../../../common/auth/company-members';
 
 const withItems = { items: { orderBy: { lineNo: 'asc' } } } satisfies Prisma.JournalEntryInclude;
 export type JournalEntryWithItems = Prisma.JournalEntryGetPayload<{ include: typeof withItems }>;
@@ -61,19 +62,21 @@ export class JournalEntryService {
   /** Active users of the company who may approve journal entries (accounting:approve), other than `excludeUserId`. */
   async approvers(companyId: string, excludeUserId: string): Promise<{ id: string; name: string; email: string; role: string }[]> {
     const users = await this.prisma.user.findMany({
-      where: { isActive: true, deletedAt: null, shop: { companyId }, NOT: { id: excludeUserId } },
-      select: { id: true, name: true, email: true, role: true },
+      where: { isActive: true, deletedAt: null, ...memberOf(companyId), NOT: { id: excludeUserId } },
+      select: { id: true, name: true, email: true, role: true, memberships: { where: { companyId }, select: { role: true }, take: 1 } },
       orderBy: { name: 'asc' },
     });
     const allowed: { id: string; name: string; email: string; role: string }[] = [];
     const byRole = new Map<string, boolean>();
     for (const user of users) {
-      let may = byRole.get(user.role.name);
+      // The role they hold in THIS company (their membership), not their last-used one.
+      const role = roleInCompany(user);
+      let may = byRole.get(role.name);
       if (may === undefined) {
-        may = holdsPermission(await resolveRolePermissions(this.prisma as never, companyId, user.role), 'accounting:approve');
-        byRole.set(user.role.name, may);
+        may = holdsPermission(await resolveRolePermissions(this.prisma as never, companyId, role), 'accounting:approve');
+        byRole.set(role.name, may);
       }
-      if (may) allowed.push({ id: user.id, name: user.name, email: user.email, role: user.role.name });
+      if (may) allowed.push({ id: user.id, name: user.name, email: user.email, role: role.name });
     }
     return allowed;
   }

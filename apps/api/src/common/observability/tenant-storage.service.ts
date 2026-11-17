@@ -9,6 +9,7 @@ import { AuditService } from '../../modules/audit/audit.service';
 import { RequestContextStore } from '../context/request-context';
 import { quotaDecision } from './usage-policy';
 import { isAbsolute, resolve } from 'node:path';
+import { memberOf } from '../../common/auth/company-members';
 
 export type StorageKind = 'assets' | `assets_${string}` | 'uploads' | `uploads_${string}` | 'exports' | `exports_${string}` | 'backups' | `backups_${string}`;
 const epoch = new Date(0);
@@ -152,7 +153,7 @@ export class TenantStorageService {
       const id = owner?.slice(0, 36);
       if (uuid.test(id ?? '')) authorized = category === 'products'
         ? !!await this.prisma.product.findFirst({ where: { id, companyId }, select: { id: true } })
-        : !!await this.prisma.user.findFirst({ where: { id, shop: { companyId } }, select: { id: true } });
+        : !!await this.prisma.user.findFirst({ where: { id, ...memberOf(companyId) }, select: { id: true } });
     }
     if (!authorized) throw new ForbiddenException('Storage object is outside the verified tenant namespace');
   }

@@ -1,4 +1,4 @@
-import { AuditAction, ChannelLinkStatus, ChatChannel, RoleName } from '@prisma/client';
+import { AuditAction, ChannelLinkStatus, ChatChannel, type Role, RoleName, type Shop } from '@prisma/client';
 import {
   BadRequestException,
   ConflictException,
@@ -34,6 +34,9 @@ import { InviteUserDto } from './dto/invite-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { userInviteDefaults } from '../email-notifications/email-notifications.outbound';
+import { memberOf } from '../../common/auth/company-members';
+
+const NO_COMPANY = '00000000-0000-0000-0000-000000000000';
 
 /** Credential columns that must never leave the API. */
 const USER_SECRET_FIELDS = {
@@ -75,6 +78,23 @@ export class UsersService {
   private bcryptRounds() {
     const value = Number(this.config.get('BCRYPT_ROUNDS') ?? 12);
     return Number.isFinite(value) && value >= 10 && value <= 14 ? value : 12;
+  }
+
+  /** Include the user's membership in this company, with its role and home shop. */
+  private withMembership(companyId: string | null) {
+    // No company: match nothing, so the person is shown as stored.
+    return { memberships: { where: { companyId: companyId ?? NO_COMPANY }, include: { role: true, defaultShop: true }, take: 1 } } as const;
+  }
+
+  /**
+   * A person as this company sees them: their role and home shop HERE (the membership),
+   * not their last-used workspace. The response shape is unchanged.
+   */
+  private present<U extends { roleId: string; shopId: string | null; role: Role; shop: Shop | null; memberships: Array<{ roleId: string; defaultShopId: string | null; role: Role; defaultShop: Shop | null }> }>(user: U): Omit<U, 'memberships'> {
+    const { memberships, ...rest } = user;
+    const membership = memberships[0];
+    if (!membership) return rest;
+    return { ...rest, roleId: membership.roleId, role: membership.role, shopId: membership.defaultShopId, shop: membership.defaultShop };
   }
 
   private isOwner(user: RequestUser) {
@@ -223,12 +243,13 @@ export class UsersService {
   }
 
   async list(actor: RequestUser) {
-    return this.prisma.user.findMany({
+    const users = await this.prisma.user.findMany({
       where: userListWhere(actor),
       orderBy: { createdAt: 'desc' },
-      include: { role: true, shop: true },
+      include: { role: true, shop: true, ...this.withMembership(actor.companyId) },
       omit: USER_SECRET_FIELDS,
     });
+    return users.map((user) => this.present(user));
   }
 
   async create(actor: RequestUser, dto: CreateUserDto) {
@@ -256,7 +277,7 @@ export class UsersService {
     // Check the plan limit and create in one transaction, so concurrent creates can't both pass.
     const created = await this.prisma.$transaction(async (tx) => {
       if (companyId) await this.subscriptions.assertUserLimit(companyId, tx);
-      return tx.user.create({
+      const user = await tx.user.create({
         data: {
           name: dto.name.trim(),
           email: dto.email.toLowerCase().trim(),
@@ -268,6 +289,14 @@ export class UsersService {
         include: { role: true, shop: true },
         omit: USER_SECRET_FIELDS,
       });
+      if (companyId) {
+        await tx.companyMembership.upsert({
+          where: { userId_companyId: { userId: user.id, companyId } },
+          create: { userId: user.id, companyId, roleId, defaultShopId: dto.shopId ?? null, invitedById: actor.id },
+          update: {},
+        });
+      }
+      return user;
     });
 
     await this.audit.log({
@@ -400,12 +429,13 @@ export class UsersService {
   }
 
   async get(actor: RequestUser, id: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id },
-      include: { role: true, shop: true },
+    const found = await this.prisma.user.findFirst({
+      where: { id, ...userListWhere(actor) },
+      include: { role: true, shop: true, ...this.withMembership(actor.companyId) },
       omit: USER_SECRET_FIELDS,
     });
-    if (!user) throw new NotFoundException('User not found');
+    if (!found) throw new NotFoundException('User not found');
+    const user = this.present(found);
     this.assertCanManageShop(actor, user.shopId);
     return user;
   }
@@ -418,19 +448,14 @@ export class UsersService {
   }
 
   /** Refuses a change that would leave the company without an active Owner. */
-  private async assertNotLastOwner(target: { id: string; role: { name: RoleName }; shopId: string | null }) {
-    if (target.role.name !== RoleName.OWNER) return;
-    const companyId = target.shopId
-      ? (await this.prisma.shop.findUnique({ where: { id: target.shopId }, select: { companyId: true } }))?.companyId
-      : null;
-    if (!companyId) return;
+  private async assertNotLastOwner(companyId: string | null, target: { id: string; role: { name: RoleName } }) {
+    if (target.role.name !== RoleName.OWNER || !companyId) return;
     const others = await this.prisma.user.count({
       where: {
         id: { not: target.id },
         isActive: true,
         deletedAt: null,
-        role: { name: RoleName.OWNER },
-        shop: { companyId },
+        ...memberOf(companyId, { roles: [RoleName.OWNER] }),
       },
     });
     if (others === 0) {
@@ -457,7 +482,7 @@ export class UsersService {
       await this.assertRoleAssignable(actor, resolvedRoleId);
     }
     if ((resolvedRoleId && resolvedRoleId !== existing.roleId) || dto.isActive === false) {
-      await this.assertNotLastOwner(existing);
+      await this.assertNotLastOwner(actor.companyId, existing);
     }
 
     if (dto.email) {
@@ -487,6 +512,13 @@ export class UsersService {
         include: { role: true, shop: true },
       omit: USER_SECRET_FIELDS,
       });
+      // Role and home shop are per company: write this company's membership.
+      if (actor.companyId && (resolvedRoleId || dto.shopId !== undefined)) {
+        await tx.companyMembership.update({
+          where: { userId_companyId: { userId: id, companyId: actor.companyId } },
+          data: { roleId: resolvedRoleId, defaultShopId: dto.shopId === undefined ? undefined : dto.shopId },
+        });
+      }
 
       if (dto.password) {
         await tx.session.updateMany({
@@ -499,7 +531,11 @@ export class UsersService {
         });
       }
 
-      return nextUser;
+      return this.present(await tx.user.findUniqueOrThrow({
+        where: { id: nextUser.id },
+        include: { role: true, shop: true, ...this.withMembership(actor.companyId) },
+        omit: USER_SECRET_FIELDS,
+      }));
     });
 
     if (updated.roleId !== existing.roleId || updated.isActive !== existing.isActive) {
@@ -536,7 +572,7 @@ export class UsersService {
       throw new BadRequestException('You cannot disable your own account');
     }
     this.assertCanManageTarget(actor, existing);
-    await this.assertNotLastOwner(existing);
+    await this.assertNotLastOwner(actor.companyId, existing);
     if (actor.tenantShopIds && actor.tenantShopIds.length > 0) {
       if (!existing.shopId || !actor.tenantShopIds.includes(existing.shopId)) {
         throw new ForbiddenException('User is outside your organisation');

@@ -9,6 +9,7 @@ import { removeStaleJobSchedulers } from '../../../common/queue/job-schedulers';
 import { runJobAsCompany } from '../../../common/tenant/job-tenant';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { memberOf, roleInCompany } from '../../../common/auth/company-members';
 
 export const PERIOD_LOCK_REMINDER_QUEUE = 'period-lock-reminder';
 export const PERIOD_LOCK_REMINDER_JOB_ID = 'period-lock-reminder-monthly';
@@ -113,16 +114,18 @@ export class PeriodLockReminderProcessor extends WorkerHost {
     if (!open.length) return 0;
     const latest = open[open.length - 1];
     const users = await this.prisma.user.findMany({
-      where: { isActive: true, deletedAt: null, shop: { companyId } },
-      select: { id: true, role: true },
+      where: { isActive: true, deletedAt: null, ...memberOf(companyId) },
+      select: { id: true, role: true, memberships: { where: { companyId }, select: { role: true }, take: 1 } },
     });
     const canClose = new Map<string, boolean>();
     const recipients: string[] = [];
     for (const user of users) {
-      if (!canClose.has(user.role.name)) {
-        canClose.set(user.role.name, holdsPermission(await resolveRolePermissions(this.prisma as never, companyId, user.role), 'accounting:close'));
+      // The role they hold in THIS company (their membership), not their last-used one.
+      const role = roleInCompany(user);
+      if (!canClose.has(role.name)) {
+        canClose.set(role.name, holdsPermission(await resolveRolePermissions(this.prisma as never, companyId, role), 'accounting:close'));
       }
-      if (canClose.get(user.role.name)) recipients.push(user.id);
+      if (canClose.get(role.name)) recipients.push(user.id);
     }
     if (!recipients.length) return 0;
     const already = await this.prisma.notification.findMany({

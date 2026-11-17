@@ -6,7 +6,8 @@ describe('JwtStrategy', () => {
     const prisma = {
       user: { findUnique: jest.fn() },
       shop: { findMany: jest.fn() },
-      companyMembership: { findUnique: jest.fn().mockResolvedValue(null) },
+      // Each person is an ACTIVE member of their shop's company, with the same role.
+      companyMembership: { findUnique: jest.fn(async () => { const u = await prisma.user.findUnique.mock.results.at(-1)?.value; return u ? { status: 'ACTIVE', defaultShopId: u.shopId, role: u.role } : null; }) },
     } as any;
     const config = {
       getOrThrow: jest.fn(() => 'test-secret'),

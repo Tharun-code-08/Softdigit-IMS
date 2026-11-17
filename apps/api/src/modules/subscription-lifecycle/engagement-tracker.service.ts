@@ -7,6 +7,7 @@ import {
 } from '@prisma/client';
 import { getTrialNurtureDays } from '../../common/plans/plan-config';
 import { PrismaService } from '../../prisma/prisma.service';
+import { memberOf } from '../../common/auth/company-members';
 import {
   LIFECYCLE_CAMPAIGNS,
   RENEWAL_OFFSETS,
@@ -154,7 +155,7 @@ export class EngagementTrackerService {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
     const [users, productsCount, grCount, giCount, invitations, lastLoginAgg] = await Promise.all([
-      this.prisma.user.count({ where: { shopId: { in: shopIds }, deletedAt: null } }),
+      this.prisma.user.count({ where: { ...memberOf(companyId), deletedAt: null } }),
       this.prisma.productPlant.count({
         where: { shopId: { in: shopIds }, isActive: true },
       }),
@@ -166,7 +167,7 @@ export class EngagementTrackerService {
       }),
       this.prisma.userInvitation.count({ where: { shopId: { in: shopIds } } }),
       this.prisma.user.aggregate({
-        where: { shopId: { in: shopIds }, deletedAt: null, lastLoginAt: { not: null } },
+        where: { ...memberOf(companyId), deletedAt: null, lastLoginAt: { not: null } },
         _max: { lastLoginAt: true },
         _count: {
           _all: true,
@@ -176,7 +177,7 @@ export class EngagementTrackerService {
 
     const loginCount30d = await this.prisma.user.count({
       where: {
-        shopId: { in: shopIds },
+        ...memberOf(companyId),
         deletedAt: null,
         lastLoginAt: { gte: thirtyDaysAgo },
       },

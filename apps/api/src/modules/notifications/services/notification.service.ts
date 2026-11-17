@@ -1,7 +1,8 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@/prisma/prisma.service';
 import { CreateNotificationDto, NotificationFilterDto } from '../dto';
-import { Notification, NotificationStatus } from '@prisma/client';
+import { Notification, NotificationStatus, RoleName } from '@prisma/client';
+import { memberOf } from '../../../common/auth/company-members';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -14,7 +15,7 @@ export class NotificationService {
   /** Throws unless the user belongs to one of the company's shops. */
   async assertUserInCompany(userId: string, companyId: string): Promise<void> {
     const user = await this.prisma.user.findFirst({
-      where: { id: userId, shop: { companyId } },
+      where: { id: userId, ...memberOf(companyId) },
       select: { id: true },
     });
     if (!user) throw new NotFoundException('User not found');
@@ -333,8 +334,7 @@ export class NotificationService {
     // Get all users with the specified role in the company
     const users = await this.prisma.user.findMany({
       where: {
-        role: { name: roleName as any },
-        shop: { companyId },
+        ...memberOf(companyId, { roles: [roleName as RoleName] }),
         isActive: true,
         deletedAt: null,
       },

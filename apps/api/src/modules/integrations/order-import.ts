@@ -1,4 +1,4 @@
-import { resolveRolePermissions } from '@/common/auth/role-permissions';
+import { resolveRequestUser } from '@/common/auth/membership-resolver';
 import type { RequestUser } from '@/common/types/request-user';
 import type { PrismaService } from '@/prisma/prisma.service';
 
@@ -10,18 +10,10 @@ import type { PrismaService } from '@/prisma/prisma.service';
 /** The sync's creator as a signed-in user of the company, or null when that user can no longer act for it. */
 export async function syncActingUser(prisma: PrismaService, companyId: string, userId: string | null): Promise<RequestUser | null> {
   if (!userId) return null;
-  const user = await prisma.user.findFirst({ where: { id: userId, isActive: true, deletedAt: null, shop: { companyId } }, include: { role: true } });
+  const user = await prisma.user.findFirst({ where: { id: userId, isActive: true, deletedAt: null }, include: { role: true, shop: { select: { companyId: true } } } });
   if (!user) return null;
-  const shops = await prisma.shop.findMany({ where: { companyId }, select: { id: true } });
-  return {
-    id: user.id,
-    email: user.email,
-    role: user.role.name,
-    shopId: user.shopId,
-    companyId,
-    tenantShopIds: shops.map((s) => s.id),
-    permissions: await resolveRolePermissions(prisma, companyId, user.role),
-  };
+  // Acting in this company: their membership here decides role, shop and permissions.
+  return resolveRequestUser(prisma as never, user, companyId);
 }
 
 /** Who placed an online order, as the store says, and the codes to book it under. */

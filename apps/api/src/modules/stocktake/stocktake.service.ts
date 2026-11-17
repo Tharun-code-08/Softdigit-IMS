@@ -11,6 +11,7 @@ import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import type { CreateStocktakeDto, RejectStocktakeDto, UpdateStocktakeItemDto } from './dto/stocktake.dto';
+import { memberOf } from '../../common/auth/company-members';
 
 @Injectable()
 export class StocktakeService {
@@ -29,8 +30,8 @@ export class StocktakeService {
     const companyId = user.companyId;
     assertShopScope(user, shopId);
     if (dto.approvalAssigneeId === user.id) throw new BadRequestException('The counter cannot approve their own stocktake');
-    // Users belong to a company through their shop; there is no users.company_id.
-    const assignee = await this.prisma.user.findFirst({ where: { id: dto.approvalAssigneeId, shop: { companyId }, isActive: true, deletedAt: null }, select: { id: true } });
+    // People belong to a company through their membership.
+    const assignee = await this.prisma.user.findFirst({ where: { id: dto.approvalAssigneeId, ...memberOf(companyId), isActive: true, deletedAt: null }, select: { id: true } });
     if (!assignee) throw new BadRequestException('Approval user must belong to this organisation');
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
       const number = await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'STC', date: new Date() });

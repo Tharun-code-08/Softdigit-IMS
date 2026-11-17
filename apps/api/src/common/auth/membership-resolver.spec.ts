@@ -37,9 +37,10 @@ describe('request user from the active membership', () => {
     expect(db.shop.findMany).not.toHaveBeenCalled();
   });
 
-  it('falls back to the person’s own role and shop when the last-used company has no row yet', async () => {
+  it('refuses the last-used company too when there is no membership row (strict since 4b)', async () => {
     const db = setup(null);
-    await expect(resolveRequestUser(db as never, user, 'A')).resolves.toMatchObject({ companyId: 'A', role: 'OWNER', shopId: 'a-hq' });
+    await expect(resolveRequestUser(db as never, user, 'A')).resolves.toBeNull();
+    await expect(resolveRequestUser(db as never, user)).resolves.toBeNull();
   });
 
   it('a person with no workspace yet resolves with no company', async () => {

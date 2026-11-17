@@ -5,6 +5,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../types/request-user';
 import { requireCompanyId } from '../utils/shop-scope';
 import { usageFromDays } from './usage-policy';
+import { memberOf } from '../../common/auth/company-members';
 
 const operationQuery = z.strictObject({
   days: z.coerce.number().int().min(1).max(90).default(7), limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -54,9 +55,9 @@ export class TenantActivityService {
     const queries = documents.map(([kind, table]) => Prisma.sql`SELECT ${kind}::text AS kind,date_trunc('day',h.created_at,'UTC') AS day,COUNT(*)::bigint AS quantity,MAX(h.created_at) AS last_created FROM ${Prisma.raw(table)} h JOIN shops s ON s.id=h.shop_id WHERE s.company_id=${companyId}::uuid AND h.created_at>=${from.toISOString()}::timestamptz GROUP BY day`);
     const [storage, users, recentUsers, latestLogin, states, executions, integrations, connections, dailyDocuments, latestUsage, userLoginDays] = await Promise.all([
       this.collectStorage(user, days),
-      this.prisma.user.groupBy({ by: ['isActive'], where: { shop: { companyId }, deletedAt: null }, _count: { _all: true } }),
-      this.prisma.user.count({ where: { shop: { companyId }, deletedAt: null, isActive: true, lastLoginAt: { gte: from } } }),
-      this.prisma.user.aggregate({ where: { shop: { companyId }, deletedAt: null }, _max: { lastLoginAt: true } }),
+      this.prisma.user.groupBy({ by: ['isActive'], where: { ...memberOf(companyId), deletedAt: null }, _count: { _all: true } }),
+      this.prisma.user.count({ where: { ...memberOf(companyId), deletedAt: null, isActive: true, lastLoginAt: { gte: from } } }),
+      this.prisma.user.aggregate({ where: { ...memberOf(companyId), deletedAt: null }, _max: { lastLoginAt: true } }),
       this.prisma.tenantOperation.groupBy({ by: ['category', 'status'], where: { companyId }, _count: { _all: true } }),
       this.prisma.tenantUsageAggregate.groupBy({ by: ['category', 'metric'], where: { companyId, category: { in: ['job', 'workflow', 'integration'] }, bucket: { gte: from } }, _sum: { quantity: true, durationMs: true } }),
       this.prisma.$queryRaw<Array<{ day: Date; status: string; count: bigint; attempts: bigint; last_updated_at: Date }>>(Prisma.sql`SELECT date_trunc('day',created_at,'UTC') AS day,status,COUNT(*)::bigint AS count,SUM(attempts)::bigint AS attempts,MAX(updated_at) AS last_updated_at FROM connector_executions WHERE company_id=${companyId}::uuid AND created_at>=${from.toISOString()}::timestamptz GROUP BY day,status`),

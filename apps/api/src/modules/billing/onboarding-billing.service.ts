@@ -55,8 +55,10 @@ export class OnboardingBillingService {
         throw new ConflictException('Payment transaction expired or is no longer available. Contact support if you were charged.');
       }
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${intent.userId}::uuid FOR UPDATE`;
-      const user = await tx.user.findUnique({ where: { id: intent.userId! }, include: { role: true, shop: true } });
-      if (!user?.isActive || user.deletedAt || user.shop?.companyId !== intent.companyId || !['OWNER', 'ADMIN'].includes(user.role.name)) throw new BadRequestException('Invalid workspace membership.');
+      const user = await tx.user.findUnique({ where: { id: intent.userId! }, include: { memberships: { where: { companyId: intent.companyId! }, include: { role: true }, take: 1 } } });
+      // The payer must be an active owner or admin OF THIS company (their membership there).
+      const membership = user?.memberships[0];
+      if (!user?.isActive || user.deletedAt || membership?.status !== 'ACTIVE' || !['OWNER', 'ADMIN'].includes(membership.role.name)) throw new BadRequestException('Invalid workspace membership.');
       await tx.$queryRaw`SELECT id FROM companies WHERE id = ${intent.companyId}::uuid FOR UPDATE`;
       const company = await tx.company.findUniqueOrThrow({ where: { id: intent.companyId! } });
       if (!company.isActive || isDowngrade(company.subscriptionPlan, intent.plan)) throw new BadRequestException('Selected plan cannot be applied to this workspace.');
