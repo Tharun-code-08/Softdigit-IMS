@@ -18,6 +18,8 @@ import { WooInvoiceSyncAction } from '../connectors/woocommerce-invoice-action';
 import { ZohoInvoiceSyncAction } from '../connectors/zoho-invoice-action';
 import { ZOHO_INVOICE_ACTION } from '@/common/integrations/zoho/zoho-invoices';
 import { RazorpayPaymentLinkSyncAction } from '../connectors/razorpay-payment-link-action';
+import { SheetsInvoicesSyncAction, SheetsStockSyncAction } from '../connectors/google-sheets-actions';
+import { SHEETS_INVOICES_ACTION, SHEETS_STOCK_ACTION } from '@/common/integrations/google-sheets/google-sheets-syncs';
 import { RAZORPAY_PAYMENT_LINK_ACTION } from '@/common/integrations/razorpay/razorpay-payment-links';
 import { WOO_INVOICE_ACTION } from '@/common/integrations/woocommerce/woocommerce-invoice-orders';
 import { SHOPIFY_INVOICE_ACTION } from '@/common/integrations/shopify/shopify-invoice-orders';
@@ -396,6 +398,10 @@ export class ActionRegistry {
       prisma && connections
         ? new RazorpayPaymentLinkSyncAction({ prisma, connections: (name) => connections.lookup(name), http: () => connections.deps })
         : new DeferredAction(RAZORPAY_PAYMENT_LINK_ACTION),
+      // The Google Sheets invoice and stock syncs (#195), the same way. The product import is its own module's.
+      ...(prisma && connections
+        ? [SheetsInvoicesSyncAction, SheetsStockSyncAction].map((A) => new A({ prisma, connections: (name) => connections.lookup(name), http: () => connections.deps }))
+        : [new DeferredAction(SHEETS_INVOICES_ACTION), new DeferredAction(SHEETS_STOCK_ACTION)]),
       // Email through the company's own mail server (#195): its transport is the connections', so tests fake one place.
       connections
         ? new SmtpSendAction({

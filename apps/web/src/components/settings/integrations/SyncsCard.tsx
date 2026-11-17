@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { INBOUND_SYNC_ENTITIES, integrationKeys, integrationsApi, SYNC_ENTITIES, takesSyncs, type Connection, type Sync, type SyncEntity, type ZohoTax } from '@/api/integrations';
+import { GOOGLE_SHEETS_DEFAULT_TAB, integrationKeys, integrationsApi, isInboundSync, SYNC_ENTITIES, takesSyncs, type Connection, type Sync, type SyncEntity, type ZohoTax } from '@/api/integrations';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -35,6 +35,9 @@ type Draft = {
   expireDays: string;
   /** A Razorpay settlement sync's clearing bank account. */
   bankAccountId: string;
+  /** A Google Sheets sync: the spreadsheet's address (or id), and its tab (blank: the default for the entity). */
+  spreadsheet: string;
+  sheet: string;
 };
 const EMPTY: Draft = {
   name: '',
@@ -51,7 +54,12 @@ const EMPTY: Draft = {
   notifyEmail: false,
   expireDays: '',
   bankAccountId: '',
+  spreadsheet: '',
+  sheet: '',
 };
+
+/** A spreadsheet's address or id, as the API takes it. */
+export const SPREADSHEET = /^(https:\/\/docs\.google\.com\/spreadsheets\/d\/[A-Za-z0-9_-]{20,100}([/?#].*)?|[A-Za-z0-9_-]{20,100})$/;
 
 /**
  * Why a Zoho Books invoice sync's shops cannot all go to one organization, which keeps one GSTIN's
@@ -93,6 +101,16 @@ export function suggestTaxMap(taxes: readonly ZohoTax[]): Record<string, string>
 /** The body PUT /integrations/syncs/:name takes for the draft: options only where the entity takes them. */
 export function syncBody(d: Draft, kind: Connection['kind']): Record<string, unknown> {
   const entity = d.entity || SYNC_ENTITIES[kind][0].value;
+  if (kind === 'GOOGLE_SHEETS') {
+    // The spreadsheet and tab it keeps; a stock sync's shop, or the shop new products are stocked in.
+    return {
+      connection: d.connection,
+      entity,
+      intervalMinutes: Number(d.intervalMinutes),
+      startFrom: d.startFrom,
+      options: { spreadsheet: d.spreadsheet.trim(), ...(d.sheet.trim() ? { sheet: d.sheet.trim() } : {}), ...(entity === 'invoice' ? {} : { shopId: d.shopId }) },
+    };
+  }
   return {
     connection: d.connection,
     entity,
@@ -211,7 +229,9 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
     },
     onError: (err) => toast.error(getApiErrorMessage(err, 'The sync could not be created')),
   });
-  const needsShop = entity === 'stock' || entity === 'order';
+  const sheets = kind === 'GOOGLE_SHEETS';
+  const needsShop = entity === 'stock' || entity === 'order' || (sheets && entity === 'product');
+  const spreadsheetValid = !sheets || SPREADSHEET.test(draft.spreadsheet.trim());
   const needsLocation = entity === 'stock' && kind === 'SHOPIFY';
   const needsTaxes = kind === 'ZOHO_BOOKS' && entity === 'invoice';
   const razorpayLinks = kind === 'RAZORPAY' && entity === 'invoice';
@@ -227,6 +247,7 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
     (!needsLocation || draft.locationId) &&
     (!needsTaxes || (Object.keys(draft.taxes).length > 0 && !shopsProblem)) &&
     (!needsBankAccount || draft.bankAccountId) &&
+    spreadsheetValid &&
     expireDaysValid;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -243,7 +264,13 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="sync-connection">Connection</Label>
-              <Select value={draft.connection} onValueChange={(name) => set({ connection: name, entity: '', locationId: '', taxes: {} })}>
+              <Select
+                value={draft.connection}
+                onValueChange={(name) =>
+                  // A sheet starts with every record: an empty tab is no use.
+                  set({ connection: name, entity: '', locationId: '', taxes: {}, startFrom: connections.find((c) => c.name === name)?.kind === 'GOOGLE_SHEETS' ? 'all' : 'now' })
+                }
+              >
                 <SelectTrigger id="sync-connection">
                   <SelectValue placeholder="Choose" />
                 </SelectTrigger>
@@ -274,7 +301,7 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
           </div>
           {needsShop && (
             <div className="space-y-1.5">
-              <Label htmlFor="sync-shop">{entity === 'stock' ? 'Stock of shop' : 'Sales orders in shop'}</Label>
+              <Label htmlFor="sync-shop">{entity === 'stock' ? 'Stock of shop' : entity === 'product' ? 'New products stocked in shop' : 'Sales orders in shop'}</Label>
               <Select value={draft.shopId} onValueChange={(shopId) => set({ shopId })}>
                 <SelectTrigger id="sync-shop">
                   <SelectValue placeholder="Choose a shop" />
@@ -288,6 +315,34 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
                 </SelectContent>
               </Select>
             </div>
+          )}
+          {sheets && (
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">Spreadsheet</legend>
+              <p className="text-xs text-muted-foreground">
+                Share the spreadsheet with {connection?.auth?.clientEmail ?? "the connection's service account"} as an editor.{' '}
+                {entity === 'product'
+                  ? 'Row 1 names the columns: SKU, Name, Category, UOM, Purchase price, Selling price, and any of HSN, GST rate, Brand, Active. Each row\'s outcome is written in an Import status column. Stock is never changed.'
+                  : entity === 'stock'
+                    ? 'The tab is rewritten with a row per product whenever the shop\'s stock changes.'
+                    : 'Each issued invoice gets a row, updated when it changes.'}{' '}
+                A tab holding other data is never written over.
+              </p>
+              <div className="space-y-1.5">
+                <Label htmlFor="sync-spreadsheet">Address or id</Label>
+                <Input
+                  id="sync-spreadsheet"
+                  value={draft.spreadsheet}
+                  onChange={(e) => set({ spreadsheet: e.target.value })}
+                  placeholder="https://docs.google.com/spreadsheets/d/…"
+                  aria-invalid={Boolean(draft.spreadsheet.trim()) && !spreadsheetValid}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="sync-sheet">Tab</Label>
+                <Input id="sync-sheet" value={draft.sheet} onChange={(e) => set({ sheet: e.target.value })} placeholder={GOOGLE_SHEETS_DEFAULT_TAB[entity] ?? ''} maxLength={100} />
+              </div>
+            </fieldset>
           )}
           {needsLocation && (
             <div className="space-y-1.5">
@@ -431,7 +486,9 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
   );
 }
 
-const entityLabel = (s: Sync) => Object.values(SYNC_ENTITIES).flat().find((e) => e.value === s.entity)?.label.split(',')[0] ?? s.entity;
+/** What a sync moves, as its connection's kind names it ("Products in" from a sheet, "Products out" to a store). */
+const entityLabel = (s: Sync, kind?: Connection['kind']) =>
+  ((kind ? SYNC_ENTITIES[kind] : undefined) ?? Object.values(SYNC_ENTITIES).flat()).find((e) => e.value === s.entity)?.label.split(',')[0] ?? s.entity;
 
 /** The company's syncs: what each sends, its schedule, and its last run. */
 export function SyncsCard({ canChange, connections }: { canChange: boolean; connections: Connection[] }) {
@@ -456,6 +513,7 @@ export function SyncsCard({ canChange, connections }: { canChange: boolean; conn
   const rows = syncs.data ?? [];
   // A mail server takes no syncs: a workflow's email step uses it.
   const syncable = connections.filter((c) => takesSyncs(c.kind));
+  const kindOf = (s: Sync) => connections.find((c) => c.name === s.connection)?.kind;
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0">
@@ -490,11 +548,11 @@ export function SyncsCard({ canChange, connections }: { canChange: boolean; conn
                   <TableCell>
                     <div className="font-medium">{s.name}</div>
                     <div className="text-xs text-muted-foreground">
-                      {INBOUND_SYNC_ENTITIES.includes(s.entity as SyncEntity) ? 'from' : 'to'} {s.connection}, every {s.intervalMinutes} min
+                      {isInboundSync(s.entity, kindOf(s)) ? 'from' : 'to'} {s.connection}, every {s.intervalMinutes} min
                     </div>
                   </TableCell>
                   <TableCell>
-                    <Badge variant="outline">{entityLabel(s)}</Badge>
+                    <Badge variant="outline">{entityLabel(s, kindOf(s))}</Badge>
                   </TableCell>
                   <TableCell>
                     <Switch
@@ -520,7 +578,7 @@ export function SyncsCard({ canChange, connections }: { canChange: boolean; conn
                           <PlayCircle className="h-4 w-4" />
                           Run now
                         </Button>
-                        {!INBOUND_SYNC_ENTITIES.includes(s.entity as SyncEntity) && (
+                        {!isInboundSync(s.entity, kindOf(s)) && (
                           <Button
                             size="sm"
                             variant="ghost"

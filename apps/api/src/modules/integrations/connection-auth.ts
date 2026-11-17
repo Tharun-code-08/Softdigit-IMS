@@ -1,3 +1,5 @@
+import { createSign } from 'crypto';
+import { GOOGLE_SHEETS_SCOPE, GOOGLE_TOKEN_URL } from '../../common/integrations/google-sheets/google-sheets-api';
 import { assertAllowedUrl, EgressBlockedError, safePostForm, type EgressPolicy, type SafePostDeps } from '../../common/net/safe-egress';
 import { plaintextCredentialFindings, resolveSecretRefs } from '../secret-vault/secret-vault.service';
 
@@ -91,7 +93,21 @@ export type RazorpayApiKey = {
   readonly keySecret: string;
 };
 
-export type ConnectionAuth = OAuthClientCredentials | ShopifyClientCredentials | WooCommerceApiKey | ZohoOAuth | SmtpLogin | RazorpayApiKey;
+/**
+ * A Google Cloud service account (#195), for Google Sheets. Its email names it, and is what a
+ * spreadsheet is shared with, so it is plain; its private key only ever lives in the vault, either
+ * as the PEM or as the whole JSON key file Google gives. The connector signs a short assertion with
+ * the key and exchanges it at Google's token endpoint for an hour's access token (RFC 7523).
+ */
+export type GoogleServiceAccount = {
+  readonly type: 'google_service_account';
+  /** name@project.iam.gserviceaccount.com. */
+  readonly clientEmail: string;
+  /** Always a {{secret:NAME}} reference: the PEM private key, or the JSON key file. */
+  readonly privateKey: string;
+};
+
+export type ConnectionAuth = OAuthClientCredentials | ShopifyClientCredentials | WooCommerceApiKey | ZohoOAuth | SmtpLogin | RazorpayApiKey | GoogleServiceAccount;
 
 /** A problem with a connection's auth settings, as the API reports it (400). */
 export class ConnectionAuthError extends Error {
@@ -120,10 +136,13 @@ const WOOCOMMERCE_KEYS = new Set(['type', 'consumerKey', 'consumerSecret']);
 const ZOHO_KEYS = new Set(['type', 'organizationId', 'clientId', 'clientSecret', 'refreshToken']);
 const SMTP_KEYS = new Set(['type', 'username', 'password']);
 const RAZORPAY_KEYS = new Set(['type', 'keyId', 'keySecret']);
+const GOOGLE_KEYS = new Set(['type', 'clientEmail', 'privateKey']);
+/** A service account's email as Google Cloud makes it. */
+export const GOOGLE_SERVICE_ACCOUNT_EMAIL = /^[a-z][a-z0-9-]{4,62}@[a-z0-9-]{4,62}\.iam\.gserviceaccount\.com$/;
 /** A Razorpay key id as the Dashboard shows it. */
 const RAZORPAY_KEY_ID = /^rzp_(test|live)_[A-Za-z0-9]{6,40}$/;
 /** Every auth.type a connection may carry, as the refusal of an unknown one lists them. */
-const AUTH_TYPES = ['oauth2_client_credentials', 'shopify_client_credentials', 'woocommerce_api_key', 'zoho_oauth', 'smtp_login', 'razorpay_api_key'] as const;
+const AUTH_TYPES = ['oauth2_client_credentials', 'shopify_client_credentials', 'woocommerce_api_key', 'zoho_oauth', 'smtp_login', 'razorpay_api_key', 'google_service_account'] as const;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown, max: number) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
 
@@ -140,6 +159,18 @@ function clientCredentials(auth: Record<string, unknown>): { clientId: string; c
 export function validateConnectionAuth(auth: unknown): ConnectionAuth | null {
   if (auth === null || auth === undefined) return null;
   if (!isObject(auth)) throw new ConnectionAuthError('BAD_AUTH', 'auth must be an object');
+  if (auth.type === 'google_service_account') {
+    const unknownKeys = Object.keys(auth).filter((k) => !GOOGLE_KEYS.has(k));
+    if (unknownKeys.length) throw new ConnectionAuthError('BAD_AUTH', `auth has no setting ${unknownKeys.join(', ')}`);
+    const clientEmail = typeof auth.clientEmail === 'string' ? auth.clientEmail.trim().toLowerCase() : '';
+    if (!GOOGLE_SERVICE_ACCOUNT_EMAIL.test(clientEmail)) {
+      throw new ConnectionAuthError('BAD_AUTH', "auth.clientEmail is the service account's email, name@project.iam.gserviceaccount.com");
+    }
+    if (typeof auth.privateKey !== 'string' || !SECRET_REF_ONLY.test(auth.privateKey.trim())) {
+      throw new ConnectionAuthError('PLAINTEXT_CREDENTIAL', 'auth.privateKey must be a vault reference, {{secret:NAME}}, to the private key or the JSON key file');
+    }
+    return { type: 'google_service_account', clientEmail, privateKey: auth.privateKey.trim() };
+  }
   if (auth.type === 'razorpay_api_key') {
     const unknownKeys = Object.keys(auth).filter((k) => !RAZORPAY_KEYS.has(k));
     if (unknownKeys.length) throw new ConnectionAuthError('BAD_AUTH', `auth has no setting ${unknownKeys.join(', ')}`);
@@ -349,6 +380,67 @@ export async function zohoExchangeGrant(cache: OAuthTokenCache, req: ZohoTokenRe
   if (!refreshToken) throw new OAuthTokenError('Zoho gave no refresh token: generate the code again, for the Self Client', false);
   req.used?.push(refreshToken);
   return { refreshToken };
+}
+
+export type GoogleTokenRequest = Omit<TokenRequest, 'auth'> & {
+  readonly auth: GoogleServiceAccount;
+  /** Seconds since the epoch, for tests. */
+  readonly now?: () => number;
+};
+
+/** An assertion is good for this long; Google accepts at most an hour. */
+const GOOGLE_ASSERTION_SECONDS = 3600;
+
+/**
+ * The PEM private key a vault secret holds: the key itself (with real or escaped line breaks), or
+ * the JSON key file Google gives, whose client_email must then be the connection's.
+ */
+export function googlePrivateKey(secret: string, clientEmail: string): string {
+  const text = secret.trim();
+  let pem = text;
+  if (text.startsWith('{')) {
+    let file: { private_key?: unknown; client_email?: unknown; type?: unknown };
+    try {
+      file = JSON.parse(text) as typeof file;
+    } catch {
+      throw new OAuthTokenError('the vault secret is not a JSON key file nor a PEM private key', false);
+    }
+    if (typeof file.private_key !== 'string') throw new OAuthTokenError('the JSON key file has no private_key', false);
+    if (typeof file.client_email === 'string' && file.client_email.trim().toLowerCase() !== clientEmail) {
+      throw new OAuthTokenError(`the JSON key file is for ${file.client_email}, not ${clientEmail}`, false);
+    }
+    pem = file.private_key;
+  }
+  if (!pem.includes('\n') && pem.includes('\\n')) pem = pem.replace(/\\n/g, '\n');
+  if (!/^-----BEGIN (RSA )?PRIVATE KEY-----/.test(pem.trim())) throw new OAuthTokenError('the vault secret holds no PEM private key', false);
+  return pem.trim();
+}
+
+const base64url = (data: string | Buffer) => Buffer.from(data).toString('base64url');
+
+/**
+ * A Google access token for the Sheets scope from a service account's key (RFC 7523 JWT bearer
+ * grant), cached until a minute before it expires (Google's last an hour). The assertion is signed
+ * here with RS256 and sent in the form body; the key never leaves the process.
+ */
+export async function googleServiceAccountToken(cache: OAuthTokenCache, req: GoogleTokenRequest): Promise<string> {
+  const cached = cache.get(req.cacheKey);
+  if (cached) return cached;
+  assertAllowedUrl(GOOGLE_TOKEN_URL, req.policy);
+  const reveal = revealer(req);
+  const pem = googlePrivateKey(await resolveSecretRefs(req.auth.privateKey, reveal), req.auth.clientEmail);
+  const iat = Math.floor((req.now ?? (() => Date.now() / 1000))());
+  const header = base64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claims = base64url(JSON.stringify({ iss: req.auth.clientEmail, scope: GOOGLE_SHEETS_SCOPE, aud: GOOGLE_TOKEN_URL, iat, exp: iat + GOOGLE_ASSERTION_SECONDS }));
+  let signature: string;
+  try {
+    signature = createSign('RSA-SHA256').update(`${header}.${claims}`).sign(pem, 'base64url');
+  } catch {
+    throw new OAuthTokenError('the private key cannot sign: check that the vault secret is the service account\'s key', false);
+  }
+  const assertion = `${header}.${claims}.${signature}`;
+  req.used?.push(assertion, pem);
+  return requestToken(cache, req, GOOGLE_TOKEN_URL, { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }, {}, true);
 }
 
 /** Reveals a vault secret and remembers its value, so diagnostics can be redacted. */

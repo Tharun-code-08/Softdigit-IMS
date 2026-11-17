@@ -14,6 +14,7 @@ import { listLocations } from '../../common/integrations/shopify/shopify-catalog
 import { parseMailAddress, parseSmtpUrl, SmtpError, smtpUrl, smtpVerify, type SmtpAccess, type SmtpDeps } from '../../common/integrations/smtp/smtp-client';
 import { WOO_API_PATH, WooError, wooStoreSummary, type WooAccess } from '../../common/integrations/woocommerce/woocommerce-rest';
 import { RAZORPAY_API_URL, RazorpayError, razorpayKeyCheck, type RazorpayAccess } from '../../common/integrations/razorpay/razorpay-api';
+import { GOOGLE_SHEETS_API_URL, type GoogleSheetsAccess } from '../../common/integrations/google-sheets/google-sheets-api';
 import { ZOHO_BOOKS_URL, zohoAccountsUrl, ZohoError, zohoOrganizations, type ZohoAccess } from '../../common/integrations/zoho/zoho-books';
 import { zohoTaxes, type ZohoTax } from '../../common/integrations/zoho/zoho-invoices';
 import { assertAllowedUrl, EgressBlockedError, egressPolicyFromEnv, safeRequest, type SafePostDeps } from '../../common/net/safe-egress';
@@ -24,6 +25,7 @@ import { plaintextCredentialFindings, resolveSecretRefs, SECRET_NAME, SecretVaul
 import {
   bearerToken,
   ConnectionAuthError,
+  googleServiceAccountToken,
   OAuthTokenCache,
   OAuthTokenError,
   SECRET_REF_ONLY,
@@ -50,9 +52,10 @@ export function connectionTestLimit(env: NodeJS.ProcessEnv = process.env): numbe
  * only by the WooCommerce adapter. ZOHO_BOOKS: one Zoho Books organization's API
  * (#195), reached only by the Zoho Books adapter. SMTP: the company's own mail server (#195),
  * reached only by the mail adapter (smtp.send). RAZORPAY: one Razorpay account's API (#195),
- * reached only by the Razorpay adapter.
+ * reached only by the Razorpay adapter. GOOGLE_SHEETS: a Google Cloud service account (#195), reaching
+ * the spreadsheets shared with it, only through the Google Sheets adapter.
  */
-export const CONNECTION_KINDS = ['REST', 'SHOPIFY', 'WOOCOMMERCE', 'ZOHO_BOOKS', 'SMTP', 'RAZORPAY'] as const;
+export const CONNECTION_KINDS = ['REST', 'SHOPIFY', 'WOOCOMMERCE', 'ZOHO_BOOKS', 'SMTP', 'RAZORPAY', 'GOOGLE_SHEETS'] as const;
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 
 export type ConnectionInput = { kind?: string; baseUrl?: string; testPath?: string | null; headers?: Record<string, string>; auth?: unknown };
@@ -75,6 +78,8 @@ export type ConnectionTarget = {
   readonly smtp?: SmtpAccess;
   /** The account, when the connection is a Razorpay one. */
   readonly razorpay?: RazorpayAccess;
+  /** The service account, when the connection is a Google Sheets one. */
+  readonly googleSheets?: GoogleSheetsAccess;
 };
 
 const hasAuthorizationHeader = (headers: Record<string, string> | undefined) => Object.keys(headers ?? {}).some((h) => h.toLowerCase() === 'authorization');
@@ -215,6 +220,31 @@ export class ConnectionsService {
         })();
         return revealed;
       },
+    };
+  }
+
+  /**
+   * How the Google Sheets adapter reaches Google as a connection's service account: with an hour's
+   * access token from its key, cached per connection and auth settings like an OAuth token.
+   */
+  private googleSheetsAccessFor(row: { id: string; companyId: string; auth: Prisma.JsonValue | null }, used?: string[]): GoogleSheetsAccess {
+    const auth = row.auth ? validateConnectionAuth(row.auth) : null;
+    const account = auth?.type === 'google_service_account' ? auth : null;
+    const cacheKey = account ? `${row.companyId}:${row.id}:${settingsKey(account.clientEmail, account.privateKey)}` : '';
+    return {
+      clientEmail: account?.clientEmail ?? '',
+      token: (purpose) => {
+        if (!account) return Promise.reject(new Error('the connection has no service account'));
+        return googleServiceAccountToken(this.tokens, {
+          cacheKey,
+          auth: account,
+          reveal: (secret) => this.vault.reveal(secret, `${purpose} (google token)`),
+          policy: egressPolicyFromEnv(),
+          deps: this.deps,
+          used,
+        });
+      },
+      dropToken: () => this.tokens.delete(cacheKey),
     };
   }
 
@@ -385,6 +415,19 @@ export class ConnectionsService {
     if (auth.type !== 'razorpay_api_key') throw new BadRequestException({ code: 'BAD_AUTH', message: 'A Razorpay connection\'s auth.type is "razorpay_api_key"' });
   }
 
+  /** A Google Sheets connection: Google's Sheets API host, no headers or test path, and a service account whose key is in the vault. */
+  private validateGoogleSheets(input: { baseUrl?: string; testPath?: string | null; headers?: Record<string, string>; auth?: unknown }) {
+    if (String(input.baseUrl ?? '').replace(/\/+$/, '') !== GOOGLE_SHEETS_API_URL) throw badConnection(`A Google Sheets connection's baseUrl is ${GOOGLE_SHEETS_API_URL}`);
+    if (input.testPath != null) throw badConnection('A Google Sheets connection has no testPath: its test signs in as the service account');
+    const headers = Object.keys(input.headers ?? {});
+    if (headers.length) throw badConnection(`A Google Sheets connection takes no headers: remove ${headers.join(', ')}`);
+    const auth = input.auth as ConnectionAuth | null | undefined;
+    if (!auth) {
+      throw badConnection('Give the service account: auth { type: "google_service_account", clientEmail: "name@project.iam.gserviceaccount.com", privateKey: "{{secret:NAME}}" }');
+    }
+    if (auth.type !== 'google_service_account') throw new BadRequestException({ code: 'BAD_AUTH', message: 'A Google Sheets connection\'s auth.type is "google_service_account"' });
+  }
+
   /** A Shopify connection: the store's admin domain, and one way to get its token, from the vault only. */
   private validateShopify(input: { baseUrl?: string; testPath?: string | null; headers?: Record<string, string>; auth?: unknown }) {
     if (!SHOPIFY_STORE_URL.test(String(input.baseUrl ?? ''))) {
@@ -438,6 +481,7 @@ export class ConnectionsService {
     else if (input.kind === 'WOOCOMMERCE') this.validateWooCommerce(input);
     else if (input.kind === 'ZOHO_BOOKS') this.validateZohoBooks(input);
     else if (input.kind === 'RAZORPAY') this.validateRazorpay(input);
+    else if (input.kind === 'GOOGLE_SHEETS') this.validateGoogleSheets(input);
     else if (authType === 'shopify_client_credentials') {
       throw new BadRequestException({ code: 'BAD_AUTH', message: 'shopify_client_credentials is for a Shopify connection (kind "SHOPIFY")' });
     } else if (authType === 'woocommerce_api_key') {
@@ -448,6 +492,8 @@ export class ConnectionsService {
       throw new BadRequestException({ code: 'BAD_AUTH', message: 'razorpay_api_key is for a Razorpay connection (kind "RAZORPAY")' });
     } else if (authType === 'smtp_login') {
       throw new BadRequestException({ code: 'BAD_AUTH', message: 'smtp_login is for a mail server connection (kind "SMTP")' });
+    } else if (authType === 'google_service_account') {
+      throw new BadRequestException({ code: 'BAD_AUTH', message: 'google_service_account is for a Google Sheets connection (kind "GOOGLE_SHEETS")' });
     }
     const found = plaintextCredentialFindings({ url: input.baseUrl, headers: input.headers });
     if (found.length) {
@@ -488,6 +534,7 @@ export class ConnectionsService {
     if (row.kind === 'ZOHO_BOOKS') return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, zohoBooks: this.zohoAccessFor(row) };
     if (row.kind === 'SMTP') return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, smtp: this.smtpAccessFor(row) };
     if (row.kind === 'RAZORPAY') return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, razorpay: this.razorpayAccessFor(row) };
+    if (row.kind === 'GOOGLE_SHEETS') return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, googleSheets: this.googleSheetsAccessFor(row) };
     const oauth = this.bearerFor(row);
     return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, ...(oauth ? { oauth } : {}) };
   }
@@ -585,8 +632,8 @@ export class ConnectionsService {
    * Reach the connection once and record what happened: a GET of the base URL and test path,
    * for a Shopify connection a GraphQL query for the store's name and the token's scopes, for a
    * WooCommerce one reads of its products, orders and currency, for a Zoho Books one a read of
-   * its organization, for a mail server a sign-in that sends nothing, and for a Razorpay one a
-   * read of one payment.
+   * its organization, for a mail server a sign-in that sends nothing, for a Razorpay one a
+   * read of one payment, and for a Google Sheets one a sign-in as its service account.
    */
   async test(user: RequestUser, name: string): Promise<TestResult> {
     const row = await this.find(name);
@@ -600,6 +647,7 @@ export class ConnectionsService {
     if (row.kind === 'ZOHO_BOOKS') return this.recordTest(user, row, name, await this.testZohoBooks(row, used, name), used, started);
     if (row.kind === 'SMTP') return this.recordTest(user, row, name, await this.testSmtp(row, used, name), used, started);
     if (row.kind === 'RAZORPAY') return this.recordTest(user, row, name, await this.testRazorpay(row, used, name), used, started);
+    if (row.kind === 'GOOGLE_SHEETS') return this.recordTest(user, row, name, await this.testGoogleSheets(row, used, name), used, started);
     // Base path is kept: https://api.example.com/v2 + /ping is https://api.example.com/v2/ping.
     const url = row.testPath ? `${row.baseUrl.replace(/\/+$/, '')}${row.testPath}` : row.baseUrl;
     const policy = egressPolicyFromEnv();
@@ -659,6 +707,23 @@ export class ConnectionsService {
     } catch (err) {
       if (err instanceof EgressBlockedError) return { ok: false, status: null, detail: `blocked: ${err.message}` };
       if (err instanceof RazorpayError) return { ok: false, status: err.status ?? null, detail: `razorpay: ${err.message}` };
+      throw err;
+    }
+  }
+
+  /**
+   * Whether Google gives the service account a token for the Sheets scope. Which spreadsheets it may
+   * open depends on what is shared with it, so each sync's first run reports that.
+   */
+  private async testGoogleSheets(row: { id: string; companyId: string; auth: Prisma.JsonValue | null }, used: string[], name: string): Promise<Omit<TestResult, 'latencyMs' | 'testedAt'>> {
+    const access = this.googleSheetsAccessFor(row, used);
+    access.dropToken();
+    try {
+      await access.token(`connection test ${name}`);
+      return { ok: true, status: 200, detail: `Google Sheets: signed in as ${access.clientEmail}; share each spreadsheet with it as an editor` };
+    } catch (err) {
+      if (err instanceof EgressBlockedError) return { ok: false, status: null, detail: `blocked: ${err.message}` };
+      if (err instanceof OAuthTokenError) return { ok: false, status: null, detail: `google: ${err.message}` };
       throw err;
     }
   }

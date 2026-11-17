@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { CONNECTION_KIND_LABELS, integrationKeys, integrationsApi, RAZORPAY_API_URL, SMTP_PORTS, ZOHO_DATA_CENTRES, ZOHO_SCOPES, type Connection, type ConnectionKind } from '@/api/integrations';
+import { CONNECTION_KIND_LABELS, GOOGLE_SHEETS_API_URL, integrationKeys, integrationsApi, RAZORPAY_API_URL, SMTP_PORTS, ZOHO_DATA_CENTRES, ZOHO_SCOPES, type Connection, type ConnectionKind } from '@/api/integrations';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -51,6 +51,8 @@ type Draft = {
   smtpFrom: string;
   /** A Razorpay account's key id (rzp_live_… or rzp_test_…); its secret is the vault secret in `secret`. */
   keyId: string;
+  /** A Google Cloud service account's email; its key (or JSON key file) is the vault secret in `secret`. */
+  clientEmail: string;
 };
 
 const EMPTY: Draft = {
@@ -71,6 +73,7 @@ const EMPTY: Draft = {
   smtpUser: '',
   smtpFrom: '',
   keyId: '',
+  clientEmail: '',
 };
 
 const URL_PLACEHOLDER: Record<ConnectionKind, string> = {
@@ -80,7 +83,11 @@ const URL_PLACEHOLDER: Record<ConnectionKind, string> = {
   ZOHO_BOOKS: '',
   SMTP: '',
   RAZORPAY: '',
+  GOOGLE_SHEETS: '',
 };
+
+/** A service account's email as Google Cloud makes it (as the API checks it). */
+const SERVICE_ACCOUNT_EMAIL = /^[a-z][a-z0-9-]{4,62}@[a-z0-9-]{4,62}\.iam\.gserviceaccount\.com$/i;
 
 /** The body PUT /integrations/connections/:name takes for the draft. */
 export function connectionBody(d: Draft): Record<string, unknown> {
@@ -106,6 +113,9 @@ export function connectionBody(d: Draft): Record<string, unknown> {
   }
   if (d.kind === 'RAZORPAY') {
     return { kind: 'RAZORPAY', baseUrl: RAZORPAY_API_URL, auth: { type: 'razorpay_api_key', keyId: d.keyId.trim(), keySecret: secretRef(d.secret) } };
+  }
+  if (d.kind === 'GOOGLE_SHEETS') {
+    return { kind: 'GOOGLE_SHEETS', baseUrl: GOOGLE_SHEETS_API_URL, auth: { type: 'google_service_account', clientEmail: d.clientEmail.trim(), privateKey: secretRef(d.secret) } };
   }
   if (d.kind === 'WOOCOMMERCE') {
     return {
@@ -139,6 +149,7 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
   const zoho = draft.kind === 'ZOHO_BOOKS';
   const smtp = draft.kind === 'SMTP';
   const razorpay = draft.kind === 'RAZORPAY';
+  const sheets = draft.kind === 'GOOGLE_SHEETS';
   const secretSelect = (id: string, value: string, onChange: (name: string) => void) => (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger id={id}>
@@ -163,7 +174,9 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
           ? Boolean(draft.secret && draft.smtpHost.trim() && draft.smtpUser.trim())
           : razorpay
             ? Boolean(draft.secret && /^rzp_(test|live)_[A-Za-z0-9]{6,40}$/.test(draft.keyId.trim()))
-            : true;
+            : sheets
+              ? Boolean(draft.secret && SERVICE_ACCOUNT_EMAIL.test(draft.clientEmail.trim()))
+              : true;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
@@ -185,13 +198,14 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
                   <SelectItem value="ZOHO_BOOKS">A Zoho Books organization</SelectItem>
                   <SelectItem value="SMTP">A mail server (SMTP)</SelectItem>
                   <SelectItem value="RAZORPAY">A Razorpay account</SelectItem>
+                  <SelectItem value="GOOGLE_SHEETS">Google Sheets (a service account)</SelectItem>
                   <SelectItem value="REST">Another system's API (webhooks)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="connection-name">Name</Label>
-              <Input id="connection-name" value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder={shopify || woocommerce ? 'shop' : smtp ? 'mail' : razorpay ? 'razorpay' : 'erp'} />
+              <Input id="connection-name" value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder={shopify || woocommerce ? 'shop' : smtp ? 'mail' : razorpay ? 'razorpay' : sheets ? 'sheets' : 'erp'} />
             </div>
           </div>
           {smtp ? (
@@ -237,6 +251,17 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
                 <Label htmlFor="zoho-org">Organization ID</Label>
                 <Input id="zoho-org" inputMode="numeric" value={draft.organizationId} onChange={(e) => set({ organizationId: e.target.value })} placeholder="60012345" />
               </div>
+            </div>
+          ) : sheets ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="sheets-email">Service account email</Label>
+              <Input
+                id="sheets-email"
+                value={draft.clientEmail}
+                onChange={(e) => set({ clientEmail: e.target.value })}
+                placeholder="name@project.iam.gserviceaccount.com"
+                autoComplete="off"
+              />
             </div>
           ) : razorpay ? (
             <div className="space-y-1.5">
@@ -302,6 +327,17 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
                 {secretSelect('razorpay-secret', draft.secret, (secret) => set({ secret }))}
               </div>
             </>
+          ) : sheets ? (
+            <>
+              <p className="text-xs text-muted-foreground">
+                In Google Cloud, enable the Google Sheets API, make a service account and a JSON key for it, and store the key file as a vault secret. Then share each
+                spreadsheet with the service account's email as an editor. The test signs in as the account.
+              </p>
+              <div className="space-y-1.5">
+                <Label htmlFor="sheets-secret">Key file (a vault secret)</Label>
+                {secretSelect('sheets-secret', draft.secret, (secret) => set({ secret }))}
+              </div>
+            </>
           ) : woocommerce ? (
             <>
               <p className="text-xs text-muted-foreground">
@@ -362,7 +398,7 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={() => create.mutate()} disabled={create.isPending || !draft.name.trim() || (!zoho && !smtp && !razorpay && !draft.baseUrl.trim()) || !credentialsGiven}>
+          <Button onClick={() => create.mutate()} disabled={create.isPending || !draft.name.trim() || (!zoho && !smtp && !razorpay && !sheets && !draft.baseUrl.trim()) || !credentialsGiven}>
             {create.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
             Add connection
           </Button>

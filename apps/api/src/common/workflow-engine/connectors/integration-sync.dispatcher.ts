@@ -14,6 +14,7 @@ import { RAZORPAY_PAYMENT_LINK_ACTION } from '@/common/integrations/razorpay/raz
 import { RAZORPAY_PAYMENTS_ACTION } from '@/common/integrations/razorpay/razorpay-payments';
 import { RAZORPAY_STATEMENT_ACTION } from '@/common/integrations/razorpay/razorpay-settlements';
 import { WOO_ORDERS_ACTION } from '@/common/integrations/woocommerce/woocommerce-orders';
+import { SHEETS_INVOICES_ACTION, SHEETS_PRODUCTS_ACTION, SHEETS_STOCK_ACTION } from '@/common/integrations/google-sheets/google-sheets-syncs';
 import { SHOPIFY_INVENTORY_ACTION, SHOPIFY_PRODUCT_ACTION } from './shopify-actions';
 import { WOO_INVENTORY_ACTION, WOO_PRODUCT_ACTION } from './woocommerce-actions';
 
@@ -54,10 +55,13 @@ type Source = {
   /** For the run's summary: "queued 3 products". */
   readonly noun: string;
   /**
-   * An inbound sync reads the other system, not our changes: each run queues one
-   * import, which moves the sync's cursor itself as it goes.
+   * Whether a run queues one job, which moves the sync's cursor itself, instead of one per changed
+   * record. An inbound sync reads the other system, not our changes: each run queues one import. A
+   * Google Sheets sync writes a tab in one job, whatever changed, to keep within Google's quotas.
    */
-  readonly inbound?: boolean;
+  readonly perRun?: (kind: string) => boolean;
+  /** What a one-job run queues, when it is not the noun: "queued 1 sheet run(s)". */
+  readonly perRunNoun?: string;
   /** The action each record is queued to; a syncId, when given, lets the action read the sync as it is when it runs. */
   action(sync: DueSync, connection: string, kind: string): { actionType: string; params: Record<string, unknown>; syncId?: string } | { problem: string };
   read(tx: Tx, sync: DueSync, after: After, settled: Date): Promise<Changed[]>;
@@ -70,15 +74,22 @@ const invoiceShops = (sync: DueSync) => {
   return Array.isArray(ids) && ids.length && ids.every((id) => typeof id === 'string') ? (ids as string[]) : null;
 };
 const NOTHING_CHANGED: Changed[] = [];
+const ALWAYS = () => true;
+const SHEETS = (kind: string) => kind === 'GOOGLE_SHEETS';
 
 const SOURCES: Record<string, Source> = {
   // Invoices: to a REST connection as webhooks with the sync's path and body template; to Shopify or WooCommerce as orders;
   // to Zoho Books as invoices, with the sync's tax map (read again when it runs, so a retry after a fix uses the fix),
-  // from the shops it names, if it names some; to Razorpay as payment links, with the sync's notify and expiry options.
+  // from the shops it names, if it names some; to Razorpay as payment links, with the sync's notify and expiry options;
+  // to a Google Sheets tab as rows, in one job per run.
   invoice: {
     noun: 'invoice(s)',
+    perRun: SHEETS,
+    perRunNoun: 'sheet run(s)',
     action: (sync, connection, kind) =>
-      kind === 'RAZORPAY'
+      kind === 'GOOGLE_SHEETS'
+        ? { actionType: SHEETS_INVOICES_ACTION, params: { connection } }
+        : kind === 'RAZORPAY'
         ? { actionType: RAZORPAY_PAYMENT_LINK_ACTION, params: { connection }, syncId: sync.id }
         : kind === 'ZOHO_BOOKS'
         ? { actionType: ZOHO_INVOICE_ACTION, params: { connection, taxes: ((sync.options ?? {}) as { taxes?: Record<string, string> }).taxes ?? {} }, syncId: sync.id }
@@ -98,10 +109,16 @@ const SOURCES: Record<string, Source> = {
         })
       ).map((i) => ({ id: i.id, updatedAt: i.updatedAt, fields: { invoiceId: i.id, invoiceNumber: i.invoiceNumber, customerId: i.customerId } })),
   },
-  // The company's products (those with a plant in one of its shops) to Shopify or WooCommerce.
+  // The company's products (those with a plant in one of its shops) to Shopify or WooCommerce; from a Google
+  // Sheets tab, in one import per run.
   product: {
     noun: 'product(s)',
-    action: (_sync, connection, kind) => ({ actionType: kind === 'WOOCOMMERCE' ? WOO_PRODUCT_ACTION : SHOPIFY_PRODUCT_ACTION, params: { connection } }),
+    perRun: SHEETS,
+    perRunNoun: 'sheet run(s)',
+    action: (_sync, connection, kind) =>
+      kind === 'GOOGLE_SHEETS'
+        ? { actionType: SHEETS_PRODUCTS_ACTION, params: { connection } }
+        : { actionType: kind === 'WOOCOMMERCE' ? WOO_PRODUCT_ACTION : SHOPIFY_PRODUCT_ACTION, params: { connection } },
     read: async (tx, sync, after, settled) =>
       (
         await tx.product.findMany({
@@ -113,10 +130,14 @@ const SOURCES: Record<string, Source> = {
       ).map((p) => ({ id: p.id, updatedAt: p.updatedAt, fields: { productId: p.id } })),
   },
   // Stock in the sync's shop, to its Shopify location or its WooCommerce store: each movement updates the shop's stock row.
+  // To a Google Sheets tab, rewritten in one job per run when the shop's stock changed.
   stock: {
     noun: 'stock level(s)',
+    perRun: SHEETS,
+    perRunNoun: 'sheet run(s)',
     action: (sync, connection, kind) => {
       const { shopId, locationId } = stockOptions(sync);
+      if (kind === 'GOOGLE_SHEETS') return shopId ? { actionType: SHEETS_STOCK_ACTION, params: { connection } } : { problem: 'its shop is not set' };
       // A WooCommerce store keeps one stock count per product: the sync names only the shop.
       if (kind === 'WOOCOMMERCE') return shopId ? { actionType: WOO_INVENTORY_ACTION, params: { connection } } : { problem: 'its shop is not set' };
       return shopId && locationId ? { actionType: SHOPIFY_INVENTORY_ACTION, params: { connection, locationId } } : { problem: 'its shop and location are not set' };
@@ -134,7 +155,7 @@ const SOURCES: Record<string, Source> = {
   // Orders in from Shopify or WooCommerce: one import per run, into the sync's shop.
   order: {
     noun: 'import(s)',
-    inbound: true,
+    perRun: ALWAYS,
     action: (sync, connection, kind) => {
       const { shopId } = stockOptions(sync);
       if (!shopId) return { problem: 'its shop is not set' };
@@ -145,14 +166,14 @@ const SOURCES: Record<string, Source> = {
   // Captured payments in from Razorpay, against their invoices: one import per run.
   payment: {
     noun: 'import(s)',
-    inbound: true,
+    perRun: ALWAYS,
     action: (_sync, connection, kind) => (kind === 'RAZORPAY' ? { actionType: RAZORPAY_PAYMENTS_ACTION, params: { connection } } : { problem: `${kind} has no payments to import` }),
     read: async () => NOTHING_CHANGED,
   },
   // The Razorpay account's statement (payments, refunds, settlements, fees) into its clearing bank account: one import per run.
   settlement: {
     noun: 'import(s)',
-    inbound: true,
+    perRun: ALWAYS,
     action: (sync, connection, kind) => {
       const { bankAccountId } = (sync.options ?? {}) as { bankAccountId?: string };
       if (kind !== 'RAZORPAY') return { problem: `${kind} has no settlements to import` };
@@ -171,7 +192,8 @@ const SOURCES: Record<string, Source> = {
  *
  * Invoices go to a REST connection as webhooks; products and stock levels go
  * to a Shopify or WooCommerce connection through its adapter. An order sync queues
- * one import of the store's new orders (Shopify or WooCommerce) per run.
+ * one import of the store's new orders (Shopify or WooCommerce) per run, and a
+ * Google Sheets sync one job per run, which reads what changed itself.
  *
  * A sync row is claimed FOR UPDATE SKIP LOCKED and only while still due, so
  * several API instances never queue the same changes twice.
@@ -233,8 +255,9 @@ export class IntegrationSyncDispatcher {
       const after: After = sync.cursor_at
         ? { OR: [{ updatedAt: { gt: sync.cursor_at } }, ...(sync.cursor_id ? [{ updatedAt: sync.cursor_at, id: { gt: sync.cursor_id } }] : [])] }
         : {};
-      // Inbound: one import, carrying the sync; the import moves the cursor as it goes.
-      const rows = source.inbound
+      // One job per run, carrying the sync: an import, or a Google Sheets sync; it moves the cursor as it goes.
+      const perRun = source.perRun?.(connection.kind) ?? false;
+      const rows = perRun
         ? [{ id: sync.id, updatedAt: now, fields: { syncId: sync.id } }]
         : await source.read(tx, sync, after, new Date(now.getTime() - SYNC_SETTLE_MS));
       for (const row of rows) {
@@ -255,13 +278,13 @@ export class IntegrationSyncDispatcher {
           },
         });
       }
-      const last = source.inbound ? undefined : rows.at(-1);
+      const last = perRun ? undefined : rows.at(-1);
       await finish({
         ...(last ? { cursorAt: last.updatedAt, cursorId: last.id } : {}),
         lastQueued: rows.length,
-        lastDetail: rows.length ? `queued ${rows.length} ${source.noun}` : 'no changes',
+        lastDetail: rows.length ? `queued ${rows.length} ${perRun ? (source.perRunNoun ?? source.noun) : source.noun}` : 'no changes',
         // A full batch: more may be waiting, so run again on the next tick. An import catching up says so itself.
-        nextRunAt: !source.inbound && rows.length === SYNC_BATCH ? now : later,
+        nextRunAt: !perRun && rows.length === SYNC_BATCH ? now : later,
       });
       return rows.length;
     });

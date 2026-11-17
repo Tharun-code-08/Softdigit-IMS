@@ -6,7 +6,7 @@ import { api } from '@/api/client';
  * a plan with integrations.
  */
 
-export type ConnectionKind = 'REST' | 'SHOPIFY' | 'WOOCOMMERCE' | 'ZOHO_BOOKS' | 'SMTP' | 'RAZORPAY';
+export type ConnectionKind = 'REST' | 'SHOPIFY' | 'WOOCOMMERCE' | 'ZOHO_BOOKS' | 'SMTP' | 'RAZORPAY' | 'GOOGLE_SHEETS';
 
 export type Connection = {
   id: string;
@@ -26,6 +26,8 @@ export type Connection = {
     refreshToken?: string;
     username?: string;
     password?: string;
+    clientEmail?: string;
+    privateKey?: string;
   } | null;
   lastTestedAt: string | null;
   lastTestOk: boolean | null;
@@ -42,13 +44,17 @@ export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order' | 'payment' |
 /** Syncs that read the other system instead of sending our changes: they have nothing to send again. */
 export const INBOUND_SYNC_ENTITIES: readonly SyncEntity[] = ['order', 'payment', 'settlement'];
 
+/** Whether a sync reads the other system: an order, payment or statement import, or products from a Google Sheets tab. */
+export const isInboundSync = (entity: string, kind?: string) =>
+  INBOUND_SYNC_ENTITIES.includes(entity as SyncEntity) || (kind === 'GOOGLE_SHEETS' && entity === 'product');
+
 export type Sync = {
   id: string;
   name: string;
   connection: string;
   entity: SyncEntity;
   path: string | null;
-  options: { shopId?: string; locationId?: string; taxes?: Record<string, string>; shopIds?: string[] } | null;
+  options: { shopId?: string; locationId?: string; taxes?: Record<string, string>; shopIds?: string[]; spreadsheetId?: string; sheet?: string } | null;
   intervalMinutes: number;
   enabled: boolean;
   version: number;
@@ -98,9 +104,17 @@ export const SYNC_ENTITIES: Record<ConnectionKind, { value: SyncEntity; label: s
     { value: 'payment', label: 'Payments in, as receipts' },
     { value: 'settlement', label: 'Statement in, to its clearing bank account' },
   ],
+  GOOGLE_SHEETS: [
+    { value: 'invoice', label: 'Invoices out, a row each' },
+    { value: 'stock', label: "A shop's stock levels out" },
+    { value: 'product', label: 'Products in, from rows' },
+  ],
   // A mail server takes no syncs: a workflow's email step uses it.
   SMTP: [],
 };
+
+/** The tab a Google Sheets sync keeps when none is named (as the API decides). */
+export const GOOGLE_SHEETS_DEFAULT_TAB: Partial<Record<SyncEntity, string>> = { invoice: 'Invoices', stock: 'Stock', product: 'Products' };
 
 /** Whether a connection of this kind can take a sync. */
 export const takesSyncs = (kind: string) => (SYNC_ENTITIES[kind as ConnectionKind] ?? []).length > 0;
@@ -110,10 +124,21 @@ export const ZOHO_SCOPES =
   'ZohoBooks.settings.READ,ZohoBooks.settings.CREATE,ZohoBooks.contacts.READ,ZohoBooks.contacts.CREATE,ZohoBooks.invoices.READ,ZohoBooks.invoices.CREATE,ZohoBooks.customerpayments.CREATE';
 
 /** What the hub calls each kind of connection. */
-export const CONNECTION_KIND_LABELS: Record<ConnectionKind, string> = { REST: 'REST', SHOPIFY: 'Shopify', WOOCOMMERCE: 'WooCommerce', ZOHO_BOOKS: 'Zoho Books', SMTP: 'Mail server', RAZORPAY: 'Razorpay' };
+export const CONNECTION_KIND_LABELS: Record<ConnectionKind, string> = {
+  REST: 'REST',
+  SHOPIFY: 'Shopify',
+  WOOCOMMERCE: 'WooCommerce',
+  ZOHO_BOOKS: 'Zoho Books',
+  SMTP: 'Mail server',
+  RAZORPAY: 'Razorpay',
+  GOOGLE_SHEETS: 'Google Sheets',
+};
 
 /** Razorpay's API host: a Razorpay connection's address, which the API checks. */
 export const RAZORPAY_API_URL = 'https://api.razorpay.com';
+
+/** Google's Sheets API host: a Google Sheets connection's address, which the API checks. */
+export const GOOGLE_SHEETS_API_URL = 'https://sheets.googleapis.com';
 
 /** The ports a mail server connection may use, with how each is secured. */
 export const SMTP_PORTS: { value: string; label: string; secure: boolean }[] = [
