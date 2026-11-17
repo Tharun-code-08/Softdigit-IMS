@@ -2,13 +2,16 @@ import { Injectable, Module, type OnModuleInit } from '@nestjs/common';
 import { WorkflowEngineModule } from '@/common/workflow-engine/workflow-engine.module';
 import { ActionRegistry } from '@/common/workflow-engine/plugins/action-registry';
 import { PrismaService } from '@/prisma/prisma.service';
+import { AccountingModule } from '../../accounting/accounting.module';
+import { BankAccountsService } from '../../accounting/banking/bank-accounts.service';
 import { PaymentsModule } from '../../payments/payments.module';
 import { PaymentsService } from '../../payments/payments.service';
 import { ConnectionsService } from '../connections.service';
 import { IntegrationsModule } from '../integrations.module';
 import { RazorpayPaymentsImportAction } from './razorpay-payments-import.action';
+import { RazorpayStatementImportAction } from './razorpay-statement-import.action';
 
-/** Registers the Razorpay payments import, which records payment receipts, with the connectors (#195). */
+/** Registers the Razorpay imports, which record payment receipts and bank statement lines, with the connectors (#195). */
 @Injectable()
 export class RazorpayPaymentsRegistrar implements OnModuleInit {
   constructor(
@@ -16,6 +19,7 @@ export class RazorpayPaymentsRegistrar implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly connections: ConnectionsService,
     private readonly payments: PaymentsService,
+    private readonly bankAccounts: BankAccountsService,
   ) {}
 
   onModuleInit(): void {
@@ -28,15 +32,23 @@ export class RazorpayPaymentsRegistrar implements OnModuleInit {
         payments: this.payments,
       }),
     );
+    this.actions.register(
+      new RazorpayStatementImportAction({
+        prisma: this.prisma,
+        connections: (name) => this.connections.lookup(name),
+        http: () => this.connections.deps,
+        bankAccounts: this.bankAccounts,
+      }),
+    );
   }
 }
 
 /**
- * Payments in from Razorpay (#195). Its own module because the import records payment receipts:
- * the workflow engine cannot depend on the payments module.
+ * Payments and the account's statement in from Razorpay (#195). Its own module because the imports
+ * record payment receipts and bank statement lines: the workflow engine cannot depend on those modules.
  */
 @Module({
-  imports: [WorkflowEngineModule, IntegrationsModule, PaymentsModule],
+  imports: [WorkflowEngineModule, IntegrationsModule, PaymentsModule, AccountingModule],
   providers: [RazorpayPaymentsRegistrar],
 })
 export class RazorpayPaymentsModule {}

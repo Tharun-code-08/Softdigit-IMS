@@ -33,6 +33,8 @@ type Draft = {
   notifySms: boolean;
   notifyEmail: boolean;
   expireDays: string;
+  /** A Razorpay settlement sync's clearing bank account. */
+  bankAccountId: string;
 };
 const EMPTY: Draft = {
   name: '',
@@ -48,6 +50,7 @@ const EMPTY: Draft = {
   notifySms: false,
   notifyEmail: false,
   expireDays: '',
+  bankAccountId: '',
 };
 
 /**
@@ -101,6 +104,8 @@ export function syncBody(d: Draft, kind: Connection['kind']): Record<string, unk
     ...(entity === 'order' ? { options: { shopId: d.shopId } } : {}),
     // A Zoho Books invoice sync names the Zoho tax for each GST rate, and the shops it sends, if not every shop.
     ...(kind === 'ZOHO_BOOKS' && entity === 'invoice' ? { options: { taxes: d.taxes, ...(d.shopIds.length ? { shopIds: d.shopIds } : {}) } } : {}),
+    // A settlement sync names the bank account that stands for the Razorpay balance.
+    ...(entity === 'settlement' ? { options: { bankAccountId: d.bankAccountId } } : {}),
     // A Razorpay invoice sync: who Razorpay tells about each link, and how long a link stays open.
     ...(kind === 'RAZORPAY' && entity === 'invoice'
       ? { options: { notifySms: d.notifySms, notifyEmail: d.notifyEmail, ...(d.expireDays.trim() ? { expireDays: Number(d.expireDays) } : {}) } }
@@ -171,6 +176,13 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
     enabled: open && kind === 'SHOPIFY' && entity === 'stock' && Boolean(draft.connection),
     retry: false,
   });
+  // Only for a settlement sync: other companies may not keep books at all.
+  const bankAccounts = useQuery({
+    queryKey: integrationKeys.bankAccounts,
+    queryFn: integrationsApi.bankAccounts,
+    enabled: open && kind === 'RAZORPAY' && (draft.entity || SYNC_ENTITIES[kind][0].value) === 'settlement',
+    retry: false,
+  });
   const zohoTaxes = useQuery({
     queryKey: integrationKeys.zohoTaxes(draft.connection),
     queryFn: () => integrationsApi.zohoTaxes(draft.connection),
@@ -203,6 +215,7 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
   const needsLocation = entity === 'stock' && kind === 'SHOPIFY';
   const needsTaxes = kind === 'ZOHO_BOOKS' && entity === 'invoice';
   const razorpayLinks = kind === 'RAZORPAY' && entity === 'invoice';
+  const needsBankAccount = kind === 'RAZORPAY' && entity === 'settlement';
   const expireDaysValid = !draft.expireDays.trim() || (/^\d+$/.test(draft.expireDays.trim()) && Number(draft.expireDays) >= 1 && Number(draft.expireDays) <= 180);
   const shopsProblem = needsTaxes ? zohoShopsProblem(shops.data ?? [], draft.shopIds) : null;
   const toggleShop = (id: string) => setDraft((d) => ({ ...d, shopIds: d.shopIds.includes(id) ? d.shopIds.filter((x) => x !== id) : [...d.shopIds, id] }));
@@ -213,6 +226,7 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
     (!needsShop || draft.shopId) &&
     (!needsLocation || draft.locationId) &&
     (!needsTaxes || (Object.keys(draft.taxes).length > 0 && !shopsProblem)) &&
+    (!needsBankAccount || draft.bankAccountId) &&
     expireDaysValid;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -290,6 +304,30 @@ function AddSyncDialog({ open, onOpenChange, connections }: { open: boolean; onO
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+          )}
+          {needsBankAccount && (
+            <div className="space-y-1.5">
+              <Label htmlFor="sync-bank-account">Clearing bank account</Label>
+              <Select value={draft.bankAccountId} onValueChange={(bankAccountId) => set({ bankAccountId })}>
+                <SelectTrigger id="sync-bank-account" aria-describedby="sync-bank-account-hint">
+                  <SelectValue
+                    placeholder={bankAccounts.isFetching ? 'Loading bank accounts…' : bankAccounts.isError ? 'Bank accounts could not be loaded' : 'Choose the Razorpay account'}
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  {(bankAccounts.data ?? [])
+                    .filter((a) => a.isActive)
+                    .map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        {a.bankName} · {a.accountNumber}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+              <p id="sync-bank-account-hint" className="text-xs text-muted-foreground">
+                A bank account in Accounting that stands for the Razorpay balance. Payments come in to it, and settlements, fees and GST go out of it, to reconcile there.
+              </p>
             </div>
           )}
           {razorpayLinks && (

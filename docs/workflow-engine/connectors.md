@@ -137,8 +137,9 @@ A sync pushes the company's changed records to a connection on a schedule. It us
   | ZOHO_BOOKS | `invoice` | changed invoices, of `options.shopIds` when given | `zoho.invoice.sync`, as Zoho Books invoices, with `options.taxes` |
   | RAZORPAY | `invoice` | changed invoices | `razorpay.payment-link.sync`, as payment links, with `options.notifySms`, `notifyEmail`, `expireDays` |
   | RAZORPAY | `payment` | captured payments (inbound) | `razorpay.payments.import`, as payment receipts against their invoices |
+  | RAZORPAY | `settlement` | the account's payments, refunds and settlements (inbound) | `razorpay.statement.import`, as lines of `options.bankAccountId` |
 
-  A Shopify stock sync takes `options { shopId, locationId }`; a WooCommerce stock sync and an order sync take `options { shopId }`; a Zoho Books invoice sync takes `options { taxes, shopIds? }`, its tax map and its shops; a Razorpay invoice sync takes `options { notifySms?, notifyEmail?, expireDays? }`; no other sync takes options (a Razorpay payment sync takes none). A WooCommerce store keeps one stock count per product, so it takes one stock sync (a second is 400 `BAD_SYNC`). A Shopify or WooCommerce sync takes no `path` or `body` (400 `BAD_SYNC`).
+  A Shopify stock sync takes `options { shopId, locationId }`; a WooCommerce stock sync and an order sync take `options { shopId }`; a Zoho Books invoice sync takes `options { taxes, shopIds? }`, its tax map and its shops; a Razorpay invoice sync takes `options { notifySms?, notifyEmail?, expireDays? }` and a Razorpay settlement sync `options { bankAccountId }`; no other sync takes options (a Razorpay payment sync takes none). A WooCommerce store keeps one stock count per product, so it takes one stock sync (a second is 400 `BAD_SYNC`). A Shopify or WooCommerce sync takes no `path` or `body` (400 `BAD_SYNC`).
 - `PATCH /integrations/syncs/:name` changes one; `DELETE /integrations/syncs/:name` removes it.
 - `POST /integrations/syncs/:name/reset { from: 'all' | 'now' | <ISO time> }` moves where the next run starts.
 - `POST /integrations/syncs/:name/run` makes it due now.
@@ -483,7 +484,26 @@ A payment sync on a Razorpay connection (`razorpay.payments.import`, inbound) re
 - **The receipt** is dated the day the payment was made, in India; its method is `Razorpay` (booked to the mode of payment of that name when the company has one, else to the bank) and its reference the Razorpay payment id. It is made as the user who created the sync.
 - **The window.** Each run reads payments from a day before its cursor (a payment captured a while after it was made is still seen) up to a minute ago, then moves the cursor there. Its first run with `startFrom: "all"` reads 30 days back. A window with more than 1,000 payments is read on at once by the next run.
 - **Failures.** A conflict with another payment on the invoice at the same moment, or Razorpay or the database failing, retries the run with its cursor where it was. A payment the payment rules refuse (the plan, a validation) is reported, and a link's payment is looked at again on the next run.
-- **Not imported:** refunds. A receipt is the payment's full amount: Razorpay takes its fees from the settlement to the bank, not from the payment.
+- **Not imported:** refunds. A receipt is the payment's full amount: Razorpay takes its fees from the settlement to the bank, not from the payment (see the settlement sync).
+
+### Razorpay syncs: the account's statement, into its clearing bank account
+
+Razorpay holds customers' money between a payment and its settlement, so the books treat it as a bank account of its own: a clearing account. Make one in Accounting → Bank accounts (for example "Razorpay"), and point the `Razorpay` mode of payment at its ledger, so the payment sync's receipts land there. A settlement sync (`razorpay.statement.import`, inbound, `options { bankAccountId }`) then imports the Razorpay account's statement as that bank account's lines, for bank reconciliation:
+
+| Line | Deposit or withdrawal | Reference | Matches |
+|---|---|---|---|
+| A captured payment (or one captured and since refunded) | deposit, the payment's amount | the payment id | the payment sync's receipt, whose reference is the same id |
+| A processed refund | withdrawal | the refund id | a refund entered by hand |
+| A processed settlement | withdrawal, the amount paid to the bank | its UTR | the transfer to the real bank account, whose statement shows the same UTR |
+| Its fee, without GST | withdrawal | the settlement id | a bank rule can book it to an expense |
+| The GST on its fee | withdrawal | the settlement id | a bank rule can book it as input GST |
+
+- **It nets to nothing.** A settlement pays out its payments less refunds, the fee and the GST on it (Razorpay's `fees` include the GST, so the fee line is `fees − tax`), so once settled the clearing account is back to what is still to be settled.
+- **Exactly once.** Each line's key is the Razorpay id it comes from (`razorpay:payment:{id}`, `razorpay:settlement:{id}:fee`, …), so an overlapping window adds only what is new; a run that brings nothing new records no statement import.
+- **Dates** are the day in India each entry was made.
+- **The window.** Each run reads from three days before its cursor (a refund or settlement processed days later is still seen) up to a minute ago; its first run with `startFrom: "all"` reads 30 days back. More than 1,000 entries of a kind in a window are read on at once by the next run. The lines are imported as the user who created the sync.
+- **Settings checks** (400 `BAD_SYNC`): no `bankAccountId`, one that is not the company's, or an inactive one. A bank account made inactive later stops the run for a person (FAILED, not retried).
+- Only what happened is imported: payments not captured, and refunds and settlements not processed, wait for a later run.
 
 ### Email from a workflow: `smtp.send`
 
@@ -555,5 +575,6 @@ A workflow step that sends a plain-text email through an SMTP connection, to add
 | `smtp.send` (v1) | Sends a plain-text email through the company's own mail server, to addresses the workflow names | `connection`, `to`, `subject`, `text` |
 | `razorpay.payment-link.sync` (v1) | Makes a Razorpay payment link for an invoice's balance, then cancels or replaces it as the invoice changes (an invoice sync) | `connection` |
 | `razorpay.payments.import` (v1) | Records captured Razorpay payments as payment receipts against their invoices (a payment sync) | `connection` |
+| `razorpay.statement.import` (v1) | Imports the Razorpay account's payments, refunds, settlements, fees and GST into its clearing bank account (a settlement sync) | `connection`, `bankAccountId` |
 
 Email and WhatsApp messages to customers are sent by the customer dispatch pipeline (`notify.customer`), not as connectors: it checks consent and the send window, and sends from the company's sender email. `smtp.send` is for the company's own people and systems. Razorpay is also the platform's own billing provider; that is separate from a tenant's Razorpay connection, which uses the company's own key. Adapters for tenant-owned WhatsApp accounts are future connectors under these same rules.

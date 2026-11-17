@@ -12,6 +12,7 @@ import { WOO_INVOICE_ACTION } from '@/common/integrations/woocommerce/woocommerc
 import { ZOHO_INVOICE_ACTION } from '@/common/integrations/zoho/zoho-invoices';
 import { RAZORPAY_PAYMENT_LINK_ACTION } from '@/common/integrations/razorpay/razorpay-payment-links';
 import { RAZORPAY_PAYMENTS_ACTION } from '@/common/integrations/razorpay/razorpay-payments';
+import { RAZORPAY_STATEMENT_ACTION } from '@/common/integrations/razorpay/razorpay-settlements';
 import { WOO_ORDERS_ACTION } from '@/common/integrations/woocommerce/woocommerce-orders';
 import { SHOPIFY_INVENTORY_ACTION, SHOPIFY_PRODUCT_ACTION } from './shopify-actions';
 import { WOO_INVENTORY_ACTION, WOO_PRODUCT_ACTION } from './woocommerce-actions';
@@ -146,6 +147,17 @@ const SOURCES: Record<string, Source> = {
     noun: 'import(s)',
     inbound: true,
     action: (_sync, connection, kind) => (kind === 'RAZORPAY' ? { actionType: RAZORPAY_PAYMENTS_ACTION, params: { connection } } : { problem: `${kind} has no payments to import` }),
+    read: async () => NOTHING_CHANGED,
+  },
+  // The Razorpay account's statement (payments, refunds, settlements, fees) into its clearing bank account: one import per run.
+  settlement: {
+    noun: 'import(s)',
+    inbound: true,
+    action: (sync, connection, kind) => {
+      const { bankAccountId } = (sync.options ?? {}) as { bankAccountId?: string };
+      if (kind !== 'RAZORPAY') return { problem: `${kind} has no settlements to import` };
+      return bankAccountId ? { actionType: RAZORPAY_STATEMENT_ACTION, params: { connection, bankAccountId } } : { problem: 'its bank account is not set' };
+    },
     read: async () => NOTHING_CHANGED,
   },
 };
