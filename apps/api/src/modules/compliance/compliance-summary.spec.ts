@@ -1,0 +1,50 @@
+import { ForbiddenException } from '@nestjs/common';
+import { EinvoiceStatus, RoleName } from '@prisma/client';
+import type { RequestUser } from '../../common/types/request-user';
+import { ComplianceService } from './compliance.service';
+
+// Apps plan S7: the Compliance home summary.
+
+const now = new Date('2026-11-17T06:00:00Z');
+const bill = (n: string, validUpto: string | null) => ({ id: n, ewayBillNumber: n, toName: 'Asha Stores', vehicleNumber: 'KA01AB1234', validUpto: validUpto ? new Date(validUpto) : null });
+
+function setup(modules: string[], permissions: string[] = ['accounting:read']) {
+  const prisma = {
+    ewayBill: {
+      count: jest.fn().mockResolvedValueOnce(7).mockResolvedValueOnce(2).mockResolvedValueOnce(1),
+      findMany: jest.fn().mockResolvedValueOnce([bill('EWB-1', '2026-11-17T20:00:00Z')]).mockResolvedValueOnce([bill('EWB-0', '2026-11-16T20:00:00Z')]),
+    },
+    einvoiceDocument: { groupBy: jest.fn().mockResolvedValue([{ status: EinvoiceStatus.PENDING, _count: { _all: 3 } }, { status: EinvoiceStatus.FAILED, _count: { _all: 1 } }]) },
+  };
+  const access = { isEnabled: jest.fn(async (_c: string, _s: string | null, key: string) => modules.includes(key)) };
+  const user = { id: 'u1', companyId: 'co-1', shopId: 's1', role: RoleName.OWNER, permissions } as RequestUser;
+  return { svc: new ComplianceService(prisma as never, access as never), prisma, user };
+}
+
+describe('ComplianceService.summary', () => {
+  it('counts e-way bills in force, expiring within a day and lapsed, with their lists', async () => {
+    const { svc, prisma, user } = setup(['eway-bills']);
+    const r = await svc.summary(user, now);
+    expect(r.ewayBills).toMatchObject({ active: 7, expiringIn24h: 2, lapsed: 1 });
+    expect(r.ewayBills!.expiring[0]).toMatchObject({ ewayBillNumber: 'EWB-1', validUpto: '2026-11-17T20:00:00.000Z' });
+    expect(r.ewayBills!.lapsedList[0].ewayBillNumber).toBe('EWB-0');
+    expect(r.einvoices).toBeNull();
+    const expiringWhere = prisma.ewayBill.count.mock.calls[1][0].where;
+    expect(expiringWhere.validUpto).toEqual({ gt: now, lte: new Date('2026-11-18T06:00:00Z') });
+    expect(expiringWhere.shop.AND[0]).toEqual({ companyId: 'co-1' });
+  });
+
+  it('adds e-invoices waiting for an IRN or refused with accounting on', async () => {
+    const { svc, user } = setup(['accounting']);
+    const r = await svc.summary(user, now);
+    expect(r.ewayBills).toBeNull();
+    expect(r.einvoices).toEqual({ pending: 3, failed: 1 });
+  });
+
+  it('leaves e-invoices out without accounting:read, and is refused with neither module', async () => {
+    const noRead = setup(['accounting'], []);
+    expect((await noRead.svc.summary(noRead.user, now)).einvoices).toBeNull();
+    const none = setup([]);
+    await expect(none.svc.summary(none.user, now)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+});

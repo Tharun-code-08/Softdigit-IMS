@@ -11,7 +11,7 @@ vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], 
 afterEach(cleanup);
 
 function show(data: unknown) {
-  vi.mocked(api.get).mockResolvedValue({ data: { data } });
+  vi.mocked(api.get).mockImplementation(async (path: string) => ({ data: { data: path === '/compliance/tax-identity' ? data : { ewayBills: null, einvoices: null } } }));
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><ComplianceHomePage /></MemoryRouter></QueryClientProvider>);
 }
 

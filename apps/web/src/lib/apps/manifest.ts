@@ -229,6 +229,7 @@ export const APP_MANIFEST: AppManifest[] = [
         icon: 'invoices',
         links: [
           { id: 'gst-setup', label: 'GST setup', hint: 'GSTINs, e-invoicing, rates, HSN codes and tax rules', path: '/accounting/gst', module: 'accounting', keywords: ['GSTIN', 'HSN', 'e-invoice', 'IRN'] },
+          { id: 'einvoicing', label: 'E-invoicing', hint: 'Portal credentials, e-invoicing per GSTIN, IRNs', path: '/accounting/gst/einvoicing', module: 'accounting', keywords: ['IRN', 'e-invoice', 'GSP', 'portal'] },
           { id: 'gst-registers', label: 'GST registers and returns', hint: 'Sales and purchase registers, GSTR-1 and GSTR-3B', path: '/accounting/gst/registers', module: 'accounting', keywords: ['GSTR-1', 'GSTR-3B', 'HSN summary'] },
         ],
       },

@@ -11,6 +11,11 @@ import { ComplianceService } from './compliance.service';
 export class ComplianceController {
   constructor(private readonly compliance: ComplianceService) {}
 
+  @Get('summary')
+  summary(@CurrentUser() user: RequestUser) {
+    return this.compliance.summary(user);
+  }
+
   @Get('tax-identity')
   taxIdentity(@CurrentUser() user: RequestUser) {
     return this.compliance.taxIdentity(user);
