@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { PlanFeature } from '../plans/plan-config';
+import { ADMIN_APP_PERMISSIONS } from '../auth/permission-catalog';
 
 export const SIDEBAR_SECTIONS = [
   { id: 'overview', title: 'Overview' },
@@ -32,11 +33,16 @@ export type ModuleApp = AppId | 'shared';
  * admins: its settings module is always on and has no permission of its own, so
  * "any of its modules is usable" would open it to everyone.
  */
-export const APP_ACCESS: Readonly<Record<AppId, { requireOrgAdmin: boolean }>> = {
-  inventory: { requireOrgAdmin: false },
-  accounting: { requireOrgAdmin: false },
-  compliance: { requireOrgAdmin: false },
-  admin: { requireOrgAdmin: true },
+/**
+ * Each app's own access rule. Admin opens for anyone holding one of the Admin
+ * permissions (apps plan S8b: ADMIN_APP_PERMISSIONS), which only OWNER and ADMIN
+ * hold by default.
+ */
+export const APP_ACCESS: Readonly<Record<AppId, { anyPermission: readonly string[] | null }>> = {
+  inventory: { anyPermission: null },
+  accounting: { anyPermission: null },
+  compliance: { anyPermission: null },
+  admin: { anyPermission: ADMIN_APP_PERMISSIONS },
 };
 
 // Order within a section is the sidebar order.

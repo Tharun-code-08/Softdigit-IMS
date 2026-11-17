@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/table';
 import { useAuthStore } from '@/store/authStore';
 import { refreshCurrentUser } from '@/lib/session';
-import { isOrgAdminUser } from '@/lib/roles';
+import { hasPermission } from '@/lib/permissions';
 import { cn } from '@/lib/cn';
 import {
   SYSTEM_ROLES,
@@ -71,7 +71,8 @@ const matrixRoleLabels: Record<SystemRoleName, string> = {
 
 export function SettingsRolesTab() {
   const actor = useAuthStore((s) => s.user);
-  const canEditPermissions = isOrgAdminUser(actor);
+  // Editing roles is roles:manage (apps plan S8b); the API also refuses to grant permissions the editor lacks.
+  const canEditPermissions = hasPermission(actor, 'roles:manage');
   const queryClient = useQueryClient();
   const { data: roleRows = [] } = useQuery({
     queryKey: ['roles', 'permissions'],

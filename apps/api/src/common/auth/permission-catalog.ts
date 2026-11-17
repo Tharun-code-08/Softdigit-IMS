@@ -51,7 +51,19 @@ export const SYSTEM_PERMISSIONS = [
   'accounting:bank',
   'accounting:tax',
   'accounting:report',
+  // Admin, split into narrow permissions (apps plan S8b). Users stay user:manage,
+  // integrations stay api:manage and the audit trail stays audit_log:read.
+  'settings:read',
+  'settings:write',
+  'roles:manage',
+  'security:manage',
 ] as const;
+
+/**
+ * Holding any of these opens the Admin app (apps plan S8b). audit_log:read is left
+ * out on purpose: accountants hold it for the audit trail, not to administer.
+ */
+export const ADMIN_APP_PERMISSIONS = ['settings:read', 'user:manage', 'roles:manage', 'security:manage', 'api:manage', 'billing:manage'] as const;
 
 export type SystemPermission = (typeof SYSTEM_PERMISSIONS)[number];
 

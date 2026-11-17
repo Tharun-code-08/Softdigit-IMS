@@ -3,7 +3,7 @@ import { DEFAULT_DASHBOARD_LAYOUT } from './dashboard-layout';
 import type { RequestUser } from '../../common/types/request-user';
 
 describe('DashboardLayoutService', () => {
-  const owner = { id: 'u', companyId: 'c', role: 'OWNER', permissions: ['report:view', 'product:read', 'goods_receipt:read'], shopId: null } as RequestUser;
+  const owner = { id: 'u', companyId: 'c', role: 'OWNER', permissions: ['report:view', 'product:read', 'goods_receipt:read', 'settings:write'], shopId: null } as RequestUser;
   const setup = () => {
     const records = new Map<string, { value: string }>();
     const companySetting = {
@@ -28,7 +28,7 @@ describe('DashboardLayoutService', () => {
   });
   it('requires tenant administrators for business configuration', async () => {
     const { service } = setup();
-    await expect(service.saveDraft({ ...owner, role: 'EMPLOYEE' }, DEFAULT_DASHBOARD_LAYOUT)).rejects.toThrow('Tenant administrator');
+    await expect(service.saveDraft({ ...owner, role: 'EMPLOYEE', permissions: ['report:view'] }, DEFAULT_DASHBOARD_LAYOUT)).rejects.toThrow('settings:write');
   });
   it('publishes versioned config and rolls back', async () => {
     const { service } = setup();

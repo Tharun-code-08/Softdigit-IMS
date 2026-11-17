@@ -48,8 +48,9 @@ describe('MODULE_REGISTRY', () => {
   });
 
   it('keeps Admin for org admins, and e-way bills free of invoices', () => {
-    expect(APP_ACCESS.admin.requireOrgAdmin).toBe(true);
-    expect(APPS.filter((app) => APP_ACCESS[app.id].requireOrgAdmin).map((app) => app.id)).toEqual(['admin']);
+    expect(APP_ACCESS.admin.anyPermission).toContain('settings:read');
+    expect(APP_ACCESS.admin.anyPermission).not.toContain('audit_log:read');
+    expect(APPS.filter((app) => APP_ACCESS[app.id].anyPermission).map((app) => app.id)).toEqual(['admin']);
     expect(MODULE_REGISTRY['eway-bills'].dependsOn).toEqual([]);
   });
 

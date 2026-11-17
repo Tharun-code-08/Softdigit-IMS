@@ -167,8 +167,12 @@ export class UsersService {
    * company's override and never touch the shared row.
    */
   async updateRolePermissions(actor: RequestUser, roleName: string, permissions: string[]) {
+    // roles:manage is checked by the controller. Someone who is not an org admin may
+    // only grant permissions they hold themselves, so the permission cannot escalate (S8b).
     if (!this.isOrgAdmin(actor)) {
-      throw new ForbiddenException('Only an administrator can edit role permissions');
+      const held = new Set(actor.permissions ?? []);
+      const beyond = permissions.filter((p) => !held.has(p));
+      if (beyond.length) throw new ForbiddenException(`You can only grant permissions you hold yourself: ${beyond.join(', ')}`);
     }
     const companyId = assertCompanyId(actor);
     const targetName = this.normalizeRoleName(roleName);

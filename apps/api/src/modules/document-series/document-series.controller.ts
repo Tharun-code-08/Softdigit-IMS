@@ -1,7 +1,6 @@
-import { RoleName } from '@prisma/client';
-import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Body, Controller, Delete, Get, Param, Put, Query, UseGuards } from '@nestjs/common';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
@@ -13,7 +12,7 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 @ApiBearerAuth()
 @RequiresModule('settings')
 @UseGuards(RolesGuard)
-@Roles(RoleName.OWNER, RoleName.ADMIN)
+@RequirePermission('settings:read')
 @Controller('settings/document-series')
 export class DocumentSeriesController {
   constructor(private readonly series: DocumentSeriesService) {}
@@ -23,11 +22,13 @@ export class DocumentSeriesController {
     return this.series.listEffective(user, shopId?.trim() || null);
   }
 
+  @RequirePermission('settings:write')
   @Put()
   updateCompanyDefaults(@CurrentUser() user: RequestUser, @Body() dto: UpdateDocumentSeriesDto) {
     return this.series.updateCompanyDefaults(user, dto.rows);
   }
 
+  @RequirePermission('settings:write')
   @Put('shops/:shopId')
   updateShopOverrides(
     @CurrentUser() user: RequestUser,
@@ -37,6 +38,7 @@ export class DocumentSeriesController {
     return this.series.updateShopOverrides(user, shopId, dto.rows);
   }
 
+  @RequirePermission('settings:write')
   @Delete('shops/:shopId/:docType')
   deleteShopOverride(
     @CurrentUser() user: RequestUser,

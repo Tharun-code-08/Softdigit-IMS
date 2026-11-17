@@ -1,23 +1,8 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  Logger,
-  NotFoundException,
-  Optional,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import {
-  AuditAction,
-  BackupJobStatus,
-  BackupProvider,
-  RestoreJobStatus,
-  RestoreMode,
-  RoleName,
-} from '@prisma/client';
+import { AuditAction, BackupJobStatus, BackupProvider, RestoreJobStatus, RestoreMode, RoleName } from '@prisma/client';
 import { Queue } from 'bullmq';
 import * as fs from 'fs/promises';
 import * as path from 'path';
@@ -33,14 +18,8 @@ import { TenantBackupService } from './tenant-backup.service';
 import { MailService } from '../../common/mail/mail.service';
 import { isEncryptedBackup } from './backup-crypto';
 import { TenantStorageService } from '../../common/observability/tenant-storage.service';
-import {
-  BACKUP_FREQUENCY_KEY,
-  BACKUP_KEEP_KEY,
-  backupDue,
-  backupScheduleFrom,
-  backupsToPrune,
-  type BackupSchedule,
-} from './backup-schedule';
+import { holdsPermission } from '../../common/auth/permission-catalog';
+import { BACKUP_FREQUENCY_KEY, BACKUP_KEEP_KEY, backupDue, backupScheduleFrom, backupsToPrune, type BackupSchedule } from './backup-schedule';
 
 @Injectable()
 export class BackupService {
@@ -92,8 +71,8 @@ export class BackupService {
     if (!this.featureEnabled()) {
       throw new ForbiddenException('Backup feature is disabled');
     }
-    if (user.role !== RoleName.OWNER && user.role !== RoleName.ADMIN) {
-      throw new ForbiddenException('Only organisation admins can manage backups');
+    if (!holdsPermission(user.permissions ?? [], 'security:manage')) {
+      throw new ForbiddenException('You need the security:manage permission to manage backups');
     }
     if (user.supportSessionId) throw new ForbiddenException('Support sessions cannot access tenant backup data');
     const companyId = await this.subscriptions.resolveCompanyIdForUser(user);

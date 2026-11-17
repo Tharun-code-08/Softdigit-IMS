@@ -18,8 +18,11 @@ function modulesWith(usable: ModuleKey[]): MeConfigResponse['modules'] {
   return out;
 }
 
-const apps = (usable: ModuleKey[], isOrgAdmin: boolean) =>
-  (['inventory', 'accounting', 'compliance', 'admin'] as const).filter((app) => appUsable(app, modulesWith(usable), isOrgAdmin));
+/** `admin`: hold the Admin permissions an owner holds; otherwise only a sales user's. */
+const apps = (usable: ModuleKey[], admin: boolean | string[]) =>
+  (['inventory', 'accounting', 'compliance', 'admin'] as const).filter((app) =>
+    appUsable(app, modulesWith(usable), Array.isArray(admin) ? admin : admin ? ['settings:read', 'user:manage', 'company:read'] : ['shop:read', 'company:read', 'audit_log:read']),
+  );
 
 describe('appUsable', () => {
   it('opens an app when one of its modules is usable, including modules it shares', () => {
@@ -33,9 +36,12 @@ describe('appUsable', () => {
     expect(apps(['customers'], false)).toEqual(['inventory', 'accounting']);
   });
 
-  it('keeps Admin for org admins even though settings is always usable', () => {
+  it('keeps Admin for holders of an Admin permission even though settings is always usable', () => {
     expect(apps(['products', 'settings', 'companies', 'plants'], false)).toEqual(['inventory']);
     expect(apps(['products', 'settings'], true)).toEqual(['inventory', 'admin']);
+    // S8b: one narrow permission is enough; audit_log:read alone (accountants) is not.
+    expect(apps(['products', 'settings'], ['security:manage'])).toEqual(['inventory', 'admin']);
+    expect(apps(['products', 'settings'], ['audit_log:read'])).toEqual(['inventory']);
   });
 
   it('opens nothing for modules that are only shared pages', () => {

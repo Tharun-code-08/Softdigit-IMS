@@ -255,14 +255,15 @@ export const APP_MANIFEST: AppManifest[] = [
     title: 'Admin',
     description: 'Organisation, users, configuration and data',
     icon: 'settings',
-    requireOrgAdmin: true,
+    // Opens for anyone holding an Admin permission (apps plan S8b); mirrors APP_ACCESS in the API.
+    anyPermission: ['settings:read', 'user:manage', 'roles:manage', 'security:manage', 'api:manage', 'billing:manage'],
     sections: [
       {
         id: 'organisation',
         title: 'Organisation',
         icon: 'companies',
         links: [
-          { id: 'settings', label: 'Settings', hint: 'Organisation, users, roles and customization', path: '/settings', module: 'settings' },
+          { id: 'settings', label: 'Settings', hint: 'Organisation, users, roles and customization', path: '/settings', module: 'settings', permission: 'settings:read' },
           { id: 'companies', label: 'Company profile', hint: 'Legal details of the company', path: '/companies', module: 'companies', permission: 'company:read' },
           { id: 'plants', label: 'Locations', hint: 'Stores, plants and branches', path: '/plants', module: 'plants', permission: 'shop:read' },
         ],
@@ -272,11 +273,11 @@ export const APP_MANIFEST: AppManifest[] = [
         title: 'Configuration',
         icon: 'settings',
         links: [
-          { id: 'form-studio', label: 'Form studio', hint: 'Custom fields and form layouts', path: '/settings/form-studio', module: 'settings' },
-          { id: 'document-templates', label: 'Document templates', hint: 'Print layouts and branding', path: '/settings/document-templates', module: 'settings' },
-          { id: 'dashboard-builder', label: 'Dashboard builder', hint: 'Arrange the dashboard', path: '/settings/dashboard-builder', module: 'settings' },
-          { id: 'industry-templates', label: 'Industry templates', hint: 'Start from a template for your trade', path: '/settings/industry-templates', module: 'settings' },
-          { id: 'regional', label: 'Regional', hint: 'Language, time zone, currency and formats', path: '/settings/regional', module: 'settings' },
+          { id: 'form-studio', label: 'Form studio', hint: 'Custom fields and form layouts', path: '/settings/form-studio', module: 'settings', permission: 'settings:write' },
+          { id: 'document-templates', label: 'Document templates', hint: 'Print layouts and branding', path: '/settings/document-templates', module: 'settings', permission: 'settings:write' },
+          { id: 'dashboard-builder', label: 'Dashboard builder', hint: 'Arrange the dashboard', path: '/settings/dashboard-builder', module: 'settings', permission: 'settings:write' },
+          { id: 'industry-templates', label: 'Industry templates', hint: 'Start from a template for your trade', path: '/settings/industry-templates', module: 'settings', permission: 'settings:write' },
+          { id: 'regional', label: 'Regional', hint: 'Language, time zone, currency and formats', path: '/settings/regional', module: 'settings', permission: 'settings:write' },
         ],
       },
       {
@@ -284,7 +285,7 @@ export const APP_MANIFEST: AppManifest[] = [
         title: 'Automation and data',
         icon: 'approvals',
         links: [
-          { id: 'workflow-engine', label: 'Automation', hint: 'Workflow rules and approval rules', path: '/workflow-engine', requireOrgAdmin: true },
+          { id: 'workflow-engine', label: 'Automation', hint: 'Workflow rules and approval rules', path: '/workflow-engine', permission: 'settings:read' },
           { id: 'onboarding', label: 'Get started', hint: 'Guided setup and go-live checks', path: '/onboarding', permission: 'onboarding:manage' },
           { id: 'imports', label: 'Data import', hint: 'Import products, parties, opening stock and balances', path: '/imports', permission: 'data_import:read' },
         ],
@@ -294,11 +295,11 @@ export const APP_MANIFEST: AppManifest[] = [
         title: 'Security and health',
         icon: 'platformAdmin',
         links: [
-          { id: 'backups', label: 'Backups', hint: 'Scheduled and manual backups, and restore', path: '/settings?tab=backups', module: 'settings', keywords: ['backup', 'restore', 'schedule'] },
+          { id: 'backups', label: 'Backups', hint: 'Scheduled and manual backups, and restore', path: '/settings?tab=backups', module: 'settings', permission: 'security:manage', keywords: ['backup', 'restore', 'schedule'] },
           { id: 'audit-log', label: 'Audit log', hint: 'Who changed what and when; CSV export', path: '/settings/audit', module: 'settings', permission: 'audit_log:read', keywords: ['audit', 'history', 'edit trail', 'changes'] },
-          { id: 'email-log', label: 'Email log', hint: 'Emails sent, failures, and a test email', path: '/settings/email-log', module: 'settings', keywords: ['email', 'mail', 'smtp', 'delivery', 'test email'] },
-          { id: 'background-jobs', label: 'Background jobs', hint: 'Failed backups, imports and notifications; run again', path: '/settings/jobs', module: 'settings', keywords: ['jobs', 'queue', 'failed', 'retry', 'health'] },
-          { id: 'security-sessions', label: 'Sessions and security', hint: 'Two-step status and every signed-in device', path: '/settings/security', module: 'settings', permission: 'user:manage', keywords: ['sessions', 'mfa', 'two-step', 'devices', 'sign out'] },
+          { id: 'email-log', label: 'Email log', hint: 'Emails sent, failures, and a test email', path: '/settings/email-log', module: 'settings', permission: 'audit_log:read', keywords: ['email', 'mail', 'smtp', 'delivery', 'test email'] },
+          { id: 'background-jobs', label: 'Background jobs', hint: 'Failed backups, imports and notifications; run again', path: '/settings/jobs', module: 'settings', permission: 'audit_log:read', keywords: ['jobs', 'queue', 'failed', 'retry', 'health'] },
+          { id: 'security-sessions', label: 'Sessions and security', hint: 'Two-step status and every signed-in device', path: '/settings/security', module: 'settings', permission: 'security:manage', keywords: ['sessions', 'mfa', 'two-step', 'devices', 'sign out'] },
         ],
       },
       {
@@ -306,9 +307,9 @@ export const APP_MANIFEST: AppManifest[] = [
         title: 'Account',
         icon: 'upgrade',
         links: [
-          { id: 'usage', label: 'Usage', hint: 'What your plan includes and what you use', path: '/settings/usage', module: 'settings' },
+          { id: 'usage', label: 'Usage', hint: 'What your plan includes and what you use', path: '/settings/usage', module: 'settings', permission: 'settings:read' },
           { id: 'upgrade', label: 'Upgrade', hint: 'Plans and billing', path: '/upgrade', module: 'upgrade', permission: 'billing:manage' },
-          { id: 'support-access', label: 'Support access', hint: 'Let support staff see your workspace', path: '/settings/support-access', module: 'settings' },
+          { id: 'support-access', label: 'Support access', hint: 'Let support staff see your workspace', path: '/settings/support-access', module: 'settings', permission: 'security:manage' },
           { id: 'platform-admin', label: 'Platform admin', hint: 'Manage platform subscriptions and health', path: '/platform/subscriptions', requirePlatformAdmin: true },
         ],
       },

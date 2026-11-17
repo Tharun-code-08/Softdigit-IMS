@@ -11,6 +11,7 @@ import { FeatureGate } from '@/components/FeatureGate';
 import { TrialFeatureGate } from '@/components/TrialFeatureGate';
 import { moduleKeyForPath } from '@/lib/module-routes';
 import { preloadForCurrentRoute } from '@/lib/route-preload';
+import { hasPermission } from '@/lib/permissions';
 const HomePage = lazyPage(() => import('@/pages/HomePage'), 'HomePage');
 const PrivacyPolicyPage = lazyPage(() => import('@/pages/PrivacyPolicyPage'), 'PrivacyPolicyPage');
 const TermsOfServicePage = lazyPage(() => import('@/pages/TermsOfServicePage'), 'TermsOfServicePage');
@@ -219,6 +220,15 @@ function OnboardingStep({ stage, children }: { stage: 'PROFILE' | 'PLAN'; childr
   const current = user.onboardingStage ?? 'DONE';
   if (current === stage || (stage === 'PROFILE' && current === 'PLAN')) return <>{children}</>;
   return <Navigate to={onboardingPath(current) ?? '/dashboard'} replace />;
+}
+
+/** Admin pages (apps plan S8b): each needs its own permission; the API checks it too. */
+function PermissionOnly({ permission, children }: { permission: string; children: React.ReactNode }) {
+  const user = useAuthStore((s) => s.user);
+  if (!hasPermission(user, permission)) {
+    return <Navigate to="/access-denied" replace />;
+  }
+  return <>{children}</>;
 }
 
 function AdminOnly({ children }: { children: React.ReactNode }) {
@@ -631,21 +641,21 @@ export function AppRoutes() {
           <Route path="/accounting/opening-balances" element={<AccountingPage subscription={subscription}><OpeningBalancesPage /></AccountingPage>} />
           <Route path="/accounting/opening-invoices" element={<AccountingPage subscription={subscription}><OpeningInvoicesPage /></AccountingPage>} />
           <Route path="/reports/enterprise" element={<Protected><TrialFeatureGate subscription={subscription} feature="reports"><EnterpriseReportsPage /></TrialFeatureGate></Protected>} />
-          <Route path="/workflow-engine" element={<Protected><AdminOnly><WorkflowEnginePage /></AdminOnly></Protected>} />
+          <Route path="/workflow-engine" element={<Protected><PermissionOnly permission="settings:read"><WorkflowEnginePage /></PermissionOnly></Protected>} />
           <Route path="/settings" element={<Protected><SettingsPage /></Protected>} />
           {/* Tenant extension screens (#196): the API authorises every screen and record. */}
           <Route path="/extensions/:extensionId/:screenKey" element={<Protected><ExtensionScreenPage /></Protected>} />
-          <Route path="/settings/regional" element={<Protected><AdminOnly><RegionalSettingsPage /></AdminOnly></Protected>} />
-          <Route path="/settings/security" element={<Protected><AdminOnly><SecuritySessionsPage /></AdminOnly></Protected>} />
-          <Route path="/settings/audit" element={<Protected><AdminOnly><AuditLogPage /></AdminOnly></Protected>} />
-          <Route path="/settings/email-log" element={<Protected><AdminOnly><EmailLogPage /></AdminOnly></Protected>} />
-          <Route path="/settings/jobs" element={<Protected><AdminOnly><BackgroundJobsPage /></AdminOnly></Protected>} />
+          <Route path="/settings/regional" element={<Protected><PermissionOnly permission="settings:write"><RegionalSettingsPage /></PermissionOnly></Protected>} />
+          <Route path="/settings/security" element={<Protected><PermissionOnly permission="security:manage"><SecuritySessionsPage /></PermissionOnly></Protected>} />
+          <Route path="/settings/audit" element={<Protected><PermissionOnly permission="audit_log:read"><AuditLogPage /></PermissionOnly></Protected>} />
+          <Route path="/settings/email-log" element={<Protected><PermissionOnly permission="audit_log:read"><EmailLogPage /></PermissionOnly></Protected>} />
+          <Route path="/settings/jobs" element={<Protected><PermissionOnly permission="audit_log:read"><BackgroundJobsPage /></PermissionOnly></Protected>} />
           <Route path="/compliance" element={<Protected><ComplianceHomePage /></Protected>} />
-          <Route path="/settings/dashboard-builder" element={<Protected><AdminOnly><DashboardBuilderPage /></AdminOnly></Protected>} />
-          <Route path="/settings/document-templates" element={<Protected><AdminOnly><DocumentDesignerPage /></AdminOnly></Protected>} />
-          <Route path="/settings/industry-templates" element={<Protected><AdminOnly><IndustryTemplatesPage /></AdminOnly></Protected>} />
-          <Route path="/settings/form-studio" element={<Protected><AdminOnly><FormStudioPage /></AdminOnly></Protected>} />
-          <Route path="/settings/usage" element={<Protected><AdminOnly><TenantUsagePage /></AdminOnly></Protected>} />
+          <Route path="/settings/dashboard-builder" element={<Protected><PermissionOnly permission="settings:write"><DashboardBuilderPage /></PermissionOnly></Protected>} />
+          <Route path="/settings/document-templates" element={<Protected><PermissionOnly permission="settings:write"><DocumentDesignerPage /></PermissionOnly></Protected>} />
+          <Route path="/settings/industry-templates" element={<Protected><PermissionOnly permission="settings:write"><IndustryTemplatesPage /></PermissionOnly></Protected>} />
+          <Route path="/settings/form-studio" element={<Protected><PermissionOnly permission="settings:write"><FormStudioPage /></PermissionOnly></Protected>} />
+          <Route path="/settings/usage" element={<Protected><PermissionOnly permission="settings:read"><TenantUsagePage /></PermissionOnly></Protected>} />
           <Route path="/settings/support-access" element={<Protected><SupportAccessPage /></Protected>} />
           {/* Tenant onboarding and data imports (E21). The API enforces every permission; these only route. */}
           <Route path="/onboarding" element={<Protected><OnboardingPage /></Protected>} />
