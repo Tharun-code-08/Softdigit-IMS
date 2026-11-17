@@ -46,7 +46,11 @@ export class BackupProcessor extends WorkerHost {
   async onFailed(job: Job<BackupJobPayload>, err: Error) {
     const durationSec = (Date.now() - (job.processedOn ?? Date.now())) / 1000;
     this.metrics.bullJobDuration.labels('backups', String(job.name), 'failed').observe(Math.max(0, durationSec));
-    await this.failures.record(job, err);
+    // Backup jobs carry only the backup job id; its company is on that row.
+    const owner = await this.prisma.backupJob
+      .findUnique({ where: { id: job.data.backupJobId }, select: { companyId: true } })
+      .catch(() => null);
+    await this.failures.record(job, err, owner?.companyId ?? null);
   }
 
   /**

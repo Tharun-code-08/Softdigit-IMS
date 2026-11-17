@@ -2334,9 +2334,12 @@ model JobFailure {
   stack     String?
   attempts  Int      @default(0)
   failedAt  DateTime @default(now()) @map("failed_at") @db.Timestamptz(6)
+  /// Company the job worked for (B1.5), when known; NULL for platform jobs. Admins see only their company's rows.
+  companyId String?  @map("company_id") @db.Uuid
 
   @@index([queue, failedAt])
   @@index([jobId])
+  @@index([companyId, failedAt])
   @@map("job_failures")
 }
 

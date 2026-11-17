@@ -18,7 +18,11 @@ export class JobFailureService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async record(job: Job, error: Error): Promise<void> {
+  /**
+   * `companyId` ties the failure to the company the job worked for (B1.5), so its
+   * admins see it; without one, a string `companyId` in the job data is used.
+   */
+  async record(job: Job, error: Error, companyId?: string | null): Promise<void> {
     const queue = job.queueName;
     const totalAttempts = job.opts?.attempts ?? 1;
     const isTerminal = (job.attemptsMade ?? 0) >= totalAttempts;
@@ -49,6 +53,7 @@ export class JobFailureService {
           errorMsg: this.diagnostic(error?.message)?.slice(0, 2000) ?? null,
           stack: this.diagnostic(error?.stack)?.slice(0, 8000) ?? null,
           attempts: job.attemptsMade ?? 0,
+          companyId: companyId ?? companyFromJobData(job.data),
         },
       });
     } catch {
@@ -72,4 +77,10 @@ export class JobFailureService {
     if (/(?:bearer|basic)\s+\S+|[?&](?:access_token|token|api_key|signature)=|https?:\/\/[^\s/@]+:[^\s/@]+@/i.test(value)) return '[REDACTED]';
     return redactSensitive(value);
   }
+}
+
+/** The company a job's data names, if any (most tenant jobs carry `companyId`). */
+export function companyFromJobData(data: unknown): string | null {
+  const value = data && typeof data === 'object' ? (data as Record<string, unknown>).companyId : undefined;
+  return typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value) ? value : null;
 }
