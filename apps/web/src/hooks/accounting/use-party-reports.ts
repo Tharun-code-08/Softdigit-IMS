@@ -22,7 +22,7 @@ export type PartyLedger = {
   from: string;
   to: string;
   openingBalance: string;
-  lines: { entryId: string; postingDate: string; reference: string | null; sourceType: string; description: string | null; debit: string; credit: string; balance: string }[];
+  lines: { entryId: string; voucherId?: string; sourceId: string; postingDate: string; reference: string | null; sourceType: string; description: string | null; debit: string; credit: string; balance: string }[];
   totals: { debit: string; credit: string };
   closingBalance: string;
   truncated: boolean;

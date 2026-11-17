@@ -175,6 +175,8 @@ describe('documentPath', () => {
     expect(documentPath('SUPPLIER_BILL', 'b1')).toBe('/supplier-bills/b1');
     expect(documentPath('PAYMENT_RECEIPT', 'r1')).toBe('/payments/r1');
     expect(documentPath('SUPPLIER_PAYMENT', 's1')).toBe('/supplier-payments/s1');
+    // S12: aging lists bills as BILL.
+    expect(documentPath('BILL', 'b2')).toBe('/supplier-bills/b2');
     expect(documentPath('PERIOD_CLOSING', 'x')).toBeNull();
     expect(documentPath(null, 'x')).toBeNull();
   });

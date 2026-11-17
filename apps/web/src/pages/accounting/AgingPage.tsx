@@ -1,3 +1,4 @@
+import { DocumentLink } from '@/components/documents/DocumentLink';
 import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PageHeader } from '@/components/shared/page-header';
@@ -106,7 +107,7 @@ export function AgingPage() {
                     ? (row.documents ?? []).map((doc) => (
                         <tr key={doc.id} className="border-b border-border/40 bg-muted/20 text-xs">
                           <td className="py-1 pl-9 pr-3">
-                            <span className="font-mono">{doc.number}</span>
+                            <DocumentLink sourceType={doc.kind} sourceId={doc.id} className="font-mono">{doc.number}</DocumentLink>
                             {doc.kind === 'DEBIT_NOTE' ? <span className="ml-1 text-muted-foreground">(debit note)</span> : null}
                             <span className="ml-2 text-muted-foreground">
                               {formatDate(doc.documentDate)}

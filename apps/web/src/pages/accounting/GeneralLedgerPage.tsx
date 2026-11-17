@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { DocumentLink } from '@/components/documents/DocumentLink';
 import { PageHeader } from '@/components/shared/page-header';
 import { Input } from '@/components/ui/input';
 import { useGlAccounts } from '@/hooks/accounting/use-accounting-status';
@@ -98,7 +99,7 @@ export function GeneralLedgerPage() {
                 {ledger.lines.map((line) => (
                   <tr key={line.entryId} className="border-b border-border/60">
                     <td className="whitespace-nowrap px-3 py-1.5">{formatDate(line.postingDate)}</td>
-                    <td className="px-3 py-1.5 font-mono text-xs">{line.reference ?? ''}</td>
+                    <td className="px-3 py-1.5 font-mono text-xs">{line.reference ? <DocumentLink sourceType={line.sourceType} sourceId={line.sourceId}>{line.reference}</DocumentLink> : ''}</td>
                     <td className="px-3 py-1.5 text-muted-foreground">{line.remarks || line.description || ''}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{formatAmount(line.debit, true)}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{formatAmount(line.credit, true)}</td>
