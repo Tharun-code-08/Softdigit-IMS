@@ -40,6 +40,8 @@ button:focus-visible, a:focus-visible { outline:2px solid hsl(var(--ring)); outl
 .erp-launcher-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; border-top:1px solid hsl(var(--border)); }
 .erp-launcher-list button { display:flex; align-items:flex-start; gap:12px; text-align:left; padding:22px 12px; border-bottom:1px solid hsl(var(--border)); }
 .erp-launcher-list button:hover { background:hsl(var(--muted)); }
+.erp-launcher-list button.launcher-current { background:hsl(var(--sidebar-accent)); box-shadow:inset 3px 0 0 hsl(var(--primary)); }
+.erp-module-section { display:flex; align-items:center; flex-shrink:0; padding:0 10px; font-size:12px; font-weight:600; color:hsl(var(--muted-foreground)); }
 .erp-app-icon { display:flex; align-items:center; justify-content:center; width:42px; height:42px; flex-shrink:0; border:1px solid hsl(var(--border)); background:hsl(var(--accent)); border-radius:9px; color:hsl(var(--primary)); }
 .erp-launcher-list strong { display:block; font-size:13px; font-weight:650; }
 .erp-launcher-list small { display:block; margin-top:5px; font-size:11px; line-height:1.6; color:hsl(var(--muted-foreground)); }

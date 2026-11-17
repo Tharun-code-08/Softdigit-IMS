@@ -109,6 +109,21 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Di
 .simple-nav-link.active > svg { color:hsl(var(--primary)); }
 .simple-nav-link:focus-visible, .simple-footer-link:focus-visible, .simple-account-button:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:1px; }
 .simple-nav-link.icon-only { justify-content:center; padding-inline:8px; }
+/* Apps (S3): the app switcher, then the active app's sections and pages. */
+.app-switcher { display:flex; align-items:center; gap:10px; margin:0 12px 6px; padding:8px 10px; border:1px solid hsl(var(--border)); border-radius:10px; color:hsl(var(--foreground)); text-align:left; transition:background 160ms; }
+.app-switcher:hover { background:hsl(var(--accent)); }
+.app-switcher:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:1px; }
+.app-switcher.icon-only { justify-content:center; margin-inline:12px; padding-inline:6px; }
+.app-switcher-icon { display:flex; align-items:center; justify-content:center; width:30px; height:30px; flex-shrink:0; border-radius:8px; background:hsl(var(--sidebar-accent)); color:hsl(var(--primary)); }
+.app-switcher strong { display:block; font-size:14px; font-weight:600; line-height:1.3; }
+.app-switcher small { display:block; font-size:11px; color:hsl(var(--muted-foreground)); line-height:1.3; }
+.app-nav-section { margin:2px 0 8px; }
+.app-nav-heading { display:flex; align-items:center; gap:7px; margin:10px 0 2px; padding:0 12px; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:hsl(var(--muted-foreground)); }
+.app-nav-link { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; min-height:32px; margin:1px 0; padding:5px 12px 5px 34px; border-radius:7px; font-size:13.5px; color:hsl(var(--foreground)); text-align:left; transition:background 160ms,color 160ms; }
+.app-nav-link:hover { background:hsl(var(--accent)); }
+.app-nav-link.active { background:hsl(var(--sidebar-accent)); color:hsl(var(--primary)); font-weight:550; }
+.app-nav-link.locked { color:hsl(var(--muted-foreground)); }
+.app-nav-link:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:1px; }
 .simple-sidebar-footer { padding:6px 12px; border-top:1px solid hsl(var(--border)); }
 .simple-footer-link { display:flex; align-items:center; width:100%; gap:12px; min-height:36px; padding:7px 12px; border-radius:7px; color:hsl(var(--muted-foreground)); font-size:13px; text-align:left; }
 .simple-sidebar-account { padding:8px 12px 12px; }
