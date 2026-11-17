@@ -22,6 +22,9 @@ import { useAuthStore } from '@/store/authStore';
 import { useCookieConsentStore } from '@/store/cookieConsentStore';
 import { dashboardHomePath } from '@/lib/roles';
 import { signInDestination } from '@/lib/auth-navigation';
+import { onboardingPath } from '@/lib/onboarding-route';
+import { GoogleSignIn } from '@/components/auth/GoogleSignIn';
+import type { MfaChallenge } from '@/lib/google-onboarding';
 
 type LoginPayload =
   | {
@@ -38,7 +41,12 @@ type LoginPayload =
       attemptsRemaining?: number;
     };
 
-export function LoginPage() {
+/**
+ * The one sign-in page. Google (One Tap and the button) is the primary way in; email and
+ * password stays available for existing accounts. `/signup` shows the same page in
+ * sign-up mode, which is Google only: no forms.
+ */
+export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = {}) {
   const nav = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -57,6 +65,13 @@ export function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isOpening, setIsOpening] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const signup = mode === 'signup';
+  const params = new URLSearchParams(location.search);
+  const preselect = {
+    plan: params.get('plan') === 'plus' ? 'plus' as const : params.get('plan') === 'pro' ? 'pro' as const : undefined,
+    billing: params.get('billing') === 'yearly' ? 'yearly' as const : params.get('billing') === 'monthly' ? 'monthly' as const : undefined,
+  };
 
   useEffect(() => {
     if (!functionalCookiesEnabled) {
@@ -69,6 +84,29 @@ export function LoginPage() {
     { id: 'mfa', label: 'Verify' },
   ];
 
+  function beginMfa(challenge: MfaChallenge) {
+    setChallengeToken(challenge.challengeToken);
+    setChallengeExpiry(challenge.expiresAt);
+    setAttemptsRemaining(challenge.attemptsRemaining ?? null);
+    setStep('mfa');
+    setOtpCode('');
+    setBackupCode('');
+    setUseBackupCode(false);
+    setRememberDevice(Boolean(challenge.allowRememberDevice ?? true) && functionalCookiesEnabled);
+  }
+
+  // A Google sign-in finished on the continuation page may hand over its 2FA step.
+  useEffect(() => {
+    const handed = (location.state as { mfaChallenge?: MfaChallenge } | null)?.mfaChallenge;
+    if (handed) beginMfa(handed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function destination(role: string | undefined) {
+    const from = (location.state as { from?: string } | null)?.from ?? new URLSearchParams(location.search).get('returnTo');
+    return signInDestination(from, dashboardHomePath(role as never));
+  }
+
   async function finalizeSignIn(payload: unknown) {
     setIsOpening(true);
     try {
@@ -76,7 +114,7 @@ export function LoginPage() {
       const signedInUser = useAuthStore.getState().user;
       const from = (location.state as { from?: string } | null)?.from ?? new URLSearchParams(location.search).get('returnTo');
       setPassword('');
-      nav(signInDestination(from, dashboardHomePath(signedInUser?.role)), { replace: true });
+      nav(onboardingPath(signedInUser?.onboardingStage) ?? signInDestination(from, dashboardHomePath(signedInUser?.role)), { replace: true });
     } catch (error) { setIsOpening(false); throw error; }
   }
 
@@ -90,14 +128,7 @@ export function LoginPage() {
       const res = await api.post('/auth/login', { email: email.trim(), password });
       const payload = (res.data?.data ?? res.data) as LoginPayload;
       if ('mfaRequired' in payload && payload.mfaRequired) {
-        setChallengeToken(payload.challengeToken);
-        setChallengeExpiry(payload.expiresAt);
-        setAttemptsRemaining(payload.attemptsRemaining ?? null);
-        setStep('mfa');
-        setOtpCode('');
-        setBackupCode('');
-        setUseBackupCode(false);
-        setRememberDevice(Boolean(payload.allowRememberDevice ?? true) && functionalCookiesEnabled);
+        beginMfa(payload);
         return;
       }
       await finalizeSignIn(res.data);
@@ -132,13 +163,28 @@ export function LoginPage() {
   const sessionExpired = new URLSearchParams(location.search).get('reason') === 'session-expired';
   return <AuthLayout>
     <div className="auth-form-heading">
-      <span className="auth-eyebrow">{step === 'credentials' ? 'WELCOME BACK' : 'ONE MORE STEP'}</span>
-      <h2>{step === 'credentials' ? 'Sign in to your workspace' : 'Verify your sign-in'}</h2>
-      <p>{step === 'credentials' ? 'Enter your work email and password to continue.' : useBackupCode ? 'Use one of your single-use backup codes.' : 'Enter the code from your authenticator app.'}</p>
+      <span className="auth-eyebrow">{step === 'mfa' ? 'ONE MORE STEP' : signup ? 'GET STARTED' : 'WELCOME BACK'}</span>
+      <h2>{step === 'mfa' ? 'Verify your sign-in' : signup ? 'Create your workspace' : 'Sign in to your workspace'}</h2>
+      <p>{step === 'mfa' ? (useBackupCode ? 'Use one of your single-use backup codes.' : 'Enter the code from your authenticator app.') : signup ? 'Continue with Google. No forms: you choose a plan right after.' : 'Continue with Google, or use your email and password.'}</p>
     </div>
     {sessionExpired && <p className="auth-notice" role="status">Your session has expired. Sign in again to continue where you left off.</p>}
     {step === 'mfa' && <AuthStepIndicator steps={steps} current={step} />}
-    {step === 'credentials' ? (
+    {step === 'credentials' && (
+      <div className="mb-5 space-y-3">
+        <GoogleSignIn mode={mode} start={signup ? { purpose: 'signup', ...preselect } : { purpose: 'login' }} onMfa={beginMfa} destination={destination} />
+        {signup ? (
+          <p className="text-center text-sm text-muted-foreground">Already have an account? <Link to="/login" className="font-medium text-primary hover:underline">Sign in</Link></p>
+        ) : !passwordOpen ? (
+          <>
+            <button type="button" className="w-full text-center text-sm font-medium text-primary hover:underline" onClick={() => setPasswordOpen(true)}>Use email and password instead</button>
+            <p className="text-center text-xs text-muted-foreground">New here? Your Google account gets you started. <Link to="/signup" className="underline">Create an account</Link></p>
+          </>
+        ) : (
+          <div className="flex items-center gap-3 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border" />or with email<span className="h-px flex-1 bg-border" /></div>
+        )}
+      </div>
+    )}
+    {step === 'credentials' ? (signup || !passwordOpen ? null :
               <form onSubmit={onSubmit} className="space-y-5">
                 <div className="space-y-2">
                   <Label htmlFor="email">Email</Label>
@@ -200,12 +246,6 @@ export function LoginPage() {
                   {isSubmitting ? 'Signing in...' : 'Sign in'}
                 </Button>
 
-                <p className="text-center text-sm text-muted-foreground">
-                  New to SoftdigitIMS?{' '}
-                  <Link to="/signup" className="font-medium text-primary hover:underline">
-                    Create an account
-                  </Link>
-                </p>
               </form>
             ) : (
               <form onSubmit={onVerifyMfa} className="space-y-5">
@@ -302,7 +342,6 @@ export function LoginPage() {
                 </Button>
               </form>
             )}
-    <Link className="auth-return-link" to="/signup/google?mode=login">Sign in with Google</Link>
     <div className="auth-security-note"><ShieldCheck size={15} /><span>Secure access to your business workspace</span></div>
   </AuthLayout>;
 }

@@ -4,10 +4,12 @@ import { BrandLogoMark } from '@/components/BrandLogo';
 import { ArrowLeft, ShieldCheck } from '@/components/ui/icons';
 
 /** Shared presentation only: forms keep their existing authentication handlers. */
-export function AuthLayout({ children, headline = 'Your business.\nConnected.', description = 'Inventory, purchasing and sales. One clear workspace to keep your operations moving.', wide = false }: {
+export function AuthLayout({ children, headline = 'Your business.\nConnected.', description = 'Inventory, purchasing and sales. One clear workspace to keep your operations moving.', wide = false, full = false }: {
   children: ReactNode; headline?: string; description?: string; wide?: boolean;
+  /** Full width without the brand panel, for content that needs room (plan cards). */
+  full?: boolean;
 }) {
-  return <div className={`erp-auth ${wide ? 'erp-auth-wide' : ''}`}>
+  return <div className={`erp-auth ${wide ? 'erp-auth-wide' : ''} ${full ? 'erp-auth-full' : ''}`}>
     <section className="erp-auth-brand" aria-label="About SoftdigitIMS">
       <Link to="/" className="erp-auth-logo" aria-label="SoftdigitIMS home"><BrandLogoMark size={34} /><span>SoftdigitIMS</span><small>BUSINESS WORKSPACE</small></Link>
       <div className="erp-auth-story">

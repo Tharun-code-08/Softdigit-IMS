@@ -1,0 +1,118 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { ChoosePlanPage } from './ChoosePlanPage';
+import { api } from '@/api/client';
+import { refreshCurrentUser } from '@/lib/session';
+import { useAuthStore } from '@/store/authStore';
+
+const { checkout } = vi.hoisted(() => ({ checkout: vi.fn() }));
+vi.mock('@/api/client', () => ({ api: { get: vi.fn(), post: vi.fn() } }));
+vi.mock('@/lib/session', () => ({ refreshCurrentUser: vi.fn() }));
+vi.mock('@/hooks/use-razorpay-checkout', () => ({ useRazorpayCheckout: () => ({ checkout, loading: false }) }));
+vi.mock('@/components/TurnstileField', () => ({ TurnstileField: () => null }));
+afterEach(cleanup);
+
+const plan = (overrides: Record<string, unknown> = {}) => ({ data: { data: { stage: 'PLAN', firstName: 'Asha', trial: { available: true, testMode: true, eligible: true }, preselect: null, pendingCheckout: null, ...overrides } } });
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(api.get).mockResolvedValue(plan());
+  vi.mocked(api.post).mockResolvedValue({ data: { data: { phoneMasked: '+91••••••3210' } } });
+  useAuthStore.setState({ user: { id: 'u', email: 'asha@example.com', name: 'Asha Rao', role: 'OWNER', shopId: null, permissions: [], onboardingStage: 'PLAN' } });
+});
+function setup() {
+  render(<MemoryRouter initialEntries={['/welcome/plan']}><Routes><Route path="/welcome/plan" element={<ChoosePlanPage />} /><Route path="/dashboard" element={<p>Dashboard</p>} /></Routes></MemoryRouter>);
+  return userEvent.setup();
+}
+const card = (title: string) => screen.getByRole('heading', { name: title }).closest('article') as HTMLElement;
+
+describe('Choose a plan', () => {
+  it('shows Trial, Pro and Plus with prices and the billing period', async () => {
+    const user = setup();
+    expect(await screen.findByRole('heading', { name: 'Asha, choose a plan' })).toBeInTheDocument();
+    expect(within(card('Pro')).getByText('₹349')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Monthly' }));
+    expect(within(card('Pro')).getByText('₹399')).toBeInTheDocument();
+    expect(within(card('Plus')).getByText('₹599 today, renews monthly')).toBeInTheDocument();
+  });
+
+  it('requires the terms before anything starts', async () => {
+    const user = setup();
+    await user.click(await within(await screen.findByRole('heading', { name: 'Pro' }).then((h) => h.closest('article') as HTMLElement)).findByRole('button', { name: 'Choose Pro' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Terms of Service');
+    expect(checkout).not.toHaveBeenCalled();
+  });
+
+  it('trial: phone code, then the workspace opens', async () => {
+    const user = setup();
+    await user.click(await screen.findByRole('checkbox', { name: /I agree/ }));
+    await user.click(within(card('Free trial')).getByRole('button', { name: 'Start free trial' }));
+    expect(screen.getByText('Test mode: no message is sent. Use the code 000000.')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Mobile number'), '9876543210');
+    await user.click(screen.getByRole('button', { name: 'Send code' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/welcome/trial/start', { mobile: '9876543210', turnstileToken: undefined }));
+    await screen.findByText(/sent to \+91••••••3210/);
+    await user.click(screen.getByLabelText('Verification code digit 1 of 6'));
+    await user.paste('000000');
+    await user.click(screen.getByRole('button', { name: 'Verify and start trial' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/welcome/trial/verify', { mobile: '9876543210', code: '000000', agreedToTerms: true, marketingOptIn: false }));
+    expect(refreshCurrentUser).toHaveBeenCalled();
+    expect(await screen.findByText('Dashboard')).toBeInTheDocument();
+  });
+
+  it('trial is shown as coming soon when phone verification is not available', async () => {
+    vi.mocked(api.get).mockResolvedValue(plan({ trial: { available: false, testMode: false, eligible: true } }));
+    setup();
+    expect(await screen.findByText('Free trial coming soon')).toBeInTheDocument();
+    expect(within(card('Free trial')).getByRole('button', { name: 'Coming soon' })).toBeDisabled();
+    expect(within(card('Pro')).getByRole('button', { name: 'Choose Pro' })).toBeEnabled();
+  });
+
+  it('a second trial is not offered', async () => {
+    vi.mocked(api.get).mockResolvedValue(plan({ trial: { available: true, testMode: false, eligible: false } }));
+    setup();
+    expect(await screen.findByText('You have already used your free trial')).toBeInTheDocument();
+    expect(within(card('Free trial')).getByRole('button', { name: 'Start free trial' })).toBeDisabled();
+  });
+
+  it('Pro/Plus: server-priced checkout with consent, verified on the server', async () => {
+    checkout.mockImplementation(async (args: { onSuccess: () => Promise<void> }) => args.onSuccess());
+    const user = setup();
+    await user.click(await screen.findByRole('checkbox', { name: /I agree/ }));
+    await user.click(screen.getByRole('checkbox', { name: /product tips/ }));
+    await user.click(within(card('Plus')).getByRole('button', { name: 'Choose Plus' }));
+    await waitFor(() => expect(checkout).toHaveBeenCalledWith(expect.objectContaining({
+      plan: 'plus', billing: 'yearly', orderEndpoint: '/welcome/checkout', verifyEndpoint: '/welcome/payment/verify',
+      orderBody: { plan: 'plus', billing: 'yearly', agreedToTerms: true, marketingOptIn: true },
+    })));
+    expect(await screen.findByText('Dashboard')).toBeInTheDocument();
+  });
+
+  it('a closed checkout can be resumed later', async () => {
+    checkout.mockRejectedValue(new Error('Payment cancelled'));
+    const user = setup();
+    await user.click(await screen.findByRole('checkbox', { name: /I agree/ }));
+    await user.click(within(card('Pro')).getByRole('button', { name: 'Choose Pro' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('resume it any time');
+  });
+
+  it('an unfinished checkout offers resume, status check and a different plan', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce(plan({ pendingCheckout: { plan: 'pro', billing: 'monthly', amountPaise: 39900, status: 'PAYMENT_PENDING', hasOrder: true } }))
+      .mockResolvedValue(plan());
+    const user = setup();
+    expect(await screen.findByText(/unfinished Pro \(monthly\) checkout of ₹399/)).toBeInTheDocument();
+    expect(within(card('Free trial')).getByRole('button', { name: 'Start free trial' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Choose a different plan' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/welcome/checkout/cancel'));
+    await waitFor(() => expect(screen.queryByText(/unfinished Pro/)).not.toBeInTheDocument());
+  });
+
+  it('check payment status opens the workspace once the payment is confirmed', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce(plan({ pendingCheckout: { plan: 'pro', billing: 'monthly', amountPaise: 39900, status: 'PAYMENT_PENDING', hasOrder: true } }))
+      .mockResolvedValue(plan({ stage: 'DONE' }));
+    const user = setup();
+    await user.click(await screen.findByRole('button', { name: 'Check payment status' }));
+    expect(await screen.findByText('Dashboard')).toBeInTheDocument();
+  });
+});

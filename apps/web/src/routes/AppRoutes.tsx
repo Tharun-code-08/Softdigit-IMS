@@ -1,6 +1,7 @@
 import { Suspense, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
+import { onboardingPath } from '@/lib/onboarding-route';
 import { isOrgAdminUser, isPlatformAdminUser } from '@/lib/roles';
 import { PageFallback } from '@/components/shared/page-fallback';
 import { lazyPage } from '@/lib/lazy-page';
@@ -15,7 +16,6 @@ const PrivacyPolicyPage = lazyPage(() => import('@/pages/PrivacyPolicyPage'), 'P
 const TermsOfServicePage = lazyPage(() => import('@/pages/TermsOfServicePage'), 'TermsOfServicePage');
 const CancellationPolicyPage = lazyPage(() => import('@/pages/CancellationPolicyPage'), 'CancellationPolicyPage');
 const LoginPage = lazyPage(() => import('@/pages/LoginPage'), 'LoginPage');
-const SignupPage = lazyPage(() => import('@/pages/SignupPage'), 'SignupPage');
 const ForgotPasswordPage = lazyPage(
   () => import('@/pages/ForgotPasswordPage'),
   'ForgotPasswordPage',
@@ -170,6 +170,8 @@ const ToolsPage = lazyPage(() => import('@/pages/ToolsPage'), 'ToolsPage');
 const AuthStatusPage = lazyPage(() => import('@/pages/AuthStatusPage'), 'AuthStatusPage');
 const GoogleOnboardingPage = lazyPage(() => import('@/pages/GoogleOnboardingPage'), 'GoogleOnboardingPage');
 const SecuritySetupPage = lazyPage(() => import('@/pages/SecuritySetupPage'), 'SecuritySetupPage');
+const AboutYouPage = lazyPage(() => import('@/pages/onboarding/AboutYouPage'), 'AboutYouPage');
+const ChoosePlanPage = lazyPage(() => import('@/pages/onboarding/ChoosePlanPage'), 'ChoosePlanPage');
 // Lazy like the pages: the shell's chunk is shared with every page that renders it.
 const AppLayout = lazyPage(() => import('@/components/AppLayout'), 'AppLayout');
 
@@ -197,10 +199,26 @@ function Protected({ children, module }: { children: React.ReactNode; module?: s
     return <PageFallback />;
   }
   if (!token || !user) return <Navigate to="/login" replace state={{ from: window.location.pathname + window.location.search }} />;
-  // Owners/admins without two-step verification set it up before anything else (the API enforces it too).
-  if (user.onboardingStage === 'SECURITY') return <Navigate to="/security-setup" replace />;
+  // Unfinished onboarding (about you, plan, or required two-step setup) comes first; the API enforces it too.
+  const onboarding = onboardingPath(user.onboardingStage);
+  if (onboarding) return <Navigate to={onboarding} replace />;
   // Every module page: a module the organisation's config switched off is not reachable by URL either.
   return <FeatureGate module={module === undefined ? moduleKeyForPath(pathname) : module}>{children}</FeatureGate>;
+}
+
+/**
+ * A first-run step after Google sign-up. Signed in, at that stage (or the stage before:
+ * "about you" can be revisited from the plan step). Anyone else goes where they belong.
+ */
+function OnboardingStep({ stage, children }: { stage: 'PROFILE' | 'PLAN'; children: React.ReactNode }) {
+  const initialized = useAuthStore((s) => s.initialized);
+  const token = useAuthStore((s) => s.accessToken);
+  const user = useAuthStore((s) => s.user);
+  if (!initialized) return <PageFallback />;
+  if (!token || !user) return <Navigate to="/login" replace />;
+  const current = user.onboardingStage ?? 'DONE';
+  if (current === stage || (stage === 'PROFILE' && current === 'PLAN')) return <>{children}</>;
+  return <Navigate to={onboardingPath(current) ?? '/dashboard'} replace />;
 }
 
 function AdminOnly({ children }: { children: React.ReactNode }) {
@@ -277,7 +295,9 @@ export function AppRoutes() {
           <Route path="/login"          element={<AuthRoute><LoginPage /></AuthRoute>} />
           <Route path="/session-expired" element={<AuthRoute><AuthStatusPage expired /></AuthRoute>} />
           <Route path="/access-denied" element={<AuthRoute><AuthStatusPage /></AuthRoute>} />
-          <Route path="/signup"         element={<AuthRoute><SignupPage /></AuthRoute>} />
+          <Route path="/signup"         element={<AuthRoute><LoginPage mode="signup" /></AuthRoute>} />
+          <Route path="/welcome/about" element={<AuthRoute><OnboardingStep stage="PROFILE"><AboutYouPage /></OnboardingStep></AuthRoute>} />
+          <Route path="/welcome/plan" element={<AuthRoute><OnboardingStep stage="PLAN"><ChoosePlanPage /></OnboardingStep></AuthRoute>} />
           <Route path="/signup/google" element={<GoogleOnboardingPage />} />
           <Route path="/signup/google/continue" element={<GoogleOnboardingPage />} />
           <Route path="/forgot-password" element={<AuthRoute><ForgotPasswordPage /></AuthRoute>} />

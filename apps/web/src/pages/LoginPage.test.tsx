@@ -10,24 +10,52 @@ import { useAuthStore } from '@/store/authStore';
 
 vi.mock('@/api/client', () => ({ api: { post: vi.fn() } }));
 vi.mock('@/lib/session', () => ({ initializeSessionFromAuthResponse: vi.fn() }));
+// Google is the primary way in; its own behaviour is covered in GoogleSignIn.test.tsx.
+const { googleProps } = vi.hoisted(() => ({ googleProps: vi.fn() }));
+vi.mock('@/components/auth/GoogleSignIn', () => ({ GoogleSignIn: (props: Record<string, unknown>) => { googleProps(props); return <div>Google sign-in</div>; } }));
 afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
   useAuthStore.setState({ user: { id:'owner', email:'owner@example.test', name:'Owner', role:'OWNER', shopId:null, permissions:[] } });
   vi.mocked(initializeSessionFromAuthResponse).mockResolvedValue(undefined as never);
 });
-function setup() {
+function render_(path = '/login', mode: 'signin' | 'signup' = 'signin') {
   const client = new QueryClient({ defaultOptions: { queries: { retry:false } } });
-  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[{ pathname:'/login', state:{ from:'/products' } }]}><Routes><Route path="/login" element={<LoginPage />} /><Route path="/products" element={<p>Workspace ready</p>} /></Routes></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[{ pathname:path.split('?')[0], search: path.includes('?') ? `?${path.split('?')[1]}` : '', state:{ from:'/products' } }]}><Routes><Route path="/login" element={<LoginPage />} /><Route path="/signup" element={<LoginPage mode={mode} />} /><Route path="/products" element={<p>Workspace ready</p>} /></Routes></MemoryRouter></QueryClientProvider>);
   return userEvent.setup();
 }
+function setup() { return render_(); }
 async function fill(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name:'Use email and password instead' }));
   await user.type(screen.getByLabelText('Email'), 'owner@example.test');
   await user.type(screen.getByLabelText('Password'), 'test-password-123');
 }
 describe('enterprise login integration', () => {
+  it('puts Google first and keeps email and password one click away', async () => {
+    const user = setup();
+    expect(screen.getByText('Google sign-in')).toBeInTheDocument();
+    expect(googleProps).toHaveBeenCalledWith(expect.objectContaining({ mode:'signin', start:{ purpose:'login' } }));
+    expect(screen.queryByLabelText('Email')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name:'Use email and password instead' }));
+    expect(screen.getByLabelText('Email')).toBeInTheDocument();
+  });
+  it('sign-up is Google only (no forms) and passes the pricing preselection', () => {
+    render_('/signup?plan=plus&billing=yearly', 'signup');
+    expect(screen.getByRole('heading', { name:'Create your workspace' })).toBeInTheDocument();
+    expect(googleProps).toHaveBeenCalledWith(expect.objectContaining({ mode:'signup', start:{ purpose:'signup', plan:'plus', billing:'yearly' } }));
+    expect(screen.queryByRole('button', { name:'Use email and password instead' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+  });
+  it('a Google account with 2FA on continues with the authenticator step', async () => {
+    setup();
+    const { onMfa } = googleProps.mock.calls[0][0] as { onMfa: (c: unknown) => void };
+    await waitFor(() => onMfa({ challengeToken:'g-challenge', email:'owner@example.test', expiresAt:new Date(Date.now()+60000).toISOString() }));
+    expect(await screen.findByLabelText('Verification code digit 1 of 6')).toBeInTheDocument();
+    expect(initializeSessionFromAuthResponse).not.toHaveBeenCalled();
+  });
   it('validates required fields before calling the API', async () => {
     const user = setup();
+    await user.click(screen.getByRole('button', { name:'Use email and password instead' }));
     await user.click(screen.getByRole('button', { name:'Sign in' }));
     expect(api.post).not.toHaveBeenCalled();
   });

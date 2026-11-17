@@ -64,6 +64,8 @@ export function useRazorpayCheckout() {
       orderEndpoint?: string;
       /** Onboarding derives plan/price from its server-held intent. */
       serverIntent?: boolean;
+      /** Body for the order request when the endpoint needs more than plan and billing (e.g. consent). */
+      orderBody?: Record<string, unknown>;
       verifyEndpoint?: string;
       onSuccess: (payload: RazorpaySuccess) => void | Promise<void>;
       onDismiss?: () => void;
@@ -73,10 +75,10 @@ export function useRazorpayCheckout() {
         await loadRazorpayScript();
         let orderRes;
         try {
-          orderRes = await api.post(args.orderEndpoint ?? '/billing/create-order', args.serverIntent ? {} : {
+          orderRes = await api.post(args.orderEndpoint ?? '/billing/create-order', args.orderBody ?? (args.serverIntent ? {} : {
             plan: args.plan,
             billing: args.billing,
-          });
+          }));
         } catch (err) {
           throw new Error(parseApiError(err, 'Could not start payment'), { cause: err });
         }
