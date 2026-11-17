@@ -56,9 +56,10 @@ export function PricingSection({ variant = 'landing', currentPlan, onPaidUpgrade
       });
       const params = new URLSearchParams({ plan });
       if (plan !== 'trial') params.set('billing', billing);
+      // Every plan starts with Google on /signup; the plan step then shows this choice first.
       // On the marketing apex, /signup lives on the app subdomain (full nav);
       // elsewhere it's a same-origin SPA route.
-      const target = resolveAuthHref(`${plan === 'trial' ? '/signup' : '/signup/google'}?${params.toString()}`);
+      const target = resolveAuthHref(`/signup?${params.toString()}`);
       if (target.startsWith('/')) nav(target);
       else window.location.href = target;
       return;

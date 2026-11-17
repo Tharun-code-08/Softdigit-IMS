@@ -8,6 +8,7 @@ import './index.css';
 import './workspace.css';
 import './enterprise.css';
 import { GoogleAnalyticsManager } from './components/analytics/GoogleAnalyticsManager';
+import { captureAttribution } from './lib/attribution';
 import { DocumentTitleManager } from './components/DocumentTitleManager';
 import { CookieConsentManager } from './components/cookies/CookieConsentManager';
 import { bootstrapSession } from './lib/bootstrap-session';
@@ -55,6 +56,8 @@ async function init() {
   useAuthStore.getState().setInitialized(false);
 
   function mountApp() {
+    // How the visitor arrived (utm_*, referrer), for a sign-up that may follow.
+    captureAttribution();
     ReactDOM.createRoot(document.getElementById('root')!).render(
       <React.StrictMode>
         <QueryClientProvider client={qc}>

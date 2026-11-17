@@ -3,6 +3,7 @@ import axios from 'axios';
 import { readBrowserCookie } from '@/lib/browser-cookies';
 import { CSRF_COOKIE_NAME } from '@/lib/cookie-consent';
 import { installDesktopAuth, isDesktopApp } from '@/platform/desktop';
+import { onboardingPath } from '@/lib/onboarding-route';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { activeSupportSessionId } from '@/lib/support-session';
 import { showResponseWarnings } from '@/lib/request-warnings';
@@ -176,14 +177,16 @@ api.interceptors.response.use(
     }
     const original = error.config as InternalAxiosRequestConfig & { __isRetry?: boolean };
 
-    // The API holds owners/admins without two-step verification at the SECURITY
-    // stage and refuses everything else; send them to the setup page.
+    // The API refuses everything but the onboarding routes until a user finishes
+    // onboarding (about you, plan, or required two-step setup): send them there.
     const failure = error.response?.data?.error as { code?: string; details?: { stage?: string } } | undefined;
-    if (status === 403 && failure?.code === 'ONBOARDING_INCOMPLETE' && failure.details?.stage === 'SECURITY') {
+    const stagePath = status === 403 && failure?.code === 'ONBOARDING_INCOMPLETE' ? onboardingPath(failure.details?.stage) : null;
+    if (stagePath) {
       const { user, setUser } = useAuthStore.getState();
-      if (user && user.onboardingStage !== 'SECURITY') setUser({ ...user, onboardingStage: 'SECURITY' });
-      if (typeof window !== 'undefined' && window.location.pathname !== '/security-setup') {
-        window.location.assign('/security-setup');
+      const stage = failure!.details!.stage as NonNullable<typeof user>['onboardingStage'];
+      if (user && user.onboardingStage !== stage) setUser({ ...user, onboardingStage: stage });
+      if (typeof window !== 'undefined' && window.location.pathname !== stagePath) {
+        window.location.assign(stagePath);
       }
     }
 

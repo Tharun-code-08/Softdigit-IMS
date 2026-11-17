@@ -1,89 +1,94 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { GoogleOnboardingPage } from './GoogleOnboardingPage';
+import { GoogleOnboardingPage, callbackFailureMessage } from './GoogleOnboardingPage';
 import { api } from '@/api/client';
-import { startGoogleOnboarding } from '@/lib/google-onboarding';
+import { confirmGoogleSignup, finishGoogleSignIn, startGoogleOnboarding } from '@/lib/google-onboarding';
+import { initializeSessionFromAuthResponse } from '@/lib/session';
+import { useAuthStore } from '@/store/authStore';
 
-const { checkout } = vi.hoisted(() => ({ checkout: vi.fn() }));
 vi.mock('@/api/client', () => ({ api: { get: vi.fn(), post: vi.fn() } }));
-vi.mock('@/lib/google-onboarding', () => ({ startGoogleOnboarding: vi.fn() }));
-vi.mock('@/hooks/use-razorpay-checkout', () => ({ useRazorpayCheckout: () => ({ checkout, loading: false }) }));
+vi.mock('@/lib/google-onboarding', () => ({ startGoogleOnboarding: vi.fn(), finishGoogleSignIn: vi.fn(), confirmGoogleSignup: vi.fn() }));
 vi.mock('@/lib/session', () => ({ initializeSessionFromAuthResponse: vi.fn() }));
 afterEach(cleanup);
-beforeEach(() => { vi.clearAllMocks(); });
-const state = (overrides = {}) => ({ status: 'WORKSPACE_SETUP_PENDING', plan: 'pro', billing: 'monthly', amountPaise: 39900, taxPaise: 0, loginOnly: false, user: { name: 'Person', email: 'person@example.com', picture: null }, linkRequired: false, securityRequired: true, mfaEnabled: false, workspaceReady: false, ...overrides });
+beforeEach(() => {
+  vi.clearAllMocks();
+  useAuthStore.setState({ user: null, accessToken: null });
+});
+
+const snapshot = (next: string) => ({ data: { data: { purpose: 'SIGNUP', next, user: { name: 'Asha Rao', email: 'asha@example.com', picture: null } } } });
+function Where() { const l = useLocation(); return <p>at {l.pathname}{l.state ? ' with state' : ''}</p>; }
 function setup(path = '/signup/google/continue') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}><GoogleOnboardingPage /></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}><Routes>
+    <Route path="/signup/google" element={<GoogleOnboardingPage />} />
+    <Route path="/signup/google/continue" element={<GoogleOnboardingPage />} />
+    <Route path="*" element={<Where />} />
+  </Routes></MemoryRouter></QueryClientProvider>);
   return userEvent.setup();
 }
-describe('Google-first onboarding UI', () => {
-  it.each(['pro', 'plus'])('starts %s authentication without showing the old registration fields', async plan => {
+
+describe('Google continuation page', () => {
+  it.each([
+    ['/signup/google?plan=plus&billing=yearly', { purpose: 'signup', plan: 'plus', billing: 'yearly', inviteToken: undefined }],
+    ['/signup/google?mode=login', { purpose: 'login', plan: undefined, billing: undefined, inviteToken: undefined }],
+    ['/signup/google?invite=tok123', { purpose: 'invite', plan: undefined, billing: undefined, inviteToken: 'tok123' }],
+  ])('%s starts the redirect flow once with the right purpose', async (path, args) => {
     vi.mocked(startGoogleOnboarding).mockResolvedValue(undefined);
-    setup(`/signup/google?plan=${plan}&billing=yearly`);
-    await waitFor(() => expect(startGoogleOnboarding).toHaveBeenCalledWith({ plan, billing: 'yearly' }));
+    setup(path);
+    await waitFor(() => expect(startGoogleOnboarding).toHaveBeenCalledWith(args));
     expect(startGoogleOnboarding).toHaveBeenCalledTimes(1);
-    expect(screen.queryByLabelText('Company address')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Confirm password')).not.toBeInTheDocument();
   });
-  it('reports missing provider configuration without simulating successful authentication', async () => {
-    vi.mocked(startGoogleOnboarding).mockRejectedValue(new Error('Google signup is not configured.'));
-    setup('/signup/google?plan=pro');
-    expect(await screen.findByRole('alert')).toHaveTextContent('not configured');
-    expect(screen.queryByText('Your account is ready.')).not.toBeInTheDocument();
+
+  it('a resolved identity opens the session and goes to the onboarding step', async () => {
+    vi.mocked(api.get).mockResolvedValue(snapshot('finish'));
+    vi.mocked(finishGoogleSignIn).mockResolvedValue({ kind: 'session', payload: { accessToken: 'a' } });
+    vi.mocked(initializeSessionFromAuthResponse).mockImplementation(async () => { useAuthStore.setState({ user: { id: 'u', email: 'e', name: 'n', role: 'OWNER', shopId: null, permissions: [], onboardingStage: 'PROFILE' } }); return undefined as never; });
+    setup();
+    expect(await screen.findByText('at /welcome/about')).toBeInTheDocument();
   });
-  it('shows cancellation recovery actions', () => {
-    setup('/signup/google/continue?error=cancelled');
-    expect(screen.getByRole('alert')).toHaveTextContent('cancelled');
-    expect(screen.getByRole('link', { name: 'Choose a plan' })).toBeVisible();
-    expect(api.get).not.toHaveBeenCalled();
+
+  it('an account with 2FA on is handed to the authenticator step on the sign-in page', async () => {
+    vi.mocked(api.get).mockResolvedValue(snapshot('finish'));
+    vi.mocked(finishGoogleSignIn).mockResolvedValue({ kind: 'mfa', challenge: { challengeToken: 'c', email: 'e', expiresAt: new Date().toISOString() } });
+    setup();
+    expect(await screen.findByText('at /login with state')).toBeInTheDocument();
+    expect(initializeSessionFromAuthResponse).not.toHaveBeenCalled();
   });
-  it('requests only a workspace name, optional company name and terms, without assuming a company name', async () => {
-    vi.mocked(api.get).mockResolvedValue({ data: { data: state() } });
-    const user = setup();
-    const name = await screen.findByLabelText('Workspace name');
-    expect(screen.getByLabelText(/Company name/)).toHaveValue('');
-    const button = screen.getByRole('button', { name: 'Create workspace' });
-    expect(button).toBeDisabled();
-    await user.type(name, 'Central warehouse');
-    await user.click(screen.getByRole('checkbox'));
-    await user.click(button);
-    expect(api.post).toHaveBeenCalledWith('/auth/onboarding/workspace', { workspaceName: 'Central warehouse', companyName: undefined, agreedToTerms: true });
-  });
-  it('requires existing-password proof for a matching email', async () => {
-    vi.mocked(api.get).mockResolvedValue({ data: { data: state({ linkRequired: true }) } });
+
+  it('a matching email needs the existing password before Google is linked', async () => {
+    vi.mocked(api.get).mockResolvedValue(snapshot('link'));
     vi.mocked(api.post).mockResolvedValue({ data: { ok: true } });
+    vi.mocked(finishGoogleSignIn).mockResolvedValue({ kind: 'session', payload: {} });
     const user = setup();
-    await user.type(await screen.findByLabelText('Existing account password'), 'current-password');
-    await user.click(screen.getByRole('button', { name: 'Verify and link account' }));
-    expect(api.post).toHaveBeenCalledWith('/auth/onboarding/link', { password: 'current-password' });
+    await user.type(await screen.findByLabelText('Existing account password'), 'existing-pass');
+    await user.click(screen.getByRole('button', { name: 'Verify and link' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/auth/onboarding/link', { password: 'existing-pass' }));
+    expect(finishGoogleSignIn).toHaveBeenCalled();
   });
-  it('keeps checkout unavailable until required security enrollment is complete', async () => {
-    vi.mocked(api.get).mockResolvedValue({ data: { data: state({ workspaceReady: true }) } });
-    setup();
-    expect(await screen.findByText('Protect your administrator account')).toBeVisible();
-    expect(screen.queryByRole('button', { name: /Continue to payment/ })).not.toBeInTheDocument();
-  });
-  it('uses server-held pricing and the protected payment verification endpoint', async () => {
-    vi.mocked(api.get).mockResolvedValue({ data: { data: state({ workspaceReady: true, securityRequired: false, status: 'CHECKOUT_PENDING' }) } });
-    checkout.mockResolvedValue(undefined);
+
+  it('a sign-in that found no account offers sign-up instead of creating one', async () => {
+    vi.mocked(api.get).mockResolvedValue(snapshot('signup-offer'));
+    vi.mocked(confirmGoogleSignup).mockResolvedValue({ kind: 'session', payload: {} });
     const user = setup();
-    await user.click(await screen.findByRole('button', { name: /Continue to payment/ }));
-    expect(checkout).toHaveBeenCalledWith(expect.objectContaining({ serverIntent: true, orderEndpoint: '/auth/onboarding/checkout', verifyEndpoint: '/auth/onboarding/payment/verify' }));
-    expect(screen.getByText(/Renewal is manual/)).toBeVisible();
-    expect(api.post).not.toHaveBeenCalledWith('/auth/onboarding/finish');
+    expect(await screen.findByText(/no account for this Google account yet/i)).toBeInTheDocument();
+    expect(confirmGoogleSignup).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(confirmGoogleSignup).toHaveBeenCalledTimes(1);
   });
-  it('only offers ERP entry when the backend reports an active subscription', async () => {
-    vi.mocked(api.get).mockResolvedValue({ data: { data: state({ workspaceReady: true, securityRequired: false, status: 'SUBSCRIPTION_ACTIVE' }) } });
-    setup();
-    expect(await screen.findByRole('button', { name: 'Start using the ERP' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: /Continue to payment/ })).not.toBeInTheDocument();
-  });
-  it('shows expired-session errors with a safe recovery path', async () => {
-    vi.mocked(api.get).mockRejectedValue(new Error('Signup intent expired.'));
-    setup(); expect(await screen.findByRole('alert')).toHaveTextContent('expired');
+
+  it.each([
+    ['cancelled', 'cancelled'],
+    ['invite-email', 'different email'],
+    ['already-member', 'already belongs to a workspace'],
+    ['signup-disabled', 'paused'],
+    ['whatever', 'invalid, expired or was already used'],
+  ])('explains the %s callback error without calling the API', async (code, text) => {
+    setup(`/signup/google/continue?error=${code}`);
+    expect(screen.getByRole('alert')).toHaveTextContent(text);
+    expect(callbackFailureMessage(code)).toContain(text);
+    expect(api.get).not.toHaveBeenCalled();
   });
 });
