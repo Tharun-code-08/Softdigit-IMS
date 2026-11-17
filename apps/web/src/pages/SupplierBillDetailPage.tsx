@@ -1,0 +1,140 @@
+import { Link, useParams } from 'react-router-dom';
+import { AppLayout } from '@/components/AppLayout';
+import { DocumentDetailLayout } from '@/components/documents/DocumentDetailLayout';
+import { Field, day, money, num } from '@/components/documents/detail-fields';
+import { DocumentDetailActions } from '@/components/shared/DocumentDetailActions';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useSupplierBillDetail, type SupplierBillDetail } from '@/hooks/use-document-detail';
+import { getApiErrorMessage } from '@/lib/api-error';
+
+/** A supplier bill's page (apps plan S11b) at /supplier-bills/:id: details, ledger, payments and emails. */
+
+/** What the supplier is still owed: total less TDS withheld, paid and debited, never below nil. */
+export function billOpenAmount(bill: Pick<SupplierBillDetail, 'totalValue' | 'paidValue' | 'debitedValue' | 'tdsAmount'>): number {
+  const open = num(bill.totalValue) - num(bill.tdsAmount) - num(bill.paidValue) - num(bill.debitedValue);
+  return Math.max(0, Math.round(open * 100) / 100);
+}
+
+function Details({ bill }: { bill: SupplierBillDetail }) {
+  const prefix = bill.currency && bill.currency !== 'INR' ? `${bill.currency} ` : '';
+  const tax = num(bill.totalCgst) + num(bill.totalSgst) + num(bill.totalIgst) + num(bill.totalCess);
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardContent className="pt-6">
+          <dl className="grid gap-4 sm:grid-cols-4">
+            <Field label="Supplier">
+              {bill.supplier ? <Link to={`/suppliers?record=${bill.supplierId}&app=accounting`} className="hover:underline">{bill.supplier.supplierName}</Link> : '—'}
+            </Field>
+            <Field label="Bill date">{day(bill.billDate)}</Field>
+            <Field label="Due date">{day(bill.dueDate)}</Field>
+            <Field label="Supplier invoice">
+              {bill.supplierInvoiceNumber ?? '—'}
+              {bill.supplierInvoiceDate ? <span className="block text-xs text-muted-foreground">{day(bill.supplierInvoiceDate)}</span> : null}
+            </Field>
+            <Field label="Purchase order">
+              {bill.purchaseOrder ? <Link to={`/purchase-orders?record=${bill.purchaseOrder.id}`} className="hover:underline">{bill.purchaseOrder.poNumber}</Link> : '—'}
+            </Field>
+            <Field label="Goods receipt">
+              {bill.goodsReceipt ? <Link to={`/goods-receipts?record=${bill.goodsReceipt.id}`} className="hover:underline">{bill.goodsReceipt.grNumber}</Link> : '—'}
+            </Field>
+            <Field label="Taxable value">{prefix}{money(bill.taxableValue)}</Field>
+            <Field label={bill.reverseCharge ? 'GST (reverse charge)' : 'GST'}>{prefix}{money(tax)}</Field>
+            <Field label="Total">{prefix}{money(bill.totalValue)}</Field>
+            {num(bill.tdsAmount) > 0 ? <Field label="TDS withheld">{money(bill.tdsAmount)}</Field> : null}
+            <Field label="Paid">{money(bill.paidValue)}</Field>
+            {num(bill.debitedValue) > 0 ? <Field label="Debit notes">{money(bill.debitedValue)}</Field> : null}
+            <Field label="Still owed"><span data-testid="bill-open" className="font-semibold">{prefix}{money(billOpenAmount(bill))}</span></Field>
+          </dl>
+          {bill.remarks ? <p className="mt-4 text-sm text-muted-foreground">{bill.remarks}</p> : null}
+        </CardContent>
+      </Card>
+      {bill.items?.length ? (
+        <Card>
+          <CardHeader className="pb-2"><CardTitle className="text-base">Lines</CardTitle></CardHeader>
+          <CardContent className="overflow-x-auto p-0">
+            <table className="w-full text-sm">
+              <thead className="border-b bg-muted/40 text-left text-xs uppercase text-muted-foreground">
+                <tr><th className="px-3 py-2">#</th><th className="px-3 py-2">Item</th><th className="px-3 py-2">Account</th><th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2 text-right">Rate</th><th className="px-3 py-2 text-right">GST %</th><th className="px-3 py-2 text-right">Taxable</th></tr>
+              </thead>
+              <tbody>
+                {bill.items.map((it) => (
+                  <tr key={it.id} className="border-b last:border-0">
+                    <td className="px-3 py-2">{it.lineNo}</td>
+                    <td className="px-3 py-2">{it.product?.description ?? it.description ?? '—'}</td>
+                    <td className="px-3 py-2">{it.account ? `${it.account.code} ${it.account.name}` : '—'}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{num(it.quantity)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{money(it.unitCost)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{num(it.gstRate)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{money(it.taxableValue)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      ) : null}
+    </div>
+  );
+}
+
+function Payments({ bill }: { bill: SupplierBillDetail }) {
+  return (
+    <Card>
+      <CardContent className="overflow-x-auto p-0">
+        {bill.payments.length === 0 ? (
+          <p className="px-6 py-4 text-sm text-muted-foreground">No payments yet.</p>
+        ) : (
+          <table className="w-full text-sm" data-testid="bill-payments">
+            <thead className="border-b bg-muted/40 text-left text-xs uppercase text-muted-foreground">
+              <tr><th className="px-3 py-2">Payment</th><th className="px-3 py-2">Date</th><th className="px-3 py-2">Method</th><th className="px-3 py-2 text-right">Amount</th></tr>
+            </thead>
+            <tbody>
+              {bill.payments.map((p) => (
+                <tr key={p.id} className="border-b last:border-0">
+                  <td className="px-3 py-2"><Link to={`/supplier-payments/${p.id}`} className="hover:underline">{p.paymentNumber}</Link></td>
+                  <td className="px-3 py-2">{day(p.paymentDate)}</td>
+                  <td className="px-3 py-2">{p.method ?? '—'}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{p.currency && p.currency !== 'INR' ? `${p.currency} ` : ''}{money(p.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function SupplierBillDetailPage() {
+  const { id } = useParams();
+  const q = useSupplierBillDetail(id);
+  const bill = q.data;
+  return (
+    <AppLayout active="Supplier Bills">
+      {q.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+      {q.isError ? <p role="alert" className="text-sm text-destructive">{getApiErrorMessage(q.error, 'Could not open this supplier bill.')}</p> : null}
+      {bill ? (
+        <DocumentDetailLayout
+          title={bill.billNumber}
+          description={`Bill from ${bill.supplier?.supplierName ?? 'a supplier'}`}
+          badges={
+            <>
+              <Badge variant={bill.status === 'VOID' ? 'destructive' : 'outline'}>{bill.status.replace(/_/g, ' ').toLowerCase()}</Badge>
+              {bill.reverseCharge ? <Badge variant="warning">Reverse charge</Badge> : null}
+            </>
+          }
+          actions={<DocumentDetailActions kind="supplier-bill" id={bill.id} showHistory={false} canSend={bill.status !== 'VOID'} />}
+          back={{ to: '/supplier-bills', label: 'Supplier bills' }}
+          details={<Details bill={bill} />}
+          payments={<Payments bill={bill} />}
+          emails={{ kind: 'supplier-bill', id: bill.id }}
+          ledger={{ sourceType: 'SUPPLIER_BILL', sourceId: bill.id }}
+        />
+      ) : null}
+    </AppLayout>
+  );
+}
+
+export default SupplierBillDetailPage;

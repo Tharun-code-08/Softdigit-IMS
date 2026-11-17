@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { AppLayout } from '@/components/AppLayout';
 import { DocumentDetailLayout } from '@/components/documents/DocumentDetailLayout';
+import { Field, day, money, num } from '@/components/documents/detail-fields';
 import { DocumentDetailActions } from '@/components/shared/DocumentDetailActions';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -10,22 +10,10 @@ import { getApiErrorMessage } from '@/lib/api-error';
 
 /** An invoice's page (apps plan S11a) at /invoices/:id: details, ledger, receipts and emails, with its related documents. */
 
-const num = (v: string | number | null | undefined) => Number(v ?? 0);
-const money = (v: string | number | null | undefined) => num(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 
 /** What is still owed: total less paid and credited, never below nil. */
 export function openAmount(inv: Pick<InvoiceDetail, 'totalValue' | 'paidValue' | 'creditedValue'>): number {
   return Math.max(0, Math.round((num(inv.totalValue) - num(inv.paidValue) - num(inv.creditedValue)) * 100) / 100);
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-sm">{children}</dd>
-    </div>
-  );
 }
 
 function Related({ inv }: { inv: InvoiceDetail }) {
@@ -130,7 +118,7 @@ function Payments({ inv }: { inv: InvoiceDetail }) {
             <tbody>
               {inv.payments.map((p) => (
                 <tr key={p.id} className="border-b last:border-0">
-                  <td className="px-3 py-2"><Link to={`/payments?record=${p.id}`} className="hover:underline">{p.receiptNumber}</Link></td>
+                  <td className="px-3 py-2"><Link to={`/payments/${p.id}`} className="hover:underline">{p.receiptNumber}</Link></td>
                   <td className="px-3 py-2">{day(p.receiptDate)}</td>
                   <td className="px-3 py-2">{p.method ?? '—'}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{money(p.amount)}</td>

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { ReceiptRateField } from '@/components/fx/ForeignCurrencyFields';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Download } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
@@ -174,7 +174,7 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
               <TableBody>
                 {payments.length === 0 ? <TableRow><TableCell colSpan={6}>No payments found.</TableCell></TableRow> : payments.map((p) => (
                   <TableRow key={p.id}>
-                    <TableCell>{p.receiptNumber}</TableCell>
+                    <TableCell><Link to={`/payments/${p.id}`} className="font-medium hover:underline">{p.receiptNumber}</Link></TableCell>
                     <TableCell>{new Date(p.receiptDate).toLocaleDateString()}</TableCell>
                     <TableCell>{p.invoice?.invoiceNumber ?? '-'}</TableCell>
                     <TableCell>{Number(p.amount ?? 0).toFixed(2)}</TableCell>

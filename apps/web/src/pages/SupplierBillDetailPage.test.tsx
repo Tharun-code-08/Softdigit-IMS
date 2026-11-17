@@ -1,0 +1,91 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { api } from '@/api/client';
+import { PaymentDetailPage } from './PaymentDetailPage';
+import { SupplierBillDetailPage, billOpenAmount } from './SupplierBillDetailPage';
+import { SupplierPaymentDetailPage } from './SupplierPaymentDetailPage';
+
+vi.mock('@/api/client', () => ({ api: { get: vi.fn() } }));
+vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
+vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
+vi.mock('@/components/shared/DocumentDetailActions', () => ({ DocumentDetailActions: () => <button type="button">Download PDF</button> }));
+vi.mock('@/hooks/use-module-config', () => ({ useModuleUsable: () => (key: string) => modules.includes(key), useCustomModuleLabel: () => () => undefined }));
+vi.mock('@/store/authStore', () => ({ useAuthStore: (select: (s: unknown) => unknown) => select({ user: { role: 'ACCOUNTANT', permissions: ['accounting:read'] } }) }));
+afterEach(cleanup);
+
+let modules: string[] = [];
+
+const bill = {
+  id: 'b1', billNumber: 'BILL-9', billDate: '2026-11-02', dueDate: '2026-12-02', status: 'PARTIALLY_PAID', shopId: 's1', supplierId: 'sup1',
+  totalValue: '1180', paidValue: '500', debitedValue: '0', tdsAmount: '20', taxableValue: '1000', totalCgst: '90', totalSgst: '90', totalIgst: '0', totalCess: '0',
+  supplierInvoiceNumber: 'SI-77', supplierInvoiceDate: '2026-11-01', reverseCharge: false, currency: null,
+  supplier: { id: 'sup1', supplierName: 'Kaveri Mills' }, purchaseOrder: { id: 'po1', poNumber: 'PO-4' }, goodsReceipt: { id: 'gr1', grNumber: 'GR-6' },
+  items: [{ id: 'l1', lineNo: 1, description: null, quantity: '10', unitCost: '100', gstRate: '18', taxableValue: '1000', product: { description: 'Wheat 50kg' }, account: null }],
+  payments: [{ id: 'sp1', paymentNumber: 'SPAY-2', paymentDate: '2026-11-05', amount: '500', method: 'NEFT' }],
+};
+const receipt = {
+  id: 'r1', receiptNumber: 'RCPT-3', receiptDate: '2026-11-12', amount: '300', method: 'UPI', reference: 'UTR123', remarks: null, invoiceId: 'i1', reversedAt: null,
+  invoice: { id: 'i1', invoiceNumber: 'INV-00015', customer: { id: 'c1', customerName: 'Asha Stores' } }, shop: { id: 's1', shopName: 'Main' },
+};
+const supplierPayment = {
+  id: 'sp1', paymentNumber: 'SPAY-2', paymentDate: '2026-11-05', amount: '500', method: 'NEFT', reference: null, remarks: null, supplierBillId: 'b1', shopId: 's1',
+  reversedAt: '2026-11-06', reversalReason: 'Bounced', supplierBill: { id: 'b1', billNumber: 'BILL-9', supplier: { id: 'sup1', supplierName: 'Kaveri Mills' } },
+};
+
+function show(path: string, route: string, element: React.ReactNode) {
+  vi.mocked(api.get).mockImplementation(async (url: string) => {
+    if (url === '/supplier-bills/b1') return { data: { data: bill } };
+    if (url === '/payments/r1') return { data: { data: receipt } };
+    if (url === '/supplier-payments/sp1') return { data: { data: supplierPayment } };
+    if (url === '/accounting/vouchers') return { data: { data: { live: null, vouchers: [] } } };
+    return { data: { data: { history: [], summary: null } } };
+  });
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={[path]}><Routes><Route path={route} element={element} /></Routes></MemoryRouter></QueryClientProvider>);
+  return userEvent.setup();
+}
+
+describe('Supplier bill page', () => {
+  it('shows what is still owed, links its order, receipt and payments, and asks for its ledger', async () => {
+    modules = ['supplier-bills', 'accounting'];
+    const user = show('/supplier-bills/b1', '/supplier-bills/:id', <SupplierBillDetailPage />);
+    expect(await screen.findByRole('heading', { name: 'BILL-9' })).toBeInTheDocument();
+    expect(screen.getByTestId('bill-open')).toHaveTextContent('660.00');
+    expect(screen.getByRole('link', { name: 'Kaveri Mills' })).toHaveAttribute('href', '/suppliers?record=sup1&app=accounting');
+    expect(screen.getByRole('link', { name: 'PO-4' })).toHaveAttribute('href', '/purchase-orders?record=po1');
+    expect(screen.getByRole('link', { name: 'GR-6' })).toHaveAttribute('href', '/goods-receipts?record=gr1');
+    expect(screen.getByText('Wheat 50kg')).toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Details', 'Ledger', 'Payments', 'Emails']);
+    await user.click(screen.getByRole('tab', { name: 'Payments' }));
+    expect(within(screen.getByTestId('bill-payments')).getByRole('link', { name: 'SPAY-2' })).toHaveAttribute('href', '/supplier-payments/sp1');
+    await user.click(screen.getByRole('tab', { name: 'Ledger' }));
+    expect(api.get).toHaveBeenCalledWith('/accounting/vouchers', { params: { sourceType: 'SUPPLIER_BILL', sourceId: 'b1' } });
+  });
+
+  it('never shows a negative open amount', () => {
+    expect(billOpenAmount({ totalValue: '1000', tdsAmount: '10', paidValue: '990', debitedValue: '50' })).toBe(0);
+  });
+});
+
+describe('Payment pages', () => {
+  it('shows a receipt with its invoice and customer', async () => {
+    modules = ['payments'];
+    show('/payments/r1', '/payments/:id', <PaymentDetailPage />);
+    expect(await screen.findByRole('heading', { name: 'RCPT-3' })).toBeInTheDocument();
+    expect(screen.getByTestId('payment-amount')).toHaveTextContent('300.00');
+    expect(screen.getByRole('link', { name: 'INV-00015' })).toHaveAttribute('href', '/invoices/i1');
+    expect(screen.getByRole('link', { name: 'Asha Stores' })).toHaveAttribute('href', '/customers?record=c1&app=accounting');
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Details', 'Emails']);
+  });
+
+  it('shows a reversed supplier payment with its bill', async () => {
+    modules = ['supplier-payments'];
+    show('/supplier-payments/sp1', '/supplier-payments/:id', <SupplierPaymentDetailPage />);
+    expect(await screen.findByRole('heading', { name: 'SPAY-2' })).toBeInTheDocument();
+    expect(screen.getByText('Reversed')).toBeInTheDocument();
+    expect(screen.getByText('Bounced')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'BILL-9' })).toHaveAttribute('href', '/supplier-bills/b1');
+  });
+});

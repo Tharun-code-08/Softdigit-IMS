@@ -36,6 +36,9 @@ const AccountingWorkspacePage = lazyPage(() => import('@/pages/accounting/Accoun
 const AccountingSetupPage = lazyPage(() => import('@/pages/accounting/AccountingSetupPage'), 'AccountingSetupPage');
 const InvoiceDetailPage = lazyPage(() => import('@/pages/InvoiceDetailPage'), 'InvoiceDetailPage');
 const CreditNoteDetailPage = lazyPage(() => import('@/pages/CreditNoteDetailPage'), 'CreditNoteDetailPage');
+const SupplierBillDetailPage = lazyPage(() => import('@/pages/SupplierBillDetailPage'), 'SupplierBillDetailPage');
+const PaymentDetailPage = lazyPage(() => import('@/pages/PaymentDetailPage'), 'PaymentDetailPage');
+const SupplierPaymentDetailPage = lazyPage(() => import('@/pages/SupplierPaymentDetailPage'), 'SupplierPaymentDetailPage');
 const EinvoicingPage = lazyPage(() => import('@/pages/accounting/EinvoicingPage'), 'EinvoicingPage');
 const ChartOfAccountsPage = lazyPage(() => import('@/pages/accounting/ChartOfAccountsPage'), 'ChartOfAccountsPage');
 const FiscalYearsPage = lazyPage(() => import('@/pages/accounting/FiscalYearsPage'), 'FiscalYearsPage');
@@ -561,6 +564,17 @@ export function AppRoutes() {
               </Protected>
             }
           />
+          {/* Apps plan S11b; /payments/new is a static path, so it still wins over :id. */}
+          <Route
+            path="/payments/:id"
+            element={
+              <Protected>
+                <TrialFeatureGate subscription={subscription} feature="payments">
+                  <PaymentDetailPage />
+                </TrialFeatureGate>
+              </Protected>
+            }
+          />
           <Route path="/notifications" element={<Protected><NotificationsPage /></Protected>} />
           <Route path="/approvals" element={<Protected><ApprovalsPage /></Protected>} />
           <Route path="/approvals/:id" element={<Protected><ApprovalsPage /></Protected>} />
@@ -571,6 +585,8 @@ export function AppRoutes() {
           <Route path="/stocktakes" element={<Protected><StocktakePage /></Protected>} />
           <Route path="/supplier-bills" element={<Protected><SupplierBillsPage /></Protected>} />
           <Route path="/supplier-payments" element={<Protected><SupplierPaymentsPage /></Protected>} />
+          <Route path="/supplier-bills/:id" element={<Protected><SupplierBillDetailPage /></Protected>} />
+          <Route path="/supplier-payments/:id" element={<Protected><SupplierPaymentDetailPage /></Protected>} />
           <Route path="/stock-transfers" element={<Protected><StockTransfersPage /></Protected>} />
           <Route
             path="/stock-transfers/new"

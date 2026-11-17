@@ -2,8 +2,11 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { CreditNote } from '@/hooks/use-credit-notes';
 import type { Invoice } from '@/hooks/use-invoices';
+import type { Payment } from '@/hooks/use-payments';
+import type { SupplierBill } from '@/hooks/use-supplier-bills';
+import type { SupplierPayment } from '@/hooks/use-supplier-payments';
 
-/** One invoice or credit note for its page (apps plan S11a). */
+/** One billing document for its page: invoices and credit notes (apps plan S11a), supplier bills and payments (S11b). */
 
 export type InvoiceDetail = Invoice & {
   customer?: { id: string; customerName: string; email?: string | null; gstin?: string | null };
@@ -25,6 +28,49 @@ export type CreditNoteDetail = CreditNote & {
   items?: { id: string; lineNo: number; description: string; quantity: string; unitPrice: string; gstRate?: string; lineValue?: string }[];
 };
 
+export type SupplierBillDetail = SupplierBill & {
+  debitedValue?: string | number;
+  taxableValue?: string | number;
+  totalCgst?: string | number;
+  totalSgst?: string | number;
+  totalIgst?: string | number;
+  totalCess?: string | number;
+  remarks?: string | null;
+  supplier?: { id: string; supplierCode?: string; supplierName: string; gstin?: string | null };
+  purchaseOrder?: { id: string; poNumber: string } | null;
+  goodsReceipt?: { id: string; grNumber: string } | null;
+  items?: {
+    id: string;
+    lineNo: number;
+    description?: string | null;
+    quantity: string | number;
+    unitCost: string | number;
+    gstRate?: string | number;
+    taxableValue?: string | number;
+    product?: { productCode?: string; description?: string } | null;
+    account?: { id: string; code: string; name: string } | null;
+  }[];
+  payments: { id: string; paymentNumber: string; paymentDate: string; amount: string | number; method?: string | null; currency?: string | null }[];
+};
+
+export type PaymentDetail = Payment & {
+  invoiceId: string;
+  currency?: string | null;
+  reversedAt?: string | null;
+  reversalReason?: string | null;
+  paymentEntryId?: string | null;
+  invoice?: Payment['invoice'] & { customerId?: string; customer?: { id: string; customerName: string } | null };
+  shop?: { id: string; shopName: string } | null;
+};
+
+export type SupplierPaymentDetail = SupplierPayment & {
+  reversedAt?: string | null;
+  reversalReason?: string | null;
+  paymentEntryId?: string | null;
+  supplierBill?: SupplierPayment['supplierBill'] & { supplierId?: string; supplier?: { id: string; supplierName: string } | null };
+  shop?: { id: string; shopName: string } | null;
+};
+
 const body = <T,>(res: { data: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
 
 export function useInvoiceDetail(id: string | undefined) {
@@ -40,6 +86,33 @@ export function useCreditNoteDetail(id: string | undefined) {
   return useQuery({
     queryKey: ['credit-notes', 'detail', id],
     queryFn: async () => body<CreditNoteDetail>(await api.get(`/credit-notes/${id}`)),
+    enabled: Boolean(id),
+    retry: false,
+  });
+}
+
+export function useSupplierBillDetail(id: string | undefined) {
+  return useQuery({
+    queryKey: ['supplier-bills', 'detail', id],
+    queryFn: async () => body<SupplierBillDetail>(await api.get(`/supplier-bills/${id}`)),
+    enabled: Boolean(id),
+    retry: false,
+  });
+}
+
+export function usePaymentDetail(id: string | undefined) {
+  return useQuery({
+    queryKey: ['payments', 'detail', id],
+    queryFn: async () => body<PaymentDetail>(await api.get(`/payments/${id}`)),
+    enabled: Boolean(id),
+    retry: false,
+  });
+}
+
+export function useSupplierPaymentDetail(id: string | undefined) {
+  return useQuery({
+    queryKey: ['supplier-payments', 'detail', id],
+    queryFn: async () => body<SupplierPaymentDetail>(await api.get(`/supplier-payments/${id}`)),
     enabled: Boolean(id),
     retry: false,
   });

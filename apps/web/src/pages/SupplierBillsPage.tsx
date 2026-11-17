@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -98,7 +99,7 @@ export function SupplierBillsPage() {
                 ) : (
                   bills.map((bill) => (
                     <TableRow key={bill.id}>
-                      <TableCell>{bill.billNumber}</TableCell>
+                      <TableCell><Link to={`/supplier-bills/${bill.id}`} className="font-medium hover:underline">{bill.billNumber}</Link></TableCell>
                       <TableCell>{new Date(bill.billDate).toLocaleDateString()}</TableCell>
                       <TableCell>{bill.supplier?.supplierName ?? '—'}</TableCell>
                       <TableCell>{bill.supplierInvoiceNumber ?? '—'}</TableCell>

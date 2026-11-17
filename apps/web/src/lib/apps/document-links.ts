@@ -2,15 +2,15 @@
  * Where a document opens, by its ledger source type (gl_vouchers.source_type) or
  * approval type. One place for the general ledger, party ledger, aging, approvals,
  * notifications and search to build links (apps plan S10–S12). Billing documents open
- * their list until their detail pages arrive (S11), then this map changes alone.
+ * their own pages (S11a invoices and credit notes, S11b supplier bills and payments).
  */
 const ROUTES: Record<string, (id: string) => string> = {
   INVOICE: (id) => `/invoices/${id}`,
   DEBIT_NOTE: (id) => `/invoices/${id}`,
   CREDIT_NOTE: (id) => `/credit-notes/${id}`,
-  PAYMENT_RECEIPT: () => '/payments',
-  SUPPLIER_BILL: () => '/supplier-bills',
-  SUPPLIER_PAYMENT: () => '/supplier-payments',
+  PAYMENT_RECEIPT: (id) => `/payments/${id}`,
+  SUPPLIER_BILL: (id) => `/supplier-bills/${id}`,
+  SUPPLIER_PAYMENT: (id) => `/supplier-payments/${id}`,
   JOURNAL_ENTRY: (id) => `/accounting/journals/${id}`,
   PAYMENT_ENTRY: (id) => `/accounting/payment-entries/${id}`,
   SALES_ORDER: (id) => `/sales/${id}`,

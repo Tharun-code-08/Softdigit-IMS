@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
@@ -174,7 +175,7 @@ export function SupplierPaymentsPage() {
                 ) : (
                   payments.map((payment) => (
                     <TableRow key={payment.id}>
-                      <TableCell>{payment.paymentNumber}</TableCell>
+                      <TableCell><Link to={`/supplier-payments/${payment.id}`} className="font-medium hover:underline">{payment.paymentNumber}</Link></TableCell>
                       <TableCell>
                         {new Date(payment.paymentDate).toLocaleDateString()}
                       </TableCell>
