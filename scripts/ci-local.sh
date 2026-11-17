@@ -130,8 +130,8 @@ step "Migrate and seed" migrate_and_seed
 step "Schema matches migrations" schema_matches_migrations
 step "RLS enforced for the app role" rls_enforced
 step "Config compatibility preflight" env DATABASE_URL="$ADMIN_DATABASE_URL" npm run -s config:preflight --workspace=api
+# Strict tenant-context mode, the app's default since #239.
 step "API e2e" env NODE_ENV='test' npm run test:e2e --workspace=api -- --forceExit
-step "API e2e (strict tenant context)" env NODE_ENV='test' TENANT_CONTEXT_MODE=strict npm run test:e2e --workspace=api -- --forceExit
 if [ "$skip_playwright" = 0 ]; then
   step "Playwright (web e2e)" playwright_e2e
 fi

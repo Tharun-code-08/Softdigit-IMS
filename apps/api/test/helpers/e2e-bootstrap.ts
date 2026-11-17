@@ -26,8 +26,8 @@ export async function getSharedE2eApp(): Promise<INestApplication> {
  * Builds the app and starts its HTTP server outside any TenantContext, the way
  * production starts. Test code runs with explicit system access (see
  * system-access.ts), but the app must not inherit it: requests, timers and
- * workers start with no context, so TENANT_CONTEXT_MODE=strict tests the app's
- * own entry points.
+ * workers start with no context, so strict tenant-context mode (the default)
+ * tests the app's own entry points.
  */
 export function createE2eApp(): Promise<INestApplication> {
   return TenantContext.exit(() => buildE2eApp());

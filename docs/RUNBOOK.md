@@ -88,6 +88,29 @@ own health checks fail. It does not roll back Prisma migrations. For migration
 or data failures, pause deployments, take a database backup, and coordinate a
 reviewed recovery plan with the database owner.
 
+### Missing tenant context (strict mode)
+
+The API runs in strict tenant-context mode (#239): a database query made
+outside any tenant context gets no tenant and no system access, so it returns
+no rows and cannot write. A background job, guard or public route that forgot
+to set its context therefore shows up as empty results or a row-level security
+error, not as data from another company. PM2 logs name each case:
+
+```bash
+pm2 logs retail-ims-prod --lines 500 | grep '\[tenant-context\]'
+```
+
+The `prisma_missing_tenant_context_total` metric counts them by model and
+operation.
+
+If a missed entry point breaks a production feature and cannot wait for a fix,
+restore the old behaviour by adding `TENANT_CONTEXT_MODE=log` to
+`apps/api/.env` and restarting with `pm2 restart retail-ims-prod --update-env`.
+This bypasses row-level security for those queries again, so treat it as a
+temporary rollback: file the call site from the log as a bug, wrap it in
+`TenantContext.run` (one company) or `TenantContext.runWithSystemAccess`
+(platform-wide), deploy, and remove the setting.
+
 ## Backups
 
 The backup script retains database dumps for **7 days**; it does not retain

@@ -6,9 +6,9 @@ import { TenantContext } from '../../src/common/tenant/tenant-context';
  * Test code seeds and inspects rows across tenants directly through Prisma and
  * the config services. That is test setup, not an app entry point, so it gets
  * explicit system access instead of relying on the implicit no-context fallback.
- * The app itself is started outside this context (createE2eApp), so with
- * TENANT_CONTEXT_MODE=strict the suite checks that every request, guard, job and
- * timer sets its own context. A test that needs no context at all can use
+ * The app itself is started outside this context (createE2eApp), so in strict
+ * tenant-context mode (the default) the suite checks that every request, guard,
+ * job and timer sets its own context. A test that needs no context at all can use
  * TenantContext.exit.
  *
  * Registered via `setupFilesAfterEnv` in test/jest-e2e.json, before any test file runs.
