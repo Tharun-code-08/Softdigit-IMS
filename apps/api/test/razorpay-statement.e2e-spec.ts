@@ -87,6 +87,10 @@ describe('Razorpay statement into its clearing account (e2e)', () => {
     expect((await sync({})).body.error).toMatchObject({ code: 'BAD_SYNC' });
     expect((await sync({ options: { bankAccountId: '00000000-0000-4000-8000-000000000000' } })).body.error).toMatchObject({ code: 'BAD_SYNC' });
     await sync({ options: { bankAccountId: clearing.id } }).expect(200);
+    // Switched off and on, or its interval changed, as the app does: its clearing account stays.
+    await api.patch('/api/v1/integrations/syncs/rzp-statement').send({ enabled: false }).expect(200);
+    const changed = await api.patch('/api/v1/integrations/syncs/rzp-statement').send({ enabled: true, intervalMinutes: 30 }).expect(200);
+    expect(unwrap<{ options: unknown; intervalMinutes: number }>(changed.body)).toMatchObject({ options: { bankAccountId: clearing.id }, intervalMinutes: 30 });
 
     const fake = fakeRazorpay(Math.floor(Date.now() / 1000) - 2 * 24 * 3600);
     const svc = app.get(ConnectionsService);

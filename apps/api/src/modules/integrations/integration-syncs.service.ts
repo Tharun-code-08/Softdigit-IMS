@@ -340,10 +340,11 @@ export class IntegrationSyncsService {
   async update(user: RequestUser, name: string, input: SyncInput) {
     const before = await this.find(name);
     const entityAfter = input.entity ?? before.entity;
-    // A Zoho tax map names one organization's taxes: it stays only with the same invoice sync and connection.
-    const keepsTaxes = entityAfter === 'invoice' && before.entity === 'invoice' && (input.connection === undefined || input.connection === before.connection.name);
+    // Options name the connection's own things (a Zoho tax map, a Razorpay clearing account): they stay
+    // with the same entity on the same connection. A stock or order sync's shop stays whatever changes.
+    const keepsOptions = entityAfter === before.entity && (input.connection === undefined || input.connection === before.connection.name);
     const definitionChanged = ['connection', 'entity', 'path', 'body', 'options'].some((k) => input[k as keyof SyncInput] !== undefined);
-    // Checked as it will be stored: changed fields, else the current ones. Options go with a stock, order or Zoho Books invoice sync.
+    // Checked as it will be stored: changed fields, else the current ones.
     const { entity, connection, options } = await this.validate(
       before.companyId,
       {
@@ -356,7 +357,7 @@ export class IntegrationSyncsService {
         options:
           input.options !== undefined
             ? input.options
-            : entityAfter === 'stock' || entityAfter === 'order' || keepsTaxes
+            : entityAfter === 'stock' || entityAfter === 'order' || keepsOptions
               ? (before.options as Record<string, unknown> | null)
               : null,
       },
