@@ -1,13 +1,16 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Search, Package, Users, Truck, ArrowRight, AlertCircle } from '@/components/ui/icons';
+import { Search, Package, Users, Truck, ArrowRight, AlertCircle, ReceiptText, Receipt, ClipboardList } from '@/components/ui/icons';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { buildNavCommands, filterNavCommands } from '@/lib/app-navigation';
 import { useAuthStore } from '@/store/authStore';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { api } from '@/api/client';
 import { isOrgAdminUser } from '@/lib/roles';
+import { useMeConfig } from '@/hooks/use-me-config';
+import { useVisibleApps } from '@/lib/apps/use-active-app';
+import { documentPath } from '@/lib/apps/document-links';
 
 type SearchRecord = { id: string; label: string; code: string; kind: string; path: string; icon: typeof Package };
 function rows(payload: unknown): Record<string, unknown>[] {
@@ -30,12 +33,19 @@ function SearchContent({ open, close }: { open: boolean; close: () => void }) {
   const user = useAuthStore(state => state.user);
   const navigate = useNavigate();
   const container = useRef<HTMLDivElement>(null);
+  const meConfig = useMeConfig();
+  const apps = useVisibleApps();
   const can = (permission: string) => isOrgAdminUser(user) || user?.permissions.includes(permission);
+  // A record source is searched only when its module is usable for this user (when the config is loaded) and they hold its permission.
+  const moduleOn = (key: string) => !meConfig || Boolean(meConfig.modules[key]?.usable);
   const sources = [
-    { path: '/products', permission: 'product:read', name: 'Product', label: 'description', code: 'productCode', icon: Package },
-    { path: '/customers', permission: 'shop:read', name: 'Customer', label: 'customerName', code: 'customerCode', icon: Users },
-    { path: '/suppliers', permission: 'supplier:read', name: 'Supplier', label: 'supplierName', code: 'supplierCode', icon: Truck },
-  ].filter(source => can(source.permission));
+    { path: '/products', module: 'products', permission: 'product:read', name: 'Product', label: 'description', code: 'productCode', icon: Package },
+    { path: '/customers', module: 'customers', permission: 'shop:read', name: 'Customer', label: 'customerName', code: 'customerCode', icon: Users },
+    { path: '/suppliers', module: 'suppliers', permission: 'supplier:read', name: 'Supplier', label: 'supplierName', code: 'supplierCode', icon: Truck },
+    { path: '/invoices', module: 'invoices', permission: 'shop:read', name: 'Invoice', label: 'invoiceNumber', code: 'invoiceNumber', icon: ReceiptText, document: 'INVOICE' },
+    { path: '/supplier-bills', module: 'supplier-bills', permission: 'shop:read', name: 'Supplier bill', label: 'billNumber', code: 'supplierInvoiceNumber', icon: Receipt, document: 'SUPPLIER_BILL' },
+    { path: '/purchase-orders', module: 'purchase-orders', permission: 'purchase_order:read', name: 'Purchase order', label: 'poNumber', code: 'supplier', icon: ClipboardList, document: 'PURCHASE_ORDER' },
+  ].filter(source => moduleOn(source.module) && can(source.permission));
   const recordQuery = useQuery({
     queryKey: ['global-search', user?.companyId, user?.id, user?.permissions.join(','), debounced],
     enabled: open && !!user && debounced.length >= 2,
@@ -48,13 +58,16 @@ function SearchContent({ open, close }: { open: boolean; close: () => void }) {
           const id = String(row.id ?? '');
           const label = String(row[source.label] ?? row.name ?? row[source.code] ?? 'Untitled record');
           const code = String(row[source.code] ?? '');
-          return { id, label, code, kind: source.name, path: source.path + '?' + new URLSearchParams({ search: code || label, record: id }), icon: source.icon } satisfies SearchRecord;
+          // A document opens its own page when documentPath has one for the record; otherwise the list opens on the record.
+          const docPath = 'document' in source ? documentPath(source.document, id) : null;
+          const path = docPath && docPath !== source.path ? docPath : source.path + '?' + new URLSearchParams({ search: code || label, record: id });
+          return { id, label, code, kind: source.name, path, icon: source.icon } satisfies SearchRecord;
         }).filter(row => row.id);
       }));
       return { records: results.flatMap(result => result.status === 'fulfilled' ? result.value : []), failed: results.filter(result => result.status === 'rejected').length };
     },
   });
-  const commands = filterNavCommands(buildNavCommands(user), query).slice(0, query.trim() ? 7 : 5);
+  const commands = filterNavCommands(buildNavCommands(apps), query).slice(0, query.trim() ? 8 : 5);
   const records = debounced.length >= 2 ? recordQuery.data?.records ?? [] : [];
   function go(path: string) { close(); navigate(path); }
   function keyboard(event: React.KeyboardEvent) {
@@ -68,8 +81,8 @@ function SearchContent({ open, close }: { open: boolean; close: () => void }) {
   }
   return <div ref={container} onKeyDown={keyboard}>
     <DialogTitle className="sr-only">Search your workspace</DialogTitle>
-    <DialogDescription className="sr-only">Search products, customers, suppliers, pages and actions. Use arrow keys to move between results.</DialogDescription>
-    <div className="erp-search-input"><Search size={21} /><input autoFocus aria-label="Search records and pages" placeholder="Search products, contacts, pages…" value={query} onChange={event => setQuery(event.target.value)} /><kbd>esc</kbd></div>
+    <DialogDescription className="sr-only">Search products, customers, suppliers, invoices, bills, purchase orders, pages and actions. Use arrow keys to move between results.</DialogDescription>
+    <div className="erp-search-input"><Search size={21} /><input autoFocus aria-label="Search records and pages" placeholder="Search products, contacts, invoices, pages…" value={query} onChange={event => setQuery(event.target.value)} /><kbd>esc</kbd></div>
     <div className="erp-search-results">
       {debounced.length >= 2 && <section aria-label="Record results"><h3>Records {recordQuery.isFetching && <span role="status">· Searching…</span>}</h3>
         {recordQuery.data?.failed ? <p className="erp-search-message"><AlertCircle size={15} />Some records could not be searched. Try again in a moment.</p> : null}
@@ -77,7 +90,7 @@ function SearchContent({ open, close }: { open: boolean; close: () => void }) {
         {!recordQuery.isFetching && !recordQuery.isError && !recordQuery.data?.failed && records.length === 0 && <p className="erp-search-message">No matching records in the modules you can access.</p>}
       </section>}
       <section aria-label="Page results"><h3>{query.trim() ? 'Pages & actions' : 'Quick access'}</h3>
-        {commands.map(command => <button type="button" data-search-result key={command.id} onClick={() => go(command.path)}><command.icon size={18} /><span><strong>{command.label}</strong><small>{command.hint}</small></span><ArrowRight size={15} /></button>)}
+        {commands.map(command => <button type="button" data-search-result key={command.id} onClick={() => go(command.path)}><command.icon size={18} /><span><strong>{command.label}</strong><small>{command.section === 'Actions' || command.section === 'General' ? command.hint : command.section}</small></span><ArrowRight size={15} /></button>)}
         {!commands.length && <p className="erp-search-message">No matching pages. Try “products”, “sales” or “settings”.</p>}
       </section>
     </div>

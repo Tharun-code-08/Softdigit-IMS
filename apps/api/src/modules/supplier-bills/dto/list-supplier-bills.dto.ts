@@ -1,6 +1,6 @@
 import { ApiPropertyOptional, IntersectionType } from '@nestjs/swagger';
 import { SupplierBillStatus } from '@prisma/client';
-import { IsEnum, IsOptional, IsUUID } from 'class-validator';
+import { IsEnum, IsOptional, IsUUID, IsString, MaxLength } from 'class-validator';
 import { CursorPageDto } from '../../../common/dto/cursor-page.dto';
 import { DateRangeQueryDto } from '../../../common/dto/date-range.dto';
 
@@ -19,4 +19,10 @@ export class ListSupplierBillsDto extends IntersectionType(CursorPageDto, DateRa
   @IsOptional()
   @IsUUID()
   supplier_id?: string;
+
+  @ApiPropertyOptional({ description: 'Number or party name contains (case-insensitive)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
 }

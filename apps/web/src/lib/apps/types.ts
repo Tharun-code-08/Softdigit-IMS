@@ -26,6 +26,8 @@ export type AppLink = {
   matches?: string[];
   /** Extra words the search matches on. */
   keywords?: string[];
+  /** Quick actions offered by search ("New invoice"), shown when the page is. */
+  actions?: { label: string; path: string }[];
 };
 
 export type AppSection = {

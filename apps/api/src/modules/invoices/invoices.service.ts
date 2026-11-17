@@ -38,6 +38,7 @@ export type InvoiceListQuery = {
   shop_id?: string;
   status?: InvoiceStatus;
   customer_id?: string;
+  search?: string;
   date_from?: string;
   date_to?: string;
   cursor?: string;
@@ -72,6 +73,13 @@ export class InvoicesService {
     };
     if (query.status) where.status = query.status;
     if (query.customer_id) where.customerId = query.customer_id;
+    const term = query.search?.trim();
+    if (term) {
+      where.OR = [
+        { invoiceNumber: { contains: term, mode: 'insensitive' } },
+        { customer: { customerName: { contains: term, mode: 'insensitive' } } },
+      ];
+    }
     if (query.date_from || query.date_to) {
       where.invoiceDate = {};
       if (query.date_from) where.invoiceDate.gte = new Date(query.date_from);

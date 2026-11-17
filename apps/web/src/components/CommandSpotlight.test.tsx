@@ -8,11 +8,11 @@ import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 vi.mock('@/api/client', () => ({ api:{ get:vi.fn() } }));
 afterEach(cleanup);
-beforeEach(() => { vi.clearAllMocks(); useAuthStore.setState({ user:{ id:'employee', companyId:'company-1', email:'employee@example.test', name:'Employee', role:'EMPLOYEE', shopId:'s1', permissions:['product:read'] } }); });
+beforeEach(() => { vi.clearAllMocks(); useAuthStore.setState({ meConfig:null, user:{ id:'employee', companyId:'company-1', email:'employee@example.test', name:'Employee', role:'EMPLOYEE', shopId:'s1', permissions:['product:read'] } }); });
 function Destination() { const location = useLocation(); return <p>{location.pathname + location.search}</p>; }
 function setup() {
   const client = new QueryClient({ defaultOptions:{ queries:{ retry:false } } });
-  render(<QueryClientProvider client={client}><MemoryRouter><Routes><Route path="/" element={<CommandSpotlight open onOpenChange={vi.fn()} />} /><Route path="/products" element={<Destination />} /></Routes></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><MemoryRouter><Routes><Route path="/" element={<CommandSpotlight open onOpenChange={vi.fn()} />} /><Route path="/products" element={<Destination />} /><Route path="/invoices" element={<Destination />} /><Route path="/invoices/new" element={<Destination />} /></Routes></MemoryRouter></QueryClientProvider>);
   return userEvent.setup();
 }
 describe('workspace record search', () => {
@@ -35,5 +35,18 @@ describe('workspace record search', () => {
     const user = setup(); await user.type(screen.getByRole('textbox', { name:'Search records and pages' }), 'Alpha');
     await screen.findByRole('button', { name:/Alpha item/ });
     await waitFor(() => expect(screen.getByText(/Some records could not be searched/)).toBeInTheDocument());
+  });
+  it('searches invoices only when the invoices module is usable, and opens the list on the record', async () => {
+    const owner = { ...useAuthStore.getState().user!, role:'OWNER' as const };
+    const usable = (on: boolean) => ({ usable:on, label:'x', config:{ mandatoryFields:[], hiddenFields:[] } });
+    useAuthStore.setState({ user:owner, meConfig:{ userId:owner.id, data:{ version:2, modules:{ products:usable(false), customers:usable(false), suppliers:usable(false), 'purchase-orders':usable(false), 'supplier-bills':usable(false), invoices:usable(true) }, sidebar:[], preferences:{} } as never } as never });
+    vi.mocked(api.get).mockResolvedValue({ data:{ data:[{ id:'i1', invoiceNumber:'INV-1' }] } });
+    const user = setup(); await user.type(screen.getByRole('textbox', { name:'Search records and pages' }), 'INV');
+    const result = await screen.findByRole('button', { name:/INV-1/ });
+    expect(api.get).toHaveBeenCalledWith('/invoices', expect.objectContaining({ params:expect.objectContaining({ search:'INV', take:6 }) }));
+    expect(api.get).not.toHaveBeenCalledWith('/products', expect.anything());
+    expect(api.get).not.toHaveBeenCalledWith('/supplier-bills', expect.anything());
+    await user.click(result);
+    expect(await screen.findByText('/invoices?search=INV-1&record=i1')).toBeInTheDocument();
   });
 });
