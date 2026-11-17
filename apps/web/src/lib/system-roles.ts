@@ -469,6 +469,8 @@ export const PERMISSION_OPTIONS = [
   'settings:write',
   'roles:manage',
   'security:manage',
+  'billing:write',
+  'eway_bill:write',
 ];
 
 /**
@@ -486,6 +488,8 @@ export const PERMISSION_TITLES: Record<string, string> = {
   'user:manage': 'Manage users and their shop access',
   'api:manage': 'Integrations: connectors, API keys, webhooks and the secret vault',
   'audit_log:read': 'Read the audit log, email log and background jobs',
+  'billing:write': 'Create and change invoices, credit notes, receipts, supplier bills and payments (without shop:write)',
+  'eway_bill:write': 'Create, generate and cancel e-way bills (without shop:write)',
 };
 
 export function accessLevelLabel(level: AccessLevel): string {

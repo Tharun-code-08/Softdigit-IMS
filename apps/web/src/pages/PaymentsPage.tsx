@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useInvoices } from '@/hooks/use-invoices';
 import { useCreatePayment, usePayments } from '@/hooks/use-payments';
 import { useAuthStore } from '@/store/authStore';
-import { hasPermission } from '@/lib/permissions';
+import { hasAnyPermission } from '@/lib/permissions';
 import { csvDate, csvMoney, exportModuleCsv } from '@/lib/module-csv';
 import { formatInvoiceOption } from '@/lib/document-display';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -22,7 +22,8 @@ import { getApiErrorMessage } from '@/lib/api-error';
 export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
-  const canCreatePayment = hasPermission(user, 'shop:write');
+  // Accountants record receipts with billing:write, without shop:write (apps plan S9).
+  const canCreatePayment = hasAnyPermission(user, 'shop:write', 'billing:write');
   const { data: payments = [] } = usePayments();
   const { data: invoices = [] } = useInvoices();
   const createPayment = useCreatePayment();

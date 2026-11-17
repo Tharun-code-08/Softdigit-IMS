@@ -34,6 +34,7 @@ import {
 } from './dto/eway-bill.dto';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { ModuleAccessService } from '../../common/config/module-access.service';
+import { RequireAnyPermission } from '@/common/decorators/require-any-permission.decorator';
 
 @ApiTags('E-Way Bills')
 @RequiresModule('eway-bills')
@@ -85,7 +86,7 @@ export class EwayBillsController {
   }
 
   @Post()
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'eway_bill:write')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a draft e-way bill' })
   create(@Body() dto: CreateEwayBillDto, @CurrentUser() user: RequestUser) {
@@ -93,7 +94,7 @@ export class EwayBillsController {
   }
 
   @Post('from-invoice')
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'eway_bill:write')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a draft e-way bill prefilled from an invoice' })
   async createFromInvoice(@Body() dto: GenerateFromInvoiceDto, @CurrentUser() user: RequestUser) {
@@ -103,7 +104,7 @@ export class EwayBillsController {
   }
 
   @Patch(':id')
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'eway_bill:write')
   @ApiOperation({ summary: 'Edit a draft e-way bill' })
   update(
     @Param('id') id: string,
@@ -114,7 +115,7 @@ export class EwayBillsController {
   }
 
   @Post(':id/generate')
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'eway_bill:write')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Record the EWB number issued by the e-way bill portal' })
   generate(
@@ -126,7 +127,7 @@ export class EwayBillsController {
   }
 
   @Post(':id/cancel')
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'eway_bill:write')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cancel an e-way bill' })
   cancel(
@@ -138,7 +139,7 @@ export class EwayBillsController {
   }
 
   @Post(':id/portal/generate')
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'eway_bill:write')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Generate a draft on the GST portal through the shop GSTIN's provider" })
   generateOnPortal(@Param('id') id: string, @CurrentUser() user: RequestUser) {
@@ -146,7 +147,7 @@ export class EwayBillsController {
   }
 
   @Post(':id/portal/cancel')
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'eway_bill:write')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cancel an e-way bill generated through the GST portal, there (within 24 hours)' })
   cancelOnPortal(@Param('id') id: string, @Body() dto: PortalCancelEwayBillDto, @CurrentUser() user: RequestUser) {
@@ -154,14 +155,14 @@ export class EwayBillsController {
   }
 
   @Patch(':id/portal/vehicle')
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'eway_bill:write')
   @ApiOperation({ summary: 'Change the vehicle (Part B) of an e-way bill generated through the GST portal' })
   updateVehicle(@Param('id') id: string, @Body() dto: UpdateEwayVehicleDto, @CurrentUser() user: RequestUser) {
     return this.portal.updateVehicle(user, id, dto);
   }
 
   @Post(':id/portal/extend')
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'eway_bill:write')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Extend the validity of an e-way bill generated through the GST portal (within 8 hours of its expiry)" })
   extend(@Param('id') id: string, @Body() dto: ExtendEwayBillDto, @CurrentUser() user: RequestUser) {
@@ -169,7 +170,7 @@ export class EwayBillsController {
   }
 
   @Patch(':id/portal/transporter')
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'eway_bill:write')
   @ApiOperation({ summary: 'Hand an e-way bill generated through the GST portal to another transporter' })
   updateTransporter(@Param('id') id: string, @Body() dto: UpdateEwayTransporterDto, @CurrentUser() user: RequestUser) {
     return this.portal.updateTransporter(user, id, dto);

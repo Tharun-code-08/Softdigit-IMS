@@ -7,6 +7,7 @@ import { CreatePaymentDto } from './dto/create-payment.dto';
 import { ListPaymentsDto } from './dto/list-payments.dto';
 import { PaymentsService } from './payments.service';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 
 @ApiTags('payments')
 @ApiBearerAuth()
@@ -22,7 +23,7 @@ export class PaymentsController {
     return this.payments.list(user, query);
   }
 
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'billing:write')
   @Post()
   @ApiOperation({ summary: 'Record a payment against an invoice (idempotent)' })
   @ApiHeader({
@@ -45,7 +46,7 @@ export class PaymentsController {
     });
   }
 
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'billing:write')
   @Post(':id/send')
   @ApiOperation({ summary: 'Email payment receipt to customer (with PDF attachment)' })
   send(

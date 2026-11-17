@@ -11,6 +11,7 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { ModuleFields, ModuleFieldsWrite } from '../../common/config/module-fields.interceptor';
 import { CustomFieldsWrite } from '../../common/config/custom-field-values';
 import { CustomFieldsFilter } from '../../common/config/custom-field-values';
+import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 
 @ApiTags('invoices')
 @ApiBearerAuth()
@@ -28,7 +29,7 @@ export class InvoicesController {
     return this.invoices.list(user, query);
   }
 
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'billing:write')
   @ModuleFieldsWrite('create')
   @CustomFieldsWrite('create')
   @Post()
@@ -45,7 +46,7 @@ export class InvoicesController {
     });
   }
 
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'billing:write')
   @Post(':id/send')
   @ApiOperation({ summary: 'Email invoice to customer (with PDF attachment)' })
   send(
@@ -56,7 +57,7 @@ export class InvoicesController {
     return this.invoices.sendToCustomer(user, id, { resend: resend === 'true' });
   }
 
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'billing:write')
   @Post(':id/void')
   @ApiOperation({ summary: 'Void an unpaid, uncredited invoice (kept with status VOID)' })
   voidInvoice(
