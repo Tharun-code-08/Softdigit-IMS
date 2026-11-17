@@ -155,6 +155,8 @@ export class BackupProcessor extends WorkerHost {
         where: { id: backupJob.id },
         data: { status: BackupJobStatus.COMPLETED, completedAt: new Date() },
       });
+      // A scheduled backup (no creator) keeps only the newest copies the schedule asks for.
+      if (!backupJob.createdById) await this.backupService.pruneScheduledBackups(backupJob.companyId);
       return { ok: true, fileName, driveFileId: driveFileId ?? null };
     } catch (err) {
       await this.prisma.backupJob.update({

@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   Post,
+  Put,
   Query,
   Res,
   UploadedFile,
@@ -22,6 +23,7 @@ import { SkipEnvelope } from '../../common/decorators/skip-envelope.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { BackupService } from './backup.service';
+import { BackupScheduleDto } from './dto/backup-schedule.dto';
 
 @ApiTags('backups')
 @ApiBearerAuth()
@@ -32,6 +34,11 @@ export class BackupController {
   @Get('status')
   status(@CurrentUser() user: RequestUser) {
     return this.backup.getStatus(user);
+  }
+
+  @Put('schedule')
+  updateSchedule(@CurrentUser() user: RequestUser, @Body() dto: BackupScheduleDto) {
+    return this.backup.updateSchedule(user, dto);
   }
 
   @Get('artifacts')

@@ -13,7 +13,14 @@ export type BackupArtifact = {
   createdAt: string;
 };
 
+export type BackupFrequency = 'off' | 'daily' | 'weekly';
+export type BackupSchedule = { frequency: BackupFrequency; keep: number };
+
 export type BackupStatus = {
+  /** Scheduled backups (B1.3); absent from older servers. */
+  schedule?: BackupSchedule;
+  lastScheduled?: { status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED'; startedAt: string; completedAt: string | null; errorMessage: string | null } | null;
+  encryptionReady?: boolean;
   googleDriveConfigured: boolean;
   googleDriveConnected: boolean;
   googleDriveEmail: string | null;
@@ -70,6 +77,21 @@ export function useBackupArtifacts(enabled = true) {
       return (res.data?.data ?? res.data) as BackupArtifact[];
     },
     enabled,
+  });
+}
+
+export function useUpdateBackupSchedule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (schedule: BackupSchedule) => {
+      const res = await api.put('/backups/schedule', schedule);
+      return (res.data?.data ?? res.data) as BackupSchedule;
+    },
+    onSuccess: () => {
+      toast.success('Backup schedule saved.');
+      void qc.invalidateQueries({ queryKey: backupKeys.status() });
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not save the backup schedule.')),
   });
 }
 
