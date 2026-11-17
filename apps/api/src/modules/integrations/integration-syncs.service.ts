@@ -23,6 +23,7 @@ export const SYNC_ENTITIES: Readonly<Record<string, readonly SyncEntity[]>> = {
   SHOPIFY: ['product', 'stock', 'order', 'invoice'],
   WOOCOMMERCE: ['product', 'stock', 'order', 'invoice'],
   ZOHO_BOOKS: ['invoice'],
+  RAZORPAY: ['invoice'],
 };
 export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order';
 
@@ -41,6 +42,14 @@ export type ZohoInvoiceSyncOptions = { taxes: Record<string, string>; shopIds?: 
 /** At most this many shops in a Zoho Books invoice sync's filter. */
 export const ZOHO_SYNC_MAX_SHOPS = 50;
 export type OrderSyncOptions = ShopSyncOptions;
+/**
+ * A Razorpay invoice sync's options (#195): whether Razorpay texts or emails each payment link to the
+ * customer (and reminds them), and how many days a link stays open. Without them a link is made and
+ * nobody is told; it stays open until paid or cancelled.
+ */
+export type RazorpayInvoiceSyncOptions = { notifySms?: boolean; notifyEmail?: boolean; expireDays?: number };
+/** The longest a Razorpay payment link may stay open, as a sync sets it. */
+export const RAZORPAY_MAX_EXPIRE_DAYS = 180;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -69,6 +78,25 @@ const invalid = (code: string, message: string) => new BadRequestException({ cod
  * "intra:18.0"). Every GST rate the company invoices needs its Zoho tax, for intra- and for
  * inter-state supply: the sync never guesses one.
  */
+export function razorpayInvoiceOptions(options: unknown): RazorpayInvoiceSyncOptions | null {
+  if (options == null) return null;
+  const shape = `A Razorpay invoice sync's options are { notifySms?, notifyEmail?, expireDays? }: whether Razorpay sends the link to the customer, and the days (1 to ${RAZORPAY_MAX_EXPIRE_DAYS}) it stays open`;
+  if (typeof options !== 'object' || Array.isArray(options)) throw invalid('BAD_SYNC', shape);
+  const { notifySms, notifyEmail, expireDays, ...rest } = options as Record<string, unknown>;
+  if (Object.keys(rest).length) throw invalid('BAD_SYNC', `options has no setting ${Object.keys(rest).join(', ')}`);
+  for (const [key, value] of [['notifySms', notifySms], ['notifyEmail', notifyEmail]] as const) {
+    if (value !== undefined && typeof value !== 'boolean') throw invalid('BAD_SYNC', `options.${key} is true or false; ${shape}`);
+  }
+  if (expireDays !== undefined && (!Number.isInteger(expireDays) || (expireDays as number) < 1 || (expireDays as number) > RAZORPAY_MAX_EXPIRE_DAYS)) {
+    throw invalid('BAD_SYNC', `options.expireDays is a whole number of days from 1 to ${RAZORPAY_MAX_EXPIRE_DAYS}`);
+  }
+  return {
+    ...(notifySms !== undefined ? { notifySms: notifySms as boolean } : {}),
+    ...(notifyEmail !== undefined ? { notifyEmail: notifyEmail as boolean } : {}),
+    ...(expireDays !== undefined ? { expireDays: expireDays as number } : {}),
+  };
+}
+
 export function zohoInvoiceOptions(options: unknown): ZohoInvoiceSyncOptions {
   const shape =
     'A Zoho Books invoice sync needs options { taxes, shopIds? }: for each GST rate, "intra:18" and "inter:18" to the Zoho tax to use (GET /integrations/connections/:name/zoho-taxes)';
@@ -145,7 +173,7 @@ export class IntegrationSyncsService {
       const issues = templateIssues(input.body);
       if (issues.length) throw new BadRequestException({ code: issues[0].code, message: issues.map((i) => i.message).join('; ') });
     }
-    let options: StockSyncOptions | ShopSyncOptions | ZohoInvoiceSyncOptions | null = null;
+    let options: StockSyncOptions | ShopSyncOptions | ZohoInvoiceSyncOptions | RazorpayInvoiceSyncOptions | null = null;
     if (entity === 'stock' && connection.kind === 'WOOCOMMERCE') {
       options = await this.shopOption(companyId, input.options, 'A WooCommerce stock sync needs options { shopId }: the shop whose stock it sends');
       // One count per product in the store: two stock syncs would overwrite each other.
@@ -157,7 +185,8 @@ export class IntegrationSyncsService {
       options = zohoInvoiceOptions(input.options);
       if (definitionChanged) options = await this.zohoShops(companyId, options);
     }
-    else if (input.options != null) throw invalid('BAD_SYNC', 'options are for a stock or order sync, or a Zoho Books invoice sync, only');
+    else if (entity === 'invoice' && connection.kind === 'RAZORPAY') options = razorpayInvoiceOptions(input.options);
+    else if (input.options != null) throw invalid('BAD_SYNC', 'options are for a stock or order sync, or a Zoho Books or Razorpay invoice sync, only');
     return { entity, connection: { id: connection.id, name: connection.name }, options };
   }
 

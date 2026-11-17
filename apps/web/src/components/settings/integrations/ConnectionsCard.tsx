@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { CONNECTION_KIND_LABELS, integrationKeys, integrationsApi, SMTP_PORTS, ZOHO_DATA_CENTRES, ZOHO_SCOPES, type Connection, type ConnectionKind } from '@/api/integrations';
+import { CONNECTION_KIND_LABELS, integrationKeys, integrationsApi, RAZORPAY_API_URL, SMTP_PORTS, ZOHO_DATA_CENTRES, ZOHO_SCOPES, type Connection, type ConnectionKind } from '@/api/integrations';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -49,6 +49,8 @@ type Draft = {
   smtpPort: string;
   smtpUser: string;
   smtpFrom: string;
+  /** A Razorpay account's key id (rzp_live_… or rzp_test_…); its secret is the vault secret in `secret`. */
+  keyId: string;
 };
 
 const EMPTY: Draft = {
@@ -68,6 +70,7 @@ const EMPTY: Draft = {
   smtpPort: '587',
   smtpUser: '',
   smtpFrom: '',
+  keyId: '',
 };
 
 const URL_PLACEHOLDER: Record<ConnectionKind, string> = {
@@ -76,6 +79,7 @@ const URL_PLACEHOLDER: Record<ConnectionKind, string> = {
   REST: 'https://api.example.com/v1',
   ZOHO_BOOKS: '',
   SMTP: '',
+  RAZORPAY: '',
 };
 
 /** The body PUT /integrations/connections/:name takes for the draft. */
@@ -99,6 +103,9 @@ export function connectionBody(d: Draft): Record<string, unknown> {
       baseUrl: `https://www.zohoapis.${d.zohoDc}/books/v3`,
       auth: { type: 'zoho_oauth', organizationId: d.organizationId.trim(), clientId: d.clientId.trim(), clientSecret: secretRef(d.secret), refreshToken: secretRef(d.refreshSecret) },
     };
+  }
+  if (d.kind === 'RAZORPAY') {
+    return { kind: 'RAZORPAY', baseUrl: RAZORPAY_API_URL, auth: { type: 'razorpay_api_key', keyId: d.keyId.trim(), keySecret: secretRef(d.secret) } };
   }
   if (d.kind === 'WOOCOMMERCE') {
     return {
@@ -131,6 +138,7 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
   const woocommerce = draft.kind === 'WOOCOMMERCE';
   const zoho = draft.kind === 'ZOHO_BOOKS';
   const smtp = draft.kind === 'SMTP';
+  const razorpay = draft.kind === 'RAZORPAY';
   const secretSelect = (id: string, value: string, onChange: (name: string) => void) => (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger id={id}>
@@ -153,7 +161,9 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
         ? Boolean(draft.secret && draft.clientId.trim() && /^\d+$/.test(draft.organizationId.trim()) && draft.refreshSecret.trim())
         : smtp
           ? Boolean(draft.secret && draft.smtpHost.trim() && draft.smtpUser.trim())
-          : true;
+          : razorpay
+            ? Boolean(draft.secret && /^rzp_(test|live)_[A-Za-z0-9]{6,40}$/.test(draft.keyId.trim()))
+            : true;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
@@ -174,13 +184,14 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
                   <SelectItem value="WOOCOMMERCE">A WooCommerce store</SelectItem>
                   <SelectItem value="ZOHO_BOOKS">A Zoho Books organization</SelectItem>
                   <SelectItem value="SMTP">A mail server (SMTP)</SelectItem>
+                  <SelectItem value="RAZORPAY">A Razorpay account</SelectItem>
                   <SelectItem value="REST">Another system's API (webhooks)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="connection-name">Name</Label>
-              <Input id="connection-name" value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder={shopify || woocommerce ? 'shop' : smtp ? 'mail' : 'erp'} />
+              <Input id="connection-name" value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder={shopify || woocommerce ? 'shop' : smtp ? 'mail' : razorpay ? 'razorpay' : 'erp'} />
             </div>
           </div>
           {smtp ? (
@@ -226,6 +237,11 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
                 <Label htmlFor="zoho-org">Organization ID</Label>
                 <Input id="zoho-org" inputMode="numeric" value={draft.organizationId} onChange={(e) => set({ organizationId: e.target.value })} placeholder="60012345" />
               </div>
+            </div>
+          ) : razorpay ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="razorpay-key-id">Key id</Label>
+              <Input id="razorpay-key-id" value={draft.keyId} onChange={(e) => set({ keyId: e.target.value })} placeholder="rzp_live_…" autoComplete="off" />
             </div>
           ) : (
             <div className="space-y-1.5">
@@ -273,6 +289,17 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
               <div className="space-y-1.5">
                 <Label htmlFor="zoho-refresh">Keep the refresh token in the vault secret</Label>
                 <Input id="zoho-refresh" value={draft.refreshSecret} onChange={(e) => set({ refreshSecret: e.target.value })} />
+              </div>
+            </>
+          ) : razorpay ? (
+            <>
+              <p className="text-xs text-muted-foreground">
+                Generate an API key in the Razorpay Dashboard → Account &amp; Settings → API Keys (test mode first), and store its key secret as a vault secret. The test reads
+                one payment.
+              </p>
+              <div className="space-y-1.5">
+                <Label htmlFor="razorpay-secret">Key secret (a vault secret)</Label>
+                {secretSelect('razorpay-secret', draft.secret, (secret) => set({ secret }))}
               </div>
             </>
           ) : woocommerce ? (
@@ -335,7 +362,7 @@ function AddConnectionDialog({ open, onOpenChange, secrets }: { open: boolean; o
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={() => create.mutate()} disabled={create.isPending || !draft.name.trim() || (!zoho && !smtp && !draft.baseUrl.trim()) || !credentialsGiven}>
+          <Button onClick={() => create.mutate()} disabled={create.isPending || !draft.name.trim() || (!zoho && !smtp && !razorpay && !draft.baseUrl.trim()) || !credentialsGiven}>
             {create.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
             Add connection
           </Button>

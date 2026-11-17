@@ -78,7 +78,20 @@ export type SmtpLogin = {
   readonly password: string;
 };
 
-export type ConnectionAuth = OAuthClientCredentials | ShopifyClientCredentials | WooCommerceApiKey | ZohoOAuth | SmtpLogin;
+/**
+ * A Razorpay API key (#195), made in the Razorpay Dashboard → Account & Settings → API Keys. The key id
+ * names the account and its mode (rzp_test_… or rzp_live_…) and is shown to browsers by Razorpay's own
+ * checkout, so it may be plain; the secret only ever lives in the vault. Sent as HTTP Basic credentials.
+ */
+export type RazorpayApiKey = {
+  readonly type: 'razorpay_api_key';
+  /** Plain (rzp_live_…, rzp_test_…), or a {{secret:NAME}} reference. */
+  readonly keyId: string;
+  /** Always a {{secret:NAME}} reference. */
+  readonly keySecret: string;
+};
+
+export type ConnectionAuth = OAuthClientCredentials | ShopifyClientCredentials | WooCommerceApiKey | ZohoOAuth | SmtpLogin | RazorpayApiKey;
 
 /** A problem with a connection's auth settings, as the API reports it (400). */
 export class ConnectionAuthError extends Error {
@@ -106,8 +119,11 @@ const SHOPIFY_KEYS = new Set(['type', 'clientId', 'clientSecret']);
 const WOOCOMMERCE_KEYS = new Set(['type', 'consumerKey', 'consumerSecret']);
 const ZOHO_KEYS = new Set(['type', 'organizationId', 'clientId', 'clientSecret', 'refreshToken']);
 const SMTP_KEYS = new Set(['type', 'username', 'password']);
+const RAZORPAY_KEYS = new Set(['type', 'keyId', 'keySecret']);
+/** A Razorpay key id as the Dashboard shows it. */
+const RAZORPAY_KEY_ID = /^rzp_(test|live)_[A-Za-z0-9]{6,40}$/;
 /** Every auth.type a connection may carry, as the refusal of an unknown one lists them. */
-const AUTH_TYPES = ['oauth2_client_credentials', 'shopify_client_credentials', 'woocommerce_api_key', 'zoho_oauth', 'smtp_login'] as const;
+const AUTH_TYPES = ['oauth2_client_credentials', 'shopify_client_credentials', 'woocommerce_api_key', 'zoho_oauth', 'smtp_login', 'razorpay_api_key'] as const;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown, max: number) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
 
@@ -124,6 +140,18 @@ function clientCredentials(auth: Record<string, unknown>): { clientId: string; c
 export function validateConnectionAuth(auth: unknown): ConnectionAuth | null {
   if (auth === null || auth === undefined) return null;
   if (!isObject(auth)) throw new ConnectionAuthError('BAD_AUTH', 'auth must be an object');
+  if (auth.type === 'razorpay_api_key') {
+    const unknownKeys = Object.keys(auth).filter((k) => !RAZORPAY_KEYS.has(k));
+    if (unknownKeys.length) throw new ConnectionAuthError('BAD_AUTH', `auth has no setting ${unknownKeys.join(', ')}`);
+    const keyId = typeof auth.keyId === 'string' ? auth.keyId.trim() : '';
+    if (!RAZORPAY_KEY_ID.test(keyId) && !SECRET_REF_ONLY.test(keyId)) {
+      throw new ConnectionAuthError('BAD_AUTH', 'auth.keyId is the Razorpay key id (rzp_live_… or rzp_test_…), or a vault reference to it');
+    }
+    if (typeof auth.keySecret !== 'string' || !SECRET_REF_ONLY.test(auth.keySecret.trim())) {
+      throw new ConnectionAuthError('PLAINTEXT_CREDENTIAL', 'auth.keySecret must be a vault reference, {{secret:NAME}}');
+    }
+    return { type: 'razorpay_api_key', keyId, keySecret: auth.keySecret.trim() };
+  }
   if (auth.type === 'smtp_login') {
     const unknownKeys = Object.keys(auth).filter((k) => !SMTP_KEYS.has(k));
     if (unknownKeys.length) throw new ConnectionAuthError('BAD_AUTH', `auth has no setting ${unknownKeys.join(', ')}`);

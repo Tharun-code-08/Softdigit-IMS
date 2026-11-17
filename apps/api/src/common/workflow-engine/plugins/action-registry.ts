@@ -17,6 +17,8 @@ import { WOO_INVENTORY_ACTION, WOO_PRODUCT_ACTION, WooInventorySyncAction, WooPr
 import { WooInvoiceSyncAction } from '../connectors/woocommerce-invoice-action';
 import { ZohoInvoiceSyncAction } from '../connectors/zoho-invoice-action';
 import { ZOHO_INVOICE_ACTION } from '@/common/integrations/zoho/zoho-invoices';
+import { RazorpayPaymentLinkSyncAction } from '../connectors/razorpay-payment-link-action';
+import { RAZORPAY_PAYMENT_LINK_ACTION } from '@/common/integrations/razorpay/razorpay-payment-links';
 import { WOO_INVOICE_ACTION } from '@/common/integrations/woocommerce/woocommerce-invoice-orders';
 import { SHOPIFY_INVOICE_ACTION } from '@/common/integrations/shopify/shopify-invoice-orders';
 import { SMTP_SEND_ACTION } from '@/common/integrations/smtp/smtp-client';
@@ -390,6 +392,10 @@ export class ActionRegistry {
       prisma && connections
         ? new ZohoInvoiceSyncAction({ prisma, connections: (name) => connections.lookup(name), http: () => connections.deps })
         : new DeferredAction(ZOHO_INVOICE_ACTION),
+      // Razorpay payment links for invoices (#195), the same way.
+      prisma && connections
+        ? new RazorpayPaymentLinkSyncAction({ prisma, connections: (name) => connections.lookup(name), http: () => connections.deps })
+        : new DeferredAction(RAZORPAY_PAYMENT_LINK_ACTION),
       // Email through the company's own mail server (#195): its transport is the connections', so tests fake one place.
       connections
         ? new SmtpSendAction({

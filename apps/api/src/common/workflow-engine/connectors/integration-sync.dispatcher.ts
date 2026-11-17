@@ -10,6 +10,7 @@ import { SHOPIFY_INVOICE_ACTION } from '@/common/integrations/shopify/shopify-in
 import { SHOPIFY_ORDERS_ACTION } from '@/common/integrations/shopify/shopify-orders';
 import { WOO_INVOICE_ACTION } from '@/common/integrations/woocommerce/woocommerce-invoice-orders';
 import { ZOHO_INVOICE_ACTION } from '@/common/integrations/zoho/zoho-invoices';
+import { RAZORPAY_PAYMENT_LINK_ACTION } from '@/common/integrations/razorpay/razorpay-payment-links';
 import { WOO_ORDERS_ACTION } from '@/common/integrations/woocommerce/woocommerce-orders';
 import { SHOPIFY_INVENTORY_ACTION, SHOPIFY_PRODUCT_ACTION } from './shopify-actions';
 import { WOO_INVENTORY_ACTION, WOO_PRODUCT_ACTION } from './woocommerce-actions';
@@ -71,11 +72,13 @@ const NOTHING_CHANGED: Changed[] = [];
 const SOURCES: Record<string, Source> = {
   // Invoices: to a REST connection as webhooks with the sync's path and body template; to Shopify or WooCommerce as orders;
   // to Zoho Books as invoices, with the sync's tax map (read again when it runs, so a retry after a fix uses the fix),
-  // from the shops it names, if it names some.
+  // from the shops it names, if it names some; to Razorpay as payment links, with the sync's notify and expiry options.
   invoice: {
     noun: 'invoice(s)',
     action: (sync, connection, kind) =>
-      kind === 'ZOHO_BOOKS'
+      kind === 'RAZORPAY'
+        ? { actionType: RAZORPAY_PAYMENT_LINK_ACTION, params: { connection }, syncId: sync.id }
+        : kind === 'ZOHO_BOOKS'
         ? { actionType: ZOHO_INVOICE_ACTION, params: { connection, taxes: ((sync.options ?? {}) as { taxes?: Record<string, string> }).taxes ?? {} }, syncId: sync.id }
         : kind === 'SHOPIFY' || kind === 'WOOCOMMERCE'
         ? { actionType: kind === 'SHOPIFY' ? SHOPIFY_INVOICE_ACTION : WOO_INVOICE_ACTION, params: { connection } }

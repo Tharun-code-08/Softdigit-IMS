@@ -110,7 +110,29 @@ describe('validateConnectionAuth', () => {
     expect(code({ ...smtp, username: `billing@example.com${String.fromCharCode(13, 10)}RCPT TO:<x@evil.test>` })).toBe('BAD_AUTH');
     expect(code({ ...smtp, host: 'smtp.example.com' })).toBe('BAD_AUTH');
     // Every type a connection may carry is named when another is given.
-    expect(() => validateConnectionAuth({ type: 'password' })).toThrow('auth.type must be "oauth2_client_credentials", "shopify_client_credentials", "woocommerce_api_key", "zoho_oauth" or "smtp_login"');
+    expect(() => validateConnectionAuth({ type: 'password' })).toThrow(
+      'auth.type must be "oauth2_client_credentials", "shopify_client_credentials", "woocommerce_api_key", "zoho_oauth", "smtp_login" or "razorpay_api_key"',
+    );
+  });
+
+  it('accepts a Razorpay key: its id plain or from the vault, and the secret as a vault reference only', () => {
+    const rzp = { type: 'razorpay_api_key', keyId: ' rzp_live_AbCdEf123456 ', keySecret: ' {{secret:RAZORPAY_SECRET}} ' };
+    expect(validateConnectionAuth({ ...rzp })).toEqual({ type: 'razorpay_api_key', keyId: 'rzp_live_AbCdEf123456', keySecret: '{{secret:RAZORPAY_SECRET}}' });
+    expect(validateConnectionAuth({ ...rzp, keyId: '{{secret:RAZORPAY_KEY_ID}}' })).toMatchObject({ keyId: '{{secret:RAZORPAY_KEY_ID}}' });
+    const code = (auth: unknown) => {
+      try {
+        validateConnectionAuth(auth);
+        return 'ok';
+      } catch (err) {
+        return (err as ConnectionAuthError).code;
+      }
+    };
+    expect(code({ ...rzp, keySecret: 'Zx9plainsecretvalue' })).toBe('PLAINTEXT_CREDENTIAL');
+    expect(code({ ...rzp, keySecret: undefined })).toBe('PLAINTEXT_CREDENTIAL');
+    // Only a Razorpay key id: a stray value is refused before any call is made.
+    expect(code({ ...rzp, keyId: 'ck_0123456789' })).toBe('BAD_AUTH');
+    expect(code({ ...rzp, keyId: 'rzp_live_x:y' })).toBe('BAD_AUTH');
+    expect(code({ ...rzp, merchantId: 'x' })).toBe('BAD_AUTH');
   });
 });
 

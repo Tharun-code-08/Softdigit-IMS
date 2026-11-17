@@ -13,6 +13,7 @@ import { SHOPIFY_API_VERSION, SHOPIFY_STORE_URL, SHOPIFY_TOKEN_HEADER, ShopifyEr
 import { listLocations } from '../../common/integrations/shopify/shopify-catalog';
 import { parseMailAddress, parseSmtpUrl, SmtpError, smtpUrl, smtpVerify, type SmtpAccess, type SmtpDeps } from '../../common/integrations/smtp/smtp-client';
 import { WOO_API_PATH, WooError, wooStoreSummary, type WooAccess } from '../../common/integrations/woocommerce/woocommerce-rest';
+import { RAZORPAY_API_URL, RazorpayError, razorpayKeyCheck, type RazorpayAccess } from '../../common/integrations/razorpay/razorpay-api';
 import { ZOHO_BOOKS_URL, zohoAccountsUrl, ZohoError, zohoOrganizations, type ZohoAccess } from '../../common/integrations/zoho/zoho-books';
 import { zohoTaxes, type ZohoTax } from '../../common/integrations/zoho/zoho-invoices';
 import { assertAllowedUrl, EgressBlockedError, egressPolicyFromEnv, safeRequest, type SafePostDeps } from '../../common/net/safe-egress';
@@ -48,9 +49,10 @@ export function connectionTestLimit(env: NodeJS.ProcessEnv = process.env): numbe
  * Shopify adapter. WOOCOMMERCE: one WooCommerce store's REST API (#195), reached
  * only by the WooCommerce adapter. ZOHO_BOOKS: one Zoho Books organization's API
  * (#195), reached only by the Zoho Books adapter. SMTP: the company's own mail server (#195),
- * reached only by the mail adapter (smtp.send).
+ * reached only by the mail adapter (smtp.send). RAZORPAY: one Razorpay account's API (#195),
+ * reached only by the Razorpay adapter.
  */
-export const CONNECTION_KINDS = ['REST', 'SHOPIFY', 'WOOCOMMERCE', 'ZOHO_BOOKS', 'SMTP'] as const;
+export const CONNECTION_KINDS = ['REST', 'SHOPIFY', 'WOOCOMMERCE', 'ZOHO_BOOKS', 'SMTP', 'RAZORPAY'] as const;
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 
 export type ConnectionInput = { kind?: string; baseUrl?: string; testPath?: string | null; headers?: Record<string, string>; auth?: unknown };
@@ -71,6 +73,8 @@ export type ConnectionTarget = {
   readonly zohoBooks?: ZohoAccess;
   /** The mailbox, when the connection is a mail server. */
   readonly smtp?: SmtpAccess;
+  /** The account, when the connection is a Razorpay one. */
+  readonly razorpay?: RazorpayAccess;
 };
 
 const hasAuthorizationHeader = (headers: Record<string, string> | undefined) => Object.keys(headers ?? {}).some((h) => h.toLowerCase() === 'authorization');
@@ -187,6 +191,28 @@ export class ConnectionsService {
         if (!header) throw new Error('the connection has no access token');
         revealed ??= await resolveSecretRefs(headers[header], (secret) => this.vault.reveal(secret, purpose));
         used?.push(revealed);
+        return revealed;
+      },
+    };
+  }
+
+  /**
+   * How the Razorpay adapter reaches a Razorpay connection's account: with its API key, the
+   * secret (and the key id, when it is a reference) revealed from the vault once per use.
+   */
+  private razorpayAccessFor(row: { auth: Prisma.JsonValue | null }, used?: string[]): RazorpayAccess {
+    const auth = row.auth ? validateConnectionAuth(row.auth) : null;
+    let revealed: Promise<{ keyId: string; keySecret: string }> | undefined;
+    return {
+      credentials: (purpose) => {
+        if (auth?.type !== 'razorpay_api_key') return Promise.reject(new Error('the connection has no API key'));
+        revealed ??= (async () => {
+          const reveal = (secret: string) => this.vault.reveal(secret, purpose);
+          const keyId = await resolveSecretRefs(auth.keyId, reveal);
+          const keySecret = await resolveSecretRefs(auth.keySecret, reveal);
+          used?.push(keySecret, Buffer.from(`${keyId}:${keySecret}`).toString('base64'));
+          return { keyId, keySecret };
+        })();
         return revealed;
       },
     };
@@ -348,6 +374,17 @@ export class ConnectionsService {
     if (auth.type !== 'woocommerce_api_key') throw new BadRequestException({ code: 'BAD_AUTH', message: 'A WooCommerce connection\'s auth.type is "woocommerce_api_key"' });
   }
 
+  /** A Razorpay connection: Razorpay's own API host, no headers or test path, and an API key from the vault. */
+  private validateRazorpay(input: { baseUrl?: string; testPath?: string | null; headers?: Record<string, string>; auth?: unknown }) {
+    if (String(input.baseUrl ?? '').replace(/\/+$/, '') !== RAZORPAY_API_URL) throw badConnection(`A Razorpay connection's baseUrl is ${RAZORPAY_API_URL}`);
+    if (input.testPath != null) throw badConnection('A Razorpay connection has no testPath: its test reads one payment with the key');
+    const headers = Object.keys(input.headers ?? {});
+    if (headers.length) throw badConnection(`A Razorpay connection takes no headers: remove ${headers.join(', ')}`);
+    const auth = input.auth as ConnectionAuth | null | undefined;
+    if (!auth) throw badConnection('Give the API key: auth { type: "razorpay_api_key", keyId: "rzp_live_…", keySecret: "{{secret:NAME}}" }');
+    if (auth.type !== 'razorpay_api_key') throw new BadRequestException({ code: 'BAD_AUTH', message: 'A Razorpay connection\'s auth.type is "razorpay_api_key"' });
+  }
+
   /** A Shopify connection: the store's admin domain, and one way to get its token, from the vault only. */
   private validateShopify(input: { baseUrl?: string; testPath?: string | null; headers?: Record<string, string>; auth?: unknown }) {
     if (!SHOPIFY_STORE_URL.test(String(input.baseUrl ?? ''))) {
@@ -400,12 +437,15 @@ export class ConnectionsService {
     if (input.kind === 'SHOPIFY') this.validateShopify(input);
     else if (input.kind === 'WOOCOMMERCE') this.validateWooCommerce(input);
     else if (input.kind === 'ZOHO_BOOKS') this.validateZohoBooks(input);
+    else if (input.kind === 'RAZORPAY') this.validateRazorpay(input);
     else if (authType === 'shopify_client_credentials') {
       throw new BadRequestException({ code: 'BAD_AUTH', message: 'shopify_client_credentials is for a Shopify connection (kind "SHOPIFY")' });
     } else if (authType === 'woocommerce_api_key') {
       throw new BadRequestException({ code: 'BAD_AUTH', message: 'woocommerce_api_key is for a WooCommerce connection (kind "WOOCOMMERCE")' });
     } else if (authType === 'zoho_oauth') {
       throw new BadRequestException({ code: 'BAD_AUTH', message: 'zoho_oauth is for a Zoho Books connection (kind "ZOHO_BOOKS")' });
+    } else if (authType === 'razorpay_api_key') {
+      throw new BadRequestException({ code: 'BAD_AUTH', message: 'razorpay_api_key is for a Razorpay connection (kind "RAZORPAY")' });
     } else if (authType === 'smtp_login') {
       throw new BadRequestException({ code: 'BAD_AUTH', message: 'smtp_login is for a mail server connection (kind "SMTP")' });
     }
@@ -447,6 +487,7 @@ export class ConnectionsService {
     if (row.kind === 'WOOCOMMERCE') return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, woocommerce: this.wooAccessFor(row) };
     if (row.kind === 'ZOHO_BOOKS') return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, zohoBooks: this.zohoAccessFor(row) };
     if (row.kind === 'SMTP') return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, smtp: this.smtpAccessFor(row) };
+    if (row.kind === 'RAZORPAY') return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, razorpay: this.razorpayAccessFor(row) };
     const oauth = this.bearerFor(row);
     return { id: row.id, kind: row.kind, baseUrl: row.baseUrl, headers, ...(oauth ? { oauth } : {}) };
   }
@@ -544,7 +585,8 @@ export class ConnectionsService {
    * Reach the connection once and record what happened: a GET of the base URL and test path,
    * for a Shopify connection a GraphQL query for the store's name and the token's scopes, for a
    * WooCommerce one reads of its products, orders and currency, for a Zoho Books one a read of
-   * its organization, and for a mail server a sign-in that sends nothing.
+   * its organization, for a mail server a sign-in that sends nothing, and for a Razorpay one a
+   * read of one payment.
    */
   async test(user: RequestUser, name: string): Promise<TestResult> {
     const row = await this.find(name);
@@ -557,6 +599,7 @@ export class ConnectionsService {
     if (row.kind === 'WOOCOMMERCE') return this.recordTest(user, row, name, await this.testWooCommerce(row, used, name), used, started);
     if (row.kind === 'ZOHO_BOOKS') return this.recordTest(user, row, name, await this.testZohoBooks(row, used, name), used, started);
     if (row.kind === 'SMTP') return this.recordTest(user, row, name, await this.testSmtp(row, used, name), used, started);
+    if (row.kind === 'RAZORPAY') return this.recordTest(user, row, name, await this.testRazorpay(row, used, name), used, started);
     // Base path is kept: https://api.example.com/v2 + /ping is https://api.example.com/v2/ping.
     const url = row.testPath ? `${row.baseUrl.replace(/\/+$/, '')}${row.testPath}` : row.baseUrl;
     const policy = egressPolicyFromEnv();
@@ -604,6 +647,18 @@ export class ConnectionsService {
     } catch (err) {
       if (err instanceof EgressBlockedError) return { ok: false, status: null, detail: `blocked: ${err.message}` };
       if (err instanceof ShopifyError) return { ok: false, status: err.code && /^\d{3}$/.test(err.code) ? Number(err.code) : null, detail: `shopify: ${err.message}` };
+      throw err;
+    }
+  }
+
+  /** Whether the key works, and in which mode: one payment read, through the egress guard. */
+  private async testRazorpay(row: { auth: Prisma.JsonValue | null }, used: string[], name: string): Promise<Omit<TestResult, 'latencyMs' | 'testedAt'>> {
+    try {
+      const { mode } = await razorpayKeyCheck(this.razorpayAccessFor(row, used), { policy: egressPolicyFromEnv(), deps: this.deps, purpose: `connection test ${name}` });
+      return { ok: true, status: 200, detail: `Razorpay: the key works${mode ? ` (${mode} mode)` : ''}` };
+    } catch (err) {
+      if (err instanceof EgressBlockedError) return { ok: false, status: null, detail: `blocked: ${err.message}` };
+      if (err instanceof RazorpayError) return { ok: false, status: err.status ?? null, detail: `razorpay: ${err.message}` };
       throw err;
     }
   }

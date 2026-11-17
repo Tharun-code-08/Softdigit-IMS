@@ -29,7 +29,7 @@ A **connector** is a workflow action that reaches outside the system (`webhook`,
 {
   "api": { "version": "v1", "basePath": "/api/v1/integrations" },
   "webhook": { "version": 1, "header": "X-SoftdigitIMS-Webhook-Version" },
-  "adapters": { "SHOPIFY": { "api": "Shopify Admin GraphQL API", "version": "2026-10" }, "WOOCOMMERCE": { "api": "WooCommerce REST API", "version": "v3" }, "ZOHO_BOOKS": { "api": "Zoho Books API", "version": "v3" } },
+  "adapters": { "SHOPIFY": { "api": "Shopify Admin GraphQL API", "version": "2026-10" }, "WOOCOMMERCE": { "api": "WooCommerce REST API", "version": "v3" }, "ZOHO_BOOKS": { "api": "Zoho Books API", "version": "v3" }, "RAZORPAY": { "api": "Razorpay API", "version": "v1" } },
   "actions": [{ "type": "webhook", "version": 1, "executable": true }, "…"]
 }
 ```
@@ -37,7 +37,7 @@ A **connector** is a workflow action that reaches outside the system (`webhook`,
 - **The hub API is v1**, under `/api/v1/integrations`. Within a version, changes only add: new fields, routes and values may appear, and none is removed, renamed or given another meaning. So a client should ignore fields it does not know.
 - **A change that would break gets a new version**, offered beside the old one. The old one's responses then carry `Deprecation` and `Sunset` headers (RFC 9745, RFC 8594) for at least six months before it goes.
 - **Webhooks.** Every delivery carries `X-SoftdigitIMS-Webhook-Version: 1`, the version of its contract: its headers, its retries, and the default body `{ version: 1, event: "workflow.action", context }`. A node's `body` template is sent as written, with the version in the header only. A receiver that sees a version it does not know should refuse the delivery rather than guess. A new version will be offered per connection, so a receiver moves when it is ready.
-- **Adapters** each pin the version of their system's API in their client: Shopify's dated Admin API version (`SHOPIFY_API_VERSION`), WooCommerce's `wc/v3`, Zoho Books' `v3`. Moving to a newer one is a release of its own, tested against that version.
+- **Adapters** each pin the version of their system's API in their client: Shopify's dated Admin API version (`SHOPIFY_API_VERSION`), WooCommerce's `wc/v3`, Zoho Books' `v3`, Razorpay's `v1`. Moving to a newer one is a release of its own, tested against that version.
 - **Connector actions** keep their contract `version`, as for any action ("The contract", below).
 
 ## Execution history (#195)
@@ -135,8 +135,9 @@ A sync pushes the company's changed records to a connection on a schedule. It us
   | WOOCOMMERCE | `order` | the store's new orders (inbound) | `woocommerce.orders.import` into `options.shopId` |
   | WOOCOMMERCE | `invoice` | changed invoices | `woocommerce.invoice.sync`, as WooCommerce orders |
   | ZOHO_BOOKS | `invoice` | changed invoices, of `options.shopIds` when given | `zoho.invoice.sync`, as Zoho Books invoices, with `options.taxes` |
+  | RAZORPAY | `invoice` | changed invoices | `razorpay.payment-link.sync`, as payment links, with `options.notifySms`, `notifyEmail`, `expireDays` |
 
-  A Shopify stock sync takes `options { shopId, locationId }`; a WooCommerce stock sync and an order sync take `options { shopId }`; a Zoho Books invoice sync takes `options { taxes, shopIds? }`, its tax map and its shops; no other sync takes options. A WooCommerce store keeps one stock count per product, so it takes one stock sync (a second is 400 `BAD_SYNC`). A Shopify or WooCommerce sync takes no `path` or `body` (400 `BAD_SYNC`).
+  A Shopify stock sync takes `options { shopId, locationId }`; a WooCommerce stock sync and an order sync take `options { shopId }`; a Zoho Books invoice sync takes `options { taxes, shopIds? }`, its tax map and its shops; a Razorpay invoice sync takes `options { notifySms?, notifyEmail?, expireDays? }`; no other sync takes options. A WooCommerce store keeps one stock count per product, so it takes one stock sync (a second is 400 `BAD_SYNC`). A Shopify or WooCommerce sync takes no `path` or `body` (400 `BAD_SYNC`).
 - `PATCH /integrations/syncs/:name` changes one; `DELETE /integrations/syncs/:name` removes it.
 - `POST /integrations/syncs/:name/reset { from: 'all' | 'now' | <ISO time> }` moves where the next run starts.
 - `POST /integrations/syncs/:name/run` makes it due now.
@@ -145,7 +146,7 @@ How a run works:
 - **One-minute dispatch.** A scheduled job finds due syncs and claims each `FOR UPDATE SKIP LOCKED`, so two API instances never queue the same changes. It then reads, for the sync's company only, up to 100 records changed after its cursor: `updated_at`, then `id`.
 - **Settled changes only.** A record is sent once its change is a minute old (`SYNC_SETTLE_MS`). A row's change time is set when its transaction starts, so a cursor that moved on at once could pass a row whose transaction commits later.
 - **Queuing.** It queues one `workflow.action-requested` event per record through the outbox, with:
-  - the action and its `params`: `{ connection, path, body }` for a webhook, `{ connection }` for products, `{ connection, locationId }` for stock, `{ connection, taxes }` and the sync's id for Zoho Books invoices;
+  - the action and its `params`: `{ connection, path, body }` for a webhook, `{ connection }` for products, `{ connection, locationId }` for stock, `{ connection, taxes }` and the sync's id for Zoho Books invoices, `{ connection }` and the sync's id for Razorpay payment links;
   - the record: `invoiceId`, `productId`, or `productId` and `shopId`;
   - `workflowKey: sync:<name>`, `workflowVersion` the sync's version, and `threadId` the sync's id.
 
@@ -448,6 +449,29 @@ A connection of `kind: "SMTP"` is the company's own mail server: one mailbox tha
   - `BAD_AUTH`: the wrong auth type for the kind.
 - **Only the mail step uses it.** A webhook naming an SMTP connection is refused (`CONNECTION_KIND`), and it takes no syncs (400 `BAD_SYNC`).
 
+## Razorpay connections (#195)
+
+A connection of `kind: "RAZORPAY"` is one Razorpay account's API, reached only by the Razorpay adapter. Its invoice sync gives each unpaid invoice a payment link the customer can pay by UPI, card or net banking.
+
+- **Address.** Always `https://api.razorpay.com`; the adapter adds `/v1`. `api.razorpay.com` must be on `WEBHOOK_EGRESS_ALLOWED_HOSTS`.
+- **Key.** `auth: { type: "razorpay_api_key", keyId: "rzp_live_…", keySecret: "{{secret:NAME}}" }`, made in the Razorpay Dashboard → Account & Settings → API Keys. The key id may be plain (Razorpay's own checkout shows it to browsers) or a vault reference; the secret is always a vault reference. The key goes as HTTP Basic credentials, after the egress check.
+- **Test.** `POST /integrations/connections/:name/test` reads one payment: `Razorpay: the key works (test mode)`. The mode comes from the key id.
+- **Failures** carry Razorpay's own description. Retried: throttling (429), Razorpay's own failures (5xx) and network trouble. Final: a refused key (401) and anything Razorpay rejects (400).
+- **Settings checks** (400): `BAD_CONNECTION` for another address, a header, a test path, or no key; `PLAINTEXT_CREDENTIAL` for a secret that is not a vault reference; `BAD_AUTH` for the wrong auth type for the kind.
+- **Only the adapter uses it.** A webhook naming a Razorpay connection is refused (`CONNECTION_KIND`).
+
+### Razorpay syncs: invoices out, as payment links
+
+An invoice sync on a Razorpay connection (`razorpay.payment-link.sync`) gives each issued invoice with a balance one Razorpay payment link for that balance, in rupees, and follows the invoice:
+
+- **Exactly once.** The link's `reference_id` is the invoice's id, and Razorpay keeps a reference unique in the account, so a create sent again (a retry after a lost answer, two runs at once) is refused and the first link found by its reference.
+- **The balance changes** (a part payment recorded here): the open link is cancelled and a new one made for the new balance, under the next reference (`{invoiceId}.2`, …). An expired link is replaced the same way. A link cancelled in Razorpay by a person is left as it is.
+- **Never twice.** When Razorpay says a link was paid before it could be cancelled, it is not replaced: that would ask the customer to pay again. The payment comes in with the payment import.
+- **Paid in full or voided here:** the open link is cancelled.
+- **Who is told.** `options.notifySms` and `options.notifyEmail` (both off by default) have Razorpay text or email the link to the customer, with reminders, and only that contact detail is sent; the customer's name always goes, for the link's page. `options.expireDays` (1 to 180) closes a link after that many days; without it a link stays open until paid or cancelled.
+- **Not sent:** drafts, invoices in a currency other than INR, and balances under ₹1. Partial payments of one link are off: a link asks for its whole amount.
+- The link (`integration_links`, entity `razorpay:payment-link`) keeps the link's id, its reference, amount, status and short URL, which the sync's execution history also shows.
+
 ### Email from a workflow: `smtp.send`
 
 A workflow step that sends a plain-text email through an SMTP connection, to addresses the workflow's author chose: the accounts team, the owner, a shared inbox.
@@ -516,5 +540,6 @@ A workflow step that sends a plain-text email through an SMTP connection, to add
 | `woocommerce.invoice.sync` (v1) | Sends an invoice to WooCommerce as an order, then completes or cancels it (an invoice sync) | `connection` |
 | `zoho.invoice.sync` (v1) | Sends an invoice to Zoho Books under its number, with its contact, items and GST, then records its payments or voids it (an invoice sync) | `connection`, `taxes` |
 | `smtp.send` (v1) | Sends a plain-text email through the company's own mail server, to addresses the workflow names | `connection`, `to`, `subject`, `text` |
+| `razorpay.payment-link.sync` (v1) | Makes a Razorpay payment link for an invoice's balance, then cancels or replaces it as the invoice changes (an invoice sync) | `connection` |
 
-Email and WhatsApp messages to customers are sent by the customer dispatch pipeline (`notify.customer`), not as connectors: it checks consent and the send window, and sends from the company's sender email. `smtp.send` is for the company's own people and systems. Razorpay is the platform's own billing provider and is not a tenant connector. Adapters for tenant-owned WhatsApp or payment accounts are future connectors under these same rules.
+Email and WhatsApp messages to customers are sent by the customer dispatch pipeline (`notify.customer`), not as connectors: it checks consent and the send window, and sends from the company's sender email. `smtp.send` is for the company's own people and systems. Razorpay is also the platform's own billing provider; that is separate from a tenant's Razorpay connection, which uses the company's own key. Adapters for tenant-owned WhatsApp accounts are future connectors under these same rules.
