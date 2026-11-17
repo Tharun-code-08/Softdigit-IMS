@@ -83,6 +83,7 @@ import { PostalCodesModule } from './modules/postal-codes/postal-codes.module';
 import { BackupModule } from './modules/backup/backup.module';
 import { JobHealthModule } from './modules/job-health/job-health.module';
 import { ComplianceModule } from './modules/compliance/compliance.module';
+import { FinanceOverviewModule } from './modules/finance-overview/finance-overview.module';
 import { WarehouseModule } from './modules/warehouse/warehouse.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { AgentPlatformModule } from './modules/agent-platform/agent-platform.module';
@@ -244,6 +245,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     BackupModule,
     JobHealthModule,
     ComplianceModule,
+    FinanceOverviewModule,
     WarehouseModule,
     DocumentsModule,
     AgentPlatformModule,
