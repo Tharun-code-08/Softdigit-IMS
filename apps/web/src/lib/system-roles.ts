@@ -467,6 +467,16 @@ export const PERMISSION_OPTIONS = [
   'accounting:report',
 ];
 
+/**
+ * Readable names for permissions whose string alone does not say what they allow
+ * (B1.4). The role editor shows the name and keeps the string beside it.
+ */
+export const PERMISSION_TITLES: Record<string, string> = {
+  'accounting:approve': 'Credit controller: approve entries above the limits and go over customer credit limits',
+  'accounting:close': 'Close the books: lock periods and close fiscal years',
+  'accounting:post': 'Post journal and payment entries',
+};
+
 export function accessLevelLabel(level: AccessLevel): string {
   if (level === 'full') return 'Full';
   if (level === 'partial') return 'Partial';

@@ -334,7 +334,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
                 Go over the credit limit for this invoice
               </label>
             ) : (
-              <p>Ask someone who approves accounting entries, or take a payment first.</p>
+              <p>Ask a credit controller (someone with the accounting approve permission), or take a payment first.</p>
             )}
           </div>
         ) : null}

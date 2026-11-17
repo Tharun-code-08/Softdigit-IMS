@@ -23,6 +23,7 @@ import {
   SYSTEM_ROLE_ORDER,
   PERMISSION_MATRIX,
   PERMISSION_OPTIONS,
+  PERMISSION_TITLES,
   type AccessLevel,
   type SystemRoleName,
 } from '@/lib/system-roles';
@@ -118,7 +119,7 @@ export function SettingsRolesTab() {
     acc[group].push(perm);
     return acc;
   }, {});
-  const formatPermission = (perm: string) => perm.replace(':', ' · ').replace(/_/g, ' ');
+  const formatPermission = (perm: string) => PERMISSION_TITLES[perm] ?? perm.replace(':', ' · ').replace(/_/g, ' ');
 
   return (
     <div className="space-y-6">
@@ -266,7 +267,14 @@ export function SettingsRolesTab() {
                                   }));
                                 }}
                               />
-                              <span className="truncate">{formatPermission(perm)}</span>
+                              {PERMISSION_TITLES[perm] ? (
+                                <span className="min-w-0">
+                                  <span className="block">{formatPermission(perm)}</span>
+                                  <span className="block text-xs text-muted-foreground">{perm}</span>
+                                </span>
+                              ) : (
+                                <span className="truncate">{formatPermission(perm)}</span>
+                              )}
                             </label>
                           );
                         })}
