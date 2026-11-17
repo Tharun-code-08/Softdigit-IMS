@@ -106,6 +106,6 @@ export function supplierPartyLines(supplier: {
     supplier.phone ? `Tel: ${supplier.phone}` : '',
     supplier.email ?? '',
     supplier.taxId ? `Tax ID: ${supplier.taxId}` : '',
-    supplier.vatNumber ? `VAT: ${supplier.vatNumber}` : '',
+    supplier.vatNumber ? `PAN: ${supplier.vatNumber}` : '',
   ].filter(Boolean);
 }

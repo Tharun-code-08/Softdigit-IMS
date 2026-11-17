@@ -1,9 +1,12 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { AuditAction, Prisma } from '@prisma/client';
+import { holdsPermission } from '../../common/auth/permission-catalog';
+import { AuditService } from '../audit/audit.service';
 import { throwDuplicateRecordConflict } from '../../common/errors/duplicate-conflict';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
@@ -29,6 +32,7 @@ export class CustomersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly numbers: DocumentNumberService,
+    private readonly audit: AuditService,
   ) {}
 
   async list(
@@ -214,6 +218,11 @@ export class CustomersService {
   async update(user: RequestUser, id: string, dto: UpdateCustomerDto) {
     const existing = await this.get(user, id);
     if (dto.shopId) await verifyShopInTenant(this.prisma, user, dto.shopId);
+    // Apps plan S13: changing a credit limit is a credit controller's call (PUT /customers/:id/credit-limit).
+    // An edit form that sends the limit back unchanged still saves.
+    if (dto.creditLimit !== undefined && !sameLimit(existing.creditLimit, dto.creditLimit) && !holdsPermission(user.permissions ?? [], 'accounting:approve')) {
+      throw new ForbiddenException('Only a credit controller (the accounting:approve permission) can change a credit limit');
+    }
     return this.prisma.customer.update({
       where: { id },
       data: {
@@ -239,4 +248,27 @@ export class CustomersService {
       include: { shop: true },
     });
   }
+
+  /** Sets or removes a customer's credit limit (apps plan S13), and records the change in the audit log. */
+  async setCreditLimit(user: RequestUser, id: string, creditLimit: number | null) {
+    const existing = await this.get(user, id);
+    const updated = await this.prisma.customer.update({
+      where: { id },
+      data: { creditLimit: creditLimit === null ? null : new Prisma.Decimal(creditLimit), updatedById: user.id },
+      select: { id: true, customerName: true, creditLimit: true },
+    });
+    await this.audit.logTenant(user, {
+      action: AuditAction.UPDATE,
+      entityType: 'CUSTOMER_CREDIT_LIMIT',
+      entityId: id,
+      oldValues: { creditLimit: existing.creditLimit?.toFixed(2) ?? null },
+      newValues: { creditLimit: updated.creditLimit?.toFixed(2) ?? null },
+    });
+    return { id: updated.id, customerName: updated.customerName, creditLimit: updated.creditLimit?.toFixed(2) ?? null };
+  }
+}
+
+function sameLimit(current: Prisma.Decimal | null, next: number | null): boolean {
+  if (current === null || next === null) return current === next;
+  return current.equals(next);
 }

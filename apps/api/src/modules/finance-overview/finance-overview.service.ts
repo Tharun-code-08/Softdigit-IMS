@@ -1,11 +1,13 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AccountingBooksStatus, GlAccountType, GlRootType, Prisma } from '@prisma/client';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import { ModuleAccessService } from '../../common/config/module-access.service';
 import { mostOverdue, openPayables, openReceivables, summarizeOpen, type OpenDocument, type OpenSummary } from '../../common/finance/open-documents';
 import type { RequestUser } from '../../common/types/request-user';
 import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../common/utils/business-date';
-import { isShopScopedRole, shopListWhere } from '../../common/utils/shop-scope';
+import { verifyShopInTenant } from '../../common/utils/shop-access';
+import { assertSupplierInTenant, isShopScopedRole, shopListWhere } from '../../common/utils/shop-scope';
+import { supplierPan } from '../accounting/tax/tds';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GlBalancesService, withoutYearEnd } from '../accounting/reports/gl-balances.service';
 
@@ -18,6 +20,26 @@ export type SideOverview = OpenSummary & {
   settledThisMonth: string | null;
   /** The five most overdue documents, oldest first (for the workspace lists). */
   mostOverdue: OverdueItem[];
+};
+/** An open document on a party's finance panel (apps plan S13). */
+export type PartyOpenDocument = { id: string; number: string; kind: string; documentDate: string; dueDate: string | null; daysOverdue: number; open: string };
+export type PartyFinance = {
+  partyType: 'CUSTOMER' | 'SUPPLIER';
+  partyId: string;
+  partyName: string;
+  asOf: string;
+  /** Open, overdue and due-soon totals; null when invoices (customers) or supplier bills (suppliers) are not usable. */
+  open: OpenSummary | null;
+  /** Up to ten open documents, most overdue first. */
+  documents: PartyOpenDocument[];
+  /** Customers only: the limit (null for none) and what is left under it. */
+  creditLimit: string | null;
+  creditAvailable: string | null;
+  paymentTerms: string | null;
+  gstin: string | null;
+  pan: string | null;
+  /** Suppliers only: the TDS section its bills deduct under. */
+  tdsSection: { id: string; code: string; name: string } | null;
 };
 export type BooksOverview = { cashAndBank: string; incomeMonthToDate: string; expenseMonthToDate: string; profitMonthToDate: string };
 export type FinanceOverview = {
@@ -73,6 +95,58 @@ export class FinanceOverviewService {
     return { asOf: iso(today), receivables, payables, books };
   }
 
+  /**
+   * One customer's or supplier's finance panel (apps plan S13): what is open and overdue, the credit
+   * limit and what is left under it, payment terms and tax identity. Documents follow the user's shops.
+   */
+  async party(user: RequestUser, partyType: 'CUSTOMER' | 'SUPPLIER', partyId: string): Promise<PartyFinance> {
+    const companyId = user.companyId;
+    if (!companyId) throw new ForbiddenException('Company context is required');
+    const today = await this.today(companyId);
+    const shopIds = !isShopScopedRole(user.role) ? undefined : (await this.prisma.shop.findMany({ where: shopListWhere(user), select: { id: true } })).map((s) => s.id);
+    const base = { partyType, partyId, asOf: iso(today) };
+
+    if (partyType === 'CUSTOMER') {
+      const c = await this.prisma.customer.findUnique({ where: { id: partyId }, select: { customerName: true, shopId: true, creditLimit: true, paymentTerms: true, taxId: true, pan: true } });
+      if (!c) throw new NotFoundException('Customer not found');
+      await verifyShopInTenant(this.prisma, user, c.shopId);
+      const docs = (await this.modules.isEnabled(companyId, user.shopId, 'invoices')) ? await openReceivables(this.prisma, companyId, { shopIds, partyId }) : null;
+      const open = docs ? summarizeOpen(docs, today) : null;
+      return {
+        ...base,
+        partyName: c.customerName,
+        open,
+        documents: docs ? partyDocuments(docs, today) : [],
+        creditLimit: c.creditLimit ? c.creditLimit.toFixed(2) : null,
+        creditAvailable: c.creditLimit && open ? c.creditLimit.sub(open.open).toFixed(2) : null,
+        paymentTerms: c.paymentTerms,
+        gstin: c.taxId,
+        pan: c.pan ?? (c.taxId && c.taxId.length >= 12 ? c.taxId.toUpperCase().slice(2, 12) : null),
+        tdsSection: null,
+      };
+    }
+
+    const s = await this.prisma.supplier.findUnique({
+      where: { id: partyId },
+      select: { supplierName: true, companyId: true, paymentTerms: true, taxId: true, vatNumber: true, tdsSection: { select: { id: true, code: true, name: true } } },
+    });
+    if (!s) throw new NotFoundException('Supplier not found');
+    assertSupplierInTenant(user, s.companyId);
+    const docs = (await this.modules.isEnabled(companyId, user.shopId, 'supplier-bills')) ? await openPayables(this.prisma, companyId, { shopIds, partyId }) : null;
+    return {
+      ...base,
+      partyName: s.supplierName,
+      open: docs ? summarizeOpen(docs, today) : null,
+      documents: docs ? partyDocuments(docs, today) : [],
+      creditLimit: null,
+      creditAvailable: null,
+      paymentTerms: s.paymentTerms,
+      gstin: s.taxId,
+      pan: supplierPan(s),
+      tdsSection: s.tdsSection,
+    };
+  }
+
   /** Cash and bank today, and income, expense and profit for the month to date (year-end closing entries left out). */
   private async books(companyId: string, today: Date, monthStart: Date): Promise<BooksOverview | null> {
     const settings = await this.prisma.accountingSettings.findUnique({ where: { companyId }, select: { status: true } });
@@ -114,4 +188,18 @@ export class FinanceOverviewService {
     const regional = await this.prisma.tenantRegionalSettings.findUnique({ where: { companyId }, select: { timeZone: true } });
     return businessDate(new Date(), isValidTimeZone(regional?.timeZone) ? regional!.timeZone : DEFAULT_TIME_ZONE);
   }
+}
+
+/** A party's open documents, most overdue first, at most ten. A document with no due date is due on its date. */
+export function partyDocuments(docs: OpenDocument[], today: Date, limit = 10): PartyOpenDocument[] {
+  const t = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  return docs
+    .map((d) => {
+      const dueOn = d.dueDate ?? d.documentDate;
+      const days = Math.round((t - Date.UTC(dueOn.getUTCFullYear(), dueOn.getUTCMonth(), dueOn.getUTCDate())) / (24 * 3600_000));
+      return { id: d.id, number: d.number, kind: d.kind, documentDate: iso(d.documentDate), dueDate: d.dueDate ? iso(d.dueDate) : null, daysOverdue: Math.max(0, days), open: d.open.toFixed(2), sortKey: days };
+    })
+    .sort((a, b) => b.sortKey - a.sortKey)
+    .slice(0, limit)
+    .map(({ sortKey: _sortKey, ...d }) => d);
 }

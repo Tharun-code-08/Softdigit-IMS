@@ -11,6 +11,7 @@ import {
   Users,
 } from '@/components/ui/icons';
 import { toast } from 'sonner';
+import { PartyFinancePanel } from '@/components/parties/PartyFinancePanel';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader, SearchInput, ConfirmDialog, CreatePageLayout, LoadingSkeleton, FormErrorBanner, EmptyState } from '@/components/shared';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
@@ -817,7 +818,7 @@ function CustomersListView() {
       </Sheet>
 
       <Sheet open={Boolean(viewing)} onOpenChange={(open) => { if (!open) { setViewing(null); setRecordParams(params => { params.delete('record'); return params; }, { replace: true }); } }}>
-        <SheetContent className="sm:max-w-md">
+        <SheetContent className="overflow-y-auto sm:max-w-md">
           <SheetHeader>
             <SheetTitle>{viewing?.customerName}</SheetTitle>
             <SheetDescription>{viewing?.customerCode}</SheetDescription>
@@ -855,6 +856,11 @@ function CustomersListView() {
                 <dd>{viewing.isActive ? 'Active' : 'Inactive'}</dd>
               </div>
             </dl>
+          )}
+          {viewing && (
+            <div className="mt-6">
+              <PartyFinancePanel kind="customer" partyId={viewing.id} />
+            </div>
           )}
           {viewing && (
             <div className="mt-6">
