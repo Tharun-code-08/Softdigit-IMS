@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
@@ -6,6 +7,8 @@ import { PageHeader } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { getApiErrorMessage } from '@/lib/api-error';
 
 /** Admin -> Sessions and security (B1.2): who can sign in, with two-step status, and every live session. */
@@ -21,6 +24,10 @@ export type SecurityUser = {
   lastLoginAt: string | null;
   sessions: LiveSession[];
 };
+
+export type SessionPolicy = { idleTimeoutHours: number; maxSessionsPerUser: number };
+export type SoleOperator = { userId: string; name: string; journals: number; approvals: number } | null;
+type Overview = { users: SecurityUser[]; policy: SessionPolicy; soleOperator: SoleOperator };
 
 const body = <T,>(res: { data: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
 
@@ -43,7 +50,7 @@ export function SecuritySessionsPage() {
   const qc = useQueryClient();
   const overview = useQuery({
     queryKey: ['auth', 'security-overview'],
-    queryFn: async () => body<{ users: SecurityUser[] }>(await api.get('/auth/security-overview')),
+    queryFn: async () => body<Overview>(await api.get('/auth/security-overview')),
   });
   const mine = useQuery({
     queryKey: ['auth', 'sessions'],
@@ -70,6 +77,37 @@ export function SecuritySessionsPage() {
     onError: (err) => toast.error(getApiErrorMessage(err, 'Could not sign them out.')),
   });
 
+  const [idleHours, setIdleHours] = useState('');
+  const [maxSessions, setMaxSessions] = useState('');
+  const policy = overview.data?.policy;
+  useEffect(() => {
+    if (!policy) return;
+    setIdleHours(String(policy.idleTimeoutHours));
+    setMaxSessions(String(policy.maxSessionsPerUser));
+  }, [policy]);
+  const savePolicy = useMutation({
+    mutationFn: async (next: SessionPolicy) => api.put('/auth/session-policy', next),
+    onSuccess: () => {
+      toast.success('Session rules saved.');
+      refresh();
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not save the session rules.')),
+  });
+  const submitPolicy = (event: React.FormEvent) => {
+    event.preventDefault();
+    const next = { idleTimeoutHours: Number(idleHours), maxSessionsPerUser: Number(maxSessions) };
+    if (!Number.isInteger(next.idleTimeoutHours) || next.idleTimeoutHours < 0 || next.idleTimeoutHours > 720) {
+      toast.error('Idle timeout must be a whole number of hours from 0 to 720.');
+      return;
+    }
+    if (!Number.isInteger(next.maxSessionsPerUser) || next.maxSessionsPerUser < 0 || next.maxSessionsPerUser > 20) {
+      toast.error('Session limit must be a whole number from 0 to 20.');
+      return;
+    }
+    savePolicy.mutate(next);
+  };
+  const sole = overview.data?.soleOperator ?? null;
+
   const currentId = mine.data?.sessions.find((s) => s.current)?.id;
   const users = overview.data?.users ?? [];
   const missingMfa = users.filter((u) => u.mfaRequired && !u.mfaEnabled);
@@ -87,6 +125,33 @@ export function SecuritySessionsPage() {
           </CardContent>
         </Card>
       ) : null}
+      {sole ? (
+        <Card className="mb-4 border-amber-300 bg-amber-50 dark:bg-amber-950/30" data-testid="separation-of-duties">
+          <CardContent className="py-3 text-sm">
+            <strong>One person does all the posting and approving.</strong> In the last 90 days {sole.name} posted every journal entry ({sole.journals}) and decided every approval ({sole.approvals}). Ask someone else to approve, so no entry is checked only by the person who made it.
+          </CardContent>
+        </Card>
+      ) : null}
+      <Card className="mb-4">
+        <CardHeader>
+          <CardTitle>Session rules</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={submitPolicy} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <div className="space-y-1">
+              <Label htmlFor="idle-hours">Sign out after this many hours without activity</Label>
+              <Input id="idle-hours" type="number" min={0} max={720} value={idleHours} onChange={(e) => setIdleHours(e.target.value)} />
+              <p className="text-xs text-muted-foreground">0 turns it off. Background refreshes do not count as activity.</p>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="max-sessions">Devices one person may use at once</Label>
+              <Input id="max-sessions" type="number" min={0} max={20} value={maxSessions} onChange={(e) => setMaxSessions(e.target.value)} />
+              <p className="text-xs text-muted-foreground">0 means no limit. Signing in on another device signs out the oldest.</p>
+            </div>
+            <Button type="submit" disabled={!policy || savePolicy.isPending}>Save rules</Button>
+          </form>
+        </CardContent>
+      </Card>
       <Card>
         <CardHeader>
           <CardTitle>People and sessions</CardTitle>

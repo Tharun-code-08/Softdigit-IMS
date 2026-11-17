@@ -79,9 +79,57 @@ describe('securityOverview', () => {
     const findMany = jest.fn().mockResolvedValue([
       { id: 'u1', name: 'Asha', email: 'a@x.in', mfaEnabled: false, lastLoginAt: null, role: { name: RoleName.ACCOUNTANT }, sessions: [{ id: 's1' }] },
     ]);
-    const svc = service({ user: { findMany } });
+    const svc = service({
+      user: { findMany },
+      companySetting: { findMany: jest.fn().mockResolvedValue([]) },
+      journalEntry: { groupBy: jest.fn().mockResolvedValue([]) },
+      approvalRequest: { groupBy: jest.fn().mockResolvedValue([]) },
+    });
     const result = await svc.securityOverview('co-1');
+    expect(result.policy).toEqual({ idleTimeoutHours: 12, maxSessionsPerUser: 0 });
+    expect(result.soleOperator).toBeNull();
     expect(findMany.mock.calls[0][0].where).toEqual({ isActive: true, shop: { companyId: 'co-1' } });
     expect(result.users[0]).toMatchObject({ role: RoleName.ACCOUNTANT, mfaEnabled: false, mfaRequired: true, sessions: [{ id: 's1' }] });
+  });
+});
+
+describe('separationOfDuties', () => {
+  const svcWith = (posters: unknown[], approvers: unknown[]) =>
+    service({
+      journalEntry: { groupBy: jest.fn().mockResolvedValue(posters) },
+      approvalRequest: { groupBy: jest.fn().mockResolvedValue(approvers) },
+      user: { findUnique: jest.fn().mockResolvedValue({ id: 'u1', name: 'Owner' }) },
+    });
+  it('names the one person who posted every journal and decided every approval', async () => {
+    const svc = svcWith([{ createdById: 'u1', _count: { _all: 40 } }], [{ assignedTo: 'u1', _count: { _all: 6 } }]);
+    await expect(svc.separationOfDuties('co-1')).resolves.toEqual({ userId: 'u1', name: 'Owner', journals: 40, approvals: 6 });
+  });
+  it('is quiet when duties are shared or there is nothing to judge', async () => {
+    await expect(svcWith([{ createdById: 'u1', _count: { _all: 4 } }], [{ assignedTo: 'u2', _count: { _all: 2 } }]).separationOfDuties('co-1')).resolves.toBeNull();
+    await expect(svcWith([{ createdById: 'u1', _count: { _all: 4 } }, { createdById: 'u2', _count: { _all: 1 } }], [{ assignedTo: 'u1', _count: { _all: 2 } }]).separationOfDuties('co-1')).resolves.toBeNull();
+    await expect(svcWith([], []).separationOfDuties('co-1')).resolves.toBeNull();
+  });
+});
+
+describe('session limit', () => {
+  it("signs out the person's least recently used sessions beyond the limit", async () => {
+    const updateMany = jest.fn();
+    const svc = service({
+      user: { findUnique: jest.fn().mockResolvedValue({ shop: { companyId: 'co-1' } }) },
+      companySetting: { findMany: jest.fn().mockResolvedValue([{ key: 'security.maxSessionsPerUser', value: '2' }]) },
+      session: { findMany: jest.fn().mockResolvedValue([{ id: 'newer' }, { id: 'older' }, { id: 'oldest' }]), updateMany },
+    });
+    await (svc as unknown as { enforceSessionLimit: (u: string, k: string) => Promise<void> }).enforceSessionLimit('u1', 'just-made');
+    expect(updateMany).toHaveBeenCalledWith({ where: { id: { in: ['older', 'oldest'] } }, data: { revokedAt: expect.any(Date) } });
+  });
+  it('does nothing with no limit', async () => {
+    const findMany = jest.fn();
+    const svc = service({
+      user: { findUnique: jest.fn().mockResolvedValue({ shop: { companyId: 'co-1' } }) },
+      companySetting: { findMany: jest.fn().mockResolvedValue([]) },
+      session: { findMany },
+    });
+    await (svc as unknown as { enforceSessionLimit: (u: string, k: string) => Promise<void> }).enforceSessionLimit('u1', 'just-made');
+    expect(findMany).not.toHaveBeenCalled();
   });
 });

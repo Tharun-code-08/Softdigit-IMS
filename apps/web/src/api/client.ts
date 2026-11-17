@@ -129,9 +129,26 @@ function gatewayErrorMessage(status: number | undefined): string | undefined {
 // old cookie would revoke the session.
 let refreshInFlight: Promise<AxiosResponse> | null = null;
 
+// The idle timeout (B1.2) counts clicks and keys, not requests: background polling
+// alone must not keep an unattended tab signed in. The server gets this with each refresh.
+let lastInteraction = Date.now();
+if (typeof window !== 'undefined') {
+  const touch = () => {
+    lastInteraction = Date.now();
+  };
+  for (const event of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
+    window.addEventListener(event, touch, { capture: true, passive: true });
+  }
+}
+
+/** Milliseconds since the user last clicked, typed, scrolled or touched. */
+export function idleMs(now = Date.now()): number {
+  return Math.max(0, now - lastInteraction);
+}
+
 export function refreshRequestOnce(): Promise<AxiosResponse> {
   if (!refreshInFlight) {
-    refreshInFlight = api.post('/auth/refresh').finally(() => {
+    refreshInFlight = api.post('/auth/refresh', { idleMs: idleMs() }).finally(() => {
       refreshInFlight = null;
     });
   }
