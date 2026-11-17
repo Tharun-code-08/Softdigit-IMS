@@ -1,0 +1,310 @@
+import type { AppId, AppManifest } from './types';
+
+/**
+ * Every page of the product, by app and section: the single list the sidebar, the
+ * launcher, More tools, search and breadcrumbs read (apps plan, Part A). A link's
+ * `module` must belong to the same app in the API registry (or list it in
+ * `alsoInApps`); module-routes.test.ts keeps the two in step.
+ *
+ * Billing documents (invoices, credit notes, receipts, supplier bills and payments)
+ * live in Accounting only. GST, TDS and e-invoicing pages are gated by the accounting
+ * module but live in Compliance; e-way bills stand on their own.
+ */
+export const APP_MANIFEST: AppManifest[] = [
+  {
+    id: 'inventory',
+    title: 'Inventory',
+    description: 'Products, stock, buying and selling',
+    icon: 'warehouseOps',
+    sections: [
+      {
+        id: 'overview',
+        title: 'Overview',
+        icon: 'dashboard',
+        links: [{ id: 'home', label: 'Home', hint: 'A quick look at your business', path: '/dashboard', module: 'dashboard', requireOrgAdmin: true }],
+      },
+      {
+        id: 'catalog',
+        title: 'Catalog',
+        icon: 'products',
+        links: [
+          { id: 'products', label: 'Products', hint: 'Add and manage the items you sell', path: '/products', module: 'products', permission: 'product:read', keywords: ['items', 'catalogue'] },
+          { id: 'storage-locations', label: 'Storage areas', hint: 'Choose where items are kept inside a location', path: '/storage-locations', module: 'storage-locations', permission: 'storage_location:read' },
+          { id: 'barcode-print', label: 'Print labels', hint: 'Create barcode labels for your items', path: '/barcode-print', module: 'barcode-print' },
+        ],
+      },
+      {
+        id: 'stock',
+        title: 'Stock',
+        icon: 'warehouseOps',
+        links: [
+          { id: 'warehouse', label: 'Stock', hint: 'See what is available and where it is kept', path: '/warehouse', module: 'warehouse', permission: 'report:view' },
+          { id: 'stocktakes', label: 'Stocktakes', hint: 'Count stock and correct the differences', path: '/stocktakes', module: 'warehouse', keywords: ['count', 'physical'] },
+          { id: 'goods-receipts', label: 'Receive stock', hint: 'Record items arriving from a supplier', path: '/goods-receipts', module: 'goods-receipts', keywords: ['GRN', 'goods receipt'] },
+          { id: 'goods-issues', label: 'Send stock', hint: 'Record items leaving your storage', path: '/goods-issues', module: 'goods-issues', permission: 'goods_issue:read', keywords: ['goods issue'] },
+          { id: 'stock-transfers', label: 'Move stock', hint: 'Move items between your locations', path: '/stock-transfers', module: 'stock-transfers', permission: 'stock_transfer:read', keywords: ['transfer'] },
+        ],
+      },
+      {
+        id: 'buying',
+        title: 'Buying',
+        icon: 'purchaseOrders',
+        links: [
+          { id: 'purchase-orders', label: 'Purchase orders', hint: 'Order items from a supplier', path: '/purchase-orders', module: 'purchase-orders', permission: 'purchase_order:read', keywords: ['PO'] },
+          { id: 'rfqs', label: 'Ask for prices', hint: 'Request a price quote from suppliers', path: '/rfqs', module: 'rfqs', permission: 'rfq:read', keywords: ['RFQ', 'quote request'] },
+          { id: 'contracts', label: 'Supplier agreements', hint: 'Manage the terms agreed with suppliers', path: '/contracts', module: 'contracts', permission: 'contract:read' },
+          { id: 'returns', label: 'Return items', hint: 'Send items back to a supplier', path: '/returns', module: 'returns' },
+          { id: 'supplier-portal', label: 'Supplier portal', hint: 'Share purchase information with suppliers', path: '/supplier-portal', module: 'supplier-portal', permission: 'supplier:read' },
+        ],
+      },
+      {
+        id: 'selling',
+        title: 'Selling',
+        icon: 'sales',
+        links: [
+          { id: 'pos', label: 'Point of sale', hint: 'Complete a customer sale at the counter', path: '/pos', module: 'invoices', keywords: ['POS', 'counter'] },
+          { id: 'sales', label: 'Customer orders', hint: 'Track what your customers have ordered', path: '/sales', module: 'sales', keywords: ['sales order', 'SO'] },
+          { id: 'quotations', label: 'Price quotes', hint: 'Prepare a price offer for a customer', path: '/quotations', module: 'sales-quotations', keywords: ['quotation'] },
+          { id: 'store-closing', label: 'Store closing', hint: 'Count the cash and close the day', path: '/store-closing', module: 'payments', keywords: ['cash', 'day end'] },
+        ],
+      },
+      {
+        id: 'parties',
+        title: 'Parties',
+        icon: 'customers',
+        links: [
+          { id: 'customers', label: 'Customers', hint: 'People and businesses you sell to', path: '/customers', module: 'customers' },
+          { id: 'suppliers', label: 'Suppliers', hint: 'People and businesses you buy from', path: '/suppliers', module: 'suppliers', permission: 'supplier:read', keywords: ['vendors'] },
+        ],
+      },
+      {
+        id: 'reports',
+        title: 'Reports',
+        icon: 'reports',
+        links: [
+          { id: 'reports', label: 'Reports', hint: 'Understand your stock, purchases and sales', path: '/reports', module: 'reports', permission: 'report:view' },
+          { id: 'enterprise-reports', label: 'Enterprise reports', hint: 'Outstanding balances, GST summary and cash closing', path: '/reports/enterprise', module: 'reports', permission: 'report:view' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'accounting',
+    title: 'Accounting',
+    description: 'Bills, payments, banking and the books',
+    icon: 'accounting',
+    sections: [
+      {
+        id: 'overview',
+        title: 'Overview',
+        icon: 'accounting',
+        links: [{ id: 'accounting-home', label: 'Accounting home', hint: 'Your books: status, set-up and health', path: '/accounting', module: 'accounting' }],
+      },
+      {
+        id: 'receivables',
+        title: 'Receivables',
+        icon: 'invoices',
+        links: [
+          { id: 'invoices', label: 'Customer bills', hint: 'Create and manage customer invoices', path: '/invoices', module: 'invoices', keywords: ['invoice', 'debit note'] },
+          { id: 'credit-notes', label: 'Credit notes', hint: 'Credit customers for returns and corrections', path: '/credit-notes', module: 'invoices' },
+          { id: 'payments', label: 'Customer payments', hint: 'Record money received from customers', path: '/payments', module: 'payments', keywords: ['receipt'] },
+          { id: 'acc-customers', label: 'Customers', hint: 'People and businesses you sell to', path: '/customers', module: 'customers' },
+          { id: 'statements', label: 'Account statements', hint: 'A customer or supplier statement with running balances', path: '/statements', module: 'reports' },
+          { id: 'aging', label: 'Aging', hint: 'What customers and suppliers owe, by how overdue', path: '/accounting/reports/aging', module: 'accounting', keywords: ['outstanding', 'receivables', 'payables'] },
+          { id: 'collections', label: 'Statements and payment requests', hint: 'Email statements, ask for payment, charge late fees', path: '/accounting/collections', module: 'accounting', keywords: ['dunning', 'late fee'] },
+          { id: 'subscriptions', label: 'Customer subscriptions', hint: 'Plans customers pay for every period', path: '/accounting/subscriptions', module: 'accounting', keywords: ['recurring billing'] },
+          { id: 'invoice-discounting', label: 'Invoice discounting', hint: 'Invoices pledged to a bank for an advance', path: '/accounting/invoice-discounting', module: 'accounting' },
+        ],
+      },
+      {
+        id: 'payables',
+        title: 'Payables',
+        icon: 'supplierBills',
+        links: [
+          { id: 'supplier-bills', label: 'Supplier bills', hint: 'Track the money you owe suppliers', path: '/supplier-bills', module: 'supplier-bills', keywords: ['purchase invoice'] },
+          { id: 'supplier-payments', label: 'Pay suppliers', hint: 'Record payments made to suppliers', path: '/supplier-payments', module: 'supplier-payments' },
+          { id: 'acc-suppliers', label: 'Suppliers', hint: 'People and businesses you buy from', path: '/suppliers', module: 'suppliers', permission: 'supplier:read' },
+          { id: 'payment-orders', label: 'Payment orders', hint: 'Pay several suppliers in one batch', path: '/accounting/payment-orders', module: 'accounting' },
+        ],
+      },
+      {
+        id: 'cash-bank',
+        title: 'Cash and bank',
+        icon: 'payments',
+        when: 'books',
+        links: [
+          { id: 'payment-entries', label: 'Payment entries', hint: 'Advances, several invoices at once, TDS', path: '/accounting/payment-entries', module: 'accounting' },
+          { id: 'bank-accounts', label: 'Bank accounts', hint: 'Bank accounts and statement imports', path: '/accounting/banking', module: 'accounting' },
+          { id: 'reconciliation', label: 'Bank reconciliation', hint: 'Match the bank statement with the books', path: '/accounting/banking/reconcile', module: 'accounting' },
+          { id: 'bank-rules', label: 'Bank rules', hint: 'Book recurring bank lines automatically', path: '/accounting/banking/rules', module: 'accounting' },
+          { id: 'cheques', label: 'Cheque printing', hint: 'Print cheques on your bank layouts', path: '/accounting/banking/cheques', module: 'accounting' },
+          { id: 'guarantees', label: 'Bank guarantees', hint: 'Guarantees given and received', path: '/accounting/banking/guarantees', module: 'accounting' },
+          { id: 'bank-clearance', label: 'Bank clearance', hint: 'Cleared and uncleared bank postings', path: '/accounting/reports/bank-clearance', module: 'accounting' },
+        ],
+      },
+      {
+        id: 'ledger',
+        title: 'Ledger',
+        icon: 'accounting',
+        when: 'books',
+        links: [
+          { id: 'journals', label: 'Journal entries', hint: 'Manual postings, with approval above a limit', path: '/accounting/journals', module: 'accounting', keywords: ['JV'] },
+          { id: 'recurring-journals', label: 'Recurring journals', hint: 'Journals made again on a schedule', path: '/accounting/recurring-journals', module: 'accounting' },
+          { id: 'chart', label: 'Chart of accounts', hint: 'Accounts and groups of the books', path: '/accounting/chart', module: 'accounting', keywords: ['ledger accounts'] },
+          { id: 'general-ledger', label: 'General ledger', hint: 'Every posting to an account', path: '/accounting/reports/general-ledger', module: 'accounting', keywords: ['GL'] },
+          { id: 'party-ledger', label: 'Party ledger', hint: "A customer's or supplier's postings", path: '/accounting/reports/party-ledger', module: 'accounting' },
+          { id: 'party-balances', label: 'Party balances', hint: 'Opening, charged, settled and closing by party', path: '/accounting/reports/party-balances', module: 'accounting' },
+        ],
+      },
+      {
+        id: 'assets-equity',
+        title: 'Assets and equity',
+        icon: 'companies',
+        when: 'books',
+        links: [
+          { id: 'fixed-assets', label: 'Fixed assets', hint: 'Asset register and depreciation', path: '/accounting/assets', module: 'accounting' },
+          { id: 'it-depreciation', label: 'Income Tax depreciation', hint: 'Depreciation by Income Tax blocks', path: '/accounting/reports/income-tax-depreciation', module: 'accounting' },
+          { id: 'shares', label: 'Share register', hint: 'Shareholders, issues and transfers', path: '/accounting/shares', module: 'accounting' },
+          { id: 'deferred', label: 'Deferred revenue and expense', hint: 'Income and costs spread over months', path: '/accounting/deferred', module: 'accounting' },
+        ],
+      },
+      {
+        id: 'planning',
+        title: 'Planning',
+        icon: 'reports',
+        when: 'books',
+        links: [
+          { id: 'budgets', label: 'Budgets', hint: 'Budgets by cost center and year', path: '/accounting/budgets', module: 'accounting' },
+          { id: 'budget-variance', label: 'Budget variance', hint: 'Budget against actual spending', path: '/accounting/reports/budget-variance', module: 'accounting' },
+        ],
+      },
+      {
+        id: 'acc-reports',
+        title: 'Reports',
+        icon: 'reports',
+        when: 'books',
+        links: [
+          { id: 'trial-balance', label: 'Trial balance', hint: "Every account's balance", path: '/accounting/reports/trial-balance', module: 'accounting' },
+          { id: 'profit-and-loss', label: 'Profit and loss', hint: 'Income, expenses and profit', path: '/accounting/reports/profit-and-loss', module: 'accounting', keywords: ['P&L', 'income statement'] },
+          { id: 'balance-sheet', label: 'Balance sheet', hint: 'What the business owns and owes', path: '/accounting/reports/balance-sheet', module: 'accounting' },
+          { id: 'cash-flow', label: 'Cash flow', hint: 'Where the cash came from and went', path: '/accounting/reports/cash-flow', module: 'accounting' },
+          { id: 'analysis', label: 'Financial analysis', hint: 'Ratios, profitability and gross profit', path: '/accounting/reports/analysis', module: 'accounting', keywords: ['ratios', 'gross profit'] },
+          { id: 'custom-statements', label: 'Custom statements', hint: 'Statements laid out row by row', path: '/accounting/reports/custom-statements', module: 'accounting' },
+          { id: 'ledger-health', label: 'Ledger health', hint: 'Whether the books agree with stock and documents', path: '/accounting/health', module: 'accounting' },
+        ],
+      },
+      {
+        id: 'setup',
+        title: 'Setup',
+        icon: 'settings',
+        links: [
+          { id: 'fiscal-years', label: 'Fiscal years', hint: 'Years, periods, locks and year-end close', path: '/accounting/fiscal-years', module: 'accounting' },
+          { id: 'payment-terms', label: 'Payment terms', hint: 'When invoices and bills fall due', path: '/accounting/payment-terms', module: 'accounting' },
+          { id: 'modes-of-payment', label: 'Modes of payment', hint: 'The account each payment method uses', path: '/accounting/modes-of-payment', module: 'accounting' },
+          { id: 'exchange-rates', label: 'Exchange rates', hint: 'Currency rates and revaluation', path: '/accounting/exchange-rates', module: 'accounting', keywords: ['currency', 'forex'] },
+          { id: 'opening-balances', label: 'Opening balances', hint: 'The starting position of the books', path: '/accounting/opening-balances', module: 'accounting' },
+          { id: 'opening-invoices', label: 'Opening invoices and bills', hint: 'Open documents from the previous system', path: '/accounting/opening-invoices', module: 'accounting' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'compliance',
+    title: 'Compliance',
+    description: 'GST, TDS, e-invoicing and e-way bills',
+    icon: 'ewayBills',
+    sections: [
+      {
+        id: 'gst',
+        title: 'GST',
+        icon: 'invoices',
+        links: [
+          { id: 'gst-setup', label: 'GST setup', hint: 'GSTINs, e-invoicing, rates, HSN codes and tax rules', path: '/accounting/gst', module: 'accounting', keywords: ['GSTIN', 'HSN', 'e-invoice', 'IRN'] },
+          { id: 'gst-registers', label: 'GST registers and returns', hint: 'Sales and purchase registers, GSTR-1 and GSTR-3B', path: '/accounting/gst/registers', module: 'accounting', keywords: ['GSTR-1', 'GSTR-3B', 'HSN summary'] },
+        ],
+      },
+      {
+        id: 'tds',
+        title: 'TDS',
+        icon: 'supplierPayments',
+        links: [
+          { id: 'tds', label: 'TDS setup', hint: 'Sections, rates, thresholds and certificates', path: '/accounting/tds', module: 'accounting' },
+          { id: 'tds-report', label: 'TDS computation', hint: 'TDS deducted and still to pay over', path: '/accounting/tds/report', module: 'accounting' },
+        ],
+      },
+      {
+        id: 'transport',
+        title: 'Transport',
+        icon: 'ewayBills',
+        links: [{ id: 'eway-bills', label: 'E-way bills', hint: 'E-way bills for moving goods', path: '/eway-bills', module: 'eway-bills', keywords: ['EWB', 'transport'] }],
+      },
+    ],
+  },
+  {
+    id: 'admin',
+    title: 'Admin',
+    description: 'Organisation, users, configuration and data',
+    icon: 'settings',
+    requireOrgAdmin: true,
+    sections: [
+      {
+        id: 'organisation',
+        title: 'Organisation',
+        icon: 'companies',
+        links: [
+          { id: 'settings', label: 'Settings', hint: 'Organisation, users, roles and customization', path: '/settings', module: 'settings' },
+          { id: 'companies', label: 'Company profile', hint: 'Legal details of the company', path: '/companies', module: 'companies', permission: 'company:read' },
+          { id: 'plants', label: 'Locations', hint: 'Stores, plants and branches', path: '/plants', module: 'plants', permission: 'shop:read' },
+        ],
+      },
+      {
+        id: 'configuration',
+        title: 'Configuration',
+        icon: 'settings',
+        links: [
+          { id: 'form-studio', label: 'Form studio', hint: 'Custom fields and form layouts', path: '/settings/form-studio', module: 'settings' },
+          { id: 'document-templates', label: 'Document templates', hint: 'Print layouts and branding', path: '/settings/document-templates', module: 'settings' },
+          { id: 'dashboard-builder', label: 'Dashboard builder', hint: 'Arrange the dashboard', path: '/settings/dashboard-builder', module: 'settings' },
+          { id: 'industry-templates', label: 'Industry templates', hint: 'Start from a template for your trade', path: '/settings/industry-templates', module: 'settings' },
+          { id: 'regional', label: 'Regional', hint: 'Language, time zone, currency and formats', path: '/settings/regional', module: 'settings' },
+        ],
+      },
+      {
+        id: 'automation-data',
+        title: 'Automation and data',
+        icon: 'approvals',
+        links: [
+          { id: 'workflow-engine', label: 'Automation', hint: 'Workflow rules and approval rules', path: '/workflow-engine', requireOrgAdmin: true },
+          { id: 'onboarding', label: 'Get started', hint: 'Guided setup and go-live checks', path: '/onboarding', permission: 'onboarding:manage' },
+          { id: 'imports', label: 'Data import', hint: 'Import products, parties, opening stock and balances', path: '/imports', permission: 'data_import:read' },
+        ],
+      },
+      {
+        id: 'account',
+        title: 'Account',
+        icon: 'upgrade',
+        links: [
+          { id: 'usage', label: 'Usage', hint: 'What your plan includes and what you use', path: '/settings/usage', module: 'settings' },
+          { id: 'upgrade', label: 'Upgrade', hint: 'Plans and billing', path: '/upgrade', module: 'upgrade', permission: 'billing:manage' },
+          { id: 'support-access', label: 'Support access', hint: 'Let support staff see your workspace', path: '/settings/support-access', module: 'settings' },
+          { id: 'platform-admin', label: 'Platform admin', hint: 'Manage platform subscriptions and health', path: '/platform/subscriptions', requirePlatformAdmin: true },
+        ],
+      },
+    ],
+  },
+];
+
+/**
+ * Pages that belong to no single app: they keep the sidebar of the app the user came
+ * from (see resolveActiveApp). Customers and suppliers sit in both Inventory and
+ * Accounting; the rest are global.
+ */
+export const SHARED_PATHS: Record<string, AppId[] | 'all'> = {
+  '/customers': ['inventory', 'accounting'],
+  '/suppliers': ['inventory', 'accounting'],
+  '/approvals': 'all',
+  '/notifications': 'all',
+  '/help': 'all',
+  '/tools': 'all',
+  '/profile': 'all',
+};

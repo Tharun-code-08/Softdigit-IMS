@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest';
+import type { MeConfig } from '@/api/me-config';
+import type { AuthUser } from '@/store/authStore';
+import { MODULE_ALSO_IN, MODULE_APP, MODULE_BY_SEGMENT_VALUES } from '@/lib/module-routes';
+import { documentPath } from './document-links';
+import { APP_MANIFEST, SHARED_PATHS } from './manifest';
+import { appForPath, homeAppFor, resolveActiveApp, visibleApps } from './resolve';
+
+const user = (role: string, permissions: string[] = []) => ({ id: 'u', role, permissions }) as unknown as AuthUser;
+const owner = user('OWNER');
+
+/** A /me/config where only the modules given are usable; the rest are off by config unless `plan` lists them. */
+function config(usable: string[], plan: string[] = [], apps?: MeConfig['apps']): MeConfig {
+  const keys = new Set([...Object.keys(MODULE_APP), ...MODULE_BY_SEGMENT_VALUES, ...usable, ...plan]);
+  const modules: MeConfig['modules'] = {};
+  for (const key of keys) {
+    modules[key] = {
+      usable: usable.includes(key),
+      blockedBy: usable.includes(key) ? null : plan.includes(key) ? 'plan' : 'config',
+      label: key,
+      config: { mandatoryFields: [], hiddenFields: [] },
+    };
+  }
+  return { version: 1, modules, sidebar: [], preferences: {}, ...(apps ? { apps } : {}) };
+}
+
+const allLinks = APP_MANIFEST.flatMap((app) => app.sections.flatMap((section) => section.links.map((link) => ({ app: app.id, section: section.id, link }))));
+const paths = (apps: ReturnType<typeof visibleApps>, id: string) => apps.find((a) => a.id === id)?.sections.flatMap((s) => s.links.map((l) => l.path)) ?? [];
+
+/** Pages deliberately gated by a module of another app (the module their API requires). */
+const CROSS_APP_PAGES = new Set(['/pos', '/store-closing', '/statements']);
+
+describe('app manifest', () => {
+  it('has unique link ids and only known modules', () => {
+    const ids = allLinks.map((l) => l.link.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const known = new Set([...MODULE_BY_SEGMENT_VALUES, ...Object.keys(MODULE_APP)]);
+    for (const { link } of allLinks) if (link.module) expect({ id: link.id, known: known.has(link.module) }).toEqual({ id: link.id, known: true });
+  });
+
+  it("puts each page in its module's app, or one the module also shows in", () => {
+    for (const { app, link } of allLinks) {
+      if (!link.module || CROSS_APP_PAGES.has(link.path)) continue;
+      const home = MODULE_APP[link.module] ?? 'inventory';
+      const allowed = [home, ...(MODULE_ALSO_IN[link.module] ?? [])];
+      expect({ id: link.id, ok: allowed.includes(app) }).toEqual({ id: link.id, ok: true });
+    }
+  });
+
+  it('resolves every page to its own app, and shared pages to their apps', () => {
+    for (const { app, link } of allLinks) {
+      const found = appForPath(link.path);
+      if (SHARED_PATHS[link.path]) expect(found.shared).toEqual(SHARED_PATHS[link.path]);
+      else expect({ path: link.path, app: found.app }).toEqual({ path: link.path, app });
+    }
+    // Detail and "new" routes follow their list page; the longest prefix wins.
+    expect(appForPath('/accounting/journals/abc').app).toBe('accounting');
+    expect(appForPath('/accounting/gst/registers').link?.id).toBe('gst-registers');
+    expect(appForPath('/accounting/gst').app).toBe('compliance');
+    expect(appForPath('/sales/123').app).toBe('inventory');
+    expect(appForPath('/settings/usage').link?.id).toBe('usage');
+    expect(appForPath('/invoices/new').app).toBe('accounting');
+    expect(appForPath('/somewhere-else')).toEqual({ app: null, link: null, shared: null });
+  });
+
+  it('keeps billing documents out of Inventory (they live in Accounting)', () => {
+    const inventory = allLinks.filter((l) => l.app === 'inventory').map((l) => l.link.path);
+    for (const path of ['/invoices', '/credit-notes', '/payments', '/supplier-bills', '/supplier-payments']) {
+      expect(inventory).not.toContain(path);
+      expect(appForPath(path).app).toBe('accounting');
+    }
+  });
+});
+
+describe('visibleApps', () => {
+  it('without the books: Accounting shows billing only, Compliance only e-way bills', () => {
+    const apps = visibleApps(owner, config(['products', 'customers', 'invoices', 'payments', 'supplier-bills', 'eway-bills', 'settings', 'reports']), 'NOT_SET_UP');
+    expect(apps.map((a) => a.id)).toEqual(['inventory', 'accounting', 'compliance', 'admin']);
+    expect(paths(apps, 'accounting')).toEqual(['/invoices', '/credit-notes', '/payments', '/customers', '/statements', '/supplier-bills']);
+    expect(paths(apps, 'compliance')).toEqual(['/eway-bills']);
+    expect(paths(apps, 'inventory')).toContain('/pos');
+  });
+
+  it('with the books active: book sections, and GST and TDS in Compliance', () => {
+    const apps = visibleApps(owner, config(['invoices', 'accounting', 'eway-bills']), 'ACTIVE');
+    const accounting = apps.find((a) => a.id === 'accounting')!;
+    expect(accounting.sections.map((s) => s.id)).toEqual(['overview', 'receivables', 'payables', 'cash-bank', 'ledger', 'assets-equity', 'planning', 'acc-reports', 'setup']);
+    expect(paths(apps, 'compliance')).toEqual(['/accounting/gst', '/accounting/gst/registers', '/accounting/tds', '/accounting/tds/report', '/eway-bills']);
+  });
+
+  it('hides book-only sections until the books are set up', () => {
+    const apps = visibleApps(owner, config(['accounting']), 'NOT_SET_UP');
+    expect(apps.find((a) => a.id === 'accounting')!.sections.map((s) => s.id)).toEqual(['overview', 'receivables', 'payables', 'setup']);
+  });
+
+  it('shows plan-blocked pages locked and drops pages switched off', () => {
+    const apps = visibleApps(owner, config(['products'], ['accounting']), 'ACTIVE');
+    const ledger = apps.find((a) => a.id === 'accounting')!.sections.find((s) => s.id === 'ledger')!;
+    expect(ledger.links.every((l) => l.locked)).toBe(true);
+    expect(paths(apps, 'inventory')).toEqual(['/products']);
+  });
+
+  it('keeps Admin for org admins, and follows the server when it says an app is not usable', () => {
+    const cfg = config(['products', 'settings']);
+    expect(visibleApps(user('SALES', ['product:read']), cfg).map((a) => a.id)).toEqual(['inventory']);
+    expect(visibleApps(owner, config(['products', 'settings'], [], [{ id: 'admin', title: 'Admin', usable: false }])).map((a) => a.id)).toEqual(['inventory']);
+  });
+
+  it('falls back to permissions without a /me/config', () => {
+    const apps = visibleApps(user('WAREHOUSE_STAFF', ['product:read', 'goods_issue:read']), null);
+    expect(paths(apps, 'inventory')).toContain('/products');
+    expect(paths(apps, 'inventory')).not.toContain('/purchase-orders');
+    expect(paths(apps, 'inventory')).not.toContain('/dashboard');
+    expect(apps.find((a) => a.id === 'admin')).toBeUndefined();
+  });
+});
+
+describe('resolveActiveApp (shared pages, plan decision D5)', () => {
+  const visible = ['inventory', 'accounting', 'compliance', 'admin'] as const;
+  const resolve = (pathname: string, extra: Partial<Parameters<typeof resolveActiveApp>[0]> = {}) =>
+    resolveActiveApp({ pathname, visible: [...visible], role: 'OWNER', ...extra });
+
+  it("a page in one app shows that app's sidebar", () => {
+    expect(resolve('/invoices')).toBe('accounting');
+    expect(resolve('/eway-bills')).toBe('compliance');
+    expect(resolve('/products', { lastApp: 'accounting' })).toBe('inventory');
+  });
+
+  it('a shared page: link parameter, then the last app in this tab, then the home app', () => {
+    expect(resolve('/customers', { search: '?app=accounting', lastApp: 'inventory' })).toBe('accounting');
+    // Refresh: the tab still remembers the last app.
+    expect(resolve('/customers', { lastApp: 'accounting' })).toBe('accounting');
+    // Opened directly in a new session: the user's home app.
+    expect(resolve('/customers')).toBe('inventory');
+    expect(resolve('/customers', { role: 'ACCOUNTANT' })).toBe('accounting');
+    // From a notification email.
+    expect(resolve('/approvals/abc', { search: '?app=accounting' })).toBe('accounting');
+  });
+
+  it('never picks an app the page cannot sit in, or the user cannot open', () => {
+    // Customers are not part of Compliance.
+    expect(resolve('/customers', { search: '?app=compliance', lastApp: 'compliance' })).toBe('inventory');
+    expect(resolve('/customers', { role: 'ACCOUNTANT', visible: ['inventory'] })).toBe('inventory');
+    expect(resolve('/invoices', { visible: ['inventory'] })).toBe('inventory');
+    expect(resolve('/approvals', { visible: [] })).toBeNull();
+  });
+
+  it('sends accountants to Accounting and everyone else to Inventory, never Admin', () => {
+    expect(homeAppFor('ACCOUNTANT')).toBe('accounting');
+    expect(homeAppFor('OWNER')).toBe('inventory');
+    expect(homeAppFor(undefined)).toBe('inventory');
+  });
+});
+
+describe('documentPath', () => {
+  it('opens each document type on its page', () => {
+    expect(documentPath('JOURNAL_ENTRY', 'j1')).toBe('/accounting/journals/j1');
+    expect(documentPath('payment_entry', 'p1')).toBe('/accounting/payment-entries/p1');
+    expect(documentPath('SALES_ORDER', 's1')).toBe('/sales/s1');
+    expect(documentPath('GOODS_RECEIPT', 'g 1')).toBe('/goods-receipts?record=g%201');
+    expect(documentPath('INVOICE', 'i1')).toBe('/invoices');
+    expect(documentPath('SUPPLIER_BILL', 'b1')).toBe('/supplier-bills');
+    expect(documentPath('PERIOD_CLOSING', 'x')).toBeNull();
+    expect(documentPath(null, 'x')).toBeNull();
+  });
+});

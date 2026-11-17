@@ -42,6 +42,36 @@ const MODULE_BY_SEGMENT: Record<string, string> = {
   upgrade: 'upgrade',
 };
 
+/**
+ * Each module's app, mirrored by hand from the API registry (`app` in module-registry.ts;
+ * the API's module-registry.spec.ts reads this map and fails when they differ). Modules
+ * not listed belong to Inventory.
+ */
+export const MODULE_APP: Record<string, 'inventory' | 'accounting' | 'compliance' | 'admin' | 'shared'> = {
+  companies: 'admin',
+  plants: 'admin',
+  settings: 'admin',
+  upgrade: 'admin',
+  'supplier-bills': 'accounting',
+  'supplier-payments': 'accounting',
+  invoices: 'accounting',
+  payments: 'accounting',
+  accounting: 'accounting',
+  'eway-bills': 'compliance',
+  notifications: 'shared',
+  approvals: 'shared',
+};
+
+/** Other apps that show pages of a module (mirrors `alsoInApps`). */
+export const MODULE_ALSO_IN: Record<string, ('inventory' | 'accounting' | 'compliance' | 'admin')[]> = {
+  customers: ['accounting'],
+  suppliers: ['accounting'],
+  accounting: ['compliance'],
+};
+
+/** Every module key the web routes know (for tests). */
+export const MODULE_BY_SEGMENT_VALUES: string[] = [...new Set(Object.values(MODULE_BY_SEGMENT))];
+
 export function moduleKeyForPath(pathname: string): string | null {
   const segment = pathname.split('/').find(Boolean);
   return segment ? (MODULE_BY_SEGMENT[segment] ?? null) : null;

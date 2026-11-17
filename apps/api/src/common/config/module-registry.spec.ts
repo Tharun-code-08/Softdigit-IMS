@@ -33,6 +33,20 @@ describe('MODULE_REGISTRY', () => {
     expect(MODULE_REGISTRY.approvals.app).toBe('shared');
   });
 
+  it("matches the web's hand mirror of each module's app (MODULE_APP / MODULE_ALSO_IN)", () => {
+    const routes = readFileSync(resolve(WEB_SRC, 'lib/module-routes.ts'), 'utf8');
+    const literal = (name: string) => {
+      const body = routes.slice(routes.indexOf(`export const ${name}`)).split('};')[0];
+      return Object.fromEntries([...body.matchAll(/'?([a-z-]+)'?:\s*(\[[^\]]*\]|'[a-z]+')/g)].map((m) => [m[1], m[2].replace(/'/g, '"')]).map(([k, v]) => [k, JSON.parse(v)]));
+    };
+    const webApp = literal('MODULE_APP');
+    const webAlso = literal('MODULE_ALSO_IN');
+    for (const mod of modules) {
+      expect({ key: mod.key, app: webApp[mod.key] ?? 'inventory' }).toEqual({ key: mod.key, app: mod.app });
+      expect({ key: mod.key, also: webAlso[mod.key] ?? [] }).toEqual({ key: mod.key, also: mod.alsoInApps });
+    }
+  });
+
   it('keeps Admin for org admins, and e-way bills free of invoices', () => {
     expect(APP_ACCESS.admin.requireOrgAdmin).toBe(true);
     expect(APPS.filter((app) => APP_ACCESS[app.id].requireOrgAdmin).map((app) => app.id)).toEqual(['admin']);
