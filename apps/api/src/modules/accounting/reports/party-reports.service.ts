@@ -4,6 +4,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../../common/utils/business-date';
 import { AccountingReportsService } from './accounting-reports.service';
 import { type AgingBasis, bucketLabels, bucketOf, parseBuckets } from './aging-rules';
+import { openPayables, openReceivables, type OpenDocument } from '../../../common/finance/open-documents';
 
 const ZERO = new Prisma.Decimal(0);
 const D = (v: Prisma.Decimal.Value | null | undefined) => new Prisma.Decimal(v ?? 0);
@@ -11,7 +12,6 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 export type AgingSide = 'RECEIVABLE' | 'PAYABLE';
 
-type OpenDocument = { id: string; number: string; kind: string; partyId: string; documentDate: Date; dueDate: Date | null; total: Prisma.Decimal; open: Prisma.Decimal };
 
 export type AgingDocument = { id: string; number: string; kind: string; documentDate: string; dueDate: string | null; days: number; bucket: number; total: string; open: string };
 export type AgingRow = { partyId: string; partyName: string; buckets: string[]; total: string; unallocated: string; net: string; documents?: AgingDocument[] };
@@ -52,28 +52,8 @@ export class PartyReportsService {
     const columns = bucketLabels(buckets, basis);
     const today = await this.today(companyId);
     const receivable = query.side === 'RECEIVABLE';
-    const shop = query.shopId ? Prisma.sql`AND s.id = ${query.shopId}::uuid` : Prisma.empty;
-
-    const docs: OpenDocument[] = receivable
-      ? (
-          await this.prisma.$queryRaw<{ id: string; number: string; kind: string; party_id: string; document_date: Date; due_date: Date | null; total: Prisma.Decimal; open: Prisma.Decimal }[]>(Prisma.sql`
-            SELECT i.id, i.invoice_number AS number, i.kind::text AS kind, i.customer_id AS party_id, i.invoice_date AS document_date, i.due_date,
-                   round(i.total_value * coalesce(i.fx_rate_used, 1), 2) AS total, (round(i.total_value * coalesce(i.fx_rate_used, 1), 2) - round((i.paid_value + i.credited_value) * coalesce(i.fx_rate_used, 1), 2)) AS open
-            FROM invoice_header i JOIN shops s ON s.id = i.shop_id
-            WHERE s.company_id = ${companyId}::uuid AND i.status::text IN ('ISSUED', 'PARTIALLY_PAID')
-              AND i.total_value - i.paid_value - i.credited_value > 0 ${shop}
-              ${query.partyId ? Prisma.sql`AND i.customer_id = ${query.partyId}::uuid` : Prisma.empty}`)
-        ).map((r) => ({ id: r.id, number: r.number, kind: r.kind, partyId: r.party_id, documentDate: r.document_date, dueDate: r.due_date, total: D(r.total), open: D(r.open) }))
-      : (
-          await this.prisma.$queryRaw<{ id: string; number: string; party_id: string; document_date: Date; due_date: Date | null; total: Prisma.Decimal; open: Prisma.Decimal }[]>(Prisma.sql`
-            SELECT b.id, b.bill_number AS number, b.supplier_id AS party_id, b.bill_date AS document_date, b.due_date,
-                   round(b.total_value * coalesce(b.fx_rate_used, 1), 2) AS total,
-                   (round(b.total_value * coalesce(b.fx_rate_used, 1), 2) - round((b.paid_value + b.debited_value + b.tds_amount) * coalesce(b.fx_rate_used, 1), 2)) AS open
-            FROM supplier_bill_header b JOIN shops s ON s.id = b.shop_id
-            WHERE s.company_id = ${companyId}::uuid AND b.status::text IN ('ISSUED', 'PARTIALLY_PAID')
-              AND b.total_value - b.paid_value - b.debited_value - b.tds_amount > 0 ${shop}
-              ${query.partyId ? Prisma.sql`AND b.supplier_id = ${query.partyId}::uuid` : Prisma.empty}`)
-        ).map((r) => ({ id: r.id, number: r.number, kind: 'BILL', partyId: r.party_id, documentDate: r.document_date, dueDate: r.due_date, total: D(r.total), open: D(r.open) }));
+    const filter = { shopId: query.shopId, partyId: query.partyId };
+    const docs: OpenDocument[] = receivable ? await openReceivables(this.prisma, companyId, filter) : await openPayables(this.prisma, companyId, filter);
 
     const unallocated = await this.unallocated(companyId, query.side, query.shopId, query.partyId);
     const partyIds = [...new Set([...docs.map((d) => d.partyId), ...unallocated.keys()])];
