@@ -1,9 +1,181 @@
-import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '@/api/client';
+import { AppLayout } from '@/components/AppLayout';
+import { PageHeader } from '@/components/shared';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { toast } from 'sonner';
+import { formatAmount } from '@/hooks/accounting/use-journal-entries';
+import { useCustomers } from '@/hooks/use-customers';
+import { useModuleUsable } from '@/hooks/use-module-config';
+import { useSuppliers } from '@/hooks/use-suppliers';
+import { getApiErrorMessage } from '@/lib/api-error';
 
-export function StatementsPage() { const [kind, setKind] = useState<'customers' | 'suppliers'>('customers'); const [id, setId] = useState(''); const [from, setFrom] = useState(''); const [to, setTo] = useState(''); const [data, setData] = useState<any>(null); const [busy, setBusy] = useState(false); async function load() { if (!id.trim()) return toast.error('Enter a customer or supplier ID'); setBusy(true); try { const response = await api.get(`/statements/${kind}/${id.trim()}`, { params: { date_from: from || undefined, date_to: to || undefined } }); setData(response.data?.data ?? response.data); } catch (error: any) { toast.error(error?.response?.data?.message ?? 'Could not load statement'); } finally { setBusy(false); } } return <div className="mx-auto max-w-6xl space-y-6 p-6"><div><p className="text-sm text-muted-foreground">Accounts</p><h1 className="text-2xl font-semibold">Account statements</h1><p className="text-sm text-muted-foreground">Reconciled transaction history with opening, running, and closing balances.</p></div><Card><CardContent className="flex flex-wrap items-end gap-3 pt-6"><div className="space-y-2"><Label>Account type</Label><select className="h-10 rounded-md border bg-background px-3" value={kind} onChange={(event) => setKind(event.target.value as any)}><option value="customers">Customer</option><option value="suppliers">Supplier</option></select></div><div className="space-y-2"><Label htmlFor="statement-id">Account ID</Label><Input id="statement-id" value={id} onChange={(event) => setId(event.target.value)} placeholder="UUID" /></div><div className="space-y-2"><Label htmlFor="statement-from">From</Label><Input id="statement-from" type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></div><div className="space-y-2"><Label htmlFor="statement-to">To</Label><Input id="statement-to" type="date" value={to} onChange={(event) => setTo(event.target.value)} /></div><Button disabled={busy} onClick={() => void load()}>Load statement</Button></CardContent></Card>{data && <Card><CardHeader><CardTitle>{data.party?.customerName ?? data.party?.supplierName ?? 'Statement'}</CardTitle></CardHeader><CardContent><div className="mb-4 flex flex-wrap gap-6 text-sm"><span>Opening: <strong>{Number(data.openingBalance ?? 0).toFixed(2)}</strong></span><span>Closing: <strong>{Number(data.closingBalance ?? 0).toFixed(2)}</strong></span></div><div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="p-2">Date</th><th className="p-2">Reference</th><th className="p-2">Description</th><th className="p-2 text-right">Debit</th><th className="p-2 text-right">Credit</th><th className="p-2 text-right">Balance</th></tr></thead><tbody>{data.entries?.map((entry: any) => <tr className="border-b" key={`${entry.type}-${entry.sourceId}`}><td className="p-2">{new Date(entry.date).toLocaleDateString()}</td><td className="p-2">{entry.reference}</td><td className="p-2">{entry.description}</td><td className="p-2 text-right">{Number(entry.debit).toFixed(2)}</td><td className="p-2 text-right">{Number(entry.credit).toFixed(2)}</td><td className="p-2 text-right font-medium">{Number(entry.balance).toFixed(2)}</td></tr>)}</tbody></table></div></CardContent></Card>}</div>; }
+type Kind = 'customer' | 'supplier';
+
+type StatementEntry = { type: string; sourceId: string; date: string; reference: string | null; description: string | null; debit: number | string; credit: number | string; balance: number | string };
+type Statement = {
+  party: { customerName?: string; supplierName?: string; customerCode?: string; supplierCode?: string } | null;
+  openingBalance: number | string;
+  closingBalance: number | string;
+  entries: StatementEntry[];
+};
+
+const selectClass = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm';
+
+function shortDate(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+/**
+ * Account statement of a customer or supplier from their documents: opening
+ * balance, every invoice, receipt, bill, payment and note in the range with the
+ * running balance, and the closing balance. The party and range live in the URL
+ * (?customer=<id> or ?supplier=<id>, &from=, &to=; ?kind=supplier before one is
+ * picked), so a statement can be linked.
+ */
+export function StatementsPage() {
+  const [params, setParams] = useSearchParams();
+  const kind: Kind = params.get('supplier') || params.get('kind') === 'supplier' ? 'supplier' : 'customer';
+  const partyId = params.get(kind) ?? '';
+  const from = params.get('from') ?? '';
+  const to = params.get('to') ?? '';
+  const accountingOn = useModuleUsable()('accounting');
+
+  const customers = useCustomers(undefined, { fetchAll: true });
+  const suppliers = useSuppliers();
+  const parties =
+    kind === 'customer'
+      ? (customers.data ?? []).map((c) => ({ id: c.id, label: `${c.customerCode} · ${c.customerName}` }))
+      : (suppliers.data ?? []).map((s) => ({ id: s.id, label: `${s.supplierCode} · ${s.supplierName}` }));
+
+  const statement = useQuery({
+    queryKey: ['statements', kind, partyId, from, to],
+    enabled: Boolean(partyId),
+    queryFn: async (): Promise<Statement> => {
+      const res = await api.get(`/statements/${kind === 'customer' ? 'customers' : 'suppliers'}/${partyId}`, {
+        params: { date_from: from || undefined, date_to: to || undefined },
+      });
+      return (res.data?.data ?? res.data) as Statement;
+    },
+  });
+
+  /** Writes one URL parameter; switching the kind clears the party picked. */
+  const update = (changes: Record<string, string>) => {
+    const next = new URLSearchParams(params);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    setParams(next, { replace: true });
+  };
+  const setKind = (next: Kind) => {
+    const other = next === 'customer' ? 'supplier' : 'customer';
+    update({ [other]: '', [next]: '', kind: next === 'supplier' ? 'supplier' : '' });
+  };
+
+  const data = statement.data;
+  const partyName = data?.party?.customerName ?? data?.party?.supplierName ?? 'Statement';
+
+  return (
+    <AppLayout active="Reports">
+      <PageHeader title="Account statements" description="A customer's or supplier's documents in a period, with opening, running and closing balances">
+        {accountingOn && kind === 'customer' && partyId ? (
+          <Button variant="outline" asChild>
+            <Link to="/accounting/collections">Email statements</Link>
+          </Button>
+        ) : null}
+      </PageHeader>
+
+      <Card>
+        <CardContent className="grid gap-3 pt-6 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="space-y-2">
+            <Label htmlFor="statement-kind">Statement of a</Label>
+            <select id="statement-kind" className={selectClass} value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
+              <option value="customer">Customer</option>
+              <option value="supplier">Supplier</option>
+            </select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="statement-party">{kind === 'customer' ? 'Customer' : 'Supplier'}</Label>
+            <select id="statement-party" className={selectClass} value={partyId} onChange={(e) => update({ [kind]: e.target.value })}>
+              <option value="">{(kind === 'customer' ? customers.isLoading : suppliers.isLoading) ? 'Loading…' : 'Choose…'}</option>
+              {parties.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="statement-from">From</Label>
+            <Input id="statement-from" type="date" value={from} max={to || undefined} onChange={(e) => update({ from: e.target.value })} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="statement-to">To</Label>
+            <Input id="statement-to" type="date" value={to} min={from || undefined} onChange={(e) => update({ to: e.target.value })} />
+          </div>
+        </CardContent>
+      </Card>
+
+      {!partyId ? (
+        <p className="text-sm text-muted-foreground">Choose a {kind} to see their statement.</p>
+      ) : statement.isLoading ? (
+        <p className="text-sm text-muted-foreground">Loading the statement…</p>
+      ) : statement.isError ? (
+        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+          {getApiErrorMessage(statement.error, 'Could not load the statement')}
+        </p>
+      ) : data ? (
+        <Card data-testid="statement">
+          <CardHeader>
+            <CardTitle>{partyName}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="mb-4 flex flex-wrap gap-6 text-sm">
+              <span>
+                Opening balance: <strong className="tabular-nums">{formatAmount(data.openingBalance ?? 0)}</strong>
+              </span>
+              <span>
+                Closing balance: <strong className="tabular-nums">{formatAmount(data.closingBalance ?? 0)}</strong>
+              </span>
+            </div>
+            {data.entries?.length ? (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[40rem] text-sm">
+                  <thead>
+                    <tr className="border-b text-left text-xs text-muted-foreground">
+                      <th className="p-2 font-medium">Date</th>
+                      <th className="p-2 font-medium">Reference</th>
+                      <th className="p-2 font-medium">Description</th>
+                      <th className="p-2 text-right font-medium">Debit</th>
+                      <th className="p-2 text-right font-medium">Credit</th>
+                      <th className="p-2 text-right font-medium">Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.entries.map((entry) => (
+                      <tr className="border-b border-border/60 last:border-0" key={`${entry.type}-${entry.sourceId}`}>
+                        <td className="whitespace-nowrap p-2">{shortDate(entry.date)}</td>
+                        <td className="p-2">{entry.reference ?? '—'}</td>
+                        <td className="p-2">{entry.description ?? ''}</td>
+                        <td className="p-2 text-right tabular-nums">{formatAmount(entry.debit, true)}</td>
+                        <td className="p-2 text-right tabular-nums">{formatAmount(entry.credit, true)}</td>
+                        <td className="p-2 text-right font-medium tabular-nums">{formatAmount(entry.balance)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">Nothing in this period.</p>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+    </AppLayout>
+  );
+}

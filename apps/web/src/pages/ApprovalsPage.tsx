@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApprovalBoard, ApprovalCalendar } from '@/components/approvals/ApprovalViews';
 import { ApprovalActivity } from '@/components/approvals/ApprovalActivity';
 import { DataTablePagination } from '@/components/shared/data-table-pagination';
@@ -29,6 +29,7 @@ import {
   SheetDescription,
 } from '@/components/ui/sheet';
 import {
+  useApproval,
   useApprovals,
   useApprovalStats,
   useApproveApproval,
@@ -83,6 +84,20 @@ export function ApprovalsPage() {
   const [active, setActive] = useState<ApprovalRequest | null>(null);
   const [decisionComment, setDecisionComment] = useState('');
 
+  // /approvals/:id (the link in approval notifications) opens that approval.
+  const { id: linkedId } = useParams<{ id: string }>();
+  const { data: linked, isError: linkedMissing } = useApproval(linkedId);
+  useEffect(() => {
+    if (linked) setActive(linked);
+  }, [linked]);
+  useEffect(() => {
+    if (linkedMissing) toast.error('That approval could not be found, or you cannot see it.');
+  }, [linkedMissing]);
+  const closeDetail = () => {
+    setActive(null);
+    if (linkedId) navigate('/approvals', { replace: true });
+  };
+
   const rows = (feed?.data ?? []).filter(row => {
     const term = search.trim().toLowerCase();
     if (term && !`${row.documentNumber ?? ''} ${row.approvalType} ${row.description ?? ''}`.toLowerCase().includes(term)) return false;
@@ -103,7 +118,7 @@ export function ApprovalsPage() {
     try {
       await approve.mutateAsync({ id: active.id, comment: decisionComment.trim() || undefined });
       toast.success(`Approved ${active.documentNumber ?? formatType(active.approvalType)}`);
-      setActive(null);
+      closeDetail();
     } catch {
       toast.error('Could not approve. Please try again.');
     }
@@ -119,7 +134,7 @@ export function ApprovalsPage() {
     try {
       await reject.mutateAsync({ id: active.id, rejectionReason: reason });
       toast.success(`Rejected ${active.documentNumber ?? formatType(active.approvalType)}`);
-      setActive(null);
+      closeDetail();
     } catch {
       toast.error('Could not reject. Please try again.');
     }
@@ -214,7 +229,7 @@ export function ApprovalsPage() {
       </Card>}
       {!isError && !isLoading && (feed?.total ?? 0) > 0 && <><p className="erp-view-note">Filters, board columns and calendar dates apply to the requests shown on this page.</p><DataTablePagination page={page} totalPages={Math.max(1, Math.ceil((feed?.total ?? 0) / limit))} total={feed?.total ?? 0} limit={limit} onPageChange={setPage} onLimitChange={value => { setLimit(value); setPage(1); }} /></>}
 
-      <Sheet open={Boolean(active)} onOpenChange={(open) => !open && setActive(null)}>
+      <Sheet open={Boolean(active)} onOpenChange={(open) => !open && closeDetail()}>
         <SheetContent className="flex w-full flex-col gap-0 sm:max-w-md">
           <SheetHeader>
             <SheetTitle>{active?.documentNumber ?? 'Approval request'}</SheetTitle>

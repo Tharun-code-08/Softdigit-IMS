@@ -23,6 +23,12 @@ const MODULE_BY_SEGMENT: Record<string, string> = {
   sales: 'sales',
   'goods-issues': 'goods-issues',
   invoices: 'invoices',
+  // Pages gated in the API by another module's key (`@RequiresModule` on their controllers).
+  'credit-notes': 'invoices',
+  pos: 'invoices',
+  statements: 'reports',
+  stocktakes: 'warehouse',
+  'store-closing': 'payments',
   'eway-bills': 'eway-bills',
   payments: 'payments',
   accounting: 'accounting',

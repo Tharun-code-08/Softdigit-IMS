@@ -294,6 +294,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Track inbound customer payments.',
   },
   {
+    path: '/statements',
+    buildItems: (ctx) => [homeItem(ctx), salesItem(), { label: 'Account statements' }],
+    subtitle: () => 'A customer or supplier statement with running balances.',
+  },
+  {
     path: '/accounting/chart',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Chart of accounts' }],
     subtitle: () => 'Groups hold accounts; postings go to accounts, never to groups.',
