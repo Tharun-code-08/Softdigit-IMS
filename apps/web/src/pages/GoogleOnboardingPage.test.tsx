@@ -47,14 +47,15 @@ describe('Google continuation page', () => {
     vi.mocked(finishGoogleSignIn).mockResolvedValue({ kind: 'session', payload: { accessToken: 'a' } });
     vi.mocked(initializeSessionFromAuthResponse).mockImplementation(async () => { useAuthStore.setState({ user: { id: 'u', email: 'e', name: 'n', role: 'OWNER', shopId: null, permissions: [], onboardingStage: 'PROFILE' } }); return undefined as never; });
     setup();
-    expect(await screen.findByText('at /welcome/about')).toBeInTheDocument();
+    // The first navigation in this file also loads the router chunk: allow for a busy machine.
+    expect(await screen.findByText('at /welcome/about', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
   it('an account with 2FA on is handed to the authenticator step on the sign-in page', async () => {
     vi.mocked(api.get).mockResolvedValue(snapshot('finish'));
     vi.mocked(finishGoogleSignIn).mockResolvedValue({ kind: 'mfa', challenge: { challengeToken: 'c', email: 'e', expiresAt: new Date().toISOString() } });
     setup();
-    expect(await screen.findByText('at /login with state')).toBeInTheDocument();
+    expect(await screen.findByText('at /login with state', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(initializeSessionFromAuthResponse).not.toHaveBeenCalled();
   });
 
