@@ -12,15 +12,9 @@ import {
   isEnabled,
   type ModuleEdit,
 } from '@/lib/config-editing';
+import { groupByApp } from '@/lib/module-groups';
 import { configApi, platformApi, type ConfigIssue, type DraftModule } from '@/lib/platform-api';
 
-const SECTIONS: [string, string][] = [
-  ['overview', 'Overview'],
-  ['master-data', 'Catalog & contacts'],
-  ['procurement', 'Purchasing'],
-  ['sales-finance', 'Sales & billing'],
-  ['operations', 'Inventory & tools'],
-];
 
 type Feedback = { tone: 'error' | 'ok'; text: string; issues?: ConfigIssue[] };
 
@@ -114,11 +108,9 @@ export function ModulesPage() {
         )}
       </div>
 
-      {SECTIONS.map(([sectionId, title]) => {
-        const inSection = modules.filter((m) => m.sidebarSection === sectionId);
-        if (inSection.length === 0) return null;
+      {groupByApp(modules).map(({ id: appId, title, modules: inSection }) => {
         return (
-          <div key={sectionId} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+          <div key={appId} className="overflow-hidden rounded-xl border border-slate-200 bg-white" data-testid={`app-group-${appId}`}>
             <h2 className="border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
               {title}
             </h2>
