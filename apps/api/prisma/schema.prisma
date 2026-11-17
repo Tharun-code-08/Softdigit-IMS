@@ -411,6 +411,7 @@ model Company {
   usageSnapshot           TenantUsageSnapshot?
   signupIntents           SignupIntent[]
   trialClaim              TrialClaim?
+  memberships             CompanyMembership[]
   id                      String                   @id @default(uuid()) @db.Uuid
   companyCode             String                   @unique @map("company_code")
   companyName             String                   @map("company_name")
@@ -886,6 +887,7 @@ model Role {
   updatedById String?          @map("updated_by") @db.Uuid
   users       User[]
   invitations UserInvitation[]
+  memberships CompanyMembership[]
 
   @@map("roles")
 }
@@ -916,6 +918,7 @@ model Shop {
   brandingProfile       BrandingProfile?          @relation("ShopBrandingProfile", fields: [brandingProfileId], references: [id])
   users                 User[]
   invitations           UserInvitation[]
+  defaultForMemberships CompanyMembership[]
   productPlants         ProductPlant[]
   goodsReceipts         GoodsReceiptHeader[]
   goodsIssues           GoodsIssueHeader[]
@@ -1214,6 +1217,7 @@ model User {
   signupSurvey        SignupSurvey?
   phoneVerifications  PhoneVerification[]
   trialClaim          TrialClaim?
+  memberships         CompanyMembership[]
   id                  String           @id @default(uuid()) @db.Uuid
   name                String
   email               String           @unique
@@ -1457,6 +1461,8 @@ model Session {
   expiresAt   DateTime? @map("expires_at") @db.Timestamptz(6)
   /// 'password' or 'google': refresh applies the same security policy as the sign-in did.
   authMethod  String    @default("password") @map("auth_method") @db.VarChar(20)
+  /// The company this session works in (multi-workspace accounts). Null until the person has one.
+  activeCompanyId String? @map("active_company_id") @db.Uuid
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -8801,4 +8807,35 @@ model LowerDeductionCertificate {
   @@unique([companyId, certificateNumber])
   @@index([supplierId, sectionId])
   @@map("lower_deduction_certificates")
+}
+
+enum MembershipStatus {
+  ACTIVE
+  SUSPENDED
+  REMOVED
+}
+
+/// A person's place in one company: role, home shop and status. One account can belong to
+/// several companies; the session's active company picks the membership a request uses.
+model CompanyMembership {
+  id            String           @id @default(uuid()) @db.Uuid
+  userId        String           @map("user_id") @db.Uuid
+  companyId     String           @map("company_id") @db.Uuid
+  roleId        String           @map("role_id") @db.Uuid
+  /// Home shop in this company; shop-scoped roles are pinned to it.
+  defaultShopId String?          @map("default_shop_id") @db.Uuid
+  status        MembershipStatus @default(ACTIVE)
+  invitedById   String?          @map("invited_by_id") @db.Uuid
+  joinedAt      DateTime         @default(now()) @map("joined_at") @db.Timestamptz(6)
+  removedAt     DateTime?        @map("removed_at") @db.Timestamptz(6)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company       Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  role          Role             @relation(fields: [roleId], references: [id])
+  defaultShop   Shop?            @relation(fields: [defaultShopId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, companyId])
+  @@index([companyId, status])
+  @@map("company_memberships")
 }
