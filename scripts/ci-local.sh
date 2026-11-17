@@ -83,7 +83,8 @@ playwright_e2e() {
   for port in 3000 5200; do
     if port_in_use "$port"; then echo "port $port is already in use; stop that server first"; return 1; fi
   done
-  NODE_ENV='test' npm run start --workspace=api >"$log_dir/api-server.log" 2>&1 &
+  # Empty MFA_REQUIRED_ROLES: the seeded admin has no authenticator, as in integration-tests.yml.
+  NODE_ENV='test' MFA_REQUIRED_ROLES='' npm run start --workspace=api >"$log_dir/api-server.log" 2>&1 &
   api_pid=$!
   npm run preview --workspace=web -- --host 127.0.0.1 --port 5200 >"$log_dir/web-preview.log" 2>&1 &
   web_pid=$!

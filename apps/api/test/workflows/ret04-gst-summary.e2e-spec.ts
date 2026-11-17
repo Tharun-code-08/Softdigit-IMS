@@ -158,7 +158,7 @@ describe('RET-04 GST scenarios and the GST summary (e2e)', () => {
       prisma.invoiceHeader.findMany({ where: { shopId: ctx.shopId, invoiceDate: new Date(today) } }),
     );
     const credits = await TenantContext.runWithSystemAccess(() => prisma.creditNote.findMany({ where: { shopId: ctx.shopId } }));
-    const sum = (xs: Array<{ toString(): string }>) => Math.round(xs.reduce((s, x) => s + Number(x), 0) * 100) / 100;
+    const sum = (xs: Array<{ toString(): string }>) => Math.round(xs.reduce<number>((s, x) => s + Number(x), 0) * 100) / 100;
 
     // Reconciles to the invoices: tax = sum of invoice tax; taxable + tax = sum of invoice totals.
     expect(summary.outward.invoices).toBe(4);

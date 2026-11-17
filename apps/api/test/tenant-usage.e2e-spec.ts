@@ -119,7 +119,7 @@ describe('tenant usage PostgreSQL concurrency', () => {
     expect((await activity.operations(a.user, {})).items.map((row) => row.id)).toContain(operation.id);
     expect((await activity.operations(b.user, {})).items).toEqual([]);
     await expect(activity.operations(b.user, { after: operation.id })).rejects.toThrow('outside your organisation');
-    await expect(activity.operations({ ...a.user, role: 'CASHIER' } as RequestUser, {})).rejects.toThrow('administrator');
+    await expect(activity.operations({ ...a.user, role: 'VIEWER' }, {})).rejects.toThrow('administrator');
     await expect(activity.operations(a.user, { limit: 101 })).rejects.toThrow('Invalid operation filters');
   });
   it('never over-reserves a hard limit under concurrent requests, isolates tenants, and commits once', async () => {

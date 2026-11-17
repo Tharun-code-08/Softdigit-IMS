@@ -173,6 +173,10 @@ jobs:
       REDIS_PORT: 6379
       EXPORT_STORAGE_DIR: ./storage/exports
       MAIL_TRANSPORT: json
+      # The seeded admin has no authenticator. With the default (OWNER,ADMIN)
+      # every sign-in is held at two-step setup and the suite cannot log in.
+      # The API e2e suite turns it off the same way (test/helpers/e2e-env.ts).
+      MFA_REQUIRED_ROLES: ''
       CI: true
       PLAYWRIGHT_SKIP_WEBSERVER: '1'
     steps:

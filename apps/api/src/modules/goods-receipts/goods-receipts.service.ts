@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AuditAction, CostingMethod, DocumentEmailTrigger, DocumentStatus, Prisma, TransactionType } from '@prisma/client';
 import { NotificationService } from '../notifications/services/notification.service';
 import * as Handlebars from 'handlebars';
@@ -36,6 +36,8 @@ import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 
 @Injectable()
 export class GoodsReceiptsService {
+  private readonly logger = new Logger(GoodsReceiptsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly stock: StockService,
@@ -703,8 +705,10 @@ export class GoodsReceiptsService {
       try {
         const pdf = await this.documentPdf.renderGoodsReceiptPdfById(posted.id);
         alertAttachments = [{ filename: pdf.filename, content: pdf.buffer }];
-      } catch {
-        // Internal alert still sends without attachment if PDF fails.
+      } catch (err) {
+        // The internal alert still goes out without the attachment. Rendering
+        // also pins the document's branding, so a failure here must be visible.
+        this.logger.warn(`Goods receipt ${posted.grNumber} posted without its PDF: ${(err as Error).message}`);
       }
 
       await this.emailNotifications

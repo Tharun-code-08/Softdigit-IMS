@@ -122,7 +122,7 @@ describe('Tenant secret vault (e2e)', () => {
       ],
       edges: [{ from: 'start', to: 'tell' }, { from: 'tell', to: 'end' }],
     });
-    const save = (body: unknown) => authed(app, adminToken).post(`/api/v1/platform/tenants/${t.companyId}/workflows`).send(body);
+    const save = (body: object) => authed(app, adminToken).post(`/api/v1/platform/tenants/${t.companyId}/workflows`).send(body);
 
     const plaintext = await save(graph({ Authorization: 'Bearer sk_live_inline' }));
     expect(plaintext.status).toBe(422);

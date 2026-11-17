@@ -1,5 +1,4 @@
 import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
-import type Redis from 'ioredis';
 import { PrismaService } from '../../prisma/prisma.service';
 import { REDIS_CLIENT } from '../cache/redis.provider';
 import { MetricsService } from '../observability/metrics.service';
@@ -50,7 +49,16 @@ export function preferencesCacheKey(companyId: string, userId: string): string {
   return `cfg:v1:pref:${companyId}:${userId}`;
 }
 
-type RedisLike = Pick<Redis, 'get' | 'set' | 'del'>;
+/**
+ * The Redis calls the config cache makes. An ioredis client satisfies it; so
+ * does an in-memory stand-in, which `Pick<Redis, ...>` with ioredis's overloads
+ * did not allow without a cast.
+ */
+export type ConfigCacheRedis = {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string, mode: 'EX', seconds: number): Promise<unknown>;
+  del(key: string): Promise<number>;
+};
 type Expiring<T> = { value: T; expiresAt: number };
 
 /** Insertion-ordered Map with a size cap; reads refresh recency. */
@@ -94,7 +102,7 @@ export class ConfigResolverService {
 
   constructor(
     private readonly prisma: PrismaService,
-    @Inject(REDIS_CLIENT) private readonly redis: RedisLike,
+    @Inject(REDIS_CLIENT) private readonly redis: ConfigCacheRedis,
     private readonly metrics: MetricsService,
   ) {}
 
