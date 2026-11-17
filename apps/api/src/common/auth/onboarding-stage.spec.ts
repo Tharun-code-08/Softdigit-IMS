@@ -15,11 +15,11 @@ const user = (role: RoleName, mfaEnabled: boolean, onboardingStage: OnboardingSt
   securityReturnStage: null,
 });
 
-describe('owner/admin MFA policy', () => {
-  it('requires MFA for owners and admins only by default', () => {
-    expect([...mfaRequiredRoles(DEFAULT)].sort()).toEqual([RoleName.ADMIN, RoleName.OWNER]);
+describe('owner/admin/accountant MFA policy', () => {
+  it('requires MFA for owners, admins and accountants by default', () => {
+    expect([...mfaRequiredRoles(DEFAULT)].sort()).toEqual([RoleName.ACCOUNTANT, RoleName.ADMIN, RoleName.OWNER]);
     for (const role of Object.values(RoleName)) {
-      expect(mfaRequiredFor(role, DEFAULT)).toBe(role === RoleName.OWNER || role === RoleName.ADMIN);
+      expect(mfaRequiredFor(role, DEFAULT)).toBe(role === RoleName.OWNER || role === RoleName.ADMIN || role === RoleName.ACCOUNTANT);
     }
   });
 

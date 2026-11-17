@@ -1,11 +1,11 @@
-import { IsOptional, IsString, MinLength } from 'class-validator';
+import { IsOptional, IsString } from 'class-validator';
+import { IsPolicyPassword } from '../../../common/auth/password-policy';
 
 export class InviteAcceptDto {
   @IsString()
   token!: string;
 
-  @IsString()
-  @MinLength(8)
+  @IsPolicyPassword()
   password!: string;
 
   @IsOptional()

@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsBoolean, IsEmail, IsOptional, IsString, IsUUID, MinLength } from 'class-validator';
+import { IsPolicyPassword } from '../../../common/auth/password-policy';
 
 export class CreateUserDto {
   @ApiProperty()
@@ -11,9 +12,7 @@ export class CreateUserDto {
   @IsEmail()
   email!: string;
 
-  @ApiProperty({ minLength: 10, description: 'At least 10 characters; recommend a passphrase' })
-  @IsString()
-  @MinLength(10)
+  @IsPolicyPassword()
   password!: string;
 
   @ApiProperty()

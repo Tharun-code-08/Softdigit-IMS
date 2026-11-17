@@ -10,7 +10,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
 import { AuditAction, OnboardingStage, RoleName } from '@prisma/client';
-import { securityStageUpdate } from '../../common/auth/onboarding-stage';
+import { mfaRequiredFor, securityStageUpdate } from '../../common/auth/onboarding-stage';
 import { PrismaService } from '../../prisma/prisma.service';
 import { resolveRolePermissions } from '../../common/auth/role-permissions';
 import { AvatarStorageService } from '../../common/upload/avatar-storage.service';
@@ -469,11 +469,21 @@ export class AuthService {
     return rows;
   }
 
-  async revokeSession(userId: string, sessionId: string, isAdmin: boolean) {
-    const session = await this.prisma.session.findUnique({ where: { id: sessionId } });
+  /**
+   * Revokes one session. Your own always; another person's only as an org admin
+   * of the same company (sessions carry no company, so it is checked through the user).
+   */
+  async revokeSession(actor: { id: string; companyId: string | null; isAdmin: boolean }, sessionId: string) {
+    const session = await this.prisma.session.findUnique({
+      where: { id: sessionId },
+      select: { userId: true, user: { select: { shop: { select: { companyId: true } } } } },
+    });
     if (!session) throw new NotFoundException('Session not found');
-    if (session.userId !== userId && !isAdmin) {
-      throw new ForbiddenException('Cannot revoke another user session');
+    if (session.userId !== actor.id) {
+      const sameCompany = Boolean(actor.companyId) && session.user.shop?.companyId === actor.companyId;
+      // Another company's session answers as not found, so its id cannot be probed.
+      if (!sameCompany) throw new NotFoundException('Session not found');
+      if (!actor.isAdmin) throw new ForbiddenException('Cannot revoke another user session');
     }
     await this.prisma.session.update({
       where: { id: sessionId },
@@ -482,12 +492,56 @@ export class AuthService {
     return { ok: true };
   }
 
-  async revokeAllForUser(userId: string) {
+  /** Revokes every session of a user in the admin's own company. */
+  async revokeAllForUser(userId: string, companyId: string | null) {
+    const target = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { shop: { select: { companyId: true } } },
+    });
+    if (!target || !companyId || target.shop?.companyId !== companyId) {
+      throw new NotFoundException('User not found');
+    }
     const result = await this.prisma.session.updateMany({
       where: { userId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
     return { revoked: result.count };
+  }
+
+  /**
+   * Admin -> Sessions and security (B1.2): each active person in the company with
+   * their role, two-step status and live sessions, newest activity first.
+   */
+  async securityOverview(companyId: string) {
+    const users = await this.prisma.user.findMany({
+      where: { isActive: true, shop: { companyId } },
+      orderBy: { name: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        mfaEnabled: true,
+        lastLoginAt: true,
+        role: { select: { name: true } },
+        sessions: {
+          where: { revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+          orderBy: { lastSeenAt: 'desc' },
+          select: { id: true, ip: true, userAgent: true, createdAt: true, lastSeenAt: true, expiresAt: true },
+        },
+      },
+    });
+    return {
+      users: users.map((u) => ({
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        role: u.role.name,
+        mfaEnabled: u.mfaEnabled,
+        mfaRequired: mfaRequiredFor(u.role.name),
+        lastLoginAt: u.lastLoginAt,
+        sessions: u.sessions,
+      })),
+    };
   }
 
   async me(userId: string) {
@@ -600,7 +654,7 @@ export class AuthService {
   }
 
   /**
-   * Owners and admins must use an authenticator app (MFA_REQUIRED_ROLES). One
+   * Owners, admins and accountants must use an authenticator app (MFA_REQUIRED_ROLES). One
    * who has not enrolled yet still gets a session, but it is held at the
    * SECURITY stage, so OnboardingAccessGuard serves only enrollment until they
    * finish; the stage they were at is kept and restored afterwards. Applied on

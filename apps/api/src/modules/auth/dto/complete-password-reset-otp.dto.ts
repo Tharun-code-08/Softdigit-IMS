@@ -1,6 +1,7 @@
 import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEmail, IsOptional, IsString, Matches, MinLength } from 'class-validator';
+import { IsEmail, IsOptional, IsString, Matches } from 'class-validator';
+import { IsPolicyPassword } from '../../../common/auth/password-policy';
 
 export class CompletePasswordResetOtpDto {
   @ApiProperty({ example: 'user@example.com' })
@@ -13,17 +14,7 @@ export class CompletePasswordResetOtpDto {
   @Matches(/^\d{6}$/, { message: 'Reset code must be 6 digits.' })
   otp!: string;
 
-  @ApiProperty({
-    minLength: 10,
-    description:
-      'At least 10 characters and must include at least one letter, one number, and one special character.',
-  })
-  @IsString()
-  @MinLength(10, { message: 'New password must be at least 10 characters long.' })
-  @Matches(/^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z0-9]).+$/, {
-    message:
-      'New password must include at least one letter, one number, and one special character.',
-  })
+  @IsPolicyPassword('New password')
   newPassword!: string;
 
   @ApiPropertyOptional()

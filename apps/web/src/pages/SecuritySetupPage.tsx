@@ -15,7 +15,7 @@ type EnrollmentStart = { challengeToken: string; manualCode: string; qrCodeDataU
 const unwrap = <T,>(response: { data: { data?: T } | T }): T => ((response.data as { data?: T }).data ?? response.data) as T;
 
 /**
- * Owners and admins must use an authenticator app. One who has not set it up
+ * Owners, admins and accountants must use an authenticator app. One who has not set it up
  * is signed in at the SECURITY stage, where the API only allows enrollment,
  * and lands here; finishing returns them to where they were.
  */

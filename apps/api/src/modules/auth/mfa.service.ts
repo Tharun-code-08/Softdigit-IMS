@@ -653,7 +653,7 @@ export class MfaService {
       select: { role: { select: { name: true } } },
     });
     if (mfaRequiredFor(role.role.name)) {
-      throw new ForbiddenException('Owners and admins must keep two-step verification on.');
+      throw new ForbiddenException('Your role must keep two-step verification on.');
     }
 
     const secret = this.decryptSecret(secretEncrypted);

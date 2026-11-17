@@ -111,6 +111,7 @@ import {
   assignableRolesForActor,
 } from '@/lib/system-roles';
 import { useCompanies } from '@/hooks/use-companies';
+import { passwordProblem } from '@/lib/password-policy';
 
 const profileSchema = z.object({
   name: z.string().min(1, 'Name is required'),
@@ -119,7 +120,10 @@ const profileSchema = z.object({
 const passwordSchema = z
   .object({
     currentPassword: z.string().min(1, 'Current password is required'),
-    newPassword: z.string().min(8, 'Min 8 characters'),
+    newPassword: z.string().superRefine((value, ctx) => {
+      const problem = passwordProblem(value);
+      if (problem) ctx.addIssue({ code: 'custom', message: problem });
+    }),
     confirmPassword: z.string(),
   })
   .refine((d) => d.newPassword === d.confirmPassword, {
@@ -743,6 +747,12 @@ function UsersTab() {
   };
 
   const onSubmit = async (values: UserFormValues) => {
+    // A new user needs a password that meets the rule; an edit keeps the old one when left blank.
+    const problem = !editingUser || values.password ? passwordProblem(values.password ?? '') : null;
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
     try {
       const resolvedShopId = normalizeAllShopsSelection(values.shopId) ?? null;
       if (editingUser) {

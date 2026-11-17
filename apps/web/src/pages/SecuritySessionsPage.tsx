@@ -1,0 +1,138 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { api } from '@/api/client';
+import { AppLayout } from '@/components/AppLayout';
+import { PageHeader } from '@/components/shared';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { getApiErrorMessage } from '@/lib/api-error';
+
+/** Admin -> Sessions and security (B1.2): who can sign in, with two-step status, and every live session. */
+
+export type LiveSession = { id: string; ip: string | null; userAgent: string | null; createdAt: string; lastSeenAt: string; expiresAt: string | null; current?: boolean };
+export type SecurityUser = {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  mfaEnabled: boolean;
+  mfaRequired: boolean;
+  lastLoginAt: string | null;
+  sessions: LiveSession[];
+};
+
+const body = <T,>(res: { data: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+
+function when(iso: string | null): string {
+  if (!iso) return 'Never';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+/** "Chrome on Windows" from a user agent; the raw string when nothing matches. */
+export function deviceLabel(userAgent: string | null): string {
+  if (!userAgent) return 'Unknown device';
+  const browser = /Edg\//.test(userAgent) ? 'Edge' : /Chrome\//.test(userAgent) ? 'Chrome' : /Firefox\//.test(userAgent) ? 'Firefox' : /Safari\//.test(userAgent) ? 'Safari' : null;
+  const os = /Windows/.test(userAgent) ? 'Windows' : /Android/.test(userAgent) ? 'Android' : /iPhone|iPad/.test(userAgent) ? 'iOS' : /Mac OS X/.test(userAgent) ? 'macOS' : /Linux/.test(userAgent) ? 'Linux' : null;
+  if (browser && os) return `${browser} on ${os}`;
+  return browser ?? os ?? userAgent.slice(0, 60);
+}
+
+export function SecuritySessionsPage() {
+  const qc = useQueryClient();
+  const overview = useQuery({
+    queryKey: ['auth', 'security-overview'],
+    queryFn: async () => body<{ users: SecurityUser[] }>(await api.get('/auth/security-overview')),
+  });
+  const mine = useQuery({
+    queryKey: ['auth', 'sessions'],
+    queryFn: async () => body<{ sessions: LiveSession[] }>(await api.get('/auth/sessions')),
+  });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['auth', 'security-overview'] });
+    void qc.invalidateQueries({ queryKey: ['auth', 'sessions'] });
+  };
+  const revoke = useMutation({
+    mutationFn: async (id: string) => api.delete(`/auth/sessions/${id}`),
+    onSuccess: () => {
+      toast.success('Session signed out.');
+      refresh();
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not sign out that session.')),
+  });
+  const revokeAll = useMutation({
+    mutationFn: async (userId: string) => api.post(`/auth/users/${userId}/sessions/revoke-all`),
+    onSuccess: () => {
+      toast.success('All of their sessions are signed out.');
+      refresh();
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not sign them out.')),
+  });
+
+  const currentId = mine.data?.sessions.find((s) => s.current)?.id;
+  const users = overview.data?.users ?? [];
+  const missingMfa = users.filter((u) => u.mfaRequired && !u.mfaEnabled);
+
+  return (
+    <AppLayout active="Settings">
+      <PageHeader title="Sessions and security" description="Who can sign in, whether they use two-step verification, and every device signed in now" />
+      {overview.isError ? (
+        <p role="alert" className="text-sm text-destructive">{getApiErrorMessage(overview.error, 'Could not load sessions.')}</p>
+      ) : null}
+      {missingMfa.length > 0 ? (
+        <Card className="mb-4 border-amber-300 bg-amber-50 dark:bg-amber-950/30" data-testid="mfa-missing">
+          <CardContent className="py-3 text-sm">
+            <strong>Two-step verification missing.</strong> {missingMfa.map((u) => u.name).join(', ')} must set up an authenticator app; they are asked to at their next sign-in.
+          </CardContent>
+        </Card>
+      ) : null}
+      <Card>
+        <CardHeader>
+          <CardTitle>People and sessions</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {overview.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+          {users.map((u) => (
+            <section key={u.id} aria-label={u.name} className="rounded-md border p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <strong>{u.name}</strong>
+                <span className="text-sm text-muted-foreground">{u.email}</span>
+                <Badge variant="outline">{u.role}</Badge>
+                {u.mfaEnabled ? <Badge variant="success">Two-step on</Badge> : <Badge variant={u.mfaRequired ? 'warning' : 'outline'}>{u.mfaRequired ? 'Two-step required, not set up' : 'Two-step off'}</Badge>}
+                <span className="text-xs text-muted-foreground">Last sign-in {when(u.lastLoginAt)}</span>
+                {u.sessions.length > 1 ? (
+                  <Button size="sm" variant="outline" className="ml-auto" disabled={revokeAll.isPending} onClick={() => revokeAll.mutate(u.id)}>
+                    Sign out everywhere
+                  </Button>
+                ) : null}
+              </div>
+              {u.sessions.length === 0 ? (
+                <p className="mt-2 text-sm text-muted-foreground">Not signed in anywhere.</p>
+              ) : (
+                <ul className="mt-2 divide-y text-sm">
+                  {u.sessions.map((s) => (
+                    <li key={s.id} className="flex flex-wrap items-center gap-2 py-2">
+                      <span>{deviceLabel(s.userAgent)}</span>
+                      <span className="text-muted-foreground">{s.ip ?? 'unknown address'}</span>
+                      <span className="text-muted-foreground">active {when(s.lastSeenAt)}</span>
+                      {s.id === currentId ? (
+                        <Badge variant="secondary" className="ml-auto">This browser</Badge>
+                      ) : (
+                        <Button size="sm" variant="ghost" className="ml-auto" disabled={revoke.isPending} onClick={() => revoke.mutate(s.id)} aria-label={`Sign out ${u.name} on ${deviceLabel(s.userAgent)}`}>
+                          Sign out
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          ))}
+        </CardContent>
+      </Card>
+    </AppLayout>
+  );
+}
+
+export default SecuritySessionsPage;

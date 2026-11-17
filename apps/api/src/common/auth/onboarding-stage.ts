@@ -1,7 +1,7 @@
 import { OnboardingStage, RoleName } from '@prisma/client';
 
-/** Roles that must use an authenticator app unless MFA_REQUIRED_ROLES says otherwise. */
-const DEFAULT_MFA_REQUIRED_ROLES: readonly RoleName[] = [RoleName.OWNER, RoleName.ADMIN];
+/** Roles that must use an authenticator app unless MFA_REQUIRED_ROLES says otherwise (accountants since B1.2: they post to the books). */
+const DEFAULT_MFA_REQUIRED_ROLES: readonly RoleName[] = [RoleName.OWNER, RoleName.ADMIN, RoleName.ACCOUNTANT];
 
 /**
  * Roles that must enrol an authenticator before using the workspace.

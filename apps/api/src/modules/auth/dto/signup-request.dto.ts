@@ -11,6 +11,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { IsPolicyPassword } from '../../../common/auth/password-policy';
 
 export class SignupRequestDto {
   @ApiProperty({ example: 'Acme Retail Pvt Ltd' })
@@ -70,13 +71,7 @@ export class SignupRequestDto {
   @IsEmail()
   email!: string;
 
-  @ApiProperty({ example: 'SecurePass123!' })
-  @IsString()
-  @MinLength(8)
-  @MaxLength(72)
-  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/, {
-    message: 'Password must include upper, lower, and a number',
-  })
+  @IsPolicyPassword()
   password!: string;
 
   @ApiProperty({ example: 'SecurePass123!' })

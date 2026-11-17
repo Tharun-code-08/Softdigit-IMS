@@ -11,6 +11,7 @@ import { portalGet, portalPost } from '@/lib/portal-api';
 import { initializeSessionFromAuthResponse } from '@/lib/session';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { TurnstileField } from '@/components/TurnstileField';
+import { passwordProblem, PASSWORD_RULE } from '@/lib/password-policy';
 
 type InvitePreview = {
   email: string;
@@ -68,6 +69,11 @@ export function InviteAcceptPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const problem = passwordProblem(password);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
     if (password !== confirmPassword) {
       toast.error('Passwords do not match.');
       return;
@@ -130,7 +136,9 @@ export function InviteAcceptPage() {
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
+                    aria-describedby="invite-password-rule"
                   />
+                  <p id="invite-password-rule" className="text-xs text-muted-foreground">{PASSWORD_RULE}</p>
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="invite-confirm">Confirm password</Label>
