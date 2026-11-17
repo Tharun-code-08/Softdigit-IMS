@@ -19,7 +19,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { formatDate } from './AccountingHomePage';
+import { formatDate } from './format-date';
 import { ENTRY_STATUS_CLASS, ENTRY_STATUS_LABEL } from './JournalEntriesPage';
 
 const selectClass =
@@ -294,7 +294,7 @@ export function OpeningBalancesPage() {
           </Button>
         ) : null}
         <Button variant="outline" asChild>
-          <Link to="/accounting">Back to accounting</Link>
+          <Link to="/accounting/setup">Back to books setup</Link>
         </Button>
       </PageHeader>
 

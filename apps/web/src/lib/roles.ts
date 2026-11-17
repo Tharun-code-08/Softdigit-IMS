@@ -88,8 +88,9 @@ export function dashboardHomePath(role: string | null | undefined): string {
     case 'EMPLOYEE':
       return '/products';
     case 'VIEWER':
-    case 'ACCOUNTANT':
       return '/reports';
+    case 'ACCOUNTANT':
+      return '/accounting';
     case 'VENDOR':
       return '/supplier-portal';
     default:

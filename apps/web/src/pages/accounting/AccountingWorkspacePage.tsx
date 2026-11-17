@@ -1,0 +1,135 @@
+import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { api } from '@/api/client';
+import { PageHeader } from '@/components/shared/page-header';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useAccountingStatus } from '@/hooks/accounting/use-accounting-status';
+import { useModuleUsable } from '@/hooks/use-module-config';
+import { getApiErrorMessage } from '@/lib/api-error';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
+import { formatDate } from './format-date';
+
+/**
+ * Accounting workspace (apps plan S6) at /accounting: money owed to and by the
+ * company, cash and profit when the books are active, quick actions and the most
+ * overdue documents. Works with the accounting module off (billing figures only).
+ */
+
+export type OverdueItem = { id: string; number: string; partyName: string; dueDate: string; daysOverdue: number; open: string };
+export type Side = { open: string; openCount: number; overdue: string; overdueCount: number; dueIn7Days: string; dueIn7DaysCount: number; settledThisMonth: string | null; mostOverdue: OverdueItem[] };
+export type FinanceOverview = {
+  asOf: string;
+  receivables: Side | null;
+  payables: Side | null;
+  books: { cashAndBank: string; incomeMonthToDate: string; expenseMonthToDate: string; profitMonthToDate: string } | null;
+};
+
+const body = <T,>(res: { data: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+export const money = (v: string) => inr.format(Number(v));
+
+function Kpi({ label, value, detail, testId, tone }: { label: string; value: string; detail?: string; testId: string; tone?: 'warn' }) {
+  return (
+    <div className="rounded-xl border border-border bg-card p-4" data-testid={testId}>
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      <p className={`mt-1 text-xl font-semibold tabular-nums ${tone === 'warn' ? 'text-amber-700 dark:text-amber-300' : ''}`}>{value}</p>
+      {detail ? <p className="text-xs text-muted-foreground">{detail}</p> : null}
+    </div>
+  );
+}
+
+function OverdueList({ title, items, empty, to }: { title: string; items: OverdueItem[]; empty: string; to: string }) {
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between pb-2">
+        <CardTitle className="text-base">{title}</CardTitle>
+        <Link to={to} className="text-sm text-primary underline-offset-4 hover:underline">View all</Link>
+      </CardHeader>
+      <CardContent className="p-0">
+        {items.length === 0 ? (
+          <p className="px-6 pb-4 text-sm text-muted-foreground">{empty}</p>
+        ) : (
+          <ul className="divide-y text-sm" aria-label={title}>
+            {items.map((d) => (
+              <li key={d.id} className="flex items-center gap-3 px-6 py-2">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium">{d.partyName}</div>
+                  <div className="text-xs text-muted-foreground">{d.number} · due {formatDate(d.dueDate)} · {d.daysOverdue} {d.daysOverdue === 1 ? 'day' : 'days'} late</div>
+                </div>
+                <div className="shrink-0 tabular-nums">{money(d.open)}</div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function AccountingWorkspacePage() {
+  const usable = useModuleUsable();
+  const user = useAuthStore((s) => s.user);
+  const accountingOn = usable('accounting');
+  const overview = useQuery({ queryKey: ['finance', 'overview'], queryFn: async () => body<FinanceOverview>(await api.get('/finance/overview')), retry: false });
+  const { data: status } = useAccountingStatus(accountingOn);
+  const data = overview.data;
+  const r = data?.receivables;
+  const p = data?.payables;
+  const books = data?.books;
+  const booksActive = status?.books === 'ACTIVE';
+
+  const actions = [
+    usable('invoices') ? { label: 'New invoice', to: '/invoices/new' } : null,
+    usable('payments') ? { label: 'Record receipt', to: '/payments/new' } : null,
+    usable('supplier-bills') ? { label: 'New bill', to: '/supplier-bills' } : null,
+    usable('supplier-payments') ? { label: 'Pay supplier', to: '/supplier-payments' } : null,
+    accountingOn && booksActive && hasPermission(user, 'accounting:post') ? { label: 'Journal entry', to: '/accounting/journals/new' } : null,
+  ].filter((a): a is { label: string; to: string } => a !== null);
+
+  return (
+    <div>
+      <PageHeader title="Accounting" description={data ? `Money owed to and by the company, as of ${formatDate(data.asOf)}` : 'Money owed to and by the company'} />
+      {overview.isError ? <p role="alert" className="mb-4 text-sm text-destructive">{getApiErrorMessage(overview.error, 'Could not load the figures.')}</p> : null}
+      {accountingOn && status && status.books !== 'ACTIVE' ? (
+        <Card className="mb-4 border-sky-300 bg-sky-50 dark:bg-sky-950/30" data-testid="books-not-active">
+          <CardContent className="flex flex-wrap items-center gap-2 py-3 text-sm">
+            <span>{status.books === 'NOT_SET_UP' ? 'The books are not set up yet, so there are no ledger figures.' : 'The books are being set up; ledger figures appear once they are active.'}</span>
+            <Link to="/accounting/setup" className="font-medium text-primary underline-offset-4 hover:underline">Go to books setup</Link>
+          </CardContent>
+        </Card>
+      ) : null}
+      {overview.isLoading ? <div className="h-28 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading figures" /> : null}
+      {data ? (
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {r ? <Kpi testId="kpi-receivable" label="Customers owe" value={money(r.open)} detail={`${r.openCount} open · ${money(r.dueIn7Days)} due in 7 days`} /> : null}
+            {r ? <Kpi testId="kpi-receivable-overdue" label="Overdue from customers" value={money(r.overdue)} detail={`${r.overdueCount} ${r.overdueCount === 1 ? 'invoice' : 'invoices'}`} tone={Number(r.overdue) > 0 ? 'warn' : undefined} /> : null}
+            {p ? <Kpi testId="kpi-payable" label="You owe suppliers" value={money(p.open)} detail={`${p.openCount} open · ${money(p.dueIn7Days)} due in 7 days`} /> : null}
+            {p ? <Kpi testId="kpi-payable-overdue" label="Overdue to suppliers" value={money(p.overdue)} detail={`${p.overdueCount} ${p.overdueCount === 1 ? 'bill' : 'bills'}`} tone={Number(p.overdue) > 0 ? 'warn' : undefined} /> : null}
+            {r?.settledThisMonth != null ? <Kpi testId="kpi-collected" label="Collected this month" value={money(r.settledThisMonth)} /> : null}
+            {p?.settledThisMonth != null ? <Kpi testId="kpi-paid" label="Paid this month" value={money(p.settledThisMonth)} /> : null}
+            {books ? <Kpi testId="kpi-cash" label="Cash and bank" value={money(books.cashAndBank)} /> : null}
+            {books ? <Kpi testId="kpi-profit" label="Profit this month" value={money(books.profitMonthToDate)} detail={`Income ${money(books.incomeMonthToDate)} · expenses ${money(books.expenseMonthToDate)}`} /> : null}
+          </div>
+          {actions.length ? (
+            <div className="flex flex-wrap gap-2" aria-label="Quick actions" role="group">
+              {actions.map((a) => (
+                <Link key={a.label} to={a.to} className="rounded-md border border-border bg-card px-3 py-2 text-sm font-medium hover:bg-accent">
+                  {a.label}
+                </Link>
+              ))}
+            </div>
+          ) : null}
+          <div className="grid gap-4 lg:grid-cols-2">
+            {r ? <OverdueList title="Most overdue from customers" items={r.mostOverdue} empty="No customer invoice is overdue." to={accountingOn ? '/accounting/reports/aging' : '/invoices'} /> : null}
+            {p ? <OverdueList title="Most overdue to suppliers" items={p.mostOverdue} empty="No supplier bill is overdue." to={accountingOn ? '/accounting/reports/aging?side=PAYABLE' : '/supplier-bills'} /> : null}
+          </div>
+          {!r && !p && !books ? <p className="text-sm text-muted-foreground">Billing and the books are switched off for your company.</p> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export default AccountingWorkspacePage;

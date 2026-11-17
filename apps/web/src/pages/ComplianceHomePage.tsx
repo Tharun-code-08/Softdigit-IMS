@@ -21,7 +21,7 @@ const body = <T,>(res: { data: unknown }) => ((res.data as { data?: T })?.data ?
 /** Where each item is fixed: GST setup when accounting is on, otherwise the company and shop pages. */
 export function fixPath(key: TaxIdentityItem['key'], einvoicingAvailable: boolean): { to: string; label: string } {
   if (einvoicingAvailable) {
-    return key === 'pan' ? { to: '/accounting', label: 'Accounting setup' } : { to: '/accounting/gst', label: 'GST setup' };
+    return key === 'pan' ? { to: '/accounting/setup', label: 'Books setup' } : { to: '/accounting/gst', label: 'GST setup' };
   }
   if (key === 'gstin') return { to: '/plants', label: 'Locations' };
   return { to: '/onboarding', label: 'Business profile' };

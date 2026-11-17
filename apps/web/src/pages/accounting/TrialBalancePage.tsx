@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { PageHeader } from '@/components/shared/page-header';
 import { Input } from '@/components/ui/input';
 import { formatAmount, useTrialBalance } from '@/hooks/accounting/use-journal-entries';
-import { formatDate } from './AccountingHomePage';
+import { formatDate } from './format-date';
 
 const cell = 'px-3 py-1.5 text-right tabular-nums';
 

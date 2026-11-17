@@ -31,7 +31,8 @@ const GoodsIssueCreatePage = lazyPage(
 );
 const PurchaseOrdersPage = lazyPage(() => import('@/pages/PurchaseOrdersPage'), 'PurchaseOrdersPage');
 const ReportsPage = lazyPage(() => import('@/pages/ReportsPage'), 'ReportsPage');
-const AccountingHomePage = lazyPage(() => import('@/pages/accounting/AccountingHomePage'), 'AccountingHomePage');
+const AccountingWorkspacePage = lazyPage(() => import('@/pages/accounting/AccountingWorkspacePage'), 'AccountingWorkspacePage');
+const AccountingSetupPage = lazyPage(() => import('@/pages/accounting/AccountingSetupPage'), 'AccountingSetupPage');
 const ChartOfAccountsPage = lazyPage(() => import('@/pages/accounting/ChartOfAccountsPage'), 'ChartOfAccountsPage');
 const FiscalYearsPage = lazyPage(() => import('@/pages/accounting/FiscalYearsPage'), 'FiscalYearsPage');
 const JournalEntriesPage = lazyPage(() => import('@/pages/accounting/JournalEntriesPage'), 'JournalEntriesPage');
@@ -185,7 +186,8 @@ function AccountingPage({ subscription, children }: { subscription: React.Compon
   );
 }
 
-function Protected({ children }: { children: React.ReactNode }) {
+/** `module`: the module the page needs; by default from the URL, `null` for a page that gates itself. */
+function Protected({ children, module }: { children: React.ReactNode; module?: string | null }) {
   const { pathname } = useLocation();
   const initialized = useAuthStore((s) => s.initialized);
   const token = useAuthStore((s) => s.accessToken);
@@ -197,7 +199,7 @@ function Protected({ children }: { children: React.ReactNode }) {
   // Owners/admins without two-step verification set it up before anything else (the API enforces it too).
   if (user.onboardingStage === 'SECURITY') return <Navigate to="/security-setup" replace />;
   // Every module page: a module the organisation's config switched off is not reachable by URL either.
-  return <FeatureGate module={moduleKeyForPath(pathname)}>{children}</FeatureGate>;
+  return <FeatureGate module={module === undefined ? moduleKeyForPath(pathname) : module}>{children}</FeatureGate>;
 }
 
 function AdminOnly({ children }: { children: React.ReactNode }) {
@@ -558,7 +560,9 @@ export function AppRoutes() {
             }
           />
           <Route path="/statements" element={<Protected><StatementsPage /></Protected>} />
-          <Route path="/accounting" element={<AccountingPage subscription={subscription}><AccountingHomePage /></AccountingPage>} />
+          {/* The workspace works with the accounting module off (billing figures only), so no accounting gate here. */}
+          <Route path="/accounting" element={<Protected module={null}><AppLayout><AccountingWorkspacePage /></AppLayout></Protected>} />
+          <Route path="/accounting/setup" element={<AccountingPage subscription={subscription}><AccountingSetupPage /></AccountingPage>} />
           <Route path="/accounting/chart" element={<AccountingPage subscription={subscription}><ChartOfAccountsPage /></AccountingPage>} />
           <Route path="/accounting/fiscal-years" element={<AccountingPage subscription={subscription}><FiscalYearsPage /></AccountingPage>} />
           <Route path="/accounting/journals" element={<AccountingPage subscription={subscription}><JournalEntriesPage /></AccountingPage>} />

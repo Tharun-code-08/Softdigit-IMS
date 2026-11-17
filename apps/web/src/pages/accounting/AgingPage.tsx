@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { type AgingBasis, type AgingSide, useAging } from '@/hooks/accounting/use-party-reports';
 import { cn } from '@/lib/cn';
-import { formatDate } from './AccountingHomePage';
+import { formatDate } from './format-date';
 import { selectClass } from './StatementTable';
 
 const cell = 'px-3 py-1.5 text-right tabular-nums';

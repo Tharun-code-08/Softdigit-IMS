@@ -42,6 +42,23 @@ export async function openPayables(db: Db, companyId: string, f: OpenDocumentFil
   return rows.map((r) => ({ id: r.id, number: r.number, kind: 'BILL', partyId: r.party_id, documentDate: r.document_date, dueDate: r.due_date, total: D(r.total), open: D(r.open) }));
 }
 
+export type OverdueDocument = { id: string; number: string; partyId: string; dueDate: string; daysOverdue: number; open: string };
+
+/** The most overdue open documents (oldest due date first), at most `limit`. */
+export function mostOverdue(docs: OpenDocument[], today: Date, limit = 5): OverdueDocument[] {
+  const t = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  return docs
+    .map((d) => {
+      const dueOn = d.dueDate ?? d.documentDate;
+      const due = Date.UTC(dueOn.getUTCFullYear(), dueOn.getUTCMonth(), dueOn.getUTCDate());
+      return { d, due, days: Math.round((t - due) / (24 * 3600_000)) };
+    })
+    .filter((x) => x.days > 0)
+    .sort((a, b) => b.days - a.days || b.d.open.cmp(a.d.open))
+    .slice(0, limit)
+    .map(({ d, due, days }) => ({ id: d.id, number: d.number, partyId: d.partyId, dueDate: new Date(due).toISOString().slice(0, 10), daysOverdue: days, open: d.open.toFixed(2) }));
+}
+
 export type OpenSummary = { open: string; openCount: number; overdue: string; overdueCount: number; dueIn7Days: string; dueIn7DaysCount: number };
 
 /**

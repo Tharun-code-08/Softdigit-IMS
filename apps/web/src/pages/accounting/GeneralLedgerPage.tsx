@@ -4,7 +4,7 @@ import { PageHeader } from '@/components/shared/page-header';
 import { Input } from '@/components/ui/input';
 import { useGlAccounts } from '@/hooks/accounting/use-accounting-status';
 import { formatAmount, useGeneralLedger } from '@/hooks/accounting/use-journal-entries';
-import { formatDate } from './AccountingHomePage';
+import { formatDate } from './format-date';
 
 const selectClass =
   'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';

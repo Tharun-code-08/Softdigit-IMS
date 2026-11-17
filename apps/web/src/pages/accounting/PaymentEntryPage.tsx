@@ -21,7 +21,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { formatDate } from './AccountingHomePage';
+import { formatDate } from './format-date';
 import { AllocationTable } from './AllocationTable';
 import { PAYMENT_STATUS_CLASS, PAYMENT_STATUS_LABEL } from './PaymentEntriesPage';
 

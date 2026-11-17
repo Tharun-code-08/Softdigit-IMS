@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { PERIODICITY_LABELS, type Periodicity, type ReportColumn, type StatementSection } from '@/hooks/accounting/use-financial-statements';
 import { cn } from '@/lib/cn';
-import { formatDate } from './AccountingHomePage';
+import { formatDate } from './format-date';
 
 export const selectClass =
   'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';

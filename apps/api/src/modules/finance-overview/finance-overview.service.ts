@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import { AccountingBooksStatus, GlAccountType, GlRootType, Prisma } from '@prisma/client';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import { ModuleAccessService } from '../../common/config/module-access.service';
-import { openPayables, openReceivables, summarizeOpen, type OpenSummary } from '../../common/finance/open-documents';
+import { mostOverdue, openPayables, openReceivables, summarizeOpen, type OpenDocument, type OpenSummary } from '../../common/finance/open-documents';
 import type { RequestUser } from '../../common/types/request-user';
 import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../common/utils/business-date';
 import { isShopScopedRole, shopListWhere } from '../../common/utils/shop-scope';
@@ -12,7 +12,13 @@ import { GlBalancesService, withoutYearEnd } from '../accounting/reports/gl-bala
 const ZERO = new Prisma.Decimal(0);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
-export type SideOverview = OpenSummary & { /** Money received (or paid) this month; null when that module is off. */ settledThisMonth: string | null };
+export type OverdueItem = { id: string; number: string; partyName: string; dueDate: string; daysOverdue: number; open: string };
+export type SideOverview = OpenSummary & {
+  /** Money received (or paid) this month; null when that module is off. */
+  settledThisMonth: string | null;
+  /** The five most overdue documents, oldest first (for the workspace lists). */
+  mostOverdue: OverdueItem[];
+};
 export type BooksOverview = { cashAndBank: string; incomeMonthToDate: string; expenseMonthToDate: string; profitMonthToDate: string };
 export type FinanceOverview = {
   asOf: string;
@@ -54,13 +60,13 @@ export class FinanceOverviewService {
         ? Promise.all([
             openReceivables(this.prisma, companyId, { shopIds }),
             paymentsOn ? this.prisma.paymentReceipt.aggregate({ where: { ...shopWhere, receiptDate: { gte: monthStart, lte: today } }, _sum: { amount: true } }) : null,
-          ]).then(([docs, paid]) => ({ ...summarizeOpen(docs, today), settledThisMonth: paid ? (paid._sum.amount ?? ZERO).toFixed(2) : null }))
+          ]).then(async ([docs, paid]) => ({ ...summarizeOpen(docs, today), settledThisMonth: paid ? (paid._sum.amount ?? ZERO).toFixed(2) : null, mostOverdue: await this.overdueList(docs, today, 'customer') }))
         : null,
       billsOn
         ? Promise.all([
             openPayables(this.prisma, companyId, { shopIds }),
             supplierPaymentsOn ? this.prisma.supplierPayment.aggregate({ where: { ...shopWhere, paymentDate: { gte: monthStart, lte: today } }, _sum: { amount: true } }) : null,
-          ]).then(([docs, paid]) => ({ ...summarizeOpen(docs, today), settledThisMonth: paid ? (paid._sum.amount ?? ZERO).toFixed(2) : null }))
+          ]).then(async ([docs, paid]) => ({ ...summarizeOpen(docs, today), settledThisMonth: paid ? (paid._sum.amount ?? ZERO).toFixed(2) : null, mostOverdue: await this.overdueList(docs, today, 'supplier') }))
         : null,
       accountingOn && holdsPermission(user.permissions ?? [], 'accounting:read') ? this.books(companyId, today, monthStart) : null,
     ]);
@@ -90,6 +96,18 @@ export class FinanceOverviewService {
       else expense = expense.add(month.debit.sub(month.credit));
     }
     return { cashAndBank: cash.toFixed(2), incomeMonthToDate: income.toFixed(2), expenseMonthToDate: expense.toFixed(2), profitMonthToDate: income.sub(expense).toFixed(2) };
+  }
+
+  /** The most overdue documents with their customer's or supplier's name. */
+  private async overdueList(docs: OpenDocument[], today: Date, party: 'customer' | 'supplier'): Promise<OverdueItem[]> {
+    const top = mostOverdue(docs, today);
+    if (!top.length) return [];
+    const ids = [...new Set(top.map((d) => d.partyId))];
+    const names =
+      party === 'customer'
+        ? new Map((await this.prisma.customer.findMany({ where: { id: { in: ids } }, select: { id: true, customerName: true } })).map((c) => [c.id, c.customerName]))
+        : new Map((await this.prisma.supplier.findMany({ where: { id: { in: ids } }, select: { id: true, supplierName: true } })).map((s) => [s.id, s.supplierName]));
+    return top.map(({ partyId, ...d }) => ({ ...d, partyName: names.get(partyId) ?? 'Unknown' }));
   }
 
   private async today(companyId: string): Promise<Date> {
