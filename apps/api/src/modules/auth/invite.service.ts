@@ -1,14 +1,16 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
-import { createHash } from 'crypto';
-import { request } from 'undici';
+import { createHash, randomBytes } from 'crypto';
+import { OnboardingStage } from '@prisma/client';
+import { verifyTurnstile } from '../../common/security/turnstile';
+import { tagFlowError } from './google-flow-errors';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SubscriptionService } from '../billing/subscription.service';
 import { AuthService, type LoginContext } from './auth.service';
@@ -35,46 +37,8 @@ export class InviteService {
     return Number.isFinite(value) && value >= 10 && value <= 14 ? value : 12;
   }
 
-  private turnstileSecret(): string | undefined {
-    const secret = this.config.get<string>('TURNSTILE_SECRET_KEY')?.trim();
-    return secret || undefined;
-  }
-
-  private async verifyTurnstile(responseToken?: string) {
-    const secret = this.turnstileSecret();
-    if (!secret) return;
-    if (!responseToken) {
-      throw new BadRequestException('Captcha verification failed. Please try again.');
-    }
-
-    try {
-      const { statusCode, body } = await request(
-        'https://challenges.cloudflare.com/turnstile/v0/siteverify',
-        {
-          method: 'POST',
-          headers: { 'content-type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({ secret, response: responseToken }).toString(),
-        },
-      );
-
-      if (statusCode >= 500) {
-        throw new ServiceUnavailableException('Captcha verification is unavailable. Try again.');
-      }
-
-      const payload = (await body.json()) as { success?: boolean; 'error-codes'?: string[] };
-      if (!payload.success) {
-        this.logger.warn(
-          `Turnstile verification failed: ${JSON.stringify(payload['error-codes'] ?? [])}`,
-        );
-        throw new BadRequestException('Captcha verification failed. Please try again.');
-      }
-    } catch (err) {
-      if (err instanceof BadRequestException || err instanceof ServiceUnavailableException) {
-        throw err;
-      }
-      this.logger.error(`Turnstile verify error: ${(err as Error).message}`);
-      throw new ServiceUnavailableException('Captcha verification is unavailable. Try again.');
-    }
+  private verifyTurnstile(responseToken?: string) {
+    return verifyTurnstile(this.config, responseToken);
   }
 
   private async findValidInvite(token: string) {
@@ -157,5 +121,70 @@ export class InviteService {
     });
 
     return this.auth.issueSessionForUser(user.id, ctx);
+  }
+
+  /** The invitation a Google INVITE round trip carries: same validity rules as accept(). */
+  async validInviteForGoogle(token: string): Promise<{ id: string; email: string }> {
+    const invite = await this.findValidInvite(token);
+    assertNotPlatformAdminEmail(invite.email, this.config);
+    return { id: invite.id, email: invite.email };
+  }
+
+  /**
+   * Accepts an invitation with a verified Google identity; returns the user id to sign in.
+   * The Google email must equal the invited email. A new identity becomes a user of the
+   * invited workspace (with the invitation's role, never the survey's); an existing account
+   * without a workspace joins it. An account that already belongs to a workspace cannot join
+   * a second one until multi-workspace membership ships, so it is refused with that reason.
+   */
+  async acceptWithGoogle(
+    inviteId: string,
+    identity: { subject: string; email: string; name: string; picture: string | null },
+    existingUserId: string | null,
+  ): Promise<string> {
+    return this.prisma.$transaction(async (tx) => {
+      const invite = await tx.userInvitation.findFirst({
+        where: { id: inviteId, consumedAt: null, expiresAt: { gt: new Date() } },
+        include: { shop: { select: { companyId: true } } },
+      });
+      if (!invite) throw new BadRequestException('Invalid or expired invitation link.');
+      if (invite.email.trim().toLowerCase() !== identity.email) {
+        throw tagFlowError(new ForbiddenException(`This invitation is for ${invite.email}. Continue with that Google account.`), 'invite-email');
+      }
+      assertNotPlatformAdminEmail(invite.email, this.config);
+      // Claim the invitation first: two concurrent acceptances cannot both join.
+      const claimed = await tx.userInvitation.updateMany({ where: { id: invite.id, consumedAt: null }, data: { consumedAt: new Date() } });
+      if (claimed.count !== 1) throw new ConflictException('This invitation was already accepted.');
+      if (invite.shop?.companyId) await this.subscriptions.assertUserLimit(invite.shop.companyId, tx);
+
+      if (existingUserId) {
+        const user = await tx.user.findUniqueOrThrow({ where: { id: existingUserId } });
+        if (user.shopId) {
+          throw tagFlowError(new ConflictException('This account already belongs to a workspace. Joining a second workspace with the same account is coming soon; for now, use a different Google account.'), 'already-member');
+        }
+        await tx.user.update({
+          where: { id: user.id },
+          data: { roleId: invite.roleId, shopId: invite.shopId ?? null, onboardingStage: OnboardingStage.DONE },
+        });
+        return user.id;
+      }
+
+      const created = await tx.user.create({
+        data: {
+          name: identity.name || invite.name || invite.email.split('@')[0],
+          email: identity.email,
+          avatarUrl: identity.picture,
+          // No usable local password for Google-only identities.
+          passwordHash: await bcrypt.hash(randomBytes(32).toString('base64url'), this.bcryptRounds()),
+          roleId: invite.roleId,
+          shopId: invite.shopId ?? null,
+          isActive: true,
+          createdById: invite.invitedById,
+          onboardingStage: OnboardingStage.DONE,
+        },
+      });
+      await tx.oAuthAccount.create({ data: { provider: 'google', providerSubject: identity.subject, verifiedEmail: identity.email, userId: created.id } });
+      return created.id;
+    });
   }
 }

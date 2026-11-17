@@ -34,6 +34,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { avatarMulterOptions } from '../../common/upload/avatar-multer.options';
 import { AuthService } from './auth.service';
 import { InviteService } from './invite.service';
+import { GoogleOnboardingService } from './google-onboarding.service';
 import { MfaService } from './mfa.service';
 import { PasswordResetService } from './password-reset.service';
 import { SignupService } from './signup.service';
@@ -76,6 +77,7 @@ export class AuthController {
     private readonly passwordReset: PasswordResetService,
     private readonly config: ConfigService,
     private readonly loginLockout: LoginLockoutService,
+    private readonly googleOnboarding: GoogleOnboardingService,
   ) {}
 
   private cookieName() {
@@ -565,6 +567,17 @@ export class AuthController {
   @ApiOperation({ summary: 'Return the current session user' })
   async me(@CurrentUser() user: RequestUser) {
     return this.auth.me(user.id);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(CsrfGuard)
+  @Post('google/link/start')
+  @ApiOperation({ summary: 'Connect Google to the signed-in account (redirects through Google, then back to Settings)' })
+  async googleLinkStart(@CurrentUser() user: RequestUser, @Res({ passthrough: true }) res: Response) {
+    const result = await this.googleOnboarding.startLink(user.id);
+    res.cookie('google_onboarding', result.session, { httpOnly: true, secure: this.isProd(), sameSite: 'lax', path: '/api/v1/auth/onboarding', maxAge: 10 * 60_000 });
+    res.setHeader('Cache-Control', 'no-store');
+    return { authorizationUrl: result.authorizationUrl };
   }
 
   @ApiBearerAuth()

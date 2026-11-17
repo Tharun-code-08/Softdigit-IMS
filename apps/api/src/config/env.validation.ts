@@ -77,6 +77,10 @@ export const envValidationSchema = Joi.object({
   /** Optional Cloudflare Turnstile; empty string in .env is treated as unset. */
   TURNSTILE_SITE_KEY: Joi.string().trim().empty('').optional(),
   TURNSTILE_SECRET_KEY: Joi.string().trim().empty('').optional(),
+  // Phone codes (trial verification). Only the local test provider exists today; with
+  // no provider the trial is unavailable. The dummy provider is refused in production.
+  OTP_PROVIDER: Joi.string().trim().lowercase().valid('dummy').empty('').optional(),
+  OTP_DUMMY_CODE: Joi.string().pattern(/^\d{6}$/).empty('').optional(),
 
   // Phase 2 observability knobs.
   SLOW_QUERY_MS: Joi.number().integer().min(50).default(200),
@@ -123,10 +127,18 @@ export const envValidationSchema = Joi.object({
   BACKUP_ENCRYPTION_KEYS: Joi.string().trim().empty('').optional(),
   BACKUP_ENCRYPTION_ACTIVE_KEY: Joi.string().trim().empty('').optional(),
 }).custom((env: Record<string, unknown>) => {
-  const problem = backupKeyProblem(env);
+  const problem = backupKeyProblem(env) ?? otpProviderProblem(env);
   if (problem) throw new Error(problem);
   return env;
 });
+
+/** A known OTP code must never be a production verification mechanism: no override. */
+export function otpProviderProblem(env: Record<string, unknown>): string | null {
+  if (env.NODE_ENV === 'production' && env.OTP_PROVIDER === 'dummy') {
+    return 'OTP_PROVIDER=dummy is for local development only and cannot run in production. Configure a real provider or leave OTP_PROVIDER unset (the trial stays off).';
+  }
+  return null;
+}
 
 /**
  * B1.3: production refuses to start without a usable backup key ring, because

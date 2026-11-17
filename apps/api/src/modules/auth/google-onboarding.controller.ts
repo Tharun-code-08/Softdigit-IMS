@@ -6,34 +6,47 @@ import { randomBytes, randomUUID } from 'crypto';
 import { Public } from '../../common/decorators/public.decorator';
 import { SystemAccess } from '../../common/decorators/system-access.decorator';
 import { CSRF_COOKIE_NAME, CsrfGuard } from '../../common/guards/csrf.guard';
-import { OnboardingBillingService } from '../billing/onboarding-billing.service';
-import { VerifyPaymentDto } from '../billing/dto/billing.dto';
 import { GoogleIdentityService, hashOAuthValue } from './google-identity.service';
 import { GoogleOnboardingService } from './google-onboarding.service';
+import { flowErrorCode } from './google-flow-errors';
 import { PrismaService } from '../../prisma/prisma.service';
-import { OnboardingLinkDto, OnboardingMfaDto, OnboardingWorkspaceDto, SignupIntentDto } from './dto/google-onboarding.dto';
+import { OneTapDto, OnboardingLinkDto, SignupIntentDto } from './dto/google-onboarding.dto';
 
 const COOKIE = 'google_onboarding';
+const NONCE_COOKIE = 'google_one_tap';
 const PATH = '/api/v1/auth/onboarding';
 
 @Public()
-@SystemAccess('Google sign-up: finds or creates the company and user before any tenant context exists')
+@SystemAccess('Google sign-in and sign-up: resolves the Google identity to a user before any tenant context exists')
 @Throttle({ auth: { ttl: 60_000, limit: 10 } })
 @Controller('auth/onboarding')
 export class GoogleOnboardingController {
   constructor(private readonly onboarding: GoogleOnboardingService, private readonly google: GoogleIdentityService,
-    private readonly billing: OnboardingBillingService, private readonly config: ConfigService, private readonly prisma: PrismaService) {}
+    private readonly config: ConfigService, private readonly prisma: PrismaService) {}
 
-  private cookieOptions() { return { httpOnly: true, secure: this.config.get('NODE_ENV') === 'production', sameSite: 'lax' as const, path: PATH, maxAge: 60 * 60_000 }; }
+  private secure() { return this.config.get('NODE_ENV') === 'production'; }
+  private cookieOptions(maxAge = 60 * 60_000) { return { httpOnly: true, secure: this.secure(), sameSite: 'lax' as const, path: PATH, maxAge }; }
   private session(req: Request): string | undefined { return req.cookies?.[COOKIE]; }
   private ctx(req: Request) { return { ip: req.ip, userAgent: req.headers['user-agent'] ?? null }; }
 
+  /**
+   * What the sign-in page can offer. Also sets the CSRF cookie and a fresh One Tap nonce:
+   * the nonce goes to Google Identity Services and comes back inside the credential.
+   */
   @Get('configuration')
   configuration(@Res({ passthrough: true }) res: Response) {
     res.setHeader('Cache-Control', 'no-store');
     // A same-site double-submit token protects start as well as subsequent mutations.
-    res.cookie(CSRF_COOKIE_NAME, randomUUID(), { secure: this.cookieOptions().secure, sameSite: 'lax', path: '/', maxAge: 60 * 60_000 });
-    try { this.google.settings(); return { available: true }; } catch { return { available: false, message: 'Google signup needs administrator configuration. Your existing password sign-in is still available.' }; }
+    res.cookie(CSRF_COOKIE_NAME, randomUUID(), { secure: this.secure(), sameSite: 'lax', path: '/', maxAge: 60 * 60_000 });
+    let oneTap: { clientId: string; nonce: string } | null = null;
+    try {
+      const nonce = randomBytes(32).toString('base64url');
+      oneTap = { clientId: this.google.oneTapClientId(), nonce };
+      res.cookie(NONCE_COOKIE, nonce, this.cookieOptions(10 * 60_000));
+    } catch { oneTap = null; }
+    try { this.google.settings(); return { available: true, oneTap }; } catch {
+      return { available: Boolean(oneTap), oneTap, message: oneTap ? undefined : 'Google sign-in needs administrator configuration. Your existing password sign-in is still available.' };
+    }
   }
 
   @Post('intent') @UseGuards(CsrfGuard)
@@ -48,18 +61,37 @@ export class GoogleOnboardingController {
   async callback(@Req() req: Request, @Query('state') state: string, @Query('code') code: string | undefined, @Query('error') error: string | undefined, @Res() res: Response) {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    const destination = this.google.settings().appUrl + '/signup/google/continue';
+    const appUrl = this.google.settings().appUrl;
+    let destination = appUrl + '/signup/google/continue';
     try {
       const session = this.session(req);
-      await this.onboarding.callback(session, state, code, error);
-      const intent = await this.onboarding.intent(session);
+      const before = await this.onboarding.intent(session);
+      if (before.purpose === 'LINK') destination = appUrl + '/settings?section=security';
+      const next = await this.onboarding.callback(session, state, code, error);
+      if (next === 'linked') {
+        res.clearCookie(COOKIE, { ...this.cookieOptions(), maxAge: undefined });
+        return res.redirect(destination + '&google=linked');
+      }
       const rotated = randomBytes(32).toString('base64url');
-      await this.prisma.signupIntent.update({ where: { id: intent.id }, data: { sessionHash: hashOAuthValue(rotated) } });
+      await this.prisma.signupIntent.update({ where: { id: before.id }, data: { sessionHash: hashOAuthValue(rotated) } });
       res.cookie(COOKIE, rotated, this.cookieOptions());
       return res.redirect(destination);
-    } catch {
-      return res.redirect(destination + '?error=' + (error === 'access_denied' ? 'cancelled' : 'invalid-callback'));
+    } catch (failure) {
+      const reason = error === 'access_denied' ? 'cancelled' : flowErrorCode(failure) ?? 'invalid-callback';
+      return res.redirect(destination + (destination.includes('?') ? '&' : '?') + 'error=' + reason);
     }
+  }
+
+  /** One Tap or the Google button posted a credential. */
+  @Post('one-tap') @UseGuards(CsrfGuard)
+  async oneTap(@Req() req: Request, @Body() dto: OneTapDto, @Res({ passthrough: true }) res: Response) {
+    res.setHeader('Cache-Control', 'no-store');
+    const nonce = req.cookies?.[NONCE_COOKIE] as string | undefined;
+    res.clearCookie(NONCE_COOKIE, { ...this.cookieOptions(), maxAge: undefined });
+    const result = await this.onboarding.oneTap(nonce, dto);
+    res.cookie(COOKIE, result.session, this.cookieOptions());
+    if (result.next !== 'finish') return { next: result.next };
+    return this.writeSession(res, await this.onboarding.finish(result.session, this.ctx(req)));
   }
 
   @Get('session')
@@ -73,39 +105,30 @@ export class GoogleOnboardingController {
     await this.onboarding.link(this.session(req), dto.password, this.ctx(req)); return { ok: true };
   }
 
-  @Post('workspace') @UseGuards(CsrfGuard)
-  async workspace(@Req() req: Request, @Body() dto: OnboardingWorkspaceDto) {
-    await this.onboarding.workspace(this.session(req), dto, this.ctx(req)); return { ok: true };
-  }
-
-  @Post('security/start') @UseGuards(CsrfGuard)
-  securityStart(@Req() req: Request) { return this.onboarding.securityStart(this.session(req), this.ctx(req)); }
-
-  @Post('security/verify') @UseGuards(CsrfGuard)
-  securityVerify(@Req() req: Request, @Body() dto: OnboardingMfaDto) { return this.onboarding.securityVerify(this.session(req), dto.token, dto.code, dto.backupCode, this.ctx(req)); }
-
-  @Post('checkout') @UseGuards(CsrfGuard)
-  async checkout(@Req() req: Request) {
-    const intent = await this.onboarding.assertMember(this.session(req));
-    return this.billing.checkout(intent.id);
-  }
-
-  @Post('payment/verify') @UseGuards(CsrfGuard)
-  async verifyPayment(@Req() req: Request, @Body() dto: VerifyPaymentDto) {
-    const intent = await this.onboarding.assertMember(this.session(req));
-    return this.billing.verify(intent.id, dto.razorpay_order_id, dto.razorpay_payment_id, dto.razorpay_signature);
+  /** LOGIN found no account and the person chose to create one with this Google account. */
+  @Post('confirm-signup') @UseGuards(CsrfGuard)
+  async confirmSignup(@Req() req: Request) {
+    await this.onboarding.confirmSignup(this.session(req)); return { ok: true };
   }
 
   @Post('finish') @UseGuards(CsrfGuard)
   async finish(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const result = await this.onboarding.finish(this.session(req), this.ctx(req));
+    res.setHeader('Cache-Control', 'no-store');
+    return this.writeSession(res, await this.onboarding.finish(this.session(req), this.ctx(req)));
+  }
+
+  /**
+   * Writes the refresh and CSRF cookies for a new session, or passes an MFA challenge
+   * through untouched (the page then verifies it with /auth/mfa/login/verify).
+   */
+  private writeSession(res: Response, result: Awaited<ReturnType<GoogleOnboardingService['finish']>>) {
+    res.clearCookie(COOKIE, { ...this.cookieOptions(), maxAge: undefined });
+    if (result.mfaRequired) return result;
     const configured = this.config.get<string>('AUTH_COOKIE_SAME_SITE')?.toLowerCase();
-    const sameSite = configured === 'none' || configured === 'strict' || configured === 'lax' ? configured : this.cookieOptions().secure ? 'none' : 'lax';
-    const options = { secure: sameSite === 'none' || this.cookieOptions().secure, sameSite, maxAge: 7 * 24 * 60 * 60_000 } as const;
+    const sameSite = configured === 'none' || configured === 'strict' || configured === 'lax' ? configured : this.secure() ? 'none' : 'lax';
+    const options = { secure: sameSite === 'none' || this.secure(), sameSite, maxAge: 7 * 24 * 60 * 60_000 } as const;
     res.cookie(this.config.get('REFRESH_COOKIE_NAME', 'session_id'), result.refreshCookieValue, { ...options, httpOnly: true, path: '/api/v1/auth', signed: Boolean(this.config.get<string>('COOKIE_SECRET')?.trim()) });
     res.cookie(CSRF_COOKIE_NAME, randomUUID(), { ...options, path: '/' });
-    res.clearCookie(COOKIE, { ...this.cookieOptions(), maxAge: undefined });
-    res.setHeader('Cache-Control', 'no-store');
     return { accessToken: result.accessToken, user: result.user };
   }
 
