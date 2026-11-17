@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ChevronsLeft, ChevronUp, Settings, HelpCircle } from '@/components/ui/icons';
+import { ChevronsLeft, ChevronUp, ChevronDown, Settings, HelpCircle, Lock } from '@/components/ui/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { resetClientSessionState } from '@/lib/reset-session-state';
@@ -8,30 +8,38 @@ import { cn } from '@/lib/cn';
 import { useAuthStore } from '@/store/authStore';
 import { ProfileMenuLinks } from '@/components/ProfileMenuLinks';
 import { BrandLogo } from '@/components/BrandLogo';
-import { simpleNavigation } from '@/lib/simple-navigation';
+import { menuIcons } from '@/config/iconMap';
 import { preloadRoute } from '@/lib/route-preload';
 import { trackNavOpen } from '@/lib/nav-analytics';
-import { useMeConfig } from '@/hooks/use-me-config';
+import { activeLinkIn } from '@/lib/apps/resolve';
+import { useActiveApp } from '@/lib/apps/use-active-app';
+import { useLauncherStore } from '@/lib/apps/launcher-store';
 
 type SidebarProps = {
   collapsed: boolean; onCollapsedChange: (collapsed: boolean) => void;
   isMobile?: boolean; mobileOpen?: boolean; onMobileOpenChange?: (open: boolean) => void;
 };
 
+/**
+ * The sidebar of the app the page belongs to (apps plan S3): an app switcher at the
+ * top (it opens the launcher), then the app's sections with their pages. Collapsed,
+ * it shows one icon per section, which opens the section's first page.
+ */
 export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobileOpen = false, onMobileOpenChange }: SidebarProps) {
   const nav = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
   const user = useAuthStore(s => s.user);
   const clear = useAuthStore(s => s.clear);
+  const openLauncher = useLauncherStore(s => s.setOpen);
   const [profileOpen, setProfileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
   const expanded = !collapsed || isMobile;
-  const meConfig = useMeConfig();
-  const links = simpleNavigation(user, meConfig);
-  const section = new URLSearchParams(location.search).get('section');
+  const { app } = useActiveApp();
+  const activeLink = activeLinkIn(app, location.pathname);
   const initials = (user?.name ?? 'User').split(' ').map(part => part[0]).slice(0, 2).join('').toUpperCase();
+  const AppIcon = app ? menuIcons[app.icon] : null;
 
   useEffect(() => {
     const close = (event: MouseEvent) => {
@@ -69,17 +77,36 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
         {expanded && <span className="text-sm font-semibold">SoftdigitIMS</span>}
         {expanded && <button type="button" className="ml-auto rounded p-1 text-muted-foreground hover:bg-accent" onClick={() => isMobile ? onMobileOpenChange?.(false) : onCollapsedChange(true)} aria-label={isMobile ? 'Close navigation' : 'Collapse sidebar'}><ChevronsLeft size={16} /></button>}
       </div>
-      <nav className="simple-main-nav" aria-label="Main navigation">
-        {links.map(link => {
-          const active = location.pathname === '/tools'
-            ? (link.path.includes('?') ? new URLSearchParams(link.path.split('?')[1]).get('section') === section : link.path === '/tools' && !section)
-            : link.matches.some(path => location.pathname === path || location.pathname.startsWith(path + '/'));
-          return <button key={link.path} type="button" onClick={() => open(link.path)} onMouseEnter={() => preloadRoute(link.path.split('?')[0])}
-            className={cn('simple-nav-link', active && 'active', !expanded && 'icon-only')}
-            aria-label={expanded ? undefined : link.label} aria-current={active ? 'page' : undefined} title={expanded ? undefined : link.label}>
-            <link.icon size={20} />
-            {expanded && <span><strong>{link.label}</strong></span>}
-          </button>;
+      {app && AppIcon && (
+        <button type="button" className={cn('app-switcher', !expanded && 'icon-only')} onClick={() => { onMobileOpenChange?.(false); openLauncher(true); }}
+          aria-label={`${app.title}: switch app`} title={expanded ? undefined : `${app.title}: switch app`} data-testid="app-switcher">
+          <span className="app-switcher-icon"><AppIcon size={18} /></span>
+          {expanded && <><span className="min-w-0 flex-1 truncate text-left"><strong>{app.title}</strong><small>Switch app</small></span><ChevronDown size={15} /></>}
+        </button>
+      )}
+      <nav className="simple-main-nav app-nav" aria-label="Main navigation">
+        {app?.sections.map(section => {
+          const SectionIcon = menuIcons[section.icon];
+          const sectionActive = section.links.some(link => link.id === activeLink?.id);
+          if (!expanded) {
+            const first = section.links.find(link => !link.locked) ?? section.links[0];
+            return <button key={section.id} type="button" onClick={() => open(first.path)} onMouseEnter={() => preloadRoute(first.path)}
+              className={cn('simple-nav-link icon-only', sectionActive && 'active')} aria-label={section.title} title={section.title} aria-current={sectionActive ? 'true' : undefined}>
+              <SectionIcon size={20} />
+            </button>;
+          }
+          return <div key={section.id} className="app-nav-section" role="group" aria-label={section.title}>
+            <p className="app-nav-heading"><SectionIcon size={15} aria-hidden="true" />{section.title}</p>
+            {section.links.map(link => {
+              const active = link.id === activeLink?.id;
+              return <button key={link.id} type="button" onClick={() => open(link.path)} onMouseEnter={() => preloadRoute(link.path)}
+                className={cn('app-nav-link', active && 'active', link.locked && 'locked')} aria-current={active ? 'page' : undefined}
+                title={link.locked ? 'Not in your plan' : link.hint}>
+                <span className="truncate">{link.label}</span>
+                {link.locked && <Lock size={12} aria-label="Not in your plan" />}
+              </button>;
+            })}
+          </div>;
         })}
       </nav>
       <div className="simple-sidebar-footer">

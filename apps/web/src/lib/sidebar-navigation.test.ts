@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MeConfig, MeSidebarLink } from '@/api/me-config';
-import type { AuthUser } from '@/store/authStore';
 import { menuIcons } from '@/config/iconMap';
 import { SIDEBAR_SECTIONS, applySidebarPreferences, flattenLinks, sectionsFromMeConfig } from './sidebar-navigation';
-import { simpleNavigation, visibleTools } from './simple-navigation';
 
 const link = (key: string, label: string, path: string, icon: string, locked = false): MeSidebarLink => ({ key, label, path, icon, locked });
 
@@ -57,38 +55,26 @@ const without = (config: MeConfig, keys: string[]): MeConfig => ({
     .filter(section => section.children.length > 0),
 });
 
-const owner: AuthUser = { id: 'owner', email: 'o@example.test', name: 'Owner', role: 'OWNER', shopId: null, companyId: 'c1', permissions: [] };
 const strip = (sections: ReturnType<typeof sectionsFromMeConfig>) =>
   sections.map(s => ({ id: s.id, title: s.title, links: flattenLinks(s.children).map(l => [l.label, l.path, l.icon, l.badge?.type ?? null]) }));
 
 describe('sectionsFromMeConfig', () => {
   it('renders exactly the built-in sidebar for the default config', () => {
     expect(strip(sectionsFromMeConfig(defaultConfig()))).toEqual(strip(SIDEBAR_SECTIONS));
-    expect(visibleTools({ ...owner, isPlatformAdmin: true }, defaultConfig()).map(t => t.path))
-      .toEqual(visibleTools({ ...owner, isPlatformAdmin: true }).map(t => t.path));
-    expect(simpleNavigation(owner, defaultConfig())).toEqual(simpleNavigation(owner));
   });
 
-  it('drops modules the server left out, and their nav entries', () => {
+  it('drops modules the server left out', () => {
     const config = without(defaultConfig(), ['reports', 'contracts', 'dashboard']);
-    const paths = visibleTools(owner, config).map(t => t.path);
+    const paths = sectionsFromMeConfig(config).flatMap(s => flattenLinks(s.children)).map(t => t.path);
     expect(paths).not.toContain('/reports');
     expect(paths).not.toContain('/contracts');
     expect(sectionsFromMeConfig(config).map(s => s.id)).not.toContain('overview');
-    const labels = simpleNavigation(owner, config).map(l => l.label);
-    expect(labels).not.toContain('Reports');
-    expect(labels).not.toContain('Home');
   });
 
-  it('does no client gating of server links, but keeps Platform Admin behind its own gate', () => {
-    const employee: AuthUser = { ...owner, role: 'EMPLOYEE', permissions: [] };
-    expect(visibleTools(employee, defaultConfig()).map(t => t.path)).toContain('/purchase-orders');
-    expect(visibleTools(employee, defaultConfig()).map(t => t.path)).not.toContain('/platform/subscriptions');
-    expect(visibleTools({ ...employee, isPlatformAdmin: true }, defaultConfig()).map(t => t.path)).toContain('/platform/subscriptions');
-    // Still shown, in its built-in section, when every module there is disabled.
+  it('keeps the client-only Platform Admin link, even when every module of its section is disabled', () => {
     const bare = without(defaultConfig(), ['stock-transfers', 'warehouse', 'reports', 'approvals', 'barcode-print']);
     expect(sectionsFromMeConfig(bare).at(-1)).toMatchObject({ id: 'operations' });
-    expect(visibleTools({ ...employee, isPlatformAdmin: true }, bare).map(t => t.path)).toContain('/platform/subscriptions');
+    expect(flattenLinks(sectionsFromMeConfig(bare).at(-1)!.children).map(t => t.path)).toContain('/platform/subscriptions');
   });
 
   it('uses server labels, keys and lock flags, and falls back to a known icon', () => {
@@ -104,7 +90,7 @@ describe('sectionsFromMeConfig', () => {
   it('ignores sections it does not know', () => {
     const config = defaultConfig();
     config.sidebar.push({ id: 'ghost', title: 'Ghost', children: [link('ghost', 'Ghost', '/ghost', 'dashboard')] });
-    expect(visibleTools(owner, config).map(t => t.path)).not.toContain('/ghost');
+    expect(sectionsFromMeConfig(config).flatMap(s => flattenLinks(s.children)).map(t => t.path)).not.toContain('/ghost');
   });
 
   it('applies the user sidebar preferences within each section', () => {

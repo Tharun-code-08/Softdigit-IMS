@@ -5,6 +5,7 @@ import { Bell, ChevronDown, Menu, Loader2 } from '@/components/ui/icons';
 import { ProfileMenuLinks } from '@/components/ProfileMenuLinks';
 import { AppShellControls } from '@/components/AppShellControls';
 import { ApplicationLauncher } from '@/components/ApplicationLauncher';
+import { ApprovalsInboxButton } from '@/components/ApprovalsInboxButton';
 import { ModuleNavigation } from '@/components/ModuleNavigation';
 import { Breadcrumbs } from '@/components/navigation/Breadcrumbs';
 import { useBreadcrumbs } from '@/hooks/use-breadcrumbs';
@@ -203,6 +204,8 @@ export function AppLayout({ children, active }: AppLayoutProps) {
 
             <div className="flex flex-1 items-center justify-end gap-2 sm:gap-3">
               <AppShellControls onOpenSpotlight={() => setSpotlightOpen(true)} />
+
+              <ApprovalsInboxButton />
 
               <button
                 type="button"

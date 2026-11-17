@@ -10,6 +10,9 @@ export type BooksStatus = 'NOT_SET_UP' | 'SETTING_UP' | 'ACTIVE' | undefined;
 
 type LinkState = 'show' | 'locked' | 'hide';
 
+/** Registry modules with `defaultEnabled: false`: hidden until `/me/config` says the tenant has them. */
+const OFF_BY_DEFAULT = new Set(['accounting']);
+
 /**
  * Whether one page shows for this user. With a `/me/config` response the server has
  * already applied business config, plan, role and permission to the link's module:
@@ -26,6 +29,8 @@ export function linkState(link: AppLink, user: AuthUser | null | undefined, conf
     if (mod.usable) return 'show';
     return mod.blockedBy === 'plan' ? 'locked' : 'hide';
   }
+  // No config yet: modules that are off unless a tenant switches them on stay hidden.
+  if (link.module && OFF_BY_DEFAULT.has(link.module)) return 'hide';
   if (link.permission && !hasPermission(user, link.permission)) return 'hide';
   return 'show';
 }
@@ -60,6 +65,46 @@ export function visibleApps(user: AuthUser | null | undefined, config?: MeConfig
     out.push({ ...app, sections, homePath: homeOf(sections) });
   }
   return out;
+}
+
+/**
+ * Tenant extension screens (#196) from `/me/config.sidebar`, added as an "Extensions"
+ * section of the app their sidebar section belongs to (accounting → Accounting, any
+ * other section → Inventory). The server has already filtered them by permission.
+ */
+export function withExtensions(apps: ResolvedApp[], config?: MeConfig | null): ResolvedApp[] {
+  if (!config) return apps;
+  const byApp = new Map<AppId, ResolvedLink[]>();
+  for (const section of config.sidebar ?? []) {
+    const app: AppId = section.id === 'accounting' ? 'accounting' : 'inventory';
+    for (const child of section.children) {
+      if (!String(child.key).startsWith('ext:')) continue;
+      const list = byApp.get(app) ?? [];
+      list.push({ id: String(child.key), label: child.label, hint: 'A screen your company added', path: child.path, app, sectionId: 'extensions', locked: Boolean(child.locked) });
+      byApp.set(app, list);
+    }
+  }
+  if (!byApp.size) return apps;
+  return apps.map((app) => {
+    const links = byApp.get(app.id);
+    return links ? { ...app, sections: [...app.sections, { id: 'extensions', title: 'Extensions', icon: 'settings' as const, links }] } : app;
+  });
+}
+
+/** The link a URL is on within one app: the longest matching path prefix among its links. */
+export function activeLinkIn(app: ResolvedApp | null, pathname: string): ResolvedLink | null {
+  if (!app) return null;
+  let best: ResolvedLink | null = null;
+  let bestLength = -1;
+  for (const link of app.sections.flatMap((s) => s.links)) {
+    for (const prefix of [link.path, ...(link.matches ?? [])]) {
+      if (startsAt(pathname, prefix) && prefix.length > bestLength) {
+        best = link;
+        bestLength = prefix.length;
+      }
+    }
+  }
+  return best;
 }
 
 const startsAt = (pathname: string, prefix: string) => pathname === prefix || pathname.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`);

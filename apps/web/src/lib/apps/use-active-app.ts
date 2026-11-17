@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useAccountingStatus } from '@/hooks/accounting/use-accounting-status';
 import { useMeConfig } from '@/hooks/use-me-config';
 import { useAuthStore } from '@/store/authStore';
-import { resolveActiveApp, visibleApps, appForPath, type BooksStatus } from './resolve';
+import { resolveActiveApp, visibleApps, appForPath, withExtensions, type BooksStatus } from './resolve';
 import type { AppId, ResolvedApp } from './types';
 
 /** sessionStorage key for the app last shown in this tab; only used by shared pages. */
@@ -32,7 +32,7 @@ export function useVisibleApps(): ResolvedApp[] {
   const accountingUsable = config ? Boolean(config.modules.accounting?.usable) : false;
   const { data: status } = useAccountingStatus(accountingUsable);
   const books: BooksStatus = accountingUsable ? status?.books : 'NOT_SET_UP';
-  return useMemo(() => visibleApps(user, config, books), [user, config, books]);
+  return useMemo(() => withExtensions(visibleApps(user, config, books), config), [user, config, books]);
 }
 
 /**
