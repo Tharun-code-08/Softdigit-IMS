@@ -284,6 +284,7 @@ export const APP_MANIFEST: AppManifest[] = [
         title: 'Security and health',
         icon: 'platformAdmin',
         links: [
+          { id: 'backups', label: 'Backups', hint: 'Scheduled and manual backups, and restore', path: '/settings?tab=backups', module: 'settings', keywords: ['backup', 'restore', 'schedule'] },
           { id: 'security-sessions', label: 'Sessions and security', hint: 'Two-step status and every signed-in device', path: '/settings/security', module: 'settings', permission: 'user:manage', keywords: ['sessions', 'mfa', 'two-step', 'devices', 'sign out'] },
         ],
       },

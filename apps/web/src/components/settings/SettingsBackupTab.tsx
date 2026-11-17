@@ -33,6 +33,7 @@ import { useSubscription } from '@/hooks/use-subscription';
 import { backupsAllowed } from '@/lib/plans';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { api } from '@/api/client';
+import { BackupScheduleCard } from './BackupScheduleCard';
 
 function formatDate(value: string | null | undefined) {
   if (!value) return 'Never';
@@ -279,6 +280,8 @@ export function SettingsBackupTab() {
           </CardContent>
         </Card>
       </div>
+
+      {statusQuery.data ? <BackupScheduleCard status={statusQuery.data} /> : null}
 
       <Card>
         <CardHeader className="pb-3">

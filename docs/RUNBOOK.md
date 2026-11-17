@@ -121,6 +121,33 @@ credentials, and that the database role can create and drop the dedicated
 explicit approval, capture a current backup, and follow
 [the backup and recovery guide](./BACKUP-RECOVERY-GUIDE.md).
 
+### Go-live backup checklist
+
+Two layers protect production data; check both before a tenant goes live and
+after any server change.
+
+- [ ] **Server timers** (`deploy/postgres/systemd`): the full backup, WAL sync,
+  verify and prune timers are enabled and have run recently.
+
+  ```bash
+  systemctl list-timers 'pg-*'
+  journalctl -u pg-backup-verify.service -n 20 --no-pager
+  ```
+
+- [ ] **Backup key ring:** `BACKUP_ENCRYPTION_KEYS` and
+  `BACKUP_ENCRYPTION_ACTIVE_KEY` are set. Since B1.3 the API refuses to start
+  in production without a usable key ring (unless `BACKUP_FEATURE_ENABLED=false`).
+  Keep a copy of the key ring outside the server: tenant backups cannot be
+  restored without it.
+- [ ] **Tenant scheduled backup:** in the app, Admin → Security and health →
+  Backups shows "Scheduled backups" set to daily or weekly, and the last
+  scheduled backup completed. An hourly job (`backup-schedule` queue,
+  `BACKUP_SCHEDULE_CRON`, off with `BACKUP_SCHEDULE_ENABLED=false`) starts each
+  company's backup when due. It keeps the newest N scheduled copies; backups
+  taken by hand are never pruned.
+- [ ] **Restore dry-run:** run "Dry run" on the newest backup from that page and
+  check the counts look right.
+
 ## Escalation evidence
 
 When escalating, include UTC time, the affected public URL, output from the

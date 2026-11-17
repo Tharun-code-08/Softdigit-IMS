@@ -120,4 +120,33 @@ export const envValidationSchema = Joi.object({
   GOOGLE_OAUTH_CLIENT_ID: Joi.string().trim().empty('').optional(),
   GOOGLE_OAUTH_CLIENT_SECRET: Joi.string().trim().empty('').optional(),
   GOOGLE_OAUTH_REDIRECT_URI: Joi.string().uri().optional(),
+  BACKUP_ENCRYPTION_KEYS: Joi.string().trim().empty('').optional(),
+  BACKUP_ENCRYPTION_ACTIVE_KEY: Joi.string().trim().empty('').optional(),
+}).custom((env: Record<string, unknown>) => {
+  const problem = backupKeyProblem(env);
+  if (problem) throw new Error(problem);
+  return env;
 });
+
+/**
+ * B1.3: production refuses to start without a usable backup key ring, because
+ * every tenant backup is encrypted with it (and scheduled backups would fail
+ * silently every night). Off only when BACKUP_FEATURE_ENABLED is false.
+ */
+export function backupKeyProblem(env: Record<string, unknown>): string | null {
+  if (env.NODE_ENV !== 'production' || env.BACKUP_FEATURE_ENABLED === false) return null;
+  const raw = typeof env.BACKUP_ENCRYPTION_KEYS === 'string' ? env.BACKUP_ENCRYPTION_KEYS : '';
+  const active = typeof env.BACKUP_ENCRYPTION_ACTIVE_KEY === 'string' ? env.BACKUP_ENCRYPTION_ACTIVE_KEY : '';
+  if (!raw || !active) return 'Production needs BACKUP_ENCRYPTION_KEYS and BACKUP_ENCRYPTION_ACTIVE_KEY (or BACKUP_FEATURE_ENABLED=false).';
+  let keys: unknown;
+  try {
+    keys = JSON.parse(raw);
+  } catch {
+    return 'BACKUP_ENCRYPTION_KEYS must be a JSON object of key id to base64 key.';
+  }
+  const key = keys && typeof keys === 'object' ? (keys as Record<string, unknown>)[active] : undefined;
+  if (typeof key !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(key)) {
+    return 'BACKUP_ENCRYPTION_ACTIVE_KEY must name a 256-bit base64 key in BACKUP_ENCRYPTION_KEYS.';
+  }
+  return null;
+}

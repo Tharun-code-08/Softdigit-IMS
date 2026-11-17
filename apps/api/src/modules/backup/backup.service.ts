@@ -33,6 +33,14 @@ import { TenantBackupService } from './tenant-backup.service';
 import { MailService } from '../../common/mail/mail.service';
 import { isEncryptedBackup } from './backup-crypto';
 import { TenantStorageService } from '../../common/observability/tenant-storage.service';
+import {
+  BACKUP_FREQUENCY_KEY,
+  BACKUP_KEEP_KEY,
+  backupDue,
+  backupScheduleFrom,
+  backupsToPrune,
+  type BackupSchedule,
+} from './backup-schedule';
 
 @Injectable()
 export class BackupService {
@@ -114,7 +122,24 @@ export class BackupService {
     const totalStorageBytes = aggregates._sum.fileSize ?? BigInt(0);
     let encryptionReady = false;
     try { this.tenantBackup.assertEncryptionReady(); encryptionReady = true; } catch { /* status only; no key material is exposed */ }
+    const [schedule, lastScheduled] = await Promise.all([
+      this.getSchedule(companyId),
+      this.prisma.backupJob.findFirst({
+        where: { companyId, createdById: null },
+        orderBy: { createdAt: 'desc' },
+        select: { status: true, createdAt: true, completedAt: true, errorMessage: true },
+      }),
+    ]);
     return {
+      schedule,
+      lastScheduled: lastScheduled
+        ? {
+            status: lastScheduled.status,
+            startedAt: lastScheduled.createdAt.toISOString(),
+            completedAt: lastScheduled.completedAt?.toISOString() ?? null,
+            errorMessage: lastScheduled.errorMessage,
+          }
+        : null,
       encryptionReady,
       googleDriveConfigured: this.googleDrive.isConfigured(),
       googleDriveConnected: Boolean(credential),
@@ -481,6 +506,113 @@ export class BackupService {
     const web = this.config.get<string>('PUBLIC_WEB_URL') ?? this.config.get<string>('WEB_ORIGIN') ?? '';
     const base = web.split(',')[0]?.trim() || 'http://localhost:5173';
     return `${base.replace(/\/$/, '')}/settings?tab=backups&drive=connected`;
+  }
+
+  // ---- Scheduled backups (B1.3) ----
+
+  async getSchedule(companyId: string): Promise<BackupSchedule> {
+    const rows = await this.prisma.companySetting.findMany({
+      where: { companyId, key: { in: [BACKUP_FREQUENCY_KEY, BACKUP_KEEP_KEY] } },
+      select: { key: true, value: true },
+    });
+    return backupScheduleFrom(rows);
+  }
+
+  async updateSchedule(user: RequestUser, schedule: BackupSchedule): Promise<BackupSchedule> {
+    const companyId = await this.assertBackupAccess(user);
+    if (schedule.frequency !== 'off') {
+      try {
+        this.tenantBackup.assertEncryptionReady();
+      } catch {
+        throw new BadRequestException('Backup encryption keys are not configured correctly, so backups cannot be scheduled');
+      }
+    }
+    const before = await this.getSchedule(companyId);
+    for (const [key, value] of [
+      [BACKUP_FREQUENCY_KEY, schedule.frequency],
+      [BACKUP_KEEP_KEY, String(schedule.keep)],
+    ] as const) {
+      await this.prisma.companySetting.upsert({
+        where: { companyId_key: { companyId, key } },
+        create: { companyId, key, value },
+        update: { value },
+      });
+    }
+    await this.audit.logRequired({
+      companyId,
+      userId: user.id,
+      action: AuditAction.UPDATE,
+      entityType: 'TENANT_BACKUP_SCHEDULE',
+      entityId: companyId,
+      oldValues: before,
+      newValues: schedule,
+    });
+    return this.getSchedule(companyId);
+  }
+
+  /**
+   * Starts this company's scheduled backup when one is due (run as the company by
+   * the hourly sweep). Returns the job id, or null when nothing was started.
+   */
+  async startScheduledBackupIfDue(companyId: string, now = new Date()): Promise<string | null> {
+    if (!this.featureEnabled()) return null;
+    const schedule = await this.getSchedule(companyId);
+    if (schedule.frequency === 'off') return null;
+    const last = await this.prisma.backupJob.findFirst({
+      where: { companyId, createdById: null },
+      orderBy: { createdAt: 'desc' },
+      select: { status: true, createdAt: true },
+    });
+    if (last && (last.status === BackupJobStatus.PENDING || last.status === BackupJobStatus.RUNNING)) return null;
+    if (!backupDue(schedule.frequency, last?.createdAt ?? null, now)) return null;
+    try {
+      await this.subscriptions.assertFeature(companyId, 'backups');
+      this.tenantBackup.assertEncryptionReady();
+    } catch (err) {
+      this.logger.warn(`Scheduled backup skipped for company ${companyId}: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    }
+    const job = await this.prisma.backupJob.create({
+      data: { companyId, provider: BackupProvider.MANUAL, status: BackupJobStatus.PENDING, createdById: null },
+    });
+    await this.audit.logRequired({ companyId, userId: null, action: AuditAction.CREATE, entityType: 'TENANT_BACKUP_REQUEST', entityId: job.id, newValues: { provider: BackupProvider.MANUAL, scheduled: schedule.frequency } });
+    await this.backupQueue.add('tenant-backup', { backupJobId: job.id }, { jobId: job.id, attempts: 3, backoff: { type: 'exponential', delay: 5000 } });
+    return job.id;
+  }
+
+  /**
+   * Keeps the newest `keep` scheduled backups and deletes older ones (file and row).
+   * Backups taken by hand, and any a restore was prepared from, are never deleted.
+   */
+  async pruneScheduledBackups(companyId: string): Promise<number> {
+    const { keep } = await this.getSchedule(companyId);
+    const scheduled = await this.prisma.backupArtifact.findMany({
+      where: { companyId, backupJob: { createdById: null }, restoreJobs: { none: {} } },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, storagePath: true, fileName: true },
+    });
+    let removed = 0;
+    for (const artifact of backupsToPrune(scheduled, keep)) {
+      const unlink = async () => {
+        try {
+          await fs.unlink(artifact.storagePath);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        }
+      };
+      try {
+        if (this.storageAccounting) {
+          await this.storageAccounting.remove(companyId, TenantStorageService.localKind('backups', this.backupDir()), `tenant-${companyId}/${artifact.fileName}`, unlink);
+        } else {
+          await unlink();
+        }
+        await this.prisma.backupArtifact.delete({ where: { id: artifact.id } });
+        removed++;
+      } catch (err) {
+        this.logger.warn(`Could not delete old scheduled backup ${artifact.id}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return removed;
   }
 
   async recordBackupOutcome(companyId: string, userId: string | null, jobId: string, outcome: 'completed' | 'failed') {
