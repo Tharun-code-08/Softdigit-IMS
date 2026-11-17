@@ -81,6 +81,7 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/statements': { page: 'Account Statements', module: 'Sales & Finance' },
   '/accounting': { page: 'Accounting', module: 'Accounting' },
   '/accounting/setup': { page: 'Books setup', module: 'Accounting' },
+  '/accounting/gst/einvoicing': { page: 'E-invoicing', module: 'Compliance' },
   '/accounting/chart': { page: 'Chart of Accounts', module: 'Accounting' },
   '/accounting/fiscal-years': { page: 'Fiscal Years', module: 'Accounting' },
   '/accounting/journals': { page: 'Journal Entries', module: 'Accounting' },

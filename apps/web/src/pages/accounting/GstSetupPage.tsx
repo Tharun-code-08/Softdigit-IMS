@@ -27,7 +27,6 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { EinvoicingSection } from './EinvoicingSection';
 import { selectClass } from './StatementTable';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -66,7 +65,15 @@ export function GstSetupPage() {
       ) : (
         <>
           <Registrations data={data} canEdit={canEdit} />
-          <EinvoicingSection canEdit={canEdit} />
+          <section className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4" aria-label="E-invoicing">
+            <div className="min-w-0 flex-1">
+              <h2 className="font-semibold">E-invoicing</h2>
+              <p className="text-sm text-muted-foreground">GST portal credentials, e-invoicing for each GSTIN, and every e-invoice with its IRN.</p>
+            </div>
+            <Button variant="outline" asChild>
+              <Link to="/accounting/gst/einvoicing">Open e-invoicing</Link>
+            </Button>
+          </section>
           <Rates data={data} canEdit={canEdit} />
           <HsnCodes data={data} canEdit={canEdit} />
           <TemplatesAndRules data={data} canEdit={canEdit} />

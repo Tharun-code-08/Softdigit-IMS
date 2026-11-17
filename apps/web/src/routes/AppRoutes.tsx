@@ -33,6 +33,7 @@ const PurchaseOrdersPage = lazyPage(() => import('@/pages/PurchaseOrdersPage'), 
 const ReportsPage = lazyPage(() => import('@/pages/ReportsPage'), 'ReportsPage');
 const AccountingWorkspacePage = lazyPage(() => import('@/pages/accounting/AccountingWorkspacePage'), 'AccountingWorkspacePage');
 const AccountingSetupPage = lazyPage(() => import('@/pages/accounting/AccountingSetupPage'), 'AccountingSetupPage');
+const EinvoicingPage = lazyPage(() => import('@/pages/accounting/EinvoicingPage'), 'EinvoicingPage');
 const ChartOfAccountsPage = lazyPage(() => import('@/pages/accounting/ChartOfAccountsPage'), 'ChartOfAccountsPage');
 const FiscalYearsPage = lazyPage(() => import('@/pages/accounting/FiscalYearsPage'), 'FiscalYearsPage');
 const JournalEntriesPage = lazyPage(() => import('@/pages/accounting/JournalEntriesPage'), 'JournalEntriesPage');
@@ -590,6 +591,7 @@ export function AppRoutes() {
           <Route path="/accounting/collections" element={<AccountingPage subscription={subscription}><CollectionsPage /></AccountingPage>} />
           <Route path="/accounting/payment-orders" element={<AccountingPage subscription={subscription}><PaymentOrdersPage /></AccountingPage>} />
           <Route path="/accounting/gst" element={<AccountingPage subscription={subscription}><GstSetupPage /></AccountingPage>} />
+          <Route path="/accounting/gst/einvoicing" element={<AccountingPage subscription={subscription}><EinvoicingPage /></AccountingPage>} />
           <Route path="/accounting/banking" element={<AccountingPage subscription={subscription}><BankAccountsPage /></AccountingPage>} />
           <Route path="/accounting/banking/reconcile" element={<AccountingPage subscription={subscription}><BankReconciliationPage /></AccountingPage>} />
           <Route path="/accounting/banking/rules" element={<AccountingPage subscription={subscription}><BankRulesPage /></AccountingPage>} />

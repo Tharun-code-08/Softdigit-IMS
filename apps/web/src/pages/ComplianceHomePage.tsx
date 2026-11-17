@@ -6,11 +6,12 @@ import { PageHeader } from '@/components/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { CheckCircle2, AlertCircle } from '@/components/ui/icons';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { ComplianceSummaryCards } from './compliance/ComplianceSummaryCards';
 
 /**
- * Compliance home (B1.1): the company's tax identity (GSTIN, PAN, legal name,
- * address and state) and where to fix what is missing. The fuller workspace comes
- * with apps plan S7.
+ * Compliance home: e-way bills in force or expiring, this month's GST returns and
+ * e-invoices waiting for an IRN (apps plan S7), and the company's tax identity with
+ * where to fix what is missing (B1.1).
  */
 
 export type TaxIdentityItem = { key: 'gstin' | 'pan' | 'legal_name' | 'address'; ok: boolean; title: string; detail: string };
@@ -43,6 +44,7 @@ export function ComplianceHomePage() {
           </CardContent>
         </Card>
       ) : null}
+      <ComplianceSummaryCards />
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Company tax identity</CardTitle>
