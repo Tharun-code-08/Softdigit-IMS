@@ -81,6 +81,7 @@ import { SubscriptionWriteGuard } from './modules/billing/guards/subscription-wr
 import { PlanFeatureGuard } from './modules/billing/guards/plan-feature.guard';
 import { PostalCodesModule } from './modules/postal-codes/postal-codes.module';
 import { BackupModule } from './modules/backup/backup.module';
+import { JobHealthModule } from './modules/job-health/job-health.module';
 import { WarehouseModule } from './modules/warehouse/warehouse.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { AgentPlatformModule } from './modules/agent-platform/agent-platform.module';
@@ -240,6 +241,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     EwayBillsModule,
     HealthModule,
     BackupModule,
+    JobHealthModule,
     WarehouseModule,
     DocumentsModule,
     AgentPlatformModule,
