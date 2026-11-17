@@ -491,4 +491,63 @@ describe('SignupService staged signup flow', () => {
       }),
     );
   });
+
+  // Platform admin status follows the account's email (PLATFORM_ADMIN_EMAILS), so
+  // self-signup must prove control of the inbox before any account exists (#172, item 3).
+  describe('inbox proof', () => {
+    const service = (prisma: ReturnType<typeof makePrisma>, auth = makeAuth()) =>
+      new SignupService(
+        prisma as never,
+        makeConfig({ PLATFORM_ADMIN_EMAILS: 'admin@softdigit.example' }),
+        makeMail() as never,
+        auth as never,
+        makeRazorpay() as never,
+        makeLifecycle() as never,
+        { isConfigured: () => false, sendTemplate: jest.fn() } as never,
+      );
+    const pending = (payload: Record<string, unknown>) => ({
+      id: 'pending-admin',
+      email: 'admin@softdigit.example',
+      payload: { companyName: 'Acme Retail', adminName: 'Asha', passwordHash: 'hash:SecurePass123!', plan: 'trial', billing: 'monthly', ...payload },
+      otpHash: 'hash:654321',
+      sessionTokenHash: 'hash:token',
+      totpSecretEncrypted: null,
+      attemptCount: 0,
+      expiresAt: new Date('2099-05-25T11:00:00.000Z'),
+      consumedAt: null,
+      createdAt: new Date('2099-05-25T10:00:00.000Z'),
+    });
+
+    it('refuses a wrong email code, counts the attempt and stages nothing', async () => {
+      const prisma = makePrisma();
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.signupVerification.findFirst.mockResolvedValue(pending({}));
+
+      await expect(
+        service(prisma).verifySignup({ email: 'admin@softdigit.example', otp: '000000' }, {}),
+      ).rejects.toThrow('Invalid or expired');
+
+      expect(prisma.signupVerification.update).toHaveBeenCalledTimes(1);
+      expect(prisma.signupVerification.update).toHaveBeenCalledWith({
+        where: { id: 'pending-admin' },
+        data: { attemptCount: { increment: 1 } },
+      });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('refuses to finish a signup whose email was never verified, creating no account', async () => {
+      const prisma = makePrisma();
+      const auth = makeAuth();
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.signupVerification.findFirst.mockResolvedValue(pending({}));
+
+      await expect(
+        service(prisma, auth).finalizeSignup({ token: 'signup-token', skipMfa: true }, {}),
+      ).rejects.toThrow('Email verification is incomplete');
+
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(prisma.__tx.user.create).not.toHaveBeenCalled();
+      expect(auth.issueSessionForUser).not.toHaveBeenCalled();
+    });
+  });
 });

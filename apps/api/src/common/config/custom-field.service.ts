@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { CustomFieldDefinition, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { customFieldPiiIssues } from './config-pii';
 import { ConfigValidationException } from './config-snapshot';
 import {
   CUSTOM_FIELD_TABLES,
@@ -63,6 +64,7 @@ export class CustomFieldService {
   async create(companyId: string, body: unknown): Promise<CustomFieldDefinition> {
     const input = parsed(createCustomFieldSchema.safeParse(body));
     this.assertValid(input);
+    this.assertNoPersonalData(input);
     await this.assertRoomInModule(companyId, input.moduleKey);
     try {
       return await this.prisma.customFieldDefinition.create({
@@ -106,6 +108,8 @@ export class CustomFieldService {
       }
     }
     const { requiredRollout, ...changes } = parsed(updateCustomFieldSchema.safeParse(body));
+    // Only what this call writes, so a field saved before the check can still be edited otherwise.
+    this.assertNoPersonalData(changes);
 
     if (changes.required === true && !existing.required && !requiredRollout) {
       throw new ConfigValidationException([
@@ -190,6 +194,11 @@ export class CustomFieldService {
 
   private assertValid(field: Parameters<typeof customFieldIssues>[0]): void {
     const issues = customFieldIssues(field);
+    if (issues.length) throw new ConfigValidationException(issues);
+  }
+
+  private assertNoPersonalData(field: Parameters<typeof customFieldPiiIssues>[0]): void {
+    const issues = customFieldPiiIssues(field, '');
     if (issues.length) throw new ConfigValidationException(issues);
   }
 

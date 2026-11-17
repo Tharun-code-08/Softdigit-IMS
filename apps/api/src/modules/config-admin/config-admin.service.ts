@@ -5,7 +5,8 @@ import { ConfigDraftService, DraftRevisionConflictException } from '../../common
 import { ConfigPublishService } from '../../common/config/config-publish.service';
 import { ConfigResolverService } from '../../common/config/config-resolver.service';
 import { checkSnapshot, readSnapshot } from '../../common/config/config-compatibility';
-import { ConfigIncompatibleException } from '../../common/config/config-snapshot';
+import { configPiiIssues, customFieldPiiIssues } from '../../common/config/config-pii';
+import { ConfigIncompatibleException, ConfigValidationException } from '../../common/config/config-snapshot';
 import { SnapshotIncompatibleError, schemaProblem } from '../../common/config/snapshot-migrations';
 import { BUSINESS_TEMPLATES, exportFromSnapshot, parseConfigExport, templateImport } from '../../common/config/config-transfer';
 import { z } from 'zod';
@@ -246,6 +247,11 @@ export class ConfigAdminService {
     const template = 'templateKey' in request ? BUSINESS_TEMPLATES.find((t) => t.key === request.templateKey) : undefined;
     if ('templateKey' in request && !template) throw new NotFoundException(`Template "${request.templateKey}" not found`);
     const draft = template ? templateImport(template) : parseConfigExport('file' in request ? request.file : undefined);
+    const personalData = [
+      ...draft.modules.flatMap((row) => configPiiIssues(row.config, `modules.${row.moduleKey}.config`)),
+      ...draft.customFields.flatMap((field) => customFieldPiiIssues(field, `customFields.${field.moduleKey}.${field.fieldKey}`)),
+    ];
+    if (personalData.length) throw new ConfigValidationException(personalData);
 
     return this.inTenant(companyId, async (company) => {
       const preview = await this.publisher.importDrafts({ companyId, draft, actorId: actor.id });
