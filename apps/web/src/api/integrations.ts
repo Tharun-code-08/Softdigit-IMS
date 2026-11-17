@@ -37,7 +37,10 @@ export type ConnectionTest = { ok: boolean; status: number | null; latencyMs: nu
 
 export type Secret = { name: string; version: number; lastUsedAt: string | null; createdAt: string; updatedAt: string };
 
-export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order';
+export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order' | 'payment' | 'settlement';
+
+/** Syncs that read the other system instead of sending our changes: they have nothing to send again. */
+export const INBOUND_SYNC_ENTITIES: readonly SyncEntity[] = ['order', 'payment', 'settlement'];
 
 export type Sync = {
   id: string;
@@ -90,7 +93,11 @@ export const SYNC_ENTITIES: Record<ConnectionKind, { value: SyncEntity; label: s
     { value: 'invoice', label: 'Invoices out, as orders' },
   ],
   ZOHO_BOOKS: [{ value: 'invoice', label: 'Invoices out, as invoices' }],
-  RAZORPAY: [{ value: 'invoice', label: 'Invoices out, as payment links' }],
+  RAZORPAY: [
+    { value: 'invoice', label: 'Invoices out, as payment links' },
+    { value: 'payment', label: 'Payments in, as receipts' },
+    { value: 'settlement', label: 'Statement in, to its clearing bank account' },
+  ],
   // A mail server takes no syncs: a workflow's email step uses it.
   SMTP: [],
 };
@@ -140,7 +147,11 @@ export const integrationKeys = {
   executions: ['integrations', 'executions'] as const,
   locations: (connection: string) => ['integrations', 'locations', connection] as const,
   zohoTaxes: (connection: string) => ['integrations', 'zoho-taxes', connection] as const,
+  bankAccounts: ['integrations', 'bank-accounts'] as const,
 };
+
+/** A company bank account, as a settlement sync offers it for its clearing account. */
+export type SyncBankAccount = { id: string; bankName: string; accountNumber: string; isActive: boolean };
 
 const data = <T>(res: { data?: { data?: T } & T }) => (res.data?.data ?? res.data) as T;
 const name = (n: string) => encodeURIComponent(n);
@@ -154,6 +165,8 @@ export const integrationsApi = {
   },
   locations: async (connectionName: string) => data<{ id: string; name: string }[]>(await api.get(`/integrations/connections/${name(connectionName)}/locations`)),
   zohoTaxes: async (connectionName: string) => data<ZohoTax[]>(await api.get(`/integrations/connections/${name(connectionName)}/zoho-taxes`)),
+  /** The company's bank accounts, for a settlement sync's clearing account. */
+  bankAccounts: async () => data<SyncBankAccount[]>(await api.get('/accounting/bank-accounts')),
   zohoGrant: async (connectionName: string, code: string) => data<{ secret: string; version: number }>(await api.post(`/integrations/connections/${name(connectionName)}/zoho-grant`, { code })),
 
   secrets: async () => data<Secret[]>(await api.get('/integrations/secrets')),
