@@ -286,6 +286,7 @@ export const APP_MANIFEST: AppManifest[] = [
         links: [
           { id: 'backups', label: 'Backups', hint: 'Scheduled and manual backups, and restore', path: '/settings?tab=backups', module: 'settings', keywords: ['backup', 'restore', 'schedule'] },
           { id: 'audit-log', label: 'Audit log', hint: 'Who changed what and when; CSV export', path: '/settings/audit', module: 'settings', permission: 'audit_log:read', keywords: ['audit', 'history', 'edit trail', 'changes'] },
+          { id: 'email-log', label: 'Email log', hint: 'Emails sent, failures, and a test email', path: '/settings/email-log', module: 'settings', keywords: ['email', 'mail', 'smtp', 'delivery', 'test email'] },
           { id: 'security-sessions', label: 'Sessions and security', hint: 'Two-step status and every signed-in device', path: '/settings/security', module: 'settings', permission: 'user:manage', keywords: ['sessions', 'mfa', 'two-step', 'devices', 'sign out'] },
         ],
       },
