@@ -57,6 +57,10 @@ export const SYSTEM_PERMISSIONS = [
   'settings:write',
   'roles:manage',
   'security:manage',
+  // Billing without shop:write (apps plan S9, D4): invoices, credit notes, receipts,
+  // supplier bills and payments. E-way bills are transport, so they have their own.
+  'billing:write',
+  'eway_bill:write',
 ] as const;
 
 /**

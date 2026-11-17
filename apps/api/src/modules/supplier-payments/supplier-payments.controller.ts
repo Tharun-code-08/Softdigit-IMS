@@ -8,6 +8,7 @@ import { ListSupplierPaymentsDto } from './dto/list-supplier-payments.dto';
 import { ReverseSupplierPaymentDto } from './dto/reverse-supplier-payment.dto';
 import { SupplierPaymentsService } from './supplier-payments.service';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 
 @ApiTags('supplier-payments')
 @ApiBearerAuth()
@@ -23,7 +24,7 @@ export class SupplierPaymentsController {
     return this.supplierPayments.list(user, query);
   }
 
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'billing:write')
   @Post()
   @ApiOperation({ summary: 'Record a payment against a supplier bill (idempotent)' })
   @ApiHeader({
@@ -52,7 +53,7 @@ export class SupplierPaymentsController {
     });
   }
 
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'billing:write')
   @Post(':id/reverse')
   @ApiOperation({ summary: 'Reverse a supplier payment and restore bill balance' })
   @ApiResponse({ status: 409, description: 'Concurrent bill update; retry reversal.' })
@@ -64,7 +65,7 @@ export class SupplierPaymentsController {
     return this.supplierPayments.reverse(user, id, dto);
   }
 
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'billing:write')
   @Post(':id/send')
   @ApiOperation({ summary: 'Email supplier payment to supplier (with PDF attachment)' })
   send(

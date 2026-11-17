@@ -8,6 +8,7 @@ import { ListSupplierBillsDto } from './dto/list-supplier-bills.dto';
 import { VoidSupplierBillDto } from './dto/void-supplier-bill.dto';
 import { SupplierBillsService } from './supplier-bills.service';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 
 @ApiTags('supplier-bills')
 @ApiBearerAuth()
@@ -23,7 +24,7 @@ export class SupplierBillsController {
     return this.supplierBills.list(user, query);
   }
 
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'billing:write')
   @Post()
   @ApiOperation({ summary: 'Create a supplier bill without a goods receipt (services, expenses, assets), with input GST' })
   @ApiResponse({ status: 409, description: "The supplier's invoice number is already recorded." })
@@ -43,7 +44,7 @@ export class SupplierBillsController {
     return this.supplierBills.previewFromGoodsReceipt(user, grId, dto);
   }
 
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'billing:write')
   @Post('from-gr/:grId')
   @ApiOperation({ summary: "Create a supplier bill from a posted goods receipt, optionally at the supplier's own prices, with input GST" })
   @ApiResponse({ status: 409, description: "Goods receipt has already been billed, or the supplier's invoice number is already recorded." })
@@ -62,7 +63,7 @@ export class SupplierBillsController {
     return this.supplierBills.get(user, id);
   }
 
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'billing:write')
   @Post(':id/void')
   @ApiOperation({ summary: 'Void an unpaid issued supplier bill' })
   @ApiResponse({ status: 400, description: 'Bill has payments or is not in ISSUED status.' })
@@ -74,7 +75,7 @@ export class SupplierBillsController {
     return this.supplierBills.voidBill(user, id, dto);
   }
 
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'billing:write')
   @Post(':id/send')
   @ApiOperation({ summary: 'Email supplier bill to supplier (with PDF attachment)' })
   send(

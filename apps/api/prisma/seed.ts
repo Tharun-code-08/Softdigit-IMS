@@ -26,6 +26,13 @@ const ACCOUNTING_PERMISSIONS = [
 /** Admin, split into narrow permissions (apps plan S8b): OWNER and ADMIN only. */
 const ADMIN_AREA_PERMISSIONS = ['settings:read', 'settings:write', 'roles:manage', 'security:manage'];
 
+/**
+ * Billing documents without shop:write (apps plan S9, D4), and e-way bills (a
+ * transport task) on their own. Accountants get both; dispatch roles get e-way bills.
+ */
+const BILLING_WRITE = 'billing:write';
+const EWAY_BILL_WRITE = 'eway_bill:write';
+
 const ALL_PERMISSIONS = [
   'user:manage',
   'shop:read',
@@ -69,6 +76,9 @@ const ALL_PERMISSIONS = [
   'data_import:rollback',
   ...ACCOUNTING_PERMISSIONS,
   ...ADMIN_AREA_PERMISSIONS,
+  // Written out (not BILLING_WRITE / EWAY_BILL_WRITE) so permission-catalog.spec reads them.
+  'billing:write',
+  'eway_bill:write',
 ];
 
 const OWNER_PERMISSIONS = [...ALL_PERMISSIONS];
@@ -79,6 +89,7 @@ const INVENTORY_MANAGER_PERMISSIONS = ALL_PERMISSIONS.filter(
   (p) =>
     !ACCOUNTING_PERMISSIONS.includes(p) &&
     !ADMIN_AREA_PERMISSIONS.includes(p) &&
+    p !== BILLING_WRITE &&
     p !== 'user:manage' &&
     p !== 'billing:manage' &&
     p !== 'purchase_order:approve' &&
@@ -108,6 +119,7 @@ const WAREHOUSE_STAFF_PERMISSIONS = [
   'damage:read',
   'damage:create',
   'report:view',
+  EWAY_BILL_WRITE,
 ];
 
 const VIEWER_PERMISSIONS = [
@@ -156,6 +168,7 @@ const SALES_PERMISSIONS = [
   'goods_issue:read',
   'goods_issue:create',
   'report:view',
+  EWAY_BILL_WRITE,
 ];
 
 const EMPLOYEE_PERMISSIONS = ['shop:read', 'company:read', 'product:read'];
@@ -163,6 +176,8 @@ const EMPLOYEE_PERMISSIONS = ['shop:read', 'company:read', 'product:read'];
 /** Company-wide finance role: the books plus read access to the documents they come from. */
 const ACCOUNTANT_PERMISSIONS = [
   ...ACCOUNTING_PERMISSIONS,
+  BILLING_WRITE,
+  EWAY_BILL_WRITE,
   'shop:read',
   'company:read',
   'contract:read',
