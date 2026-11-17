@@ -24,6 +24,14 @@ export function mfaRequiredFor(role: RoleName, raw?: string): boolean {
   return mfaRequiredRoles(raw).has(role);
 }
 
+/**
+ * Roles we recommend two-step verification to, whatever MFA_REQUIRED_ROLES enforces
+ * (Google sign-ins do not force it, so these users see a reminder instead).
+ */
+export function mfaRecommendedFor(role: RoleName): boolean {
+  return DEFAULT_MFA_REQUIRED_ROLES.includes(role);
+}
+
 type StageUser = {
   role: { name: RoleName } | RoleName;
   mfaEnabled: boolean;

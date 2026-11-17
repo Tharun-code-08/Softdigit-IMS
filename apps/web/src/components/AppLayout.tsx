@@ -28,6 +28,7 @@ import { notificationVisual, timeAgo } from '@/lib/notification-presentation';
 import { AppFooter } from '@/components/AppFooter';
 import { OrganisationIdBadge } from '@/components/OrganisationIdBadge';
 import { TrialUpgradeBanner } from '@/components/TrialUpgradeBanner';
+import { AccountSecurityBanner } from '@/components/AccountSecurityBanner';
 import { useSubscription } from '@/hooks/use-subscription';
 import { resolvePageTitle } from '@/lib/page-titles';
 import { PageTransition, RouteProgressBar } from '@/components/motion';
@@ -362,6 +363,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
           <div className="mx-auto w-full max-w-[1400px] flex-1">
             {supportSession && <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-amber-400/70 bg-amber-950/30 px-3 py-2 text-sm text-amber-950 dark:text-amber-100"><span><strong>Limited support access is active.</strong> {supportSession.tenantName && `Tenant: ${supportSession.tenantName}. `}{supportSession.operatorName && `Operator: ${supportSession.operatorName}. `}{supportSession.purpose && `Purpose: ${supportSession.purpose}. `}{supportSession.permissions?.length ? `Scope: ${supportSession.permissions.join(', ')}. ` : ''}{supportSession.expiresAt && `Expires: ${new Date(supportSession.expiresAt).toLocaleString()}. `}Every request is tenant-scoped and audited.</span><button type="button" className="font-medium underline" onClick={() => { clearActiveSupportSessionId(); setSupportSession(null); }}>End local session</button></div>}
             <TrialUpgradeBanner subscription={subscription} />
+            <AccountSecurityBanner />
             <PageTransition routeKey={location.pathname}>{children}</PageTransition>
           </div>
           <AppFooter />

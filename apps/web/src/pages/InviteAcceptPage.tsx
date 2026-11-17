@@ -11,6 +11,7 @@ import { portalGet, portalPost } from '@/lib/portal-api';
 import { initializeSessionFromAuthResponse } from '@/lib/session';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { TurnstileField } from '@/components/TurnstileField';
+import { GoogleSignIn } from '@/components/auth/GoogleSignIn';
 import { passwordProblem, PASSWORD_RULE } from '@/lib/password-policy';
 
 type InvitePreview = {
@@ -38,6 +39,7 @@ export function InviteAcceptPage() {
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [isSubmitting, setSubmitting] = useState(false);
   const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim();
+  const [passwordOpen, setPasswordOpen] = useState(false);
 
   useEffect(() => {
     if (!token) {
@@ -113,7 +115,7 @@ export function InviteAcceptPage() {
             )}
 
             {state === 'ready' && preview && (
-              <form className="space-y-4" onSubmit={handleSubmit}>
+              <div className="space-y-4">
                 <div className="rounded-md bg-muted p-3 text-sm text-foreground">
                   <p className="font-medium">{preview.companyName ?? 'SoftdigitIMS'}</p>
                   <p className="mt-1">Role: {preview.roleName}</p>
@@ -121,6 +123,20 @@ export function InviteAcceptPage() {
                   <p>Email: {preview.email}</p>
                   {preview.inviterName && <p>Invited by: {preview.inviterName}</p>}
                 </div>
+                {/* Google first: the Google account must use the invited email. You join with the
+                    invitation's role and skip plans entirely. */}
+                <p className="text-sm">Continue with the Google account for <strong>{preview.email}</strong>.</p>
+                <GoogleSignIn
+                  mode="signup"
+                  start={{ purpose: 'invite', inviteToken: token }}
+                  onMfa={(challenge) => nav('/login', { replace: true, state: { mfaChallenge: challenge } })}
+                  destination={() => '/products'}
+                />
+                {!passwordOpen ? (
+                  <button type="button" className="w-full text-center text-sm font-medium text-primary hover:underline" onClick={() => setPasswordOpen(true)}>Set a password instead</button>
+                ) : (
+              <form className="space-y-4" onSubmit={handleSubmit}>
+                <div className="flex items-center gap-3 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border" />or with a password<span className="h-px flex-1 bg-border" /></div>
 
                 <div className="space-y-2">
                   <Label htmlFor="invite-name">Name</Label>
@@ -158,10 +174,12 @@ export function InviteAcceptPage() {
                 <Button type="submit" className="w-full" disabled={isSubmitting}>
                   {isSubmitting ? 'Creating account…' : 'Accept and continue'}
                 </Button>
+              </form>
+                )}
                 <p className="text-xs text-muted-foreground text-center">
                   Already have an account? <Link to="/login" className="text-primary">Sign in</Link>
                 </p>
-              </form>
+              </div>
             )}
           </CardContent>
         </Card></AuthLayout>;

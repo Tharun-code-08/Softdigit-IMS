@@ -66,7 +66,7 @@ export class GoogleOnboardingController {
     try {
       const session = this.session(req);
       const before = await this.onboarding.intent(session);
-      if (before.purpose === 'LINK') destination = appUrl + '/settings?section=security';
+      if (before.purpose === 'LINK') destination = appUrl + '/settings?tab=profile';
       const next = await this.onboarding.callback(session, state, code, error);
       if (next === 'linked') {
         res.clearCookie(COOKIE, { ...this.cookieOptions(), maxAge: undefined });

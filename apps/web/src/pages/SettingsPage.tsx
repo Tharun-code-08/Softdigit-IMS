@@ -84,6 +84,7 @@ import { useAuthStore } from '@/store/authStore';
 import { AppLayout } from '@/components/AppLayout';
 import { CookiePreferencesTab } from '@/components/settings/CookiePreferencesTab';
 import { SettingsMfaCard } from '@/components/settings/SettingsMfaCard';
+import { SettingsGoogleCard } from '@/components/settings/SettingsGoogleCard';
 import { SettingsRolesTab } from '@/components/settings/SettingsRolesTab';
 import { SettingsBackupTab } from '@/components/settings/SettingsBackupTab';
 import { SettingsWhatsAppTab } from '@/components/settings/SettingsWhatsAppTab';
@@ -491,6 +492,7 @@ function ProfileTab() {
       </Card>
 
       <SettingsMfaCard />
+      <SettingsGoogleCard />
     </div>
   );
 }

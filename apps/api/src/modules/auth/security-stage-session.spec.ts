@@ -151,3 +151,29 @@ describe('Google sign-in sessions', () => {
     expect(prisma.user.update).toHaveBeenCalledTimes(updates);
   });
 });
+
+describe('account security prompts', () => {
+  const previous = process.env.MFA_REQUIRED_ROLES;
+  afterAll(() => {
+    if (previous === undefined) delete process.env.MFA_REQUIRED_ROLES;
+    else process.env.MFA_REQUIRED_ROLES = previous;
+  });
+  function service(role: string, mfaEnabled: boolean, google: { verifiedEmail: string } | null) {
+    const prisma = {
+      user: { findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'u1', mfaEnabled, role: { name: role } }) },
+      oAuthAccount: { findUnique: jest.fn().mockResolvedValue(google) },
+    };
+    return new AuthService(prisma as never, {} as never, config, {} as never, {} as never);
+  }
+
+  it('recommends 2FA to owners even where enforcement is turned off, and reports Google', async () => {
+    process.env.MFA_REQUIRED_ROLES = '';
+    await expect(service('OWNER', false, { verifiedEmail: 'o@example.com' }).accountSecurity('u1'))
+      .resolves.toEqual({ mfaEnabled: false, mfaRecommended: true, googleConnected: true, googleEmail: 'o@example.com' });
+  });
+
+  it('does not nag staff roles, and reports no Google account', async () => {
+    await expect(service('SALES', false, null).accountSecurity('u1'))
+      .resolves.toEqual({ mfaEnabled: false, mfaRecommended: false, googleConnected: false, googleEmail: null });
+  });
+});

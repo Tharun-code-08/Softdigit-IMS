@@ -10,7 +10,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
 import { AuditAction, OnboardingStage, RoleName } from '@prisma/client';
-import { mfaRequiredFor, securityStageUpdateFor, type SignInMethod } from '../../common/auth/onboarding-stage';
+import { mfaRecommendedFor, mfaRequiredFor, securityStageUpdateFor, type SignInMethod } from '../../common/auth/onboarding-stage';
 import {
   IDLE_TIMEOUT_KEY,
   MAX_SESSIONS_KEY,
@@ -766,6 +766,21 @@ export class AuthService {
     if (!update) return;
     await this.prisma.user.update({ where: { id: user.id }, data: update });
     Object.assign(user, update);
+  }
+
+  /**
+   * For the account-security prompts: two-step verification state (recommended for the
+   * roles that would otherwise be required to use it) and the connected Google account.
+   */
+  async accountSecurity(userId: string) {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, include: { role: true } });
+    const google = await this.prisma.oAuthAccount.findUnique({ where: { userId_provider: { userId, provider: 'google' } } });
+    return {
+      mfaEnabled: user.mfaEnabled,
+      mfaRecommended: mfaRecommendedFor(user.role.name),
+      googleConnected: Boolean(google),
+      googleEmail: google?.verifiedEmail ?? null,
+    };
   }
 
   /** Issue tokens after signup verification (same shape as login). */
