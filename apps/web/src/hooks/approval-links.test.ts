@@ -6,6 +6,8 @@ describe('approval record links', () => {
     ['PURCHASE_ORDER', '/purchase-orders?record=doc-1'],
     ['GOODS_ISSUE', '/goods-issues?record=doc-1'],
     ['SALES_ORDER', '/sales/doc-1'],
+    ['JOURNAL_ENTRY', '/accounting/journals/doc-1'],
+    ['PAYMENT_ENTRY', '/accounting/payment-entries/doc-1'],
   ])('opens an existing record route for %s', (approvalType, destination) => {
     expect(approvalDeepLink({ approvalType, referenceId:'doc-1' } as ApprovalRequest)).toBe(destination);
   });

@@ -78,6 +78,7 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/credit-notes': { page: 'Credit Notes', module: 'Sales & Finance' },
   '/invoices/new': { page: 'New Invoice', module: 'Sales & Finance' },
   '/payments': { page: 'Payments', module: 'Sales & Finance' },
+  '/statements': { page: 'Account Statements', module: 'Sales & Finance' },
   '/accounting': { page: 'Accounting', module: 'Accounting' },
   '/accounting/chart': { page: 'Chart of Accounts', module: 'Accounting' },
   '/accounting/fiscal-years': { page: 'Fiscal Years', module: 'Accounting' },

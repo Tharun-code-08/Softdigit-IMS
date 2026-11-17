@@ -55,6 +55,7 @@ const keys = {
   stats: () => [...keys.all, 'stats'] as const,
   pendingCount: () => [...keys.all, 'pending-count'] as const,
   comments: (id: string) => [...keys.all, 'comments', id] as const,
+  detail: (id: string) => [...keys.all, 'detail', id] as const,
 };
 
 function unwrap<T>(payload: unknown): T {
@@ -105,6 +106,15 @@ export function usePendingApprovalCount(enabled = true) {
       const body = unwrap<{ count: number }>(res.data);
       return body?.count ?? 0;
     },
+  });
+}
+
+/** One approval request (GET /approvals/:id), for links that open a single approval. */
+export function useApproval(id: string | null | undefined) {
+  return useQuery({
+    queryKey: keys.detail(id ?? ''),
+    enabled: Boolean(id),
+    queryFn: async (): Promise<ApprovalRequest> => unwrap<ApprovalRequest>((await api.get(`/approvals/${id}`)).data),
   });
 }
 
@@ -159,6 +169,8 @@ export function approvalDeepLink(a: ApprovalRequest): string | null {
   if (t.includes('SALES_ORDER')) return `/sales/${a.referenceId}`;
   if (t.includes('RFQ')) return `/rfqs/${a.referenceId}`;
   if (t.includes('CONTRACT')) return `/contracts`;
+  if (t.includes('JOURNAL_ENTRY')) return `/accounting/journals/${a.referenceId}`;
+  if (t.includes('PAYMENT_ENTRY')) return `/accounting/payment-entries/${a.referenceId}`;
   if (t.includes('INVOICE')) return `/invoices`;
   return null;
 }

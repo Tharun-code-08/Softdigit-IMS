@@ -503,6 +503,7 @@ export function AppRoutes() {
           />
           <Route path="/notifications" element={<Protected><NotificationsPage /></Protected>} />
           <Route path="/approvals" element={<Protected><ApprovalsPage /></Protected>} />
+          <Route path="/approvals/:id" element={<Protected><ApprovalsPage /></Protected>} />
           <Route path="/eway-bills" element={<Protected><EwayBillsPage /></Protected>} />
           <Route path="/eway-bills/new" element={<Protected><EwayBillsPage createOnly /></Protected>} />
           <Route path="/warehouse" element={<Protected><WarehousePage /></Protected>} />
