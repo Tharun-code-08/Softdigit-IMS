@@ -23,6 +23,9 @@ const ACCOUNTING_PERMISSIONS = [
   'accounting:report',
 ];
 
+/** Admin, split into narrow permissions (apps plan S8b): OWNER and ADMIN only. */
+const ADMIN_AREA_PERMISSIONS = ['settings:read', 'settings:write', 'roles:manage', 'security:manage'];
+
 const ALL_PERMISSIONS = [
   'user:manage',
   'shop:read',
@@ -65,6 +68,7 @@ const ALL_PERMISSIONS = [
   'data_import:write',
   'data_import:rollback',
   ...ACCOUNTING_PERMISSIONS,
+  ...ADMIN_AREA_PERMISSIONS,
 ];
 
 const OWNER_PERMISSIONS = [...ALL_PERMISSIONS];
@@ -74,6 +78,7 @@ const ADMIN_PERMISSIONS = ALL_PERMISSIONS.filter((p) => p !== 'billing:manage');
 const INVENTORY_MANAGER_PERMISSIONS = ALL_PERMISSIONS.filter(
   (p) =>
     !ACCOUNTING_PERMISSIONS.includes(p) &&
+    !ADMIN_AREA_PERMISSIONS.includes(p) &&
     p !== 'user:manage' &&
     p !== 'billing:manage' &&
     p !== 'purchase_order:approve' &&

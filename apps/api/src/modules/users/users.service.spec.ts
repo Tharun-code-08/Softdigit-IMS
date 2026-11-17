@@ -94,6 +94,18 @@ describe('UsersService role permissions', () => {
     });
     await expect(service.updateRolePermissions(owner, 'SALES', ['*'])).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  // Apps plan S8b: roles:manage given to someone who is not an org admin cannot escalate.
+  it('lets a non-admin with roles:manage grant only permissions they hold', async () => {
+    const { service, prisma } = build({
+      role: { findFirst: jest.fn().mockResolvedValue({ id: 'r-sales', name: RoleName.SALES, permissions: [] }) },
+    });
+    const manager: RequestUser = { ...admin, id: 'm-1', role: RoleName.INVENTORY_MANAGER, permissions: ['roles:manage', 'quote:read', 'product:read'] };
+    await expect(service.updateRolePermissions(manager, 'SALES', ['quote:read', 'user:manage'])).rejects.toThrow('user:manage');
+    expect(prisma.systemSetting.upsert).not.toHaveBeenCalled();
+    await service.updateRolePermissions(manager, 'SALES', ['quote:read', 'product:read']);
+    expect(prisma.systemSetting.upsert).toHaveBeenCalled();
+  });
 });
 
 describe('UsersService platform admin emails', () => {

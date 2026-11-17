@@ -71,7 +71,7 @@ describe('unsafe recovery target protections', () => {
 });
 
 describe('backup authorization and input boundaries', () => {
-  const actor = { id: 'u', companyId: 'a', role: RoleName.OWNER } as never;
+  const actor = { id: 'u', companyId: 'a', role: RoleName.OWNER, permissions: ['security:manage'] } as never;
   function service(db: unknown, tenantBackup: unknown = {}) {
     return new BackupService(db as never, { resolveCompanyIdForUser: async () => 'a', assertFeature: async () => {} } as never, tenantBackup as never, {} as never, {} as never, {} as never, { get: (_key: string, fallback: unknown) => fallback } as never, {} as never, {} as never);
   }
@@ -104,7 +104,7 @@ describe('artifact filesystem verification', () => {
       { get: (key: string, fallback: unknown) => key === 'BACKUP_STORAGE_DIR' ? directory : fallback } as never,
       {} as never, {} as never);
     try {
-      await expect(service.getArtifactDownloadPath({ id: 'u', role: RoleName.OWNER } as never, 'artifact')).rejects.toThrow('checksum');
+      await expect(service.getArtifactDownloadPath({ id: 'u', role: RoleName.OWNER, permissions: ['security:manage'] } as never, 'artifact')).rejects.toThrow('checksum');
     } finally { await unlink(filename); await rmdir(directory); }
   });
 });

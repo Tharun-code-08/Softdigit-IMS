@@ -23,6 +23,7 @@ import { planAllowsFeature } from '../../common/plans/plan-config';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ExtensionRuntimeService } from '../extensions/extension-runtime.service';
+import { holdsPermission } from '../../common/auth/permission-catalog';
 
 export type MeSidebarLink = {
   /** A module key, or `ext:<extension>:<menu>` for a tenant extension's entry (#196). */
@@ -154,7 +155,7 @@ export class MeConfigService {
     const apps = APPS.map(({ id, title }) => ({
       id,
       title,
-      usable: appUsable(id, modules, isOrgAdmin),
+      usable: appUsable(id, modules, user.permissions ?? []),
     }));
 
     const policy = company.regionalSettings ?? { locale: 'en-IN', timeZone: 'Asia/Kolkata', accountingCurrency: 'INR', dateStyle: 'medium', numberStyle: 'decimal' };
@@ -173,8 +174,10 @@ export class MeConfigService {
 }
 
 /** Whether a user may open an app: its own rule first, then at least one usable module in it. */
-export function appUsable(app: AppId, modules: MeConfigResponse['modules'], isOrgAdmin: boolean): boolean {
-  if (APP_ACCESS[app].requireOrgAdmin && !isOrgAdmin) return false;
+/** An app is usable when its access rule allows the user and one of its modules is usable. */
+export function appUsable(app: AppId, modules: MeConfigResponse['modules'], permissions: readonly string[]): boolean {
+  const needs = APP_ACCESS[app].anyPermission;
+  if (needs && !needs.some((p) => holdsPermission(permissions, p))) return false;
   return MODULE_KEYS.some((key) => {
     const mod = modules[key];
     return mod.usable && (mod.app === app || mod.alsoInApps.includes(app));

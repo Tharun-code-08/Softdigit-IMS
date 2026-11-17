@@ -1,13 +1,12 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
-import { RoleName } from '@prisma/client';
 import { requireTenantCompanyId } from '../../common/config/config-resolver.service';
 import { UserPreferenceService } from '../../common/config/user-preference.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import { UpdateRegionalSettingsDto } from './dto/regional-settings.dto';
+import { holdsPermission } from '../../common/auth/permission-catalog';
 
 const DEFAULTS = { locale: 'en-IN', timeZone: 'Asia/Kolkata', accountingCurrency: 'INR', dateStyle: 'medium', numberStyle: 'decimal' } as const;
-const ORG_ADMINS = new Set<RoleName>([RoleName.OWNER, RoleName.ADMIN]);
 
 function assertIntlValue(locale: string, timeZone: string) {
   try { new Intl.NumberFormat(locale); new Intl.DateTimeFormat(locale, { timeZone }); }
@@ -32,7 +31,7 @@ export class RegionalSettingsService {
   }
 
   async update(user: RequestUser, dto: UpdateRegionalSettingsDto) {
-    if (!ORG_ADMINS.has(user.role)) throw new ForbiddenException('Only tenant administrators may update regional policy');
+    if (!holdsPermission(user.permissions ?? [], 'settings:write')) throw new ForbiddenException('You need the settings:write permission to update regional policy');
     const companyId = requireTenantCompanyId();
     const current = await this.prisma.tenantRegionalSettings.findUnique({ where: { companyId } });
     const next = { ...DEFAULTS, ...current, ...dto };

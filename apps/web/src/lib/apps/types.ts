@@ -49,8 +49,10 @@ export type AppManifest = {
   title: string;
   description: string;
   icon: MenuIconKey;
-  /** Only org admins may open it (mirrors APP_ACCESS in the API registry). */
+  /** Only org admins may open it. */
   requireOrgAdmin?: boolean;
+  /** Holding any of these opens the app (mirrors APP_ACCESS in the API registry). */
+  anyPermission?: string[];
   sections: AppSection[];
 };
 

@@ -106,6 +106,15 @@ describe('visibleApps', () => {
     expect(visibleApps(owner, config(['products', 'settings'], [], [{ id: 'admin', title: 'Admin', usable: false }])).map((a) => a.id)).toEqual(['inventory']);
   });
 
+  it('opens Admin for a role given one narrow Admin permission, with only its pages (S8b)', () => {
+    const cfg = config(['products', 'settings', 'companies']);
+    const security = visibleApps(user('VIEWER', ['product:read', 'company:read', 'security:manage']), cfg);
+    expect(security.map((a) => a.id)).toEqual(['inventory', 'admin']);
+    expect(paths(security, 'admin')).toEqual(['/companies', '/settings?tab=backups', '/settings/security', '/settings/support-access']);
+    // An accountant's audit_log:read alone does not open Admin.
+    expect(visibleApps(user('ACCOUNTANT', ['audit_log:read', 'company:read']), cfg).map((a) => a.id)).not.toContain('admin');
+  });
+
   it('falls back to permissions without a /me/config', () => {
     const apps = visibleApps(user('WAREHOUSE_STAFF', ['product:read', 'goods_issue:read']), null);
     expect(paths(apps, 'inventory')).toContain('/products');

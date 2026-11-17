@@ -1,10 +1,9 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { RoleName } from '@prisma/client';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import type { RequestUser } from '../../common/types/request-user';
 import { ExtensionAuditQueryDto, ExtensionManifestDto, RollbackExtensionDto } from './dto/extensions.dto';
@@ -19,7 +18,7 @@ import { extensionIdPipe } from './extension-params';
 @ApiBearerAuth()
 @RequiresModule('settings')
 @UseGuards(RolesGuard)
-@Roles(RoleName.OWNER, RoleName.ADMIN)
+@RequirePermission('settings:read')
 @Controller('settings/extensions')
 export class ExtensionsController {
   constructor(private readonly lifecycle: ExtensionLifecycleService) {}
@@ -30,6 +29,7 @@ export class ExtensionsController {
     return this.lifecycle.list();
   }
 
+  @RequirePermission('settings:write')
   @Post('validate')
   @HttpCode(200)
   @Throttle({ global: { ttl: 60_000, limit: 30 } })
@@ -38,6 +38,7 @@ export class ExtensionsController {
     return this.lifecycle.validate(body.manifest);
   }
 
+  @RequirePermission('settings:write')
   @Post()
   @Throttle({ global: { ttl: 60_000, limit: 20 } })
   @ApiOperation({ summary: 'Install a validated manifest (installed, not yet enabled)' })
@@ -63,6 +64,7 @@ export class ExtensionsController {
     return this.lifecycle.auditTrail({ extensionId, take: query.take ?? 50, cursor: query.cursor });
   }
 
+  @RequirePermission('settings:write')
   @Post(':extensionId/enable')
   @HttpCode(200)
   @Throttle({ global: { ttl: 60_000, limit: 20 } })
@@ -71,6 +73,7 @@ export class ExtensionsController {
     return this.lifecycle.enable(extensionId, actor);
   }
 
+  @RequirePermission('settings:write')
   @Post(':extensionId/disable')
   @HttpCode(200)
   @Throttle({ global: { ttl: 60_000, limit: 20 } })
@@ -79,6 +82,7 @@ export class ExtensionsController {
     return this.lifecycle.disable(extensionId, actor);
   }
 
+  @RequirePermission('settings:write')
   @Post(':extensionId/upgrade')
   @HttpCode(200)
   @Throttle({ global: { ttl: 60_000, limit: 20 } })
@@ -87,6 +91,7 @@ export class ExtensionsController {
     return this.lifecycle.upgrade(extensionId, body.manifest, actor);
   }
 
+  @RequirePermission('settings:write')
   @Post(':extensionId/rollback')
   @HttpCode(200)
   @Throttle({ global: { ttl: 60_000, limit: 20 } })
@@ -101,6 +106,7 @@ export class ExtensionsController {
     return this.lifecycle.uninstallPreview(extensionId);
   }
 
+  @RequirePermission('settings:write')
   @Post(':extensionId/uninstall')
   @HttpCode(200)
   @Throttle({ global: { ttl: 60_000, limit: 20 } })

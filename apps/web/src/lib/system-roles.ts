@@ -465,6 +465,10 @@ export const PERMISSION_OPTIONS = [
   'accounting:bank',
   'accounting:tax',
   'accounting:report',
+  'settings:read',
+  'settings:write',
+  'roles:manage',
+  'security:manage',
 ];
 
 /**
@@ -475,6 +479,13 @@ export const PERMISSION_TITLES: Record<string, string> = {
   'accounting:approve': 'Credit controller: approve entries above the limits and go over customer credit limits',
   'accounting:close': 'Close the books: lock periods and close fiscal years',
   'accounting:post': 'Post journal and payment entries',
+  'settings:read': 'See Admin settings: organisation, locations, customization, automation, usage',
+  'settings:write': 'Change Admin settings: form studio, templates, dashboard, regional, numbering, automation',
+  'roles:manage': 'Edit what each role may do (only permissions you hold yourself, unless you are an admin)',
+  'security:manage': 'Sessions and session rules, backups and support access',
+  'user:manage': 'Manage users and their shop access',
+  'api:manage': 'Integrations: connectors, API keys, webhooks and the secret vault',
+  'audit_log:read': 'Read the audit log, email log and background jobs',
 };
 
 export function accessLevelLabel(level: AccessLevel): string {

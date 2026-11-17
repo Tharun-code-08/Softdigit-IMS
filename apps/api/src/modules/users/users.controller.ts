@@ -16,6 +16,7 @@ import { InviteUserDto } from './dto/invite-user.dto';
 import { UpdateRolePermissionsDto } from './dto/update-role-permissions.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UsersService } from './users.service';
+import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 
 @ApiTags('users')
 @ApiBearerAuth()
@@ -29,13 +30,13 @@ export class UsersController {
     return this.users.list(user);
   }
 
-  @RequirePermission('user:manage')
+  @RequireAnyPermission('user:manage', 'roles:manage')
   @Get('roles/list')
   listRoles(@CurrentUser() user: RequestUser) {
     return this.users.listRoles(user);
   }
 
-  @RequirePermission('user:manage')
+  @RequirePermission('roles:manage')
   @Patch('roles/:roleName/permissions')
   updateRolePermissions(
     @CurrentUser() user: RequestUser,

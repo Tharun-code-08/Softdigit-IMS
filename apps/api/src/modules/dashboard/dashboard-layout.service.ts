@@ -4,6 +4,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ConfigResolverService } from '../../common/config/config-resolver.service';
 import { DEFAULT_DASHBOARD_LAYOUT, parseDashboardLayout, visibleWidgets, type DashboardLayout } from './dashboard-layout';
+import { holdsPermission } from '../../common/auth/permission-catalog';
 
 const KEY = 'dashboard-layout-v1';
 const USER_SCOPE = 'dashboard';
@@ -15,7 +16,8 @@ export class DashboardLayoutService {
   private cache = new Map<string, { expires: number; value: Stored }>();
   constructor(private readonly prisma: PrismaService, private readonly config: ConfigResolverService) {}
 
-  private requireAdmin(user: RequestUser) { if (!user.companyId || !['OWNER', 'ADMIN'].includes(user.role)) throw new ForbiddenException('Tenant administrator required'); return user.companyId; }
+  /** The dashboard builder is an Admin settings page (B1/S8b): settings:write. */
+  private requireAdmin(user: RequestUser) { if (!user.companyId || !holdsPermission(user.permissions ?? [], 'settings:write')) throw new ForbiddenException('You need the settings:write permission'); return user.companyId; }
   private async stored(companyId: string): Promise<Stored> {
     const cached = this.cache.get(companyId); if (cached && cached.expires > Date.now()) return cached.value;
     const row = await this.prisma.companySetting.findUnique({ where: { companyId_key: { companyId, key: KEY } } });

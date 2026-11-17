@@ -1,9 +1,8 @@
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { RequirePermission } from '../decorators/require-permission.decorator';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { RoleName } from '@prisma/client';
 import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import { RolesGuard } from '@/common/guards/roles.guard';
-import { Roles } from '@/common/decorators/roles.decorator';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import type { RequestUser } from '@/common/types/request-user';
 import { AnalyticsRange, AnalyticsService } from './analytics/analytics.service';
@@ -39,9 +38,9 @@ function parseDateParam(value: string | undefined, name: string): Date | undefin
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
 // Analytics, predictions, timelines and policies expose company-wide
-// receivables data, so the whole surface is limited to org admins (handler
-// level @Roles still take precedence).
-@Roles(RoleName.OWNER, RoleName.ADMIN)
+// receivables data, so reading needs settings:read and every change settings:write
+// (apps plan S8b; only OWNER and ADMIN hold them by default).
+@RequirePermission('settings:read')
 @Controller('workflow-engine')
 export class WorkflowEngineController {
   constructor(
@@ -100,6 +99,7 @@ export class WorkflowEngineController {
     return this.timeline.debugForEntity(user.companyId!, entityType, entityId);
   }
 
+  @RequirePermission('settings:write')
   @Post('simulate')
   @ApiOperation({ summary: 'Dry-run a workflow scenario (no messages are sent)' })
   simulate(@CurrentUser() user: RequestUser, @Body() body: Omit<SimulationScenario, 'companyId'>) {
@@ -118,8 +118,8 @@ export class WorkflowEngineController {
     return this.registry.catalog();
   }
 
+  @RequirePermission('settings:write')
   @Post('workflows/:key/validate')
-  @Roles(RoleName.OWNER, RoleName.ADMIN)
   @ApiOperation({ summary: 'Compile and validate a workflow draft without publishing it' })
   validate(@CurrentUser() user: RequestUser, @Param('key') key: string, @Body() def: WorkflowGraphDef) {
     return this.registry.validate(user.companyId!, { ...def, key });
@@ -137,15 +137,15 @@ export class WorkflowEngineController {
     return this.registry.getVersion(user.companyId!, key, parsed);
   }
 
+  @RequirePermission('settings:write')
   @Post('workflows/:key/clone')
-  @Roles(RoleName.OWNER, RoleName.ADMIN)
   clone(@CurrentUser() user: RequestUser, @Param('key') key: string, @Body() body: { version: number; newKey?: string }) {
     if (!Number.isInteger(body.version) || body.version < 1) throw new BadRequestException('version must be a positive integer');
     return this.registry.clone(user.companyId!, key, body.version, body.newKey);
   }
 
+  @RequirePermission('settings:write')
   @Post('workflows/:key/publish')
-  @Roles(RoleName.OWNER, RoleName.ADMIN)
   @ApiOperation({ summary: 'Compile + publish a new immutable workflow version' })
   publish(@CurrentUser() user: RequestUser, @Param('key') key: string, @Body() def: WorkflowGraphDef) {
     return this.registry.publish(user.companyId!, { ...def, key });
@@ -157,8 +157,8 @@ export class WorkflowEngineController {
     return this.features.list(user.companyId!);
   }
 
+  @RequirePermission('settings:write')
   @Post('features/:feature')
-  @Roles(RoleName.OWNER, RoleName.ADMIN)
   @ApiOperation({ summary: 'Enable/disable a tenant-writable workflow feature for this tenant' })
   setFeature(
     @CurrentUser() user: RequestUser,
@@ -197,22 +197,22 @@ export class WorkflowEngineController {
   }
 
   // ── Autonomous assistant (Phase 7) — proposals need human approval ──────────
+  @RequirePermission('settings:write')
   @Post('assistant/draft')
-  @Roles(RoleName.OWNER, RoleName.ADMIN)
   @ApiOperation({ summary: 'Propose a dunning message draft (pending approval)' })
   draft(@CurrentUser() user: RequestUser, @Body() body: { invoiceId: string; tone: AssistantTone }) {
     return this.assistant.proposeDraft(user.companyId!, body.invoiceId, body.tone, user.id);
   }
 
+  @RequirePermission('settings:write')
   @Post('assistant/summary')
-  @Roles(RoleName.OWNER, RoleName.ADMIN)
   @ApiOperation({ summary: 'Propose a thread summary (pending approval)' })
   summary(@CurrentUser() user: RequestUser, @Body() body: { entityType: string; entityId: string }) {
     return this.assistant.proposeSummary(user.companyId!, body.entityType, body.entityId, user.id);
   }
 
+  @RequirePermission('settings:write')
   @Post('assistant/escalation')
-  @Roles(RoleName.OWNER, RoleName.ADMIN)
   @ApiOperation({ summary: 'Propose an escalation decision (pending approval)' })
   escalation(@CurrentUser() user: RequestUser, @Body() body: { invoiceId: string }) {
     return this.assistant.proposeEscalation(user.companyId!, body.invoiceId, user.id);
@@ -224,15 +224,15 @@ export class WorkflowEngineController {
     return this.assistant.list(user.companyId!, status);
   }
 
+  @RequirePermission('settings:write')
   @Post('assistant/actions/:id/approve')
-  @Roles(RoleName.OWNER, RoleName.ADMIN)
   @ApiOperation({ summary: 'Approve an assistant proposal (human gate)' })
   approve(@CurrentUser() user: RequestUser, @Param('id') id: string) {
     return this.assistant.approve(user.companyId!, id, user.id);
   }
 
+  @RequirePermission('settings:write')
   @Post('assistant/actions/:id/reject')
-  @Roles(RoleName.OWNER, RoleName.ADMIN)
   @ApiOperation({ summary: 'Reject an assistant proposal' })
   reject(@CurrentUser() user: RequestUser, @Param('id') id: string) {
     return this.assistant.reject(user.companyId!, id, user.id);
@@ -255,27 +255,28 @@ export class WorkflowEngineController {
     return this.policies.conflicts(user.companyId!, scope);
   }
 
+  @RequirePermission('settings:write')
   @Post('policies/simulate')
   simulatePolicy(@CurrentUser() user: RequestUser, @Body() body: { scope?: string; facts?: Record<string, unknown> }) {
     return this.policies.simulate(user.companyId!, body.scope ?? 'dunning', body.facts ?? {});
   }
 
+  @RequirePermission('settings:write')
   @Post('policies')
-  @Roles(RoleName.OWNER, RoleName.ADMIN)
   @ApiOperation({ summary: 'Create a policy (condition → action)' })
   createPolicy(@CurrentUser() user: RequestUser, @Body() body: PolicyInput) {
     return this.policies.create(user.companyId!, body);
   }
 
+  @RequirePermission('settings:write')
   @Patch('policies/:id')
-  @Roles(RoleName.OWNER, RoleName.ADMIN)
   @ApiOperation({ summary: 'Update a policy' })
   updatePolicy(@CurrentUser() user: RequestUser, @Param('id') id: string, @Body() body: Partial<PolicyInput>) {
     return this.policies.update(user.companyId!, id, body);
   }
 
+  @RequirePermission('settings:write')
   @Delete('policies/:id')
-  @Roles(RoleName.OWNER, RoleName.ADMIN)
   @ApiOperation({ summary: 'Delete a policy' })
   deletePolicy(@CurrentUser() user: RequestUser, @Param('id') id: string) {
     return this.policies.remove(user.companyId!, id);

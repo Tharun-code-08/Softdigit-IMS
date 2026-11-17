@@ -1,28 +1,10 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  ForbiddenException,
-  Get,
-  Param,
-  ParseUUIDPipe,
-  Patch,
-  Post,
-  Put,
-  Query,
-  Req,
-  Res,
-  UploadedFile,
-  UseGuards,
-  UseInterceptors,
-} from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { RequestContextRequest } from '../../common/types/request-context';
 import { randomUUID } from 'crypto';
-import { RoleName } from '@prisma/client';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { AllowDuringOnboarding } from '../../common/decorators/onboarding-stage.decorator';
@@ -61,6 +43,7 @@ import { MfaChallengeTokenDto } from './dto/mfa-challenge-token.dto';
 import { MfaEnrollVerifyDto } from './dto/mfa-enroll-verify.dto';
 import { MfaLoginVerifyDto } from './dto/mfa-login-verify.dto';
 import { MfaSettingsVerifyDto } from './dto/mfa-settings-verify.dto';
+import { holdsPermission } from '../../common/auth/permission-catalog';
 
 const REFRESH_COOKIE_PATH = '/api/v1/auth';
 const TRUSTED_MFA_COOKIE_NAME = 'remember_me';
@@ -662,24 +645,20 @@ export class AuthController {
 
   @ApiBearerAuth()
   @UseGuards(CsrfGuard)
-  @RequirePermission('user:manage')
+  @RequirePermission('security:manage')
   @Put('session-policy')
   @ApiOperation({ summary: 'Admin: set the idle timeout (hours, 0 = off) and per-person session limit (0 = none)' })
   async updateSessionPolicy(@CurrentUser() actor: RequestUser, @Body() dto: SessionPolicyDto) {
-    if ((actor.role !== RoleName.OWNER && actor.role !== RoleName.ADMIN) || !actor.companyId) {
-      throw new ForbiddenException('Only an administrator can change the session rules');
-    }
+    if (!actor.companyId) throw new ForbiddenException('Company context is required');
     return this.auth.updateSessionPolicy(actor.companyId, dto);
   }
 
   @ApiBearerAuth()
-  @RequirePermission('user:manage')
+  @RequirePermission('security:manage')
   @Get('security-overview')
   @ApiOperation({ summary: 'Admin: every active user with role, two-step status and live sessions' })
   async securityOverview(@CurrentUser() actor: RequestUser) {
-    if ((actor.role !== RoleName.OWNER && actor.role !== RoleName.ADMIN) || !actor.companyId) {
-      throw new ForbiddenException('Only an administrator can see the company sessions');
-    }
+    if (!actor.companyId) throw new ForbiddenException('Company context is required');
     return this.auth.securityOverview(actor.companyId);
   }
 
@@ -691,7 +670,8 @@ export class AuthController {
     @CurrentUser() user: RequestUser,
     @Param('id', new ParseUUIDPipe()) sessionId: string,
   ) {
-    const isAdmin = user.role === RoleName.OWNER || user.role === RoleName.ADMIN;
+    // Signing out someone else's session is a security:manage action (S8b).
+    const isAdmin = holdsPermission(user.permissions ?? [], 'security:manage');
     return this.auth.revokeSession({ id: user.id, companyId: user.companyId, isAdmin }, sessionId);
   }
 
@@ -704,9 +684,6 @@ export class AuthController {
     @CurrentUser() actor: RequestUser,
     @Param('id', new ParseUUIDPipe()) userId: string,
   ) {
-    if (actor.role !== RoleName.OWNER && actor.role !== RoleName.ADMIN) {
-      throw new ForbiddenException('Only an administrator can revoke another user');
-    }
     return this.auth.revokeAllForUser(userId, actor.companyId);
   }
 }

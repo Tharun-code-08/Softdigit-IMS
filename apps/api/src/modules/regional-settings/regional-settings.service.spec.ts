@@ -2,7 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { RegionalSettingsService } from './regional-settings.service';
 
-const tenant = { id: 'user', role: 'OWNER' } as any;
+const tenant = { id: 'user', role: 'OWNER', permissions: ['settings:write'] } as any;
 const ctx = <T>(fn: () => T) => TenantContext.run({ companyId: 'company', inRLSTx: false, systemAccess: false }, fn);
 
 describe('RegionalSettingsService', () => {
@@ -16,7 +16,7 @@ describe('RegionalSettingsService', () => {
 
   it('rejects non-admin tenant policy updates', async () => {
     const service = new RegionalSettingsService({ tenantRegionalSettings: {} } as any, {} as any);
-    await expect(ctx(() => service.update({ ...tenant, role: 'EMPLOYEE' }, { locale: 'de-DE' }))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(ctx(() => service.update({ ...tenant, role: 'EMPLOYEE', permissions: [] }, { locale: 'de-DE' }))).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('accepts a DST-observing IANA zone without converting the stored instant', async () => {

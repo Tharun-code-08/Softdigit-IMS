@@ -24,6 +24,9 @@ export function linkState(link: AppLink, user: AuthUser | null | undefined, conf
   if (link.requirePlatformAdmin && !isPlatformAdminUser(user)) return 'hide';
   if (link.requireOrgAdmin && !isOrgAdminUser(user)) return 'hide';
   if (link.anyPermission && !hasAnyPermission(user, ...link.anyPermission)) return 'hide';
+  // A page's own permission applies with or without a config: the module can be
+  // usable while the page needs more (Admin pages share the always-on settings module).
+  if (link.permission && !hasPermission(user, link.permission)) return 'hide';
   const mod = link.module && config ? config.modules[link.module] : undefined;
   if (mod) {
     if (mod.usable) return 'show';
@@ -31,7 +34,6 @@ export function linkState(link: AppLink, user: AuthUser | null | undefined, conf
   }
   // No config yet: modules that are off unless a tenant switches them on stay hidden.
   if (link.module && OFF_BY_DEFAULT.has(link.module)) return 'hide';
-  if (link.permission && !hasPermission(user, link.permission)) return 'hide';
   return 'show';
 }
 
@@ -50,6 +52,7 @@ export function visibleApps(user: AuthUser | null | undefined, config?: MeConfig
   const out: ResolvedApp[] = [];
   for (const app of manifest) {
     if (app.requireOrgAdmin && !isOrgAdminUser(user)) continue;
+    if (app.anyPermission && !app.anyPermission.some((p) => hasPermission(user, p))) continue;
     if (serverApps && serverApps.get(app.id) === false) continue;
     const sections = app.sections
       .filter((section) => section.when !== 'books' || books !== 'NOT_SET_UP')

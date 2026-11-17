@@ -1,10 +1,10 @@
 import { Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { DocumentEmailStatus, RoleName } from '@prisma/client';
+import { DocumentEmailStatus } from '@prisma/client';
 import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import type { RequestUser } from '../../common/types/request-user';
 import { EmailLogService } from './email-log.service';
@@ -25,7 +25,7 @@ export class EmailLogQueryDto {
 @ApiBearerAuth()
 @RequiresModule('settings')
 @UseGuards(RolesGuard)
-@Roles(RoleName.OWNER, RoleName.ADMIN)
+@RequirePermission('audit_log:read')
 @Controller('settings/email-log')
 export class EmailLogController {
   constructor(private readonly emailLog: EmailLogService) {}
@@ -35,6 +35,7 @@ export class EmailLogController {
     return this.emailLog.list(user, query);
   }
 
+  @RequirePermission('settings:write')
   @Post('test')
   sendTest(@CurrentUser() user: RequestUser) {
     return this.emailLog.sendTest(user);
