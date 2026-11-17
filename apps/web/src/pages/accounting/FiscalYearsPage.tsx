@@ -10,7 +10,7 @@ import { cn } from '@/lib/cn';
 import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { formatDate } from './AccountingHomePage';
+import { formatDate } from './format-date';
 import { selectClass } from './StatementTable';
 
 const STATUS_LABEL = { OPEN: 'Open', LOCKED: 'Locked', CLOSED: 'Closed' } as const;

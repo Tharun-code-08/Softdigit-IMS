@@ -42,7 +42,7 @@ describe('Compliance home', () => {
   });
 
   it('sends fixes to GST setup with accounting, else to the shop and profile pages', () => {
-    expect(fixPath('pan', true).to).toBe('/accounting');
+    expect(fixPath('pan', true).to).toBe('/accounting/setup');
     expect(fixPath('gstin', false).to).toBe('/plants');
     expect(fixPath('address', false).to).toBe('/onboarding');
   });

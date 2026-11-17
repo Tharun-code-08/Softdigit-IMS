@@ -112,6 +112,7 @@ import {
 } from '@/lib/system-roles';
 import { useCompanies } from '@/hooks/use-companies';
 import { passwordProblem } from '@/lib/password-policy';
+import { AccountingSettingsCard } from '@/components/settings/AccountingSettingsCard';
 
 const profileSchema = z.object({
   name: z.string().min(1, 'Name is required'),
@@ -1716,7 +1717,7 @@ export function SettingsPage() {
           <TabsContent value="profile">
             <ProfileTab />
           </TabsContent>
-          {(isAdmin || user?.permissions?.includes('company:read')) && <TabsContent value="organisation"><CompaniesListView /></TabsContent>}
+          {(isAdmin || user?.permissions?.includes('company:read')) && <TabsContent value="organisation"><AccountingSettingsCard /><CompaniesListView /></TabsContent>}
           {(isAdmin || user?.permissions?.includes('shop:read')) && <TabsContent value="locations"><PlantsListView /></TabsContent>}
 
           <TabsContent value="shop">

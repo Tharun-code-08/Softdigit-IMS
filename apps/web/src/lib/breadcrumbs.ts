@@ -525,8 +525,13 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
   },
   {
     path: '/accounting',
-    buildItems: (ctx) => [homeItem(ctx), { label: 'Accounting' }],
-    subtitle: () => 'Chart of accounts, journals, ledgers and financial statements.',
+    buildItems: (ctx) => [homeItem(ctx), { label: 'Accounting home' }],
+    subtitle: () => 'What customers owe, what you owe, cash and profit.',
+  },
+  {
+    path: '/accounting/setup',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Books setup' }],
+    subtitle: () => 'Set up the books, readiness, ledger health and approval limits.',
   },
   {
     path: '/reports',

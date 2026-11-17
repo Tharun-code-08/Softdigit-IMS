@@ -7,7 +7,7 @@ import { type PaymentEntryStatus, type PaymentEntryType, usePaymentEntries } fro
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { formatDate } from './AccountingHomePage';
+import { formatDate } from './format-date';
 
 export const PAYMENT_STATUS_LABEL: Record<PaymentEntryStatus, string> = {
   PENDING_APPROVAL: 'Waiting for approval',

@@ -1,5 +1,5 @@
 import { AccountingBooksStatus, GlAccountType, GlRootType, Prisma, RoleName } from '@prisma/client';
-import { summarizeOpen, type OpenDocument } from '../../common/finance/open-documents';
+import { mostOverdue, summarizeOpen, type OpenDocument } from '../../common/finance/open-documents';
 import type { RequestUser } from '../../common/types/request-user';
 import { FinanceOverviewService } from './finance-overview.service';
 
@@ -17,11 +17,24 @@ describe('summarizeOpen', () => {
   });
 });
 
+describe('mostOverdue', () => {
+  it('lists overdue documents, oldest due date first, at most five', () => {
+    const today = new Date('2026-11-17T00:00:00Z');
+    const docs = [doc(10, '2026-11-16'), doc(20, '2026-10-01'), doc(30, '2026-11-20'), ...['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05'].map((d) => doc(1, d))];
+    const list = mostOverdue(docs, today);
+    expect(list).toHaveLength(5);
+    expect(list[0]).toMatchObject({ dueDate: '2026-10-01', daysOverdue: 47, open: '20.00' });
+    expect(list.map((d) => d.dueDate)).not.toContain('2026-11-20');
+  });
+});
+
 function setup(opts: { modules: string[]; role?: RoleName; permissions?: string[]; books?: AccountingBooksStatus }) {
   const prisma = {
     $queryRaw: jest.fn().mockResolvedValue([{ id: 'i1', number: 'INV-1', kind: 'INVOICE', party_id: 'c1', document_date: new Date(), due_date: new Date('2020-01-01T00:00:00Z'), total: '100', open: '60' }]),
     tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) },
     shop: { findMany: jest.fn().mockResolvedValue([{ id: 's1' }]) },
+    customer: { findMany: jest.fn().mockResolvedValue([{ id: 'c1', customerName: 'Asha Stores' }]) },
+    supplier: { findMany: jest.fn().mockResolvedValue([]) },
     paymentReceipt: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: D(40) } }) },
     supplierPayment: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }) },
     accountingSettings: { findUnique: jest.fn().mockResolvedValue({ status: opts.books ?? AccountingBooksStatus.ACTIVE }) },
@@ -52,6 +65,7 @@ describe('FinanceOverviewService', () => {
     const { svc, user } = setup({ modules: ['invoices'] });
     const r = await svc.overview(user);
     expect(r.receivables).toMatchObject({ open: '60.00', overdue: '60.00', settledThisMonth: null });
+    expect(r.receivables!.mostOverdue[0]).toMatchObject({ number: 'INV-1', partyName: 'Asha Stores', open: '60.00' });
     expect(r.payables).toBeNull();
     expect(r.books).toBeNull();
   });

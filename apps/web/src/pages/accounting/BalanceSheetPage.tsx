@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { PageHeader } from '@/components/shared/page-header';
 import { type Periodicity, useBalanceSheet } from '@/hooks/accounting/use-financial-statements';
-import { formatDate } from './AccountingHomePage';
+import { formatDate } from './format-date';
 import { AmountRow, StatementFilterBar, StatementState, StatementTable } from './StatementTable';
 
 /** Balance sheet: what the company owns and owes at the end of each period. */

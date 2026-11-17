@@ -24,7 +24,7 @@ import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatPlaceOfSupply } from '@/lib/gst-states';
 import { localDateString } from '@/lib/local-date';
-import { formatDate } from './AccountingHomePage';
+import { formatDate } from './format-date';
 import { selectClass } from './StatementTable';
 
 type Tab = GstRegisterKind | 'hsn' | 'gstr1' | 'gstr3b';

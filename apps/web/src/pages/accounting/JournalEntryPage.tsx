@@ -23,7 +23,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { formatDate } from './AccountingHomePage';
+import { formatDate } from './format-date';
 import { ENTRY_STATUS_CLASS, ENTRY_STATUS_LABEL } from './JournalEntriesPage';
 import { accountLabel, ENTRY_TYPES, JournalLinesEditor, journalSelectClass as selectClass, lineDraftsFrom, linesProblem, toLineInputs } from './JournalLinesEditor';
 

@@ -26,7 +26,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { formatDate } from './AccountingHomePage';
+import { formatDate } from './format-date';
 import { selectClass } from './StatementTable';
 
 const caption = 'block text-xs font-medium text-muted-foreground';

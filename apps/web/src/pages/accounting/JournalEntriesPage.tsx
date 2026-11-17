@@ -6,7 +6,7 @@ import { formatAmount, useJournalEntries, type JournalEntryStatus } from '@/hook
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { formatDate } from './AccountingHomePage';
+import { formatDate } from './format-date';
 
 export const ENTRY_STATUS_LABEL: Record<JournalEntryStatus, string> = {
   DRAFT: 'Draft',

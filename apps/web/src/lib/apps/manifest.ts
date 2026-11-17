@@ -98,7 +98,10 @@ export const APP_MANIFEST: AppManifest[] = [
         id: 'overview',
         title: 'Overview',
         icon: 'accounting',
-        links: [{ id: 'accounting-home', label: 'Accounting home', hint: 'Your books: status, set-up and health', path: '/accounting', module: 'accounting' }],
+        links: [
+          { id: 'accounting-home', label: 'Accounting home', hint: 'What customers owe, what you owe, cash and profit', path: '/accounting', overview: true, keywords: ['dashboard', 'workspace', 'receivables', 'payables'] },
+          { id: 'accounting-setup', label: 'Books setup', hint: 'Set up the books, readiness, ledger health and approval limits', path: '/accounting/setup', module: 'accounting', keywords: ['set up books', 'activate', 'ledger health'] },
+        ],
       },
       {
         id: 'receivables',

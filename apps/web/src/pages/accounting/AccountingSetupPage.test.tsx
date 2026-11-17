@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { AccountingHomePage } from './AccountingHomePage';
+import { AccountingSetupPage } from './AccountingSetupPage';
 
 const statusResult = vi.fn();
 const setUpMutate = vi.fn();
@@ -29,13 +29,13 @@ const baseStatus = {
 
 function renderPage() {
   return render(
-    <MemoryRouter initialEntries={['/accounting']}>
-      <AccountingHomePage />
+    <MemoryRouter initialEntries={['/accounting/setup']}>
+      <AccountingSetupPage />
     </MemoryRouter>,
   );
 }
 
-describe('AccountingHomePage', () => {
+describe('AccountingSetupPage', () => {
   beforeEach(() => {
     statusResult.mockReset();
     setUpMutate.mockReset();
@@ -88,7 +88,9 @@ describe('AccountingHomePage', () => {
     expect(screen.queryByText('readiness checklist')).not.toBeInTheDocument();
     expect(screen.getByText('ledger health')).toBeInTheDocument();
     expect(screen.getByText('approval limits')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Payment entries/ })).toHaveAttribute('href', '/accounting/payment-entries');
+    // The link grid moved to the sidebar (apps plan S6); setup keeps the set-up pages.
+    expect(screen.queryByRole('link', { name: /Payment entries/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Opening invoices and bills/ })).toHaveAttribute('href', '/accounting/opening-invoices');
   });
 
   it('shows a loading placeholder, and says so when the status cannot be loaded', () => {

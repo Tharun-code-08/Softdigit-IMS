@@ -19,7 +19,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { formatDate } from './AccountingHomePage';
+import { formatDate } from './format-date';
 
 const th = 'px-3 py-2 font-medium';
 const WORDS: Record<OpeningKind, { tab: string; plural: string; party: string; file: string }> = {
@@ -268,7 +268,7 @@ export function OpeningInvoicesPage() {
         description="Invoices and bills still open in the previous system when the books started, each taken on with its own number, date and due date against Temporary Opening. They are left out of the GST returns and sales reports."
       >
         <Button variant="outline" asChild>
-          <Link to="/accounting">Back to accounting</Link>
+          <Link to="/accounting/setup">Back to books setup</Link>
         </Button>
       </PageHeader>
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Documents">

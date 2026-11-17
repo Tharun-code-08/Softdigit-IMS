@@ -6,7 +6,7 @@ import { SOURCE_LABEL, usePartyLedger } from '@/hooks/accounting/use-party-repor
 import { useCustomers } from '@/hooks/use-customers';
 import { useSuppliers } from '@/hooks/use-suppliers';
 import { cn } from '@/lib/cn';
-import { formatDate } from './AccountingHomePage';
+import { formatDate } from './format-date';
 import { drCr } from './GeneralLedgerPage';
 import { selectClass, StatementFilterBar, StatementState } from './StatementTable';
 

@@ -49,7 +49,7 @@ describe('app shell navigation', () => {
     renderAt('/invoices');
     expect(screen.getByTestId('app-switcher')).toHaveAccessibleName('Accounting: switch app');
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-    expect(within(nav).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Receivables', 'Payables']);
+    expect(within(nav).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Overview', 'Receivables', 'Payables']);
     expect(within(nav).getByRole('button', { name: 'Customer bills' })).toHaveAttribute('aria-current', 'page');
     // Billing is in Accounting, not Inventory.
     expect(within(nav).queryByRole('button', { name: 'Products' })).not.toBeInTheDocument();

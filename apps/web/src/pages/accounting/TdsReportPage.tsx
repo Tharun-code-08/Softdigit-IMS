@@ -7,7 +7,7 @@ import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { downloadTdsReportCsv, type TdsPanKind, useTdsOverview, useTdsReport } from '@/hooks/accounting/use-tds';
 import { useSuppliers } from '@/hooks/use-suppliers';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { formatDate } from './AccountingHomePage';
+import { formatDate } from './format-date';
 import { selectClass, StatementFilterBar, StatementState } from './StatementTable';
 
 const cell = 'px-3 py-1.5 text-right tabular-nums';
