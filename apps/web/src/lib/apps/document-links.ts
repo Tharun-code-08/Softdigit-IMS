@@ -1,0 +1,27 @@
+/**
+ * Where a document opens, by its ledger source type (gl_vouchers.source_type) or
+ * approval type. One place for the general ledger, party ledger, aging, approvals,
+ * notifications and search to build links (apps plan S10–S12). Billing documents open
+ * their list until their detail pages arrive (S11), then this map changes alone.
+ */
+const ROUTES: Record<string, (id: string) => string> = {
+  INVOICE: () => '/invoices',
+  DEBIT_NOTE: () => '/invoices',
+  CREDIT_NOTE: () => '/credit-notes',
+  PAYMENT_RECEIPT: () => '/payments',
+  SUPPLIER_BILL: () => '/supplier-bills',
+  SUPPLIER_PAYMENT: () => '/supplier-payments',
+  JOURNAL_ENTRY: (id) => `/accounting/journals/${id}`,
+  PAYMENT_ENTRY: (id) => `/accounting/payment-entries/${id}`,
+  SALES_ORDER: (id) => `/sales/${id}`,
+  GOODS_RECEIPT: (id) => `/goods-receipts?record=${encodeURIComponent(id)}`,
+  GOODS_ISSUE: (id) => `/goods-issues?record=${encodeURIComponent(id)}`,
+  PURCHASE_ORDER: (id) => `/purchase-orders?record=${encodeURIComponent(id)}`,
+};
+
+/** The page that shows a document, or null for a type with no page (system vouchers, opening entries…). */
+export function documentPath(sourceType: string | null | undefined, id: string | null | undefined): string | null {
+  if (!sourceType || !id) return null;
+  const route = ROUTES[sourceType.toUpperCase()];
+  return route ? route(id) : null;
+}

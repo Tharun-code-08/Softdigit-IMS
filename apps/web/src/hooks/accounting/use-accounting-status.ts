@@ -75,10 +75,11 @@ function useTenant() {
   return useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
 }
 
-export function useAccountingStatus() {
+export function useAccountingStatus(enabled = true) {
   const tenant = useTenant();
   return useQuery({
     queryKey: accountingKeys.status(tenant),
+    enabled,
     queryFn: async () => unwrap<AccountingStatus>(await api.get('/accounting/status')),
   });
 }

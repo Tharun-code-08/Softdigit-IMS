@@ -1,0 +1,53 @@
+import type { AppId } from '@/api/me-config';
+import type { MenuIconKey } from '@/config/iconMap';
+
+export type { AppId };
+
+/** One page in an app's sidebar. */
+export type AppLink = {
+  /** Unique across the manifest; used as a React key and in tests. */
+  id: string;
+  label: string;
+  /** One line shown under the label in the launcher, search and More tools. */
+  hint: string;
+  path: string;
+  /**
+   * The module whose `/me/config` usable flag decides whether the link shows (it is the
+   * module the page's API requires). Omitted for pages that are not part of a module.
+   */
+  module?: string;
+  /** Extra permission checked on top of the module (and alone when there is no config yet). */
+  permission?: string;
+  /** Any one of these permissions is enough. */
+  anyPermission?: string[];
+  requireOrgAdmin?: boolean;
+  requirePlatformAdmin?: boolean;
+  /** Other path prefixes that belong to this page (its "new" and detail routes are covered by the prefix already). */
+  matches?: string[];
+  /** Extra words the search matches on. */
+  keywords?: string[];
+};
+
+export type AppSection = {
+  id: string;
+  title: string;
+  icon: MenuIconKey;
+  links: AppLink[];
+  /** `books`: shown only once the company's books are set up (accounting status not NOT_SET_UP). */
+  when?: 'books';
+};
+
+export type AppManifest = {
+  id: AppId;
+  title: string;
+  description: string;
+  icon: MenuIconKey;
+  /** Only org admins may open it (mirrors APP_ACCESS in the API registry). */
+  requireOrgAdmin?: boolean;
+  sections: AppSection[];
+};
+
+/** A link after the user's modules, plan and permissions are applied. */
+export type ResolvedLink = AppLink & { app: AppId; sectionId: string; locked: boolean };
+export type ResolvedSection = Omit<AppSection, 'links'> & { links: ResolvedLink[] };
+export type ResolvedApp = Omit<AppManifest, 'sections'> & { sections: ResolvedSection[]; homePath: string };

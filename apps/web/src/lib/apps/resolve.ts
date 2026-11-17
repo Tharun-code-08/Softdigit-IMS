@@ -1,0 +1,118 @@
+import type { MeConfig } from '@/api/me-config';
+import { hasAnyPermission, hasPermission } from '@/lib/permissions';
+import { isOrgAdminUser, isPlatformAdminUser } from '@/lib/roles';
+import type { AuthUser } from '@/store/authStore';
+import { APP_MANIFEST, SHARED_PATHS } from './manifest';
+import type { AppId, AppLink, AppManifest, ResolvedApp, ResolvedLink } from './types';
+
+/** Accounting books status as `/accounting/status` reports it; undefined while unknown. */
+export type BooksStatus = 'NOT_SET_UP' | 'SETTING_UP' | 'ACTIVE' | undefined;
+
+type LinkState = 'show' | 'locked' | 'hide';
+
+/**
+ * Whether one page shows for this user. With a `/me/config` response the server has
+ * already applied business config, plan, role and permission to the link's module:
+ * usable shows it, plan-blocked shows it locked (an upgrade prompt), anything else
+ * hides it. Without a config (first paint, older API) the link's own permission gates
+ * apply. Role and permission rules on the link itself always apply on top.
+ */
+export function linkState(link: AppLink, user: AuthUser | null | undefined, config?: MeConfig | null): LinkState {
+  if (link.requirePlatformAdmin && !isPlatformAdminUser(user)) return 'hide';
+  if (link.requireOrgAdmin && !isOrgAdminUser(user)) return 'hide';
+  if (link.anyPermission && !hasAnyPermission(user, ...link.anyPermission)) return 'hide';
+  const mod = link.module && config ? config.modules[link.module] : undefined;
+  if (mod) {
+    if (mod.usable) return 'show';
+    return mod.blockedBy === 'plan' ? 'locked' : 'hide';
+  }
+  if (link.permission && !hasPermission(user, link.permission)) return 'hide';
+  return 'show';
+}
+
+/** The home page of an app: its first link the user can open. */
+function homeOf(sections: ResolvedApp['sections']): string {
+  return sections.flatMap((s) => s.links).find((l) => !l.locked)?.path ?? sections[0]?.links[0]?.path ?? '/';
+}
+
+/**
+ * The apps this user may open, each with only the sections and links they can see.
+ * An app is dropped when it has nothing to show, when the server says it is not
+ * usable (`/me/config.apps`), or when it is for org admins and the user is not one.
+ */
+export function visibleApps(user: AuthUser | null | undefined, config?: MeConfig | null, books?: BooksStatus, manifest: AppManifest[] = APP_MANIFEST): ResolvedApp[] {
+  const serverApps = config?.apps ? new Map(config.apps.map((a) => [a.id, a.usable])) : null;
+  const out: ResolvedApp[] = [];
+  for (const app of manifest) {
+    if (app.requireOrgAdmin && !isOrgAdminUser(user)) continue;
+    if (serverApps && serverApps.get(app.id) === false) continue;
+    const sections = app.sections
+      .filter((section) => section.when !== 'books' || books !== 'NOT_SET_UP')
+      .map((section) => ({
+        ...section,
+        links: section.links.flatMap((link): ResolvedLink[] => {
+          const state = linkState(link, user, config);
+          return state === 'hide' ? [] : [{ ...link, app: app.id, sectionId: section.id, locked: state === 'locked' }];
+        }),
+      }))
+      .filter((section) => section.links.length > 0);
+    if (!sections.length) continue;
+    out.push({ ...app, sections, homePath: homeOf(sections) });
+  }
+  return out;
+}
+
+const startsAt = (pathname: string, prefix: string) => pathname === prefix || pathname.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`);
+
+/** Every (prefix, app, link) the manifest knows, longest prefix first. */
+const PREFIXES = APP_MANIFEST.flatMap((app) =>
+  app.sections.flatMap((section) => section.links.flatMap((link) => [link.path, ...(link.matches ?? [])].map((prefix) => ({ prefix, app: app.id, link })))),
+).sort((a, b) => b.prefix.length - a.prefix.length);
+
+/**
+ * The app and page a URL belongs to, by the longest matching path prefix. A shared
+ * page (customers, approvals…) reports the apps it can sit in instead of one app.
+ */
+export function appForPath(pathname: string): { app: AppId | null; link: AppLink | null; shared: AppId[] | 'all' | null } {
+  const sharedKey = Object.keys(SHARED_PATHS)
+    .sort((a, b) => b.length - a.length)
+    .find((prefix) => startsAt(pathname, prefix));
+  const match = PREFIXES.find((p) => startsAt(pathname, p.prefix));
+  if (sharedKey) return { app: null, link: match?.link ?? null, shared: SHARED_PATHS[sharedKey] };
+  return { app: match?.app ?? null, link: match?.link ?? null, shared: null };
+}
+
+/** The app a user lands in when nothing else says: Accounting for accountants, Inventory otherwise (never Admin). */
+export function homeAppFor(role: string | null | undefined): AppId {
+  return (role ?? '').toUpperCase() === 'ACCOUNTANT' ? 'accounting' : 'inventory';
+}
+
+/**
+ * Which app's sidebar a page shows (plan decision D5), in order:
+ * 1. the page's own app, when it belongs to one;
+ * 2. for a shared page, a `?app=` parameter on the link (notification, email and search links add it);
+ * 3. the app last shown in this browser tab (kept in sessionStorage, so it survives a refresh);
+ * 4. the user's home app (Accounting for accountants, Inventory otherwise);
+ * and any app the user cannot open is skipped, falling back to the first one they can.
+ */
+export function resolveActiveApp(input: {
+  pathname: string;
+  search?: string;
+  lastApp?: string | null;
+  role?: string | null;
+  visible: AppId[];
+}): AppId | null {
+  const { app, shared } = appForPath(input.pathname);
+  const can = (id: string | null | undefined): id is AppId => Boolean(id) && input.visible.includes(id as AppId);
+  if (!shared) {
+    if (can(app)) return app;
+    return can(homeAppFor(input.role)) ? homeAppFor(input.role) : (input.visible[0] ?? null);
+  }
+  const allowedHere = (id: string | null | undefined): id is AppId => can(id) && (shared === 'all' || shared.includes(id as AppId));
+  const fromLink = new URLSearchParams(input.search ?? '').get('app');
+  if (allowedHere(fromLink)) return fromLink;
+  if (allowedHere(input.lastApp)) return input.lastApp;
+  const home = homeAppFor(input.role);
+  if (allowedHere(home)) return home;
+  return input.visible.find((id) => allowedHere(id)) ?? input.visible[0] ?? null;
+}
