@@ -27,7 +27,7 @@ const EMPTY: BusinessProfile = {
   address: { line1: '', line2: '', city: '', postalCode: '' },
   contact: { name: '', email: '', phone: '' },
   financialYearStartMonth: 4,
-  tax: { regime: 'GST', registrationNumber: '', pricesIncludeTax: false, defaultRate: 18 },
+  tax: { regime: 'GST', registrationNumber: '', pan: '', legalName: '', pricesIncludeTax: false, defaultRate: 18 },
   operations: { costingMethod: 'AVERAGE', units: [], paymentMethods: [] },
 };
 
@@ -217,6 +217,16 @@ export function BusinessStep({ state, onSaved }: { state: OnboardingState; onSav
         <Field id="taxRegistration" label="Tax registration number (optional)" error={err('tax.registrationNumber')} hint={profile.tax.regime === 'GST' ? '15-character GSTIN' : undefined}>
           <Input id="taxRegistration" value={profile.tax.registrationNumber ?? ''} onChange={(e) => setIn('tax', 'registrationNumber', e.target.value.toUpperCase())} {...aria('tax.registrationNumber')} />
         </Field>
+        {profile.tax.regime === 'GST' ? (
+          <>
+            <Field id="taxPan" label="Company PAN (optional)" error={err('tax.pan')} hint="10 characters; it is also inside the GSTIN">
+              <Input id="taxPan" value={profile.tax.pan ?? ''} maxLength={10} onChange={(e) => setIn('tax', 'pan', e.target.value.toUpperCase())} {...aria('tax.pan')} />
+            </Field>
+            <Field id="taxLegalName" label="Legal name as registered for GST (optional)" error={err('tax.legalName')} hint="Printed on e-invoices and e-way bills">
+              <Input id="taxLegalName" value={profile.tax.legalName ?? ''} maxLength={200} onChange={(e) => setIn('tax', 'legalName', e.target.value)} {...aria('tax.legalName')} />
+            </Field>
+          </>
+        ) : null}
         <Field id="defaultRate" label="Default tax rate (%)" error={err('tax.defaultRate')}>
           <Input id="defaultRate" type="number" min={0} max={100} step="0.01" value={profile.tax.defaultRate} onChange={(e) => setIn('tax', 'defaultRate', Number(e.target.value))} />
         </Field>

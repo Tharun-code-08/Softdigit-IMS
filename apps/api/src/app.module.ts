@@ -82,6 +82,7 @@ import { PlanFeatureGuard } from './modules/billing/guards/plan-feature.guard';
 import { PostalCodesModule } from './modules/postal-codes/postal-codes.module';
 import { BackupModule } from './modules/backup/backup.module';
 import { JobHealthModule } from './modules/job-health/job-health.module';
+import { ComplianceModule } from './modules/compliance/compliance.module';
 import { WarehouseModule } from './modules/warehouse/warehouse.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { AgentPlatformModule } from './modules/agent-platform/agent-platform.module';
@@ -242,6 +243,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     HealthModule,
     BackupModule,
     JobHealthModule,
+    ComplianceModule,
     WarehouseModule,
     DocumentsModule,
     AgentPlatformModule,

@@ -61,7 +61,9 @@ export function visibleApps(user: AuthUser | null | undefined, config?: MeConfig
         }),
       }))
       .filter((section) => section.links.length > 0);
-    if (!sections.length) continue;
+    // An overview page alone does not make the app usable.
+    const realLinks = sections.some((section) => section.links.some((link) => !link.overview));
+    if (!realLinks) continue;
     out.push({ ...app, sections, homePath: homeOf(sections) });
   }
   return out;

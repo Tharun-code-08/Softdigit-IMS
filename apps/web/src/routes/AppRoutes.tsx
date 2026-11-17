@@ -154,6 +154,7 @@ const SecuritySessionsPage = lazyPage(() => import('@/pages/SecuritySessionsPage
 const AuditLogPage = lazyPage(() => import('@/pages/AuditLogPage'), 'AuditLogPage');
 const EmailLogPage = lazyPage(() => import('@/pages/EmailLogPage'), 'EmailLogPage');
 const BackgroundJobsPage = lazyPage(() => import('@/pages/BackgroundJobsPage'), 'BackgroundJobsPage');
+const ComplianceHomePage = lazyPage(() => import('@/pages/ComplianceHomePage'), 'ComplianceHomePage');
 const OnboardingPage = lazyPage(() => import('@/pages/OnboardingPage'), 'OnboardingPage');
 const OnboardingSetupPage = lazyPage(() => import('@/pages/OnboardingSetupPage'), 'OnboardingSetupPage');
 const TemplateGalleryPage = lazyPage(() => import('@/pages/TemplateGalleryPage'), 'TemplateGalleryPage');
@@ -613,6 +614,7 @@ export function AppRoutes() {
           <Route path="/settings/audit" element={<Protected><AdminOnly><AuditLogPage /></AdminOnly></Protected>} />
           <Route path="/settings/email-log" element={<Protected><AdminOnly><EmailLogPage /></AdminOnly></Protected>} />
           <Route path="/settings/jobs" element={<Protected><AdminOnly><BackgroundJobsPage /></AdminOnly></Protected>} />
+          <Route path="/compliance" element={<Protected><ComplianceHomePage /></Protected>} />
           <Route path="/settings/dashboard-builder" element={<Protected><AdminOnly><DashboardBuilderPage /></AdminOnly></Protected>} />
           <Route path="/settings/document-templates" element={<Protected><AdminOnly><DocumentDesignerPage /></AdminOnly></Protected>} />
           <Route path="/settings/industry-templates" element={<Protected><AdminOnly><IndustryTemplatesPage /></AdminOnly></Protected>} />

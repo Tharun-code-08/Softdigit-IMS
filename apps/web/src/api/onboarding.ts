@@ -37,7 +37,7 @@ export type BusinessProfile = {
   address: { line1: string; line2?: string; city: string; postalCode: string };
   contact: { name: string; email: string; phone: string };
   financialYearStartMonth: number;
-  tax: { regime: 'GST' | 'VAT' | 'NONE'; registrationNumber?: string; pricesIncludeTax: boolean; defaultRate: number };
+  tax: { regime: 'GST' | 'VAT' | 'NONE'; registrationNumber?: string; pan?: string; legalName?: string; pricesIncludeTax: boolean; defaultRate: number };
   operations: { costingMethod: 'AVERAGE' | 'FIFO'; allowNegativeStock?: false; units: string[]; paymentMethods: string[] };
 };
 
