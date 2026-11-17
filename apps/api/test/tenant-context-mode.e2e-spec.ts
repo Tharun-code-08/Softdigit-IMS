@@ -3,7 +3,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { restoreExplicitEnv } from './helpers/e2e-env';
 
-/** A Prisma query outside any TenantContext: RLS bypassed in log mode, no access in strict mode (#239). */
+/** A Prisma query outside any TenantContext: no access in strict mode (the default), RLS bypassed in log mode (#239). */
 describe('TENANT_CONTEXT_MODE (e2e)', () => {
   const saved = process.env.TENANT_CONTEXT_MODE;
   const clients: PrismaService[] = [];
@@ -35,9 +35,9 @@ describe('TENANT_CONTEXT_MODE (e2e)', () => {
     await Promise.all(clients.map((c) => c.$disconnect()));
   });
 
-  it('log mode (default) keeps today\'s behaviour: no context sees every tenant', async () => {
+  it('log mode (opt-in rollback) keeps the old behaviour: no context sees every tenant', async () => {
     if (!E2E_DB_ENABLED) return;
-    const prisma = await client(undefined);
+    const prisma = await client('log');
     const all = await TenantContext.runWithSystemAccess(() => prisma.company.count());
     expect(all).toBeGreaterThan(0);
     expect(await none(() => prisma.company.count())).toBe(all);
@@ -46,9 +46,13 @@ describe('TENANT_CONTEXT_MODE (e2e)', () => {
     expect(await none(() => rawCompanyCount(prisma))).toBe(all);
   });
 
-  it('strict mode: no context sees no tenant rows and cannot write them; explicit system access still works', async () => {
+  // Unset is the production default, so it must fail closed exactly like an explicit strict.
+  it.each([
+    ['strict mode', 'strict'],
+    ['the default (TENANT_CONTEXT_MODE unset)', undefined],
+  ])('%s: no context sees no tenant rows and cannot write them; explicit system access still works', async (_name, mode) => {
     if (!E2E_DB_ENABLED) return;
-    const prisma = await client('strict');
+    const prisma = await client(mode);
     const all = await TenantContext.runWithSystemAccess(() => prisma.company.count());
     expect(all).toBeGreaterThan(0);
 

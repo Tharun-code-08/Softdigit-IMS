@@ -1,11 +1,13 @@
 import { MissingTenantContextReporter, callSite, tenantAccess, tenantContextMode } from './tenant-access';
 
 describe('tenantContextMode', () => {
-  it('is log unless TENANT_CONTEXT_MODE is strict', () => {
-    expect(tenantContextMode(undefined)).toBe('log');
-    expect(tenantContextMode('')).toBe('log');
-    expect(tenantContextMode('nonsense')).toBe('log');
+  it('fails closed: strict unless TENANT_CONTEXT_MODE is explicitly log', () => {
+    expect(tenantContextMode(undefined)).toBe('strict');
+    expect(tenantContextMode('')).toBe('strict');
+    // A typo must not reopen the bypass.
+    expect(tenantContextMode('nonsense')).toBe('strict');
     expect(tenantContextMode(' Strict ')).toBe('strict');
+    expect(tenantContextMode(' Log ')).toBe('log');
   });
 });
 

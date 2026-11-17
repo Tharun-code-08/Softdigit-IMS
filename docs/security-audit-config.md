@@ -1,6 +1,6 @@
 # Config security audit: evidence map (#172)
 
-This document is for the security review and pen test of the configuration platform. For each checklist item in #172, it lists the automated tests that prove the property today. Every listed test runs in `npm run ci:local` (API unit, API e2e, and API e2e in strict tenant-context mode).
+This document is for the security review and pen test of the configuration platform. For each checklist item in #172, it lists the automated tests that prove the property today. Every listed test runs in `npm run ci:local` (API unit and API e2e, which runs in strict tenant-context mode, the app's default).
 
 This is not a pen test report. Rows marked **Manual** have no automated proof yet, or need a reviewer's judgement. The pen test, its report, and the sign-off below are still required before #172 closes.
 
@@ -18,7 +18,7 @@ This is not a pen test report. Rows marked **Manual** have no automated proof ye
 | 10 | No PII stored in config values | Config values are validated against fixed schemas (registry, zod), which narrows what can be stored. There is no check that free-text values (labels, notes) hold no personal data | **Manual** |
 
 Related hardening with tests:
-- **Missing tenant context fails closed:** strict mode, `test/tenant-context-mode.e2e-spec.ts`; the whole e2e suite also runs in strict mode in CI.
+- **Missing tenant context fails closed:** strict mode is the default (`src/prisma/tenant-access.spec.ts`), proven against the database by `test/tenant-context-mode.e2e-spec.ts`, and the whole e2e suite runs in it.
 - **Background jobs run as their company:** `test/job-tenant-scope.e2e-spec.ts`.
 - **Load and cache behaviour:** `docs/config-load-test.md` (#173).
 

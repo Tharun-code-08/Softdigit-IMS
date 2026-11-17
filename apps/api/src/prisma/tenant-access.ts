@@ -5,14 +5,19 @@ type TenantCtx = { companyId: string | null; systemAccess: boolean } | undefined
 
 /**
  * How a Prisma query made outside any TenantContext is treated (#239).
- * - `log` (default): unchanged behaviour, RLS bypassed, but each case is reported.
- * - `strict`: no tenant and no system access, so RLS tables return no rows and
- *   reject writes. Code that needs every tenant must use runWithSystemAccess.
+ * - `strict` (default): no tenant and no system access, so RLS tables return no
+ *   rows and reject writes. Code that needs every tenant must use runWithSystemAccess.
+ * - `log`: the old behaviour, RLS bypassed, with each case reported. Only for
+ *   rolling back if a missed entry point breaks in production: set
+ *   TENANT_CONTEXT_MODE=log and restart, then fix the entry point.
+ *
+ * Anything other than `log`, including unset or a typo, is strict, so a bad
+ * value can never reopen the bypass.
  */
 export type TenantContextMode = 'log' | 'strict';
 
 export function tenantContextMode(value = process.env.TENANT_CONTEXT_MODE): TenantContextMode {
-  return value?.trim().toLowerCase() === 'strict' ? 'strict' : 'log';
+  return value?.trim().toLowerCase() === 'log' ? 'log' : 'strict';
 }
 
 export type TenantAccess = { companyId: string; systemAccess: boolean; missingContext: boolean };
