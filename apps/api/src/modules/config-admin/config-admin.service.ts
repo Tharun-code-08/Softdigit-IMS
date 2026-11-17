@@ -138,6 +138,8 @@ export class ConfigAdminService {
           key: mod.key,
           label: mod.label,
           sidebarSection: mod.sidebarSection,
+          app: mod.app,
+          alsoInApps: mod.alsoInApps,
           defaultEnabled: mod.defaultEnabled,
           alwaysEnabled: mod.alwaysEnabled,
           planGate: mod.planGate,

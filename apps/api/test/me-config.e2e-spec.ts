@@ -154,6 +154,27 @@ describe('GET /me/config and PUT /me/preferences (e2e)', () => {
     expect(Object.values(viewer.body.modules).some((m) => m.blockedBy === 'permission')).toBe(true);
   });
 
+  it('lists the apps each user may open, with every module in its app', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const owner = await getConfig(a.ownerEmail);
+    // Accounting books are off by default; billing and e-way bills are on, so Accounting and Compliance still open.
+    expect(owner.body.apps).toEqual([
+      { id: 'inventory', title: 'Inventory', usable: true },
+      { id: 'accounting', title: 'Accounting', usable: true },
+      { id: 'compliance', title: 'Compliance', usable: true },
+      { id: 'admin', title: 'Admin', usable: true },
+    ]);
+    expect(owner.body.modules.invoices).toMatchObject({ app: 'accounting', alsoInApps: [] });
+    expect(owner.body.modules.customers).toMatchObject({ app: 'inventory', alsoInApps: ['accounting'] });
+    expect(owner.body.modules['eway-bills']).toMatchObject({ app: 'compliance', usable: true });
+    for (const key of MODULE_KEYS) expect(owner.body.modules[key].app).toBe(MODULE_REGISTRY[key].app);
+
+    // A viewer is not an org admin: no Admin app, though the settings module is always on.
+    const viewer = await getConfig(viewerEmail);
+    expect(viewer.body.modules.settings.usable).toBe(true);
+    expect(viewer.body.apps.find((x) => x.id === 'admin')).toEqual({ id: 'admin', title: 'Admin', usable: false });
+  });
+
   it('applies the published config: disabled modules hidden, labels renamed, plan-gated links locked', async () => {
     if (!E2E_DB_ENABLED) return;
     const { body } = await getConfig(b.ownerEmail);

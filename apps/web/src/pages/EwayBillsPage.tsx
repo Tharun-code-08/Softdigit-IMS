@@ -44,6 +44,7 @@ import {
   type EwayTransportMode,
 } from '@/hooks/use-eway-bills';
 import { localDateString } from '@/lib/local-date';
+import { useModuleUsable } from '@/hooks/use-module-config';
 import { EwayBillFromInvoice } from '@/components/eway-bills/EwayBillFromInvoice';
 import { EwayBillPortalActions } from '@/components/eway-bills/EwayBillPortalActions';
 
@@ -94,6 +95,8 @@ const emptyForm = () => ({
 
 export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) {
   const navigate = useNavigate();
+  // E-way bills stand on their own; making one from an invoice needs invoices switched on.
+  const invoicesUsable = useModuleUsable()('invoices');
   const [tab, setTab] = useState<EwayBillStatus | 'ALL'>('ALL');
   const { data: bills = [], isLoading } = useEwayBills(tab === 'ALL' ? undefined : tab);
   const { data: stats } = useEwayBillStats();
@@ -273,7 +276,7 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
             </>
           }
         >
-          <EwayBillFromInvoice onCreated={() => navigate('/eway-bills')} />
+          {invoicesUsable ? <EwayBillFromInvoice onCreated={() => navigate('/eway-bills')} /> : null}
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
               <CardHeader className="pb-3">

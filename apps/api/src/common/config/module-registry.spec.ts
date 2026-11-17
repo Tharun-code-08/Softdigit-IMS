@@ -1,6 +1,8 @@
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import {
+  APP_ACCESS,
+  APPS,
   MODULE_KEYS,
   MODULE_REGISTRY,
   ModuleDefinition,
@@ -14,6 +16,29 @@ const modules = MODULE_KEYS.map((key) => MODULE_REGISTRY[key]);
 const WEB_SRC = resolve(__dirname, '../../../../web/src');
 
 describe('MODULE_REGISTRY', () => {
+  it('puts every module in an app, billing in Accounting and e-way bills in Compliance', () => {
+    const appIds = APPS.map((app) => app.id) as string[];
+    for (const mod of modules) {
+      expect([...appIds, 'shared']).toContain(mod.app);
+      for (const other of mod.alsoInApps) {
+        expect(appIds).toContain(other);
+        expect(other).not.toBe(mod.app);
+      }
+    }
+    for (const key of ['invoices', 'payments', 'supplier-bills', 'supplier-payments', 'accounting'] as const) expect(MODULE_REGISTRY[key].app).toBe('accounting');
+    expect(MODULE_REGISTRY.accounting.alsoInApps).toEqual(['compliance']);
+    expect(MODULE_REGISTRY['eway-bills'].app).toBe('compliance');
+    for (const key of ['customers', 'suppliers'] as const) expect(MODULE_REGISTRY[key]).toMatchObject({ app: 'inventory', alsoInApps: ['accounting'] });
+    for (const key of ['settings', 'companies', 'plants', 'upgrade'] as const) expect(MODULE_REGISTRY[key].app).toBe('admin');
+    expect(MODULE_REGISTRY.approvals.app).toBe('shared');
+  });
+
+  it('keeps Admin for org admins, and e-way bills free of invoices', () => {
+    expect(APP_ACCESS.admin.requireOrgAdmin).toBe(true);
+    expect(APPS.filter((app) => APP_ACCESS[app.id].requireOrgAdmin).map((app) => app.id)).toEqual(['admin']);
+    expect(MODULE_REGISTRY['eway-bills'].dependsOn).toEqual([]);
+  });
+
   it('has exactly one entry per module key, keyed by its own key', () => {
     expect(Object.keys(MODULE_REGISTRY).sort()).toEqual([...MODULE_KEYS].sort());
     for (const [key, mod] of Object.entries(MODULE_REGISTRY)) expect(mod.key).toBe(key);

@@ -25,6 +25,10 @@ export type MeUserPreferences = {
 
 export type ModuleBlock = 'config' | 'plan' | 'role' | 'permission';
 
+/** The launcher's apps (apps/api/src/common/config/module-registry.ts APPS). */
+export type AppId = 'inventory' | 'accounting' | 'compliance' | 'admin';
+export type ModuleApp = AppId | 'shared';
+
 export type MeConfig = {
   version: number;
   modules: Record<
@@ -34,9 +38,14 @@ export type MeConfig = {
       /** Why it is not usable; only `plan` warrants an upgrade prompt. Absent from older APIs. */
       blockedBy?: ModuleBlock | null;
       label: string;
+      /** The app its pages belong to, and other apps that show some of them. Absent from older APIs. */
+      app?: ModuleApp;
+      alsoInApps?: AppId[];
       config: { mandatoryFields: string[]; hiddenFields: string[]; label?: string; customFields?: CustomField[] };
     }
   >;
+  /** Apps in launcher order; `usable` when this user can open one of its modules. Absent from older APIs. */
+  apps?: { id: AppId; title: string; usable: boolean }[];
   sidebar: MeSidebarSection[];
   preferences: Record<string, MeUserPreferences>;
   regional?: { locale: string; timeZone: string; currency: string; dateStyle: Intl.DateTimeFormatOptions['dateStyle']; numberStyle: string };

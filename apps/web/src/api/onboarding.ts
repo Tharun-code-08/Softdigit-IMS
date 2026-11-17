@@ -59,6 +59,9 @@ export type ModuleState = {
   label: string;
   description: string;
   sidebarSection: string;
+  /** The app the module belongs to (inventory, accounting, compliance, admin or shared). */
+  app?: string;
+  alsoInApps?: string[];
   alwaysEnabled: boolean;
   dependsOn: string[];
   planGate: string | null;

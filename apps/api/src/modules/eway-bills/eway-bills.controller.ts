@@ -33,6 +33,7 @@ import {
   UpdateEwayTransporterDto,
 } from './dto/eway-bill.dto';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { ModuleAccessService } from '../../common/config/module-access.service';
 
 @ApiTags('E-Way Bills')
 @RequiresModule('eway-bills')
@@ -44,6 +45,7 @@ export class EwayBillsController {
   constructor(
     private readonly service: EwayBillsService,
     private readonly portal: EwayBillPortalService,
+    private readonly modules: ModuleAccessService,
   ) {}
 
   @Get()
@@ -94,7 +96,9 @@ export class EwayBillsController {
   @RequirePermission('shop:write')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a draft e-way bill prefilled from an invoice' })
-  createFromInvoice(@Body() dto: GenerateFromInvoiceDto, @CurrentUser() user: RequestUser) {
+  async createFromInvoice(@Body() dto: GenerateFromInvoiceDto, @CurrentUser() user: RequestUser) {
+    // E-way bills stand on their own; making one from an invoice also needs invoices switched on.
+    if (user.companyId) await this.modules.assertEnabled(user.companyId, user.shopId ?? null, 'invoices');
     return this.service.createFromInvoice(user, dto);
   }
 

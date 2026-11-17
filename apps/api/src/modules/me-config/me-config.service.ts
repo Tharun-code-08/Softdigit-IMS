@@ -3,8 +3,12 @@ import { RoleName } from '@prisma/client';
 import { createHash } from 'crypto';
 import { ConfigResolverService, requireTenantCompanyId } from '../../common/config/config-resolver.service';
 import {
+  APP_ACCESS,
+  APPS,
+  type AppId,
   MODULE_KEYS,
   MODULE_REGISTRY,
+  type ModuleApp,
   ModuleKey,
   ModuleSettings,
   SIDEBAR_SECTIONS,
@@ -43,7 +47,15 @@ export type MeCustomField = Omit<CustomFieldSnapshot, 'readRoles' | 'writeRoles'
 export type MeConfigResponse = {
   /** Published config version in effect; 0 = registry defaults. */
   version: number;
-  modules: Record<ModuleKey, { usable: boolean; blockedBy: ModuleBlock | null; label: string; config: ModuleSettings & { customFields?: MeCustomField[] } }>;
+  modules: Record<
+    ModuleKey,
+    { usable: boolean; blockedBy: ModuleBlock | null; label: string; app: ModuleApp; alsoInApps: AppId[]; config: ModuleSettings & { customFields?: MeCustomField[] } }
+  >;
+  /**
+   * The launcher's apps, in order. An app is usable when this user can open at least one
+   * of its modules and passes the app's own rule (Admin: org admins only).
+   */
+  apps: { id: AppId; title: string; usable: boolean }[];
   sidebar: { id: SidebarSectionId; title: string; children: MeSidebarLink[] }[];
   preferences: Record<string, UserPreferences>;
   /** Effective display policy; monetary records remain stored in canonical values. */
@@ -108,6 +120,8 @@ export class MeConfigService {
         usable,
         blockedBy,
         label: resolved.config.label ?? mod.label,
+        app: mod.app,
+        alsoInApps: [...mod.alsoInApps],
         config: customFields.length ? { ...resolved.config, customFields } : resolved.config,
       };
       // Same visibility rule as the web sidebar: org admins see every permission-gated
@@ -137,9 +151,15 @@ export class MeConfigService {
       ],
     })).filter((section) => section.children.length > 0);
 
+    const apps = APPS.map(({ id, title }) => ({
+      id,
+      title,
+      usable: appUsable(id, modules, isOrgAdmin),
+    }));
+
     const policy = company.regionalSettings ?? { locale: 'en-IN', timeZone: 'Asia/Kolkata', accountingCurrency: 'INR', dateStyle: 'medium', numberStyle: 'decimal' };
     const body: MeConfigResponse = {
-      version: config.version, modules, sidebar, preferences,
+      version: config.version, modules, apps, sidebar, preferences,
       regional: { locale: regionalOverride.locale ?? policy.locale, timeZone: regionalOverride.timeZone ?? policy.timeZone, currency: policy.accountingCurrency, dateStyle: policy.dateStyle, numberStyle: policy.numberStyle },
     };
     // Hash the whole payload: plan, role or permission changes alter it without a new version.
@@ -150,4 +170,13 @@ export class MeConfigService {
   setPreferences(user: RequestUser, scope: string, prefs: unknown): Promise<UserPreferences> {
     return this.preferences.set(user.id, scope, prefs);
   }
+}
+
+/** Whether a user may open an app: its own rule first, then at least one usable module in it. */
+export function appUsable(app: AppId, modules: MeConfigResponse['modules'], isOrgAdmin: boolean): boolean {
+  if (APP_ACCESS[app].requireOrgAdmin && !isOrgAdmin) return false;
+  return MODULE_KEYS.some((key) => {
+    const mod = modules[key];
+    return mod.usable && (mod.app === app || mod.alsoInApps.includes(app));
+  });
 }

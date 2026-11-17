@@ -102,6 +102,9 @@ export type DraftModule = {
   key: string;
   label: string;
   sidebarSection: string;
+  /** The app the module belongs to (inventory, accounting, compliance, admin or shared). */
+  app?: string;
+  alsoInApps?: string[];
   defaultEnabled: boolean;
   alwaysEnabled: boolean;
   planGate: string | null;
