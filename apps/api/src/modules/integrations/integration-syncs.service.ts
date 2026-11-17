@@ -23,9 +23,9 @@ export const SYNC_ENTITIES: Readonly<Record<string, readonly SyncEntity[]>> = {
   SHOPIFY: ['product', 'stock', 'order', 'invoice'],
   WOOCOMMERCE: ['product', 'stock', 'order', 'invoice'],
   ZOHO_BOOKS: ['invoice'],
-  RAZORPAY: ['invoice', 'payment'],
+  RAZORPAY: ['invoice', 'payment', 'settlement'],
 };
-export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order' | 'payment';
+export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order' | 'payment' | 'settlement';
 
 /**
  * A stock sync's options: whose stock it sends, and for Shopify the location it goes to (a
@@ -42,6 +42,8 @@ export type ZohoInvoiceSyncOptions = { taxes: Record<string, string>; shopIds?: 
 /** At most this many shops in a Zoho Books invoice sync's filter. */
 export const ZOHO_SYNC_MAX_SHOPS = 50;
 export type OrderSyncOptions = ShopSyncOptions;
+/** A Razorpay settlement sync's options: the company's bank account that stands for the Razorpay balance (its clearing account). */
+export type SettlementSyncOptions = { bankAccountId: string };
 /**
  * A Razorpay invoice sync's options (#195): whether Razorpay texts or emails each payment link to the
  * customer (and reminds them), and how many days a link stays open. Without them a link is made and
@@ -173,7 +175,7 @@ export class IntegrationSyncsService {
       const issues = templateIssues(input.body);
       if (issues.length) throw new BadRequestException({ code: issues[0].code, message: issues.map((i) => i.message).join('; ') });
     }
-    let options: StockSyncOptions | ShopSyncOptions | ZohoInvoiceSyncOptions | RazorpayInvoiceSyncOptions | null = null;
+    let options: StockSyncOptions | ShopSyncOptions | ZohoInvoiceSyncOptions | RazorpayInvoiceSyncOptions | SettlementSyncOptions | null = null;
     if (entity === 'stock' && connection.kind === 'WOOCOMMERCE') {
       options = await this.shopOption(companyId, input.options, 'A WooCommerce stock sync needs options { shopId }: the shop whose stock it sends');
       // One count per product in the store: two stock syncs would overwrite each other.
@@ -186,7 +188,8 @@ export class IntegrationSyncsService {
       if (definitionChanged) options = await this.zohoShops(companyId, options);
     }
     else if (entity === 'invoice' && connection.kind === 'RAZORPAY') options = razorpayInvoiceOptions(input.options);
-    else if (input.options != null) throw invalid('BAD_SYNC', 'options are for a stock or order sync, or a Zoho Books or Razorpay invoice sync, only');
+    else if (entity === 'settlement') options = await this.clearingAccount(companyId, input.options);
+    else if (input.options != null) throw invalid('BAD_SYNC', 'options are for a stock, order or settlement sync, or a Zoho Books or Razorpay invoice sync, only');
     return { entity, connection: { id: connection.id, name: connection.name }, options };
   }
 
@@ -209,6 +212,18 @@ export class IntegrationSyncsService {
       );
     }
     return options;
+  }
+
+  /** A settlement sync's bank account: one of the company's, active, standing for the Razorpay balance. */
+  private async clearingAccount(companyId: string, options: unknown): Promise<SettlementSyncOptions> {
+    const shape = "A settlement sync needs options { bankAccountId }: the company's bank account that stands for the Razorpay balance (its clearing account)";
+    if (!options || typeof options !== 'object' || Array.isArray(options)) throw invalid('BAD_SYNC', shape);
+    const { bankAccountId, ...rest } = options as Record<string, unknown>;
+    if (Object.keys(rest).length) throw invalid('BAD_SYNC', `options has no setting ${Object.keys(rest).join(', ')}`);
+    const account = typeof bankAccountId === 'string' && UUID.test(bankAccountId) ? await this.prisma.companyBankAccount.findFirst({ where: { id: bankAccountId, companyId }, select: { id: true, isActive: true } }) : null;
+    if (!account) throw invalid('BAD_SYNC', `options.bankAccountId must be one of this company's bank accounts; ${shape}`);
+    if (!account.isActive) throw invalid('BAD_SYNC', 'options.bankAccountId names an inactive bank account');
+    return { bankAccountId: account.id };
   }
 
   /** A sync's shop (one of the company's): where an order sync's sales orders are made, or whose stock a WooCommerce stock sync sends. */
