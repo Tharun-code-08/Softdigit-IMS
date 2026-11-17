@@ -11,14 +11,14 @@ import { Lock, Plus, Store } from '@/components/ui/icons';
 import { Switch } from '@/components/ui/switch';
 import { getApiErrorMessage } from '@/lib/api-error';
 
-/** The sidebar sections of the module registry, titled as in the sidebar. */
-const SECTION_LABELS: Record<string, string> = {
-  overview: 'Overview',
-  'master-data': 'Catalog & contacts',
-  procurement: 'Purchasing',
-  'sales-finance': 'Sales & billing',
-  operations: 'Inventory & tools',
-};
+/** Modules grouped by the app they belong to (apps plan S8), in launcher order. */
+const APP_GROUPS: [string, string][] = [
+  ['inventory', 'Inventory'],
+  ['accounting', 'Accounting'],
+  ['compliance', 'Compliance'],
+  ['admin', 'Admin'],
+  ['shared', 'Across apps'],
+];
 
 /**
  * Step 2: stores and warehouses (managed on their own pages), module choices
@@ -32,12 +32,9 @@ export function ConfigurationStep({ canManage }: { canManage: boolean }) {
   const [confirming, setConfirming] = useState(false);
 
   const sections = useMemo(() => {
-    const groups = new Map<string, ModuleState[]>();
-    for (const m of config.data?.modules ?? []) {
-      if (m.alwaysEnabled) continue;
-      groups.set(m.sidebarSection, [...(groups.get(m.sidebarSection) ?? []), m]);
-    }
-    return [...groups];
+    const known = new Set(APP_GROUPS.map(([id]) => id));
+    const toggleable = (config.data?.modules ?? []).filter((m) => !m.alwaysEnabled);
+    return APP_GROUPS.map(([id, title]): [string, string, ModuleState[]] => [id, title, toggleable.filter((m) => (m.app && known.has(m.app) ? m.app : 'shared') === id)]).filter(([, , mods]) => mods.length > 0);
   }, [config.data]);
 
   const toggle = async (m: ModuleState, enabled: boolean) => {
@@ -126,9 +123,9 @@ export function ConfigurationStep({ canManage }: { canManage: boolean }) {
             </p>
           ) : (
             <>
-              {sections.map(([section, modules]) => (
-                <div key={section} className="space-y-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{SECTION_LABELS[section] ?? section}</h3>
+              {sections.map(([section, title, modules]) => (
+                <div key={section} className="space-y-2" data-testid={`app-group-${section}`}>
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
                   <ul className="grid gap-2 sm:grid-cols-2">
                     {modules.map((m) => (
                       <li key={m.key} className="flex items-start justify-between gap-3 rounded-md border p-3">
