@@ -10,6 +10,10 @@ const ROUTES: Record<string, (id: string) => string> = {
   CREDIT_NOTE: (id) => `/credit-notes/${id}`,
   PAYMENT_RECEIPT: (id) => `/payments/${id}`,
   SUPPLIER_BILL: (id) => `/supplier-bills/${id}`,
+  /** Aging lists bills as kind BILL (S12). */
+  BILL: (id) => `/supplier-bills/${id}`,
+  /** A dunning approval's reference is the invoice (S12). */
+  INVOICE_DUNNING: (id) => `/invoices/${id}`,
   SUPPLIER_PAYMENT: (id) => `/supplier-payments/${id}`,
   JOURNAL_ENTRY: (id) => `/accounting/journals/${id}`,
   PAYMENT_ENTRY: (id) => `/accounting/payment-entries/${id}`,

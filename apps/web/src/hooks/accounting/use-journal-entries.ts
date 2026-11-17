@@ -83,6 +83,8 @@ export type TrialBalance = {
 export type GeneralLedgerLine = {
   entryId: string;
   voucherId: string;
+  /** The document that posted the line, opened with documentPath(sourceType, sourceId). */
+  sourceId: string;
   postingDate: string;
   reference: string | null;
   sourceType: string;

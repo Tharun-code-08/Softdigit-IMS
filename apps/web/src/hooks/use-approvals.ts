@@ -1,3 +1,4 @@
+import { documentPath } from '@/lib/apps/document-links';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 
@@ -163,6 +164,9 @@ export function useAddApprovalComment() {
 /** Map an approval type to the document detail route, for "View document" deep links. */
 export function approvalDeepLink(a: ApprovalRequest): string | null {
   const t = (a.approvalType || '').toUpperCase();
+  // Apps plan S12: a type with a document page opens it through the shared map.
+  const page = documentPath(t, a.referenceId);
+  if (page) return page;
   if (t.includes('GOODS_RECEIPT')) return `/goods-receipts?record=${encodeURIComponent(a.referenceId)}`;
   if (t.includes('GOODS_ISSUE')) return `/goods-issues?record=${encodeURIComponent(a.referenceId)}`;
   if (t.includes('PURCHASE_ORDER')) return `/purchase-orders?record=${encodeURIComponent(a.referenceId)}`;

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApprovalBoard, ApprovalCalendar } from '@/components/approvals/ApprovalViews';
 import { ApprovalActivity } from '@/components/approvals/ApprovalActivity';
 import { DataTablePagination } from '@/components/shared/data-table-pagination';
@@ -48,6 +48,17 @@ const TABS: { key: ApprovalStatus; label: string }[] = [
 function formatAmount(amount?: number | null): string {
   if (amount == null) return '—';
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount);
+}
+
+/** The document number, linked to its page (apps plan S12); the row itself still opens the approval. */
+function ApprovalNumber({ approval }: { approval: ApprovalRequest }) {
+  const to = approvalDeepLink(approval);
+  if (!to || !approval.documentNumber) return <>{approval.documentNumber ?? '—'}</>;
+  return (
+    <Link to={to} className="text-primary hover:underline" onClick={(e) => e.stopPropagation()}>
+      {approval.documentNumber}
+    </Link>
+  );
 }
 
 function formatType(type: string): string {
@@ -203,7 +214,7 @@ export function ApprovalsPage() {
               <TableBody>
                 {rows.map((a) => (
                   <TableRow key={a.id} className="cursor-pointer" onClick={() => openDetail(a)}>
-                    <TableCell className="font-medium">{a.documentNumber ?? '—'}</TableCell>
+                    <TableCell className="font-medium"><ApprovalNumber approval={a} /></TableCell>
                     <TableCell>{formatType(a.approvalType)}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatAmount(a.amount)}</TableCell>
                     <TableCell>{formatDate(a.requiredAt)}</TableCell>

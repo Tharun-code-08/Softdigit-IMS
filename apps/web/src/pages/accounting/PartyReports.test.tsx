@@ -58,8 +58,8 @@ vi.mock('@/hooks/accounting/use-party-reports', async (importActual) => ({
       to: '2026-11-15',
       openingBalance: '0.00',
       lines: [
-        { entryId: 'e1', postingDate: '2026-11-10', reference: 'INV-1', sourceType: 'INVOICE', description: null, debit: '400.00', credit: '0.00', balance: '400.00' },
-        { entryId: 'e2', postingDate: '2026-11-12', reference: 'CN-1', sourceType: 'CREDIT_NOTE', description: null, debit: '0.00', credit: '50.00', balance: '350.00' },
+        { entryId: 'e1', sourceId: 'i-1', postingDate: '2026-11-10', reference: 'INV-1', sourceType: 'INVOICE', description: null, debit: '400.00', credit: '0.00', balance: '400.00' },
+        { entryId: 'e2', sourceId: 'cn-1', postingDate: '2026-11-12', reference: 'CN-1', sourceType: 'CREDIT_NOTE', description: null, debit: '0.00', credit: '50.00', balance: '350.00' },
       ],
       totals: { debit: '400.00', credit: '50.00' },
       closingBalance: '350.00',
@@ -84,7 +84,8 @@ describe('AgingPage', () => {
     expect(within(table).getByRole('link', { name: 'Ravi Stores' })).toHaveAttribute('href', '/accounting/reports/party-ledger?partyType=CUSTOMER&partyId=c-1');
     expect(screen.getByTestId('aging-totals')).toHaveTextContent('−50.00');
     fireEvent.click(screen.getByRole('button', { name: 'Documents of Ravi Stores' }));
-    expect(screen.getByText('INV-2')).toBeInTheDocument();
+    // Apps plan S12: each document opens its page.
+    expect(screen.getByRole('link', { name: 'INV-2' })).toHaveAttribute('href', '/invoices/i-2');
     expect(screen.getByText(/76 days overdue/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Buckets'), { target: { value: '15,45' } });
     fireEvent.blur(screen.getByLabelText('Buckets'));
@@ -108,6 +109,8 @@ describe('PartyLedgerPage', () => {
     renderAt(<PartyLedgerPage />, '/accounting/reports/party-ledger?partyType=CUSTOMER&partyId=c-1');
     const table = screen.getByTestId('party-ledger');
     expect(within(table).getByText('Credit note')).toBeInTheDocument();
+    expect(within(table).getByRole('link', { name: 'INV-1' })).toHaveAttribute('href', '/invoices/i-1');
+    expect(within(table).getByRole('link', { name: 'CN-1' })).toHaveAttribute('href', '/credit-notes/cn-1');
     expect(screen.getByTestId('party-ledger-totals')).toHaveTextContent('350.00 Dr');
   });
 });

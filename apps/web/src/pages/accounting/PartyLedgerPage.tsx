@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { DocumentLink } from '@/components/documents/DocumentLink';
 import { PageHeader } from '@/components/shared/page-header';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { SOURCE_LABEL, usePartyLedger } from '@/hooks/accounting/use-party-reports';
@@ -76,7 +77,7 @@ export function PartyLedgerPage() {
                 <tr key={line.entryId} className="border-b border-border/60 last:border-0">
                   <td className="px-3 py-1.5">{formatDate(line.postingDate)}</td>
                   <td className="px-3 py-1.5">
-                    <span className="text-xs text-muted-foreground">{SOURCE_LABEL[line.sourceType] ?? line.sourceType}</span> <span className="font-mono text-xs">{line.reference ?? ''}</span>
+                    <span className="text-xs text-muted-foreground">{SOURCE_LABEL[line.sourceType] ?? line.sourceType}</span> {line.reference ? <DocumentLink sourceType={line.sourceType} sourceId={line.sourceId} className="font-mono text-xs">{line.reference}</DocumentLink> : null}
                   </td>
                   <td className={cell}>{formatAmount(line.debit, true)}</td>
                   <td className={cell}>{formatAmount(line.credit, true)}</td>

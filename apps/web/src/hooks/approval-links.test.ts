@@ -13,6 +13,7 @@ describe('approval record links', () => {
   });
 });
 
-it('links a workflow approval to invoices', () => {
-  expect(approvalDeepLink({ approvalType: 'INVOICE_DUNNING', referenceId: 'i1' } as Parameters<typeof approvalDeepLink>[0])).toBe('/invoices');
+it('links a dunning approval to its invoice page (apps plan S12)', () => {
+  expect(approvalDeepLink({ approvalType: 'INVOICE_DUNNING', referenceId: 'i1' } as Parameters<typeof approvalDeepLink>[0])).toBe('/invoices/i1');
+  expect(approvalDeepLink({ approvalType: 'RFQ', referenceId: 'r1' } as Parameters<typeof approvalDeepLink>[0])).toBe('/rfqs/r1');
 });
