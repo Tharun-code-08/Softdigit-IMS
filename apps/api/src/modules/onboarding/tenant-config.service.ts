@@ -77,6 +77,8 @@ export class TenantConfigService {
           label: mod.label,
           description: mod.description,
           sidebarSection: mod.sidebarSection,
+          app: mod.app,
+          alsoInApps: mod.alsoInApps,
           alwaysEnabled: mod.alwaysEnabled,
           dependsOn: mod.dependsOn,
           planGate: mod.planGate,

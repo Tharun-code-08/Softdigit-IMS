@@ -12,6 +12,33 @@ export const SIDEBAR_SECTIONS = [
 
 export type SidebarSectionId = (typeof SIDEBAR_SECTIONS)[number]['id'];
 
+/**
+ * The apps the product is split into (the launcher's tiles): each module belongs to
+ * one, and the web app's manifest places every page in an app. A module may also show
+ * pages in other apps (`alsoInApps`), and a few belong to none (`shared`).
+ */
+export const APPS = [
+  { id: 'inventory', title: 'Inventory' },
+  { id: 'accounting', title: 'Accounting' },
+  { id: 'compliance', title: 'Compliance' },
+  { id: 'admin', title: 'Admin' },
+] as const;
+
+export type AppId = (typeof APPS)[number]['id'];
+export type ModuleApp = AppId | 'shared';
+
+/**
+ * Who may open an app at all, on top of its modules' own rules. Admin is for org
+ * admins: its settings module is always on and has no permission of its own, so
+ * "any of its modules is usable" would open it to everyone.
+ */
+export const APP_ACCESS: Readonly<Record<AppId, { requireOrgAdmin: boolean }>> = {
+  inventory: { requireOrgAdmin: false },
+  accounting: { requireOrgAdmin: false },
+  compliance: { requireOrgAdmin: false },
+  admin: { requireOrgAdmin: true },
+};
+
 // Order within a section is the sidebar order.
 export const MODULE_KEYS = [
   'dashboard',
@@ -60,6 +87,10 @@ export interface ModuleDefinition {
   label: string;
   description: string;
   sidebarSection: SidebarSectionId;
+  /** The app its pages belong to (`shared`: header and global pages). */
+  app: ModuleApp;
+  /** Other apps that also show pages of this module (customers in Accounting, GST pages in Compliance). */
+  alsoInApps: AppId[];
   sidebarPath: string;
   /** Key in the web app's `menuIcons` map. */
   sidebarIcon: string;
@@ -132,6 +163,8 @@ function defineModule(key: ModuleKey, input: ModuleInput): ModuleDefinition {
   const lockedMandatoryFields = input.lockedMandatoryFields ?? [];
   return {
     key,
+    app: 'inventory',
+    alsoInApps: [],
     inSidebar: true,
     requireOrgAdmin: false,
     defaultEnabled: true,
@@ -162,6 +195,7 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     requireOrgAdmin: true,
   }),
   companies: defineModule('companies', {
+    app: 'admin',
     label: 'Companies',
     description: 'Company profile and legal details',
     sidebarSection: 'master-data',
@@ -173,6 +207,7 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     requiredPermission: 'company:read',
   }),
   plants: defineModule('plants', {
+    app: 'admin',
     label: 'Plants',
     description: 'Stores, plants and branches',
     sidebarSection: 'master-data',
@@ -203,6 +238,7 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     supportsCustomFields: true,
   }),
   suppliers: defineModule('suppliers', {
+    alsoInApps: ['accounting'],
     label: 'Suppliers',
     description: 'Supplier master and vendor profiles',
     sidebarSection: 'master-data',
@@ -212,6 +248,7 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     supportsCustomFields: true,
   }),
   customers: defineModule('customers', {
+    alsoInApps: ['accounting'],
     label: 'Customers',
     description: 'Customer master and contacts',
     sidebarSection: 'master-data',
@@ -285,6 +322,7 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     dependsOn: ['suppliers'],
   }),
   'supplier-bills': defineModule('supplier-bills', {
+    app: 'accounting',
     label: 'Supplier Bills',
     description: 'Bills received from suppliers',
     sidebarSection: 'procurement',
@@ -294,6 +332,7 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     dependsOn: ['suppliers'],
   }),
   'supplier-payments': defineModule('supplier-payments', {
+    app: 'accounting',
     label: 'Supplier Payments',
     description: 'Payments made against supplier bills',
     sidebarSection: 'procurement',
@@ -337,6 +376,7 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     supportsCustomFields: true,
   }),
   invoices: defineModule('invoices', {
+    app: 'accounting',
     label: 'Invoices',
     description: 'GST invoices to customers',
     sidebarSection: 'sales-finance',
@@ -353,15 +393,18 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     supportsWorkflows: true,
   }),
   'eway-bills': defineModule('eway-bills', {
+    app: 'compliance',
     label: 'E-Way Bills',
     description: 'E-way bills for invoiced shipments',
     sidebarSection: 'sales-finance',
     sidebarPath: '/eway-bills',
     sidebarIcon: 'ewayBills',
     requiredPermission: 'shop:read',
-    dependsOn: ['invoices'],
+    // Not tied to invoices: e-way bills are also made by hand (and later from delivery notes);
+    // making one from an invoice is offered only when invoices are usable.
   }),
   payments: defineModule('payments', {
+    app: 'accounting',
     label: 'Payments',
     description: 'Customer payments allocated to invoices',
     sidebarSection: 'sales-finance',
@@ -374,6 +417,9 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
   // Off until a tenant chooses to keep its books here; turning the module on
   // does not start posting (that waits for the books to be activated).
   accounting: defineModule('accounting', {
+    app: 'accounting',
+    // GST, TDS and e-invoicing pages are gated by the accounting module and live in Compliance.
+    alsoInApps: ['compliance'],
     label: 'Accounting',
     description: 'Chart of accounts, journals, ledgers and financial statements',
     sidebarSection: 'accounting',
@@ -412,6 +458,7 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     requiredPermission: 'report:view',
   }),
   notifications: defineModule('notifications', {
+    app: 'shared',
     label: 'Notifications',
     description: 'In-app alerts and notification history',
     sidebarSection: 'operations',
@@ -421,6 +468,7 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     requiredPermission: 'report:view',
   }),
   approvals: defineModule('approvals', {
+    app: 'shared',
     label: 'Approvals',
     description: 'Pending approval requests',
     sidebarSection: 'operations',
@@ -437,6 +485,7 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     dependsOn: ['products'],
   }),
   settings: defineModule('settings', {
+    app: 'admin',
     label: 'Settings',
     description: 'Company settings and preferences',
     sidebarSection: 'operations',
@@ -446,6 +495,7 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     alwaysEnabled: true,
   }),
   upgrade: defineModule('upgrade', {
+    app: 'admin',
     label: 'Upgrade',
     description: 'Plans and subscription billing',
     sidebarSection: 'operations',

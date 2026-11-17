@@ -104,10 +104,8 @@ describe('compileSnapshot', () => {
     expect(ok.snapshot.shops).toEqual({ [SHOP]: { contracts: { enabled: false, config: {} } } });
 
     const broken = compileSnapshot([shop('invoices', false)], shops, 1);
-    expect(broken.issues.map((i) => i.path).sort()).toEqual([
-      `shops.${SHOP}.eway-bills.enabled`,
-      `shops.${SHOP}.payments.enabled`,
-    ]);
+    // Payments needs invoices; e-way bills no longer do (they are also made by hand).
+    expect(broken.issues.map((i) => i.path).sort()).toEqual([`shops.${SHOP}.payments.enabled`]);
   });
 
   it('rejects disabling an always-enabled module for a shop', () => {
