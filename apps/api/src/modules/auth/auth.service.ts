@@ -34,7 +34,8 @@ import {
 } from '../platform/platform-admin.util';
 
 type RefreshPayload = { sub: string; sid: string; refreshId: string };
-type AccessPayload = { sub: string; email: string; role: string; pwd?: string };
+/** `cid` = the session's active company: the request resolves role and shop from that membership. */
+type AccessPayload = { sub: string; email: string; role: string; pwd?: string; cid?: string };
 type SessionUserRecord = {
   id: string;
   name: string;
@@ -167,12 +168,14 @@ export class AuthService {
     email: string;
     roleName: string;
     passwordChangedAt?: Date | null;
+    companyId?: string | null;
   }) {
     const payload: AccessPayload = {
       sub: args.userId,
       email: args.email,
       role: args.roleName,
     };
+    if (args.companyId) payload.cid = args.companyId;
     const pwd = this.passwordVersion(args.passwordChangedAt);
     if (pwd) payload.pwd = pwd;
     return this.jwt.signAsync(payload);
@@ -184,7 +187,7 @@ export class AuthService {
    * embedded in the JWT so we can find the matching session in O(1) and
    * compare-and-swap on it during rotation.
    */
-  private async issueSession(userId: string, ctx: LoginContext) {
+  private async issueSession(userId: string, ctx: LoginContext, activeCompanyId: string | null = null) {
     const refreshId = randomUUID();
     const refreshHash = await bcrypt.hash(refreshId, this.bcryptRounds());
     const session = await this.prisma.session.create({
@@ -195,6 +198,7 @@ export class AuthService {
         userAgent: ctx.userAgent?.slice(0, 512) ?? null,
         expiresAt: new Date(Date.now() + this.refreshTtlMs()),
         authMethod: ctx.method ?? 'password',
+        activeCompanyId,
       },
     });
     await this.enforceSessionLimit(userId, session.id);
@@ -414,6 +418,7 @@ export class AuthService {
         lastSeenAt: new Date(Date.now() - (ctx.idleMs ?? 0)),
         ip: ctx.ip ?? session.ip,
         userAgent: ctx.userAgent?.slice(0, 512) ?? session.userAgent,
+        activeCompanyId: user.shop?.companyId ?? null,
       },
     });
     if (rotated.count === 0) {
@@ -431,6 +436,8 @@ export class AuthService {
       email: user.email,
       roleName: String(user.role.name),
       passwordChangedAt: user.passwordChangedAt,
+      // Slice 4a: the active company is the last-used one; switching arrives in 4c.
+      companyId: user.shop?.companyId ?? null,
     });
     const newRefreshToken = await this.jwt.signAsync(
       { sub: user.id, sid: session.id, refreshId: newRefreshId } satisfies RefreshPayload,
@@ -800,6 +807,8 @@ export class AuthService {
       email: user.email,
       roleName: String(user.role.name),
       passwordChangedAt: user.passwordChangedAt,
+      // Slice 4a: the active company is the last-used one; switching arrives in 4c.
+      companyId: user.shop?.companyId ?? null,
     });
 
     // Create session and log LOGIN in same transaction
@@ -812,7 +821,7 @@ export class AuthService {
     }
 
     const result = await this.prisma.$transaction(async (tx) => {
-      const session = await this.issueSession(user.id, ctx);
+      const session = await this.issueSession(user.id, ctx, companyId);
 
       await tx.user.update({
         where: { id: user.id },

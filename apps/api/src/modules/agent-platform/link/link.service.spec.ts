@@ -55,6 +55,9 @@ function buildPrismaMock() {
     shop: {
       findMany: jest.fn().mockResolvedValue([{ id: 'shop-1' }]),
     },
+    companyMembership: {
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
   };
   // Array form resolves all ops; callback form runs against the same mock (tx = prisma).
   prisma.$transaction = jest.fn(async (arg: unknown) =>

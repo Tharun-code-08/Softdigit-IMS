@@ -6,6 +6,7 @@ describe('JwtStrategy', () => {
     const prisma = {
       user: { findUnique: jest.fn() },
       shop: { findMany: jest.fn() },
+      companyMembership: { findUnique: jest.fn().mockResolvedValue(null) },
     } as any;
     const config = {
       getOrThrow: jest.fn(() => 'test-secret'),

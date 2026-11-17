@@ -29,7 +29,7 @@ import type { RequestUser } from '@/common/types/request-user';
 import { REDIS_CLIENT } from '@/common/cache/redis.provider';
 import { MailService } from '@/common/mail/mail.service';
 import { AuditService } from '../../audit/audit.service';
-import { resolveRolePermissions } from '../../../common/auth/role-permissions';
+import { resolveRequestUser } from '../../../common/auth/membership-resolver';
 import { NotificationService } from '../../notifications/services/notification.service';
 
 /** Unambiguous charset — no I/L/O/0/1 lookalikes; users type this by hand. */
@@ -432,30 +432,9 @@ export class LinkService {
     });
     if (!user || !user.isActive || user.deletedAt) return null;
 
-    const companyId = user.shop?.companyId ?? null;
-    let tenantShopIds: string[] = [];
-    if (companyId) {
-      const shops = await this.prisma.shop.findMany({
-        where: { companyId },
-        select: { id: true },
-      });
-      tenantShopIds = shops.map((shop) => shop.id);
-      if (user.shopId && !tenantShopIds.includes(user.shopId)) {
-        tenantShopIds.push(user.shopId);
-      }
-    } else if (user.shopId) {
-      tenantShopIds = [user.shopId];
-    }
-
-    const requestUser: RequestUser = {
-      id: user.id,
-      email: user.email,
-      role: user.role.name,
-      shopId: user.shopId,
-      companyId,
-      tenantShopIds,
-      permissions: await resolveRolePermissions(this.prisma, companyId, user.role),
-    };
+    // Same resolution as a signed-in request, in the person's last-used company.
+    const requestUser = await resolveRequestUser(this.prisma, user);
+    if (!requestUser) return null;
 
     try {
       await this.redis.set(cacheKey, JSON.stringify(requestUser), 'EX', AUTH_CACHE_TTL_S);

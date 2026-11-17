@@ -4,10 +4,10 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type { RequestUser } from '../../../common/types/request-user';
-import { resolveRolePermissions } from '../../../common/auth/role-permissions';
+import { resolveRequestUser } from '../../../common/auth/membership-resolver';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 
-type JwtPayload = { sub: string; pwd?: string };
+type JwtPayload = { sub: string; pwd?: string; cid?: string | null };
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
@@ -25,7 +25,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   /**
    * Runs in the auth guard, before TenantRlsInterceptor, so there is no tenant
    * yet: the user is found by the verified token subject with explicit system
-   * access, and the user's own company comes from that row.
+   * access, and the company comes from the token's active company (`cid`) and the
+   * person's membership there.
    */
   validate(payload: JwtPayload): Promise<RequestUser> {
     return TenantContext.runWithSystemAccess(() => this.load(payload));
@@ -46,31 +47,11 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       throw new UnauthorizedException();
     }
 
-    const companyId = user.shop?.companyId ?? null;
-    let tenantShopIds: string[] = [];
-    if (companyId) {
-      const shops = await this.prisma.shop.findMany({
-        where: { companyId },
-        select: { id: true },
-      });
-      tenantShopIds = shops.map((shop) => shop.id);
-      if (user.shopId && !tenantShopIds.includes(user.shopId)) {
-        tenantShopIds.push(user.shopId);
-      }
-    } else if (user.shopId) {
-      tenantShopIds = [user.shopId];
-    }
-
-    const permissions = await resolveRolePermissions(this.prisma, companyId, user.role);
-    return {
-      id: user.id,
-      email: user.email,
-      role: user.role.name,
-      shopId: user.shopId,
-      companyId,
-      tenantShopIds,
-      permissions,
-      onboardingStage: user.onboardingStage,
-    };
+    // Company, role and shop come from the membership in the session's active company
+    // (`cid`); a token without one resolves to the last-used company, as before.
+    const cid = typeof payload.cid === 'string' ? payload.cid : null;
+    const resolved = await resolveRequestUser(this.prisma, user, cid);
+    if (!resolved) throw new UnauthorizedException();
+    return resolved;
   }
 }

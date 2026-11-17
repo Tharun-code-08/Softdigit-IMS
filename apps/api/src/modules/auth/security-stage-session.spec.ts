@@ -93,6 +93,7 @@ describe('owner/admin MFA requirement at sign-in', () => {
     const prisma = {
       user: { findUnique: jest.fn().mockResolvedValue(row) },
       shop: { findMany: jest.fn().mockResolvedValue([{ id: 'shop-1' }]) },
+      companyMembership: { findUnique: jest.fn().mockResolvedValue(null) },
       systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const strategy = new JwtStrategy(prisma as never, config);
@@ -175,5 +176,23 @@ describe('account security prompts', () => {
   it('does not nag staff roles, and reports no Google account', async () => {
     await expect(service('SALES', false, null).accountSecurity('u1'))
       .resolves.toEqual({ mfaEnabled: false, mfaRecommended: false, googleConnected: false, googleEmail: null });
+  });
+});
+
+describe('active company on sign-in (multi-workspace 4a)', () => {
+  it('stamps the last-used company on the session and as cid in the access token', async () => {
+    const { service, prisma } = setup(userRow('SALES', false));
+    await service.issueSessionForUser('u1');
+    expect(prisma.session.create).toHaveBeenCalledWith({ data: expect.objectContaining({ activeCompanyId: 'c1' }) });
+    const jwt = (service as unknown as { jwt: { signAsync: jest.Mock } }).jwt;
+    expect(jwt.signAsync.mock.calls[0][0]).toEqual(expect.objectContaining({ sub: 'u1', cid: 'c1' }));
+  });
+
+  it('a person with no workspace yet gets no cid', async () => {
+    const { service, prisma } = setup({ ...userRow('OWNER', false, OnboardingStage.PROFILE), shopId: null, shop: null } as never);
+    await service.issueSessionForUser('u1', { method: 'google' });
+    expect(prisma.session.create).toHaveBeenCalledWith({ data: expect.objectContaining({ activeCompanyId: null }) });
+    const jwt = (service as unknown as { jwt: { signAsync: jest.Mock } }).jwt;
+    expect(jwt.signAsync.mock.calls[0][0]).not.toHaveProperty('cid');
   });
 });
