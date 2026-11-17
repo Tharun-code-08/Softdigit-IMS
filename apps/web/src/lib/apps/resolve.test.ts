@@ -171,7 +171,10 @@ describe('documentPath', () => {
     expect(documentPath('INVOICE', 'i1')).toBe('/invoices/i1');
     expect(documentPath('DEBIT_NOTE', 'd1')).toBe('/invoices/d1');
     expect(documentPath('CREDIT_NOTE', 'c1')).toBe('/credit-notes/c1');
-    expect(documentPath('SUPPLIER_BILL', 'b1')).toBe('/supplier-bills');
+    // S11b: supplier bills and both kinds of payment too.
+    expect(documentPath('SUPPLIER_BILL', 'b1')).toBe('/supplier-bills/b1');
+    expect(documentPath('PAYMENT_RECEIPT', 'r1')).toBe('/payments/r1');
+    expect(documentPath('SUPPLIER_PAYMENT', 's1')).toBe('/supplier-payments/s1');
     expect(documentPath('PERIOD_CLOSING', 'x')).toBeNull();
     expect(documentPath(null, 'x')).toBeNull();
   });

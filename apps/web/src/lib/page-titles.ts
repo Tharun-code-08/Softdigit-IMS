@@ -178,6 +178,9 @@ function resolveDynamicRoute(pathname: string): RouteTitleMeta | null {
   // Document pages (apps plan S11a); /invoices/new is matched exactly before this.
   if (/^\/invoices\/[^/]+$/.test(pathname)) return { page: 'Invoice', module: 'Accounting' };
   if (/^\/credit-notes\/[^/]+$/.test(pathname)) return { page: 'Credit note', module: 'Accounting' };
+  if (/^\/supplier-bills\/[^/]+$/.test(pathname)) return { page: 'Supplier bill', module: 'Accounting' };
+  if (/^\/supplier-payments\/[^/]+$/.test(pathname)) return { page: 'Supplier payment', module: 'Accounting' };
+  if (/^\/payments\/[^/]+$/.test(pathname) && pathname !== '/payments/new') return { page: 'Receipt', module: 'Accounting' };
   if (pathname.endsWith('/compare') && pathname.startsWith('/rfqs/')) {
     return { page: 'RFQ Compare', module: 'Procurement' };
   }

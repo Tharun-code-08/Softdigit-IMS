@@ -1,8 +1,8 @@
-import type { ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { DocumentDetailLayout } from '@/components/documents/DocumentDetailLayout';
+import { Field, day, money, num } from '@/components/documents/detail-fields';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -12,18 +12,6 @@ import { getApiErrorMessage } from '@/lib/api-error';
 
 /** A credit note's page (apps plan S11a) at /credit-notes/:id: details and ledger, with its invoice and return. */
 
-const num = (v: string | number | null | undefined) => Number(v ?? 0);
-const money = (v: string | number | null | undefined) => num(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-sm">{children}</dd>
-    </div>
-  );
-}
 
 export function CreditNoteDetailPage() {
   const { id } = useParams();
