@@ -69,6 +69,7 @@ export class RazorpayPaymentLinkSyncAction implements WorkflowAction {
         currency: true,
         totalValue: true,
         paidValue: true,
+        creditedValue: true,
         customer: { select: { customerName: true, email: true, phone: true } },
       },
     });
@@ -84,7 +85,8 @@ export class RazorpayPaymentLinkSyncAction implements WorkflowAction {
     const done = (note: string): ActionResult => ({ performed: true, detail: `razorpay: ${number}: ${note}` });
     if (invoice.status === 'DRAFT') return done('a draft; no link');
 
-    const due = paise(invoice.totalValue) - paise(invoice.paidValue);
+    // What the customer still owes: credit notes applied (returns) are owed no longer, as payments count it.
+    const due = Math.max(0, paise(invoice.totalValue) - paise(invoice.paidValue) - paise(invoice.creditedValue));
     const closed = invoice.status === 'VOID' || due <= 0;
     const call = razorpayCall(this.deps, this.type, ctx);
     const where = { connectionId_entity_localId: { connectionId: account.id, entity: RAZORPAY_PAYMENT_LINK, localId: invoice.id } };

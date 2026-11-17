@@ -20,6 +20,7 @@ function setup(
     status?: string;
     total?: number;
     paid?: number;
+    credited?: number;
     currency?: string;
     options?: Record<string, unknown> | null;
     rows?: Omit<Row, 'id'>[];
@@ -69,6 +70,7 @@ function setup(
         currency: opts.currency ?? 'INR',
         totalValue: new Prisma.Decimal(opts.total ?? 118),
         paidValue: new Prisma.Decimal(opts.paid ?? 0),
+        creditedValue: new Prisma.Decimal(opts.credited ?? 0),
         customer: { customerName: 'Asha Rao', email: 'asha@example.com', phone: '+91 98765 43210' },
       })),
     },
@@ -130,6 +132,14 @@ describe('RazorpayPaymentLinkSyncAction', () => {
       notes: { invoice_id: INVOICE, invoice_number: 'INV-0042' },
     });
     expect(t.linkRow()).toMatchObject({ externalId: 'plink_1', detail: { referenceId: INVOICE, generation: 1, amount: 11800, status: 'created', shortUrl: 'https://rzp.io/i/L1' } });
+  });
+
+  it('asks only for what is still owed: credit notes applied to the invoice are not charged', async () => {
+    const t = setup({ paid: 18, credited: 50 });
+    expect((await t.run()).detail).toBe('razorpay: INV-0042: made payment link https://rzp.io/i/L1 for ₹50.00');
+    expect(t.requests[0].body).toMatchObject({ amount: 5000 });
+    const settled = setup({ paid: 68, credited: 50 });
+    expect((await settled.run()).detail).toBe('razorpay: INV-0042: paid; no link');
   });
 
   it('sends the contact details only for the channels the sync notifies by, and sets the expiry', async () => {
