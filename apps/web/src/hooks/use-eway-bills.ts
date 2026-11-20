@@ -99,9 +99,15 @@ export type CreateEwayBillPayload = {
   fromGstin?: string;
   fromName: string;
   fromAddress1?: string;
+  fromPlace?: string;
+  fromPincode?: string;
+  fromStateCode?: string;
   toGstin?: string;
   toName: string;
   toAddress1?: string;
+  toPlace?: string;
+  toPincode?: string;
+  toStateCode?: string;
   transporterName?: string;
   transportMode?: EwayTransportMode;
   vehicleNumber?: string;
@@ -117,6 +123,9 @@ export type CreateEwayBillPayload = {
     unit: string;
     taxableAmount: number;
     gstRate: number;
+    cgst?: number;
+    sgst?: number;
+    igst?: number;
     total: number;
   }>;
 };
@@ -144,6 +153,22 @@ export function useEwayBillStats() {
       const res = await api.get('/eway-bills/stats/summary');
       return (res.data.data ?? res.data) as EwayBillStats;
     },
+  });
+}
+
+/** Where a shop's goods leave from (go-live gate 2): prefills the hand-made form's sender. */
+export type DispatchFrom = { shopId: string; fromGstin: string | null; fromStateCode: string | null; fromName: string; fromAddress1: string | null; fromPlace: string | null; fromPincode: string | null };
+
+export function useDispatchFrom(shopId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: [...keys.all, 'dispatch-from', shopId ?? 'mine'],
+    queryFn: async () => {
+      const res = await api.get('/eway-bills/dispatch-from', { params: shopId ? { shopId } : {} });
+      return (res.data?.data ?? res.data) as DispatchFrom;
+    },
+    enabled,
+    retry: false,
+    staleTime: 5 * 60_000,
   });
 }
 
