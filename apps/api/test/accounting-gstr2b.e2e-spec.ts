@@ -228,12 +228,16 @@ describe('GSTR-2B reconciliation (e2e)', () => {
     r = await read();
     expect(row(r, 'KC/202')).toMatchObject({ status: 'MISMATCH', accepted: false });
 
-    // A wrong automatic match unlinked stays unlinked: matching again, or uploading again, leaves it.
+    // A wrong automatic match unlinked stays unlinked: matching again, or uploading again, leaves it, and it is not
+    // suggested back to that bill either, so it can be accepted as not in the books.
     ok(await api.post(`${base}/documents/${row(r, 'KC/201').id}/unlink`));
     ok(await api.post(`${base}/rematch`));
-    expect(row(await read(), 'KC/201').status).not.toBe('MATCHED');
+    expect(row(await read(), 'KC/201')).toMatchObject({ status: 'MISSING_IN_BOOKS', book: null });
     ok(await upload([inv('KC/201', 10000), inv('KC/202', 4100)], true));
-    expect(row(await read(), 'KC/201').status).not.toBe('MATCHED');
+    r = await read();
+    expect(row(r, 'KC/201')).toMatchObject({ status: 'MISSING_IN_BOOKS', book: null });
+    expect(r.missingIn2b.map((b) => b.id)).toContain(b1.id);
+    ok(await api.post(`${base}/documents/${row(r, 'KC/201').id}/accept`).send({ note: 'Not the bill we booked' }));
 
     // Two uploads of the month at once: one after the other, never both sets of documents.
     const [first, second] = await Promise.all([upload([inv('KC/201', 10000), inv('KC/202', 4100)], true), upload([inv('KC/201', 10000), inv('KC/202', 4100)], true)]);
