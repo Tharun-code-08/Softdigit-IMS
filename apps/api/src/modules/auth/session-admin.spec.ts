@@ -5,7 +5,6 @@ import { validateSync } from 'class-validator';
 import { passwordProblem } from '../../common/auth/password-policy';
 import { AuthService } from './auth.service';
 import { InviteAcceptDto } from './dto/invite-accept.dto';
-import { SignupRequestDto } from './dto/signup-request.dto';
 import { CreateUserDto } from '../users/dto/create-user.dto';
 
 // B1.2: one password rule, and admins manage sessions only inside their own company.
@@ -27,13 +26,11 @@ describe('password rule', () => {
     expect(passwordProblem(pw) === null).toBe(ok);
   });
 
-  it('applies to invite acceptance, sign-up and a user created by an admin', () => {
+  it('applies to invite acceptance and a user created by an admin', () => {
     const weak = 'abcdefgh';
     expect(validateSync(plainToInstance(InviteAcceptDto, { token: 't', password: weak })).map((e) => e.property)).toContain('password');
     expect(validateSync(plainToInstance(InviteAcceptDto, { token: 't', password: 'Ledger#2026' }))).toHaveLength(0);
     expect(validateSync(plainToInstance(CreateUserDto, { name: 'Ann', email: 'a@x.in', roleId: 'role', password: weak })).map((e) => e.property)).toContain('password');
-    const signup = validateSync(plainToInstance(SignupRequestDto, { password: 'Password12' }));
-    expect(signup.find((e) => e.property === 'password')).toBeDefined();
   });
 });
 

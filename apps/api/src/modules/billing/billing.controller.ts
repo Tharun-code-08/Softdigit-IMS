@@ -43,15 +43,6 @@ export class BillingController {
     private readonly invoices: SubscriptionInvoiceService,
   ) {}
 
-  @Public()
-  @SystemAccess('Paid sign-up checkout: creates and verifies the Razorpay order before the company has a tenant context')
-  @Post('create-order')
-  @HttpCode(200)
-  @ApiOperation({ summary: 'Create Razorpay order for Pro/Plus checkout (signup)' })
-  async createOrder(@Body() dto: CreateOrderDto) {
-    return this.createPaymentOrder(dto, null);
-  }
-
   @Post('upgrade-order')
   @RequirePermission('billing:manage')
   @HttpCode(200)
@@ -109,7 +100,7 @@ export class BillingController {
   }
 
   @Public()
-  @SystemAccess('Paid sign-up checkout: creates and verifies the Razorpay order before the company has a tenant context')
+  @SystemAccess('Verifies a Razorpay payment by its signed order id; the order row carries the company')
   @Post('verify-payment')
   @HttpCode(200)
   @ApiOperation({ summary: 'Verify Razorpay payment signature' })

@@ -136,109 +136,26 @@ describe('MfaService', () => {
     (verifySync as Mock).mockReturnValue({ valid: true, delta: 0 });
   });
 
-  it('starts staged signup enrollment with encrypted secret storage', async () => {
-    const prisma = makePrisma();
-    const auth = makeAuth();
-    const svc = new MfaService(prisma as never, makeConfig(), auth as never);
-
-    prisma.signupVerification.findFirst.mockResolvedValue({
-      id: 'signup-1',
-      email: 'owner@example.com',
-      payload: {
-        plan: 'trial',
-        billing: 'monthly',
-        otpVerifiedAt: '2026-05-25T10:00:00.000Z',
-      },
-      sessionTokenHash: 'hash',
-      totpSecretEncrypted: null,
-      attemptCount: 0,
-      consumedAt: null,
-      expiresAt: new Date('2026-05-25T10:15:00.000Z'),
-      createdAt: new Date('2026-05-25T10:00:00.000Z'),
-    });
-
-    const start = await svc.startEnrollment('signup-token');
-
-    expect(start.manualCode).toBe('JBSWY3DPEHPK3PXP');
-    expect(start.qrCodeDataUrl).toContain('data:image/png');
-    expect(prisma.signupVerification.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          totpSecretEncrypted: expect.any(String),
-        }),
-      }),
-    );
-    const storedSecret = prisma.signupVerification.update.mock.calls[0][0].data
-      .totpSecretEncrypted as string;
-    expect(storedSecret).not.toBe('JBSWY3DPEHPK3PXP');
-  });
-
   it('falls back to manual setup when QR rendering fails', async () => {
     const prisma = makePrisma();
     const auth = makeAuth();
     const svc = new MfaService(prisma as never, makeConfig(), auth as never);
 
-    prisma.signupVerification.findFirst.mockResolvedValue({
-      id: 'signup-qr-fallback',
-      email: 'owner@example.com',
-      payload: {
-        plan: 'trial',
-        billing: 'monthly',
-        otpVerifiedAt: '2026-05-25T10:00:00.000Z',
-      },
-      sessionTokenHash: 'hash',
-      totpSecretEncrypted: null,
-      attemptCount: 0,
-      consumedAt: null,
-      expiresAt: new Date('2026-05-25T10:15:00.000Z'),
-      createdAt: new Date('2026-05-25T10:00:00.000Z'),
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'user-1', email: 'owner@example.com', isActive: true,
+      mfaEnabled: false, mfaMethod: null, mfaEnrolledAt: null, mfaSecretEncrypted: null,
+    });
+    prisma.authChallenge.create.mockResolvedValue({
+      id: 'challenge-qr-fallback', userId: 'user-1', purpose: 'SIGNUP_MFA_ENROLL', tokenHash: 'hash',
+      totpSecretEncrypted: null, attemptCount: 0, expiresAt: new Date('2026-05-25T10:15:00.000Z'),
+      consumedAt: null, createdAt: new Date('2026-05-25T10:00:00.000Z'),
     });
     (QRCode.toDataURL as Mock).mockRejectedValueOnce(new Error('qrcode unavailable'));
 
-    const start = await svc.startEnrollment('signup-token');
+    const start = await svc.startAccountEnrollment('user-1');
 
     expect(start.manualCode).toBe('JBSWY3DPEHPK3PXP');
     expect(start.qrCodeDataUrl).toBeNull();
-  });
-
-  it('verifies staged enrollment and stores backup codes in the pending signup payload', async () => {
-    const prisma = makePrisma();
-    const auth = makeAuth();
-    const svc = new MfaService(prisma as never, makeConfig({ MFA_BACKUP_CODE_COUNT: 4 }), auth as never);
-    const encrypted = (svc as unknown as { encryptSecret: (value: string) => string }).encryptSecret(
-      'JBSWY3DPEHPK3PXP',
-    );
-
-    prisma.signupVerification.findFirst.mockResolvedValue({
-      id: 'signup-2',
-      email: 'owner@example.com',
-      payload: {
-        plan: 'trial',
-        billing: 'monthly',
-        otpVerifiedAt: '2026-05-25T10:00:00.000Z',
-      },
-      sessionTokenHash: 'hash',
-      totpSecretEncrypted: encrypted,
-      attemptCount: 0,
-      expiresAt: new Date('2026-05-25T10:15:00.000Z'),
-      consumedAt: null,
-      createdAt: new Date('2026-05-25T10:00:00.000Z'),
-    });
-
-    const result = await svc.verifyEnrollment({ token: 'challenge-token', code: '123456' });
-
-    expect(result.backupCodes).toHaveLength(4);
-    expect(prisma.signupVerification.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          payload: expect.objectContaining({
-            mfaMethod: 'totp',
-            backupCodeHashes: expect.arrayContaining([expect.stringContaining('hash:')]),
-          }),
-        }),
-      }),
-    );
-    expect(auth.issueSessionForUser).not.toHaveBeenCalled();
   });
 
   it('starts account MFA enrollment for a logged-in user who skipped setup at signup', async () => {
@@ -599,56 +516,6 @@ describe('MfaService', () => {
           tokenHash: expect.any(String),
           expiresAt: expect.any(Date),
         }),
-      }),
-    );
-  });
-
-  it('restarts signup enrollment by issuing a fresh challenge token', async () => {
-    const prisma = makePrisma();
-    const auth = makeAuth();
-    const svc = new MfaService(prisma as never, makeConfig(), auth as never);
-
-    prisma.signupVerification.findFirst.mockResolvedValue({
-      id: 'signup-restart',
-      email: 'owner@example.com',
-      payload: {
-        plan: 'trial',
-        billing: 'monthly',
-        otpVerifiedAt: '2026-05-25T10:00:00.000Z',
-        mfaMethod: 'totp',
-        mfaVerifiedAt: '2026-05-25T10:05:00.000Z',
-        backupCodeHashes: ['hash:AAAA'],
-      },
-      sessionTokenHash: 'hash',
-      totpSecretEncrypted: null,
-      attemptCount: 5,
-      expiresAt: new Date('2026-05-25T10:15:00.000Z'),
-      consumedAt: null,
-      createdAt: new Date('2026-05-25T10:00:00.000Z'),
-    });
-
-    const result = await svc.restartEnrollment('old-token');
-
-    expect(prisma.signupVerification.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: 'signup-restart' },
-        data: expect.objectContaining({
-          sessionTokenHash: expect.any(String),
-          totpSecretEncrypted: null,
-          attemptCount: 0,
-          payload: expect.objectContaining({
-            mfaMethod: undefined,
-            mfaVerifiedAt: undefined,
-            backupCodeHashes: undefined,
-          }),
-        }),
-      }),
-    );
-    expect(result).toEqual(
-      expect.objectContaining({
-        mfaSetupRequired: true,
-        challengeToken: expect.any(String),
-        email: 'owner@example.com',
       }),
     );
   });

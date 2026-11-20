@@ -16,13 +16,11 @@ import { AuthService, type LoginContext } from './auth.service';
 import { MfaEnrollVerifyDto } from './dto/mfa-enroll-verify.dto';
 import { MfaLoginVerifyDto } from './dto/mfa-login-verify.dto';
 import { MfaSettingsVerifyDto } from './dto/mfa-settings-verify.dto';
-import type { SignupPendingPayload } from './signup.service';
 
 type ChallengeRecord = Awaited<ReturnType<MfaService['findValidChallenge']>>;
 
 /** Window in which failed login MFA codes add up across fresh challenges. */
 const MFA_FAILURE_WINDOW_MS = 30 * 60_000;
-type SignupSessionRecord = Awaited<ReturnType<MfaService['findValidSignupSession']>>;
 
 @Injectable()
 export class MfaService {
@@ -55,10 +53,6 @@ export class MfaService {
   private trustedDeviceTtlMs() {
     const days = Number(this.config.get('MFA_TRUSTED_DEVICE_DAYS') ?? 7);
     return Math.max(1, days) * 24 * 60 * 60 * 1000;
-  }
-
-  private signupSessionTtlMs() {
-    return 60 * 60 * 1000;
   }
 
   private attemptsRemaining(attemptCount: number) {
@@ -152,25 +146,6 @@ export class MfaService {
       throw new BadRequestException('MFA challenge is invalid or expired.');
     }
     return challenge;
-  }
-
-  private async findValidSignupSession(token: string) {
-    const pending = await this.prisma.signupVerification.findFirst({
-      where: {
-        sessionTokenHash: this.hashToken(token),
-        consumedAt: null,
-        expiresAt: { gt: new Date() },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-    if (!pending) {
-      throw new BadRequestException('MFA setup session is invalid or expired.');
-    }
-    const payload = pending.payload as SignupPendingPayload;
-    if (!payload.otpVerifiedAt) {
-      throw new BadRequestException('Email verification must be completed before MFA setup.');
-    }
-    return { pending, payload };
   }
 
   private async findActiveUser(userId: string) {
@@ -309,16 +284,6 @@ export class MfaService {
     return { remainingAttempts, lockedUntil };
   }
 
-  private async failSignupSession(session: SignupSessionRecord) {
-    const nextCount = session.pending.attemptCount + 1;
-    const remainingAttempts = this.attemptsRemaining(nextCount);
-    await this.prisma.signupVerification.update({
-      where: { id: session.pending.id },
-      data: { attemptCount: { increment: 1 } },
-    });
-    return { remainingAttempts };
-  }
-
   async verifyTrustedDevice(userId: string, rawToken: string | null | undefined, ctx: LoginContext = {}) {
     if (!rawToken?.trim()) {
       return false;
@@ -397,36 +362,6 @@ export class MfaService {
     };
   }
 
-  async restartEnrollment(token: string, ctx: LoginContext = {}) {
-    void ctx;
-    const { pending, payload } = await this.findValidSignupSession(token);
-    const rawToken = randomBytes(32).toString('base64url');
-    const expiresAt = new Date(Date.now() + this.signupSessionTtlMs());
-
-    await this.prisma.signupVerification.update({
-      where: { id: pending.id },
-      data: {
-        sessionTokenHash: this.hashToken(rawToken),
-        totpSecretEncrypted: null,
-        attemptCount: 0,
-        expiresAt,
-        payload: {
-          ...payload,
-          mfaMethod: undefined,
-          mfaVerifiedAt: undefined,
-          backupCodeHashes: undefined,
-        },
-      },
-    });
-
-    return {
-      mfaSetupRequired: true as const,
-      challengeToken: rawToken,
-      email: pending.email,
-      expiresAt: expiresAt.toISOString(),
-    };
-  }
-
   async createLoginChallenge(userId: string, email: string, ctx: LoginContext = {}) {
     await this.consumePreviousChallenges(userId, AuthChallengePurpose.LOGIN_MFA_VERIFY);
     const { rawToken, challenge } = await this.createChallenge(
@@ -442,95 +377,6 @@ export class MfaService {
       allowRememberDevice: true as const,
       attemptsRemaining: this.loginMaxAttempts(),
       expiresAt: challenge.expiresAt.toISOString(),
-    };
-  }
-
-  async startEnrollment(token: string) {
-    const session = await this.findValidSignupSession(token);
-
-    if (
-      (session.payload.plan === 'pro' || session.payload.plan === 'plus') &&
-      !session.payload.paymentVerifiedAt
-    ) {
-      throw new BadRequestException('Complete payment before starting authenticator setup.');
-    }
-
-    if (session.pending.attemptCount >= this.loginMaxAttempts()) {
-      throw new BadRequestException('Too many authenticator verification attempts. Restart setup to continue.');
-    }
-
-    let secret = session.pending.totpSecretEncrypted
-      ? this.decryptSecret(session.pending.totpSecretEncrypted)
-      : null;
-
-    if (!secret) {
-      secret = generateSecret();
-      await this.prisma.signupVerification.update({
-        where: { id: session.pending.id },
-        data: {
-          totpSecretEncrypted: this.encryptSecret(secret),
-        },
-      });
-    }
-
-    return this.buildTotpSetup({
-      email: session.pending.email,
-      secret: secret as string,
-      expiresAt: session.pending.expiresAt,
-      attemptCount: session.pending.attemptCount,
-      logContext: 'staged signup MFA',
-    });
-  }
-
-  async verifyEnrollment(dto: MfaEnrollVerifyDto, ctx: LoginContext = {}) {
-    void ctx;
-    const session = await this.findValidSignupSession(dto.token);
-    const secretEncrypted = session.pending.totpSecretEncrypted;
-    if (!secretEncrypted) {
-      throw new BadRequestException('Start MFA enrollment before verifying the code.');
-    }
-
-    const secret = this.decryptSecret(secretEncrypted);
-    const verification = verifySync({
-      secret,
-      token: dto.code,
-      period: 30,
-      epochTolerance: 30,
-    });
-    if (!verification.valid) {
-      const failure = await this.failSignupSession(session);
-      if (failure.remainingAttempts === 0) {
-        throw new BadRequestException(
-          'Too many authenticator verification attempts. Restart setup to continue.',
-        );
-      }
-      throw new BadRequestException(
-        `Invalid authenticator code. ${failure.remainingAttempts} attempt(s) remaining.`,
-      );
-    }
-
-    const backupCodes = this.generateBackupCodes();
-    const backupCodeHashes = await Promise.all(
-      backupCodes.map((code) =>
-        bcrypt.hash(this.normalizeBackupCode(code), this.bcryptRounds()),
-      ),
-    );
-
-    await this.prisma.signupVerification.update({
-      where: { id: session.pending.id },
-      data: {
-        attemptCount: 0,
-        payload: {
-          ...session.payload,
-          mfaMethod: 'totp',
-          mfaVerifiedAt: new Date().toISOString(),
-          backupCodeHashes,
-        },
-      },
-    });
-
-    return {
-      backupCodes,
     };
   }
 
