@@ -65,7 +65,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@babel/core": "^7.29.13",
+    "@babel/core": "^8.1.2",
     "@eslint/js": "^10.0.1",
     "@types/react": "~19.1.10",
     "babel-plugin-module-resolver": "^5.0.2",
