@@ -6,17 +6,22 @@ const actor = { id: 'u1' } as never;
 const ctx = { ip: '10.0.0.1', userAgent: 'jest' };
 
 function userRow(overrides: Record<string, unknown> = {}) {
-  return { id: 'u1', name: 'Asha Rao', email: 'asha@example.com', isActive: true, deletedAt: null, onboardingStage: 'PLAN', role: { name: 'OWNER' }, shopId: null, shop: null, ...overrides };
+  return { id: 'u1', name: 'Asha Rao', email: 'asha@example.com', isActive: true, deletedAt: null, onboardingStage: 'PLAN', roleId: 'role-owner', role: { name: 'OWNER' }, shopId: null, shop: null, ...overrides };
 }
 
 function setup(user = userRow(), otpAvailable = true) {
   const prisma = {
     user: { findUnique: jest.fn().mockResolvedValue(user), findUniqueOrThrow: jest.fn().mockResolvedValue({ onboardingStage: 'DONE' }), update: jest.fn(), updateMany: jest.fn() },
     signupSurvey: { upsert: jest.fn() },
-    companyMembership: { findUnique: jest.fn().mockResolvedValue({ status: 'ACTIVE', role: { name: 'OWNER' } }) },
+    // The workspace they already have (most recently used active membership): the fixture's
+    // `shop.company`, which they own unless a test says otherwise.
+    companyMembership: {
+      findFirst: jest.fn().mockResolvedValue((user as { shop: { company: unknown } | null }).shop ? { company: (user as unknown as { shop: { company: unknown } }).shop.company, role: { name: 'OWNER' } } : null),
+      create: jest.fn(),
+    },
     trialClaim: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null), create: jest.fn() },
     signupIntent: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'checkout-1' }), updateMany: jest.fn() },
-    company: { create: jest.fn().mockResolvedValue({ id: 'c1', companyName: "Asha's Workspace" }), update: jest.fn() },
+    company: { create: jest.fn().mockResolvedValue({ id: 'c1', companyName: "Asha's Workspace" }), update: jest.fn(), findUnique: jest.fn().mockResolvedValue(null) },
     shop: { create: jest.fn().mockResolvedValue({ id: 's1' }), updateMany: jest.fn() },
     userConsent: { create: jest.fn() },
     $queryRaw: jest.fn(),
@@ -104,7 +109,8 @@ describe('Welcome: free trial', () => {
     expect(otp.verifyVerification).toHaveBeenCalledWith('u1', '+919876543210', 'TRIAL', '000000');
     expect(prisma.$queryRaw).toHaveBeenCalled(); // user row locked
     expect(prisma.company.create).toHaveBeenCalledWith({ data: expect.objectContaining({ companyName: "Asha's Workspace", subscriptionPlan: 'TRIAL', subscriptionStatus: 'ACTIVE', trialStartsAt: expect.any(Date), trialEndsAt: expect.any(Date) }) });
-    expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { shopId: 's1' } });
+    expect(prisma.companyMembership.create).toHaveBeenCalledWith({ data: { userId: 'u1', companyId: 'c1', roleId: 'role-owner', defaultShopId: 's1', lastUsedAt: expect.any(Date) } });
+    expect(prisma.user.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ shopId: expect.anything() }) }));
     expect(prisma.trialClaim.create).toHaveBeenCalledWith({ data: { phoneE164: '+919876543210', userId: 'u1', companyId: 'c1' } });
     expect(prisma.userConsent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: 'u1', termsVersion: '2.0', privacyPolicyVersion: '2.1', marketingOptIn: false, ipAddress: '10.0.0.1', acceptedAt: expect.any(Date) }) });
     expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { onboardingStage: 'DONE', onboardingRequired: false } });
@@ -187,7 +193,7 @@ describe('Welcome: never takes over a company the person merely joined (multi-wo
 
   it('refuses to start a trial on a workspace where they are staff, not owner', async () => {
     const { service, prisma, billing } = setup(joined);
-    prisma.companyMembership.findUnique.mockResolvedValue({ status: 'ACTIVE', role: { name: 'SALES' } });
+    prisma.companyMembership.findFirst.mockResolvedValue({ company: (joined.shop as unknown as { company: unknown }).company, role: { name: 'SALES' } });
     prisma.signupIntent.findFirst.mockResolvedValue(null);
     await expect(service.verifyTrial(actor, { mobile: '9876543210', code: '000000', agreedToTerms: true }, ctx)).rejects.toThrow('already work in a workspace');
     expect(prisma.company.update).not.toHaveBeenCalled();

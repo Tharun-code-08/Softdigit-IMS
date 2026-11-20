@@ -138,34 +138,33 @@ export class BackupService {
       throw new BadRequestException('Google Drive OAuth is not configured on the server');
     }
     const state = this.jwt.sign(
-      { sub: user.id, purpose: 'backup-google-connect' },
+      // The company connecting Drive travels in the state: the callback has no session.
+      { sub: user.id, cid: user.companyId, purpose: 'backup-google-connect' },
       { expiresIn: '15m', secret: this.oauthStateSecret() },
     );
     return { url: this.googleDrive.buildAuthUrl(state) };
   }
 
   async completeGoogleConnect(code: string, state: string) {
-    let payload: { sub: string; purpose?: string };
+    let payload: { sub: string; cid?: string | null; purpose?: string };
     try {
-      payload = this.jwt.verify<{ sub: string; purpose?: string }>(state, { secret: this.oauthStateSecret() });
+      payload = this.jwt.verify<{ sub: string; cid?: string | null; purpose?: string }>(state, { secret: this.oauthStateSecret() });
     } catch {
       throw new BadRequestException('Invalid OAuth state');
     }
     if (payload.purpose !== 'backup-google-connect') {
       throw new BadRequestException('Invalid OAuth state');
     }
-    const user = await this.prisma.user.findUnique({
-      where: { id: payload.sub },
-      include: { role: true, shop: { select: { companyId: true } } },
-    });
-    if (!user?.shop?.companyId) throw new ForbiddenException('Organisation context is required');
+    const user = await this.prisma.user.findUnique({ where: { id: payload.sub }, select: { id: true } });
+    const companyId = payload.cid ?? null;
+    if (!user || !companyId) throw new ForbiddenException('Organisation context is required');
     // Their role in that company (membership), not wherever else they work.
-    const membership = await this.prisma.companyMembership.findUnique({ where: { userId_companyId: { userId: user.id, companyId: user.shop.companyId } }, include: { role: true } });
+    const membership = await this.prisma.companyMembership.findUnique({ where: { userId_companyId: { userId: user.id, companyId } }, include: { role: true } });
     const role = membership?.status === 'ACTIVE' ? membership.role.name : null;
     if (role !== RoleName.OWNER && role !== RoleName.ADMIN) {
       throw new ForbiddenException('Only organisation admins can connect Google Drive');
     }
-    await this.subscriptions.assertFeature(user.shop.companyId, 'backups');
+    await this.subscriptions.assertFeature(companyId, 'backups');
 
     const tokens = await this.googleDrive.exchangeCode(code);
     if (!tokens.refresh_token) {
@@ -174,15 +173,15 @@ export class BackupService {
     const profile = await this.googleDrive.getProfile(tokens.access_token);
     const folderId = await this.googleDrive.ensureFolder(
       tokens.access_token,
-      `SoftdigitIMS Backups - ${user.shop.companyId.slice(0, 8)}`,
+      `SoftdigitIMS Backups - ${companyId.slice(0, 8)}`,
     );
 
     await this.prisma.backupProviderCredential.upsert({
       where: {
-        companyId_provider: { companyId: user.shop.companyId, provider: BackupProvider.GOOGLE_DRIVE },
+        companyId_provider: { companyId, provider: BackupProvider.GOOGLE_DRIVE },
       },
       create: {
-        companyId: user.shop.companyId,
+        companyId,
         provider: BackupProvider.GOOGLE_DRIVE,
         encryptedTokens: this.googleDrive.encryptTokens(tokens),
         accountEmail: profile.email ?? null,

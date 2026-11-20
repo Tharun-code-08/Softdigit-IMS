@@ -47,6 +47,8 @@ export type SupplierBillListQuery = {
   shop_id?: string;
   status?: SupplierBillStatus;
   supplier_id?: string;
+  purchase_order_id?: string;
+  goods_receipt_id?: string;
   search?: string;
   date_from?: string;
   date_to?: string;
@@ -115,6 +117,8 @@ export class SupplierBillsService {
     };
     if (query.status) where.status = query.status;
     if (query.supplier_id) where.supplierId = query.supplier_id;
+    if (query.purchase_order_id) where.purchaseOrderId = query.purchase_order_id;
+    if (query.goods_receipt_id) where.goodsReceiptId = query.goods_receipt_id;
     const term = query.search?.trim();
     if (term) {
       where.OR = [

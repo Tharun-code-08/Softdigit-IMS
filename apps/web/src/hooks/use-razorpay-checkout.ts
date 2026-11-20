@@ -60,8 +60,8 @@ export function useRazorpayCheckout() {
       plan: Exclude<PlanId, 'trial'>;
       billing: BillingInterval;
       prefill?: { name?: string; email?: string; contact?: string };
-      /** '/billing/upgrade-order' binds the order to the signed-in organisation. */
-      orderEndpoint?: string;
+      /** Where the order is created: '/billing/upgrade-order' (signed-in organisation) or '/welcome/checkout' (sign-up). */
+      orderEndpoint: string;
       /** Onboarding derives plan/price from its server-held intent. */
       serverIntent?: boolean;
       /** Body for the order request when the endpoint needs more than plan and billing (e.g. consent). */
@@ -75,7 +75,7 @@ export function useRazorpayCheckout() {
         await loadRazorpayScript();
         let orderRes;
         try {
-          orderRes = await api.post(args.orderEndpoint ?? '/billing/create-order', args.orderBody ?? (args.serverIntent ? {} : {
+          orderRes = await api.post(args.orderEndpoint, args.orderBody ?? (args.serverIntent ? {} : {
             plan: args.plan,
             billing: args.billing,
           }));

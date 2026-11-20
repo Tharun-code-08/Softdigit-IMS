@@ -109,13 +109,12 @@ describe('Multi-workspace isolation (e2e)', () => {
   it('a token for B stops working on the next request once the B membership is removed', async () => {
     if (!E2E_DB_ENABLED) return;
     // Sign in with B as the last-used workspace, so the session's active company is B.
-    await prisma.user.update({ where: { id: personId }, data: { shopId: b.shopId, roleId: (await prisma.role.findFirstOrThrow({ where: { name: RoleName.SALES } })).id } });
+    await prisma.companyMembership.update({ where: { userId_companyId: { userId: personId, companyId: b.companyId } }, data: { lastUsedAt: new Date() } });
     const session = await login(app, person.email, person.password);
     await authed(app, session.accessToken).get('/api/v1/auth/me').expect(200);
     await prisma.companyMembership.update({ where: { userId_companyId: { userId: personId, companyId: b.companyId } }, data: { status: MembershipStatus.REMOVED, removedAt: new Date() } });
     await authed(app, session.accessToken).get('/api/v1/auth/me').expect(401);
     // Back to A for the remaining tests; A access is untouched.
-    await prisma.user.update({ where: { id: personId }, data: { shopId: a.shopId, roleId: (await prisma.role.findFirstOrThrow({ where: { name: RoleName.ADMIN } })).id } });
     const again = await login(app, person.email, person.password);
     await authed(app, again.accessToken).get('/api/v1/auth/me').expect(200);
   });

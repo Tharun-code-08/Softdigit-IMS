@@ -61,8 +61,6 @@ export const envValidationSchema = Joi.object({
   LOCKOUT_DURATION_MIN: Joi.number().integer().min(1).max(720).default(15),
 
   SIGNUP_ENABLED: Joi.boolean().truthy('true', '1').falsy('false', '0').default(true),
-  SIGNUP_OTP_TTL_MIN: Joi.number().integer().min(5).max(60).default(15),
-  SIGNUP_OTP_MAX_ATTEMPTS: Joi.number().integer().min(3).max(10).default(5),
   MFA_CHALLENGE_TTL_MIN: Joi.number().integer().min(5).max(60).default(15),
   MFA_LOGIN_MAX_ATTEMPTS: Joi.number().integer().min(3).max(10).default(5),
   MFA_BACKUP_CODE_COUNT: Joi.number().integer().min(4).max(20).default(8),

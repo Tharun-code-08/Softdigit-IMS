@@ -169,7 +169,9 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
       trustedMfaDevice: { updateMany: jest.fn() },
     };
     const prisma = {
-      user: { findFirst: jest.fn().mockResolvedValue(row), findUniqueOrThrow: jest.fn().mockResolvedValue({ isActive: row.isActive, shop: { companyId: row.shop.companyId } }), count: jest.fn().mockResolvedValue(1), update: jest.fn() },
+      user: { findFirst: jest.fn().mockResolvedValue(row), findUniqueOrThrow: jest.fn().mockResolvedValue({ isActive: row.isActive }), count: jest.fn().mockResolvedValue(1), update: jest.fn() },
+      // The person's most recently used membership (pointerCompany in the fixture).
+      companyMembership: { findFirst: jest.fn().mockResolvedValue({ companyId: row.shop.companyId }) },
       role: { findFirst: jest.fn().mockResolvedValue({ id: 'role-viewer', name: RoleName.VIEWER }), findMany: jest.fn(), findUnique: jest.fn().mockResolvedValue({ id: 'role-viewer', name: RoleName.VIEWER }) },
       systemSetting: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
       userChannelLink: { findMany: jest.fn().mockResolvedValue([]) },
@@ -204,8 +206,8 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
     expect(tx.companyMembership.update).toHaveBeenCalledWith({ where: { userId_companyId: { userId: 'staff-1', companyId: 'co-1' } }, data: { status: 'ACTIVE', removedAt: null } });
   });
 
-  it('changing the role of someone working in another company leaves their last-used workspace alone', async () => {
-    const { service, tx } = harness(staffRow('co-2'));
+  it("a role change here is written to this company's membership only, never the account row", async () => {
+    const { service, tx } = harness(staffRow('co-1'));
     await service.update(admin, 'staff-1', { roleId: RoleName.VIEWER } as any);
     expect(tx.user.update.mock.calls[0][0].data.roleId).toBeUndefined();
     expect(tx.user.update.mock.calls[0][0].data.shopId).toBeUndefined();

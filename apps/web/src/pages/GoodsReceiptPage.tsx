@@ -26,6 +26,9 @@ import {
 import { cn } from '@/lib/cn';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useAuthStore } from '@/store/authStore';
+import { useModuleUsable } from '@/hooks/use-module-config';
+import { hasAnyPermission } from '@/lib/permissions';
+import { LinkedDocuments } from '@/components/documents/LinkedDocuments';
 import {
   useGoodsReceipts,
   useGoodsReceipt,
@@ -202,6 +205,9 @@ function poSuggestedItems(po: PurchaseOrder) {
 
 export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean }) {
   const user = useAuthStore((s) => s.user);
+  const usable = useModuleUsable();
+  const billsOn = usable('supplier-bills');
+  const canBill = hasAnyPermission(user, 'billing:write', 'shop:write');
   const shopLocked = isShopOnlyUser(user);
   const shopId = user?.shopId ?? '';
   const { data: shops = [] } = useShops();
@@ -224,6 +230,8 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingGR, setEditingGR] = useState<GoodsReceipt | null>(null);
   const [viewingGR, setViewingGR] = useState<GoodsReceipt | null>(null);
+  // Apps plan S14: the open receipt's bills come from its detail (the list rows carry none).
+  const viewingBills = useGoodsReceipt(viewingGR?.id ?? '').data?.supplierBills;
   const linkedReceipt = useGoodsReceipt(createOnly ? '' : searchParams.get('record') ?? '');
   useEffect(() => { if (linkedReceipt.data) setViewingGR(linkedReceipt.data); }, [linkedReceipt.data]);
   useEffect(() => { if (linkedReceipt.isError) toast.error('This receipt is unavailable or you do not have access.'); }, [linkedReceipt.isError]);
@@ -1086,7 +1094,25 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                 </Table>
               </div>
 
+              {billsOn ? (
+                <LinkedDocuments
+                  title="Supplier bills"
+                  documents={(viewingBills ?? []).map((b) => ({ id: b.id, number: b.billNumber, to: `/supplier-bills/${b.id}`, date: b.billDate, status: b.status, amount: b.totalValue }))}
+                />
+              ) : null}
+
               <div className="flex justify-end gap-2 pt-2">
+                {/* Apps plan S14: a posted receipt is billed from here. */}
+                {viewingGR.status === 'POSTED' && billsOn && viewingBills?.length === 1 ? (
+                  <Button variant="outline" onClick={() => { setViewingGR(null); navigate(`/supplier-bills/${viewingBills![0].id}`); }}>
+                    View bill
+                  </Button>
+                ) : null}
+                {viewingGR.status === 'POSTED' && billsOn && canBill && viewingBills !== undefined && viewingBills.length === 0 ? (
+                  <Button variant="outline" onClick={() => { setViewingGR(null); navigate(`/supplier-bills?goodsReceiptId=${encodeURIComponent(viewingGR.id)}`); }}>
+                    Create bill
+                  </Button>
+                ) : null}
                 {viewingGR.status === 'POSTED' ? (
                   <Button
                     variant="outline"

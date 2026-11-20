@@ -1,16 +1,4 @@
-import {
-  Controller,
-  Get,
-  Post,
-  Patch,
-  Body,
-  Param,
-  Query,
-  UseGuards,
-  HttpCode,
-  HttpStatus,
-  Res,
-} from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, HttpCode, HttpStatus, Res, ParseUUIDPipe } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -75,6 +63,13 @@ export class EwayBillsController {
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="eway-bill-${id}.pdf"`);
     res.send(pdf);
+  }
+
+  /** Go-live gate 2: the shop's sender details for the hand-made form. Before :id. */
+  @Get('dispatch-from')
+  @ApiOperation({ summary: "Where a shop's goods leave from: its GSTIN, name, address, PIN code and state" })
+  dispatchFrom(@CurrentUser() user: RequestUser, @Query('shopId', new ParseUUIDPipe({ optional: true })) shopId?: string) {
+    return this.service.dispatchFrom(user, shopId);
   }
 
   @Get(':id')

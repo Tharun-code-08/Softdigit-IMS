@@ -12,6 +12,7 @@ describe('UsersService.invite and existing accounts (multi-workspace 4d)', () =>
       user: { findFirst: jest.fn().mockResolvedValue(member), findUnique: jest.fn().mockResolvedValue({ id: 'admin-1', shop: null }) },
       role: { findFirst: jest.fn().mockResolvedValue({ id: 'role-sales', name: RoleName.SALES }), findUnique: jest.fn().mockResolvedValue({ id: 'role-sales', name: RoleName.SALES }) },
       systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
+      company: { findUnique: jest.fn().mockResolvedValue({ companyName: 'Asha Traders' }) },
       $transaction: jest.fn(async () => { throw new Error('stop after the checks'); }),
     } as any;
     const subscriptions = { resolveCompanyIdForUser: jest.fn().mockResolvedValue('co-1'), assertUserLimit: jest.fn() };

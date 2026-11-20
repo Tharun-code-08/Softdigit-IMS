@@ -2,9 +2,10 @@ import { Logger } from '@nestjs/common';
 import { MembershipStatus, type Prisma, type Role } from '@prisma/client';
 import type { RequestUser } from '../types/request-user';
 import { resolveRolePermissions } from './role-permissions';
+import { lastUsedCompanyId } from './company-members';
 
 type Db = {
-  companyMembership: { findUnique: (args: Prisma.CompanyMembershipFindUniqueArgs) => Promise<unknown> };
+  companyMembership: Pick<Prisma.TransactionClient['companyMembership'], 'findUnique' | 'findFirst' | 'updateMany'>;
   shop: { findMany: (args: Prisma.ShopFindManyArgs) => Promise<{ id: string }[]> };
 } & Parameters<typeof resolveRolePermissions>[0];
 
@@ -12,10 +13,9 @@ type Db = {
 export type ResolvableUser = {
   id: string;
   email: string;
-  shopId: string | null;
   onboardingStage?: RequestUser['onboardingStage'];
+  /** The account's own role: used only when the person has no workspace (yet). */
   role: Role;
-  shop: { companyId: string | null } | null;
 };
 
 type MembershipRow = { status: MembershipStatus; defaultShopId: string | null; role: Role };
@@ -24,23 +24,22 @@ const logger = new Logger('MembershipResolver');
 
 /**
  * Builds the request user for one company: the session's active company (`cid` in the
- * access token), or the person's last-used company (users.shop_id) for tokens issued
- * before the active company existed and for callers without a session (WhatsApp).
+ * access token), or the person's last-used company (their most recently used membership)
+ * for tokens issued before the active company existed and for callers without a session
+ * (WhatsApp).
  *
  * Role, home shop and permissions come from the person's membership in that company.
  * A membership that is not ACTIVE, or a company the person does not belong to, resolves to
  * null and the caller refuses the request.
  *
- * Strict since slice 4b: no membership in the company means no access there. (Every user
- * with a shop gets one: explicit writes, plus the users_sync_company_membership trigger as
- * the backstop until the last-used pointer columns are retired.)
+ * Strict since slice 4b: no membership in the company means no access there. A person with
+ * no workspace at all (a sign-up before choosing a plan) gets their account role and no shop.
  */
 export async function resolveRequestUser(db: Db, user: ResolvableUser, cid?: string | null): Promise<RequestUser | null> {
-  const homeCompany = user.shop?.companyId ?? null;
-  const companyId = cid ?? homeCompany;
+  const companyId = cid ?? (await lastUsedCompanyId(db, user.id));
 
   let role: Role = user.role;
-  let shopId: string | null = user.shopId;
+  let shopId: string | null = null;
   if (companyId) {
     const membership = (await db.companyMembership.findUnique({
       where: { userId_companyId: { userId: user.id, companyId } },
@@ -51,15 +50,13 @@ export async function resolveRequestUser(db: Db, user: ResolvableUser, cid?: str
       return null;
     }
     role = membership.role;
-    shopId = membership.defaultShopId ?? (companyId === homeCompany ? user.shopId : null);
+    shopId = membership.defaultShopId;
   }
 
   let tenantShopIds: string[] = [];
   if (companyId) {
     tenantShopIds = (await db.shop.findMany({ where: { companyId }, select: { id: true } })).map((shop) => shop.id);
     if (shopId && !tenantShopIds.includes(shopId)) tenantShopIds.push(shopId);
-  } else if (shopId) {
-    tenantShopIds = [shopId];
   }
 
   return {

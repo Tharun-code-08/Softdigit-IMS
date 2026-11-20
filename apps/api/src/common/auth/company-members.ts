@@ -34,3 +34,29 @@ export function roleInCompany<R>(user: { role?: R; memberships?: { role: R }[] }
   if (!role) throw new Error('Role not loaded');
   return role;
 }
+
+type MembershipDb = { companyMembership: Pick<Prisma.TransactionClient['companyMembership'], 'findFirst' | 'updateMany'> };
+
+/** Most recently used first; a membership never used yet falls back to the earliest joined. */
+export const LAST_USED_FIRST: Prisma.CompanyMembershipOrderByWithRelationInput[] = [
+  { lastUsedAt: { sort: 'desc', nulls: 'last' } },
+  { joinedAt: 'asc' },
+];
+
+/**
+ * The company a person last worked in: their most recently used ACTIVE membership. Null
+ * when they belong to none. Reads across companies, so call it with system access.
+ */
+export async function lastUsedCompanyId(db: MembershipDb, userId: string): Promise<string | null> {
+  const row = await db.companyMembership.findFirst({
+    where: { userId, status: MembershipStatus.ACTIVE },
+    orderBy: LAST_USED_FIRST,
+    select: { companyId: true },
+  });
+  return row?.companyId ?? null;
+}
+
+/** Records that the person opened this company now, so their next sign-in opens it. */
+export async function markLastUsed(db: MembershipDb, userId: string, companyId: string): Promise<void> {
+  await db.companyMembership.updateMany({ where: { userId, companyId }, data: { lastUsedAt: new Date() } });
+}

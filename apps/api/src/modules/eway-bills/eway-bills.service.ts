@@ -93,6 +93,22 @@ export class EwayBillsService {
     }
   }
 
+  /**
+   * Where a shop's goods leave from, to prefill the hand-made e-way bill form (go-live gate 2): the same
+   * sender details an e-way bill made from an invoice takes.
+   */
+  async dispatchFrom(user: RequestUser, shopId?: string) {
+    const id = shopId ?? user.shopId;
+    if (!id) throw new BadRequestException('Choose the shop the goods leave from');
+    assertShopScope(user, id);
+    const shop = await this.prisma.shop.findUnique({
+      where: { id },
+      select: { id: true, shopName: true, taxId: true, address: true, gstRegistration: { select: { gstin: true, stateCode: true, legalName: true, address: true, location: true, pincode: true } } },
+    });
+    if (!shop) throw new NotFoundException('Shop not found');
+    return { shopId: shop.id, ...dispatchFromShop(shop) };
+  }
+
   async create(user: RequestUser, dto: CreateEwayBillDto) {
     const shopId = dto.shopId ?? user.shopId;
     if (!shopId) throw new BadRequestException('shopId is required');
@@ -217,13 +233,7 @@ export class EwayBillsService {
         documentNumber: invoice.invoiceNumber,
         documentDate: invoice.invoiceDate,
         // Dispatched from the shop, under its GSTIN, in its registration's city and PIN code.
-        fromGstin: invoice.shop.gstRegistration?.gstin ?? invoice.shop.taxId ?? null,
-        fromStateCode: shopGstStateCode(invoice.shop),
-        // The business as registered for GST, else the shop's name.
-        fromName: invoice.shop.gstRegistration?.legalName || invoice.shop.shopName,
-        fromAddress1: invoice.shop.address || invoice.shop.gstRegistration?.address || null,
-        fromPlace: invoice.shop.gstRegistration?.location ?? null,
-        fromPincode: invoice.shop.gstRegistration?.pincode ?? null,
+        ...dispatchFromShop(invoice.shop),
         toGstin: invoice.customer.taxId ?? null,
         toName: invoice.customer.customerName,
         toAddress1: invoice.customer.street ?? null,
@@ -533,4 +543,26 @@ export class EwayBillsService {
 
     return pdf;
   }
+}
+
+type DispatchShop = {
+  shopName: string;
+  taxId: string | null;
+  address: string | null;
+  gstRegistration: { gstin: string; stateCode: string; legalName: string | null; address: string | null; location: string | null; pincode: string | null } | null;
+};
+
+/**
+ * Dispatched from the shop: under its GSTIN, as the business registered for GST (else the shop's name),
+ * in its registration's city and PIN code.
+ */
+export function dispatchFromShop(shop: DispatchShop) {
+  return {
+    fromGstin: shop.gstRegistration?.gstin ?? shop.taxId ?? null,
+    fromStateCode: shopGstStateCode(shop),
+    fromName: shop.gstRegistration?.legalName || shop.shopName,
+    fromAddress1: shop.address || shop.gstRegistration?.address || null,
+    fromPlace: shop.gstRegistration?.location ?? null,
+    fromPincode: shop.gstRegistration?.pincode ?? null,
+  };
 }

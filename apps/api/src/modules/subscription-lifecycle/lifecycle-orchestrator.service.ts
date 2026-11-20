@@ -218,13 +218,14 @@ export class LifecycleOrchestratorService {
         isActive: true,
         deletedAt: null,
       },
-      select: { email: true, shop: { select: { company: { select: { companyName: true } } } } },
+      select: { email: true },
       orderBy: { createdAt: 'asc' },
     });
     if (!owner?.email) return null;
+    const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { companyName: true } });
     return {
       email: owner.email,
-      companyName: owner.shop?.company?.companyName ?? 'there',
+      companyName: company?.companyName ?? 'there',
     };
   }
 }

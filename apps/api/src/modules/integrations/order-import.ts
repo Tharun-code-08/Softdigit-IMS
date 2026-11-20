@@ -10,7 +10,7 @@ import type { PrismaService } from '@/prisma/prisma.service';
 /** The sync's creator as a signed-in user of the company, or null when that user can no longer act for it. */
 export async function syncActingUser(prisma: PrismaService, companyId: string, userId: string | null): Promise<RequestUser | null> {
   if (!userId) return null;
-  const user = await prisma.user.findFirst({ where: { id: userId, isActive: true, deletedAt: null }, include: { role: true, shop: { select: { companyId: true } } } });
+  const user = await prisma.user.findFirst({ where: { id: userId, isActive: true, deletedAt: null }, include: { role: true } });
   if (!user) return null;
   // Acting in this company: their membership here decides role, shop and permissions.
   return resolveRequestUser(prisma as never, user, companyId);

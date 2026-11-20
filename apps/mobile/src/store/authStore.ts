@@ -11,6 +11,9 @@ export type AuthShop = {
   isActive: boolean;
 };
 
+/** A company this person belongs to; `active` is the one this session is working in. */
+export type Workspace = { companyId: string; companyName: string; role: string; active: boolean };
+
 export type AuthUser = {
   id: string;
   email: string;
@@ -20,6 +23,9 @@ export type AuthUser = {
   permissions: string[];
   shop?: AuthShop | null;
   avatarUrl?: string | null;
+  companyId?: string | null;
+  /** Every workspace the person is an active member of (from the server). */
+  workspaces?: Workspace[];
 };
 
 type AuthState = {

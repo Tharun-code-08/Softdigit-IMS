@@ -7,6 +7,8 @@ import { CreatePaymentDto } from './dto/create-payment.dto';
 import { ListPaymentsDto } from './dto/list-payments.dto';
 import { PaymentsService } from './payments.service';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { listPaymentModes } from '../../common/finance/payment-modes';
+import { PrismaService } from '../../prisma/prisma.service';
 import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 
 @ApiTags('payments')
@@ -14,13 +16,24 @@ import { RequireAnyPermission } from '../../common/decorators/require-any-permis
 @RequiresModule('payments')
 @Controller('payments')
 export class PaymentsController {
-  constructor(private readonly payments: PaymentsService) {}
+  constructor(
+    private readonly payments: PaymentsService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   @RequirePermission('shop:read')
   @Get()
   @ApiOperation({ summary: 'List payment receipts (paginated, shop-scoped)' })
   list(@CurrentUser() user: RequestUser, @Query() query: ListPaymentsDto) {
     return this.payments.list(user, query);
+  }
+
+  /** Apps plan S15: the books' modes of payment for the method picker (empty until the books are active). Before :id. */
+  @RequirePermission('shop:read')
+  @Get('modes-of-payment')
+  @ApiOperation({ summary: "The books' modes of payment, for choosing a payment method" })
+  modes(@CurrentUser() user: RequestUser) {
+    return listPaymentModes(this.prisma, user.companyId);
   }
 
   @RequirePermission('shop:read')

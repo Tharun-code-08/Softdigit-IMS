@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
 import { MembershipStatus, OnboardingStage, Prisma } from '@prisma/client';
+import { markLastUsed } from '../../common/auth/company-members';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { verifyTurnstile } from '../../common/security/turnstile';
 import { tagFlowError } from './google-flow-errors';
@@ -114,7 +115,7 @@ export class InviteService {
           isActive: true,
           createdById: invite.invitedById,
         },
-        include: { role: true, shop: true },
+        include: { role: true },
       });
 
       await tx.userInvitation.update({
@@ -208,17 +209,12 @@ export class InviteService {
         update: { status: MembershipStatus.ACTIVE, removedAt: null, roleId: invite.roleId, defaultShopId: invite.shopId, invitedById: invite.invitedById, joinedAt: new Date() },
       });
     }
-    const membership = await tx.companyMembership.findUniqueOrThrow({ where: { userId_companyId: { userId, companyId } } });
+    await markLastUsed(tx, userId, companyId);
     const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { onboardingStage: true } });
-    await tx.user.update({
-      where: { id: userId },
-      data: {
-        shopId: membership.defaultShopId,
-        roleId: membership.roleId,
-        // Someone who had not finished their own sign-up now has a workspace.
-        ...(user.onboardingStage === OnboardingStage.PROFILE || user.onboardingStage === OnboardingStage.PLAN ? { onboardingStage: OnboardingStage.DONE } : {}),
-      },
-    });
+    // Someone who had not finished their own sign-up now has a workspace.
+    if (user.onboardingStage === OnboardingStage.PROFILE || user.onboardingStage === OnboardingStage.PLAN) {
+      await tx.user.update({ where: { id: userId }, data: { onboardingStage: OnboardingStage.DONE } });
+    }
     return companyId;
   }
 
