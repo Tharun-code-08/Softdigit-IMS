@@ -20,13 +20,7 @@ import { InviteService } from './invite.service';
 import { GoogleOnboardingService } from './google-onboarding.service';
 import { MfaService } from './mfa.service';
 import { PasswordResetService } from './password-reset.service';
-import { SignupService } from './signup.service';
 import { LoginDto } from './dto/login.dto';
-import { SignupRequestDto } from './dto/signup-request.dto';
-import { SignupResendDto } from './dto/signup-resend.dto';
-import { SignupVerifyDto } from './dto/signup-verify.dto';
-import { SignupCompletePaidDto } from './dto/signup-complete-paid.dto';
-import { SignupFinalizeDto } from './dto/signup-finalize.dto';
 import { MobileLogoutDto } from './dto/mobile-logout.dto';
 import { MobileRefreshDto } from './dto/mobile-refresh.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
@@ -41,7 +35,6 @@ import { RequestPasswordResetDto } from './dto/request-password-reset.dto';
 import { PasswordResetLinkTokenDto } from './dto/password-reset-link-token.dto';
 import { CompletePasswordResetLinkDto } from './dto/complete-password-reset-link.dto';
 import { CompletePasswordResetOtpDto } from './dto/complete-password-reset-otp.dto';
-import { MfaChallengeTokenDto } from './dto/mfa-challenge-token.dto';
 import { MfaEnrollVerifyDto } from './dto/mfa-enroll-verify.dto';
 import { MfaLoginVerifyDto } from './dto/mfa-login-verify.dto';
 import { MfaSettingsVerifyDto } from './dto/mfa-settings-verify.dto';
@@ -56,7 +49,6 @@ const COOKIE_CONSENT_NAME = 'cookie_consent';
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
-    private readonly signup: SignupService,
     private readonly invite: InviteService,
     private readonly mfa: MfaService,
     private readonly passwordReset: PasswordResetService,
@@ -174,66 +166,6 @@ export class AuthController {
 
   @Public()
   @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
-  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
-  @Post('signup/request')
-  @ApiOperation({ summary: 'Start organisation signup — sends email OTP' })
-  async signupRequest(@Req() req: any, @Body() dto: SignupRequestDto) {
-    const { ip, userAgent } = this.loginCtx(req);
-    return this.signup.requestSignup(dto, { ip, userAgent });
-  }
-
-  @Public()
-  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
-  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
-  @Post('signup/resend')
-  @ApiOperation({ summary: 'Resend signup email OTP' })
-  async signupResend(@Body() dto: SignupResendDto) {
-    return this.signup.resendOtp(dto);
-  }
-
-  @Public()
-  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
-  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
-  @Post('signup/verify')
-  @ApiOperation({
-    summary: 'Verify signup OTP and open a staged signup session',
-  })
-  async signupVerify(
-    @Req() req: Request,
-    @Body() dto: SignupVerifyDto,
-  ) {
-    return this.signup.verifySignup(dto, this.loginCtx(req));
-  }
-
-  @Public()
-  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
-  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
-  @Post('signup/complete-paid')
-  @ApiOperation({ summary: 'Verify paid signup payment and continue to MFA without creating the account yet' })
-  async signupCompletePaid(
-    @Req() req: Request,
-    @Body() dto: SignupCompletePaidDto,
-  ) {
-    return this.signup.completePaidSignup(dto, this.loginCtx(req));
-  }
-
-  @Public()
-  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
-  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
-  @Post('signup/finalize')
-  @ApiOperation({ summary: 'Create the organisation and admin account only after signup MFA is complete' })
-  async signupFinalize(
-    @Req() req: Request,
-    @Body() dto: SignupFinalizeDto,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    const result = await this.signup.finalizeSignup(dto, this.loginCtx(req));
-    this.writeAuthCookies(res, result.refreshCookieValue);
-    return { accessToken: result.accessToken, user: result.user };
-  }
-
-  @Public()
-  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @Get('invite')
   @ApiOperation({ summary: 'Preview invitation details (no auth)' })
@@ -254,33 +186,6 @@ export class AuthController {
     const result = await this.invite.accept(dto, this.loginCtx(req));
     this.writeAuthCookies(res, result.refreshCookieValue);
     return { accessToken: result.accessToken, user: result.user };
-  }
-
-  @Public()
-  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
-  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
-  @Post('mfa/enroll/start')
-  @ApiOperation({ summary: 'Start TOTP enrollment after signup verification' })
-  async mfaEnrollStart(@Body() dto: MfaChallengeTokenDto) {
-    return this.mfa.startEnrollment(dto.token);
-  }
-
-  @Public()
-  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
-  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
-  @Post('mfa/enroll/restart')
-  @ApiOperation({ summary: 'Restart signup TOTP enrollment with a new short-lived challenge' })
-  async mfaEnrollRestart(@Req() req: Request, @Body() dto: MfaChallengeTokenDto) {
-    return this.mfa.restartEnrollment(dto.token, this.loginCtx(req));
-  }
-
-  @Public()
-  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
-  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
-  @Post('mfa/enroll/verify')
-  @ApiOperation({ summary: 'Verify TOTP enrollment and generate staged signup backup codes' })
-  async mfaEnrollVerify(@Req() req: Request, @Body() dto: MfaEnrollVerifyDto) {
-    return this.mfa.verifyEnrollment(dto, this.loginCtx(req));
   }
 
   @Public()
