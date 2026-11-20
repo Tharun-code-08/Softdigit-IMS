@@ -156,6 +156,14 @@ describe('buildInvoiceLines', () => {
       expect(r.totals.totalValue.toFixed(2)).toBe('100000.00');
     });
 
+    it('rounds each line to the paisa under a letter of undertaking, so the lines add up to the total', async () => {
+      // 1.5 × ₹33.33 is ₹49.995 a line: stored as ₹50.00, so the total is ₹100.00, not ₹99.99.
+      const item = { productId: 'p1', quantity: 1.5, unitPrice: 33.33 };
+      const r = await buildInvoiceLines(tx({ shopTaxId: shop }) as never, { shopId: 's1', customerId: 'c1', items: [item, item], invoiceType: 'EXPORT_UNDER_LUT' });
+      expect(r.rows.map((x) => x.lineValue.toString())).toEqual(['50', '50']);
+      expect(r.totals.totalValue.toFixed(2)).toBe(r.rows.reduce((s, x) => s.add(x.lineValue), new Prisma.Decimal(0)).toFixed(2));
+    });
+
     it("supplies an SEZ unit in its own state, in IGST, even in the shop's state", async () => {
       const r = await buildInvoiceLines(tx({ shopTaxId: shop, customerTaxId: '29AAACS1234E1ZX' }) as never, { shopId: 's1', customerId: 'c1', items: [{ productId: 'p1', quantity: 1 }], invoiceType: 'SEZ_WITH_TAX' });
       expect(r.placeOfSupply).toBe('29');

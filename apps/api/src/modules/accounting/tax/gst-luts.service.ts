@@ -26,7 +26,13 @@ export async function shopGstin(db: Db, shopId: string): Promise<{ gstin: string
 export async function lutFor(db: Db, shopId: string, date: Date): Promise<{ id: string; referenceNumber: string }> {
   const { gstin, companyId } = await shopGstin(db, shopId);
   if (!gstin || !companyId) throw new BadRequestException('An export or SEZ supply under a letter of undertaking needs the shop to have a GSTIN');
-  const lut = await db.gstLut.findFirst({ where: { companyId, gstin, validFrom: { lte: date }, validTo: { gte: date } }, select: { id: true, referenceNumber: true } });
+  // Under a share lock, held to the end of the invoice's transaction: a LUT being narrowed meanwhile is waited for, and
+  // its dates are checked again as they then are.
+  const day = iso(date);
+  const [lut] = await db.$queryRaw<{ id: string; referenceNumber: string }[]>`
+    SELECT id, reference_number AS "referenceNumber" FROM gst_luts
+    WHERE company_id = ${companyId}::uuid AND gstin = ${gstin} AND valid_from <= ${day}::date AND valid_to >= ${day}::date
+    FOR SHARE`;
   if (!lut) {
     throw new BadRequestException(`${gstin} has no letter of undertaking covering ${iso(date)} (financial year ${financialYearOf(date)}): record it under GST setup, or supply on payment of IGST`);
   }
@@ -65,9 +71,13 @@ export class GstLutsService {
     const lut = await this.prisma.gstLut.findFirst({ where: { id, companyId } });
     if (!lut) throw new NotFoundException('Letter of undertaking not found');
     const data = await this.checked(companyId, { gstin: lut.gstin, financialYear: lut.financialYear, referenceNumber: input.referenceNumber ?? lut.referenceNumber, validFrom: input.validFrom ?? iso(lut.validFrom), validTo: input.validTo ?? iso(lut.validTo) });
-    const outside = await this.prisma.invoiceHeader.count({ where: { lutId: id, OR: [{ invoiceDate: { lt: data.validFrom } }, { invoiceDate: { gt: data.validTo } }] } });
-    if (outside) throw new ConflictException(`${outside} invoice${outside === 1 ? ' was' : 's were'} made under it outside those dates`);
-    await this.prisma.gstLut.update({ where: { id }, data: { referenceNumber: data.referenceNumber, validFrom: data.validFrom, validTo: data.validTo, updatedById: user.id } });
+    // Locked first: an invoice being made under it meanwhile is waited for, and counted.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM gst_luts WHERE id = ${id}::uuid FOR UPDATE`;
+      const outside = await tx.invoiceHeader.count({ where: { lutId: id, OR: [{ invoiceDate: { lt: data.validFrom } }, { invoiceDate: { gt: data.validTo } }] } });
+      if (outside) throw new ConflictException(`${outside} invoice${outside === 1 ? ' was' : 's were'} made under it outside those dates`);
+      await tx.gstLut.update({ where: { id }, data: { referenceNumber: data.referenceNumber, validFrom: data.validFrom, validTo: data.validTo, updatedById: user.id } });
+    });
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'GST_LUT', entityId: id, oldValues: { referenceNumber: lut.referenceNumber, validFrom: iso(lut.validFrom), validTo: iso(lut.validTo) }, newValues: { referenceNumber: data.referenceNumber, validFrom: iso(data.validFrom), validTo: iso(data.validTo) } });
     return (await this.list(companyId)).find((l) => l.id === id)!;
   }

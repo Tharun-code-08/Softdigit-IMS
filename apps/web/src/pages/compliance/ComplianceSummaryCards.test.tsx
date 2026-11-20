@@ -17,7 +17,7 @@ function show(summary: unknown) {
   vi.mocked(api.get).mockImplementation(async (path: string) => {
     if (path === '/compliance/summary') return { data: { data: summary } };
     if (path.endsWith('/gstr1')) return { data: { data: { period: { from: '2026-11-01', to: '2026-11-17' }, summary: [{ section: 'B2B', documents: 4, taxable: '1000', igst: '180', cgst: '0', sgst: '0', cess: '0' }, { section: 'B2CS', documents: 6, taxable: '500', igst: '0', cgst: '45', sgst: '45', cess: '0' }] } } };
-    return { data: { data: { period: { from: '2026-11-01', to: '2026-11-17' }, outward: { taxable: amounts('180', '45', '45') }, itc: { net: amounts('100') } } } };
+    return { data: { data: { period: { from: '2026-11-01', to: '2026-11-17' }, outward: { taxable: amounts('180', '45', '45'), zeroRated: amounts('30') }, itc: { net: amounts('100') } } } };
   });
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><ComplianceSummaryCards /></MemoryRouter></QueryClientProvider>);
 }
@@ -42,9 +42,10 @@ describe('Compliance summary cards', () => {
     show({ ewayBills: null, einvoices: { pending: 2, failed: 1 } });
     expect(await screen.findByTestId('gstr1-documents')).toHaveTextContent('10');
     expect(screen.getByTestId('gstr1-tax')).toHaveTextContent('₹270');
-    expect(screen.getByTestId('gstr3b-outward')).toHaveTextContent('₹270');
+    // 3.1(a) ₹270 and 3.1(b) ₹30: an export's IGST is output tax too.
+    expect(screen.getByTestId('gstr3b-outward')).toHaveTextContent('₹300');
     expect(screen.getByTestId('gstr3b-itc')).toHaveTextContent('₹100');
-    expect(screen.getByTestId('gst-net')).toHaveTextContent('Tax on sales less input credit: ₹170');
+    expect(screen.getByTestId('gst-net')).toHaveTextContent('Tax on sales less input credit: ₹200');
     expect(screen.getByTestId('einvoice-pending')).toHaveTextContent('2');
     expect(screen.getByRole('link', { name: 'E-invoicing' })).toHaveAttribute('href', '/accounting/gst/einvoicing');
   });

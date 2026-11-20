@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { GstInvoiceType } from '@prisma/client';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { CustomFieldsProperty } from '../../../common/config/custom-field-values';
 
 export class InvoiceItemDto {
@@ -198,8 +198,9 @@ export class CreateInvoiceDto {
   @MaxLength(20)
   shippingBillNumber?: string;
 
-  @ApiPropertyOptional({ example: '2026-11-22', description: "Exports of goods: the shipping bill's date" })
+  @ApiPropertyOptional({ example: '2026-11-22', description: "Exports of goods: the shipping bill's date ('' for none, as a form sends it)" })
   @IsOptional()
+  @ValidateIf((_, v: unknown) => v !== '')
   @IsDateString()
   shippingBillDate?: string;
 
@@ -227,5 +228,6 @@ export class ExportDetailsDto {
   @ApiPropertyOptional({ example: 'US' }) @IsOptional() @IsString() @MaxLength(2) exportCountry?: string;
   @ApiPropertyOptional({ example: 'INMAA1' }) @IsOptional() @IsString() @MaxLength(6) exportPortCode?: string;
   @ApiPropertyOptional({ example: '1234567' }) @IsOptional() @IsString() @MaxLength(20) shippingBillNumber?: string;
-  @ApiPropertyOptional({ example: '2026-11-22' }) @IsOptional() @IsDateString() shippingBillDate?: string;
+  /** '' clears it, as a form sends a field left blank. */
+  @ApiPropertyOptional({ example: '2026-11-22' }) @IsOptional() @ValidateIf((_, v: unknown) => v !== '') @IsDateString() shippingBillDate?: string;
 }

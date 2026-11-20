@@ -172,7 +172,7 @@ export async function buildInvoiceLines(
     // Under a letter of undertaking the rate stays (GSTR-1 reports it) but no IGST or cess is charged.
     if (withoutTax) {
       for (const key of ['cgstAmount', 'sgstAmount', 'igstAmount', 'cessAmount'] as const) computed[key] = new Prisma.Decimal(0);
-      computed.lineValue = computed.taxable;
+      computed.lineValue = roundMoney(computed.taxable);
     }
     const service = servicePeriod(item.serviceStartDate, item.serviceEndDate, at);
     return {

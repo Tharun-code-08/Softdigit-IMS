@@ -3022,6 +3022,8 @@ model InvoiceHeader {
   @@index([customerId])
   @@index([salesOrderId])
   @@index([againstInvoiceId])
+  /// The invoices made under a letter of undertaking: its list count, narrowing it, and deleting it.
+  @@index([lutId])
   @@index([customFields(ops: JsonbPathOps)], map: "invoice_header_custom_fields_idx", type: Gin)
   @@map("invoice_header")
 }

@@ -641,7 +641,16 @@ export class InvoicesService {
    * what GSTR-1 table 6A reports; nothing in the books changes. Fields left out stay as they are; an empty one clears.
    */
   async updateExportDetails(user: RequestUser, id: string, dto: ExportDetailsDto) {
-    const invoice = await this.prisma.invoiceHeader.findUnique({
+    // Read and written under the invoice's row lock: two edits at once each keep the other's change.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM invoice_header WHERE id = ${id}::uuid FOR UPDATE`;
+      await this.writeExportDetails(tx, user, id, dto);
+    });
+    return this.get(user, id);
+  }
+
+  private async writeExportDetails(tx: Prisma.TransactionClient, user: RequestUser, id: string, dto: ExportDetailsDto) {
+    const invoice = await tx.invoiceHeader.findUnique({
       where: { id },
       select: { id: true, shopId: true, invoiceNumber: true, invoiceDate: true, status: true, invoiceType: true, exportCountry: true, exportPortCode: true, shippingBillNumber: true, shippingBillDate: true },
     });
@@ -660,15 +669,14 @@ export class InvoicesService {
       invoice.invoiceDate,
     );
     if (!next.exportCountry) throw new BadRequestException('An export names its country of destination');
-    await this.prisma.invoiceHeader.update({ where: { id }, data: { ...next, updatedById: user.id } });
+    await tx.invoiceHeader.update({ where: { id }, data: { ...next, updatedById: user.id } });
     await this.audit.logTenant(user, {
       action: AuditAction.UPDATE,
       entityType: 'INVOICE_EXPORT_DETAILS',
       entityId: id,
       oldValues: { exportCountry: invoice.exportCountry, exportPortCode: invoice.exportPortCode, shippingBillNumber: invoice.shippingBillNumber, shippingBillDate: invoice.shippingBillDate?.toISOString().slice(0, 10) ?? null },
       newValues: { ...next, shippingBillDate: next.shippingBillDate?.toISOString().slice(0, 10) ?? null },
-    });
-    return this.get(user, id);
+    }, tx);
   }
 
   async get(user: RequestUser, id: string) {
