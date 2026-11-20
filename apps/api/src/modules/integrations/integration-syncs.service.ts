@@ -381,6 +381,9 @@ export class IntegrationSyncsService {
         ...(input.intervalMinutes !== undefined ? { intervalMinutes: input.intervalMinutes } : {}),
         ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
         ...(definitionChanged ? { version: { increment: 1 } } : {}),
+        // A Google Sheets stock sync pointed at another tab or shop writes the tab whole on its next run:
+        // its cursorId marks the tab it last wrote (see SheetsStockSyncAction).
+        ...(definitionChanged && connection.kind === 'GOOGLE_SHEETS' && entity === 'stock' ? { cursorId: null } : {}),
         updatedById: user.id,
       },
       include: { connection: { select: { name: true } } },

@@ -44,8 +44,10 @@ function setup(
     refuse?: string;
     /** Every create from this SKU on is refused outright, as the plan's SKU limit refuses. */
     limitFrom?: string;
-    /** Every create is refused, as a duplicate barcode might be. */
-    refuseAll?: boolean;
+    /** Every create of a SKU with this prefix is refused, as a duplicate barcode might be. */
+    refusePrefix?: string;
+    /** The clock the action reads; a fixed one by default. */
+    now?: () => Date;
     /** The tab's title as the spreadsheet has it; the sync names "Products". */
     tab?: string;
   } = {},
@@ -76,7 +78,7 @@ function setup(
   const products = {
     create: jest.fn(async (_user: unknown, dto: Record<string, unknown>) => {
       if (opts.refuse && dto.productCode === opts.refuse) throw new BadRequestException({ code: 'PLAN_LIMIT_REACHED', message: 'Your plan allows up to 100 SKUs' });
-      if (opts.refuseAll) throw new BadRequestException('Barcode already used by another product');
+      if (opts.refusePrefix && String(dto.productCode).startsWith(opts.refusePrefix)) throw new BadRequestException('Barcode already used by another product');
       if (dto.productCode === opts.limitFrom) limited = true;
       if (limited) throw new ForbiddenException('Your plan allows up to 100 SKUs. Upgrade to add more products.');
       return dto;
@@ -98,7 +100,7 @@ function setup(
       products: products as never,
       config: config as unknown as ConfigResolverService,
     },
-    () => NOW,
+    opts.now ?? (() => NOW),
   );
   const run = () => runConnector(action, { connection: 'sheets' }, { companyId: COMPANY, syncId: SYNC });
   return { run, google, products, syncUpdates, leases, status: () => google.tab(tab)!.map((r) => r[HEADER.length] ?? '') };
@@ -185,11 +187,22 @@ describe('SheetsProductsImportAction', () => {
     expect(t.status()).toEqual(['Import status', 'Created 2026-11-17', limit, limit, 'Updated 2026-11-17', limit]);
   });
 
-  it('counts refusals in its share of asks, and waits for its interval when a run made nothing', async () => {
-    const rows: SheetCell[][] = [HEADER, ...Array.from({ length: PRODUCT_CHANGES_PER_RUN + 5 }, (_, i) => [`R-${i}`, 'Thing', 'Misc', 'PCS', 1, 2])];
-    const t = setup({ rows, refuseAll: true });
-    expect((await t.run()).detail).toBe(`google sheets: "Products": created 0, updated 0, 0 unchanged, ${PRODUCT_CHANGES_PER_RUN} row(s) refused (see the Import status column), more on the next run`);
-    expect(t.products.create).toHaveBeenCalledTimes(PRODUCT_CHANGES_PER_RUN);
+  it('goes on past rows the products service refuses to the rows below them', async () => {
+    const refused = Array.from({ length: PRODUCT_CHANGES_PER_RUN + 5 }, (_, i) => [`R-${i}`, 'Thing', 'Misc', 'PCS', 1, 2]);
+    const t = setup({ rows: [HEADER, ...refused, ['G-1', 'Thing', 'Misc', 'PCS', 1, 2]], refusePrefix: 'R-' });
+    expect((await t.run()).detail).toBe(`google sheets: "Products": created 1, updated 0, 0 unchanged, ${PRODUCT_CHANGES_PER_RUN + 5} row(s) refused (see the Import status column)`);
+    expect(t.status().at(-1)).toBe('Created 2026-11-17');
+  });
+
+  it('stops asking after its time and waits for its interval when a run made nothing', async () => {
+    const rows: SheetCell[][] = [HEADER, ...Array.from({ length: 40 }, (_, i) => [`R-${i}`, 'Thing', 'Misc', 'PCS', 1, 2])];
+    // Each look at the clock is half a minute later.
+    let tick = 0;
+    const t = setup({ rows, refusePrefix: 'R-', now: () => new Date(NOW.getTime() + tick++ * 30_000) });
+    const res = await t.run();
+    expect(res.detail).toMatch(/created 0, updated 0, 0 unchanged, \d+ row\(s\) refused .*more on the next run$/);
+    expect(t.products.create.mock.calls.length).toBeLessThan(40);
+    // Nothing made: no run at once.
     expect(t.syncUpdates).toEqual([]);
   });
 

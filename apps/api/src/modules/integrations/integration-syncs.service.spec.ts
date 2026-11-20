@@ -149,4 +149,15 @@ describe('syncs that write into the books', () => {
       expect(await code(t.service.create(user(['api:manage']), 'sheet-invoices', { connection: 'rzp', entity: 'invoice', intervalMinutes: 60, options: { spreadsheet: sheet.spreadsheet } }))).toBe('ok');
     });
   });
+
+  it("makes a Google Sheets stock sync write its tab again when it is pointed at another tab or shop, not when it is switched off", async () => {
+    const SHOP = '00000000-0000-4000-8000-0000000000c1';
+    const t = setup({ kind: 'GOOGLE_SHEETS', stored: { entity: 'stock', options: { spreadsheetId: '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789', sheet: 'Stock', shopId: SHOP } } });
+    await t.asTenant(async () => {
+      await t.service.update(user(['api:manage']), 'rzp-sync', { options: { spreadsheet: '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789', sheet: 'Stock (new)', shopId: SHOP } });
+      expect(t.prisma.integrationSync.update.mock.calls.at(-1)![0].data).toMatchObject({ cursorId: null });
+      await t.service.update(user(['api:manage']), 'rzp-sync', { enabled: false });
+      expect(t.prisma.integrationSync.update.mock.calls.at(-1)![0].data).not.toHaveProperty('cursorId');
+    });
+  });
 });

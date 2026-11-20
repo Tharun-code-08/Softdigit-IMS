@@ -39,7 +39,7 @@ import { UpdateProductDto } from '../../products/dto/update-product.dto';
 import type { ProductsService } from '../../products/products.service';
 import { refusalMessage, syncActingUser } from '../order-import';
 
-/** Products one run asks the products service to create or change (made or refused); the rest wait for the next run. */
+/** Products one run creates or changes; the rest wait for the next run. */
 export const PRODUCT_CHANGES_PER_RUN = 200;
 /** A run stops asking well before another job may take its lease over; the next run carries on. */
 export const PRODUCT_RUN_BUDGET_MS = SHEETS_LEASE_MS / 2;
@@ -64,9 +64,9 @@ type Existing = {
   customFields: Prisma.JsonValue | null;
 };
 type Rules = { readonly policy: FieldPolicy; readonly fields: CustomFieldSnapshot[] };
-type Tally = { created: number; updated: number; unchanged: number; failed: number; asked: number; more: boolean };
-/** A row's outcome: `asked` when the products service was called; `forbidden` when it refused the user outright (403). */
-type Outcome = { error?: string; asked: boolean; forbidden?: boolean };
+type Tally = { created: number; updated: number; unchanged: number; failed: number; more: boolean };
+/** A row's outcome: `forbidden` when the products service refused the user outright (403). */
+type Outcome = { error?: string; forbidden?: boolean };
 
 /** What a status cell says of a row that was imported and has not changed since. */
 const SETTLED = /^(created|updated|in sync)\b/i;
@@ -89,10 +89,11 @@ const messagesOf = (errors: ValidationError[]): string[] =>
  * - Stock is never changed: opening stock and stock counts are not the sheet's to set. An empty cell
  *   leaves the product's value as it is, so a sheet with a few columns changes only those.
  * - Unchanged rows cost nothing; a status cell is written only when its text changes.
- * - Bounded: a run asks the products service about at most PRODUCT_CHANGES_PER_RUN rows, made or refused,
- *   and stops asking after PRODUCT_RUN_BUDGET_MS. Once the service refuses a new product outright (the
- *   plan's SKU limit, the subscription, the shop), the run asks about no more new ones: each is marked
- *   with that reason. The next run comes at once only when this one got somewhere.
+ * - Bounded: a run makes or changes at most PRODUCT_CHANGES_PER_RUN products and stops asking the
+ *   products service after PRODUCT_RUN_BUDGET_MS. A refused row costs its one call and never holds
+ *   back the rows below it. Once the service refuses a new product outright (the plan's SKU limit, the
+ *   subscription, the shop), the run asks about no more new ones: each is marked with that reason. The
+ *   next run comes at once only when this one got somewhere.
  */
 export class SheetsProductsImportAction implements WorkflowAction {
   readonly type = SHEETS_PRODUCTS_ACTION;
@@ -141,7 +142,7 @@ export class SheetsProductsImportAction implements WorkflowAction {
     const tab = tabNamed(tabs, sync.sheet);
     if (!tab) throw new GoogleSheetsError(`the spreadsheet has no tab named "${sync.sheet}"`, false);
     const values = await readValues(access, sync.spreadsheetId, a1Sheet(tab.title), call);
-    const tally: Tally = { created: 0, updated: 0, unchanged: 0, failed: 0, asked: 0, more: false };
+    const tally: Tally = { created: 0, updated: 0, unchanged: 0, failed: 0, more: false };
     if (values.length <= 1) return tally;
     if (values.length > MAX_SHEET_ROWS) throw new GoogleSheetsError(`the tab "${sync.sheet}" has more than ${MAX_SHEET_ROWS} rows: split it`, false);
     const layout = productLayout(values[0]);
@@ -182,12 +183,11 @@ export class SheetsProductsImportAction implements WorkflowAction {
         statuses.set(row.row, `Error: ${noNew}`);
         continue;
       }
-      if (tally.asked >= PRODUCT_CHANGES_PER_RUN || this.now().getTime() - started >= PRODUCT_RUN_BUDGET_MS) {
+      if (tally.created + tally.updated >= PRODUCT_CHANGES_PER_RUN || this.now().getTime() - started >= PRODUCT_RUN_BUDGET_MS) {
         tally.more = true;
         continue;
       }
       const outcome = product ? await this.update(user, rules, product, changes!) : await this.create(user, rules, sync.shopId!, row.sku, row.values);
-      if (outcome.asked) tally.asked += 1;
       // Refused outright (the plan's SKU limit, the subscription, the shop): every other new product would be too.
       if (!product && outcome.forbidden) noNew = outcome.error ?? 'refused';
       if (outcome.error) {
@@ -205,19 +205,19 @@ export class SheetsProductsImportAction implements WorkflowAction {
   /** A new product, stocked in the sync's shop with no opening stock. */
   private async create(user: RequestUser, rules: Rules, shopId: string, sku: string, values: ProductValues): Promise<Outcome> {
     const missing = missingToCreate(values);
-    if (missing.length) return { error: `a new product needs ${missing.join(', ')}`, asked: false };
+    if (missing.length) return { error: `a new product needs ${missing.join(', ')}` };
     // No opening stock: stock is never the sheet's to set.
     const body: Record<string, unknown> = { productCode: sku, ...values, plants: [{ shopId, openingStock: 0 }] };
     const refused = this.applyRules(user, rules, body, null, 'create');
-    if (refused) return { error: refused, asked: false };
+    if (refused) return { error: refused };
     const dto = plainToInstance(CreateProductDto, body);
     const errors = await validate(dto, { whitelist: true, forbidNonWhitelisted: true });
-    if (errors.length) return { error: messagesOf(errors).join('; '), asked: false };
+    if (errors.length) return { error: messagesOf(errors).join('; ') };
     try {
       await this.deps.products.create(user, dto);
-      return { asked: true };
+      return {};
     } catch (err) {
-      return { error: refusalMessage(err), asked: true, forbidden: err instanceof ForbiddenException };
+      return { error: refusalMessage(err), forbidden: err instanceof ForbiddenException };
     }
   }
 
@@ -225,16 +225,16 @@ export class SheetsProductsImportAction implements WorkflowAction {
   private async update(user: RequestUser, rules: Rules, product: Existing, changes: ProductValues): Promise<Outcome> {
     const body: Record<string, unknown> = { ...changes };
     const refused = this.applyRules(user, rules, body, product.customFields, 'update');
-    if (refused) return { error: refused, asked: false };
-    if (!Object.keys(body).length) return { asked: false };
+    if (refused) return { error: refused };
+    if (!Object.keys(body).length) return {};
     const dto = plainToInstance(UpdateProductDto, body);
     const errors = await validate(dto, { whitelist: true, forbidNonWhitelisted: true });
-    if (errors.length) return { error: messagesOf(errors).join('; '), asked: false };
+    if (errors.length) return { error: messagesOf(errors).join('; ') };
     try {
       await this.deps.products.update(user, product.id, dto);
-      return { asked: true };
+      return {};
     } catch (err) {
-      return { error: refusalMessage(err), asked: true };
+      return { error: refusalMessage(err) };
     }
   }
 
