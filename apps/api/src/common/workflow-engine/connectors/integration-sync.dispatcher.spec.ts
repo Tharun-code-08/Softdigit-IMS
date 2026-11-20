@@ -163,6 +163,28 @@ describe('IntegrationSyncDispatcher', () => {
     expect(unset.updates[0].data.lastDetail).toBe('its shop is not set; nothing queued');
   });
 
+  it('queues one job per run for each Google Sheets sync, reading none of the changes itself, and leaves the cursor to the job', async () => {
+    const SHOP = '55555555-5555-4555-8555-555555555551';
+    const sheets = { name: 'books', kind: 'GOOGLE_SHEETS' };
+    for (const [entity, options, actionType] of [
+      ['invoice', { spreadsheetId: 'x', sheet: 'Invoices' }, 'google-sheets.invoices.sync'],
+      ['stock', { spreadsheetId: 'x', sheet: 'Stock', shopId: SHOP }, 'google-sheets.stock.sync'],
+      ['product', { spreadsheetId: 'x', sheet: 'Products', shopId: SHOP }, 'google-sheets.products.import'],
+    ] as const) {
+      const t = setup({ claimed: [sync({ entity, path: null, body: null, options })], connection: sheets });
+      expect(await t.dispatcher.dispatchDue(NOW)).toBe(1);
+      expect(t.outbox.emit).toHaveBeenCalledTimes(1);
+      expect((t.outbox.emit.mock.calls[0] as unknown[])[1]).toMatchObject({ payload: { actionType, params: { connection: 'books' }, syncId: sync().id } });
+      expect(t.tx.invoiceHeader.findMany).not.toHaveBeenCalled();
+      expect(t.tx.stockSummary.findMany).not.toHaveBeenCalled();
+      expect(t.updates[0].data).toEqual(expect.objectContaining({ lastQueued: 1, lastDetail: 'queued 1 sheet run(s)', nextRunAt: new Date(NOW.getTime() + 15 * 60_000) }));
+      expect(t.updates[0].data).not.toHaveProperty('cursorAt');
+    }
+    const unset = setup({ claimed: [sync({ entity: 'stock', options: { spreadsheetId: 'x', sheet: 'Stock' } })], connection: sheets });
+    await unset.dispatcher.dispatchDue(NOW);
+    expect(unset.updates[0].data.lastDetail).toBe('its shop is not set; nothing queued');
+  });
+
   it('queues nothing, and keeps the cursor, for a company without connectors or a sync whose connection is gone', async () => {
     const notEntitled = setup({ entitled: false });
     await notEntitled.dispatcher.dispatchDue(NOW);

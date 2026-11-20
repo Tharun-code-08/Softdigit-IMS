@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { integrationsApi, isRetryable } from '@/api/integrations';
 import { connectionBody, parseHeaders } from './ConnectionsCard';
 import { SettingsIntegrationsTab } from './SettingsIntegrationsTab';
-import { syncBody } from './SyncsCard';
+import { SPREADSHEET, syncBody } from './SyncsCard';
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 let integrationsInPlan = true;
@@ -118,7 +118,7 @@ describe('Settings → Integrations', () => {
 });
 
 describe('what the forms send', () => {
-  const smtpFields = { smtpHost: '', smtpPort: '587', smtpUser: '', smtpFrom: '', keyId: '' };
+  const smtpFields = { smtpHost: '', smtpPort: '587', smtpUser: '', smtpFrom: '', keyId: '', clientEmail: '' };
   const zohoFields = { zohoDc: 'in', organizationId: '', refreshSecret: '', ...smtpFields };
 
   it('a Shopify connection names its credentials in the vault, one way', () => {
@@ -184,6 +184,28 @@ describe('what the forms send', () => {
     ).toEqual({ kind: 'RAZORPAY', baseUrl: 'https://api.razorpay.com', auth: { type: 'razorpay_api_key', keyId: 'rzp_live_AbCdEf123456', keySecret: '{{secret:RAZORPAY_SECRET}}' } });
   });
 
+  it("a Google Sheets connection is Google's Sheets API host, with the service account's email and its key file named in the vault", () => {
+    expect(
+      connectionBody({
+        kind: 'GOOGLE_SHEETS',
+        name: 'sheets',
+        baseUrl: '',
+        testPath: '',
+        headers: '',
+        shopifyAuth: 'token',
+        clientId: '',
+        secret: 'GOOGLE_KEY',
+        keySecret: '',
+        ...zohoFields,
+        clientEmail: ' ims-sync@acme-books.iam.gserviceaccount.com ',
+      }),
+    ).toEqual({
+      kind: 'GOOGLE_SHEETS',
+      baseUrl: 'https://sheets.googleapis.com',
+      auth: { type: 'google_service_account', clientEmail: 'ims-sync@acme-books.iam.gserviceaccount.com', privateKey: '{{secret:GOOGLE_KEY}}' },
+    });
+  });
+
   it('a REST connection takes its headers one per line', () => {
     expect(parseHeaders('Authorization: Bearer {{secret:ERP}}\n\nX-Tenant:  acme \nbroken line')).toEqual({ Authorization: 'Bearer {{secret:ERP}}', 'X-Tenant': 'acme' });
     expect(
@@ -205,6 +227,9 @@ describe('what the forms send', () => {
       notifySms: false,
       notifyEmail: false,
       expireDays: '',
+      bankAccountId: 'b1',
+      spreadsheet: ' https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit ',
+      sheet: '',
     };
     expect(syncBody({ ...draft, entity: 'stock' }, 'SHOPIFY')).toEqual({
       connection: 'shop',
@@ -233,6 +258,22 @@ describe('what the forms send', () => {
       options: { notifySms: false, notifyEmail: false },
     });
     expect(syncBody({ ...draft, connection: 'razorpay', entity: '', notifyEmail: true, expireDays: ' 30 ' }, 'RAZORPAY')).toMatchObject({ options: { notifySms: false, notifyEmail: true, expireDays: 30 } });
+    // A settlement sync names its clearing bank account.
+    expect(syncBody({ ...draft, connection: 'razorpay', entity: 'settlement' }, 'RAZORPAY')).toEqual({ connection: 'razorpay', entity: 'settlement', intervalMinutes: 30, startFrom: 'all', options: { bankAccountId: 'b1' } });
+    // A Google Sheets sync names its spreadsheet, and its tab when not the default; stock and products name a shop.
+    expect(syncBody({ ...draft, connection: 'sheets', entity: '' }, 'GOOGLE_SHEETS')).toEqual({
+      connection: 'sheets',
+      entity: 'invoice',
+      intervalMinutes: 30,
+      startFrom: 'all',
+      options: { spreadsheet: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit' },
+    });
+    expect(syncBody({ ...draft, connection: 'sheets', entity: 'product', sheet: ' Catalogue ' }, 'GOOGLE_SHEETS')).toMatchObject({ options: { sheet: 'Catalogue', shopId: 's1' } });
+    expect(syncBody({ ...draft, connection: 'sheets', entity: 'stock' }, 'GOOGLE_SHEETS')).toMatchObject({ options: { shopId: 's1' } });
+    expect(SPREADSHEET.test('1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789')).toBe(true);
+    expect(SPREADSHEET.test('https://evil.example/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789')).toBe(false);
+    // A payment sync reads Razorpay: it takes no options.
+    expect(syncBody({ ...draft, connection: 'razorpay', entity: 'payment', notifyEmail: true }, 'RAZORPAY')).toEqual({ connection: 'razorpay', entity: 'payment', intervalMinutes: 30, startFrom: 'all' });
   });
 
   it('only a run that failed or gave up can run again', () => {

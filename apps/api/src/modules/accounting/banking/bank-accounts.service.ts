@@ -6,7 +6,13 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { detectHeaderRow, detectKind, FileRejectedError, type ParsedSheet, parseSpreadsheet, sanitizeFileName, sha256 } from '../../data-import/file-inspection';
 import { ChartOfAccountsService } from '../chart/chart-of-accounts.service';
-import { type DateOrder, detectDateOrder, readStatementRows, STATEMENT_FIELDS, type StatementMapping, statementKeys, suggestStatementMapping } from './bank-statement';
+import { type DateOrder, detectDateOrder, readStatementRows, STATEMENT_FIELDS, type StatementMapping, type StatementRow, statementKeys, suggestStatementMapping } from './bank-statement';
+
+/** A statement line with the key that makes it the same line each time it comes in. */
+export type KeyedStatementRow = { readonly row: Omit<StatementRow, 'line'>; readonly key: string };
+
+/** Where a statement came from: a file, or a feed such as a payment provider's account. */
+type StatementSource = { fileName: string; fileHash: string; format: string; sheet: string | null; headerRow: number; mapping: Prisma.InputJsonObject; dateOrder: string; skipped: number };
 
 const IFSC = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 const SWIFT = /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/;
@@ -207,34 +213,74 @@ export class BankAccountsService {
     }
     if (!rows.length) throw new BadRequestException('No transactions were found with these columns');
     const keys = statementKeys(rows);
-    const existing = new Set(
-      (await this.prisma.bankTransaction.findMany({ where: { bankAccountId: id, dedupeKey: { in: keys } }, select: { dedupeKey: true } })).map((t) => t.dedupeKey),
-    );
-    // Stored oldest first (a statement may run newest first), so the last line of a day is the day's closing line.
-    const newestFirst = rows.length > 1 && rows[0].date.getTime() > rows[rows.length - 1].date.getTime();
     const ordered = rows.map((row, i) => ({ row, key: keys[i] }));
-    if (newestFirst) ordered.reverse();
+    // Stored oldest first (a statement may run newest first), so the last line of a day is the day's closing line.
+    if (rows.length > 1 && rows[0].date.getTime() > rows[rows.length - 1].date.getTime()) ordered.reverse();
+    const created = await this.store(user, companyId, id, ordered, {
+      fileName: sanitizeFileName(file!.originalname),
+      fileHash: sha256(file!.buffer),
+      format: kind,
+      sheet: sheet.name,
+      headerRow: opts.headerRow,
+      mapping: opts.mapping as Prisma.InputJsonObject,
+      dateOrder: opts.dateOrder,
+      skipped,
+    });
+    return { import: created, imported: created.importedCount, duplicates: created.duplicateCount, skipped };
+  }
+
+  /**
+   * Imports lines from a feed (a payment provider's account, #195) rather than a file: the same import record and
+   * transactions as a file, each line kept once by its key. A run that brings nothing new records nothing. `rows`
+   * are oldest first.
+   */
+  async importFeed(user: RequestUser, companyId: string, id: string, feed: { name: string; format: string; rows: KeyedStatementRow[] }) {
+    const account = await this.account(companyId, id);
+    if (!account.isActive) throw new BadRequestException('The bank account is inactive');
+    const existing = await this.existingKeys(id, feed.rows.map((r) => r.key));
+    if (feed.rows.every((r) => existing.has(r.key))) return { import: null, imported: 0, duplicates: feed.rows.length };
+    const created = await this.store(user, companyId, id, feed.rows, {
+      fileName: feed.name.slice(0, 255),
+      fileHash: sha256(Buffer.from(feed.rows.map((r) => r.key).join('\n'))),
+      format: feed.format,
+      sheet: null,
+      headerRow: 0,
+      mapping: {},
+      dateOrder: 'YMD',
+      skipped: 0,
+    });
+    return { import: created, imported: created.importedCount, duplicates: created.duplicateCount };
+  }
+
+  private async existingKeys(bankAccountId: string, keys: string[]): Promise<Set<string>> {
+    const rows = await this.prisma.bankTransaction.findMany({ where: { bankAccountId, dedupeKey: { in: keys } }, select: { dedupeKey: true } });
+    return new Set(rows.map((t) => t.dedupeKey));
+  }
+
+  /** Records an import and its lines not imported before (an overlapping statement), oldest first, and audits it. */
+  private async store(user: RequestUser, companyId: string, id: string, ordered: KeyedStatementRow[], source: StatementSource) {
+    const existing = await this.existingKeys(id, ordered.map((r) => r.key));
     const fresh = ordered.filter((r) => !existing.has(r.key));
-    const range = this.range(rows);
+    const range = this.range(ordered.map((r) => r.row));
     const created = await this.prisma.$transaction(async (tx) => {
       const record = await tx.bankStatementImport.create({
         data: {
           companyId,
           bankAccountId: id,
-          fileName: sanitizeFileName(file!.originalname),
-          fileHash: sha256(file!.buffer),
-          format: kind,
-          sheet: sheet.name,
-          headerRow: opts.headerRow,
-          mapping: opts.mapping as Prisma.InputJsonObject,
-          dateOrder: opts.dateOrder,
+          fileName: source.fileName,
+          fileHash: source.fileHash,
+          format: source.format,
+          sheet: source.sheet,
+          headerRow: source.headerRow,
+          mapping: source.mapping,
+          dateOrder: source.dateOrder,
           fromDate: range.from,
           toDate: range.to,
-          rowCount: rows.length,
+          rowCount: ordered.length,
           importedCount: fresh.length,
-          duplicateCount: rows.length - fresh.length,
-          skippedCount: skipped,
-          closingBalance: this.closingBalance(rows),
+          duplicateCount: ordered.length - fresh.length,
+          skippedCount: source.skipped,
+          closingBalance: this.closingBalance(ordered.map((r) => r.row)),
           createdById: user.id,
         },
       });
@@ -265,7 +311,7 @@ export class BankAccountsService {
       entityId: created.id,
       newValues: { bankAccountId: id, fileName: created.fileName, imported: created.importedCount, duplicates: created.duplicateCount },
     });
-    return { import: created, imported: created.importedCount, duplicates: created.duplicateCount, skipped };
+    return created;
   }
 
   /** Undoes an import: its transactions go, unless one is reconciled. */

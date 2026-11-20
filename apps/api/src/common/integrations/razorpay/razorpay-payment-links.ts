@@ -20,6 +20,8 @@ export type PaymentLink = {
   readonly amount: number;
   readonly amountPaid: number;
   readonly shortUrl: string;
+  /** The payments made through the link, as Razorpay lists them on it. Amounts are in paise. */
+  readonly payments: readonly { readonly paymentId: string; readonly amount: number; readonly status: string; readonly createdAt: number }[];
 };
 
 export type PaymentLinkInput = {
@@ -35,7 +37,8 @@ export type PaymentLinkInput = {
   readonly notes: Readonly<Record<string, string>>;
 };
 
-type RawLink = { id?: unknown; reference_id?: unknown; status?: unknown; amount?: unknown; amount_paid?: unknown; short_url?: unknown };
+type RawLink = { id?: unknown; reference_id?: unknown; status?: unknown; amount?: unknown; amount_paid?: unknown; short_url?: unknown; payments?: unknown };
+type RawLinkPayment = { payment_id?: unknown; amount?: unknown; status?: unknown; created_at?: unknown };
 
 function asLink(raw: RawLink | null | undefined): PaymentLink {
   if (!raw || typeof raw.id !== 'string' || !raw.id.startsWith('plink_')) throw new RazorpayError('Razorpay did not answer with a payment link', false);
@@ -46,6 +49,9 @@ function asLink(raw: RawLink | null | undefined): PaymentLink {
     amount: typeof raw.amount === 'number' ? raw.amount : Number(raw.amount ?? 0),
     amountPaid: typeof raw.amount_paid === 'number' ? raw.amount_paid : Number(raw.amount_paid ?? 0),
     shortUrl: typeof raw.short_url === 'string' ? raw.short_url : '',
+    payments: (Array.isArray(raw.payments) ? (raw.payments as RawLinkPayment[]) : [])
+      .filter((p) => typeof p?.payment_id === 'string' && p.payment_id.startsWith('pay_'))
+      .map((p) => ({ paymentId: p.payment_id as string, amount: Number(p.amount ?? 0), status: typeof p.status === 'string' ? p.status : '', createdAt: Number(p.created_at ?? 0) })),
   };
 }
 
