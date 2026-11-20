@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, CreditNoteStatus, EinvoiceDocumentType, InvoiceStatus, Prisma } from '@prisma/client';
+import { AuditAction, CreditNoteStatus, EinvoiceDocumentType, GstInvoiceType, InvoiceStatus, Prisma } from '@prisma/client';
 import { assertBaseCurrencyInvoice } from '../accounting/posting/document-fx';
 import { assertNoLiveDeferral } from '../accounting/deferred/deferred.service';
 import { OutboxService } from '../../common/event-platform/outbox.service';
@@ -78,8 +78,10 @@ export class CreditNotesService {
       let shopId = dto.shopId ?? customer.shopId;
       let invoiceTemplateId: string | null = null;
       let invoicePlace: string | null = null;
+      // Credited as the invoice was taxed: an export or SEZ supply in IGST, one under a letter of undertaking with none (9.3).
+      let invoiceType: GstInvoiceType = GstInvoiceType.REGULAR;
       if (dto.invoiceId) {
-        const invoice = await tx.invoiceHeader.findUnique({ where: { id: dto.invoiceId }, select: { customerId: true, shopId: true, status: true, invoiceNumber: true, taxTemplateId: true, placeOfSupply: true, currency: true, fxRateUsed: true } });
+        const invoice = await tx.invoiceHeader.findUnique({ where: { id: dto.invoiceId }, select: { customerId: true, shopId: true, status: true, invoiceNumber: true, taxTemplateId: true, placeOfSupply: true, currency: true, fxRateUsed: true, invoiceType: true } });
         if (invoice) await assertBaseCurrencyInvoice(tx, invoice, 'A credit note');
         if (invoice) await assertNoLiveDeferral(tx, { id: dto.invoiceId, invoiceNumber: invoice.invoiceNumber }, 'A credit note');
         if (!invoice || invoice.customerId !== dto.customerId) throw new BadRequestException("The invoice must be this customer's");
@@ -88,6 +90,7 @@ export class CreditNotesService {
         shopId = invoice.shopId;
         invoiceTemplateId = invoice.taxTemplateId;
         invoicePlace = invoice.placeOfSupply;
+        invoiceType = invoice.invoiceType;
       }
       if (!shopId) throw new BadRequestException('Choose the shop');
       assertShopScope(user, shopId);
@@ -100,6 +103,7 @@ export class CreditNotesService {
         items: dto.items,
         placeOfSupply: invoicePlace,
         overTheCounter: Boolean(dto.invoiceId) && !invoicePlace,
+        invoiceType,
       });
       // Against an invoice, the tax is reversed on the invoice's own tax accounts (its template, else the defaults);
       // without one, on the template the rules pick.

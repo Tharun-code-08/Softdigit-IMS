@@ -16,7 +16,14 @@ const mutates = {
   rule: vi.fn(),
   deleteRule: vi.fn(),
   preview: vi.fn(),
+  lut: vi.fn(),
+  deleteLut: vi.fn(),
 };
+// Letters of undertaking (slice 9.3): one used by invoices, one not.
+const luts = [
+  { id: 'lut-1', gstin: '29AAACW1234K1Z5', financialYear: '2025-26', referenceNumber: 'AD290425000111X', validFrom: '2025-04-01', validTo: '2026-03-31', invoices: 4 },
+  { id: 'lut-2', gstin: '33AAACW1234K1Z1', financialYear: '2025-26', referenceNumber: 'AD330425000222X', validFrom: '2025-04-01', validTo: '2026-03-31', invoices: 0 },
+];
 const overview = {
   registrations: [
     { id: 'r-ka', gstin: '29AAACW1234K1Z5', stateCode: '29', legalName: 'Welsolved Pvt Ltd', tradeName: null, registrationType: 'REGULAR', isDefault: true, isActive: true, shops: [{ id: 's1', name: 'Main Store' }] },
@@ -53,6 +60,9 @@ vi.mock('@/hooks/accounting/use-gst', () => ({
   useCreateRule: () => ({ mutate: mutates.rule, isPending: false }),
   useDeleteRule: () => ({ mutate: mutates.deleteRule, isPending: false }),
   useTaxPreview: () => ({ mutate: mutates.preview, isPending: false }),
+  useGstLuts: () => ({ data: luts }),
+  useCreateGstLut: () => ({ mutate: mutates.lut, isPending: false }),
+  useDeleteGstLut: () => ({ mutate: mutates.deleteLut, isPending: false }),
 }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 // The e-invoicing section has its own tests (EinvoicingSection.test.tsx).
@@ -130,5 +140,21 @@ describe('GstSetupPage', () => {
       { kind: 'SALES', shopId: 's1', partyGstin: undefined, partyStateCode: '33', lines: [{ hsnCode: '7113', quantity: 1, unitPrice: 100000 }] },
       expect.anything(),
     );
+  });
+
+  it("lists letters of undertaking, removes only an unused one, and records a GSTIN's LUT for a year", () => {
+    renderPage();
+    const table = screen.getByTestId('gst-luts');
+    const used = within(table).getByText('AD290425000111X').closest('tr')!;
+    const unused = within(table).getByText('AD330425000222X').closest('tr')!;
+    expect(within(used).queryByRole('button', { name: 'Remove' })).toBeNull();
+    fireEvent.click(within(unused).getByRole('button', { name: 'Remove' }));
+    expect(mutates.deleteLut).toHaveBeenCalledWith('lut-2', expect.anything());
+
+    fireEvent.change(screen.getByLabelText('LUT GSTIN'), { target: { value: '33AAACW1234K1Z1' } });
+    fireEvent.change(screen.getByLabelText('LUT financial year'), { target: { value: '2026-27' } });
+    fireEvent.change(screen.getByLabelText('LUT ARN'), { target: { value: 'ad330426000333x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Record LUT' }));
+    expect(mutates.lut).toHaveBeenCalledWith({ gstin: '33AAACW1234K1Z1', financialYear: '2026-27', referenceNumber: 'AD330426000333X' }, expect.anything());
   });
 });

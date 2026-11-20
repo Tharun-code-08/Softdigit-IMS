@@ -8,15 +8,16 @@ import { visibleTabs } from '@/components/documents/DocumentDetailLayout';
 import { eventLabel } from '@/components/documents/DocumentLedgerTab';
 import { InvoiceDetailPage, openAmount } from './InvoiceDetailPage';
 
-vi.mock('@/api/client', () => ({ api: { get: vi.fn() } }));
+vi.mock('@/api/client', () => ({ api: { get: vi.fn(), patch: vi.fn() } }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/components/shared/DocumentDetailActions', () => ({ DocumentDetailActions: () => <button type="button">Download PDF</button> }));
 vi.mock('@/hooks/use-module-config', () => ({ useModuleUsable: () => (key: string) => modules.includes(key), useCustomModuleLabel: () => () => undefined }));
-vi.mock('@/store/authStore', () => ({ useAuthStore: (select: (s: unknown) => unknown) => select({ user: { role: 'ACCOUNTANT', permissions: ['accounting:read'] } }) }));
+vi.mock('@/store/authStore', () => ({ useAuthStore: (select: (s: unknown) => unknown) => select({ user: { role: 'ACCOUNTANT', permissions } }) }));
 afterEach(cleanup);
 
 let modules: string[] = [];
+let permissions: string[] = ['accounting:read'];
 
 const invoice = {
   id: 'i1', invoiceNumber: 'INV-00015', invoiceDate: '2026-11-10', dueDate: '2026-11-20', status: 'PARTIALLY_PAID', kind: 'INVOICE',
@@ -29,9 +30,9 @@ const invoice = {
   debitNotes: [],
 };
 
-function show() {
+function show(doc: object = invoice) {
   vi.mocked(api.get).mockImplementation(async (path: string) => {
-    if (path === '/invoices/i1') return { data: { data: invoice } };
+    if (path === '/invoices/i1') return { data: { data: doc } };
     if (path === '/accounting/vouchers') return { data: { data: { live: { id: 'v1', voucherType: 'SALES', sourceEvent: 'POST', reference: 'INV-00015', postingDate: '2026-11-10', description: null, reversesVoucherId: null, reversedByVoucherId: null, lines: [{ account: { id: 'a1', code: '1300', name: 'Debtors' }, shop: 'Main', party: 'Asha Stores', debit: '1000', credit: '0' }, { account: { id: 'a2', code: '4100', name: 'Sales' }, shop: 'Main', party: null, debit: '0', credit: '1000' }] }, vouchers: [] } } };
     return { data: { data: { history: [], summary: null } } };
   });
@@ -72,5 +73,34 @@ describe('Invoice page', () => {
     expect(eventLabel({ sourceEvent: 'POST', reversesVoucherId: null })).toBe('Posted');
     expect(eventLabel({ sourceEvent: 'VOID', reversesVoucherId: 'v1' })).toBe('Reversal');
     expect(eventLabel({ sourceEvent: 'REPOST_1', reversesVoucherId: null })).toBe('Reposted');
+  });
+
+  it("shows an export's treatment, country and LUT, and adds its port and shipping bill (slice 9.3)", async () => {
+    modules = ['invoices'];
+    permissions = ['accounting:read', 'billing:write'];
+    vi.mocked(api.patch).mockResolvedValue({ data: { data: {} } });
+    const user = show({
+      ...invoice,
+      placeOfSupply: '96',
+      invoiceType: 'EXPORT_UNDER_LUT',
+      exportCountry: 'AE',
+      exportPortCode: null,
+      shippingBillNumber: null,
+      shippingBillDate: null,
+      lut: { id: 'lut-1', referenceNumber: 'AD290426000123X', financialYear: '2026-27' },
+    });
+    await screen.findByRole('heading', { name: 'INV-00015' });
+    expect(screen.getAllByText('Export under LUT').length).toBeGreaterThan(0);
+    expect(screen.getByText('Other countries (96)')).toBeInTheDocument();
+    expect(screen.getByText('AD290426000123X (2026-27)')).toBeInTheDocument();
+    const card = screen.getByTestId('invoice-export');
+    expect(within(card).getByText('United Arab Emirates (AE)')).toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: 'Add port and shipping bill' }));
+    await user.type(within(card).getByLabelText('Port code'), 'inmaa1');
+    await user.type(within(card).getByLabelText('Shipping bill number'), '12a34567');
+    await user.type(within(card).getByLabelText('Shipping bill date'), '2026-11-12');
+    await user.click(within(card).getByRole('button', { name: 'Save' }));
+    expect(api.patch).toHaveBeenCalledWith('/invoices/i1/export-details', { exportPortCode: 'INMAA1', shippingBillNumber: '1234567', shippingBillDate: '2026-11-12' });
+    permissions = ['accounting:read'];
   });
 });

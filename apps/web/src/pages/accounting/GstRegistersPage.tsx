@@ -9,6 +9,7 @@ import {
   downloadGstReportCsv,
   downloadReturnJson,
   type Gstr1Entry,
+  type Gstr1Export,
   type Gstr3b,
   type Gstr3bAmounts,
   type Gstr3bTax,
@@ -391,12 +392,60 @@ const SECTION_LABEL: Record<string, string> = {
   B2B: 'B2B invoices (4A)',
   B2CL: 'B2C large, inter-state above ₹1 lakh (5)',
   B2CS: 'B2C small (7)',
+  EXP: 'Exports (6A)',
   CDNR: 'Notes to registered buyers (9B)',
   CDNUR: 'Notes to unregistered buyers (9B)',
   NIL: 'Nil-rated supplies (8)',
 };
 const NIL_LABEL: Record<string, string> = { INTRB2B: 'Inter-state, to registered', INTRAB2B: 'Within the state, to registered', INTRB2C: 'Inter-state, to unregistered', INTRAB2C: 'Within the state, to unregistered' };
 const DOC_LABEL: Record<string, string> = { INVOICE: 'Invoices', DEBIT_NOTE: 'Debit notes', CREDIT_NOTE: 'Credit notes' };
+/** GSTR-1's invoice and note types other than regular (slice 9.3). */
+const GSTR1_TYPE_LABEL: Record<string, string> = { SEWP: 'SEZ, with IGST (6B)', SEWOP: 'SEZ, without IGST (6B)', DE: 'Deemed export (6C)', EXPWP: 'on an export with IGST', EXPWOP: 'on an export without IGST' };
+
+/** Table 6A: exports, with or without IGST, and their port and shipping bill (slice 9.3). */
+function Gstr1Exports({ entries }: { entries: Gstr1Export[] }) {
+  if (!entries.length) return null;
+  return (
+    <section>
+      <h3 className="mb-1 text-sm font-semibold">{SECTION_LABEL.EXP}</h3>
+      <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <table className="w-full min-w-[48rem] text-sm" data-testid="gstr1-exp">
+          <thead className="border-b border-border text-xs text-muted-foreground">
+            <tr>
+              <th className={`${head} text-left`}>Document</th>
+              <th className={`${head} text-left`}>Buyer</th>
+              <th className={`${head} text-left`}>Port and shipping bill</th>
+              <th className={`${head} text-left`}>Rates</th>
+              <th className={`${head} text-right`}>Value</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map((e) => (
+              <tr key={e.number} className="border-b border-border/60 last:border-0">
+                <td className="px-3 py-1.5">
+                  {e.number}
+                  <span className="block text-xs text-muted-foreground">
+                    {formatDate(e.date)} · {e.exportType === 'WPAY' ? 'with IGST' : 'without IGST (LUT)'}
+                  </span>
+                </td>
+                <td className="px-3 py-1.5">{e.partyName}</td>
+                <td className="px-3 py-1.5">
+                  {e.portCode && e.shippingBillNumber ? (
+                    `${e.portCode} · ${e.shippingBillNumber}${e.shippingBillDate ? ` (${formatDate(e.shippingBillDate)})` : ''}`
+                  ) : (
+                    <span className="text-amber-700 dark:text-amber-300">Not given yet</span>
+                  )}
+                </td>
+                <td className="px-3 py-1.5 text-xs">{e.items.map((i) => `${Number(i.rate)}% on ${formatAmount(i.taxable)}`).join(', ')}</td>
+                <td className={num}>{formatAmount(e.value)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
 
 function Gstr1Entries({ title, entries, testId }: { title: string; entries: Gstr1Entry[]; testId: string }) {
   if (!entries.length) return null;
@@ -422,6 +471,8 @@ function Gstr1Entries({ title, entries, testId }: { title: string; entries: Gstr
                   <span className="block text-xs text-muted-foreground">
                     {formatDate(e.date)}
                     {e.noteType ? ` · ${e.noteType === 'C' ? 'credit' : 'debit'} note${e.against ? ` on ${e.against}` : ''}` : ''}
+                    {e.invoiceType && e.invoiceType !== 'R' ? ` · ${GSTR1_TYPE_LABEL[e.invoiceType]}` : ''}
+                    {e.exportType ? ` · ${GSTR1_TYPE_LABEL[e.exportType]}` : ''}
                   </span>
                 </td>
                 <td className="px-3 py-1.5">
@@ -509,6 +560,7 @@ function Gstr1View({ filters }: { filters: { from: string; to: string; registrat
           </div>
         </section>
       ) : null}
+      <Gstr1Exports entries={data.exp ?? []} />
       <Gstr1Entries title={SECTION_LABEL.CDNR} entries={data.cdnr} testId="gstr1-cdnr" />
       <Gstr1Entries title={SECTION_LABEL.CDNUR} entries={data.cdnur} testId="gstr1-cdnur" />
       {data.nil.length ? (

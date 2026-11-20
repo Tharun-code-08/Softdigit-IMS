@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
-import { GstSupplyType, Prisma } from '@prisma/client';
+import { GstInvoiceType, GstSupplyType, Prisma } from '@prisma/client';
+import { EXPORT_PLACE_OF_SUPPLY, isExport, isSez, isZeroRated, underLut } from '../../common/utils/gst-invoice-type';
+import { gstStateCodeFromTaxId } from '../../common/utils/gst-supply-type';
 import { roundMoney } from '../../common/utils/money';
 import { placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
@@ -85,6 +87,10 @@ export function totalsOf(rows: InvoiceLineRow[]): InvoiceTotals {
  * (as given, else the customer's GSTIN state, else the state in their address,
  * else the shop's own); amounts worked out the same way as a sales order's and a
  * POS sale's.
+ *
+ * Exports and supplies to SEZs (slice 9.3) are inter-state whatever the states, so IGST: an export's place of supply
+ * is 96 (other countries), an SEZ supply's the unit's state (its GSTIN's). Under a letter of undertaking no IGST is
+ * paid: the lines keep their rate, with no tax.
  */
 export async function buildInvoiceLines(
   tx: Prisma.TransactionClient,
@@ -95,6 +101,8 @@ export async function buildInvoiceLines(
     placeOfSupply?: string | null;
     /** Supplied over the counter: an unregistered buyer's address does not move the place of supply. */
     overTheCounter?: boolean;
+    /** Export, SEZ supply or deemed export (slice 9.3); regular when left out. */
+    invoiceType?: GstInvoiceType;
   },
 ): Promise<{ rows: InvoiceLineRow[]; totals: InvoiceTotals; supplyType: GstSupplyType; placeOfSupply: string | null }> {
   const [shop, customer] = await Promise.all([
@@ -102,8 +110,15 @@ export async function buildInvoiceLines(
     tx.customer.findUnique({ where: { id: args.customerId }, select: { taxId: true, state: true } }),
   ]);
   const shopState = shopGstStateCode(shop);
-  const placeOfSupply = placeOfSupplyFor({ given: args.placeOfSupply, customer, shopState, overTheCounter: args.overTheCounter });
-  const supplyType = supplyTypeFor(shopState, placeOfSupply);
+  const type = args.invoiceType ?? GstInvoiceType.REGULAR;
+  let placeOfSupply = placeOfSupplyFor({ given: args.placeOfSupply, customer, shopState, overTheCounter: args.overTheCounter });
+  if (isExport(type)) placeOfSupply = EXPORT_PLACE_OF_SUPPLY;
+  if (isSez(type)) {
+    placeOfSupply = args.placeOfSupply ?? gstStateCodeFromTaxId(customer?.taxId) ?? null;
+    if (!placeOfSupply) throw new BadRequestException("A supply to an SEZ needs the SEZ unit's GSTIN on the customer");
+  }
+  const supplyType = isZeroRated(type) ? GstSupplyType.INTER_STATE : supplyTypeFor(shopState, placeOfSupply);
+  const withoutTax = underLut(type);
   const productIds = [...new Set(args.items.map((i) => i.productId).filter((v): v is string => Boolean(v)))];
   const [products, hsnRates] = await Promise.all([
     productIds.length
@@ -154,6 +169,11 @@ export async function buildInvoiceLines(
       ),
     );
     if (computed.quantity.lte(0)) throw new BadRequestException(`${at}: quantity must be more than zero`);
+    // Under a letter of undertaking the rate stays (GSTR-1 reports it) but no IGST or cess is charged.
+    if (withoutTax) {
+      for (const key of ['cgstAmount', 'sgstAmount', 'igstAmount', 'cessAmount'] as const) computed[key] = new Prisma.Decimal(0);
+      computed.lineValue = computed.taxable;
+    }
     const service = servicePeriod(item.serviceStartDate, item.serviceEndDate, at);
     return {
       lineNo: index + 1,

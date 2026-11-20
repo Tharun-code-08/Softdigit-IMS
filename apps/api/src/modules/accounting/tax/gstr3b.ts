@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import type { RegisterDocument, RegisterLine } from './gst-registers';
 import type { Tax } from './gstr2b-itc';
+import { isZeroRated } from '../../../common/utils/gst-invoice-type';
 
 const ZERO = new Prisma.Decimal(0);
 const money = (v: Prisma.Decimal) => v.toFixed(2);
@@ -55,16 +56,23 @@ export type Gstr3bItcFromGstr2b = { others: Tax; blocked: Tax; reversed: Tax; in
  * GSTR-3B from a period's sales and purchase documents (the register documents, signed: notes and returns reduce).
  * Outward taxable supplies are the taxed sales lines; 0% sales lines are nil-rated (3.1(c)); purchases under reverse
  * charge are 3.1(d), and their tax is credit (4(A)(3)). Other purchases' tax is credit (4(A)(5)); tax on lines credit
- * may not be taken on is reversed (4(B)(1)). Zero-rated, non-GST, imports and ISD credit are not kept and stay at zero.
+ * may not be taken on is reversed (4(B)(1)). Exports and supplies to SEZs are zero-rated (3.1(b)); non-GST supplies,
+ * imports and ISD credit are not kept and stay at zero.
  *
  * With `fromGstr2b` (the month's GSTR-2B uploaded and reconciled), 4(A)(5), 4(B)(2) and 4(D)(2) come from it, and
  * 4(B)(1) is the reverse charge bills' blocked credit plus that of the bills matched to the 2B.
  */
 export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocument[], fromGstr2b?: Gstr3bItcFromGstr2b): Gstr3b {
   const taxableOut = zero();
+  const zeroOut = zero();
   const nilOut = zero();
   const interUnreg = new Map<string, Amounts>();
   for (const doc of sales) {
+    // Exports and supplies to SEZs (slice 9.3) are zero-rated, 3.1(b): all their lines, and never 3.2.
+    if (isZeroRated(doc.invoiceType)) {
+      for (const line of doc.lines) addTo(zeroOut, line, doc.sign);
+      continue;
+    }
     for (const line of doc.lines) {
       if (line.rate.lte(0)) {
         nilOut.taxable = nilOut.taxable.add(line.taxable.mul(doc.sign));
@@ -114,7 +122,7 @@ export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocume
   addTo(available, others, 1, false);
   const none = fixed(zero());
   return {
-    outward: { taxable: fixed(taxableOut), zeroRated: none, nilExempt: fixed(nilOut), reverseCharge: fixed(rcmInward), nonGst: none },
+    outward: { taxable: fixed(taxableOut), zeroRated: fixed(zeroOut), nilExempt: fixed(nilOut), reverseCharge: fixed(rcmInward), nonGst: none },
     interStateUnregistered: [...interUnreg.entries()]
       .filter(([, a]) => !a.taxable.eq(0) || !a.igst.eq(0))
       .sort(([a], [b]) => a.localeCompare(b))

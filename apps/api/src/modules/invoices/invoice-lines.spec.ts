@@ -136,4 +136,38 @@ describe('buildInvoiceLines', () => {
     await expect(buildInvoiceLines(tx() as never, { shopId: 's1', customerId: 'c1', items: [{ quantity: 1, unitPrice: 5 }] })).rejects.toThrow('give a product or a description');
     await expect(buildInvoiceLines(tx() as never, { shopId: 's1', customerId: 'c1', items: [{ description: 'Service', quantity: 1 }] })).rejects.toThrow('give a unit price');
   });
+
+  describe('exports and SEZ supplies (slice 9.3)', () => {
+    const shop = '29ABCDE1234F1Z5';
+    const amounts = (rows: { taxableValue: Prisma.Decimal; cgstAmount: Prisma.Decimal; sgstAmount: Prisma.Decimal; igstAmount: Prisma.Decimal; cessAmount: Prisma.Decimal; lineValue: Prisma.Decimal; gstRate: Prisma.Decimal }[]) =>
+      rows.map((r) => [r.gstRate.toString(), r.taxableValue.toFixed(2), r.cgstAmount.toFixed(2), r.sgstAmount.toFixed(2), r.igstAmount.toFixed(2), r.cessAmount.toFixed(2), r.lineValue.toFixed(2)]);
+
+    it('charges an export IGST, supplied outside India (96), whatever state the buyer is in', async () => {
+      const r = await buildInvoiceLines(tx({ shopTaxId: shop, customerState: 'Karnataka' }) as never, { shopId: 's1', customerId: 'c1', items: [{ productId: 'p1', quantity: 2 }], invoiceType: 'EXPORT_WITH_TAX' });
+      expect(r.placeOfSupply).toBe('96');
+      expect(r.supplyType).toBe('INTER_STATE');
+      expect(amounts(r.rows)).toEqual([['18', '200.00', '0.00', '0.00', '36.00', '0.00', '236.00']]);
+    });
+
+    it('keeps the rate but charges no tax under a letter of undertaking, cess included', async () => {
+      const r = await buildInvoiceLines(tx({ shopTaxId: shop, hsn: HSN }) as never, { shopId: 's1', customerId: 'c1', items: [{ productId: 'car', quantity: 1, unitPrice: 100000 }], invoiceType: 'EXPORT_UNDER_LUT' });
+      expect(amounts(r.rows)).toEqual([['28', '100000.00', '0.00', '0.00', '0.00', '0.00', '100000.00']]);
+      expect(r.totals.taxAmount.toFixed(2)).toBe('0.00');
+      expect(r.totals.totalValue.toFixed(2)).toBe('100000.00');
+    });
+
+    it("supplies an SEZ unit in its own state, in IGST, even in the shop's state", async () => {
+      const r = await buildInvoiceLines(tx({ shopTaxId: shop, customerTaxId: '29AAACS1234E1ZX' }) as never, { shopId: 's1', customerId: 'c1', items: [{ productId: 'p1', quantity: 1 }], invoiceType: 'SEZ_WITH_TAX' });
+      expect(r.placeOfSupply).toBe('29');
+      expect(amounts(r.rows)).toEqual([['18', '100.00', '0.00', '0.00', '18.00', '0.00', '118.00']]);
+      const lut = await buildInvoiceLines(tx({ shopTaxId: shop, customerTaxId: '29AAACS1234E1ZX' }) as never, { shopId: 's1', customerId: 'c1', items: [{ productId: 'p1', quantity: 1 }], invoiceType: 'SEZ_UNDER_LUT' });
+      expect(amounts(lut.rows)).toEqual([['18', '100.00', '0.00', '0.00', '0.00', '0.00', '100.00']]);
+      await expect(buildInvoiceLines(tx({ shopTaxId: shop }) as never, { shopId: 's1', customerId: 'c1', items: [{ productId: 'p1', quantity: 1 }], invoiceType: 'SEZ_WITH_TAX' })).rejects.toThrow("A supply to an SEZ needs the SEZ unit's GSTIN");
+    });
+
+    it('taxes a deemed export as usual', async () => {
+      const r = await buildInvoiceLines(tx({ shopTaxId: shop, customerTaxId: '29AAACE5678F1ZY' }) as never, { shopId: 's1', customerId: 'c1', items: [{ productId: 'p1', quantity: 1 }], invoiceType: 'DEEMED_EXPORT' });
+      expect(amounts(r.rows)).toEqual([['18', '100.00', '9.00', '9.00', '0.00', '0.00', '118.00']]);
+    });
+  });
 });

@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { gstr1InvoiceType, isExport, isZeroRated, underLut } from '../../../common/utils/gst-invoice-type';
 import { hsnSummary, type HsnRow, type RegisterDocument, type RegisterLine } from './gst-registers';
 
 const ZERO = new Prisma.Decimal(0);
@@ -9,8 +10,30 @@ export const B2CL_LIMIT = new Prisma.Decimal(100000);
 
 /** A document's taxed lines totalled per rate, as GSTR-1 lists items. */
 export type RateItem = { rate: string; taxable: string; igst: string; cgst: string; sgst: string; cess: string };
-export type Gstr1Invoice = { number: string; date: string; value: string; placeOfSupply: string | null; partyName: string; partyGstin: string | null; items: RateItem[] };
-export type Gstr1Note = Gstr1Invoice & { noteType: 'C' | 'D'; against: string | null };
+export type Gstr1Invoice = {
+  number: string;
+  date: string;
+  value: string;
+  placeOfSupply: string | null;
+  partyName: string;
+  partyGstin: string | null;
+  items: RateItem[];
+  /** B2B and CDNR: regular, SEZ with or without payment of IGST, or deemed export (slice 9.3). */
+  invoiceType?: 'R' | 'SEWP' | 'SEWOP' | 'DE';
+};
+export type Gstr1Note = Gstr1Invoice & { noteType: 'C' | 'D'; against: string | null; /** CDNUR: a note on an export. */ exportType?: 'EXPWP' | 'EXPWOP' };
+/** Table 6A: an export, with or without payment of IGST, and its port and shipping bill when known (slice 9.3). */
+export type Gstr1Export = {
+  exportType: 'WPAY' | 'WOPAY';
+  number: string;
+  date: string;
+  value: string;
+  partyName: string;
+  portCode: string | null;
+  shippingBillNumber: string | null;
+  shippingBillDate: string | null;
+  items: RateItem[];
+};
 export type Gstr1B2cs = { supplyType: 'INTRA' | 'INTER'; placeOfSupply: string | null; rate: string; taxable: string; igst: string; cgst: string; sgst: string; cess: string };
 export type NilSupplyType = 'INTRB2B' | 'INTRAB2B' | 'INTRB2C' | 'INTRAB2C';
 export type Gstr1Nil = { supplyType: NilSupplyType; nilRated: string };
@@ -18,12 +41,13 @@ export type DocumentKind = 'INVOICE' | 'DEBIT_NOTE' | 'CREDIT_NOTE';
 /** A document issued in the period (for table 13), cancelled ones included. */
 export type IssuedDocument = { kind: DocumentKind; number: string; cancelled: boolean };
 export type Gstr1DocumentSeries = { kind: DocumentKind; from: string; to: string; total: number; cancelled: number; issued: number };
-export type Gstr1SectionTotal = { section: 'B2B' | 'B2CL' | 'B2CS' | 'CDNR' | 'CDNUR' | 'NIL'; documents: number; taxable: string; igst: string; cgst: string; sgst: string; cess: string };
+export type Gstr1SectionTotal = { section: 'B2B' | 'B2CL' | 'B2CS' | 'EXP' | 'CDNR' | 'CDNUR' | 'NIL'; documents: number; taxable: string; igst: string; cgst: string; sgst: string; cess: string };
 
 export type Gstr1 = {
   b2b: Gstr1Invoice[];
   b2cl: Gstr1Invoice[];
   b2cs: Gstr1B2cs[];
+  exp: Gstr1Export[];
   cdnr: Gstr1Note[];
   cdnur: Gstr1Note[];
   nil: Gstr1Nil[];
@@ -46,10 +70,11 @@ const fixed = (a: Amounts) => ({ taxable: money(a.taxable), igst: money(a.igst),
 const isZero = (a: Amounts) => [a.taxable, a.igst, a.cgst, a.sgst, a.cess].every((v) => v.eq(0));
 
 /** Taxed lines totalled per rate (rate order); 0% lines are nil-rated and reported apart. */
-function rateItems(lines: RegisterLine[]): RateItem[] {
+function rateItems(lines: RegisterLine[], withZeroRate = false): RateItem[] {
   const byRate = new Map<string, Amounts & { rate: Prisma.Decimal }>();
   for (const line of lines) {
-    if (line.rate.lte(0)) continue;
+    // 0% lines are nil-rated and reported apart, except on a zero-rated supply (slice 9.3).
+    if (line.rate.lte(0) && !withZeroRate) continue;
     const key = line.rate.toString();
     const item = byRate.get(key) ?? { rate: line.rate, ...zero() };
     addTo(item, line);
@@ -93,6 +118,9 @@ export function documentSeries(issued: IssuedDocument[]): Gstr1DocumentSeries[] 
  * - B2CL: inter-state invoices to unregistered buyers above ₹1 lakh, per invoice.
  * - B2CS: the rest of B2C, totalled by supply type, place of supply and rate, with the notes on them netted in.
  * - CDNR: credit and debit notes to registered buyers; CDNUR: notes to unregistered buyers on B2CL invoices.
+ * - EXP (6A): exports, with or without payment of IGST; notes on them are CDNUR (EXPWP, EXPWOP). Supplies to SEZs (6B)
+ *   and deemed exports (6C) are B2B, and their notes CDNR, with their invoice type (slice 9.3). All their lines count,
+ *   0% ones too, since a zero-rated supply is not nil-rated.
  * - Nil-rated: 0% lines, by inter- or intra-state and B2B or B2C.
  * - HSN summary split B2B and B2C (table 12), and the documents issued (table 13).
  */
@@ -101,6 +129,7 @@ export function buildGstr1(docs: RegisterDocument[], issued: IssuedDocument[], o
   const b2cl: Gstr1Invoice[] = [];
   const cdnr: Gstr1Note[] = [];
   const cdnur: Gstr1Note[] = [];
+  const exp: Gstr1Export[] = [];
   const b2cs = new Map<string, Amounts & { supplyType: 'INTRA' | 'INTER'; placeOfSupply: string | null; rate: Prisma.Decimal }>();
   const nil = new Map<NilSupplyType, Prisma.Decimal>();
   const totals = new Map<Gstr1SectionTotal['section'], Amounts & { documents: Set<string> }>();
@@ -112,10 +141,12 @@ export function buildGstr1(docs: RegisterDocument[], issued: IssuedDocument[], o
   };
   let withoutHsn = 0;
   let withoutPlace = 0;
+  let exportsWithoutShippingBill = 0;
 
   for (const doc of docs) {
-    const taxed = doc.lines.filter((l) => l.rate.gt(0));
-    const nilLines = doc.lines.filter((l) => l.rate.lte(0));
+    const zeroRated = isZeroRated(doc.invoiceType);
+    const taxed = zeroRated ? doc.lines : doc.lines.filter((l) => l.rate.gt(0));
+    const nilLines = zeroRated ? [] : doc.lines.filter((l) => l.rate.lte(0));
     withoutHsn += doc.lines.filter((l) => !l.hsn).length;
     const registered = Boolean(doc.partyGstin);
     if (!registered && !doc.placeOfSupply) withoutPlace += 1;
@@ -127,8 +158,33 @@ export function buildGstr1(docs: RegisterDocument[], issued: IssuedDocument[], o
     }
     if (!taxed.length) continue;
 
-    const entry: Gstr1Invoice = { number: doc.number, date: doc.date, value: money(documentValue(doc)), placeOfSupply: doc.placeOfSupply, partyName: doc.partyName, partyGstin: doc.partyGstin, items: rateItems(taxed) };
+    const entry: Gstr1Invoice = { number: doc.number, date: doc.date, value: money(documentValue(doc)), placeOfSupply: doc.placeOfSupply, partyName: doc.partyName, partyGstin: doc.partyGstin, items: rateItems(taxed, zeroRated) };
     const note = doc.documentType !== 'INVOICE';
+    // Exports (6A); notes on them to the unregistered buyer abroad (CDNUR).
+    if (isExport(doc.invoiceType)) {
+      if (!note) {
+        const ship = doc.exportDetails ?? null;
+        const goods = doc.lines.some((l) => !l.hsn?.startsWith('99'));
+        if (goods && (!ship?.portCode || !ship.shippingBillNumber)) exportsWithoutShippingBill += 1;
+        exp.push({
+          exportType: underLut(doc.invoiceType) ? 'WOPAY' : 'WPAY',
+          number: doc.number,
+          date: doc.date,
+          value: entry.value,
+          partyName: doc.partyName,
+          portCode: ship?.portCode ?? null,
+          shippingBillNumber: ship?.shippingBillNumber ?? null,
+          shippingBillDate: ship?.shippingBillDate ?? null,
+          items: entry.items,
+        });
+        tally('EXP', doc, taxed, 1);
+      } else {
+        cdnur.push({ ...entry, noteType: doc.documentType === 'CREDIT_NOTE' ? 'C' : 'D', against: doc.reference, exportType: underLut(doc.invoiceType) ? 'EXPWOP' : 'EXPWP' });
+        tally('CDNUR', doc, taxed, doc.sign);
+      }
+      continue;
+    }
+    if (registered) entry.invoiceType = gstr1InvoiceType(doc.invoiceType);
     if (!note) {
       if (registered) {
         b2b.push(entry);
@@ -168,7 +224,10 @@ export function buildGstr1(docs: RegisterDocument[], issued: IssuedDocument[], o
   const warnings: string[] = [];
   if (withoutHsn) warnings.push(`${withoutHsn} line${withoutHsn === 1 ? ' has' : 's have'} no HSN code; table 12 needs one for every line.`);
   if (withoutPlace) warnings.push(`${withoutPlace} B2C document${withoutPlace === 1 ? ' has' : 's have'} no place of supply.`);
-  const sections: Gstr1SectionTotal['section'][] = ['B2B', 'B2CL', 'B2CS', 'CDNR', 'CDNUR', 'NIL'];
+  if (exportsWithoutShippingBill) {
+    warnings.push(`${exportsWithoutShippingBill} export${exportsWithoutShippingBill === 1 ? ' of goods has' : 's of goods have'} no port code or shipping bill yet; add them on the invoice before filing.`);
+  }
+  const sections: Gstr1SectionTotal['section'][] = ['B2B', 'B2CL', 'B2CS', 'EXP', 'CDNR', 'CDNUR', 'NIL'];
   return {
     b2b,
     b2cl,
@@ -176,6 +235,7 @@ export function buildGstr1(docs: RegisterDocument[], issued: IssuedDocument[], o
       .filter((r) => !isZero(r))
       .sort((a, b) => a.supplyType.localeCompare(b.supplyType) || (a.placeOfSupply ?? '').localeCompare(b.placeOfSupply ?? '') || a.rate.comparedTo(b.rate))
       .map((r) => ({ supplyType: r.supplyType, placeOfSupply: r.placeOfSupply, rate: r.rate.toString(), ...fixed(r) })),
+    exp,
     cdnr,
     cdnur,
     nil: (['INTRB2B', 'INTRAB2B', 'INTRB2C', 'INTRAB2C'] as NilSupplyType[]).filter((t) => nil.has(t)).map((t) => ({ supplyType: t, nilRated: money(nil.get(t)!) })),
@@ -222,7 +282,7 @@ export function gstr1Json(model: Gstr1, gstin: string, fp: string): Record<strin
   if (model.b2b.length) {
     json.b2b = byKey(model.b2b, (i) => i.partyGstin!).map(([ctin, list]) => ({
       ctin,
-      inv: list.map((i) => ({ inum: i.number, idt: date(i.date), val: num(i.value), pos: i.placeOfSupply, rchrg: 'N', inv_typ: 'R', itms: items(i.items) })),
+      inv: list.map((i) => ({ inum: i.number, idt: date(i.date), val: num(i.value), pos: i.placeOfSupply, rchrg: 'N', inv_typ: i.invoiceType ?? 'R', itms: items(i.items) })),
     }));
   }
   if (model.b2cl.length) {
@@ -242,11 +302,26 @@ export function gstr1Json(model: Gstr1, gstin: string, fp: string): Record<strin
   if (model.cdnr.length) {
     json.cdnr = byKey(model.cdnr, (n) => n.partyGstin!).map(([ctin, list]) => ({
       ctin,
-      nt: list.map((n) => ({ ntty: n.noteType, nt_num: n.number, nt_dt: date(n.date), val: num(n.value), pos: n.placeOfSupply, rchrg: 'N', inv_typ: 'R', itms: items(n.items) })),
+      nt: list.map((n) => ({ ntty: n.noteType, nt_num: n.number, nt_dt: date(n.date), val: num(n.value), pos: n.placeOfSupply, rchrg: 'N', inv_typ: n.invoiceType ?? 'R', itms: items(n.items) })),
     }));
   }
   if (model.cdnur.length) {
-    json.cdnur = model.cdnur.map((n) => ({ typ: 'B2CL', ntty: n.noteType, nt_num: n.number, nt_dt: date(n.date), val: num(n.value), pos: n.placeOfSupply, itms: items(n.items, true) }));
+    // A note on an export carries no place of supply.
+    json.cdnur = model.cdnur.map((n) => ({ typ: n.exportType ?? 'B2CL', ntty: n.noteType, nt_num: n.number, nt_dt: date(n.date), val: num(n.value), ...(n.exportType ? {} : { pos: n.placeOfSupply }), itms: items(n.items, true) }));
+  }
+  if (model.exp.length) {
+    json.exp = byKey(model.exp, (e) => e.exportType).map(([exp_typ, list]) => ({
+      exp_typ,
+      inv: list.map((e) => ({
+        inum: e.number,
+        idt: date(e.date),
+        val: num(e.value),
+        ...(e.portCode ? { sbpcode: e.portCode } : {}),
+        ...(e.shippingBillNumber ? { sbnum: e.shippingBillNumber } : {}),
+        ...(e.shippingBillDate ? { sbdt: date(e.shippingBillDate) } : {}),
+        itms: e.items.map((it) => ({ txval: num(it.taxable), rt: num(it.rate), iamt: num(it.igst), csamt: num(it.cess) })),
+      })),
+    }));
   }
   if (model.nil.length) {
     json.nil = { inv: model.nil.map((n) => ({ sply_ty: n.supplyType, expt_amt: 0, nil_amt: num(n.nilRated), ngsup_amt: 0 })) };

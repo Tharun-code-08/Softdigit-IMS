@@ -35,6 +35,8 @@ import { usePaymentTerms } from '@/hooks/accounting/use-payment-terms';
 import { useShops } from '@/hooks/use-shops';
 import { PlaceOfSupplySelect } from '@/components/sales/PlaceOfSupplySelect';
 import { InvoiceCurrencyFields } from '@/components/fx/ForeignCurrencyFields';
+import { GstTreatmentFields, regularTreatment, treatmentPayload, treatmentProblem, type GstTreatment } from '@/components/invoices/GstTreatmentFields';
+import { countryCodeFor, isExport, isSez, underLut } from '@/lib/gst-invoice-type';
 import { foreignPrefix } from '@/lib/fx-display';
 import { defaultPlaceOfSupply, supplyTypeForPlace } from '@/lib/gst-states';
 import { fieldLabel, missingFieldsMessage, visibleCsvColumns } from '@/lib/module-field-ui';
@@ -75,6 +77,8 @@ const emptyForm = () => ({
   /** A foreign currency ('' is the base currency) and its rate ('' is the company rate on the invoice date). */
   currency: '',
   exchangeRate: '',
+  /** Export, SEZ supply or deemed export, and an export's details (slice 9.3). */
+  treatment: regularTreatment() as GstTreatment,
   lines: [emptyInvoiceLine()],
 });
 
@@ -145,6 +149,11 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
       toast.error(linesProblem);
       return;
     }
+    const treatmentIssue = ownLines ? treatmentProblem(form.treatment) : null;
+    if (treatmentIssue) {
+      toast.error(treatmentIssue);
+      return;
+    }
     // The invoice belongs to the order's (or customer's) plant, not the user's home plant.
     const shopId = customerShopId;
     try {
@@ -154,7 +163,8 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
         // A sales order brings its own lines and total; otherwise the lines entered (the server works out GST and total).
         ...(form.salesOrderId && !debitNote ? { salesOrderId: form.salesOrderId } : { items: toInvoiceItems(form.lines) }),
         ...(debitNote ? { kind: 'DEBIT_NOTE' as const, againstInvoiceId: form.againstInvoiceId } : {}),
-        ...(ownLines && form.placeOfSupply ? { placeOfSupply: form.placeOfSupply } : {}),
+        ...(ownLines && form.placeOfSupply && !isExport(form.treatment.invoiceType) && !isSez(form.treatment.invoiceType) ? { placeOfSupply: form.placeOfSupply } : {}),
+        ...(ownLines ? treatmentPayload(form.treatment) : {}),
         ...(ownLines && !debitNote && form.currency ? { currency: form.currency, ...(Number(form.exchangeRate) > 0 ? { exchangeRate: Number(form.exchangeRate) } : {}) } : {}),
         dueDate: fields.isHidden('dueDate') ? undefined : form.dueDate || undefined,
         remarks: fields.isHidden('remarks') ? undefined : form.remarks || undefined,
@@ -224,7 +234,13 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
           <DocumentReferenceSelect
             items={customers}
             value={form.customerId}
-            onValueChange={(customerId) => setForm((p) => ({ ...p, customerId, placeOfSupply: '' }))}
+            onValueChange={(customerId) =>
+              setForm((p) => {
+                // An export's country follows the customer's, when it reads as one.
+                const country = countryCodeFor(customers.find((c) => c.id === customerId)?.country);
+                return { ...p, customerId, placeOfSupply: '', treatment: { ...p.treatment, exportCountry: p.treatment.exportCountry || country } };
+              })
+            }
             getValue={(customer) => customer.id}
             getLabel={(customer) => formatCustomerOption(customer)}
             placeholder="Select customer"
@@ -277,7 +293,8 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
               {ownLines && !debitNote ? (
                 <InvoiceCurrencyFields currency={form.currency} rate={form.exchangeRate} onChange={(next) => setForm((p) => ({ ...p, currency: next.currency, exchangeRate: next.rate }))} />
               ) : null}
-              {ownLines && form.customerId ? (
+              {ownLines ? <GstTreatmentFields value={form.treatment} onChange={(treatment) => setForm((p) => ({ ...p, treatment }))} /> : null}
+              {ownLines && form.customerId && !isExport(form.treatment.invoiceType) && !isSez(form.treatment.invoiceType) ? (
                 <PlaceOfSupplySelect
                   id="invoice-place-of-supply"
                   value={placeOfSupply}
@@ -291,6 +308,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
                 onChange={(next) => setForm((p) => ({ ...p, lines: typeof next === 'function' ? next(p.lines) : next }))}
                 products={products}
                 servicePeriods={servicePeriods}
+                withoutTax={ownLines && underLut(form.treatment.invoiceType)}
               />
             </>
           )}

@@ -36,6 +36,7 @@ const gstr1: Gstr1 = {
   b2b: [{ number: 'INV-1', date: '2026-11-10', value: '21500.00', placeOfSupply: '29', partyName: 'Bengaluru Traders', partyGstin: '29AABCT1332L1ZA', items: [{ rate: '5', taxable: '20000.00', igst: '0.00', cgst: '500.00', sgst: '500.00', cess: '0.00' }] }],
   b2cl: [],
   b2cs: [{ supplyType: 'INTER', placeOfSupply: '33', rate: '5', taxable: '10000.00', igst: '500.00', cgst: '0.00', sgst: '0.00', cess: '0.00' }],
+  exp: [],
   cdnr: [],
   cdnur: [],
   nil: [{ supplyType: 'INTRAB2B', nilRated: '500.00' }],
@@ -78,6 +79,7 @@ const gstr3b: Gstr3b = {
   itcNotes: ['Input tax credit is from the books, which may take credit the portal does not allow: upload the GSTR-2B for Nov 2026 to take it as GSTR-2B shows it'],
 };
 const tax = (cgst: string) => ({ igst: '0.00', cgst, sgst: cgst, cess: '0.00' });
+let gstr1Data: Gstr1 = gstr1;
 let gstr3bData: Gstr3b = gstr3b;
 
 const registerArgs = vi.fn();
@@ -89,7 +91,7 @@ vi.mock('@/hooks/accounting/use-gst-reports', () => ({
     return { data: kind === 'sales' ? salesDocuments : purchaseDocuments, isLoading: false, isError: false };
   },
   useHsnSummary: () => ({ data: hsn, isLoading: false, isError: false }),
-  useGstr1: () => ({ data: gstr1, isLoading: false, isError: false }),
+  useGstr1: () => ({ data: gstr1Data, isLoading: false, isError: false }),
   useGstr3b: () => ({ data: gstr3bData, isLoading: false, isError: false }),
   downloadGstReportCsv: (report: unknown, filters: unknown) => download(report, filters),
   downloadReturnJson: (gstReturn: unknown, input: unknown) => downloadJson(gstReturn, input),
@@ -191,6 +193,26 @@ describe('GstRegistersPage', () => {
     expect(within(reversed).queryByText('Amendments that lower a document')).not.toBeInTheDocument();
     expect(screen.getByTestId('gstr3b-itc-notes')).toHaveTextContent('not in any GSTR-2B yet');
     gstr3bData = gstr3b;
+  });
+
+  it('shows exports in table 6A with their port and shipping bill, and SEZ supplies by type (slice 9.3)', () => {
+    const item = { rate: '5', taxable: '200000.00', igst: '0.00', cgst: '0.00', sgst: '0.00', cess: '0.00' };
+    gstr1Data = {
+      ...gstr1,
+      exp: [
+        { exportType: 'WOPAY', number: 'INV-00031', date: '2026-11-10', value: '200000.00', partyName: 'Dubai Imports', portCode: null, shippingBillNumber: null, shippingBillDate: null, items: [item] },
+        { exportType: 'WPAY', number: 'INV-00032', date: '2026-11-11', value: '10500.00', partyName: 'Dubai Imports', portCode: 'INMAA1', shippingBillNumber: '1234567', shippingBillDate: '2026-11-12', items: [{ ...item, taxable: '10000.00', igst: '500.00' }] },
+      ],
+      b2b: [{ number: 'INV-00033', date: '2026-11-12', value: '20000.00', placeOfSupply: '29', partyName: 'SEZ Unit', partyGstin: '29AAACS1234E1ZX', items: [{ ...item, taxable: '20000.00', rate: '18' }], invoiceType: 'SEWOP' }],
+    };
+    renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: 'GSTR-1' }));
+    const exp = screen.getByTestId('gstr1-exp');
+    expect(within(exp).getByText('Not given yet')).toBeInTheDocument();
+    expect(within(exp).getByText(/INMAA1 · 1234567/)).toBeInTheDocument();
+    expect(within(exp).getByText(/without IGST \(LUT\)/)).toBeInTheDocument();
+    expect(within(screen.getByTestId('gstr1-b2b')).getByText(/SEZ, without IGST \(6B\)/)).toBeInTheDocument();
+    gstr1Data = gstr1;
   });
 
   it('opens on the report and period a link gives', () => {

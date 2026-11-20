@@ -17,12 +17,15 @@ export function InvoiceLinesEditor({
   onChange,
   products,
   servicePeriods = false,
+  withoutTax = false,
 }: {
   lines: InvoiceLineDraft[];
   /** A state setter: changes are applied to the latest lines, so quick successive edits never overwrite each other. */
   onChange: Dispatch<SetStateAction<InvoiceLineDraft[]>>;
   products: Product[];
   servicePeriods?: boolean;
+  /** An export or SEZ supply under a letter of undertaking (slice 9.3): the rates stay, but no GST is charged. */
+  withoutTax?: boolean;
 }) {
   const set = (key: number, patch: Partial<InvoiceLineDraft>) => onChange((current) => current.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const pickProduct = (key: number, productId: string) => {
@@ -36,7 +39,9 @@ export function InvoiceLinesEditor({
       productGstRate: product?.gstRate != null ? String(product.gstRate) : '',
     });
   };
-  const totals = estimateInvoice(lines);
+  const estimated = estimateInvoice(lines);
+  const totals = withoutTax ? { ...estimated, tax: 0, total: estimated.taxable } : estimated;
+  const lineTotal = (line: InvoiceLineDraft) => (withoutTax ? estimateLine(line).taxable : estimateLine(line).total);
   const numeric = (v: string) => v.replace(/[^\d.]/g, '');
 
   return (
@@ -104,7 +109,7 @@ export function InvoiceLinesEditor({
                     onChange={(e) => set(line.key, { gstRate: numeric(e.target.value) })}
                   />
                 </td>
-                <td className="px-2 py-2 pt-4 text-right tabular-nums">{formatPaise(estimateLine(line).total)}</td>
+                <td className="px-2 py-2 pt-4 text-right tabular-nums">{formatPaise(lineTotal(line))}</td>
                 <td className="px-2 py-2">
                   <Button
                     type="button"
@@ -130,11 +135,12 @@ export function InvoiceLinesEditor({
           <dt className="text-muted-foreground">Taxable value</dt>
           <dd className="text-right tabular-nums">{formatPaise(totals.taxable)}</dd>
           <dt className="text-muted-foreground">GST</dt>
-          <dd className="text-right tabular-nums">{formatPaise(totals.tax)}</dd>
+          <dd className="text-right tabular-nums">{withoutTax ? 'None (LUT)' : formatPaise(totals.tax)}</dd>
           <dt className="font-semibold">Total (estimate)</dt>
           <dd className="text-right font-semibold tabular-nums">{formatPaise(totals.total)}</dd>
         </dl>
       </div>
+      {withoutTax ? <p className="text-xs text-muted-foreground">Under the letter of undertaking no GST is charged; each line keeps its rate for GSTR-1.</p> : null}
       <p className="text-xs text-muted-foreground">
         GST % left on Auto uses the product&apos;s HSN rate and cess (GST setup), else its own rate. The final GST, cess and total are worked out when the invoice is saved (IGST
         instead of CGST + SGST for a customer in another state).

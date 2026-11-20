@@ -98,3 +98,14 @@ export function useTaxPreview() {
     mutationFn: async (input: { kind: TaxKind; shopId: string; partyGstin?: string; partyStateCode?: string; lines: TaxPreviewLine[] }) => unwrap<TaxPreview>(await api.post('/accounting/tax/preview', input)),
   });
 }
+
+/** A letter of undertaking (slice 9.3): exports and SEZ supplies under it carry no IGST. */
+export type GstLut = { id: string; gstin: string; financialYear: string; referenceNumber: string; validFrom: string; validTo: string; invoices: number };
+
+export function useGstLuts() {
+  const tenant = useTenant();
+  return useQuery({ queryKey: [...gstKey(tenant), 'luts'], queryFn: async () => unwrap<GstLut[]>(await api.get('/accounting/tax/luts')) });
+}
+export const useCreateGstLut = () =>
+  useGstMutation(async (input: { gstin: string; financialYear: string; referenceNumber: string; validFrom?: string; validTo?: string }) => unwrap<GstLut>(await api.post('/accounting/tax/luts', input)));
+export const useDeleteGstLut = () => useGstMutation(async (id: string) => unwrap<{ id: string }>(await api.delete(`/accounting/tax/luts/${id}`)));
