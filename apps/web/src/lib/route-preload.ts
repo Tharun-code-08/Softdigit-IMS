@@ -80,6 +80,7 @@ const importers: Record<string, () => Promise<unknown>> = {
   '/accounting/reports/budget-variance': () => import('@/pages/accounting/BudgetVariancePage'),
   '/accounting/gst': () => import('@/pages/accounting/GstSetupPage'),
   '/accounting/gst/registers': () => import('@/pages/accounting/GstRegistersPage'),
+  '/accounting/gst/gstr-2b': () => import('@/pages/accounting/Gstr2bPage'),
   '/accounting/tds': () => import('@/pages/accounting/TdsSetupPage'),
   '/accounting/tds/report': () => import('@/pages/accounting/TdsReportPage'),
   '/accounting/reports/party-balances': () => import('@/pages/accounting/PartyBalancesPage'),

@@ -123,6 +123,7 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/accounting/reports/budget-variance': { page: 'Budget Variance', module: 'Accounting' },
   '/accounting/gst': { page: 'GST Setup', module: 'Accounting' },
   '/accounting/gst/registers': { page: 'GST Registers', module: 'Accounting' },
+  '/accounting/gst/gstr-2b': { page: 'GSTR-2B Reconciliation', module: 'Accounting' },
   '/accounting/tds': { page: 'TDS', module: 'Accounting' },
   '/accounting/tds/report': { page: 'TDS Computation', module: 'Accounting' },
   '/accounting/reports/party-balances': { page: 'Party Balances', module: 'Accounting' },
