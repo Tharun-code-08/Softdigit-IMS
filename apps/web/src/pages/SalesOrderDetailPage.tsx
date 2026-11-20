@@ -9,6 +9,9 @@ import {
 } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
+import { LinkedDocuments } from '@/components/documents/LinkedDocuments';
+import { useModuleUsable } from '@/hooks/use-module-config';
+import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { CustomFieldValuesList } from '@/components/shared/custom-fields-section';
@@ -90,6 +93,9 @@ export function SalesOrderDetailPage() {
   const confirmOrder = useConfirmSalesOrder();
   const fulfillOrder = useFulfillSalesOrder();
   const createInvoice = useCreateInvoice();
+  const usable = useModuleUsable();
+  const invoicesOn = usable('invoices');
+  const queryClient = useQueryClient();
   const sendEmail = useSendDocumentEmail('sales-order');
   const emailHistoryQuery = useDocumentEmailHistory('sales-order', orderId || null);
 
@@ -142,14 +148,16 @@ export function SalesOrderDetailPage() {
   const onCreateInvoice = async () => {
     if (!order) return;
     try {
-      await createInvoice.mutateAsync({
+      const invoice = await createInvoice.mutateAsync({
         salesOrderId: order.id,
         shopId: order.shopId,
         customerId: order.customerId,
         totalValue: grandTotal,
         remarks: `Invoice for ${order.soNumber}`,
       });
-      toast.success('Invoice created');
+      void queryClient.invalidateQueries({ queryKey: ['sales-orders', 'detail', order.id] });
+      // Apps plan S14: straight to the new invoice.
+      toast.success(invoice?.invoiceNumber ? `Invoice ${invoice.invoiceNumber} created` : 'Invoice created', invoice?.id ? { action: { label: 'Open', onClick: () => navigate(`/invoices/${invoice.id}`) } } : undefined);
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, 'Failed to create invoice'));
     }
@@ -268,6 +276,13 @@ export function SalesOrderDetailPage() {
             </Button>
           )}
         </PageHeader>
+
+        {invoicesOn ? (
+          <LinkedDocuments
+            title="Invoices"
+            documents={(order.invoices ?? []).map((i) => ({ id: i.id, number: i.invoiceNumber, to: `/invoices/${i.id}`, date: i.invoiceDate, status: i.kind === 'DEBIT_NOTE' ? `debit note · ${i.status}` : i.status, amount: i.totalValue }))}
+          />
+        ) : null}
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <SummaryCard label="Customer" value={order.customer?.customerName ?? '—'} />
