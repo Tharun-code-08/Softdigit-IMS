@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { ConfigResolverService } from '@/common/config/config-resolver.service';
 import type { CustomFieldSnapshot } from '@/common/config/custom-fields';
@@ -42,9 +42,17 @@ function setup(
     mandatory?: string[];
     customFields?: Partial<CustomFieldSnapshot>[];
     refuse?: string;
+    /** Every create from this SKU on is refused outright, as the plan's SKU limit refuses. */
+    limitFrom?: string;
+    /** Every create is refused, as a duplicate barcode might be. */
+    refuseAll?: boolean;
+    /** The tab's title as the spreadsheet has it; the sync names "Products". */
+    tab?: string;
   } = {},
 ) {
-  const google = fakeGoogleSheets({ Products: opts.rows ?? [HEADER] });
+  const tab = opts.tab ?? 'Products';
+  const google = fakeGoogleSheets({ [tab]: opts.rows ?? [HEADER] });
+  let limited = false;
   const syncUpdates: Record<string, unknown>[] = [];
   const leases: { localId: string; detail: { holder: string } }[] = [];
   const role = { name: 'MANAGER', permissions: opts.permissions ?? ['product:read', 'product:write'] };
@@ -68,6 +76,9 @@ function setup(
   const products = {
     create: jest.fn(async (_user: unknown, dto: Record<string, unknown>) => {
       if (opts.refuse && dto.productCode === opts.refuse) throw new BadRequestException({ code: 'PLAN_LIMIT_REACHED', message: 'Your plan allows up to 100 SKUs' });
+      if (opts.refuseAll) throw new BadRequestException('Barcode already used by another product');
+      if (dto.productCode === opts.limitFrom) limited = true;
+      if (limited) throw new ForbiddenException('Your plan allows up to 100 SKUs. Upgrade to add more products.');
       return dto;
     }),
     update: jest.fn(async (_user: unknown, _id: string, dto: Record<string, unknown>) => dto),
@@ -90,7 +101,7 @@ function setup(
     () => NOW,
   );
   const run = () => runConnector(action, { connection: 'sheets' }, { companyId: COMPANY, syncId: SYNC });
-  return { run, google, products, syncUpdates, leases, status: () => google.tab('Products')!.map((r) => r[HEADER.length] ?? '') };
+  return { run, google, products, syncUpdates, leases, status: () => google.tab(tab)!.map((r) => r[HEADER.length] ?? '') };
 }
 
 describe('SheetsProductsImportAction', () => {
@@ -162,6 +173,30 @@ describe('SheetsProductsImportAction', () => {
     expect((await t.run()).detail).toBe(`google sheets: "Products": created ${PRODUCT_CHANGES_PER_RUN}, updated 0, 0 unchanged, more on the next run`);
     expect(t.syncUpdates).toEqual([{ nextRunAt: NOW }]);
     expect(t.status().filter((s) => s === '')).toHaveLength(2);
+  });
+
+  it('asks about no more new products once the plan refuses one outright, and still updates existing ones', async () => {
+    const rows: SheetCell[][] = [HEADER, ['B-1', 'Thing', 'Misc', 'PCS', 1, 2], ['B-2', 'Thing', 'Misc', 'PCS', 1, 2], ['B-3', 'Thing', 'Misc', 'PCS', 1, 2], ['PEN-01', '', '', '', 8, 12, ''], ['B-4', 'Thing', 'Misc', 'PCS', 1, 2]];
+    const t = setup({ rows, existing: [PEN], limitFrom: 'B-2' });
+    expect((await t.run()).detail).toBe('google sheets: "Products": created 1, updated 1, 0 unchanged, 3 row(s) refused (see the Import status column)');
+    // B-1 made, B-2 refused by the plan; B-3 and B-4 never asked about.
+    expect(t.products.create.mock.calls.map((c) => (c[1] as { productCode: string }).productCode)).toEqual(['B-1', 'B-2']);
+    const limit = 'Error: Your plan allows up to 100 SKUs. Upgrade to add more products.';
+    expect(t.status()).toEqual(['Import status', 'Created 2026-11-17', limit, limit, 'Updated 2026-11-17', limit]);
+  });
+
+  it('counts refusals in its share of asks, and waits for its interval when a run made nothing', async () => {
+    const rows: SheetCell[][] = [HEADER, ...Array.from({ length: PRODUCT_CHANGES_PER_RUN + 5 }, (_, i) => [`R-${i}`, 'Thing', 'Misc', 'PCS', 1, 2])];
+    const t = setup({ rows, refuseAll: true });
+    expect((await t.run()).detail).toBe(`google sheets: "Products": created 0, updated 0, 0 unchanged, ${PRODUCT_CHANGES_PER_RUN} row(s) refused (see the Import status column), more on the next run`);
+    expect(t.products.create).toHaveBeenCalledTimes(PRODUCT_CHANGES_PER_RUN);
+    expect(t.syncUpdates).toEqual([]);
+  });
+
+  it('reads the tab of that name in any case, as Google matches it', async () => {
+    const t = setup({ tab: 'products', rows: [HEADER, ['C-1', 'Thing', 'Misc', 'PCS', 1, 2]] });
+    expect((await t.run()).detail).toBe('google sheets: "Products": created 1, updated 0, 0 unchanged');
+    expect(t.status()).toEqual(['Import status', 'Created 2026-11-17']);
   });
 
   it('refuses to run for a creator who may not change products, a creator gone, or with Products turned off', async () => {

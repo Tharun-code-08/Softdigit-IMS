@@ -524,9 +524,11 @@ A connection of `kind: "GOOGLE_SHEETS"` is a Google Cloud service account, reach
 Every Google Sheets sync:
 - takes `options { spreadsheet, sheet?, shopId? }`: the spreadsheet's address (`https://docs.google.com/spreadsheets/d/…`) or id, stored as `spreadsheetId`; the tab (default `Invoices`, `Stock` or `Products`); and, for stock and products, one of the company's shops. One tab is kept by one sync: a second sync on the same spreadsheet and tab (in any case) is 400 `BAD_SYNC`.
 - queues **one job per run** that reads what changed itself and moves the sync's cursor, so a busy hour is a few calls to Google, not one per record.
-- holds a **lease** while it writes (an `integration_links` row, entity `google-sheets:lease`, taken over after 5 minutes), so a retry and the next run never write the same tab at once.
+- holds a **lease** while it reads what changed, writes and moves its cursor (an `integration_links` row, entity `google-sheets:lease`, taken over after 5 minutes), so a retry and the next run never write the same tab at once, nor an older state over a newer one.
 - writes values **as they are** (`valueInputOption: RAW`): text that starts with `=` stays text and is never run as a formula.
-- never writes over a tab whose first cell is not its own header.
+- finds its tab by name in any case, as Google does, and writes to the tab's own title.
+- never writes over a tab that holds someone else's data: a tab is its own only when its first cell is its header's, or when it is empty (a blank first cell over data is someone else's).
+- sends large writes in batches of about 1 MB (Google takes up to 2 MB a request; Sheets calls may send that much, other connectors 64 KB), so a full batch of invoices or a large shop's stock goes in a few requests.
 
 ### Google Sheets syncs: invoices out
 
@@ -537,16 +539,16 @@ Every Google Sheets sync:
 
 ### Google Sheets syncs: a shop's stock out
 
-`google-sheets.stock.sync` rewrites the tab whenever the shop's stock, its products or their assignment to it changed since the last run: a row per active product the shop stocks, and per product it holds stock of, by SKU (SKU, Product, Category, UOM, HSN, On hand, Average cost, Stock value, Last movement). Rows are written over the old ones and any left below are cleared after, so the tab is never empty in between. Start it with `startFrom: "all"` (the app does) to write the tab at once.
+`google-sheets.stock.sync` rewrites the tab on its first run (and after a reset), then whenever the shop's stock, its products or their assignment to it changed since the last run: a row per active product the shop stocks, and per product it holds stock of, by SKU (SKU, Product, Category, UOM, HSN, On hand, Average cost, Stock value, Last movement). Rows are written over the old ones, a few hundred to a range, and any left below are cleared after, so the tab is never empty in between.
 
 ### Google Sheets syncs: products in
 
 `google-sheets.products.import` (inbound) reads the whole tab each run and makes each row's product match it:
 - **Columns.** Row 1 names them, in any order and case: `SKU` (or Product code), `Name`, `Category`, `UOM`, `Purchase price`, `Selling price`, and any of `HSN`, `GST rate`, `Brand`, `Active` (yes/no). Numbers may be written as a sheet shows them (`₹1,299.50`, `18%`). A tab without a SKU column, or naming a column twice, stops the run.
 - **New SKUs** become products stocked in `options.shopId`, with no opening stock; they need Name, Category, UOM, Purchase price and Selling price. **Existing SKUs** take only the cells that are filled in and differ; an empty cell leaves the value as it is. **Stock is never changed.**
-- **As the app would.** Products are made and changed through the products service as the user who created the sync, who needs `product:write`, with their shops, the company's SKU limit and the audit trail. The company's product field rules apply as in the app: hidden fields are dropped, mandatory fields and required custom fields are required. The Products module must be on.
+- **As the app would.** Products are made and changed through the products service as the user who created the sync, who needs `product:write` (as does anyone who defines the sync or points it at another sheet), with their shops, the company's SKU limit and the audit trail. The company's product field rules apply as in the app: hidden fields are dropped, mandatory fields and required custom fields are required. The Products module must be on.
 - **Each row's outcome** goes in an `Import status` column (added after the last heading when missing): `Created 2026-11-17`, `Updated …`, `In sync`, or `Error: …` with the reason. A refused row is left alone and the others go ahead. A status cell is written only when its text changes, so a sheet already in sync costs one read.
-- **Pacing.** Up to 200 products are made or changed a run; the rest are left for the next run, which comes at once. A tab may hold up to 20,000 rows.
+- **Pacing.** A run asks the products service about up to 200 rows, made or refused, and stops asking after 2½ minutes, well inside its lease; the rest wait for the next run, which comes at once when this one made or changed something (otherwise at the sync's interval). Once the service refuses a new product outright (the plan's SKU limit, the subscription, the shop), the run asks about no more new ones and marks each with that reason. A tab may hold up to 20,000 rows.
 
 ### Email from a workflow: `smtp.send`
 

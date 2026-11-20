@@ -34,12 +34,15 @@ export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order' | 'payment' |
 /**
  * Syncs that write into the books do it as the user who created them, so whoever defines one must be
  * allowed to make those records over the API too (any one of the permissions listed): a Razorpay
- * payment sync records payment receipts, a settlement sync imports bank statement lines. Checked when
- * a sync is created and whenever its definition changes; the import checks its creator on every run.
+ * payment sync records payment receipts, a settlement sync imports bank statement lines, a Google
+ * Sheets product sync makes and changes products. Checked when a sync is created and whenever its
+ * definition changes (pointing a product sync at another spreadsheet, say); the import checks its
+ * creator on every run.
  */
 export const SYNC_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   'RAZORPAY:payment': ['shop:write', 'billing:write'],
   'RAZORPAY:settlement': ['accounting:bank'],
+  'GOOGLE_SHEETS:product': ['product:write'],
 };
 
 function assertMayDefine(user: RequestUser, kind: string, entity: SyncEntity) {

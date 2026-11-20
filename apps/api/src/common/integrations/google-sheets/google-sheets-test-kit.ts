@@ -44,7 +44,8 @@ export function fakeGoogleSheets(initial: Record<string, SheetCell[][]> = {}, op
   let failOnce = opts.failOnce;
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
   const error = (status: number, message: string) => json(status, { error: { code: status, message, status: 'FAILED' } });
-  const find = (title: string) => tabs.find((t) => t.title === title);
+  // Google matches a tab's title whatever its case, and keeps titles unique that way.
+  const find = (title: string) => tabs.find((t) => t.title.toLowerCase() === title.toLowerCase());
 
   const fetch = async (url: unknown, init?: unknown): Promise<Response> => {
     const u = new URL(String(url));

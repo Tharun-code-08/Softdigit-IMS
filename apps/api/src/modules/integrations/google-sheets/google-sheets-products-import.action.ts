@@ -1,6 +1,8 @@
+import { ForbiddenException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate, type ValidationError } from 'class-validator';
 import { Prisma } from '@prisma/client';
+import { holdsPermission } from '@/common/auth/permission-catalog';
 import type { ConfigResolverService } from '@/common/config/config-resolver.service';
 import { resolveCustomFieldWrite } from '@/common/config/custom-field-values';
 import { applyWritePolicy, fieldPolicy, type FieldPolicy } from '@/common/config/module-fields';
@@ -13,6 +15,7 @@ import {
   MAX_SHEET_ROWS,
   readValues,
   spreadsheetTabs,
+  tabNamed,
   writeValues,
   type GoogleSheetsAccess,
   type GoogleSheetsCall,
@@ -26,7 +29,7 @@ import {
   type ProductLayout,
   type ProductValues,
 } from '@/common/integrations/google-sheets/google-sheets-products';
-import { SHEETS_PRODUCTS_ACTION, sheetDate, sheetsSync, withSheetsLease, type SheetsSync } from '@/common/integrations/google-sheets/google-sheets-syncs';
+import { SHEETS_LEASE_MS, SHEETS_PRODUCTS_ACTION, sheetDate, sheetsSync, withSheetsLease, type SheetsSync } from '@/common/integrations/google-sheets/google-sheets-syncs';
 import type { RequestUser } from '@/common/types/request-user';
 import { sheetsAccount, sheetsCall, sheetsFailure, sheetsFinal, type SheetsActionDeps } from '@/common/workflow-engine/connectors/google-sheets-actions';
 import type { Contract } from '@/common/workflow-engine/plugins/contract';
@@ -36,8 +39,10 @@ import { UpdateProductDto } from '../../products/dto/update-product.dto';
 import type { ProductsService } from '../../products/products.service';
 import { refusalMessage, syncActingUser } from '../order-import';
 
-/** Products one run creates or changes; the rest wait for the next run, which comes at once. */
+/** Products one run asks the products service to create or change (made or refused); the rest wait for the next run. */
 export const PRODUCT_CHANGES_PER_RUN = 200;
+/** A run stops asking well before another job may take its lease over; the next run carries on. */
+export const PRODUCT_RUN_BUDGET_MS = SHEETS_LEASE_MS / 2;
 
 export type ProductsImportDeps = SheetsActionDeps & {
   readonly products: Pick<ProductsService, 'create' | 'update'>;
@@ -59,7 +64,9 @@ type Existing = {
   customFields: Prisma.JsonValue | null;
 };
 type Rules = { readonly policy: FieldPolicy; readonly fields: CustomFieldSnapshot[] };
-type Tally = { created: number; updated: number; unchanged: number; failed: number; more: boolean };
+type Tally = { created: number; updated: number; unchanged: number; failed: number; asked: number; more: boolean };
+/** A row's outcome: `asked` when the products service was called; `forbidden` when it refused the user outright (403). */
+type Outcome = { error?: string; asked: boolean; forbidden?: boolean };
 
 /** What a status cell says of a row that was imported and has not changed since. */
 const SETTLED = /^(created|updated|in sync)\b/i;
@@ -82,6 +89,10 @@ const messagesOf = (errors: ValidationError[]): string[] =>
  * - Stock is never changed: opening stock and stock counts are not the sheet's to set. An empty cell
  *   leaves the product's value as it is, so a sheet with a few columns changes only those.
  * - Unchanged rows cost nothing; a status cell is written only when its text changes.
+ * - Bounded: a run asks the products service about at most PRODUCT_CHANGES_PER_RUN rows, made or refused,
+ *   and stops asking after PRODUCT_RUN_BUDGET_MS. Once the service refuses a new product outright (the
+ *   plan's SKU limit, the subscription, the shop), the run asks about no more new ones: each is marked
+ *   with that reason. The next run comes at once only when this one got somewhere.
  */
 export class SheetsProductsImportAction implements WorkflowAction {
   readonly type = SHEETS_PRODUCTS_ACTION;
@@ -107,14 +118,15 @@ export class SheetsProductsImportAction implements WorkflowAction {
     if (!shop) return sheetsFinal(`shop ${sync.shopId} is not one of this company's`);
     const user = await syncActingUser(this.deps.prisma, ctx.companyId, sync.createdById);
     if (!user) return sheetsFinal("the user who created the sync can no longer act for the company: create the sync again as an active user");
-    if (!user.permissions.includes('product:write')) return sheetsFinal('the user who created the sync may not change products (product:write)');
+    if (!holdsPermission(user.permissions ?? [], 'product:write')) return sheetsFinal('the user who created the sync may not change products (product:write)');
 
     try {
       const config = await this.deps.config.resolve({ shopId: shop.id });
       if (!config.modules.products.enabled) return sheetsFinal('the Products module is turned off for this company');
       const rules: Rules = { policy: fieldPolicy('products', config), fields: config.customFields.products ?? [] };
       const tally = await withSheetsLease(this.deps.prisma, ctx.companyId, sync, () => this.run(account.access, sync, user, rules, sheetsCall(this.deps, this.type, ctx)), this.now);
-      if (tally.more) await this.deps.prisma.integrationSync.update({ where: { id: sync.id }, data: { nextRunAt: this.now() } });
+      // At once only when this run got somewhere: refusals alone wait for the sync's interval.
+      if (tally.more && tally.created + tally.updated > 0) await this.deps.prisma.integrationSync.update({ where: { id: sync.id }, data: { nextRunAt: this.now() } });
       const parts = [`created ${tally.created}`, `updated ${tally.updated}`, `${tally.unchanged} unchanged`];
       if (tally.failed) parts.push(`${tally.failed} row(s) refused (see the ${IMPORT_STATUS_COLUMN} column)`);
       if (tally.more) parts.push('more on the next run');
@@ -126,10 +138,10 @@ export class SheetsProductsImportAction implements WorkflowAction {
 
   private async run(access: GoogleSheetsAccess, sync: SheetsSync, user: RequestUser, rules: Rules, call: GoogleSheetsCall): Promise<Tally> {
     const { tabs } = await spreadsheetTabs(access, sync.spreadsheetId, call);
-    const tab = tabs.find((t) => t.title === sync.sheet);
+    const tab = tabNamed(tabs, sync.sheet);
     if (!tab) throw new GoogleSheetsError(`the spreadsheet has no tab named "${sync.sheet}"`, false);
-    const values = await readValues(access, sync.spreadsheetId, a1Sheet(sync.sheet), call);
-    const tally: Tally = { created: 0, updated: 0, unchanged: 0, failed: 0, more: false };
+    const values = await readValues(access, sync.spreadsheetId, a1Sheet(tab.title), call);
+    const tally: Tally = { created: 0, updated: 0, unchanged: 0, failed: 0, asked: 0, more: false };
     if (values.length <= 1) return tally;
     if (values.length > MAX_SHEET_ROWS) throw new GoogleSheetsError(`the tab "${sync.sheet}" has more than ${MAX_SHEET_ROWS} rows: split it`, false);
     const layout = productLayout(values[0]);
@@ -147,7 +159,9 @@ export class SheetsProductsImportAction implements WorkflowAction {
     }
 
     const statuses = new Map<number, string>();
+    const started = this.now().getTime();
     const today = sheetDate(this.now());
+    let noNew: string | null = null;
     for (const row of rows) {
       if ('blank' in row) continue;
       const current = String(values[row.row - 1]?.[layout.status.index] ?? '').trim();
@@ -163,11 +177,19 @@ export class SheetsProductsImportAction implements WorkflowAction {
         if (!SETTLED.test(current)) statuses.set(row.row, 'In sync');
         continue;
       }
-      if (tally.created + tally.updated >= PRODUCT_CHANGES_PER_RUN) {
+      if (!product && noNew) {
+        tally.failed += 1;
+        statuses.set(row.row, `Error: ${noNew}`);
+        continue;
+      }
+      if (tally.asked >= PRODUCT_CHANGES_PER_RUN || this.now().getTime() - started >= PRODUCT_RUN_BUDGET_MS) {
         tally.more = true;
         continue;
       }
       const outcome = product ? await this.update(user, rules, product, changes!) : await this.create(user, rules, sync.shopId!, row.sku, row.values);
+      if (outcome.asked) tally.asked += 1;
+      // Refused outright (the plan's SKU limit, the subscription, the shop): every other new product would be too.
+      if (!product && outcome.forbidden) noNew = outcome.error ?? 'refused';
       if (outcome.error) {
         tally.failed += 1;
         statuses.set(row.row, `Error: ${outcome.error}`);
@@ -181,38 +203,38 @@ export class SheetsProductsImportAction implements WorkflowAction {
   }
 
   /** A new product, stocked in the sync's shop with no opening stock. */
-  private async create(user: RequestUser, rules: Rules, shopId: string, sku: string, values: ProductValues): Promise<{ error?: string }> {
+  private async create(user: RequestUser, rules: Rules, shopId: string, sku: string, values: ProductValues): Promise<Outcome> {
     const missing = missingToCreate(values);
-    if (missing.length) return { error: `a new product needs ${missing.join(', ')}` };
+    if (missing.length) return { error: `a new product needs ${missing.join(', ')}`, asked: false };
     // No opening stock: stock is never the sheet's to set.
     const body: Record<string, unknown> = { productCode: sku, ...values, plants: [{ shopId, openingStock: 0 }] };
     const refused = this.applyRules(user, rules, body, null, 'create');
-    if (refused) return { error: refused };
+    if (refused) return { error: refused, asked: false };
     const dto = plainToInstance(CreateProductDto, body);
     const errors = await validate(dto, { whitelist: true, forbidNonWhitelisted: true });
-    if (errors.length) return { error: messagesOf(errors).join('; ') };
+    if (errors.length) return { error: messagesOf(errors).join('; '), asked: false };
     try {
       await this.deps.products.create(user, dto);
-      return {};
+      return { asked: true };
     } catch (err) {
-      return { error: refusalMessage(err) };
+      return { error: refusalMessage(err), asked: true, forbidden: err instanceof ForbiddenException };
     }
   }
 
   /** The cells that differ, written to the product. */
-  private async update(user: RequestUser, rules: Rules, product: Existing, changes: ProductValues): Promise<{ error?: string }> {
+  private async update(user: RequestUser, rules: Rules, product: Existing, changes: ProductValues): Promise<Outcome> {
     const body: Record<string, unknown> = { ...changes };
     const refused = this.applyRules(user, rules, body, product.customFields, 'update');
-    if (refused) return { error: refused };
-    if (!Object.keys(body).length) return {};
+    if (refused) return { error: refused, asked: false };
+    if (!Object.keys(body).length) return { asked: false };
     const dto = plainToInstance(UpdateProductDto, body);
     const errors = await validate(dto, { whitelist: true, forbidNonWhitelisted: true });
-    if (errors.length) return { error: messagesOf(errors).join('; ') };
+    if (errors.length) return { error: messagesOf(errors).join('; '), asked: false };
     try {
       await this.deps.products.update(user, product.id, dto);
-      return {};
+      return { asked: true };
     } catch (err) {
-      return { error: refusalMessage(err) };
+      return { error: refusalMessage(err), asked: true };
     }
   }
 
@@ -240,7 +262,7 @@ export class SheetsProductsImportAction implements WorkflowAction {
     call: GoogleSheetsCall,
   ): Promise<void> {
     const column = columnLetters(layout.status.index + 1);
-    const cell = (row: number) => `${a1Sheet(sync.sheet)}!${column}${row}`;
+    const cell = (row: number) => `${a1Sheet(tab.title)}!${column}${row}`;
     const data: { range: string; values: SheetCell[][] }[] = [];
     if (layout.status.added) data.push({ range: cell(1), values: [[IMPORT_STATUS_COLUMN]] });
     for (const [row, status] of statuses) {

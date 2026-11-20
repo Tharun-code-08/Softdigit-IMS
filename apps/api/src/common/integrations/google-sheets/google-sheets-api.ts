@@ -18,6 +18,13 @@ export const GOOGLE_SHEETS_TIMEOUT_MS = 20_000;
 export const MAX_SHEET_ROWS = 20_000;
 /** An answer the adapter reads: a sheet of MAX_SHEET_ROWS short rows. */
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+/**
+ * The largest request the adapter sends to Google: the egress default (64 KB, sized for webhooks) would refuse a
+ * full batch of invoice rows or a shop's stock. Google advises payloads of at most 2 MB.
+ */
+export const GOOGLE_SHEETS_MAX_BODY_BYTES = 2 * 1024 * 1024;
+/** Writes are sent in batches of about this much, so no one request nears the limit. */
+export const WRITE_BATCH_BYTES = 1024 * 1024;
 
 /** How the adapter reaches Google Sheets as one service account. */
 export type GoogleSheetsAccess = {
@@ -91,7 +98,11 @@ export async function sheetsRequest<T>(
 ): Promise<T> {
   const url = new URL(`${GOOGLE_SHEETS_API_URL}/${GOOGLE_SHEETS_API_VERSION}/spreadsheets/${path}`);
   for (const [name, value] of Object.entries(options.query ?? {})) url.searchParams.set(name, value);
-  const policy = { ...call.policy, timeoutMs: Math.max(call.policy.timeoutMs, GOOGLE_SHEETS_TIMEOUT_MS) };
+  const policy = {
+    ...call.policy,
+    timeoutMs: Math.max(call.policy.timeoutMs, GOOGLE_SHEETS_TIMEOUT_MS),
+    maxBodyBytes: Math.max(call.policy.maxBodyBytes, GOOGLE_SHEETS_MAX_BODY_BYTES),
+  };
   // Before any secret: a request the guard would refuse never signs an assertion.
   assertAllowedUrl(url.toString(), policy);
 
@@ -163,10 +174,16 @@ export async function spreadsheetTabs(access: GoogleSheetsAccess, spreadsheetId:
   return { title: typeof data?.properties?.title === 'string' ? data.properties.title : '', tabs };
 }
 
-/** The tab with this title, made (with a frozen header row) when the spreadsheet has none. */
+/** The tab with this title, as Google matches one: a spreadsheet's tab titles are unique whatever their case. */
+export const tabNamed = (tabs: readonly SheetTab[], title: string): SheetTab | undefined => tabs.find((t) => t.title.toLowerCase() === title.toLowerCase());
+
+/**
+ * The tab with this title (in any case, as Google matches it: write to the title it returns), made with a frozen
+ * header row when the spreadsheet has none.
+ */
 export async function findOrAddTab(access: GoogleSheetsAccess, spreadsheetId: string, title: string, call: GoogleSheetsCall): Promise<SheetTab> {
   const { tabs } = await spreadsheetTabs(access, spreadsheetId, call);
-  const found = tabs.find((t) => t.title === title);
+  const found = tabNamed(tabs, title);
   if (found) return found;
   const rowCount = 1000;
   const columnCount = 26;
@@ -214,18 +231,38 @@ export async function readValues(access: GoogleSheetsAccess, spreadsheetId: stri
   return rows.map((row) => (Array.isArray(row) ? row.map((cell) => (typeof cell === 'string' || typeof cell === 'number' || typeof cell === 'boolean' ? cell : null)) : []));
 }
 
+type ValueRange = { readonly range: string; readonly values: readonly (readonly SheetCell[])[] };
+
 /**
  * Writes ranges of cells as given (RAW): a value starting with "=" stays text and is never run as a
  * formula, so nothing a customer typed into an invoice or product can act in the spreadsheet.
+ * The ranges go in batches of about WRITE_BATCH_BYTES, in order; callers keep each range well under
+ * that (a few hundred rows), so a large write is a few requests, each of them accepted.
  */
-export async function writeValues(
-  access: GoogleSheetsAccess,
-  spreadsheetId: string,
-  data: readonly { readonly range: string; readonly values: readonly (readonly SheetCell[])[] }[],
-  call: GoogleSheetsCall,
-): Promise<void> {
-  if (!data.length) return;
-  await sheetsRequest(access, 'POST', `${encodeURIComponent(spreadsheetId)}/values:batchUpdate`, { body: { valueInputOption: 'RAW', data } }, call);
+export async function writeValues(access: GoogleSheetsAccess, spreadsheetId: string, data: readonly ValueRange[], call: GoogleSheetsCall): Promise<void> {
+  for (const batch of writeBatches(data)) {
+    await sheetsRequest(access, 'POST', `${encodeURIComponent(spreadsheetId)}/values:batchUpdate`, { body: { valueInputOption: 'RAW', data: batch } }, call);
+  }
+}
+
+/** The ranges in order, grouped so each group's JSON stays near WRITE_BATCH_BYTES; a range too large for any request is refused. */
+export function writeBatches(data: readonly ValueRange[]): ValueRange[][] {
+  const batches: ValueRange[][] = [];
+  let batch: ValueRange[] = [];
+  let size = 0;
+  for (const range of data) {
+    const bytes = Buffer.byteLength(JSON.stringify(range));
+    if (bytes > GOOGLE_SHEETS_MAX_BODY_BYTES - 1024) throw new GoogleSheetsError(`a write to ${range.range} is larger than Google takes in one request`, false);
+    if (batch.length && size + bytes > WRITE_BATCH_BYTES) {
+      batches.push(batch);
+      batch = [];
+      size = 0;
+    }
+    batch.push(range);
+    size += bytes + 1;
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
 }
 
 /** Clears the values (not the formatting) of a range. */
