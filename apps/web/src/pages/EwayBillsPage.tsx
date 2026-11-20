@@ -4,20 +4,13 @@ import { useAuthStore } from '@/store/authStore';
 import { FileSpreadsheet, Plus, Send, Truck, XCircle, Download } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
-import { PageHeader, KpiCard, EmptyState, LoadingSkeleton, CreatePageLayout } from '@/components/shared';
+import { PageHeader, KpiCard, EmptyState, LoadingSkeleton } from '@/components/shared';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import {
   Sheet,
   SheetContent,
@@ -36,16 +29,13 @@ import {
 import {
   useEwayBills,
   useEwayBillStats,
-  useCreateEwayBill,
   useGenerateEwayBill,
   useCancelEwayBill,
   type EwayBill,
   type EwayBillStatus,
-  type EwayTransportMode,
 } from '@/hooks/use-eway-bills';
-import { localDateString } from '@/lib/local-date';
 import { useModuleUsable } from '@/hooks/use-module-config';
-import { EwayBillFromInvoice } from '@/components/eway-bills/EwayBillFromInvoice';
+import { HandmadeEwayBillForm } from '@/components/eway-bills/HandmadeEwayBillForm';
 import { EwayBillPortalActions } from '@/components/eway-bills/EwayBillPortalActions';
 
 const TABS: { key: EwayBillStatus | 'ALL'; label: string }[] = [
@@ -54,8 +44,6 @@ const TABS: { key: EwayBillStatus | 'ALL'; label: string }[] = [
   { key: 'GENERATED', label: 'Generated' },
   { key: 'CANCELLED', label: 'Cancelled' },
 ];
-
-const TRANSPORT_MODES: EwayTransportMode[] = ['ROAD', 'RAIL', 'AIR', 'SHIP'];
 
 function inr(value: string | number | null | undefined): string {
   const n = typeof value === 'string' ? Number(value) : value ?? 0;
@@ -68,31 +56,6 @@ function fmtDate(value?: string | null): string {
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
-const emptyForm = () => ({
-  documentNumber: '',
-  documentDate: localDateString(),
-  fromName: '',
-  fromGstin: '',
-  fromAddress: '',
-  toName: '',
-  toGstin: '',
-  toAddress: '',
-  transportMode: 'ROAD' as EwayTransportMode,
-  transporterName: '',
-  vehicleNumber: '',
-  distanceKm: '',
-  items: [{ productName: '', hsnCode: '', quantity: '', unit: 'PCS', taxableAmount: '', gstRate: '', total: '' }] as Array<{
-    productName: string;
-    hsnCode: string;
-    quantity: string;
-    unit: string;
-    taxableAmount: string;
-    gstRate: string;
-    total: string;
-  }>,
-  remarks: '',
-});
-
 export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) {
   const navigate = useNavigate();
   // E-way bills stand on their own; making one from an invoice needs invoices switched on.
@@ -100,19 +63,13 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
   const [tab, setTab] = useState<EwayBillStatus | 'ALL'>('ALL');
   const { data: bills = [], isLoading } = useEwayBills(tab === 'ALL' ? undefined : tab);
   const { data: stats } = useEwayBillStats();
-  const createBill = useCreateEwayBill();
   const generateBill = useGenerateEwayBill();
   const cancelBill = useCancelEwayBill();
 
-  const [form, setForm] = useState(emptyForm);
   const [active, setActive] = useState<EwayBill | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [portalNumber, setPortalNumber] = useState('');
   const [portalValidUpto, setPortalValidUpto] = useState('');
-
-  function set<K extends keyof ReturnType<typeof emptyForm>>(key: K, value: string) {
-    setForm((prev) => ({ ...prev, [key]: value }));
-  }
 
   async function handleDownloadPdf() {
     if (!active) return;
@@ -160,63 +117,6 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
     }
   }
 
-  async function handleCreate() {
-    if (!form.documentNumber.trim() || !form.fromName.trim() || !form.toName.trim()) {
-      toast.error('Document number, consignor and consignee names are required.');
-      return;
-    }
-
-    const validItems = form.items.filter(
-      (item) =>
-        item.productName.trim() &&
-        item.hsnCode.trim() &&
-        item.quantity &&
-        item.taxableAmount &&
-        item.gstRate &&
-        item.total,
-    );
-
-    if (validItems.length === 0) {
-      toast.error('At least one product item with all details is required.');
-      return;
-    }
-
-    try {
-      await createBill.mutateAsync({
-        documentNumber: form.documentNumber.trim(),
-        documentDate: form.documentDate,
-        fromGstin: form.fromGstin.trim() || undefined,
-        fromName: form.fromName.trim(),
-        fromAddress1: form.fromAddress.trim() || undefined,
-        toGstin: form.toGstin.trim() || undefined,
-        toName: form.toName.trim(),
-        toAddress1: form.toAddress.trim() || undefined,
-        transportMode: form.transportMode,
-        transporterName: form.transporterName.trim() || undefined,
-        vehicleNumber: form.vehicleNumber.trim() || undefined,
-        distanceKm: form.distanceKm ? Number(form.distanceKm) : undefined,
-        items: validItems.map((item) => ({
-          productName: item.productName.trim(),
-          hsnCode: item.hsnCode.trim(),
-          quantity: Number(item.quantity),
-          unit: item.unit.trim() || 'PCS',
-          taxableAmount: Number(item.taxableAmount),
-          gstRate: Number(item.gstRate),
-          total: Number(item.total),
-        })),
-        remarks: form.remarks.trim() || undefined,
-      });
-      toast.success('Draft e-way bill created');
-      setForm(emptyForm());
-      navigate('/eway-bills');
-    } catch (error) {
-      const msg =
-        (error as { response?: { data?: { message?: string } } }).response?.data?.message ??
-        'Could not create e-way bill.';
-      toast.error(msg);
-    }
-  }
-
   async function handleGenerate(bill: EwayBill) {
     const ewayBillNumber = portalNumber.replace(/\s/g, '');
     if (!/^\d{12}$/.test(ewayBillNumber)) {
@@ -257,221 +157,11 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
     }
   }
 
-  // ---- Full-page create view (route: /eway-bills/new), matching GR / PO create ----
+  // ---- Full-page create view (route: /eway-bills/new): the hand-made form (go-live gate 2) ----
   if (createOnly) {
     return (
       <AppLayout active="E-Way Bills">
-        <CreatePageLayout
-          title="New e-way bill"
-          description="Capture the consignment details, then generate it on the GST e-way bill portal and record the EWB number."
-          backTo="/eway-bills"
-          actionBar={
-            <>
-              <Button variant="outline" onClick={() => navigate('/eway-bills')}>
-                Cancel
-              </Button>
-              <Button onClick={handleCreate} disabled={createBill.isPending}>
-                Create draft
-              </Button>
-            </>
-          }
-        >
-          {invoicesUsable ? <EwayBillFromInvoice onCreated={() => navigate('/eway-bills')} /> : null}
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base">Document</CardTitle>
-              </CardHeader>
-              <CardContent className="grid grid-cols-2 gap-3">
-                <Field label="Document number">
-                  <Input value={form.documentNumber} onChange={(e) => set('documentNumber', e.target.value)} placeholder="INV-2026-001" />
-                </Field>
-                <Field label="Document date">
-                  <Input type="date" value={form.documentDate} onChange={(e) => set('documentDate', e.target.value)} />
-                </Field>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base">Parties</CardTitle>
-              </CardHeader>
-              <CardContent className="grid grid-cols-2 gap-3">
-                <Field label="Consignor (from)" className="col-span-2">
-                  <Input value={form.fromName} onChange={(e) => set('fromName', e.target.value)} placeholder="Your business name" />
-                </Field>
-                <Field label="Consignee (to)">
-                  <Input value={form.toName} onChange={(e) => set('toName', e.target.value)} placeholder="Customer name" />
-                </Field>
-                <Field label="Consignee GSTIN">
-                  <Input value={form.toGstin} onChange={(e) => set('toGstin', e.target.value)} placeholder="Optional" />
-                </Field>
-                <Field label="Consignee address" className="col-span-2">
-                  <Input value={form.toAddress} onChange={(e) => set('toAddress', e.target.value)} placeholder="Delivery address" />
-                </Field>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base">Transport</CardTitle>
-              </CardHeader>
-              <CardContent className="grid grid-cols-2 gap-3">
-                <Field label="Transport mode">
-                  <Select value={form.transportMode} onValueChange={(v) => set('transportMode', v)}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {TRANSPORT_MODES.map((m) => (
-                        <SelectItem key={m} value={m}>{m.charAt(0) + m.slice(1).toLowerCase()}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-                <Field label="Transporter name">
-                  <Input value={form.transporterName} onChange={(e) => set('transporterName', e.target.value)} placeholder="Transporter / GTA" />
-                </Field>
-                <Field label="Vehicle no.">
-                  <Input value={form.vehicleNumber} onChange={(e) => set('vehicleNumber', e.target.value)} placeholder="TN01AB1234" />
-                </Field>
-                <Field label="Distance (km)">
-                  <Input type="number" value={form.distanceKm} onChange={(e) => set('distanceKm', e.target.value)} placeholder="0" />
-                </Field>
-              </CardContent>
-            </Card>
-
-            <Card className="lg:col-span-2">
-              <CardHeader className="pb-3">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-base">Line Items</CardTitle>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      setForm((prev) => ({
-                        ...prev,
-                        items: [...prev.items, { productName: '', hsnCode: '', quantity: '', unit: 'PCS', taxableAmount: '', gstRate: '', total: '' }],
-                      }))
-                    }
-                  >
-                    <Plus className="h-4 w-4 mr-1" /> Add item
-                  </Button>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3">
-                  {form.items.map((item, idx) => (
-                    <div key={idx} className="grid grid-cols-7 gap-2">
-                      <Input
-                        placeholder="Product name"
-                        value={item.productName}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          setForm((prev) => ({
-                            ...prev,
-                            items: prev.items.map((item, i) =>
-                              i === idx ? { ...item, productName: value } : item
-                            ),
-                          }));
-                        }}
-                      />
-                      <Input
-                        placeholder="HSN"
-                        value={item.hsnCode}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          setForm((prev) => ({
-                            ...prev,
-                            items: prev.items.map((item, i) =>
-                              i === idx ? { ...item, hsnCode: value } : item
-                            ),
-                          }));
-                        }}
-                      />
-                      <Input
-                        type="number"
-                        placeholder="Qty"
-                        value={item.quantity}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          setForm((prev) => ({
-                            ...prev,
-                            items: prev.items.map((item, i) =>
-                              i === idx ? { ...item, quantity: value } : item
-                            ),
-                          }));
-                        }}
-                      />
-                      <Input
-                        type="number"
-                        placeholder="Taxable"
-                        value={item.taxableAmount}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          setForm((prev) => ({
-                            ...prev,
-                            items: prev.items.map((item, i) =>
-                              i === idx ? { ...item, taxableAmount: value } : item
-                            ),
-                          }));
-                        }}
-                      />
-                      <Input
-                        type="number"
-                        placeholder="GST%"
-                        value={item.gstRate}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          setForm((prev) => ({
-                            ...prev,
-                            items: prev.items.map((item, i) =>
-                              i === idx ? { ...item, gstRate: value } : item
-                            ),
-                          }));
-                        }}
-                      />
-                      <Input
-                        type="number"
-                        placeholder="Total"
-                        value={item.total}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          setForm((prev) => ({
-                            ...prev,
-                            items: prev.items.map((item, i) =>
-                              i === idx ? { ...item, total: value } : item
-                            ),
-                          }));
-                        }}
-                      />
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          setForm((prev) => ({
-                            ...prev,
-                            items: prev.items.filter((_, i) => i !== idx),
-                          }));
-                        }}
-                        disabled={form.items.length === 1}
-                      >
-                        <XCircle className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="lg:col-span-2">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base">Remarks</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <Textarea value={form.remarks} onChange={(e) => set('remarks', e.target.value)} rows={3} placeholder="Optional notes" />
-              </CardContent>
-            </Card>
-          </div>
-        </CreatePageLayout>
+        <HandmadeEwayBillForm invoicesUsable={invoicesUsable} onCreated={() => navigate('/eway-bills')} onCancel={() => navigate('/eway-bills')} />
       </AppLayout>
     );
   }
@@ -680,15 +370,6 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
         </SheetContent>
       </Sheet>
     </AppLayout>
-  );
-}
-
-function Field({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
-  return (
-    <div className={['space-y-1.5', className].filter(Boolean).join(' ')}>
-      <Label>{label}</Label>
-      {children}
-    </div>
   );
 }
 
