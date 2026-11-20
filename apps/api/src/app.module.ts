@@ -40,6 +40,8 @@ import { SecretVaultModule } from './modules/secret-vault/secret-vault.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { ShopifyOrdersModule } from './modules/integrations/shopify/shopify-orders.module';
 import { WooCommerceOrdersModule } from './modules/integrations/woocommerce/woocommerce-orders.module';
+import { RazorpayPaymentsModule } from './modules/integrations/razorpay/razorpay-payments.module';
+import { GoogleSheetsModule } from './modules/integrations/google-sheets/google-sheets.module';
 import { CompaniesModule } from './modules/companies/companies.module';
 import { StorageLocationsModule } from './modules/storage-locations/storage-locations.module';
 import { SuppliersModule } from './modules/suppliers/suppliers.module';
@@ -158,6 +160,8 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
         connection: {
           host: config.get<string>('REDIS_HOST', '127.0.0.1'),
           port: Number(config.get<string>('REDIS_PORT', '6379')),
+          username: config.get<string>('REDIS_USERNAME') || undefined,
+          password: config.get<string>('REDIS_PASSWORD') || undefined,
         },
         defaultJobOptions: {
           attempts: 5,
@@ -205,6 +209,8 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     IntegrationsModule,
     ShopifyOrdersModule,
     WooCommerceOrdersModule,
+    RazorpayPaymentsModule,
+    GoogleSheetsModule,
     StockModule,
     AuthModule,
     WelcomeModule,

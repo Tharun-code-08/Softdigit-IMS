@@ -70,6 +70,29 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
   { field: 'reversedAt', value: null, on: (row) => 'receiptNumber' in row },
   { field: 'reversedById', value: null, on: (row) => 'receiptNumber' in row },
   { field: 'reversalReason', value: null, on: (row) => 'receiptNumber' in row },
+  // Invoice detail lists the documents tied to the invoice (#523): credit notes,
+  // debit notes, e-way bills and the invoice a debit note adds to. None here.
+  // Only invoice detail (brandingMode) returns them.
+  { field: 'againstInvoice', value: null, on: (row) => 'invoiceNumber' in row && 'brandingMode' in row },
+  { field: 'creditNotes', value: [], on: (row) => 'invoiceNumber' in row && 'brandingMode' in row },
+  { field: 'debitNotes', value: [], on: (row) => 'invoiceNumber' in row && 'brandingMode' in row },
+  { field: 'ewayBills', value: [], on: (row) => 'invoiceNumber' in row && 'brandingMode' in row },
+  // Inventory documents link to billing (#533): a goods receipt lists the bills
+  // raised on it (none here), and sales order detail (salesQuotation) lists the
+  // order's invoices: here the one the suite issued and paid.
+  { field: 'supplierBills', value: [], on: (row) => 'grNumber' in row },
+  {
+    field: 'invoices',
+    value: [{ id: '<uuid>', invoiceDate: '<date>', invoiceNumber: 'INV-00001', kind: 'INVOICE', status: 'PAID', totalValue: '69.62' }],
+    on: (row) => 'soNumber' in row && 'salesQuotation' in row,
+  },
+  // The session user lists the workspaces they belong to (multi-workspace, #527).
+  // This user belongs to one: the company the suite made, as its owner.
+  {
+    field: 'workspaces',
+    value: [{ active: true, companyId: '<uuid>', companyName: 'E2E Company E2E-RUN', role: 'OWNER' }],
+    on: (row) => 'permissions' in row && 'isPlatformAdmin' in row,
+  },
   // Invoices can be debit notes against another invoice (#435), opening balances
   // taken on from a previous system (#487), and carry a tax template (#439).
   { field: 'kind', value: 'INVOICE', on: (row) => 'invoiceNumber' in row },
@@ -165,6 +188,10 @@ const ITEMS_ADDED_SINCE_BASELINE: { field: string; items: readonly unknown[] }[]
       'accounting:read', 'accounting:post', 'accounting:approve', 'accounting:close', 'accounting:bank', 'accounting:tax', 'accounting:report',
       // Guided onboarding and recoverable data import (E21, docs/E21_TENANT_ONBOARDING_MIGRATION.md).
       'onboarding:manage', 'data_import:read', 'data_import:write', 'data_import:rollback',
+      // Narrow admin permissions in place of org-admin checks (#516).
+      'settings:read', 'settings:write', 'roles:manage', 'security:manage',
+      // Billing changes and e-way bills need their own permissions (#517).
+      'billing:write', 'eway_bill:write',
     ],
   },
 ];

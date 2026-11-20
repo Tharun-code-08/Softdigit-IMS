@@ -66,6 +66,11 @@ export class ReturnMonthQueryDto {
   @IsOptional()
   @IsUUID()
   shopId?: string;
+
+  @ApiPropertyOptional({ enum: ['auto', 'books'], description: "GSTR-3B only: input tax credit from the month's GSTR-2B when uploaded (auto, the default) or from the books" })
+  @IsOptional()
+  @IsIn(['auto', 'books'])
+  itc?: 'auto' | 'books';
 }
 
 const sendCsv = (res: Response, file: { filename: string; content: string }) => {

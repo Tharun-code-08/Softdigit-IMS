@@ -81,6 +81,11 @@ export function ResetPasswordPage() {
         newPassword,
         turnstileToken: turnstileToken || undefined,
       });
+      // An account with an authenticator still has to pass it: the sign-in page takes the challenge.
+      if (payload && typeof payload === 'object' && 'mfaRequired' in payload && payload.mfaRequired) {
+        nav('/login', { replace: true, state: { mfaChallenge: payload } });
+        return;
+      }
       await initializeSessionFromAuthResponse(payload, queryClient);
       nav(dashboardHomePath(useAuthStore.getState().user?.role));
     } catch (err) {

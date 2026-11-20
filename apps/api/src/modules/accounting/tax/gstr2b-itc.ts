@@ -14,8 +14,13 @@ import type { Gstr2bDocumentType, MatchStatus } from './gstr2b';
  * - a document not in the books (or only suggested) is reversed in 4(B)(2) until its bill is booked and matched;
  * - a mismatch not accepted is reversed in 4(B)(2) by what the 2B shows above the bill, tax by tax; an accepted
  *   mismatch keeps the 2B's figure;
- * - the credit on lines of matched bills that may not be taken (blocked credit) is reversed in 4(B)(1);
- * - an amendment counts only its change from the original, when the original's GSTR-2B was uploaded here.
+ * - the credit on lines of matched bills that may not be taken (blocked credit) is reversed in 4(B)(1), never more than
+ *   the document brings;
+ * - an amendment counts only its change from the original, when the original's GSTR-2B was uploaded here, whether or
+ *   not the amendment itself is matched (its original's bill is, in the earlier month);
+ * - a document whose bill was booked in an earlier month filed from the books is left out: that month took its credit;
+ * - a document the 2B and the bill disagree on as reverse charge is left out and named: credit under reverse charge
+ *   is the books' (4(A)(3)), so it is taken neither twice nor from the wrong side.
  */
 
 const ZERO = new Prisma.Decimal(0);
@@ -46,6 +51,10 @@ export type ItcDocument = {
   original: Tax | null;
   /** The linked bill's tax, when linked. */
   books: Tax | null;
+  /** Whether the linked bill (or return) is under reverse charge in the books; null when not linked. */
+  booksReverseCharge: boolean | null;
+  /** The linked bill (or return) was booked in an earlier month whose GSTR-3B took its credit from the books. */
+  takenFromBooks: boolean;
   /** The linked bill's tax on lines credit may not be taken on. */
   blocked: Tax | null;
 };
@@ -70,10 +79,23 @@ export function itcFromGstr2b(documents: ItcDocument[]): ItcFromGstr2b {
   let ineligible = noTax();
   const breakdown = { creditNotes: noTax(), notInBooks: noTax(), aboveBooks: noTax(), amendmentsDown: noTax() };
   const amendedInFull: string[] = [];
+  const takenEarlier: string[] = [];
+  const reverseChargeIn2bOnly: string[] = [];
+  const reverseChargeInBooksOnly: string[] = [];
   let unconfirmed = 0;
 
   for (const doc of documents) {
-    if (doc.reverseCharge) continue;
+    if (doc.takenFromBooks) {
+      takenEarlier.push(doc.label);
+      continue;
+    }
+    // Reverse charge credit is the books' (4(A)(3), on tax they pay): a document either side calls reverse charge is
+    // not taken here, and one the two sides disagree on is named.
+    if (doc.reverseCharge || doc.booksReverseCharge) {
+      if (doc.reverseCharge && doc.booksReverseCharge === false) reverseChargeIn2bOnly.push(doc.label);
+      if (!doc.reverseCharge && doc.booksReverseCharge) reverseChargeInBooksOnly.push(doc.label);
+      continue;
+    }
     if (doc.amended && !doc.original) amendedInFull.push(doc.label);
     const change = doc.amended && doc.original ? sub(doc.tax, doc.original) : doc.tax;
     const up = positive(change);
@@ -91,6 +113,9 @@ export function itcFromGstr2b(documents: ItcDocument[]): ItcFromGstr2b {
     }
     others = add(others, up);
     breakdown.amendmentsDown = add(breakdown.amendmentsDown, down);
+    // An amendment of a document in an earlier 2B changes what was taken then; the original's bill is matched there,
+    // so the amendment itself is not, and is not "not in the books". Its blocked credit came with the original.
+    if (doc.amended && doc.original) continue;
 
     if (doc.status === 'SUGGESTED' || doc.status === 'MISSING_IN_BOOKS') {
       breakdown.notInBooks = add(breakdown.notInBooks, up);
@@ -101,8 +126,8 @@ export function itcFromGstr2b(documents: ItcDocument[]): ItcFromGstr2b {
       const above = map(doc.tax, (v, head) => Prisma.Decimal.min(up[head], Prisma.Decimal.max(v.sub(doc.books![head]), ZERO)));
       breakdown.aboveBooks = add(breakdown.aboveBooks, above);
     }
-    // Blocked credit counted once, with the document itself (an amendment's original already brought it).
-    if (doc.blocked && !(doc.amended && doc.original)) blocked = add(blocked, doc.blocked);
+    // Blocked credit, never more than the document brings to 4(A).
+    if (doc.blocked) blocked = add(blocked, map(doc.blocked, (v, head) => Prisma.Decimal.min(v, up[head])));
   }
 
   const notes: string[] = [];
@@ -110,6 +135,16 @@ export function itcFromGstr2b(documents: ItcDocument[]): ItcFromGstr2b {
     notes.push(`${amendedInFull.length} amended document${amendedInFull.length === 1 ? ' is' : 's are'} counted in full, as the GSTR-2B with the original is not uploaded here: ${amendedInFull.slice(0, 5).join(', ')}${amendedInFull.length > 5 ? '…' : ''}`);
   }
   if (unconfirmed) notes.push(`Credit on ${unconfirmed} suggested match${unconfirmed === 1 ? ' is' : 'es are'} reversed until confirmed on the GSTR-2B reconciliation`);
+  const named = (labels: string[]) => `${labels.slice(0, 5).join(', ')}${labels.length > 5 ? '…' : ''}`;
+  if (takenEarlier.length) {
+    notes.push(`${takenEarlier.length} document${takenEarlier.length === 1 ? ' is' : 's are'} for bills booked in an earlier month whose GSTR-3B took credit from the books (no GSTR-2B uploaded for it); that credit is not taken again here: ${named(takenEarlier)}`);
+  }
+  if (reverseChargeIn2bOnly.length) {
+    notes.push(`${reverseChargeIn2bOnly.length} document${reverseChargeIn2bOnly.length === 1 ? ' is' : 's are'} under reverse charge in GSTR-2B but not in the books; no credit is taken on ${reverseChargeIn2bOnly.length === 1 ? 'it' : 'them'} until the bill is corrected (tax paid under reverse charge is credit in 4(A)(3)): ${named(reverseChargeIn2bOnly)}`);
+  }
+  if (reverseChargeInBooksOnly.length) {
+    notes.push(`${reverseChargeInBooksOnly.length} bill${reverseChargeInBooksOnly.length === 1 ? ' is' : 's are'} under reverse charge in the books but not in GSTR-2B; ${reverseChargeInBooksOnly.length === 1 ? 'its' : 'their'} credit stays in 4(A)(3) from the books. Correct the bill, or ask the supplier to amend: ${named(reverseChargeInBooksOnly)}`);
+  }
   const reversed = [breakdown.creditNotes, breakdown.notInBooks, breakdown.aboveBooks, breakdown.amendmentsDown].reduce(add, noTax());
   return { others, blocked, reversed, ineligible, breakdown, notes };
 }

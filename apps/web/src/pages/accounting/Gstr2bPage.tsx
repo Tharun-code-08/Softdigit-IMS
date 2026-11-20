@@ -24,6 +24,7 @@ import {
   type Gstr2bReconciliation,
   type Gstr2bStatus,
 } from '@/hooks/accounting/use-gstr2b';
+import { useGstOverview } from '@/hooks/accounting/use-gst';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
@@ -43,11 +44,14 @@ const STATUS: Record<Gstr2bStatus, { label: string; tone: string }> = {
 const TYPE_WORD = { INVOICE: 'Invoice', DEBIT_NOTE: 'Debit note', CREDIT_NOTE: 'Credit note' } as const;
 
 type Filter = 'attention' | 'all' | Gstr2bStatus | 'MISSING_IN_2B';
-/** The GST registers page on GSTR-3B for the whole month, whose table 4 comes from this 2B (slice 9.2). */
-const gstr3bLink = (period: string) => {
+/**
+ * The GST registers page on GSTR-3B for the whole month and this 2B's GSTIN, whose table 4 comes from this 2B
+ * (slice 9.2). Without the GSTIN, a company with several would see GSTR-3B for all of them, from the books.
+ */
+const gstr3bLink = (period: string, registrationId?: string) => {
   const [y, m] = period.split('-').map(Number);
   const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-  return `/accounting/gst/registers?tab=gstr3b&from=${period}-01&to=${last}`;
+  return `/accounting/gst/registers?tab=gstr3b&from=${period}-01&to=${last}${registrationId ? `&registrationId=${registrationId}` : ''}`;
 };
 const needsAttention = (d: Gstr2bDocument) => d.status === 'SUGGESTED' || ((d.status === 'MISMATCH' || d.status === 'MISSING_IN_BOOKS') && !d.accepted);
 
@@ -330,6 +334,7 @@ function DocumentRow({ importId, doc, canAct }: { importId: string; doc: Gstr2bD
 
 function Reconciliation({ id, canAct, onRemoved }: { id: string; canAct: boolean; onRemoved: () => void }) {
   const { data, isLoading, error } = useGstr2bReconciliation(id);
+  const { data: gst } = useGstOverview();
   const rematch = useRematchGstr2b();
   const remove = useRemoveGstr2b();
   const [filter, setFilter] = useState<Filter>('attention');
@@ -378,7 +383,7 @@ function Reconciliation({ id, canAct, onRemoved }: { id: string; canAct: boolean
             Download CSV
           </Button>
           <Button size="sm" variant="outline" asChild>
-            <Link to={gstr3bLink(data.import.period)}>GSTR-3B for {monthLabel(data.import.period)}</Link>
+            <Link to={gstr3bLink(data.import.period, gst?.registrations?.find((r) => r.gstin.toUpperCase() === data.import.gstin.toUpperCase())?.id)}>GSTR-3B for {monthLabel(data.import.period)}</Link>
           </Button>
           {canAct ? (
             <Button

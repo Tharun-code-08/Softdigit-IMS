@@ -26,7 +26,7 @@ export function decryptBackup(buffer: Buffer, ring: BackupKeyRing): Buffer {
   const end = MAGIC.length + 1 + length;
   if (!length || length > 64 || buffer.length < end + 29) throw new Error('Invalid encrypted backup header');
   const id = buffer.subarray(MAGIC.length + 1, end).toString();
-  const decipher = createDecipheriv('aes-256-gcm', keyFor(ring, id), buffer.subarray(end, end + 12));
+  const decipher = createDecipheriv('aes-256-gcm', keyFor(ring, id), buffer.subarray(end, end + 12), { authTagLength: 16 });
   decipher.setAAD(buffer.subarray(0, end));
   decipher.setAuthTag(buffer.subarray(end + 12, end + 28));
   return Buffer.concat([decipher.update(buffer.subarray(end + 28)), decipher.final()]);

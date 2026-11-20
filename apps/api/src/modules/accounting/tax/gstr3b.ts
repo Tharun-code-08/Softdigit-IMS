@@ -60,7 +60,8 @@ export type Gstr3bItcFromGstr2b = { others: Tax; blocked: Tax; reversed: Tax; in
  * imports and ISD credit are not kept and stay at zero.
  *
  * With `fromGstr2b` (the month's GSTR-2B uploaded and reconciled), 4(A)(5), 4(B)(2) and 4(D)(2) come from it, and
- * 4(B)(1) is the reverse charge bills' blocked credit plus that of the bills matched to the 2B.
+ * 4(B)(1) is the reverse charge bills' blocked credit plus that of the bills matched to the 2B. Credit on bills from
+ * suppliers with no GSTIN (imports), which no 2B holds, stays from the books in 4(A)(5), with its blocked credit.
  */
 export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocument[], fromGstr2b?: Gstr3bItcFromGstr2b): Gstr3b {
   const taxableOut = zero();
@@ -93,6 +94,9 @@ export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocume
   const otherItc = zero();
   const rcmBlocked = zero();
   const otherBlocked = zero();
+  // Of otherItc and otherBlocked: bills from suppliers with no GSTIN, which no GSTR-2B holds.
+  const unregisteredItc = zero();
+  const unregisteredBlocked = zero();
   let exemptInter = ZERO;
   let exemptIntra = ZERO;
   for (const doc of purchases) {
@@ -107,15 +111,27 @@ export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocume
         addTo(rcmItc, line, doc.sign, false);
       } else {
         addTo(otherItc, line, doc.sign, false);
+        if (!doc.partyGstin) addTo(unregisteredItc, line, doc.sign, false);
       }
-      if (line.itcEligible === false) addTo(doc.reverseCharge ? rcmBlocked : otherBlocked, line, doc.sign, false);
+      if (line.itcEligible === false) {
+        addTo(doc.reverseCharge ? rcmBlocked : otherBlocked, line, doc.sign, false);
+        if (!doc.reverseCharge && !doc.partyGstin) addTo(unregisteredBlocked, line, doc.sign, false);
+      }
     }
   }
   const asAmounts = (t: Tax): Amounts => ({ taxable: ZERO, ...t });
-  const others = fromGstr2b ? asAmounts(fromGstr2b.others) : otherItc;
+  const others = zero();
   const blocked = zero();
   addTo(blocked, rcmBlocked, 1, false);
-  addTo(blocked, fromGstr2b ? asAmounts(fromGstr2b.blocked) : otherBlocked, 1, false);
+  if (fromGstr2b) {
+    addTo(others, asAmounts(fromGstr2b.others), 1, false);
+    addTo(others, unregisteredItc, 1, false);
+    addTo(blocked, asAmounts(fromGstr2b.blocked), 1, false);
+    addTo(blocked, unregisteredBlocked, 1, false);
+  } else {
+    addTo(others, otherItc, 1, false);
+    addTo(blocked, otherBlocked, 1, false);
+  }
   const reversedOthers = fromGstr2b ? asAmounts(fromGstr2b.reversed) : zero();
   const available = zero();
   addTo(available, rcmItc, 1, false);

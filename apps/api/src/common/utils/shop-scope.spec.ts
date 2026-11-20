@@ -3,6 +3,7 @@ import { RoleName } from '@prisma/client';
 import {
   assertShopScope,
   companyListWhere,
+  companyShopsWhere,
   shopListWhere,
   storageLocationListWhere,
   supplierListWhere,
@@ -24,6 +25,21 @@ describe('shop-scope helpers', () => {
   test('shopListWhere fails closed without tenant context', () => {
     const where = shopListWhere(tenantUser({ shopId: null, companyId: null, tenantShopIds: [] }));
     expect(where).toEqual({ id: { in: [] } });
+  });
+
+  test('shopListWhere keeps a shop-scoped role to its own shop, as single documents are', () => {
+    for (const role of [RoleName.SALES, RoleName.WAREHOUSE_STAFF, RoleName.VIEWER]) {
+      expect(shopListWhere(tenantUser({ role }))).toEqual({ id: 'shop-1', companyId: 'co-1' });
+      expect(() => assertShopScope(tenantUser({ role }), 'shop-2')).toThrow(ForbiddenException);
+    }
+    // No home shop: nothing to list (and assertShopScope refuses every shop).
+    expect(shopListWhere(tenantUser({ role: RoleName.SALES, shopId: null }))).toEqual({ id: { in: [] } });
+  });
+
+  test('company-wide roles list every shop of the company, and the shop list itself stays company-wide', () => {
+    const companyWide = { OR: [{ companyId: 'co-1' }, { companyId: null, createdById: 'u1' }] };
+    expect(shopListWhere(tenantUser({ role: RoleName.INVENTORY_MANAGER }))).toEqual(companyWide);
+    expect(companyShopsWhere(tenantUser({ role: RoleName.SALES }))).toEqual({ id: { in: ['shop-1', 'shop-2'] } });
   });
 
   test('assertShopScope rejects foreign shop', () => {

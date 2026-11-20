@@ -258,4 +258,107 @@ describe('GSTR-2B reconciliation (e2e)', () => {
     expect(json.itc_elg.itc_rev.find((x) => x.ty === 'OTH')?.camt).toBe(378);
     expect(json.itc_elg.itc_inelg.find((x) => x.ty === 'OTH')?.camt).toBe(30);
   });
+
+  it('drops an acceptance when the link it was given for changes, keeps an unlink, and takes one upload of a month at a time', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const today = todayDateString();
+    const [y, m, d] = today.split('-');
+    const portalDate = `${d}-${m}-${y}`;
+    const { accounts } = await activateBooks(app, ctx);
+    const ownGstin = gstin('29AAACV2345L1Z');
+    await asSystem(() => prisma.shop.update({ where: { id: ctx.shopId }, data: { taxId: ownGstin } }));
+    const supplierGstin = gstin('29AAFCK6543R1Z');
+    const supplier = await asSystem(() => prisma.supplier.create({ data: { companyId: ctx.companyId, supplierCode: uniqueCode('SUP'), supplierName: `Kolar Cartons ${uniqueCode('')}`, taxId: supplierGstin } }));
+    const bill = async (number: string, unitCost: number) =>
+      ok<Bill>(await api.post('/api/v1/supplier-bills').send({ supplierId: supplier.id, shopId: ctx.shopId, billDate: today, supplierInvoiceNumber: number, items: [{ description: 'Cartons', accountId: accounts.misc_expenses, hsnCode: '4819', quantity: 10, unitCost, gstRate: 18 }] }));
+    const inv = (inum: string, txval: number) => ({ inum, typ: 'R', dt: portalDate, val: txval * 1.18, pos: '29', rev: 'N', itcavl: 'Y', txval, igst: 0, cgst: txval * 0.09, sgst: txval * 0.09, cess: 0 });
+    const file = (docs: ReturnType<typeof inv>[]) =>
+      Buffer.from(JSON.stringify({ chksum: 'test', data: { gstin: ownGstin, rtnprd: `${m}${y}`, gendt: portalDate, docdata: { b2b: [{ ctin: supplierGstin, trdnm: 'Kolar Cartons', inv: docs }] } } }));
+    const upload = (docs: ReturnType<typeof inv>[], replace = false) => {
+      const req = api.post('/api/v1/accounting/gstr2b');
+      return (replace ? req.field('replace', 'true') : req).attach('files', file(docs), 'gstr2b.json');
+    };
+
+    const b1 = await bill('KC/201', 1000);
+    const uploaded = ok<{ id: string }>(await upload([inv('KC/201', 10000), inv('KC/202', 4000)]));
+    const base = `/api/v1/accounting/gstr2b/${uploaded.id}`;
+    const read = async () => ok<Reconciliation>(await api.get(base));
+    const row = (r: Reconciliation, number: string) => r.documents.find((x) => x.number === number)!;
+    let r = await read();
+    expect(row(r, 'KC/201')).toMatchObject({ status: 'MATCHED', book: { id: b1.id } });
+    expect(row(r, 'KC/202')).toMatchObject({ status: 'MISSING_IN_BOOKS' });
+
+    // Accepted as not in the books; then the bill is booked, with other figures, and matching links it: the
+    // acceptance was for "not in the books", so the new difference needs a new look.
+    ok(await api.post(`${base}/documents/${row(r, 'KC/202').id}/accept`).send({ note: 'Not ours, supplier asked to amend' }));
+    const b2 = await bill('KC/202', 350);
+    ok(await api.post(`${base}/rematch`));
+    r = await read();
+    expect(row(r, 'KC/202')).toMatchObject({ status: 'MISMATCH', accepted: false, book: { id: b2.id } });
+
+    // The difference accepted; the month uploaded again with that document's figures changed: the acceptance is
+    // not carried over to figures nobody looked at.
+    ok(await api.post(`${base}/documents/${row(r, 'KC/202').id}/accept`).send({ note: 'Supplier added freight' }));
+    ok(await upload([inv('KC/201', 10000), inv('KC/202', 4100)], true));
+    r = await read();
+    expect(row(r, 'KC/202')).toMatchObject({ status: 'MISMATCH', accepted: false });
+
+    // A wrong automatic match unlinked stays unlinked: matching again, or uploading again, leaves it.
+    ok(await api.post(`${base}/documents/${row(r, 'KC/201').id}/unlink`));
+    ok(await api.post(`${base}/rematch`));
+    expect(row(await read(), 'KC/201').status).not.toBe('MATCHED');
+    ok(await upload([inv('KC/201', 10000), inv('KC/202', 4100)], true));
+    expect(row(await read(), 'KC/201').status).not.toBe('MATCHED');
+
+    // Two uploads of the month at once: one after the other, never both sets of documents.
+    const [first, second] = await Promise.all([upload([inv('KC/201', 10000), inv('KC/202', 4100)], true), upload([inv('KC/201', 10000), inv('KC/202', 4100)], true)]);
+    expect([first.status, second.status]).toEqual([201, 201]);
+    expect(await asSystem(() => prisma.gstr2bDocument.count({ where: { importId: uploaded.id } }))).toBe(2);
+
+    // Files far larger than a 2B that can be reconciled are refused before they are read.
+    const big = Buffer.alloc(18 * 1024 * 1024, 0x20);
+    const huge = await api.post('/api/v1/accounting/gstr2b').attach('files', big, 'a.json').attach('files', big, 'b.json').attach('files', big, 'c.json');
+    expect(huge.status).toBe(400);
+    expect(huge.body.error ?? huge.body).toMatchObject({ code: 'GSTR2B_TOO_LARGE' });
+  });
+
+  it("doesn't take credit twice on a bill a month filed from the books already took, and says so either way", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const today = todayDateString();
+    const [y, m, d] = today.split('-');
+    const portalDate = `${d}-${m}-${y}`;
+    const lastDay = new Date(Date.UTC(Number(y), Number(m), 0)).toISOString().slice(0, 10);
+    // A day in the month before: its GSTR-3B took credit from the books (no 2B uploaded for it).
+    const prev = new Date(Date.UTC(Number(y), Number(m) - 2, 10)).toISOString().slice(0, 10);
+    const ownGstin = gstin('29AAACU3456M1Z');
+    await asSystem(() => prisma.shop.update({ where: { id: ctx.shopId }, data: { taxId: ownGstin } }));
+    const supplierGstin = gstin('29AAFCT7654S1Z');
+    const supplier = await asSystem(() => prisma.supplier.create({ data: { companyId: ctx.companyId, supplierCode: uniqueCode('SUP'), supplierName: `Tumkur Traders ${uniqueCode('')}`, taxId: supplierGstin } }));
+    const bill = async (number: string, billDate: string, unitCost: number, accountId?: string) =>
+      ok<Bill>(await api.post('/api/v1/supplier-bills').send({ supplierId: supplier.id, shopId: ctx.shopId, billDate, supplierInvoiceNumber: number, items: [{ description: 'Stock', ...(accountId ? { accountId } : {}), hsnCode: '4819', quantity: 10, unitCost, gstRate: 18 }] }));
+    // Booked last month, before the books here start (they start today).
+    const late = await bill('TT/301', prev, 1000);
+    const { accounts } = await activateBooks(app, ctx);
+    const current = await bill('TT/302', today, 500, accounts.misc_expenses);
+    // The supplier reported last month's invoice late: it is in this month's 2B, with this month's invoice.
+    const inv = (inum: string, b: Bill) => ({ inum, typ: 'R', dt: portalDate, val: 0, pos: '29', rev: 'N', itcavl: 'Y', txval: Number(b.taxableValue), igst: 0, cgst: Number(b.totalCgst), sgst: Number(b.totalSgst), cess: 0 });
+    const file = Buffer.from(JSON.stringify({ chksum: 'test', data: { gstin: ownGstin, rtnprd: `${m}${y}`, gendt: portalDate, docdata: { b2b: [{ ctin: supplierGstin, trdnm: 'Tumkur Traders', inv: [inv('TT/301', late), inv('TT/302', current)] }] } } }));
+    ok(await api.post('/api/v1/accounting/gstr2b').attach('files', file, 'gstr2b.json'));
+
+    const r = ok<{ itcSource: string; itc: { others: { cgst: string } }; itcNotes: string[] }>(await api.get('/api/v1/accounting/gst-reports/gstr3b').query({ from: `${y}-${m}-01`, to: lastDay }));
+    expect(r.itcSource).toBe('GSTR2B');
+    // Only this month's bill: last month's was taken last month, from the books.
+    expect(r.itc.others.cgst).toBe(Number(current.totalCgst).toFixed(2));
+    expect(r.itcNotes.join(' ')).toMatch(/1 document is for bills booked in an earlier month whose GSTR-3B took credit from the books .*TT\/301/);
+
+    // The other way round: last month's GSTR-3B from the books, with its bill already taken in a 2B... is warned about.
+    // (Here last month has no 2B and no bill taken in an earlier one: no warning.)
+    const before = ok<{ itcSource: string; itcNotes: string[] }>(await api.get('/api/v1/accounting/gst-reports/gstr3b').query({ from: `${prev.slice(0, 7)}-01`, to: new Date(Date.UTC(Number(y), Number(m) - 1, 0)).toISOString().slice(0, 10) }));
+    expect(before.itcSource).toBe('BOOKS');
+    expect(before.itcNotes.join(' ')).not.toContain('already taken in an earlier month');
+  });
 });

@@ -269,13 +269,17 @@ export class JournalEntryService {
   }
 
   /** Called by the approvals inbox (JournalEntryApprovalHandler) inside the decision's transaction. */
-  async approveInTx(tx: Prisma.TransactionClient, companyId: string, entryId: string, approverId: string): Promise<void> {
+  async approveInTx(tx: Prisma.TransactionClient, companyId: string, entryId: string, approverId: string, approvalId: string): Promise<void> {
     const entry = await tx.journalEntry.findFirst({ where: { id: entryId, companyId }, include: withItems });
     if (!entry) throw new NotFoundException('Journal entry not found');
     if (entry.status !== JournalEntryStatus.PENDING_APPROVAL) throw new ConflictException('The journal entry is no longer waiting for approval');
+    // Only the request raised when the entry was submitted decides it, never one made up to point at it.
+    if (entry.approvalId !== approvalId) throw new ConflictException('This approval request is not the one the journal entry is waiting on');
     if (entry.createdById === approverId || entry.submittedById === approverId) {
       throw new BadRequestException('A journal entry must be approved by someone other than who made it');
     }
+    // The approver must still hold accounting:approve when deciding, not only when chosen.
+    await assertCanApprove(tx, companyId, approverId, entry.createdById ?? '');
     try {
       await this.postInTx(tx, entry, approverId, JournalEntryStatus.PENDING_APPROVAL, null);
     } catch (error) {
@@ -283,9 +287,9 @@ export class JournalEntryService {
     }
   }
 
-  async rejectInTx(tx: Prisma.TransactionClient, companyId: string, entryId: string, approverId: string, reason: string): Promise<void> {
+  async rejectInTx(tx: Prisma.TransactionClient, companyId: string, entryId: string, approverId: string, approvalId: string, reason: string): Promise<void> {
     const moved = await tx.journalEntry.updateMany({
-      where: { id: entryId, companyId, status: JournalEntryStatus.PENDING_APPROVAL },
+      where: { id: entryId, companyId, status: JournalEntryStatus.PENDING_APPROVAL, approvalId },
       data: { status: JournalEntryStatus.DRAFT, rejectionReason: reason, approvalId: null, updatedById: approverId },
     });
     if (moved.count !== 1) throw new ConflictException('The journal entry is no longer waiting for approval');

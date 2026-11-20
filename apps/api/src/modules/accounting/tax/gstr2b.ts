@@ -62,6 +62,8 @@ export const monthName = (period: string) => `${MONTH_NAMES[Number(period.slice(
 
 /** A GSTR-2B file that cannot be read, with what is wrong in words. */
 export class Gstr2bFileError extends Error {}
+/** A GSTR-2B with more documents than can be reconciled at once: found while reading, before the rest is read. */
+export class Gstr2bTooLargeError extends Gstr2bFileError {}
 
 /** A document number upper-cased with everything but letters and digits removed, as supplier bills compare them. */
 export function numberKey(number: string | null | undefined): string {
@@ -119,8 +121,11 @@ function countDocuments(entries: unknown[]): number {
  * Reads the GSTR-2B JSON the GST portal gives (one file, or the several files a large 2B comes in, which must all be
  * for the same GSTIN and month): supplier invoices (b2b), credit and debit notes (cdnr), and their amendments (b2ba,
  * cdnra). ISD and import documents are counted, not read.
+ *
+ * Files are read one at a time (a file's text is asked for only when it is reached), and reading stops at the first
+ * document past `maxDocuments`, so an upload far larger than can be reconciled never fills memory with documents.
  */
-export function parseGstr2b(files: { name: string; content: string }[]): Parsed2b {
+export function parseGstr2b(files: { name: string; content: string | (() => string) }[], maxDocuments = Number.POSITIVE_INFINITY): Parsed2b {
   if (!files.length) throw new Gstr2bFileError('Choose the GSTR-2B JSON file downloaded from the GST portal');
   let gstin: string | null = null;
   let period: string | null = null;
@@ -132,7 +137,7 @@ export function parseGstr2b(files: { name: string; content: string }[]): Parsed2
   for (const file of files) {
     let raw: unknown;
     try {
-      raw = JSON.parse(file.content.replace(/^\uFEFF/, ''));
+      raw = JSON.parse((typeof file.content === 'function' ? file.content() : file.content).replace(/^\uFEFF/, ''));
     } catch {
       throw new Gstr2bFileError(`${file.name} is not a JSON file. Download GSTR-2B from the GST portal as JSON`);
     }
@@ -173,6 +178,9 @@ export function parseGstr2b(files: { name: string; content: string }[]): Parsed2
           const documentType: Gstr2bDocumentType = !notes ? 'INVOICE' : text(doc.typ)?.toUpperCase() === 'D' ? 'DEBIT_NOTE' : 'CREDIT_NOTE';
           const key = `${section}|${documentType}|${supplierGstin}|${numberKey(number)}|${date}`;
           if (seen.has(key)) continue;
+          if (documents.length >= maxDocuments) {
+            throw new Gstr2bTooLargeError(`This GSTR-2B has more than ${maxDocuments.toLocaleString('en-IN')} documents; up to ${maxDocuments.toLocaleString('en-IN')} can be reconciled at once`);
+          }
           seen.add(key);
           const itc = text(doc.itcavl)?.toUpperCase();
           documents.push({
@@ -212,6 +220,8 @@ export type BookDocument = Amounts & {
   supplierNumber: string | null;
   /** The supplier's invoice date when recorded, else our own date. YYYY-MM-DD. */
   date: string;
+  /** Our own date (the bill's or the return's), which the GST registers and GSTR-3B file it under. YYYY-MM-DD. */
+  bookedOn?: string;
   supplierId: string | null;
   supplierName: string;
   supplierGstin: string | null;

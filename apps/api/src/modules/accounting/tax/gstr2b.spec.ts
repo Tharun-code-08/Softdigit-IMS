@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { autoMatch, type BookDocument, booksTax, compareDocuments, Gstr2bFileError, numberKey, parseGstr2b, type PortalDocument, reconcile, reconciliationCsv, suggestMatches, summarise } from './gstr2b';
+import { autoMatch, type BookDocument, booksTax, compareDocuments, Gstr2bFileError, Gstr2bTooLargeError, numberKey, parseGstr2b, type PortalDocument, reconcile, reconciliationCsv, suggestMatches, summarise } from './gstr2b';
 
 const D = (v: number | string) => new Prisma.Decimal(v);
 const SUPPLIER = '29AAFCM4321P1ZX';
@@ -117,6 +117,17 @@ describe('GSTR-2B (slice 9.1)', () => {
       expect(() => parseGstr2b([{ name: 'x.json', content: portalFile({ b2b: [{ ctin: SUPPLIER, inv: [invoice('A', '31-02-2026', 1, {})] }] }) }])).toThrow('"31-02-2026" is not a date');
       expect(() => parseGstr2b([{ name: 'x.json', content: portalFile({ b2b: [{ ctin: SUPPLIER, inv: [invoice('A', '2026-10-01', 1, {})] }] }) }])).toThrow('is not a date (dd-mm-yyyy)');
       expect(() => parseGstr2b([{ name: 'x.json', content: portalFile({ b2b: [{ ctin: SUPPLIER, inv: [invoice('A', '01-10-2026', 1, { igst: 'lots' as unknown as number })] }] }) }])).toThrow('is not an amount');
+    });
+
+    it('reads one file at a time, and stops at the first document past the most it may hold', () => {
+      const many = (prefix: string, n: number) => portalFile({ b2b: [{ ctin: SUPPLIER, inv: Array.from({ length: n }, (_, i) => invoice(`${prefix}${i}`, '01-10-2026', 1, { igst: 0.18 })) }] });
+      const second = jest.fn(() => many('B', 5));
+      // The first file alone holds more than the limit: the second is never even turned into text.
+      expect(() => parseGstr2b([{ name: 'a.json', content: () => many('A', 4) }, { name: 'b.json', content: second }], 3)).toThrow(Gstr2bTooLargeError);
+      expect(() => parseGstr2b([{ name: 'a.json', content: many('A', 4) }], 3)).toThrow('more than 3 documents');
+      expect(second).not.toHaveBeenCalled();
+      // At the limit, across files, it reads them all.
+      expect(parseGstr2b([{ name: 'a.json', content: () => many('A', 2) }, { name: 'b.json', content: () => many('B', 1) }], 3).documents).toHaveLength(3);
     });
 
     it('compares numbers with case, spaces and punctuation ignored', () => {

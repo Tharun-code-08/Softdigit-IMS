@@ -10,7 +10,8 @@ export class QueueConfig {
     return {
       host: this.config.get<string>('REDIS_HOST', 'localhost'),
       port: this.config.get<number>('REDIS_PORT', 6379),
-      password: this.config.get<string>('REDIS_PASSWORD'),
+      username: this.config.get<string>('REDIS_USERNAME') || undefined,
+      password: this.config.get<string>('REDIS_PASSWORD') || undefined,
       db: this.config.get<number>('REDIS_DB', 0),
       maxRetriesPerRequest: null,
       enableReadyCheck: false,
