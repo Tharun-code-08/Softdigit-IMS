@@ -99,6 +99,8 @@ export class PlatformHealthService {
     const connection = {
       host: this.config.get<string>('REDIS_HOST') ?? process.env.REDIS_HOST ?? '127.0.0.1',
       port: Number(this.config.get<string>('REDIS_PORT') ?? process.env.REDIS_PORT ?? '6379'),
+      username: this.config.get<string>('REDIS_USERNAME') || process.env.REDIS_USERNAME || undefined,
+      password: this.config.get<string>('REDIS_PASSWORD') || process.env.REDIS_PASSWORD || undefined,
     };
 
     const stats: Record<string, { waiting: number; active: number; failed: number; delayed: number }> = {};

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { inflateRawSync } from 'node:zlib';
 import * as XLSX from 'xlsx';
 import { CsvParseError, parseCsv } from './csv-parser';
 
@@ -118,7 +119,7 @@ function startsWithAny(buffer: Buffer, signatures: Buffer[]) {
   return signatures.some((sig) => buffer.length >= sig.length && buffer.subarray(0, sig.length).equals(sig));
 }
 
-type ZipEntry = { name: string; uncompressedSize: number };
+type ZipEntry = { name: string; uncompressedSize: number; localHeaderOffset: number };
 
 /** Reads the zip central directory without inflating anything. */
 export function readZipDirectory(buffer: Buffer): ZipEntry[] {
@@ -148,8 +149,9 @@ export function readZipDirectory(buffer: Buffer): ZipEntry[] {
     const nameLength = buffer.readUInt16LE(p + 28);
     const extraLength = buffer.readUInt16LE(p + 30);
     const commentLength = buffer.readUInt16LE(p + 32);
+    const localHeaderOffset = buffer.readUInt32LE(p + 42);
     const name = buffer.subarray(p + 46, p + 46 + nameLength).toString('utf8');
-    entries.push({ name, uncompressedSize });
+    entries.push({ name, uncompressedSize, localHeaderOffset });
     p += 46 + nameLength + extraLength + commentLength;
   }
   return entries;
@@ -170,9 +172,49 @@ export function assertSafeXlsx(buffer: Buffer) {
   if (names.some((n) => n.includes('..') || n.startsWith('/'))) {
     throw new FileRejectedError('MALICIOUS_FILE', 'The workbook contains unsafe paths and was refused.');
   }
+  const budget = Math.min(MAX_INFLATED_BYTES, buffer.length * MAX_INFLATION_RATIO);
   const inflated = entries.reduce((sum, e) => sum + e.uncompressedSize, 0);
-  if (inflated > MAX_INFLATED_BYTES || inflated > buffer.length * MAX_INFLATION_RATIO) {
-    throw new FileRejectedError('MALICIOUS_FILE', 'The workbook expands to far more data than its size suggests and was refused.');
+  if (inflated > budget) throw zipBomb();
+  assertRealInflatedSize(buffer, entries, budget);
+}
+
+const zipBomb = () => new FileRejectedError('MALICIOUS_FILE', 'The workbook expands to far more data than its size suggests and was refused.');
+const damagedZip = () => new FileRejectedError('CORRUPT_FILE', 'The workbook is damaged (bad zip entry). Open and re-save it in Excel.');
+
+/**
+ * The sizes in the zip directory are written by whoever made the file. SheetJS ignores
+ * them: it inflates every entry from its local header until the compressed stream ends,
+ * in pure JS, so a crafted file can make it do far more work than the directory admits
+ * and stall the API for everyone. So each entry is inflated here first with native zlib,
+ * capped at what is left of the budget, and must come out exactly as large as declared.
+ */
+function assertRealInflatedSize(buffer: Buffer, entries: ZipEntry[], budget: number) {
+  let total = 0;
+  for (const entry of entries) {
+    const p = entry.localHeaderOffset;
+    if (p + 30 > buffer.length || buffer.readUInt32LE(p) !== 0x04034b50) throw damagedZip();
+    const method = buffer.readUInt16LE(p + 8);
+    const dataStart = p + 30 + buffer.readUInt16LE(p + 26) + buffer.readUInt16LE(p + 28);
+    if (dataStart > buffer.length) throw damagedZip();
+    if (method === 0) {
+      // Stored: copied as is, so bounded by the file itself.
+      total += entry.uncompressedSize;
+    } else if (method === 8) {
+      let size: number;
+      try {
+        size = inflateRawSync(buffer.subarray(dataStart), { maxOutputLength: Math.max(budget - total, 1) }).length;
+      } catch (err) {
+        if ((err as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE') throw zipBomb();
+        throw damagedZip();
+      }
+      if (size !== entry.uncompressedSize) {
+        throw new FileRejectedError('MALICIOUS_FILE', 'The workbook does not match its own zip directory and was refused. Open and re-save it in Excel.');
+      }
+      total += size;
+    } else {
+      throw new FileRejectedError('UNSUPPORTED_FILE_TYPE', 'The workbook uses an unsupported compression method. Open and re-save it in Excel.');
+    }
+    if (total > budget) throw zipBomb();
   }
 }
 

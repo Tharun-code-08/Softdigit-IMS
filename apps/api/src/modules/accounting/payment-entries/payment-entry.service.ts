@@ -325,10 +325,14 @@ export class PaymentEntryService {
   }
 
   /** Called by the approvals inbox (PaymentEntryApprovalHandler) inside the decision's transaction. */
-  async approveInTx(tx: Prisma.TransactionClient, companyId: string, entryId: string, approverId: string): Promise<void> {
+  async approveInTx(tx: Prisma.TransactionClient, companyId: string, entryId: string, approverId: string, approvalId: string): Promise<void> {
     const entry = await this.lockEntry(tx, companyId, entryId);
     if (entry.status !== PaymentEntryStatus.PENDING_APPROVAL) throw new ConflictException('The payment entry is no longer waiting for approval');
+    // Only the request raised when the entry was submitted decides it, never one made up to point at it.
+    if (entry.approvalId !== approvalId) throw new ConflictException('This approval request is not the one the payment entry is waiting on');
     if (entry.createdById === approverId) throw new BadRequestException('A payment entry must be approved by someone other than who made it');
+    // The approver must still hold accounting:approve when deciding, not only when chosen.
+    await assertCanApprove(tx, companyId, approverId, entry.createdById ?? '');
     const party = await this.party(tx, companyId, entry.paymentType, entry.partyId);
     const requested = checkAllocations(entry.paymentType, entry.amount, (entry.requestedAllocations as AllocationRequest[] | null) ?? []);
     try {
@@ -343,9 +347,9 @@ export class PaymentEntryService {
     if (moved.count !== 1) throw new ConflictException('The payment entry changed meanwhile; refresh and retry');
   }
 
-  async rejectInTx(tx: Prisma.TransactionClient, companyId: string, entryId: string, approverId: string, reason: string): Promise<void> {
+  async rejectInTx(tx: Prisma.TransactionClient, companyId: string, entryId: string, approverId: string, approvalId: string, reason: string): Promise<void> {
     const moved = await tx.paymentEntry.updateMany({
-      where: { id: entryId, companyId, status: PaymentEntryStatus.PENDING_APPROVAL },
+      where: { id: entryId, companyId, status: PaymentEntryStatus.PENDING_APPROVAL, approvalId },
       data: { status: PaymentEntryStatus.REJECTED, rejectionReason: reason, updatedById: approverId },
     });
     if (moved.count !== 1) throw new ConflictException('The payment entry is no longer waiting for approval');

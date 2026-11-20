@@ -42,12 +42,9 @@ export function requestContextMiddleware(onFinish?: RequestContextFinishHook) {
     // breadcrumbs) can reuse the same trace id. Otherwise drop it; we don't
     // synthesize a fake trace just to mirror back.
     const traceparent = parseTraceparent(req.headers['traceparent'] as string | undefined);
-    const forwardedFor = req.headers['x-forwarded-for'];
-    const ipAddress =
-      (typeof forwardedFor === 'string' ? forwardedFor.split(',')[0]?.trim() : undefined) ||
-      req.ip ||
-      req.socket.remoteAddress ||
-      null;
+    // req.ip honours 'trust proxy' (main.ts): the address the trusted proxy saw. The leftmost
+    // X-Forwarded-For entry is whatever the client chose to send, so it is never read directly.
+    const ipAddress = req.ip || req.socket.remoteAddress || null;
     const userAgent =
       typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null;
 

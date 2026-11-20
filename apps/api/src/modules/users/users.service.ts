@@ -24,7 +24,7 @@ import {
 import { MailService } from '../../common/mail/mail.service';
 import { type UserInviteEmailContent } from '../../common/mail/user-invite.template';
 import { buildUserInviteAcceptUrl } from '../../common/mail/portal-url';
-import { assertNotPlatformAdminEmail } from '../platform/platform-admin.util';
+import { assertNotPlatformAdminEmail, isPlatformAdminEmail, parsePlatformAdminEmailsFromConfig } from '../platform/platform-admin.util';
 import { assertUserInTenant, shopIdsForUser, userListWhere } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -482,6 +482,51 @@ export class UsersService {
     }
   }
 
+  /**
+   * Whether the account belongs to a company other than this one (any membership not
+   * removed). Memberships span companies and RLS hides the others, so this reads with
+   * system access.
+   */
+  private async belongsElsewhere(userId: string, companyId: string | null): Promise<boolean> {
+    const others = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.companyMembership.count({
+        where: {
+          userId,
+          status: { not: MembershipStatus.REMOVED },
+          ...(companyId ? { companyId: { not: companyId } } : {}),
+        },
+      }),
+    );
+    return others > 0;
+  }
+
+  /**
+   * Email and password belong to the person's account, which can span several companies,
+   * and platform admin status follows the email. A company may set them only on an account
+   * that is its alone, never move an account onto a reserved address, and only an
+   * administrator may set them for an Owner or Admin (Owners: only an Owner, above).
+   */
+  private async assertCanChangeCredentials(
+    actor: RequestUser,
+    target: { id: string; email: string; role: { name: RoleName } },
+    dto: UpdateUserDto,
+  ) {
+    const changesEmail = !!dto.email && dto.email.toLowerCase().trim() !== target.email.toLowerCase().trim();
+    if (!changesEmail && !dto.password) return;
+    if (changesEmail) assertNotPlatformAdminEmail(dto.email, this.config);
+    if (isPlatformAdminEmail(target.email, parsePlatformAdminEmailsFromConfig(this.config))) {
+      throw new ForbiddenException('This account is reserved; its email and password cannot be changed here.');
+    }
+    if ((target.role.name === RoleName.OWNER || target.role.name === RoleName.ADMIN) && !this.isOrgAdmin(actor)) {
+      throw new ForbiddenException('Only an administrator can change the email or password of an Owner or Admin');
+    }
+    if (await this.belongsElsewhere(target.id, actor.companyId)) {
+      throw new ForbiddenException(
+        'This person also belongs to another company, so only they can change their email or password (Forgot password on the sign-in page).',
+      );
+    }
+  }
+
   /** Refuses a change that would leave the company without an active Owner. */
   private async assertNotLastOwner(companyId: string | null, target: { id: string; role: { name: RoleName } }) {
     if (target.role.name !== RoleName.OWNER || !companyId) return;
@@ -501,6 +546,7 @@ export class UsersService {
   async update(actor: RequestUser, id: string, dto: UpdateUserDto) {
     const existing = await this.get(actor, id);
     this.assertCanManageTarget(actor, existing);
+    await this.assertCanChangeCredentials(actor, existing, dto);
 
     if (dto.shopId !== undefined) {
       this.assertCanManageShop(actor, dto.shopId);
@@ -531,6 +577,9 @@ export class UsersService {
     const passwordChangedAt = dto.password ? new Date() : undefined;
     const account = await this.prisma.user.findUniqueOrThrow({ where: { id }, select: { isActive: true } });
     const lastUsedHere = await this.lastUsedHere(id, actor.companyId);
+    // Re-enabling a switched-off account affects every company it belongs to: only when it is this company's alone.
+    const reenableAccount =
+      dto.isActive === true && !account.isActive && !(await this.belongsElsewhere(id, actor.companyId));
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const nextUser = await tx.user.update({
@@ -545,7 +594,7 @@ export class UsersService {
           roleId: actor.companyId ? undefined : resolvedRoleId,
           // Deactivating is per company (the membership, below); reactivating also re-enables
           // an account switched off before memberships existed.
-          isActive: actor.companyId ? (dto.isActive === true && !account.isActive ? true : undefined) : dto.isActive,
+          isActive: actor.companyId ? (reenableAccount ? true : undefined) : dto.isActive,
           failedLoginCount: dto.password ? 0 : undefined,
           lockedUntil: dto.password ? null : undefined,
         },

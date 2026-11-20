@@ -55,7 +55,7 @@ function seal(key: Buffer, plaintext: Buffer, additional: Buffer): string {
 function open(key: Buffer, sealed: string, additional: Buffer): Buffer {
   const [iv, tag, data] = sealed.split('.').map((p) => Buffer.from(p ?? '', 'base64url'));
   if (!iv?.length || !tag?.length || !data) throw new VaultUnavailableError('Stored secret is malformed');
-  const decipher = createDecipheriv('aes-256-gcm', key, iv);
+  const decipher = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
   decipher.setAAD(additional);
   decipher.setAuthTag(tag);
   try {

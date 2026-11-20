@@ -12,6 +12,7 @@ import { request } from 'undici';
 import { MailService } from '../../common/mail/mail.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthService, type LoginContext } from './auth.service';
+import { MfaService } from './mfa.service';
 import { CompletePasswordResetLinkDto } from './dto/complete-password-reset-link.dto';
 import { CompletePasswordResetOtpDto } from './dto/complete-password-reset-otp.dto';
 import { RequestPasswordResetDto } from './dto/request-password-reset.dto';
@@ -19,6 +20,7 @@ import { RequestPasswordResetDto } from './dto/request-password-reset.dto';
 const RESET_TTL_MINUTES = 10;
 const RESET_MAX_ATTEMPTS = 5;
 const RESET_REQUEST_COOLDOWN_SECONDS = 60;
+const RESET_MAX_REQUESTS_PER_HOUR = 5;
 
 @Injectable()
 export class PasswordResetService {
@@ -29,6 +31,7 @@ export class PasswordResetService {
     private readonly config: ConfigService,
     private readonly mail: MailService,
     private readonly auth: AuthService,
+    private readonly mfa: MfaService,
   ) {}
 
   private normalizeEmail(email: string) {
@@ -179,22 +182,18 @@ export class PasswordResetService {
     const method =
       dto.method === 'magic_link' ? PasswordResetMethod.MAGIC_LINK : PasswordResetMethod.OTP;
 
-    const recentPending = await this.prisma.passwordResetRequest.findFirst({
-      where: {
-        email,
-        method,
-        consumedAt: null,
-        expiresAt: { gt: new Date() },
-      },
-      orderBy: { createdAt: 'desc' },
+    // Cooldown and hourly cap per email, counting used-up codes too: a code burnt by
+    // wrong guesses must not buy an immediate fresh one (5 guesses per code otherwise).
+    const now = Date.now();
+    const lastRequest = await this.prisma.passwordResetRequest.findFirst({
+      where: { email, createdAt: { gt: new Date(now - this.requestCooldownMs()) } },
+      select: { id: true },
     });
-
-    if (
-      recentPending?.lastSentAt &&
-      Date.now() - recentPending.lastSentAt.getTime() < this.requestCooldownMs()
-    ) {
-      return this.genericRequestResponse(dto.method);
-    }
+    if (lastRequest) return this.genericRequestResponse(dto.method);
+    const lastHour = await this.prisma.passwordResetRequest.count({
+      where: { email, createdAt: { gt: new Date(now - 3_600_000) } },
+    });
+    if (lastHour >= RESET_MAX_REQUESTS_PER_HOUR) return this.genericRequestResponse(dto.method);
 
     const user = await this.prisma.user.findUnique({ where: { email } });
     if (!user || !user.isActive) {
@@ -296,7 +295,16 @@ export class PasswordResetService {
     }
 
     await this.applyPasswordReset(reset.userId, reset.email, reset.id, dto.newPassword);
-    return this.auth.issueSessionForUser(reset.userId, ctx);
+    return this.signInAfterReset(reset.user, ctx);
+  }
+
+  /**
+   * A reset proves control of the inbox, not the second factor: an account with an
+   * authenticator still has to pass it, so it gets the login challenge instead of a session.
+   */
+  private async signInAfterReset(user: { id: string; email: string; mfaEnabled: boolean }, ctx: LoginContext) {
+    if (user.mfaEnabled) return this.mfa.createLoginChallenge(user.id, user.email, ctx);
+    return this.auth.issueSessionForUser(user.id, ctx);
   }
 
   async completeOtp(dto: CompletePasswordResetOtpDto, ctx: LoginContext = {}) {
@@ -349,6 +357,6 @@ export class PasswordResetService {
     }
 
     await this.applyPasswordReset(reset.userId, reset.email, reset.id, dto.newPassword);
-    return this.auth.issueSessionForUser(reset.userId, ctx);
+    return this.signInAfterReset(reset.user, ctx);
   }
 }
