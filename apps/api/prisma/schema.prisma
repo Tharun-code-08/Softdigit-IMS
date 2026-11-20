@@ -8828,6 +8828,8 @@ model CompanyMembership {
   invitedById   String?          @map("invited_by_id") @db.Uuid
   joinedAt      DateTime         @default(now()) @map("joined_at") @db.Timestamptz(6)
   removedAt     DateTime?        @map("removed_at") @db.Timestamptz(6)
+  /// When the person last opened this company; their next sign-in opens the most recent.
+  lastUsedAt    DateTime?        @map("last_used_at") @db.Timestamptz(6)
   createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
   user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)

@@ -21,22 +21,37 @@ function person(shop: typeof shopA | null) {
   return { id: 'u1', name: 'P', email: 'p@example.com', avatarUrl: null, isActive: true, onboardingRequired: false, mfaEnabled: false, onboardingStage: 'DONE', securityReturnStage: null, passwordChangedAt: null, shopId: shop?.id ?? null, role: roleAdmin, shop };
 }
 
-function setup(opts: { user: ReturnType<typeof person>; memberships: Array<{ companyId: string; status: string; roleId: string; defaultShopId: string; joinedAt: Date }> }) {
-  let row = opts.user;
+type Member = { companyId: string; status: string; roleId: string; defaultShopId: string; joinedAt: Date; lastUsedAt?: Date | null };
+
+/** Most recently used ACTIVE membership first, then the earliest joined (as LAST_USED_FIRST orders them). */
+function lastUsed(rows: Member[]) {
+  return rows
+    .filter((m) => m.status === 'ACTIVE')
+    .sort((x, y) => (y.lastUsedAt?.getTime() ?? -Infinity) - (x.lastUsedAt?.getTime() ?? -Infinity) || x.joinedAt.getTime() - y.joinedAt.getTime())[0];
+}
+
+function setup(opts: { user: ReturnType<typeof person>; memberships: Member[] }) {
+  const row = opts.user;
   const prisma = {
     user: {
       findUnique: jest.fn(async () => row),
       findUniqueOrThrow: jest.fn(async () => row),
-      update: jest.fn(async ({ data }: { data: { shopId?: string; roleId?: string } }) => {
-        if (data.shopId) row = { ...row, shopId: data.shopId, shop: data.shopId === shopB.id ? shopB : shopA };
-        return row;
-      }),
+      update: jest.fn(async () => row),
     },
     companyMembership: {
       findMany: jest.fn(async ({ where }: { where: { status?: string } }) => opts.memberships.filter((m) => !where.status || m.status === where.status).map((m) => ({ ...m, company: { companyName: `Co ${m.companyId}` }, role: { name: m.companyId === 'B' ? 'SALES' : 'ADMIN' } }))),
       findUnique: jest.fn(async ({ where }: { where: { userId_companyId: { companyId: string } } }) => {
         const m = opts.memberships.find((x) => x.companyId === where.userId_companyId.companyId);
         return m ? { ...m, role: m.companyId === 'B' ? roleSales : roleAdmin, defaultShop: m.companyId === 'B' ? shopB : shopA } : null;
+      }),
+      findFirst: jest.fn(async () => {
+        const m = lastUsed(opts.memberships);
+        return m ? { companyId: m.companyId } : null;
+      }),
+      updateMany: jest.fn(async ({ where, data }: { where: { companyId: string }; data: { lastUsedAt: Date } }) => {
+        const m = opts.memberships.find((x) => x.companyId === where.companyId);
+        if (m) m.lastUsedAt = data.lastUsedAt;
+        return { count: m ? 1 : 0 };
       }),
     },
     session: {
@@ -56,22 +71,38 @@ function setup(opts: { user: ReturnType<typeof person>; memberships: Array<{ com
   return { service, prisma, jwt, audit };
 }
 
-const member = (companyId: string, status = 'ACTIVE', joined = 0) => ({ companyId, status, roleId: `role-${companyId}`, defaultShopId: companyId === 'B' ? shopB.id : shopA.id, joinedAt: new Date(joined) });
+const member = (companyId: string, status = 'ACTIVE', joined = 0, used: number | null = null): Member => ({ companyId, status, roleId: `role-${companyId}`, defaultShopId: companyId === 'B' ? shopB.id : shopA.id, joinedAt: new Date(joined), lastUsedAt: used === null ? null : new Date(used) });
+const markedUsed = (prisma: ReturnType<typeof setup>['prisma'], companyId: string) =>
+  expect(prisma.companyMembership.updateMany).toHaveBeenCalledWith({ where: { userId: 'u1', companyId }, data: { lastUsedAt: expect.any(Date) } });
 
 describe('Sign-in opens a workspace the person still belongs to', () => {
-  it('opens the last-used company while they are an active member there, listing every workspace', async () => {
-    const { service, jwt } = setup({ user: person(shopA), memberships: [member('A'), member('B', 'ACTIVE', 10)] });
+  it('opens the most recently used company, listing every workspace, and marks it used', async () => {
+    const { service, prisma, jwt } = setup({ user: person(shopA), memberships: [member('A', 'ACTIVE', 0, 50), member('B', 'ACTIVE', 10, 20)] });
     const result = await service.issueSessionForUser('u1');
-    expect(jwt.signAsync.mock.calls[0][0]).toEqual(expect.objectContaining({ cid: 'A' }));
+    expect(jwt.signAsync.mock.calls[0][0]).toEqual(expect.objectContaining({ cid: 'A', role: 'ADMIN' }));
     expect(result.user).toMatchObject({ companyId: 'A', role: 'ADMIN', workspaces: [{ companyId: 'A', active: true }, { companyId: 'B', active: false }] });
+    markedUsed(prisma, 'A');
   });
 
-  it('removed from the last-used company: opens the earliest remaining one and makes it last-used', async () => {
-    const { service, prisma, jwt } = setup({ user: person(shopA), memberships: [member('A', 'REMOVED'), member('B', 'ACTIVE', 10)] });
+  it('the one used last wins over the one joined first', async () => {
+    const { service, jwt } = setup({ user: person(shopA), memberships: [member('A', 'ACTIVE', 0, 20), member('B', 'ACTIVE', 10, 50)] });
     const result = await service.issueSessionForUser('u1');
-    expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { shopId: shopB.id, roleId: 'role-B' } });
+    expect(jwt.signAsync.mock.calls[0][0]).toEqual(expect.objectContaining({ cid: 'B', role: 'SALES' }));
+    expect(result.user).toMatchObject({ companyId: 'B', role: 'SALES', shopId: shopB.id });
+  });
+
+  it('none used yet: opens the earliest joined', async () => {
+    const { service, prisma } = setup({ user: person(shopA), memberships: [member('A'), member('B', 'ACTIVE', 10)] });
+    await expect(service.issueSessionForUser('u1')).resolves.toMatchObject({ user: { companyId: 'A' } });
+    markedUsed(prisma, 'A');
+  });
+
+  it('removed from the last-used company: opens the next one; the account row is never written', async () => {
+    const { service, prisma, jwt } = setup({ user: person(shopA), memberships: [member('A', 'REMOVED', 0, 99), member('B', 'ACTIVE', 10)] });
+    const result = await service.issueSessionForUser('u1');
     expect(jwt.signAsync.mock.calls[0][0]).toEqual(expect.objectContaining({ cid: 'B' }));
     expect(result.user).toMatchObject({ companyId: 'B', role: 'SALES', shopId: shopB.id, workspaces: [{ companyId: 'B', active: true }] });
+    expect(prisma.user.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ shopId: expect.anything() }) }));
   });
 
   it('a member of no workspace any more is told so, with no session', async () => {
@@ -91,7 +122,8 @@ describe('Switching workspace', () => {
     const rotate = jest.spyOn(service, 'refreshFromToken').mockResolvedValue({ accessToken: 'new' } as never);
     await expect(service.switchWorkspace('refresh-token', actor, 'B')).resolves.toEqual({ accessToken: 'new' });
     expect(prisma.session.updateMany).toHaveBeenCalledWith({ where: { id: 's1', userId: 'u1', revokedAt: null }, data: { activeCompanyId: 'B' } });
-    expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { shopId: shopB.id, roleId: 'role-B' } });
+    markedUsed(prisma, 'B');
+    expect(prisma.user.update).not.toHaveBeenCalled();
     expect(audit.log.mock.calls.map((c) => c[0].companyId)).toEqual(['A', 'B']);
     expect(rotate).toHaveBeenCalledWith('refresh-token', {});
   });
@@ -127,17 +159,12 @@ describe("The apps' company code chooses the workspace (multi-workspace 4e)", ()
   ];
   beforeEach(() => (bcrypt.compare as jest.Mock).mockResolvedValue(true));
 
-  it("B's code (any case) makes B the last-used workspace, so the session opens B", async () => {
-    const { service, prisma } = setup({ user: { ...person(shopA), failedLoginCount: 0, lockedUntil: null, passwordHash: 'h' } as never, memberships: both });
-    const user = await service.validateCredentials({ email: 'p@example.com', password: 'Long-enough-1', companyCode: 'bco' });
-    expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { shopId: 'shop-b', roleId: 'role-sales' } });
-    expect(user.shop?.companyId).toBe('B');
-  });
-
-  it('the code of the current workspace changes nothing', async () => {
-    const { service, prisma } = setup({ user: { ...person(shopA), failedLoginCount: 0, lockedUntil: null, passwordHash: 'h' } as never, memberships: both });
-    await service.validateCredentials({ email: 'p@example.com', password: 'Long-enough-1', companyCode: 'ACO' });
+  it("B's code (any case) makes B the last-used workspace, so the session that follows opens B", async () => {
+    const { service, prisma } = setup({ user: { ...person(shopA), failedLoginCount: 0, lockedUntil: null, passwordHash: 'h' } as never, memberships: both.map((m) => ({ ...m })) });
+    await service.validateCredentials({ email: 'p@example.com', password: 'Long-enough-1', companyCode: 'bco' });
+    markedUsed(prisma, 'B');
     expect(prisma.user.update).not.toHaveBeenCalled();
+    await expect(service.issueSessionForUser('u1')).resolves.toMatchObject({ user: { companyId: 'B', role: 'SALES' } });
   });
 
   it('an unknown code, or one where the person is suspended, gets the generic refusal', async () => {

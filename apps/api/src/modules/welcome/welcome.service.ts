@@ -1,7 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { uniqueCompanyCode } from '../../common/company/company-code';
 import { ConfigService } from '@nestjs/config';
-import { OnboardingStage, Prisma, RoleName, SignupPurpose, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { MembershipStatus, OnboardingStage, Prisma, RoleName, SignupPurpose, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { LAST_USED_FIRST } from '../../common/auth/company-members';
 import { randomBytes, randomUUID } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
@@ -38,10 +39,19 @@ export class WelcomeService {
 
   private system<T>(fn: () => Promise<T>) { return TenantContext.runWithSystemAccess(fn); }
 
+  /**
+   * The person, with the workspace they already have, if any: their most recently used
+   * active membership (a placeholder left by the old paid flow, or a company they joined).
+   */
   private async loadUser(userId: string, tx: Tx | PrismaService = this.prisma) {
-    const user = await tx.user.findUnique({ where: { id: userId }, include: { role: true, shop: { include: { company: true } } } });
+    const user = await tx.user.findUnique({ where: { id: userId }, include: { role: true } });
     if (!user?.isActive || user.deletedAt) throw new ForbiddenException('Account unavailable.');
-    return user;
+    const membership = await tx.companyMembership.findFirst({
+      where: { userId, status: MembershipStatus.ACTIVE },
+      orderBy: LAST_USED_FIRST,
+      include: { company: true, role: true },
+    });
+    return { ...user, workspace: membership ? { company: membership.company, role: membership.role } : null };
   }
 
   /** Only the person creating the workspace chooses its plan; the survey never decides this. */
@@ -82,7 +92,7 @@ export class WelcomeService {
         this.openCheckout(user.id),
         this.prisma.signupIntent.findFirst({ where: { userId: user.id, purpose: SignupPurpose.SIGNUP, amountPaise: 0 }, orderBy: { createdAt: 'desc' }, select: { plan: true, billingCycle: true } }),
       ]);
-      const hadTrial = Boolean(claim || user.shop?.company?.trialStartsAt || user.shop?.company?.paidActivatedAt);
+      const hadTrial = Boolean(claim || user.workspace?.company.trialStartsAt || user.workspace?.company.paidActivatedAt);
       return {
         stage: user.onboardingStage,
         firstName: user.name.split(/\s+/)[0] || user.name,
@@ -117,7 +127,7 @@ export class WelcomeService {
       this.assertStage(user, OnboardingStage.PROFILE, OnboardingStage.PLAN);
       // Friendly early answer; the unique indexes on trial_claims are the real guard.
       const used = await this.prisma.trialClaim.findFirst({ where: { OR: [{ userId: user.id }, { phoneE164: phone }] } });
-      if (used || user.shop?.company?.trialStartsAt) throw new ConflictException(used?.userId === user.id || !used ? 'You have already used your free trial. Choose Pro or Plus to continue.' : 'This phone number has already been used for a free trial.');
+      if (used || user.workspace?.company.trialStartsAt) throw new ConflictException(used?.userId === user.id || !used ? 'You have already used your free trial. Choose Pro or Plus to continue.' : 'This phone number has already been used for a free trial.');
       const sent = await this.otp.sendVerification(user.id, phone, 'TRIAL');
       return { phoneMasked: maskPhone(phone), expiresAt: sent.expiresAt.toISOString(), testMode: this.otp.isTestMode() };
     });
@@ -165,19 +175,19 @@ export class WelcomeService {
    * Settings. A placeholder left by the old paid flow (suspended, never activated) is reused.
    */
   private async ensureWorkspace(tx: Tx, user: Awaited<ReturnType<WelcomeService['loadUser']>>, subscription: Record<string, unknown>) {
-    const existing = user.shop?.company;
+    const existing = user.workspace?.company;
     if (existing) {
       // Only the person's own placeholder workspace is reused: one they OWN, that never had a
       // plan. A company they merely joined is never touched by their sign-up.
-      const own = await tx.companyMembership.findUnique({ where: { userId_companyId: { userId: user.id, companyId: existing.id } }, include: { role: true } });
-      if (own?.status !== 'ACTIVE' || own.role.name !== RoleName.OWNER) throw new ConflictException('You already work in a workspace. Ask its owner about plans.');
+      if (user.workspace?.role.name !== RoleName.OWNER) throw new ConflictException('You already work in a workspace. Ask its owner about plans.');
       if (existing.paidActivatedAt || existing.trialStartsAt) throw new ConflictException('This workspace already has a plan.');
       return tx.company.update({ where: { id: existing.id }, data: subscription as Prisma.CompanyUpdateInput });
     }
     const name = `${user.name.split(/\s+/)[0] || 'My'}'s Workspace`.slice(0, 100);
     const company = await tx.company.create({ data: { companyCode: await uniqueCompanyCode(tx, user.name.split(/\s+/)[0] ?? ''), companyName: name, isActive: true, ...(subscription as object) } as Prisma.CompanyUncheckedCreateInput });
     const shop = await tx.shop.create({ data: { companyId: company.id, shopNumber: `HQ-${randomUUID()}`, shopName: 'Head Office', address: '', contactPerson: user.name, mobile: '', email: user.email } });
-    await tx.user.update({ where: { id: user.id }, data: { shopId: shop.id } });
+    // The creator owns it, and it is the workspace their sessions open.
+    await tx.companyMembership.create({ data: { userId: user.id, companyId: company.id, roleId: user.roleId, defaultShopId: shop.id, lastUsedAt: new Date() } });
     return company;
   }
 
@@ -204,7 +214,7 @@ export class WelcomeService {
       const open = await this.openCheckout(user.id, tx);
       if (open && open.plan === plan && open.billingCycle === billingCycle) return open.id;
       if (open) await tx.signupIntent.updateMany({ where: { id: open.id, status: { in: [...OPEN_CHECKOUT] } }, data: { status: 'CANCELLED' } });
-      const company = user.shop?.company ?? await this.ensureWorkspace(tx, user, {
+      const company = user.workspace?.company ?? await this.ensureWorkspace(tx, user, {
         // Suspended until payment is verified server-side (the trial-eligibility backfill
         // treats this exact shape as "never had a trial").
         subscriptionPlan: SubscriptionPlan.TRIAL, subscriptionStatus: SubscriptionStatus.SUSPENDED, trialEndsAt: new Date(0),

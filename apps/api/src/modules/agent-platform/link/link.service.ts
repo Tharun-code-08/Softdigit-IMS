@@ -428,7 +428,7 @@ export class LinkService {
 
     const user = await this.prisma.user.findUnique({
       where: { id: link.userId },
-      include: { role: true, shop: { select: { companyId: true } } },
+      include: { role: true },
     });
     if (!user || !user.isActive || user.deletedAt) return null;
 

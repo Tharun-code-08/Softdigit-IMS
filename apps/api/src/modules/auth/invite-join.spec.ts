@@ -14,6 +14,7 @@ describe('Existing accounts join by invitation (multi-workspace 4d)', () => {
         findUnique: jest.fn().mockResolvedValue(membership),
         upsert: jest.fn(),
         findUniqueOrThrow: jest.fn().mockResolvedValue({ roleId: 'role-sales', defaultShopId: 'shop-b' }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       user: { findUniqueOrThrow: jest.fn().mockResolvedValue({ onboardingStage: stage }), update: jest.fn(), create: jest.fn() },
       oAuthAccount: { create: jest.fn() },
@@ -34,7 +35,8 @@ describe('Existing accounts join by invitation (multi-workspace 4d)', () => {
     await expect(service.acceptWithGoogle('inv-1', identity, 'u1')).resolves.toBe('u1');
     expect(subscriptions.assertUserLimit).toHaveBeenCalledWith('B', tx);
     expect(tx.companyMembership.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ userId: 'u1', companyId: 'B', roleId: 'role-sales', defaultShopId: 'shop-b' }) }));
-    expect(tx.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { shopId: 'shop-b', roleId: 'role-sales' } });
+    expect(tx.companyMembership.updateMany).toHaveBeenCalledWith({ where: { userId: 'u1', companyId: 'B' }, data: { lastUsedAt: expect.any(Date) } });
+    expect(tx.user.update).not.toHaveBeenCalled();
     expect(tx.user.create).not.toHaveBeenCalled();
   });
 
@@ -55,7 +57,7 @@ describe('Existing accounts join by invitation (multi-workspace 4d)', () => {
   it('someone who had not finished their own sign-up is done once they join', async () => {
     const { service, tx } = setup(null, 'PLAN');
     await service.acceptWithGoogle('inv-1', identity, 'u1');
-    expect(tx.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { shopId: 'shop-b', roleId: 'role-sales', onboardingStage: 'DONE' } });
+    expect(tx.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { onboardingStage: 'DONE' } });
   });
 
   it('signed in: joins with the invitation sent to their own email and returns the company', async () => {
