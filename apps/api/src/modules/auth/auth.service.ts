@@ -398,6 +398,29 @@ export class AuthService {
       throw new UnauthorizedException(generic);
     }
 
+    // A company code (the apps send one) chooses which workspace this sign-in opens. It
+    // must be one the person is an active member of; anything else gets the same generic
+    // refusal as a wrong password, so the code cannot be used to probe memberships.
+    if (dto.companyCode) {
+      const membership = await TenantContext.runWithSystemAccess(async () => {
+        const company = await this.prisma.company.findFirst({ where: { companyCode: { equals: dto.companyCode, mode: 'insensitive' } }, select: { id: true } });
+        if (!company) return null;
+        return this.prisma.companyMembership.findUnique({ where: { userId_companyId: { userId: user.id, companyId: company.id } } });
+      });
+      if (!membership || membership.status !== MembershipStatus.ACTIVE) {
+        this.logger.log(JSON.stringify({ requestId: ctx.requestId, event: 'LOGIN_FAILED', reason: 'NOT_A_MEMBER_OF_COMPANY_CODE', userId: user.id }));
+        throw new UnauthorizedException(generic);
+      }
+      // It becomes the last-used workspace, so the session that follows (now, or after
+      // the MFA step) opens it.
+      if (user.shop?.companyId !== membership.companyId) {
+        await TenantContext.runWithSystemAccess(() =>
+          this.prisma.user.update({ where: { id: user.id }, data: { shopId: membership.defaultShopId, roleId: membership.roleId } }),
+        );
+        Object.assign(user, await this.prisma.user.findUniqueOrThrow({ where: { id: user.id }, include: { role: true, shop: true } }));
+      }
+    }
+
     // Reset lockout state on success.
     if (user.failedLoginCount > 0 || user.lockedUntil) {
       await this.prisma.user.update({

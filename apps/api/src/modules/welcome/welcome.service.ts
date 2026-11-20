@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { uniqueCompanyCode } from '../../common/company/company-code';
 import { ConfigService } from '@nestjs/config';
 import { OnboardingStage, Prisma, RoleName, SignupPurpose, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import { randomBytes, randomUUID } from 'crypto';
@@ -174,7 +175,7 @@ export class WelcomeService {
       return tx.company.update({ where: { id: existing.id }, data: subscription as Prisma.CompanyUpdateInput });
     }
     const name = `${user.name.split(/\s+/)[0] || 'My'}'s Workspace`.slice(0, 100);
-    const company = await tx.company.create({ data: { companyCode: `WS-${randomUUID()}`, companyName: name, isActive: true, ...(subscription as object) } as Prisma.CompanyUncheckedCreateInput });
+    const company = await tx.company.create({ data: { companyCode: await uniqueCompanyCode(tx, user.name.split(/\s+/)[0] ?? ''), companyName: name, isActive: true, ...(subscription as object) } as Prisma.CompanyUncheckedCreateInput });
     const shop = await tx.shop.create({ data: { companyId: company.id, shopNumber: `HQ-${randomUUID()}`, shopName: 'Head Office', address: '', contactPerson: user.name, mobile: '', email: user.email } });
     await tx.user.update({ where: { id: user.id }, data: { shopId: shop.id } });
     return company;
