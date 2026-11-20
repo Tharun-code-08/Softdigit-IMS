@@ -13,7 +13,10 @@ import {
   useCreateItemTaxTemplate,
   useCreateRegistration,
   useCreateRule,
+  useCreateGstLut,
+  useDeleteGstLut,
   useDeleteHsn,
+  useGstLuts,
   useDeleteRule,
   useGstOverview,
   useImportHsn,
@@ -65,6 +68,7 @@ export function GstSetupPage() {
       ) : (
         <>
           <Registrations data={data} canEdit={canEdit} />
+          <LettersOfUndertaking data={data} canEdit={canEdit} />
           <section className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4" aria-label="E-invoicing">
             <div className="min-w-0 flex-1">
               <h2 className="font-semibold">E-invoicing</h2>
@@ -202,6 +206,112 @@ function Registrations({ data, canEdit }: { data: GstOverview; canEdit: boolean 
           ))}
         </tbody>
       </table>
+    </section>
+  );
+}
+
+/** The Indian financial year a date falls in ("2026-27"). */
+function financialYearOf(iso: string): string {
+  const [y, m] = iso.split('-').map(Number);
+  const start = m >= 4 ? y : y - 1;
+  return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
+}
+
+/**
+ * Letters of undertaking (form GST RFD-11, slice 9.3), one per GSTIN and financial year: exports and supplies to SEZs
+ * made under one carry no IGST. One an invoice was made under stays.
+ */
+function LettersOfUndertaking({ data, canEdit }: { data: GstOverview; canEdit: boolean }) {
+  const { data: luts = [] } = useGstLuts();
+  const create = useCreateGstLut();
+  const remove = useDeleteGstLut();
+  const gstins = [...new Set([...data.registrations.map((r) => r.gstin), ...data.shops.filter((s) => !s.gstRegistrationId && s.taxId).map((s) => s.taxId!.toUpperCase())])].sort();
+  const [gstin, setGstin] = useState('');
+  const [year, setYear] = useState(() => financialYearOf(new Date().toISOString().slice(0, 10)));
+  const [arn, setArn] = useState('');
+  const chosenGstin = gstin || gstins[0] || '';
+  const onAdd = () =>
+    create.mutate(
+      { gstin: chosenGstin, financialYear: year.trim(), referenceNumber: arn.trim() },
+      {
+        onSuccess: () => {
+          toast.success(`Letter of undertaking for ${year.trim()} recorded`);
+          setArn('');
+        },
+        onError: fail('Could not record the letter of undertaking'),
+      },
+    );
+  return (
+    <section className={section} aria-labelledby="gst-luts-heading">
+      <div>
+        <h2 id="gst-luts-heading" className="font-semibold">
+          Letters of undertaking (LUT)
+        </h2>
+        <p className="text-sm text-muted-foreground">Exports and supplies to SEZs under a GSTIN&apos;s LUT for the year carry no IGST. File it on the GST portal (form RFD-11), then record its ARN here.</p>
+      </div>
+      {luts.length ? (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[36rem] text-sm" data-testid="gst-luts">
+            <thead className="border-b border-border text-left text-xs text-muted-foreground">
+              <tr>
+                <th className={th}>GSTIN</th>
+                <th className={th}>Financial year</th>
+                <th className={th}>ARN</th>
+                <th className={th}>Valid</th>
+                <th className={th}>Invoices</th>
+                <th className="py-2" />
+              </tr>
+            </thead>
+            <tbody>
+              {luts.map((l) => (
+                <tr key={l.id} className="border-b border-border/60 last:border-0">
+                  <td className={cn(td, 'font-mono text-xs')}>{l.gstin}</td>
+                  <td className={td}>{l.financialYear}</td>
+                  <td className={cn(td, 'font-mono text-xs')}>{l.referenceNumber}</td>
+                  <td className={td}>
+                    {l.validFrom} to {l.validTo}
+                  </td>
+                  <td className={cn(td, 'tabular-nums')}>{l.invoices}</td>
+                  <td className="py-1.5 text-right">
+                    {canEdit && !l.invoices ? (
+                      <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(l.id, { onSuccess: () => toast.success('Removed'), onError: fail('Could not remove it') })}>
+                        Remove
+                      </Button>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">None recorded.</p>
+      )}
+      {canEdit && gstins.length ? (
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="space-y-1 text-sm">
+            <span className={caption}>GSTIN</span>
+            <select aria-label="LUT GSTIN" className={selectClass} value={chosenGstin} onChange={(e) => setGstin(e.target.value)}>
+              {gstins.map((g) => (
+                <option key={g} value={g}>
+                  {g}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1 text-sm">
+            <span className={caption}>Financial year</span>
+            <Input aria-label="LUT financial year" className="w-28" value={year} onChange={(e) => setYear(e.target.value)} placeholder="2026-27" />
+          </label>
+          <label className="space-y-1 text-sm">
+            <span className={caption}>ARN</span>
+            <Input aria-label="LUT ARN" className="w-56" value={arn} onChange={(e) => setArn(e.target.value.toUpperCase())} placeholder="As the portal gave it" />
+          </label>
+          <Button onClick={onAdd} disabled={!chosenGstin || !arn.trim() || create.isPending}>
+            Record LUT
+          </Button>
+        </div>
+      ) : null}
     </section>
   );
 }

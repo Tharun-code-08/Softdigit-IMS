@@ -285,6 +285,10 @@ export class GstRegistersService {
               totalIgst: true,
               totalCess: true,
               customer,
+              invoiceType: true,
+              exportPortCode: true,
+              shippingBillNumber: true,
+              shippingBillDate: true,
               againstInvoice: { select: { invoiceNumber: true, totalValue: true } },
               items: { orderBy: { lineNo: 'asc' }, select: lineSelect },
               salesOrder: {
@@ -307,7 +311,7 @@ export class GstRegistersService {
               igstAmount: true,
               cessAmount: true,
               customer,
-              invoice: { select: { invoiceNumber: true, placeOfSupply: true, totalValue: true } },
+              invoice: { select: { invoiceNumber: true, placeOfSupply: true, totalValue: true, invoiceType: true } },
               items: { orderBy: { lineNo: 'asc' }, select: lineSelect },
               return: {
                 select: {
@@ -354,6 +358,8 @@ export class GstRegistersService {
           reverseCharge: false,
           sign: 1 as const,
           lines,
+          invoiceType: inv.invoiceType,
+          exportDetails: { portCode: inv.exportPortCode, shippingBillNumber: inv.shippingBillNumber, shippingBillDate: inv.shippingBillDate ? iso(inv.shippingBillDate) : null },
         };
       }),
       ...credits.map((cn) => {
@@ -381,6 +387,7 @@ export class GstRegistersService {
           reverseCharge: false,
           sign: -1 as const,
           lines,
+          invoiceType: cn.invoice?.invoiceType,
         };
       }),
     ].sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));

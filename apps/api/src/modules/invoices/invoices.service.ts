@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, CreditNoteStatus, DeferredKind, DocumentEmailTrigger, EinvoiceDocumentType, EwayBillStatus, GlPartyType, GstSupplyType, InvoiceKind, InvoiceStatus, PaymentAllocationDocType, Prisma, SalesOrderStatus } from '@prisma/client';
+import { AuditAction, CreditNoteStatus, DeferredKind, DocumentEmailTrigger, EinvoiceDocumentType, EwayBillStatus, GlPartyType, GstInvoiceType, GstSupplyType, InvoiceKind, InvoiceStatus, PaymentAllocationDocType, Prisma, SalesOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
@@ -13,7 +13,7 @@ import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { tryGetIdempotentResult, trySetIdempotentResult } from '../../common/utils/idempotency';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
-import { CreateInvoiceDto } from './dto/create-invoice.dto';
+import { CreateInvoiceDto, type ExportDetailsDto } from './dto/create-invoice.dto';
 import { VoidInvoiceDto } from './dto/void-invoice.dto';
 import { SubscriptionService } from '../billing/subscription.service';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
@@ -30,6 +30,9 @@ import { EINVOICE_SUMMARY_SELECT, EinvoiceRequestService, einvoiceStatuses } fro
 import { invoiceGst, invoiceLines } from '../accounting/posting/sales-lines';
 import { documentTaxTemplate, templateAccounts } from '../accounting/tax/document-tax';
 import { formatPlaceOfSupply } from '../../common/utils/gst-states';
+import { exportDetails, type ExportDetails, INVOICE_TYPE_LABEL, isExport, underLut } from '../../common/utils/gst-invoice-type';
+import { isValidGstin } from '../../common/utils/gstin';
+import { lutFor } from '../accounting/tax/gst-luts.service';
 import { parsePlaceOfSupply, placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { buildInvoiceLines, linesFromSalesOrder, totalsOf, type InvoiceLineRow, type InvoiceTotals } from './invoice-lines';
 
@@ -174,7 +177,7 @@ export class InvoicesService {
 
     const customer = await this.prisma.customer.findUnique({
       where: { id: dto.customerId },
-      select: { shopId: true, taxId: true },
+      select: { shopId: true, taxId: true, customerName: true },
     });
     if (!customer || customer.shopId !== shopId) {
       throw new BadRequestException('Customer must belong to the selected shop');
@@ -186,12 +189,15 @@ export class InvoicesService {
     // Where it is supplied: as given, else (below) from the customer. A debit note is supplied where its invoice was.
     let givenPlace = parsePlaceOfSupply(dto.placeOfSupply);
     let overTheCounter = false;
+    // An export, SEZ supply or deemed export (slice 9.3); a debit note is of its invoice's kind.
+    let invoiceType = dto.invoiceType ?? GstInvoiceType.REGULAR;
+    let originalCountry: string | null = null;
     // A debit note charges more on an earlier invoice of the same customer and shop, with its own lines.
     const debitNote = dto.kind === InvoiceKind.DEBIT_NOTE;
     if (debitNote) {
       if (!dto.againstInvoiceId) throw new BadRequestException('A debit note names the invoice it charges on');
       if (!dto.items?.length || dto.salesOrderId) throw new BadRequestException('A debit note needs its own lines (not a sales order)');
-      const original = await this.prisma.invoiceHeader.findUnique({ where: { id: dto.againstInvoiceId }, select: { customerId: true, shopId: true, status: true, kind: true, placeOfSupply: true } });
+      const original = await this.prisma.invoiceHeader.findUnique({ where: { id: dto.againstInvoiceId }, select: { customerId: true, shopId: true, status: true, kind: true, placeOfSupply: true, invoiceType: true, exportCountry: true } });
       if (!original || original.customerId !== dto.customerId || original.shopId !== shopId) {
         throw new BadRequestException("The debit note's invoice must be the same customer's, in the same shop");
       }
@@ -205,6 +211,11 @@ export class InvoicesService {
       // An invoice from before places of supply were kept was taxed by GSTINs alone: the over-the-counter rule.
       overTheCounter = !givenPlace && !original.placeOfSupply;
       givenPlace = givenPlace ?? original.placeOfSupply;
+      if (dto.invoiceType && dto.invoiceType !== original.invoiceType) {
+        throw new BadRequestException(`A debit note is of its invoice's kind (${INVOICE_TYPE_LABEL[original.invoiceType].toLowerCase()})`);
+      }
+      invoiceType = original.invoiceType;
+      originalCountry = original.exportCountry;
     } else if (dto.againstInvoiceId) {
       throw new BadRequestException('Only a debit note names an earlier invoice');
     }
@@ -218,6 +229,27 @@ export class InvoicesService {
     // Numbering then takes the moment itself.
     const now = new Date();
     const invoiceDate = dto.invoiceDate ? new Date(dto.invoiceDate) : await shopToday(this.prisma, shopId, now);
+
+    // Exports, SEZ supplies and deemed exports (slice 9.3) have their own lines and the right kind of customer: an export
+    // is to a buyer abroad (no GSTIN here), the others to a registered one; only an export has export details.
+    let exportFields: ExportDetails = { exportCountry: null, exportPortCode: null, shippingBillNumber: null, shippingBillDate: null };
+    if (invoiceType !== GstInvoiceType.REGULAR) {
+      if (!dto.items?.length || dto.salesOrderId) {
+        throw new BadRequestException(`An invoice for ${INVOICE_TYPE_LABEL[invoiceType].toLowerCase()} is made with its own lines, not from a sales order or a total`);
+      }
+      const registered = isValidGstin(customer.taxId?.trim().toUpperCase());
+      if (isExport(invoiceType) && registered) {
+        throw new BadRequestException(`${customer.customerName} has a GSTIN in India: an export is to a buyer abroad (a supply to an SEZ or a deemed export is to a registered buyer)`);
+      }
+      if (!isExport(invoiceType) && !registered) throw new BadRequestException(`${INVOICE_TYPE_LABEL[invoiceType]} needs the customer's GSTIN`);
+      if (isExport(invoiceType) && dto.placeOfSupply) throw new BadRequestException("An export's place of supply is outside India (96); leave it out");
+    }
+    if (isExport(invoiceType)) {
+      exportFields = exportDetails({ ...dto, exportCountry: dto.exportCountry ?? originalCountry }, invoiceDate);
+      if (!exportFields.exportCountry) throw new BadRequestException('An export names its country of destination');
+    } else if (dto.exportCountry || dto.exportPortCode || dto.shippingBillNumber || dto.shippingBillDate) {
+      throw new BadRequestException('Only an export has a country of destination, a port and a shipping bill');
+    }
 
     const idempotencyScope = user.companyId
       ? `company:${user.companyId}`
@@ -258,6 +290,7 @@ export class InvoicesService {
           items: dto.items,
           placeOfSupply: givenPlace,
           overTheCounter,
+          invoiceType,
         }));
       }
       if (dto.salesOrderId) {
@@ -367,6 +400,8 @@ export class InvoicesService {
         ({ supplyType, placeOfSupply } = await this.supplyOf(tx, shopId, dto.customerId, givenPlace, overTheCounter));
       }
       const tax = await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, partyStateCode: placeOfSupply, supply: supplyType });
+      // Zero-rated without IGST: under the shop's GSTIN's letter of undertaking for the date.
+      const lut = underLut(invoiceType) ? await lutFor(tx, shopId, invoiceDate) : null;
       const header = await tx.invoiceHeader.create({
         data: {
           customFields: customFieldsInput(dto.customFields),
@@ -386,6 +421,9 @@ export class InvoicesService {
           remarks: dto.remarks ?? null,
           taxTemplateId: tax.templateId,
           placeOfSupply,
+          invoiceType,
+          lutId: lut?.id ?? null,
+          ...exportFields,
           createdById: user.id,
         },
         select: { id: true },
@@ -598,6 +636,49 @@ export class InvoicesService {
     });
   }
 
+  /**
+   * An export's port and shipping bill (or country), added or corrected once customs give them (slice 9.3). They are
+   * what GSTR-1 table 6A reports; nothing in the books changes. Fields left out stay as they are; an empty one clears.
+   */
+  async updateExportDetails(user: RequestUser, id: string, dto: ExportDetailsDto) {
+    // Read and written under the invoice's row lock: two edits at once each keep the other's change.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM invoice_header WHERE id = ${id}::uuid FOR UPDATE`;
+      await this.writeExportDetails(tx, user, id, dto);
+    });
+    return this.get(user, id);
+  }
+
+  private async writeExportDetails(tx: Prisma.TransactionClient, user: RequestUser, id: string, dto: ExportDetailsDto) {
+    const invoice = await tx.invoiceHeader.findUnique({
+      where: { id },
+      select: { id: true, shopId: true, invoiceNumber: true, invoiceDate: true, status: true, invoiceType: true, exportCountry: true, exportPortCode: true, shippingBillNumber: true, shippingBillDate: true },
+    });
+    if (!invoice) throw new NotFoundException('Invoice not found');
+    assertShopScope(user, invoice.shopId);
+    if (!isExport(invoice.invoiceType)) throw new BadRequestException(`${invoice.invoiceNumber} is not an export`);
+    if (invoice.status === InvoiceStatus.VOID || invoice.status === InvoiceStatus.DRAFT) throw new BadRequestException(`${invoice.invoiceNumber} is ${invoice.status.toLowerCase()}`);
+    const pick = (given: string | undefined, current: string | null) => (given === undefined ? current : given);
+    const next = exportDetails(
+      {
+        exportCountry: pick(dto.exportCountry, invoice.exportCountry),
+        exportPortCode: pick(dto.exportPortCode, invoice.exportPortCode),
+        shippingBillNumber: pick(dto.shippingBillNumber, invoice.shippingBillNumber),
+        shippingBillDate: pick(dto.shippingBillDate, invoice.shippingBillDate ? invoice.shippingBillDate.toISOString().slice(0, 10) : null),
+      },
+      invoice.invoiceDate,
+    );
+    if (!next.exportCountry) throw new BadRequestException('An export names its country of destination');
+    await tx.invoiceHeader.update({ where: { id }, data: { ...next, updatedById: user.id } });
+    await this.audit.logTenant(user, {
+      action: AuditAction.UPDATE,
+      entityType: 'INVOICE_EXPORT_DETAILS',
+      entityId: id,
+      oldValues: { exportCountry: invoice.exportCountry, exportPortCode: invoice.exportPortCode, shippingBillNumber: invoice.shippingBillNumber, shippingBillDate: invoice.shippingBillDate?.toISOString().slice(0, 10) ?? null },
+      newValues: { ...next, shippingBillDate: next.shippingBillDate?.toISOString().slice(0, 10) ?? null },
+    }, tx);
+  }
+
   async get(user: RequestUser, id: string) {
     const invoice = await this.prisma.invoiceHeader.findUnique({
       where: { id },
@@ -611,6 +692,7 @@ export class InvoicesService {
         ewayBills: { select: { id: true, ewayBillNumber: true, status: true, validUpto: true }, orderBy: { createdAt: 'asc' } },
         debitNotes: { select: { id: true, invoiceNumber: true, invoiceDate: true, totalValue: true, status: true }, orderBy: { invoiceDate: 'asc' } },
         againstInvoice: { select: { id: true, invoiceNumber: true } },
+        lut: { select: { id: true, referenceNumber: true, financialYear: true } },
       },
     });
     if (!invoice) throw new NotFoundException('Invoice not found');

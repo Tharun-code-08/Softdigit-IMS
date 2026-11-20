@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { type GstInvoiceType, Prisma } from '@prisma/client';
 import { reportCsvCell } from '../../reports/report-csv';
 
 const ZERO = new Prisma.Decimal(0);
@@ -47,6 +47,10 @@ export type RegisterDocument = {
   reverseCharge: boolean;
   sign: 1 | -1;
   lines: RegisterLine[];
+  /** Sales: an export, SEZ supply or deemed export (slice 9.3); a note takes its invoice's. Regular when absent. */
+  invoiceType?: GstInvoiceType;
+  /** Exports: the port and shipping bill GSTR-1 table 6A reports, once known. */
+  exportDetails?: { portCode: string | null; shippingBillNumber: string | null; shippingBillDate: string | null } | null;
 };
 
 type Amounts = { taxable: Prisma.Decimal; cgst: Prisma.Decimal; sgst: Prisma.Decimal; igst: Prisma.Decimal; cess: Prisma.Decimal };
@@ -154,6 +158,8 @@ export type DocumentRow = {
   /** Purchases: tax on lines input tax credit may be taken on, and on the rest. */
   itcEligible?: string;
   itcIneligible?: string;
+  /** Sales: export, SEZ supply or deemed export (slice 9.3). */
+  invoiceType?: GstInvoiceType;
 };
 
 export type RegisterTotals = { documents: number; taxable: string; cgst: string; sgst: string; igst: string; cess: string; total: string; itcEligible?: string; itcIneligible?: string };
@@ -187,6 +193,7 @@ export function documentRegister(docs: RegisterDocument[], purchases = false): {
       igst: money(a.igst.mul(doc.sign)),
       cess: money(a.cess.mul(doc.sign)),
       total: money(docTotal.mul(doc.sign)),
+      ...(doc.invoiceType ? { invoiceType: doc.invoiceType } : {}),
     };
     if (purchases) {
       const eligible = doc.lines.filter((l) => l.itcEligible !== false).reduce((s, l) => s.add(l.cgst).add(l.sgst).add(l.igst).add(l.cess), ZERO).mul(doc.sign);

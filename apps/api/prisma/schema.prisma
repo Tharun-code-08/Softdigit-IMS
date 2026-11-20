@@ -594,6 +594,7 @@ model Company {
   accountMerges               AccountMerge[]
   gstr2bImports               Gstr2bImport[]
   gstr2bDocuments             Gstr2bDocument[]
+  gstLuts                     GstLut[]
 }
 
 model TenantUsageSnapshot {
@@ -2970,6 +2971,15 @@ model InvoiceHeader {
   taxTemplateId    String?       @map("tax_template_id") @db.Uuid
   /// Place of supply: the GST state code (29, 33, …) it was supplied to, which decided CGST + SGST or IGST; null before slice 4.2b.
   placeOfSupply    String?       @map("place_of_supply") @db.VarChar(2)
+  /// Exports, supplies to SEZ units and developers, and deemed exports (accounting roadmap 2, slice 9.3); REGULAR for
+  /// everything else. Exports and SEZ supplies are zero-rated: with IGST, or under a letter of undertaking (lutId) without.
+  invoiceType        GstInvoiceType @default(REGULAR) @map("invoice_type")
+  lutId              String?        @map("lut_id") @db.Uuid
+  /// Exports: the country of destination (ISO 3166 code), and the port and shipping bill, which may follow the invoice.
+  exportCountry      String?        @map("export_country") @db.VarChar(2)
+  exportPortCode     String?        @map("export_port_code") @db.VarChar(6)
+  shippingBillNumber String?        @map("shipping_bill_number") @db.VarChar(20)
+  shippingBillDate   DateTime?      @map("shipping_bill_date") @db.Date
   dueDate          DateTime?     @map("due_date") @db.Date
   /// An invoice, or a debit note: a further charge on the invoice in againstInvoiceId.
   kind             InvoiceKind   @default(INVOICE)
@@ -3004,6 +3014,7 @@ model InvoiceHeader {
   discountings     InvoiceDiscountingInvoice[]
 
   taxTemplate TaxTemplate? @relation(fields: [taxTemplateId], references: [id], onDelete: SetNull)
+  lut         GstLut?      @relation(fields: [lutId], references: [id], onDelete: NoAction)
 
   @@unique([shopId, invoiceNumber])
   @@index([shopId, invoiceDate])
@@ -3011,6 +3022,8 @@ model InvoiceHeader {
   @@index([customerId])
   @@index([salesOrderId])
   @@index([againstInvoiceId])
+  /// The invoices made under a letter of undertaking: its list count, narrowing it, and deleting it.
+  @@index([lutId])
   @@index([customFields(ops: JsonbPathOps)], map: "invoice_header_custom_fields_idx", type: Gin)
   @@map("invoice_header")
 }
@@ -7211,6 +7224,45 @@ model Gstr2bDocument {
   @@index([importId])
   @@index([companyId, supplierGstin])
   @@map("gstr2b_documents")
+}
+
+/// How a sale is treated under GST beyond its place of supply (slice 9.3).
+enum GstInvoiceType {
+  REGULAR
+  /// Export of goods or services on payment of IGST (refund of the IGST claimed).
+  EXPORT_WITH_TAX
+  /// Export under a letter of undertaking, without paying IGST.
+  EXPORT_UNDER_LUT
+  /// Supply to an SEZ unit or developer on payment of IGST.
+  SEZ_WITH_TAX
+  /// Supply to an SEZ unit or developer under a letter of undertaking, without paying IGST.
+  SEZ_UNDER_LUT
+  /// Deemed export (section 147, e.g. to an EOU or against an advance authorisation), taxed as usual.
+  DEEMED_EXPORT
+}
+
+/// A letter of undertaking (form GST RFD-11) a GSTIN has furnished for a financial year (slice 9.3): exports and
+/// supplies to SEZ units and developers are made under it without paying IGST.
+model GstLut {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId       String    @map("company_id") @db.Uuid
+  gstin           String
+  /// "2026-27".
+  financialYear   String    @map("financial_year")
+  /// The ARN the GST portal gave the LUT.
+  referenceNumber String    @map("reference_number")
+  validFrom       DateTime  @map("valid_from") @db.Date
+  validTo         DateTime  @map("valid_to") @db.Date
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById     String?   @map("created_by") @db.Uuid
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedById     String?   @map("updated_by") @db.Uuid
+
+  company  Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoices InvoiceHeader[]
+
+  @@unique([companyId, gstin, financialYear])
+  @@map("gst_luts")
 }
 
 enum LedgerRepostKind {
