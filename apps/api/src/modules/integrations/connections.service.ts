@@ -19,6 +19,7 @@ import { ZOHO_BOOKS_URL, zohoAccountsUrl, ZohoError, zohoOrganizations, type Zoh
 import { zohoTaxes, type ZohoTax } from '../../common/integrations/zoho/zoho-invoices';
 import { assertAllowedUrl, EgressBlockedError, egressPolicyFromEnv, safeRequest, type SafePostDeps } from '../../common/net/safe-egress';
 import type { RequestUser } from '../../common/types/request-user';
+import { assertMayRedirectSyncs } from '../../common/integrations/sync-permissions';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { plaintextCredentialFindings, resolveSecretRefs, SECRET_NAME, SecretVaultService } from '../secret-vault/secret-vault.service';
@@ -597,6 +598,10 @@ export class ConnectionsService {
     const auth = input.auth !== undefined ? this.parseAuth(input.auth) : before.auth;
     const testPath = input.testPath !== undefined ? input.testPath : before.testPath;
     const stored = this.validate({ kind: before.kind, baseUrl: input.baseUrl ?? before.baseUrl, testPath, headers, auth }, false);
+    // Another address, headers or key reach another account: for a sync that writes into the books, that decides what it does.
+    if (input.baseUrl !== undefined || input.headers !== undefined || input.auth !== undefined) {
+      assertMayRedirectSyncs(user, before.kind, await this.prisma.integrationSync.findMany({ where: { connectionId: before.id }, select: { name: true, entity: true } }));
+    }
     const row = await this.prisma.integrationConnection.update({
       where: { id: before.id },
       data: {

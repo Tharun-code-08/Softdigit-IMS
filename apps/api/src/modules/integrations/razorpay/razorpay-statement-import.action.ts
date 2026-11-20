@@ -85,15 +85,15 @@ export class RazorpayStatementImportAction implements WorkflowAction {
           : { start: to - FIRST_RUN_SECONDS, lookback: 0, to, limit: ENTRIES_PER_RUN },
         call,
       );
-      const payments = await paymentsBetween(account.access, window.from, window.to, call);
-      const refunds = await refundsBetween(account.access, window.from, window.to, call);
-      const settlements = await settlementsBetween(account.access, window.from, window.to, call);
+      const payments = await paymentsBetween(account.access, window.from['/payments'], window.to, call);
+      const refunds = await refundsBetween(account.access, window.from['/refunds'], window.to, call);
+      const settlements = await settlementsBetween(account.access, window.from['/settlements'], window.to, call);
       const rows = razorpayStatementRows({ payments: payments.payments, refunds: refunds.items, settlements: settlements.items });
 
       let imported = 0;
       if (rows.length) {
         try {
-          imported = (await this.deps.bankAccounts.importFeed(user, ctx.companyId, params.bankAccountId, { name: `Razorpay ${account.name} ${ymd(window.from)} to ${ymd(window.to)}`, format: 'razorpay', rows })).imported;
+          imported = (await this.deps.bankAccounts.importFeed(user, ctx.companyId, params.bankAccountId, { name: `Razorpay ${account.name} ${ymd(Math.min(...Object.values(window.from)))} to ${ymd(window.to)}`, format: 'razorpay', rows })).imported;
         } catch (err) {
           // The bank account is gone or inactive: a person has to point the sync at another.
           if (err instanceof BadRequestException || err instanceof NotFoundException) return razorpayFinal(`the bank account: ${refusalMessage(err)}`);

@@ -130,7 +130,7 @@ export class RazorpayPaymentsImportAction implements WorkflowAction {
           : { start: to - FIRST_RUN_SECONDS, lookback: 0, to, limit: PAYMENTS_PER_RUN },
         call,
       );
-      const read = await paymentsBetween(account.access, window.from, window.to, call);
+      const read = await paymentsBetween(account.access, window.from['/payments'], window.to, call);
       for (const p of read.payments) {
         if (p.status !== 'captured') continue;
         const known = await prisma.integrationLink.findUnique({
