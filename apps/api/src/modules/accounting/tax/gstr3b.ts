@@ -53,6 +53,13 @@ export type Gstr3b = {
 export type Gstr3bItcFromGstr2b = { others: Tax; blocked: Tax; reversed: Tax; ineligible: Tax };
 
 /**
+ * A bill from a supplier with no tax id at all (an import, a foreign supplier): no GSTR-2B holds it, so in 2B mode its
+ * credit stays from the books. A supplier with a tax id that is not a valid GSTIN (mistyped) is still registered: its
+ * bills wait for the 2B like any other. Returns are left to the 2B's credit notes.
+ */
+export const fromSupplierWithoutTaxId = (doc: RegisterDocument) => doc.documentType === 'BILL' && !doc.reverseCharge && !doc.partyGstin && !doc.partyTaxIdGiven;
+
+/**
  * GSTR-3B from a period's sales and purchase documents (the register documents, signed: notes and returns reduce).
  * Outward taxable supplies are the taxed sales lines; 0% sales lines are nil-rated (3.1(c)); purchases under reverse
  * charge are 3.1(d), and their tax is credit (4(A)(3)). Other purchases' tax is credit (4(A)(5)); tax on lines credit
@@ -94,7 +101,7 @@ export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocume
   const otherItc = zero();
   const rcmBlocked = zero();
   const otherBlocked = zero();
-  // Of otherItc and otherBlocked: bills from suppliers with no GSTIN, which no GSTR-2B holds.
+  // Of otherItc and otherBlocked: bills from suppliers with no tax id at all, which no GSTR-2B holds.
   const unregisteredItc = zero();
   const unregisteredBlocked = zero();
   let exemptInter = ZERO;
@@ -111,11 +118,11 @@ export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocume
         addTo(rcmItc, line, doc.sign, false);
       } else {
         addTo(otherItc, line, doc.sign, false);
-        if (!doc.partyGstin) addTo(unregisteredItc, line, doc.sign, false);
+        if (fromSupplierWithoutTaxId(doc)) addTo(unregisteredItc, line, doc.sign, false);
       }
       if (line.itcEligible === false) {
         addTo(doc.reverseCharge ? rcmBlocked : otherBlocked, line, doc.sign, false);
-        if (!doc.reverseCharge && !doc.partyGstin) addTo(unregisteredBlocked, line, doc.sign, false);
+        if (fromSupplierWithoutTaxId(doc)) addTo(unregisteredBlocked, line, doc.sign, false);
       }
     }
   }

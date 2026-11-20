@@ -140,14 +140,20 @@ export class Gstr2bService {
           // acceptance with the link it was given for, as long as the document still says the same.
           const kept = new Map<string, { said: string; link: Partial<StoredDocument>; accepted: Partial<StoredDocument> | null }>();
           if (existing) {
-            const old = await tx.gstr2bDocument.findMany({ where: { importId: existing.id, OR: [{ matchedBy: { in: ['MANUAL', UNLINKED] } }, { acceptedAt: { not: null } }] } });
+            const old = await tx.gstr2bDocument.findMany({
+              where: { importId: existing.id, OR: [{ matchedBy: { in: ['MANUAL', UNLINKED] } }, { acceptedAt: { not: null } }] },
+              include: { supplierBill: { select: { status: true } }, supplierReturn: { select: { status: true } } },
+            });
             for (const d of old) {
               const byHand = d.matchedBy === 'MANUAL' || d.matchedBy === UNLINKED;
               const link = { supplierBillId: d.supplierBillId, supplierReturnId: d.supplierReturnId, matchedBy: d.matchedBy, matchedById: d.matchedById, matchedAt: d.matchedAt };
+              // An automatic link to a bill (or return) since voided is not carried: matching links the document afresh,
+              // and the acceptance given for the old link goes with it.
+              const live = (!d.supplierBill || isLiveBill(d.supplierBill.status)) && (!d.supplierReturn || LIVE_RETURN.includes(d.supplierReturn.status as (typeof LIVE_RETURN)[number]));
               kept.set(keyOf(d.section, d.documentType, d.supplierGstin, d.numberKey, iso(d.documentDate)), {
                 said: said({ ...d, taxable: d.taxableValue }),
                 link: byHand ? link : {},
-                accepted: d.acceptedAt ? { ...link, acceptedNote: d.acceptedNote, acceptedById: d.acceptedById, acceptedAt: d.acceptedAt } : null,
+                accepted: d.acceptedAt && (byHand || live) ? { ...link, acceptedNote: d.acceptedNote, acceptedById: d.acceptedById, acceptedAt: d.acceptedAt } : null,
               });
             }
             await tx.gstr2bDocument.deleteMany({ where: { importId: existing.id } });
@@ -499,13 +505,33 @@ export class Gstr2bService {
             OR: amended.map((d) => ({ supplierGstin: d.supplierGstin, documentType: d.documentType, numberKey: numberKey(d.originalNumber) })),
           },
           orderBy: { import: { period: 'desc' } },
-          select: { supplierGstin: true, documentType: true, numberKey: true, igst: true, cgst: true, sgst: true, cess: true },
+          select: {
+            supplierGstin: true,
+            documentType: true,
+            numberKey: true,
+            igst: true,
+            cgst: true,
+            sgst: true,
+            cess: true,
+            itcAvailable: true,
+            reverseCharge: true,
+            supplierBill: { select: { status: true } },
+            supplierReturn: { select: { status: true } },
+          },
         })
       : [];
+    const originalRow = (d: StoredDocument) =>
+      d.originalNumber ? originals.find((x) => x.supplierGstin === d.supplierGstin && x.documentType === d.documentType && x.numberKey === numberKey(d.originalNumber)) : undefined;
     const originalOf = (d: StoredDocument): Tax | null => {
-      if (!d.originalNumber) return null;
-      const o = originals.find((x) => x.supplierGstin === d.supplierGstin && x.documentType === d.documentType && x.numberKey === numberKey(d.originalNumber));
+      const o = originalRow(d);
       return o ? { igst: o.igst, cgst: o.cgst, sgst: o.sgst, cess: o.cess } : null;
+    };
+    // The original's credit was taken in its month only when it was matched to a live bill (or return), available and
+    // not under reverse charge: otherwise the amendment stands on its own.
+    const originalTaken = (d: StoredDocument): boolean => {
+      const o = originalRow(d);
+      if (!o || !o.itcAvailable || o.reverseCharge) return false;
+      return (o.supplierBill !== null && isLiveBill(o.supplierBill.status)) || (o.supplierReturn !== null && LIVE_RETURN.includes(o.supplierReturn.status as (typeof LIVE_RETURN)[number]));
     };
 
     const items: ItcDocument[] = documents.map((d) => {
@@ -521,6 +547,7 @@ export class Gstr2bService {
         accepted: row.accepted,
         tax: { igst: d.igst, cgst: d.cgst, sgst: d.sgst, cess: d.cess },
         original: originalOf(d),
+        originalTaken: originalTaken(d),
         books: book ? { igst: book.igst, cgst: book.cgst, sgst: book.sgst, cess: book.cess } : null,
         booksReverseCharge: book ? book.reverseCharge : null,
         takenFromBooks: book ? takenFromBooks(book) : false,
@@ -774,6 +801,7 @@ function portalOf(d: StoredDocument): PortalDocument {
     supplierBillId: d.supplierBillId,
     supplierReturnId: d.supplierReturnId,
     accepted: Boolean(d.acceptedAt),
+    unlinked: d.matchedBy === UNLINKED,
   };
 }
 

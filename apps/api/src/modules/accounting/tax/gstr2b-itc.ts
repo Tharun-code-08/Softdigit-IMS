@@ -49,6 +49,8 @@ export type ItcDocument = {
   tax: Tax;
   /** An amendment's original, from an earlier GSTR-2B uploaded here; null when that 2B is not here. */
   original: Tax | null;
+  /** The original's credit was taken in its month: it was matched to a live bill, with credit available, not under reverse charge. */
+  originalTaken?: boolean;
   /** The linked bill's tax, when linked. */
   books: Tax | null;
   /** Whether the linked bill (or return) is under reverse charge in the books; null when not linked. */
@@ -72,6 +74,18 @@ export type ItcFromGstr2b = {
   breakdown: { creditNotes: Tax; notInBooks: Tax; aboveBooks: Tax; amendmentsDown: Tax };
   notes: string[];
 };
+
+/**
+ * Blocked credit, at most what the document brings: as it is when it fits head by head; else (the 2B shows less, or
+ * other heads, IGST where the bill has CGST and SGST) no more in all than the document brings, in the heads it brings it.
+ */
+function cappedAt(blocked: Tax, up: Tax): Tax {
+  if (HEADS.every((h) => blocked[h].lte(up[h]))) return blocked;
+  const total = Prisma.Decimal.min(taxTotal(blocked), taxTotal(up));
+  const of = taxTotal(up);
+  if (of.lte(0)) return noTax();
+  return map(up, (v) => v.mul(total).div(of).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP));
+}
 
 export function itcFromGstr2b(documents: ItcDocument[]): ItcFromGstr2b {
   let others = noTax();
@@ -97,7 +111,9 @@ export function itcFromGstr2b(documents: ItcDocument[]): ItcFromGstr2b {
       continue;
     }
     if (doc.amended && !doc.original) amendedInFull.push(doc.label);
-    const change = doc.amended && doc.original ? sub(doc.tax, doc.original) : doc.tax;
+    // An amendment counts its change from an original whose credit was taken; otherwise it stands on its own.
+    const changeOnly = doc.amended && doc.original !== null && doc.originalTaken === true;
+    const change = changeOnly ? sub(doc.tax, doc.original!) : doc.tax;
     const up = positive(change);
     const down = negativeAsPositive(change);
 
@@ -113,9 +129,10 @@ export function itcFromGstr2b(documents: ItcDocument[]): ItcFromGstr2b {
     }
     others = add(others, up);
     breakdown.amendmentsDown = add(breakdown.amendmentsDown, down);
-    // An amendment of a document in an earlier 2B changes what was taken then; the original's bill is matched there,
-    // so the amendment itself is not, and is not "not in the books". Its blocked credit came with the original.
-    if (doc.amended && doc.original) continue;
+    // An amendment of a document whose credit was taken in an earlier month changes what was taken then; the
+    // original's bill is matched there, so the amendment itself is not, and is not "not in the books". Its blocked
+    // credit came with the original.
+    if (changeOnly) continue;
 
     if (doc.status === 'SUGGESTED' || doc.status === 'MISSING_IN_BOOKS') {
       breakdown.notInBooks = add(breakdown.notInBooks, up);
@@ -127,7 +144,7 @@ export function itcFromGstr2b(documents: ItcDocument[]): ItcFromGstr2b {
       breakdown.aboveBooks = add(breakdown.aboveBooks, above);
     }
     // Blocked credit, never more than the document brings to 4(A).
-    if (doc.blocked) blocked = add(blocked, map(doc.blocked, (v, head) => Prisma.Decimal.min(v, up[head])));
+    if (doc.blocked) blocked = add(blocked, cappedAt(doc.blocked, up));
   }
 
   const notes: string[] = [];
@@ -137,7 +154,9 @@ export function itcFromGstr2b(documents: ItcDocument[]): ItcFromGstr2b {
   if (unconfirmed) notes.push(`Credit on ${unconfirmed} suggested match${unconfirmed === 1 ? ' is' : 'es are'} reversed until confirmed on the GSTR-2B reconciliation`);
   const named = (labels: string[]) => `${labels.slice(0, 5).join(', ')}${labels.length > 5 ? '…' : ''}`;
   if (takenEarlier.length) {
-    notes.push(`${takenEarlier.length} document${takenEarlier.length === 1 ? ' is' : 's are'} for bills booked in an earlier month whose GSTR-3B took credit from the books (no GSTR-2B uploaded for it); that credit is not taken again here: ${named(takenEarlier)}`);
+    notes.push(
+      `${takenEarlier.length} document${takenEarlier.length === 1 ? ' is' : 's are'} for bills booked in an earlier month whose GSTR-3B took credit from the books (no GSTR-2B uploaded for it); that credit is not taken again here. If that month's GSTR-3B was filed as its GSTR-2B showed instead, upload that month's GSTR-2B here and the credit is taken: ${named(takenEarlier)}`,
+    );
   }
   if (reverseChargeIn2bOnly.length) {
     notes.push(`${reverseChargeIn2bOnly.length} document${reverseChargeIn2bOnly.length === 1 ? ' is' : 's are'} under reverse charge in GSTR-2B but not in the books; no credit is taken on ${reverseChargeIn2bOnly.length === 1 ? 'it' : 'them'} until the bill is corrected (tax paid under reverse charge is credit in 4(A)(3)): ${named(reverseChargeIn2bOnly)}`);

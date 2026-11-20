@@ -236,6 +236,8 @@ export type PortalDocument = Omit<ParsedDocument, 'section' | 'value' | 'itcReas
   supplierBillId: string | null;
   supplierReturnId: string | null;
   accepted: boolean;
+  /** Someone unlinked it from its match: it is not offered a bill again until they link one by hand. */
+  unlinked?: boolean;
 };
 
 export type DifferenceField = 'date' | 'taxable' | 'igst' | 'cgst' | 'sgst' | 'cess' | 'reverseCharge';
@@ -293,7 +295,8 @@ export function autoMatch(portal: PortalDocument[], books: BookDocument[]): Map<
 export function suggestMatches(portal: PortalDocument[], books: BookDocument[]): Map<string, string> {
   const taken = new Set<string>([...portal.map((p) => p.supplierBillId ?? p.supplierReturnId).filter((id): id is string => Boolean(id))]);
   const out = new Map<string, string>();
-  const open = portal.filter((p) => !p.supplierBillId && !p.supplierReturnId).sort((a, b) => a.date.localeCompare(b.date) || a.numberKey.localeCompare(b.numberKey));
+  // A document someone unlinked is not suggested back to the bill they took it off (nor another): they link it by hand.
+  const open = portal.filter((p) => !p.supplierBillId && !p.supplierReturnId && !p.unlinked).sort((a, b) => a.date.localeCompare(b.date) || a.numberKey.localeCompare(b.numberKey));
   for (const p of open) {
     const digits = digitsKey(p.number);
     const scored = books

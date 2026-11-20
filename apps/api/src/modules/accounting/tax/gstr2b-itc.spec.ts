@@ -52,8 +52,8 @@ describe('GSTR-3B table 4 from GSTR-2B (slice 9.2)', () => {
 
   it('counts an amendment by its change from the original, or in full when the original is not here', () => {
     const r = itcFromGstr2b([
-      doc({ label: 'up', amended: true, tax: t(120), original: t(100), books: t(120), blocked: t(10) }),
-      doc({ label: 'down', amended: true, tax: t(80), original: t(100), books: t(80) }),
+      doc({ label: 'up', amended: true, tax: t(120), original: t(100), originalTaken: true, books: t(120), blocked: t(10) }),
+      doc({ label: 'down', amended: true, tax: t(80), original: t(100), originalTaken: true, books: t(80) }),
       doc({ label: 'MM/9 (29AAFCM4321P1Z2)', amended: true, tax: t(40), original: null, books: t(40) }),
     ]);
     expect(fixed(r.others)).toEqual(fixed(t(60)));
@@ -116,7 +116,7 @@ describe('GSTR-3B table 4 from GSTR-2B (slice 9.2)', () => {
 
   it("counts an amendment's rise though the amendment itself is not matched (its original's bill is, earlier), and caps blocked credit at what is taken", () => {
     const r = itcFromGstr2b([
-      doc({ label: 'raised', amended: true, status: 'MISSING_IN_BOOKS', tax: t(130), original: t(100), books: null, booksReverseCharge: null }),
+      doc({ label: 'raised', amended: true, status: 'MISSING_IN_BOOKS', tax: t(130), original: t(100), originalTaken: true, books: null, booksReverseCharge: null }),
       doc({ label: 'short', status: 'MISMATCH', accepted: true, tax: t(30), books: t(60), blocked: t(50) }),
     ]);
     expect(fixed(r.others)).toEqual(fixed(t(60)));
@@ -125,10 +125,25 @@ describe('GSTR-3B table 4 from GSTR-2B (slice 9.2)', () => {
     expect(fixed(r.blocked)).toEqual(fixed(t(30)));
   });
 
+  it('takes an amendment in full when its original was never taken (not in the books then, say): reversed while not in the books now', () => {
+    const r = itcFromGstr2b([doc({ label: 'KC/9', amended: true, status: 'MISSING_IN_BOOKS', tax: t(1000), original: t(900), originalTaken: false, books: null, booksReverseCharge: null })]);
+    expect(fixed(r.others)).toEqual(fixed(t(1000)));
+    expect(fixed(r.breakdown.notInBooks)).toEqual(fixed(t(1000)));
+    expect(fixed(r.reversed)).toEqual(fixed(t(1000)));
+  });
+
+  it('caps blocked credit in the heads the 2B brings when the bill has others (IGST in the 2B, CGST and SGST in the books)', () => {
+    const r = itcFromGstr2b([doc({ label: 'heads', status: 'MISMATCH', accepted: true, tax: t(0, 0, 180), books: t(90), blocked: t(20) })]);
+    // 40 blocked (20 + 20) of 180 IGST brought: 40, in IGST, not zero.
+    expect(fixed(r.blocked)).toEqual(fixed(t(0, 0, 40)));
+  });
+
   it('keeps the credit on bills from suppliers with no GSTIN (imports, not in any 2B) from the books', () => {
     const line = (taxable: number, igst: number) => ({ hsn: '8471', description: 'x', uom: 'NOS', quantity: D(1), rate: D(18), taxable: D(taxable), cgst: D(0), sgst: D(0), igst: D(igst), cess: D(0), itcEligible: true });
     const imported = { date: '2026-11-05', documentType: 'BILL', documentId: 'i', number: 'I', reference: null, partyId: 'p', partyName: 'Foreign', partyGstin: null, ownGstin: null, placeOfSupply: '29', interState: true, reverseCharge: false, sign: 1, lines: [line(50000, 9000)] } as unknown as RegisterDocument;
-    const r = buildGstr3b([], [imported], { others: t(100), blocked: t(0), reversed: t(0), ineligible: t(0) });
+    // A registered supplier whose GSTIN is mistyped has a tax id: its bill waits for the 2B like any other.
+    const mistyped = { ...imported, documentId: 'm', partyName: 'Typo Traders', partyTaxIdGiven: true, lines: [line(1000, 180)] } as unknown as RegisterDocument;
+    const r = buildGstr3b([], [imported, mistyped], { others: t(100), blocked: t(0), reversed: t(0), ineligible: t(0) });
     expect(r.itc.others).toMatchObject({ igst: '9000.00', cgst: '100.00' });
   });
 });
