@@ -33,7 +33,9 @@ updates:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
       # Workspaces declare these at different versions (React: web 19.3, mobile
-      # 19.1.0 pinned by Expo; TypeScript: api 6.x, the rest 5.x), but
+      # 19.1.0 pinned by Expo; TypeScript: api 6.x, the rest 5.x; @babel/core:
+      # api 8.x, mobile 7.x, as Expo SDK 54's babel-preset-expo and Metro need:
+      # Babel 8 there fails the bundle, #451), but
       # Dependabot sets a dependency to one version in every workspace that
       # declares it: a React "patch" PR moved mobile off Expo's pin and
       # downgraded web to 19.1. Upgrade these by hand, per workspace.
@@ -41,6 +43,7 @@ updates:
       - dependency-name: "react"
       - dependency-name: "react-dom"
       - dependency-name: "@types/react"
+      - dependency-name: "@babel/core"
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
