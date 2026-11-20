@@ -77,6 +77,15 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
   { field: 'creditNotes', value: [], on: (row) => 'invoiceNumber' in row && 'brandingMode' in row },
   { field: 'debitNotes', value: [], on: (row) => 'invoiceNumber' in row && 'brandingMode' in row },
   { field: 'ewayBills', value: [], on: (row) => 'invoiceNumber' in row && 'brandingMode' in row },
+  // Inventory documents link to billing (#533): a goods receipt lists the bills
+  // raised on it (none here), and sales order detail (salesQuotation) lists the
+  // order's invoices: here the one the suite issued and paid.
+  { field: 'supplierBills', value: [], on: (row) => 'grNumber' in row },
+  {
+    field: 'invoices',
+    value: [{ id: '<uuid>', invoiceDate: '<date>', invoiceNumber: 'INV-00001', kind: 'INVOICE', status: 'PAID', totalValue: '69.62' }],
+    on: (row) => 'soNumber' in row && 'salesQuotation' in row,
+  },
   // The session user lists the workspaces they belong to (multi-workspace, #527).
   // This user belongs to one: the company the suite made, as its owner.
   {
