@@ -17,6 +17,8 @@ const doc = (over: Partial<ItcDocument>): ItcDocument => ({
   tax: t(900),
   original: null,
   books: t(900),
+  booksReverseCharge: false,
+  takenFromBooks: false,
   blocked: null,
   ...over,
 });
@@ -31,7 +33,7 @@ describe('GSTR-3B table 4 from GSTR-2B (slice 9.2)', () => {
       doc({ label: 'suggested', status: 'SUGGESTED', tax: t(0, 0, 360), books: null }),
       doc({ label: 'credit note', documentType: 'CREDIT_NOTE', tax: t(90) }),
       doc({ label: 'no credit', itcAvailable: false, tax: t(30) }),
-      doc({ label: 'reverse charge', reverseCharge: true, tax: t(500) }),
+      doc({ label: 'reverse charge', reverseCharge: true, booksReverseCharge: true, tax: t(500) }),
     ]);
     // 4(A)(5): matched 900, mismatch 468, accepted 100, missing 270 and suggested (IGST 360); not the credit note, the
     // unavailable credit or the reverse charge document.
@@ -63,9 +65,9 @@ describe('GSTR-3B table 4 from GSTR-2B (slice 9.2)', () => {
 
   it("puts the 2B's table 4 into GSTR-3B, with reverse charge and its blocked credit still from the books", () => {
     const line = (taxable: number, gst: number, itcEligible = true) => ({ hsn: '4819', description: 'x', uom: 'NOS', quantity: D(1), rate: D(18), taxable: D(taxable), cgst: D(gst), sgst: D(gst), igst: D(0), cess: D(0), itcEligible });
-    const purchase = (reverseCharge: boolean, lines: ReturnType<typeof line>[]) =>
-      ({ date: '2026-11-05', documentType: 'BILL', documentId: 'b', number: 'B', reference: null, partyId: 'p', partyName: 'P', partyGstin: null, ownGstin: null, placeOfSupply: '29', interState: false, reverseCharge, sign: 1, lines }) as unknown as RegisterDocument;
-    const purchases = [purchase(false, [line(10000, 900)]), purchase(true, [line(1000, 25), line(200, 5, false)])];
+    const purchase = (reverseCharge: boolean, lines: ReturnType<typeof line>[], partyGstin: string | null = '29AAFCM4321P1Z2') =>
+      ({ date: '2026-11-05', documentType: 'BILL', documentId: 'b', number: 'B', reference: null, partyId: 'p', partyName: 'P', partyGstin, ownGstin: null, placeOfSupply: '29', interState: false, reverseCharge, sign: 1, lines }) as unknown as RegisterDocument;
+    const purchases = [purchase(false, [line(10000, 900)]), purchase(true, [line(1000, 25), line(200, 5, false)], null)];
 
     const books = buildGstr3b([], purchases);
     expect(books.itc.others).toMatchObject({ cgst: '900.00' });
@@ -85,5 +87,48 @@ describe('GSTR-3B table 4 from GSTR-2B (slice 9.2)', () => {
     expect(json.itc_elg.itc_rev).toEqual([expect.objectContaining({ ty: 'RUL', camt: 45 }), expect.objectContaining({ ty: 'OTH', camt: 270 })]);
     expect(json.itc_elg.itc_inelg).toEqual([expect.objectContaining({ ty: 'RUL', camt: 0 }), expect.objectContaining({ ty: 'OTH', camt: 30 })]);
     expect(json.itc_elg.itc_net.camt).toBe(915);
+  });
+
+  it("leaves out a document whose bill a month filed from the books already took credit on, and says so", () => {
+    const r = itcFromGstr2b([doc({ label: 'now' }), doc({ label: 'MM/7 (29AAFCM4321P1Z2)', takenFromBooks: true, blocked: t(10) }), doc({ label: 'credit', documentType: 'CREDIT_NOTE', takenFromBooks: true, tax: t(50) })]);
+    expect(fixed(r.others)).toEqual(fixed(t(900)));
+    expect(fixed(r.blocked)).toEqual(fixed(t(0)));
+    expect(fixed(r.breakdown.creditNotes)).toEqual(fixed(t(0)));
+    expect(r.notes).toEqual([expect.stringMatching(/^2 documents are for bills booked in an earlier month whose GSTR-3B took credit from the books .*: MM\/7/)]);
+  });
+
+  it('takes no credit on a document the 2B and the bill disagree on as reverse charge, either way, and names it', () => {
+    const r = itcFromGstr2b([
+      // Forward charge in the 2B, reverse charge in the books: the books put it in 4(A)(3); not again in 4(A)(5), nor its blocked credit.
+      doc({ label: 'RC/1 (29AAFCM4321P1Z2)', booksReverseCharge: true, blocked: t(20) }),
+      // Reverse charge in the 2B, forward charge in the books: not taken until the bill is corrected.
+      doc({ label: 'RC/2 (29AAFCM4321P1Z2)', reverseCharge: true, booksReverseCharge: false }),
+      doc({ label: 'ok' }),
+    ]);
+    expect(fixed(r.others)).toEqual(fixed(t(900)));
+    expect(fixed(r.blocked)).toEqual(fixed(t(0)));
+    expect(r.notes).toHaveLength(2);
+    expect(r.notes[0]).toContain('RC/2');
+    expect(r.notes[1]).toContain('RC/1');
+    expect(r.notes[0]).toContain('under reverse charge in GSTR-2B but not in the books');
+    expect(r.notes[1]).toContain('under reverse charge in the books but not in GSTR-2B');
+  });
+
+  it("counts an amendment's rise though the amendment itself is not matched (its original's bill is, earlier), and caps blocked credit at what is taken", () => {
+    const r = itcFromGstr2b([
+      doc({ label: 'raised', amended: true, status: 'MISSING_IN_BOOKS', tax: t(130), original: t(100), books: null, booksReverseCharge: null }),
+      doc({ label: 'short', status: 'MISMATCH', accepted: true, tax: t(30), books: t(60), blocked: t(50) }),
+    ]);
+    expect(fixed(r.others)).toEqual(fixed(t(60)));
+    expect(fixed(r.breakdown.notInBooks)).toEqual(fixed(t(0)));
+    // The bill's blocked credit (50) is more than the 2B brings (30): no more than 30 is reversed.
+    expect(fixed(r.blocked)).toEqual(fixed(t(30)));
+  });
+
+  it('keeps the credit on bills from suppliers with no GSTIN (imports, not in any 2B) from the books', () => {
+    const line = (taxable: number, igst: number) => ({ hsn: '8471', description: 'x', uom: 'NOS', quantity: D(1), rate: D(18), taxable: D(taxable), cgst: D(0), sgst: D(0), igst: D(igst), cess: D(0), itcEligible: true });
+    const imported = { date: '2026-11-05', documentType: 'BILL', documentId: 'i', number: 'I', reference: null, partyId: 'p', partyName: 'Foreign', partyGstin: null, ownGstin: null, placeOfSupply: '29', interState: true, reverseCharge: false, sign: 1, lines: [line(50000, 9000)] } as unknown as RegisterDocument;
+    const r = buildGstr3b([], [imported], { others: t(100), blocked: t(0), reversed: t(0), ineligible: t(0) });
+    expect(r.itc.others).toMatchObject({ igst: '9000.00', cgst: '100.00' });
   });
 });

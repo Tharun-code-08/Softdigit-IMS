@@ -32,7 +32,7 @@ const MAX_ROWS = 5000;
 
 export type GstRegisterQuery = { from?: string; to?: string; registrationId?: string; shopId?: string };
 export type RegisterView = 'documents' | 'items';
-export type ReturnMonthQuery = { month: string; registrationId?: string; shopId?: string };
+export type ReturnMonthQuery = { month: string; registrationId?: string; shopId?: string; itc?: ItcSource };
 /** Where GSTR-3B's input tax credit comes from: the month's GSTR-2B when uploaded (the default), or the books. */
 export type ItcSource = 'auto' | 'books';
 
@@ -145,6 +145,11 @@ export class GstRegistersService {
         itcNotes.push(`${fromGstr2b.heldBackBills} bill${fromGstr2b.heldBackBills === 1 ? '' : 's'} with ${money(fromGstr2b.heldBack)} of credit ${fromGstr2b.heldBackBills === 1 ? 'is' : 'are'} not in any GSTR-2B yet; the credit is taken in the month the 2B shows ${fromGstr2b.heldBackBills === 1 ? 'it' : 'them'}`);
       }
       itcNotes.push('Credit reversed in an earlier month under 4(B)(2) and now received is not added back here (4(D)(1)); add it by hand');
+      // Bills from suppliers with no GSTIN (imports) are in no GSTR-2B: their credit stays from the books.
+      const unregistered = purchases.docs.filter((d) => !d.partyGstin && !d.reverseCharge && d.lines.some((l) => l.rate.gt(0) && (l.igst.gt(0) || l.cgst.gt(0) || l.sgst.gt(0) || l.cess.gt(0)))).length;
+      if (unregistered) {
+        itcNotes.push(`Credit on ${unregistered} bill${unregistered === 1 ? '' : 's'} from suppliers with no GSTIN (imports) is taken from the books: GSTR-2B's import documents are not reconciled here yet`);
+      }
     } else if (query.itc === 'books') {
       itcNotes.push('Input tax credit is from the books, as asked');
     } else if (!gstin) {
@@ -155,6 +160,13 @@ export class GstRegistersService {
       itcNotes.push('Input tax credit is from the books: a GSTR-2B covers the whole GSTIN, not one shop');
     } else {
       itcNotes.push(`Input tax credit is from the books, which may take credit the portal does not allow: upload the GSTR-2B for ${monthName(month)} to take it as GSTR-2B shows it`);
+    }
+    // From the books for one GSTIN's whole month: bills already taken through an earlier month's GSTR-2B count again.
+    if (!fromGstr2b && gstin && month && !query.shopId) {
+      const takenEarlier = await this.gstr2b.billsTakenEarlier(companyId, gstin, month);
+      if (takenEarlier) {
+        itcNotes.push(`${takenEarlier} bill${takenEarlier === 1 ? '' : 's'} booked this month ${takenEarlier === 1 ? 'was' : 'were'} already taken in an earlier month's GSTR-2B, so the books count ${takenEarlier === 1 ? 'its' : 'their'} credit again here: upload this month's GSTR-2B to take credit as it shows it`);
+      }
     }
     const tax = (t: Tax) => ({ igst: t.igst.toFixed(2), cgst: t.cgst.toFixed(2), sgst: t.sgst.toFixed(2), cess: t.cess.toFixed(2) });
     return {
@@ -175,7 +187,8 @@ export class GstRegistersService {
   /** GSTR-3B for one GSTIN and month in the GST portal's JSON. */
   async gstr3bJson(companyId: string, query: ReturnMonthQuery) {
     const { scope, gstin, fp } = await this.returnScope(companyId, query, 'GSTR-3B');
-    const report = await this.gstr3b(companyId, scope);
+    // The same input tax credit as the GSTR-3B shown for the month: from its GSTR-2B unless the books are asked for.
+    const report = await this.gstr3b(companyId, { ...scope, itc: query.itc });
     return { filename: `GSTR3B_${gstin}_${fp}.json`, content: JSON.stringify(gstr3bJson(report, gstin, fp), null, 2) };
   }
 

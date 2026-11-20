@@ -33,6 +33,7 @@ vi.mock('@/hooks/accounting/use-gstr2b', async (importOriginal) => ({
   useRemoveGstr2b: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
+vi.mock('@/hooks/accounting/use-gst', () => ({ useGstOverview: () => ({ data: { registrations: [{ id: 'reg-29', gstin: '29AAACW1234K1Z9' }] } }) }));
 vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
 vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1' } }) }));
 vi.mock('@/lib/permissions', () => ({ hasPermission: () => perms.tax }));
@@ -92,6 +93,8 @@ describe('Gstr2bPage', () => {
     render();
     expect(screen.getByRole('heading', { name: /Oct 2026 · 29AAACW1234K1Z9/ })).toBeInTheDocument();
     expect(screen.getByText('Credit in GSTR-2B')).toBeInTheDocument();
+    // GSTR-3B for the month and this 2B's GSTIN, so table 4 comes from it.
+    expect(screen.getByRole('link', { name: 'GSTR-3B for Oct 2026' })).toHaveAttribute('href', '/accounting/gst/registers?tab=gstr3b&from=2026-10-01&to=2026-10-31&registrationId=reg-29');
     expect(screen.getByText(/Not reconciled here yet: 2 imported goods \(Bills of Entry\) documents/)).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Needs attention (3)' })).toHaveAttribute('aria-selected', 'true');
     const table = screen.getByTestId('gstr2b-documents');
