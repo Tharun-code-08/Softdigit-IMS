@@ -205,6 +205,7 @@ describe('what the forms send', () => {
       notifySms: false,
       notifyEmail: false,
       expireDays: '',
+      bankAccountId: 'b1',
     };
     expect(syncBody({ ...draft, entity: 'stock' }, 'SHOPIFY')).toEqual({
       connection: 'shop',
@@ -233,6 +234,10 @@ describe('what the forms send', () => {
       options: { notifySms: false, notifyEmail: false },
     });
     expect(syncBody({ ...draft, connection: 'razorpay', entity: '', notifyEmail: true, expireDays: ' 30 ' }, 'RAZORPAY')).toMatchObject({ options: { notifySms: false, notifyEmail: true, expireDays: 30 } });
+    // A settlement sync names its clearing bank account.
+    expect(syncBody({ ...draft, connection: 'razorpay', entity: 'settlement' }, 'RAZORPAY')).toEqual({ connection: 'razorpay', entity: 'settlement', intervalMinutes: 30, startFrom: 'all', options: { bankAccountId: 'b1' } });
+    // A payment sync reads Razorpay: it takes no options.
+    expect(syncBody({ ...draft, connection: 'razorpay', entity: 'payment', notifyEmail: true }, 'RAZORPAY')).toEqual({ connection: 'razorpay', entity: 'payment', intervalMinutes: 30, startFrom: 'all' });
   });
 
   it('only a run that failed or gave up can run again', () => {
