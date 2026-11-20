@@ -16,7 +16,7 @@ function setup(user = userRow(), otpAvailable = true) {
     companyMembership: { findUnique: jest.fn().mockResolvedValue({ status: 'ACTIVE', role: { name: 'OWNER' } }) },
     trialClaim: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null), create: jest.fn() },
     signupIntent: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'checkout-1' }), updateMany: jest.fn() },
-    company: { create: jest.fn().mockResolvedValue({ id: 'c1', companyName: "Asha's Workspace" }), update: jest.fn() },
+    company: { create: jest.fn().mockResolvedValue({ id: 'c1', companyName: "Asha's Workspace" }), update: jest.fn(), findUnique: jest.fn().mockResolvedValue(null) },
     shop: { create: jest.fn().mockResolvedValue({ id: 's1' }), updateMany: jest.fn() },
     userConsent: { create: jest.fn() },
     $queryRaw: jest.fn(),

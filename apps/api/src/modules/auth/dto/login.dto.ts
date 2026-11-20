@@ -15,7 +15,7 @@ export class LoginDto {
   @ApiPropertyOptional({
     example: 'ABCSTORE',
     description:
-      'Tenant company code. When provided, the user must belong to this company — blocks cross-tenant logins from shared devices.',
+      'Tenant company code. When provided, the user must be an active member of this company, and the sign-in opens it.',
   })
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))

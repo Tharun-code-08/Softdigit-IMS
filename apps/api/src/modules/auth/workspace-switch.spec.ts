@@ -44,6 +44,7 @@ function setup(opts: { user: ReturnType<typeof person>; memberships: Array<{ com
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findUnique: jest.fn(),
     },
+    company: { findFirst: jest.fn(async ({ where }: { where: { companyCode: { equals: string } } }) => ({ ACO: { id: 'A' }, BCO: { id: 'B' } } as Record<string, { id: string }>)[where.companyCode.equals.toUpperCase()] ?? null) },
     companySetting: { findMany: jest.fn().mockResolvedValue([]) },
     systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
     $transaction: jest.fn(async (work: (tx: unknown) => unknown) => work({ user: { update: jest.fn() } })),
@@ -116,5 +117,40 @@ describe('Switching workspace', () => {
     prisma.session.updateMany.mockResolvedValue({ count: 0 });
     await expect(service.switchWorkspace('refresh-token', actor, 'B')).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(service.switchWorkspace(undefined, actor, 'B')).rejects.toThrow('Missing refresh token');
+  });
+});
+
+describe("The apps' company code chooses the workspace (multi-workspace 4e)", () => {
+  const both = [
+    { companyId: 'A', status: 'ACTIVE', roleId: 'role-admin', defaultShopId: 'shop-a', joinedAt: new Date(1) },
+    { companyId: 'B', status: 'ACTIVE', roleId: 'role-sales', defaultShopId: 'shop-b', joinedAt: new Date(2) },
+  ];
+  beforeEach(() => (bcrypt.compare as jest.Mock).mockResolvedValue(true));
+
+  it("B's code (any case) makes B the last-used workspace, so the session opens B", async () => {
+    const { service, prisma } = setup({ user: { ...person(shopA), failedLoginCount: 0, lockedUntil: null, passwordHash: 'h' } as never, memberships: both });
+    const user = await service.validateCredentials({ email: 'p@example.com', password: 'Long-enough-1', companyCode: 'bco' });
+    expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { shopId: 'shop-b', roleId: 'role-sales' } });
+    expect(user.shop?.companyId).toBe('B');
+  });
+
+  it('the code of the current workspace changes nothing', async () => {
+    const { service, prisma } = setup({ user: { ...person(shopA), failedLoginCount: 0, lockedUntil: null, passwordHash: 'h' } as never, memberships: both });
+    await service.validateCredentials({ email: 'p@example.com', password: 'Long-enough-1', companyCode: 'ACO' });
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('an unknown code, or one where the person is suspended, gets the generic refusal', async () => {
+    const make = () => setup({ user: { ...person(shopA), failedLoginCount: 0, lockedUntil: null, passwordHash: 'h' } as never, memberships: [both[0], { ...both[1], status: 'SUSPENDED' }] });
+    await expect(make().service.validateCredentials({ email: 'p@example.com', password: 'Long-enough-1', companyCode: 'NOPE' })).rejects.toThrow('Invalid credentials or account temporarily locked');
+    await expect(make().service.validateCredentials({ email: 'p@example.com', password: 'Long-enough-1', companyCode: 'BCO' })).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('a wrong password is refused before the code is even looked at', async () => {
+    (bcrypt.compare as jest.Mock).mockResolvedValue(false);
+    const { service, prisma } = setup({ user: { ...person(shopA), failedLoginCount: 0, lockedUntil: null, passwordHash: 'h' } as never, memberships: both });
+    (prisma as any).$transaction = jest.fn(async (work: (tx: unknown) => unknown) => work({ user: { update: jest.fn().mockResolvedValue({ failedLoginCount: 1 }) } }));
+    await expect(service.validateCredentials({ email: 'p@example.com', password: 'Wrong-pass-12', companyCode: 'BCO' })).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.company.findFirst).not.toHaveBeenCalled();
   });
 });
