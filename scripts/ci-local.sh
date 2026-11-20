@@ -119,6 +119,8 @@ step "Typecheck API specs" npx tsc --noEmit -p apps/api/tsconfig.json
 step "API unit tests" npm run test --workspace=api
 step "Lint (all workspaces)" npm run lint
 # ci-quality-gate.yml
+# The web build (vite) does not check types; ci-quality-gate.yml does, as its own step.
+step "Web typecheck" npm run typecheck --workspace=web
 step "Web bundle budget" npm run check:bundle-budget
 step "Web smoke tests" npm run test --workspace=web
 step "API unit tests with coverage gate" npm run test:cov --workspace=api -- --runInBand
