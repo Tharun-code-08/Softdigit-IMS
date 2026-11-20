@@ -20,7 +20,7 @@ import {
   storedLine,
 } from './gst-registers';
 import { buildGstr1, gstr1Json, type IssuedDocument } from './gstr1';
-import { buildGstr3b, gstr3bJson } from './gstr3b';
+import { buildGstr3b, fromSupplierWithoutTaxId, gstr3bJson } from './gstr3b';
 import { monthName } from './gstr2b';
 import type { Tax } from './gstr2b-itc';
 import { Gstr2bService } from './gstr2b.service';
@@ -146,7 +146,7 @@ export class GstRegistersService {
       }
       itcNotes.push('Credit reversed in an earlier month under 4(B)(2) and now received is not added back here (4(D)(1)); add it by hand');
       // Bills from suppliers with no GSTIN (imports) are in no GSTR-2B: their credit stays from the books.
-      const unregistered = purchases.docs.filter((d) => !d.partyGstin && !d.reverseCharge && d.lines.some((l) => l.rate.gt(0) && (l.igst.gt(0) || l.cgst.gt(0) || l.sgst.gt(0) || l.cess.gt(0)))).length;
+      const unregistered = purchases.docs.filter((d) => fromSupplierWithoutTaxId(d) && d.lines.some((l) => l.rate.gt(0) && (l.igst.gt(0) || l.cgst.gt(0) || l.sgst.gt(0) || l.cess.gt(0)))).length;
       if (unregistered) {
         itcNotes.push(`Credit on ${unregistered} bill${unregistered === 1 ? '' : 's'} from suppliers with no GSTIN (imports) is taken from the books: GSTR-2B's import documents are not reconciled here yet`);
       }
@@ -461,6 +461,7 @@ export class GstRegistersService {
           partyId: bill.supplier.id,
           partyName: bill.supplier.supplierName,
           partyGstin: validGstin(bill.supplier.taxId),
+          partyTaxIdGiven: Boolean(bill.supplier.taxId?.trim()),
           ownGstin: shop?.gstin ?? null,
           placeOfSupply: shop?.stateCode ?? null,
           interState: interState(shop?.stateCode ?? null, partyGstStateCode(bill.supplier), lines),
@@ -483,6 +484,7 @@ export class GstRegistersService {
           partyId: ret.supplier?.id ?? null,
           partyName: ret.supplier?.supplierName ?? ret.supplierName,
           partyGstin: validGstin(ret.supplier?.taxId),
+          partyTaxIdGiven: Boolean(ret.supplier?.taxId?.trim()),
           ownGstin: shop?.gstin ?? null,
           placeOfSupply: shop?.stateCode ?? null,
           interState: interState(shop?.stateCode ?? null, partyGstStateCode(ret.supplier ?? null), lines),
