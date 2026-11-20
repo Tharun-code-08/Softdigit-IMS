@@ -1,7 +1,11 @@
+import { generateKeyPairSync, createVerify } from 'crypto';
 import { EgressBlockedError, type EgressPolicy } from '../../common/net/safe-egress';
 import {
   bearerToken,
   ConnectionAuthError,
+  googlePrivateKey,
+  googleServiceAccountToken,
+  type GoogleServiceAccount,
   OAuthTokenCache,
   OAuthTokenError,
   shopifyAccessToken,
@@ -111,7 +115,7 @@ describe('validateConnectionAuth', () => {
     expect(code({ ...smtp, host: 'smtp.example.com' })).toBe('BAD_AUTH');
     // Every type a connection may carry is named when another is given.
     expect(() => validateConnectionAuth({ type: 'password' })).toThrow(
-      'auth.type must be "oauth2_client_credentials", "shopify_client_credentials", "woocommerce_api_key", "zoho_oauth", "smtp_login" or "razorpay_api_key"',
+      'auth.type must be "oauth2_client_credentials", "shopify_client_credentials", "woocommerce_api_key", "zoho_oauth", "smtp_login", "razorpay_api_key" or "google_service_account"',
     );
   });
 
@@ -317,5 +321,79 @@ describe('Zoho OAuth', () => {
     await expect(zohoExchangeGrant(used.cache, { ...used.req, code: '1000.old.code' })).rejects.toMatchObject({ message: 'token endpoint refused the request (invalid_code)' });
     const noRefresh = zohoSetup([json(200, { access_token: '1000.access.x', token_type: 'Bearer', expires_in: 3600 })]);
     await expect(zohoExchangeGrant(noRefresh.cache, { ...noRefresh.req, code: '1000.a.b' })).rejects.toThrow(/no refresh token/);
+  });
+});
+
+describe('Google service account', () => {
+  const EMAIL = 'ims-sync@acme-books.iam.gserviceaccount.com';
+  const GOOGLE: GoogleServiceAccount = { type: 'google_service_account', clientEmail: EMAIL, privateKey: '{{secret:GOOGLE_KEY}}' };
+  const googlePolicy: EgressPolicy = { ...policy, allowedHosts: ['oauth2.googleapis.com'] };
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const PEM = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  const keyFile = (over: Record<string, unknown> = {}) => JSON.stringify({ type: 'service_account', client_email: EMAIL, private_key: PEM, ...over });
+  const code = (auth: unknown) => {
+    try {
+      validateConnectionAuth(auth);
+      return 'ok';
+    } catch (err) {
+      return (err as ConnectionAuthError).code;
+    }
+  };
+  function googleSetup(responses: Response[], secret = keyFile(), now = { t: 1_000_000 }) {
+    const fetch = jest.fn(async (_url: unknown, _init?: unknown) => responses.shift() ?? json(500, {}));
+    const reveal = jest.fn(async () => secret);
+    const cache = new OAuthTokenCache(() => now.t);
+    const used: string[] = [];
+    const req = { cacheKey: 'co:google:1', auth: GOOGLE, reveal, policy: googlePolicy, deps: { resolve, fetch: fetch as never }, used, now: () => 1_800_000_000 };
+    return { fetch, reveal, used, cache, now, req, get: () => googleServiceAccountToken(cache, req) };
+  }
+
+  it("takes the service account's email plain and its key as a vault reference only", () => {
+    expect(validateConnectionAuth({ ...GOOGLE, clientEmail: ` ${EMAIL.toUpperCase()} ` })).toEqual(GOOGLE);
+    expect(code({ ...GOOGLE, privateKey: PEM })).toBe('PLAINTEXT_CREDENTIAL');
+    expect(code({ ...GOOGLE, clientEmail: 'someone@gmail.com' })).toBe('BAD_AUTH');
+    expect(code({ ...GOOGLE, scope: 'drive' })).toBe('BAD_AUTH');
+  });
+
+  it('signs an RS256 assertion for the Sheets scope and exchanges it in the form body, then reuses the token for its hour', async () => {
+    const t = googleSetup([json(200, { access_token: 'ya29.one', token_type: 'Bearer', expires_in: 3599 }), json(200, { access_token: 'ya29.two', token_type: 'Bearer', expires_in: 3599 })]);
+    expect(await t.get()).toBe('ya29.one');
+    const [url, init] = t.fetch.mock.calls[0] as unknown as [URL, { method: string; body: string }];
+    expect(String(url)).toBe('https://oauth2.googleapis.com/token');
+    const form = Object.fromEntries(new URLSearchParams(init.body));
+    expect(form.grant_type).toBe('urn:ietf:params:oauth:grant-type:jwt-bearer');
+    const [header, claims, signature] = form.assertion.split('.');
+    expect(JSON.parse(Buffer.from(header, 'base64url').toString())).toEqual({ alg: 'RS256', typ: 'JWT' });
+    expect(JSON.parse(Buffer.from(claims, 'base64url').toString())).toEqual({
+      iss: EMAIL,
+      scope: 'https://www.googleapis.com/auth/spreadsheets',
+      aud: 'https://oauth2.googleapis.com/token',
+      iat: 1_800_000_000,
+      exp: 1_800_003_600,
+    });
+    expect(createVerify('RSA-SHA256').update(`${header}.${claims}`).verify(publicKey, signature, 'base64url')).toBe(true);
+    // The key, the assertion and the token are redacted from any diagnostic.
+    expect(t.used).toEqual(expect.arrayContaining([PEM.trim(), form.assertion, 'ya29.one']));
+    t.now.t += 57 * 60 * 1000;
+    expect(await t.get()).toBe('ya29.one');
+    t.now.t += 2 * 60 * 1000;
+    expect(await t.get()).toBe('ya29.two');
+    expect(t.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the key from a PEM with escaped line breaks, and refuses a key file for another account', () => {
+    expect(googlePrivateKey(PEM.replace(/\n/g, '\\n'), EMAIL)).toBe(PEM.trim());
+    expect(googlePrivateKey(keyFile(), EMAIL)).toBe(PEM.trim());
+    expect(() => googlePrivateKey(keyFile({ client_email: 'other@acme-books.iam.gserviceaccount.com' }), EMAIL)).toThrow('the JSON key file is for other@acme-books.iam.gserviceaccount.com');
+    expect(() => googlePrivateKey('not a key', EMAIL)).toThrow('the vault secret holds no PEM private key');
+    expect(() => googlePrivateKey('{"type":', EMAIL)).toThrow('not a JSON key file');
+  });
+
+  it("reports Google's refusal by its code, and asks for nothing before the egress check passes", async () => {
+    const refused = googleSetup([json(400, { error: 'invalid_grant', error_description: 'Invalid JWT Signature.' })]);
+    await expect(refused.get()).rejects.toEqual(new OAuthTokenError('token endpoint answered HTTP 400 (invalid_grant)', false));
+    const blocked = googleSetup([]);
+    await expect(googleServiceAccountToken(blocked.cache, { ...blocked.req, policy: { ...googlePolicy, allowedHosts: ['hooks.example.com'] } })).rejects.toBeInstanceOf(EgressBlockedError);
+    expect(blocked.reveal).not.toHaveBeenCalled();
   });
 });

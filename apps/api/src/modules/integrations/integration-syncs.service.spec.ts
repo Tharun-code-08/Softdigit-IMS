@@ -52,7 +52,7 @@ describe('syncs that write into the books', () => {
   const BANK = '00000000-0000-4000-8000-0000000000b1';
   const user = (permissions: string[]) => ({ id: '00000000-0000-4000-8000-0000000000d1', companyId: COMPANY, permissions }) as unknown as RequestUser;
 
-  function setup(opts: { bankActive?: boolean; stored?: { entity: string; options: unknown } } = {}) {
+  function setup(opts: { bankActive?: boolean; kind?: string; stored?: { entity: string; options: unknown } } = {}) {
     const bank = { id: BANK, isActive: opts.bankActive ?? true };
     const stored = {
       id: '00000000-0000-4000-8000-0000000000e1',
@@ -73,11 +73,13 @@ describe('syncs that write into the books', () => {
       integrationSync: { count: jest.fn(async () => 0), create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...stored, ...data, connection: { name: 'rzp' } })) },
     };
     const prisma = {
-      integrationConnection: { findUnique: jest.fn(async () => ({ id: CONNECTION, name: 'rzp', kind: 'RAZORPAY' })) },
+      integrationConnection: { findUnique: jest.fn(async () => ({ id: CONNECTION, name: 'rzp', kind: opts.kind ?? 'RAZORPAY' })) },
+      shop: { findFirst: jest.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id })) },
       companyBankAccount: { findFirst: jest.fn(async () => bank) },
       integrationSync: {
         findUnique: jest.fn(async () => stored),
         findFirst: jest.fn(async () => null),
+        findMany: jest.fn(async () => []),
         update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...stored, ...data, connection: { name: 'rzp' } })),
       },
       $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
@@ -130,6 +132,32 @@ describe('syncs that write into the books', () => {
       expect(await code(t.service.update(bookkeeper, 'rzp-sync', { enabled: false }))).toBe('ok');
       expect(t.prisma.companyBankAccount.findFirst).not.toHaveBeenCalled();
       expect(await code(t.service.update(bookkeeper, 'rzp-sync', { options: { bankAccountId: BANK } }))).toBe('BAD_SYNC');
+    });
+  });
+
+  it('needs product:write to define a Google Sheets product sync, or to point one at another spreadsheet', async () => {
+    const SHOP = '00000000-0000-4000-8000-0000000000c1';
+    const sheet = { spreadsheet: '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789', sheet: 'Products', shopId: SHOP };
+    const t = setup({ kind: 'GOOGLE_SHEETS', stored: { entity: 'product', options: { spreadsheetId: sheet.spreadsheet, sheet: 'Products', shopId: SHOP } } });
+    await t.asTenant(async () => {
+      const define = { connection: 'rzp', entity: 'product', intervalMinutes: 60, options: sheet };
+      expect(await code(t.service.create(user(['api:manage']), 'sheet-products', define))).toBe('SYNC_FORBIDDEN');
+      expect(await code(t.service.create(user(['api:manage', 'product:write']), 'sheet-products', define))).toBe('ok');
+      expect(await code(t.service.update(user(['api:manage']), 'rzp-sync', { options: { ...sheet, spreadsheet: 'https://docs.google.com/spreadsheets/d/9ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543210/edit' } }))).toBe('SYNC_FORBIDDEN');
+      expect(await code(t.service.update(user(['api:manage']), 'rzp-sync', { enabled: false }))).toBe('ok');
+      // An invoice sync to a sheet writes nothing into the books.
+      expect(await code(t.service.create(user(['api:manage']), 'sheet-invoices', { connection: 'rzp', entity: 'invoice', intervalMinutes: 60, options: { spreadsheet: sheet.spreadsheet } }))).toBe('ok');
+    });
+  });
+
+  it("makes a Google Sheets stock sync write its tab again when it is pointed at another tab or shop, not when it is switched off", async () => {
+    const SHOP = '00000000-0000-4000-8000-0000000000c1';
+    const t = setup({ kind: 'GOOGLE_SHEETS', stored: { entity: 'stock', options: { spreadsheetId: '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789', sheet: 'Stock', shopId: SHOP } } });
+    await t.asTenant(async () => {
+      await t.service.update(user(['api:manage']), 'rzp-sync', { options: { spreadsheet: '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789', sheet: 'Stock (new)', shopId: SHOP } });
+      expect(t.prisma.integrationSync.update.mock.calls.at(-1)![0].data).toMatchObject({ cursorId: null });
+      await t.service.update(user(['api:manage']), 'rzp-sync', { enabled: false });
+      expect(t.prisma.integrationSync.update.mock.calls.at(-1)![0].data).not.toHaveProperty('cursorId');
     });
   });
 });

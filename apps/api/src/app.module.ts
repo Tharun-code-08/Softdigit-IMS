@@ -41,6 +41,7 @@ import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { ShopifyOrdersModule } from './modules/integrations/shopify/shopify-orders.module';
 import { WooCommerceOrdersModule } from './modules/integrations/woocommerce/woocommerce-orders.module';
 import { RazorpayPaymentsModule } from './modules/integrations/razorpay/razorpay-payments.module';
+import { GoogleSheetsModule } from './modules/integrations/google-sheets/google-sheets.module';
 import { CompaniesModule } from './modules/companies/companies.module';
 import { StorageLocationsModule } from './modules/storage-locations/storage-locations.module';
 import { SuppliersModule } from './modules/suppliers/suppliers.module';
@@ -207,6 +208,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     ShopifyOrdersModule,
     WooCommerceOrdersModule,
     RazorpayPaymentsModule,
+    GoogleSheetsModule,
     StockModule,
     AuthModule,
     WelcomeModule,

@@ -29,7 +29,7 @@ A **connector** is a workflow action that reaches outside the system (`webhook`,
 {
   "api": { "version": "v1", "basePath": "/api/v1/integrations" },
   "webhook": { "version": 1, "header": "X-SoftdigitIMS-Webhook-Version" },
-  "adapters": { "SHOPIFY": { "api": "Shopify Admin GraphQL API", "version": "2026-10" }, "WOOCOMMERCE": { "api": "WooCommerce REST API", "version": "v3" }, "ZOHO_BOOKS": { "api": "Zoho Books API", "version": "v3" }, "RAZORPAY": { "api": "Razorpay API", "version": "v1" } },
+  "adapters": { "SHOPIFY": { "api": "Shopify Admin GraphQL API", "version": "2026-10" }, "WOOCOMMERCE": { "api": "WooCommerce REST API", "version": "v3" }, "ZOHO_BOOKS": { "api": "Zoho Books API", "version": "v3" }, "RAZORPAY": { "api": "Razorpay API", "version": "v1" }, "GOOGLE_SHEETS": { "api": "Google Sheets API", "version": "v4" } },
   "actions": [{ "type": "webhook", "version": 1, "executable": true }, "…"]
 }
 ```
@@ -37,7 +37,7 @@ A **connector** is a workflow action that reaches outside the system (`webhook`,
 - **The hub API is v1**, under `/api/v1/integrations`. Within a version, changes only add: new fields, routes and values may appear, and none is removed, renamed or given another meaning. So a client should ignore fields it does not know.
 - **A change that would break gets a new version**, offered beside the old one. The old one's responses then carry `Deprecation` and `Sunset` headers (RFC 9745, RFC 8594) for at least six months before it goes.
 - **Webhooks.** Every delivery carries `X-SoftdigitIMS-Webhook-Version: 1`, the version of its contract: its headers, its retries, and the default body `{ version: 1, event: "workflow.action", context }`. A node's `body` template is sent as written, with the version in the header only. A receiver that sees a version it does not know should refuse the delivery rather than guess. A new version will be offered per connection, so a receiver moves when it is ready.
-- **Adapters** each pin the version of their system's API in their client: Shopify's dated Admin API version (`SHOPIFY_API_VERSION`), WooCommerce's `wc/v3`, Zoho Books' `v3`, Razorpay's `v1`. Moving to a newer one is a release of its own, tested against that version.
+- **Adapters** each pin the version of their system's API in their client: Shopify's dated Admin API version (`SHOPIFY_API_VERSION`), WooCommerce's `wc/v3`, Zoho Books' `v3`, Razorpay's `v1`, Google Sheets' `v4`. Moving to a newer one is a release of its own, tested against that version.
 - **Connector actions** keep their contract `version`, as for any action ("The contract", below).
 
 ## Execution history (#195)
@@ -138,10 +138,13 @@ A sync pushes the company's changed records to a connection on a schedule. It us
   | RAZORPAY | `invoice` | changed invoices | `razorpay.payment-link.sync`, as payment links, with `options.notifySms`, `notifyEmail`, `expireDays` |
   | RAZORPAY | `payment` | captured payments (inbound) | `razorpay.payments.import`, as payment receipts against their invoices |
   | RAZORPAY | `settlement` | the account's payments, refunds and settlements (inbound) | `razorpay.statement.import`, as lines of `options.bankAccountId` |
+  | GOOGLE_SHEETS | `invoice` | changed invoices, one job per run | `google-sheets.invoices.sync`, a row each in `options.sheet` |
+  | GOOGLE_SHEETS | `stock` | `options.shopId`'s stock, one job per run when it changed | `google-sheets.stock.sync`, the tab rewritten |
+  | GOOGLE_SHEETS | `product` | the tab's rows (inbound) | `google-sheets.products.import`, as products stocked in `options.shopId` |
 
-  A Shopify stock sync takes `options { shopId, locationId }`; a WooCommerce stock sync and an order sync take `options { shopId }`; a Zoho Books invoice sync takes `options { taxes, shopIds? }`, its tax map and its shops; a Razorpay invoice sync takes `options { notifySms?, notifyEmail?, expireDays? }` and a Razorpay settlement sync `options { bankAccountId }`; no other sync takes options (a Razorpay payment sync takes none). A WooCommerce store keeps one stock count per product, so it takes one stock sync (a second is 400 `BAD_SYNC`). A Shopify or WooCommerce sync takes no `path` or `body` (400 `BAD_SYNC`).
+  A Shopify stock sync takes `options { shopId, locationId }`; a WooCommerce stock sync and an order sync take `options { shopId }`; a Zoho Books invoice sync takes `options { taxes, shopIds? }`, its tax map and its shops; a Razorpay invoice sync takes `options { notifySms?, notifyEmail?, expireDays? }` and a Razorpay settlement sync `options { bankAccountId }`; a Google Sheets sync takes `options { spreadsheet, sheet?, shopId? }` (see below); no other sync takes options (a Razorpay payment sync takes none). A WooCommerce store keeps one stock count per product, so it takes one stock sync (a second is 400 `BAD_SYNC`). A Shopify or WooCommerce sync takes no `path` or `body` (400 `BAD_SYNC`).
 
-  A sync that writes into the books does so as the user who created it, so defining one (creating it, or changing its connection, entity, options, path or body) needs the permissions of what it writes, as the same records over the API would: a Razorpay payment sync `shop:write` or `billing:write`, a settlement sync `accounting:bank`; otherwise 403 `SYNC_FORBIDDEN`. So does changing what its connection reaches (the connection's address, headers or key, or the value of a vault secret it refers to): pointed at another account, the same sync writes that account's records. Switching a sync on or off, or changing its interval, needs only what the route asks.
+  A sync that writes into the books does so as the user who created it, so defining one (creating it, or changing its connection, entity, options, path or body) needs the permissions of what it writes, as the same records over the API would: a Razorpay payment sync `shop:write` or `billing:write`, a settlement sync `accounting:bank`, a Google Sheets product sync `product:write`; otherwise 403 `SYNC_FORBIDDEN`. So does changing what its connection reaches (the connection's address, headers or key, or the value of a vault secret it refers to): pointed at another account, the same sync writes that account's records. Switching a sync on or off, or changing its interval, needs only what the route asks.
 - `PATCH /integrations/syncs/:name` changes one; `DELETE /integrations/syncs/:name` removes it.
 - `POST /integrations/syncs/:name/reset { from: 'all' | 'now' | <ISO time> }` moves where the next run starts.
 - `POST /integrations/syncs/:name/run` makes it due now.
@@ -167,7 +170,7 @@ How a run works:
 
 Anyone with `api:manage` has an **Integrations** tab in Settings. It covers:
 - the connections, with their last test and last run;
-- adding a REST, Shopify, WooCommerce, Zoho Books or mail server (SMTP) connection, whose credentials are chosen from the vault, and giving a Zoho Books connection its grant code;
+- adding a REST, Shopify, WooCommerce, Zoho Books, mail server (SMTP), Razorpay or Google Sheets connection, whose credentials are chosen from the vault, and giving a Zoho Books connection its grant code;
 - the vault's secrets, by name only, which can be added, replaced or deleted;
 - the syncs, which can be added (a Shopify stock sync picks its location from the store; a Zoho Books invoice sync maps each GST rate to one of the organization's taxes, filled in from them), switched on or off, run now, sent again from the start, or deleted;
 - the history of runs, with retry for those that failed.
@@ -507,6 +510,46 @@ Razorpay holds customers' money between a payment and its settlement, so the boo
 - **Settings checks** (400 `BAD_SYNC`): no `bankAccountId`, one that is not the company's, or an inactive one. A bank account made inactive later stops the run for a person (FAILED, not retried).
 - Only what happened is imported: payments not captured and settlements not processed wait for a later run, and a failed refund is left out. A refund that fails after it was imported needs a line by hand.
 
+## Google Sheets connections (#195)
+
+A connection of `kind: "GOOGLE_SHEETS"` is a Google Cloud service account, reached only by the Google Sheets adapter. Its syncs keep tabs of the spreadsheets shared with it: a row per invoice, a shop's stock, or products typed into a sheet.
+
+- **Set up in Google Cloud.** Enable the Google Sheets API in a project, make a service account there, and make a JSON key for it. Store the key file (or only its `private_key`) as a vault secret. Share each spreadsheet with the service account's email as an editor.
+- **Address and auth.** `baseUrl: "https://sheets.googleapis.com"`, no headers or test path, and `auth: { type: "google_service_account", clientEmail: "name@project.iam.gserviceaccount.com", privateKey: "{{secret:NAME}}" }`. The email is plain (it is what spreadsheets are shared with); the key is always a vault reference. A key file for another account is refused.
+- **Tokens.** The connector signs a short RS256 assertion with the key (RFC 7523) and exchanges it at `https://oauth2.googleapis.com/token` for an hour's token for the `spreadsheets` scope only, cached in the process like other OAuth tokens. The key never leaves the process. Both `sheets.googleapis.com` and `oauth2.googleapis.com` must be on `WEBHOOK_EGRESS_ALLOWED_HOSTS`.
+- **Test.** `POST /integrations/connections/:name/test` signs in as the account: `Google Sheets: signed in as …; share each spreadsheet with it as an editor`. Which spreadsheets it may open shows on each sync's first run.
+- **Failures.** Retried: throttling (429; Google allows 60 writes a minute per account), Google's own failures (5xx), network trouble, and a run that finds another run of its sync still writing. Final: a key Google refuses, a spreadsheet not shared with the account (403, which names the email to share it with), a missing spreadsheet or tab, and a tab holding someone else's data.
+- **Only the adapter uses it.** A webhook naming a Google Sheets connection is refused (`CONNECTION_KIND`).
+
+Every Google Sheets sync:
+- takes `options { spreadsheet, sheet?, shopId? }`: the spreadsheet's address (`https://docs.google.com/spreadsheets/d/…`) or id, stored as `spreadsheetId`; the tab (default `Invoices`, `Stock` or `Products`); and, for stock and products, one of the company's shops. One tab is kept by one sync: a second sync on the same spreadsheet and tab (in any case) is 400 `BAD_SYNC`.
+- queues **one job per run** that reads what changed itself and moves the sync's cursor, so a busy hour is a few calls to Google, not one per record.
+- holds a **lease** while it reads what changed, writes and moves its cursor (an `integration_links` row, entity `google-sheets:lease`, taken over after 5 minutes), so a retry and the next run never write the same tab at once, nor an older state over a newer one.
+- writes values **as they are** (`valueInputOption: RAW`): text that starts with `=` stays text and is never run as a formula.
+- finds its tab by name in any case, as Google does, and writes to the tab's own title.
+- never writes over a tab that holds someone else's data: a tab is its own only when its first cell is its header's, or when it is empty (a blank first cell over data is someone else's).
+- sends large writes in batches of about 1 MB (Google takes up to 2 MB a request; Sheets calls may send that much, other connectors 64 KB), so a full batch of invoices or a large shop's stock goes in a few requests.
+
+### Google Sheets syncs: invoices out
+
+`google-sheets.invoices.sync` writes the company's invoices changed since the cursor (up to 200 a run; a full batch runs again at once), once their change is a minute old:
+- **A row per issued invoice:** Invoice ID, Invoice number, Kind, Status, Invoice date, Due date, Customer, Customer GSTIN, Place of supply, Currency, Taxable value, CGST, SGST, IGST, Cess, Total, Paid, Credited, Balance due, Updated. Amounts are numbers; dates are `YYYY-MM-DD`. A voided invoice owes nothing. Drafts are not written.
+- **Found by its id.** Column A holds the invoice's id, so the row is updated in place wherever it is after sorting or filtering; columns added after the last one are left alone. A row deleted by hand is added again at the invoice's next change.
+- **Exactly once.** New rows go after the last row, under the sync's lease, so a row is added once.
+
+### Google Sheets syncs: a shop's stock out
+
+`google-sheets.stock.sync` rewrites the tab on its first run (and after a reset), then whenever the shop's stock, its products or their assignment to it changed since the last run: a row per active product the shop stocks, and per product it holds stock of, by SKU (SKU, Product, Category, UOM, HSN, On hand, Average cost, Stock value, Last movement). Rows are written over the old ones, a few hundred to a range, and any left below are cleared after, so the tab is never empty in between.
+
+### Google Sheets syncs: products in
+
+`google-sheets.products.import` (inbound) reads the whole tab each run and makes each row's product match it:
+- **Columns.** Row 1 names them, in any order and case: `SKU` (or Product code), `Name`, `Category`, `UOM`, `Purchase price`, `Selling price`, and any of `HSN`, `GST rate`, `Brand`, `Active` (yes/no). Numbers may be written as a sheet shows them (`₹1,299.50`, `18%`). A tab without a SKU column, or naming a column twice, stops the run.
+- **New SKUs** become products stocked in `options.shopId`, with no opening stock; they need Name, Category, UOM, Purchase price and Selling price. **Existing SKUs** take only the cells that are filled in and differ; an empty cell leaves the value as it is. **Stock is never changed.**
+- **As the app would.** Products are made and changed through the products service as the user who created the sync, who needs `product:write` (as does anyone who defines the sync or points it at another sheet), with their shops, the company's SKU limit and the audit trail. The company's product field rules apply as in the app: hidden fields are dropped, mandatory fields and required custom fields are required. The Products module must be on.
+- **Each row's outcome** goes in an `Import status` column (added after the last heading when missing): `Created 2026-11-17`, `Updated …`, `In sync`, or `Error: …` with the reason. A refused row is left alone and the others go ahead. A status cell is written only when its text changes, so a sheet already in sync costs one read.
+- **Pacing.** A run asks the products service about up to 200 rows, made or refused, and stops asking after 2½ minutes, well inside its lease; the rest wait for the next run, which comes at once when this one made or changed something (otherwise at the sync's interval). Once the service refuses a new product outright (the plan's SKU limit, the subscription, the shop), the run asks about no more new ones and marks each with that reason. A tab may hold up to 20,000 rows.
+
 ### Email from a workflow: `smtp.send`
 
 A workflow step that sends a plain-text email through an SMTP connection, to addresses the workflow's author chose: the accounts team, the owner, a shared inbox.
@@ -578,5 +621,8 @@ A workflow step that sends a plain-text email through an SMTP connection, to add
 | `razorpay.payment-link.sync` (v1) | Makes a Razorpay payment link for an invoice's balance, then cancels or replaces it as the invoice changes (an invoice sync) | `connection` |
 | `razorpay.payments.import` (v1) | Records captured Razorpay payments as payment receipts against their invoices (a payment sync) | `connection` |
 | `razorpay.statement.import` (v1) | Imports the Razorpay account's payments, refunds, settlements, fees and GST into its clearing bank account (a settlement sync) | `connection`, `bankAccountId` |
+| `google-sheets.invoices.sync` (v1) | Writes the company's changed invoices to a Google Sheets tab, a row per invoice (an invoice sync) | `connection` |
+| `google-sheets.stock.sync` (v1) | Rewrites a Google Sheets tab with one shop's stock, a row per product (a stock sync) | `connection` |
+| `google-sheets.products.import` (v1) | Creates and updates the company's products from the rows of a Google Sheets tab (a product sync) | `connection` |
 
 Email and WhatsApp messages to customers are sent by the customer dispatch pipeline (`notify.customer`), not as connectors: it checks consent and the send window, and sends from the company's sender email. `smtp.send` is for the company's own people and systems. Razorpay is also the platform's own billing provider; that is separate from a tenant's Razorpay connection, which uses the company's own key. Adapters for tenant-owned WhatsApp accounts are future connectors under these same rules.
