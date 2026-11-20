@@ -196,10 +196,11 @@ export class EwayBillsService {
     if (isExport(invoice.invoiceType)) {
       throw new BadRequestException(`${invoice.invoiceNumber} is an export: make its e-way bill by hand, to the port of export`);
     }
-    // An SEZ supply or deemed export is IGST whatever the states (and under a LUT carries none), which the e-way bill's
-    // rates are worked out from: made by hand for now too.
-    if (invoice.invoiceType === GstInvoiceType.SEZ_WITH_TAX || invoice.invoiceType === GstInvoiceType.SEZ_UNDER_LUT || invoice.invoiceType === GstInvoiceType.DEEMED_EXPORT) {
-      throw new BadRequestException(`${invoice.invoiceNumber} is ${invoice.invoiceType === GstInvoiceType.DEEMED_EXPORT ? 'a deemed export' : 'a supply to an SEZ'}: make its e-way bill by hand`);
+    // An SEZ supply under a LUT carries no IGST, and the e-way bill tells an inter-state supply by its IGST: it would go
+    // out as intra-state CGST and SGST. Made by hand for now. (With IGST, and deemed exports taxed as usual, the rates
+    // come out right.)
+    if (invoice.invoiceType === GstInvoiceType.SEZ_UNDER_LUT) {
+      throw new BadRequestException(`${invoice.invoiceNumber} is a supply to an SEZ under a letter of undertaking: make its e-way bill by hand`);
     }
 
     // The invoice's own lines, with their HSN codes, GST and cess; an invoice without lines becomes one

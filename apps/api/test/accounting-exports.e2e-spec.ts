@@ -123,8 +123,8 @@ describe('Exports and SEZ supplies (e2e)', () => {
     const portOnly = ok<Invoice>(await api.patch(`/api/v1/invoices/${withTax.id}/export-details`).send({ exportCountry: 'AE', exportPortCode: 'INMUN1', shippingBillNumber: '', shippingBillDate: '' }));
     expect(portOnly).toMatchObject({ exportPortCode: 'INMUN1', shippingBillNumber: null, shippingBillDate: null });
 
-    // An export's e-way bill is made by hand, to the port; so is an SEZ supply's (IGST whatever the states, none under a LUT).
+    // An export's e-way bill is made by hand, to the port; so is an SEZ supply's under a LUT (no IGST to tell it inter-state by).
     refused(await api.post('/api/v1/eway-bills/from-invoice').send({ invoiceId: withTax.id, vehicleNumber: 'KA01AB1234', distanceKm: 300 }), 400, 'make its e-way bill by hand');
-    refused(await api.post('/api/v1/eway-bills/from-invoice').send({ invoiceId: toSez.id, vehicleNumber: 'KA01AB1234', distanceKm: 30 }), 400, 'a supply to an SEZ: make its e-way bill by hand');
+    refused(await api.post('/api/v1/eway-bills/from-invoice').send({ invoiceId: toSez.id, vehicleNumber: 'KA01AB1234', distanceKm: 30 }), 400, 'a supply to an SEZ under a letter of undertaking: make its e-way bill by hand');
   });
 });
