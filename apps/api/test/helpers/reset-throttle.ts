@@ -20,6 +20,10 @@ import Redis from 'ioredis';
 
 const host = process.env.REDIS_HOST ?? '127.0.0.1';
 const port = Number(process.env.REDIS_PORT ?? '6379');
+// The throttler's database: the app's cache client follows REDIS_DB.
+const db = Number(process.env.REDIS_DB ?? '0');
+const username = process.env.REDIS_USERNAME || undefined;
+const password = process.env.REDIS_PASSWORD || undefined;
 
 // One lazy connection per test file; opened on first use, closed in afterAll.
 let client: Redis | null = null;
@@ -29,6 +33,9 @@ function getClient(): Redis {
     client = new Redis({
       host,
       port,
+      db,
+      username,
+      password,
       lazyConnect: true,
       maxRetriesPerRequest: 1,
       // Never let a throttle-reset failure hang or crash the suite.
