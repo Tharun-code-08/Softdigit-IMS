@@ -136,10 +136,21 @@ export type Gstr3b = {
     reversedRules: Gstr3bAmounts;
     reversedOthers: Gstr3bAmounts;
     net: Gstr3bAmounts;
+    /** 4(D)(1): not tracked yet, always zero. */
+    reclaimed: Gstr3bAmounts;
+    /** 4(D)(2): credit GSTR-2B says is not available. */
+    ineligible: Gstr3bAmounts;
   };
   inwardExempt: { interState: string; intraState: string };
   reverseChargeCash: Gstr3bAmounts;
+  /** Where table 4's credit came from: the month's GSTR-2B (slice 9.2), or the books. */
+  itcSource: 'GSTR2B' | 'BOOKS';
+  gstr2b: { id: string; period: string; generatedOn: string | null; uploadedAt: string } | null;
+  itcReversedBreakdown: Record<'creditNotes' | 'notInBooks' | 'aboveBooks' | 'amendmentsDown', Gstr3bTax> | null;
+  itcHeldBack: (Gstr3bTax & { bills: number }) | null;
+  itcNotes: string[];
 };
+export type Gstr3bTax = { igst: string; cgst: string; sgst: string; cess: string };
 
 /** GSTR-3B for the period: supplies, inter-state B2C by state, input tax credit, exempt purchases. */
 export function useGstr3b(filters: GstReportFilters) {

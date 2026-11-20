@@ -220,6 +220,8 @@ export type BookDocument = Amounts & {
   supplierNumber: string | null;
   /** The supplier's invoice date when recorded, else our own date. YYYY-MM-DD. */
   date: string;
+  /** Our own date (the bill's or the return's), which the GST registers and GSTR-3B file it under. YYYY-MM-DD. */
+  bookedOn?: string;
   supplierId: string | null;
   supplierName: string;
   supplierGstin: string | null;

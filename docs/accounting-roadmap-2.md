@@ -52,11 +52,13 @@ Numbered after the first roadmap's 8.2d.
 
 | Slice | What it delivers | Status |
 |---|---|---|
-| 9.1 | GSTR-2B import and matching against supplier bills: upload the portal's JSON, match by supplier GSTIN, invoice number and date, compare taxable value and tax, list matched, mismatched, missing in the books and missing in 2B; link or accept by hand. | In progress |
-| 9.2 | GSTR-3B input tax credit from the reconciliation (credit on matched invoices only, credit held back and reclaimed), and fetching 2B through the GST portal provider. | Not started |
+| 9.1 | GSTR-2B import and matching against supplier bills: upload the portal's JSON, match by supplier GSTIN, invoice number and date, compare taxable value and tax, list matched, mismatched, missing in the books and missing in 2B; link or accept by hand. | PR #539 |
+| 9.2 | GSTR-3B table 4 from the month's GSTR-2B (CBIC Circular 170/02/2022): 4(A)(5) as the 2B shows it; 4(B)(2) for its credit notes, documents not in the books and tax above the bill; 4(B)(1) for matched bills' blocked credit; 4(D)(2) for credit not available; credit in the books not yet in a 2B held back. 4(D)(1) reclaims are not tracked yet. | In progress |
 | 9.3 | Exports and SEZ supplies: zero-rated invoices under LUT or with IGST, shipping bill details, GSTR-1 EXP and SEZ tables, GSTR-3B 3.1(b), e-invoice supply types. | Not started |
 | 9.4 | Imports: Bill of Entry with IGST and customs duty, credit in 4(A)(1); import of services under reverse charge in 4(A)(2). | Not started |
 | 9.5 | TDS challans and Form 26Q: record TDS paid, allocate deductions to the challan, quarterly 26Q data, Form 16A tracking. | Not started |
+| 9.6 | Fetch GSTR-2B through the GST portal provider instead of uploading it. Waits for a real provider: only the mock exists. | Not started |
+| 9.7 | 4(D)(1): track credit reversed under 4(B)(2) and take it back in the month its bill is matched. Needs a record of each filed GSTR-3B. | Not started |
 | 10.1 | Accounting dimensions on journal, invoice and bill lines, with reports and budgets by dimension. | Not started |
 | 10.2 | Group consolidation across companies, with inter-company eliminations. | Not started |
 | 10.3 | Common party accounting by a contra voucher. | Not started |

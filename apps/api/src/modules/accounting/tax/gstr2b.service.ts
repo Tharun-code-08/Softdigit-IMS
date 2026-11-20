@@ -16,6 +16,7 @@ import {
   Gstr2bFileError,
   Gstr2bTooLargeError,
   monthName,
+  numberKey,
   parseGstr2b,
   type PortalDocument,
   reconcile,
@@ -23,6 +24,7 @@ import {
   summarise,
   toAmounts,
 } from './gstr2b';
+import { type ItcDocument, itcFromGstr2b, noTax, type Tax } from './gstr2b-itc';
 
 type Db = PrismaService | Prisma.TransactionClient;
 type UploadFile = { originalname: string; buffer: Buffer };
@@ -42,6 +44,8 @@ const said = (d: { taxable: Prisma.Decimal.Value; igst: Prisma.Decimal.Value; cg
 const NO_ACCEPTANCE = { acceptedNote: null, acceptedById: null, acceptedAt: null } as const;
 /** Bills and returns up to a year before the month are matched (suppliers report late), and two months after it. */
 const LOOKBACK_MONTHS = 12;
+/** An amendment's original is looked for this far back: an amendment may be made up to the November after the financial year. */
+const AMENDMENT_MONTHS = 20;
 const LOOKAHEAD_DAYS = 62;
 const LIVE_BILL = { notIn: [SupplierBillStatus.VOID, SupplierBillStatus.DRAFT] };
 const LIVE_RETURN = [ReturnStatus.POSTED, ReturnStatus.ACKNOWLEDGED, ReturnStatus.DONE];
@@ -456,6 +460,126 @@ export class Gstr2bService {
     return { id: doc.id, accepted: false };
   }
 
+  /**
+   * GSTR-3B table 4 from the GSTIN's GSTR-2B for the month (slice 9.2), or null when none is uploaded: the credit it
+   * shows, what is reversed and why, and the credit in the books not yet in any GSTR-2B (held back, for information).
+   */
+  async itcForReturn(companyId: string, gstin: string, month: string) {
+    const found = await this.prisma.gstr2bImport.findUnique({ where: { companyId_gstin_period: { companyId, gstin, period: new Date(`${month}-01T00:00:00.000Z`) } }, select: { id: true } });
+    if (!found) return null;
+    const { header, documents, books, rows, suggestions } = await this.load(companyId, found.id);
+    const byBook = new Map(books.books.map((b) => [b.id, b]));
+    const rowById = new Map(rows.map((r) => [r.id, r]));
+    // Months of the GSTIN with no GSTR-2B uploaded had their GSTR-3B credit from the books: a bill booked in one of
+    // those months before this one had its credit taken then, and is not taken again here, nor held back.
+    const months2b = new Set((await this.prisma.gstr2bImport.findMany({ where: { companyId, gstin }, select: { period: true } })).map((i) => iso(i.period).slice(0, 7)));
+    const takenFromBooks = (book: BookDocument) => {
+      const booked = (book.bookedOn ?? book.date).slice(0, 7);
+      return booked < month && !months2b.has(booked);
+    };
+    // Held back: bills not in any 2B yet whose credit is still to come. Reverse charge bills' is taken in 4(A)(3)
+    // from the books, and bills of a month filed from the books had theirs then.
+    const missing = this.missingIn2b(header, books, documents, suggestions).filter((b) => !b.reverseCharge && !takenFromBooks(b));
+
+    // Blocked credit on the bills matched to the 2B and on those missing from it.
+    const linkedBills = rows.filter((r) => (r.status === 'MATCHED' || r.status === 'MISMATCH') && r.bookId && byBook.get(r.bookId)?.kind === 'BILL').map((r) => r.bookId!);
+    const blockedLines = await this.prisma.supplierBillItem.findMany({
+      where: { billHeaderId: { in: [...linkedBills, ...missing.map((b) => b.id)] }, itcEligible: false },
+      select: { billHeaderId: true, igstAmount: true, cgstAmount: true, sgstAmount: true, cessAmount: true },
+    });
+    const blockedBy = new Map<string, Tax>();
+    for (const l of blockedLines) {
+      const t = blockedBy.get(l.billHeaderId) ?? noTax();
+      blockedBy.set(l.billHeaderId, { igst: t.igst.add(l.igstAmount), cgst: t.cgst.add(l.cgstAmount), sgst: t.sgst.add(l.sgstAmount), cess: t.cess.add(l.cessAmount) });
+    }
+
+    // An amendment's original, from the latest earlier GSTR-2B of the GSTIN that has it.
+    const amended = documents.filter((d) => d.originalNumber);
+    const originals = amended.length
+      ? await this.prisma.gstr2bDocument.findMany({
+          // Within the time an amendment may be made (up to the November after the financial year): numbers start again
+          // each year, so an older document with the same number is not the original.
+          where: {
+            companyId,
+            import: { gstin, period: { lt: header.period, gte: new Date(Date.UTC(header.period.getUTCFullYear(), header.period.getUTCMonth() - AMENDMENT_MONTHS, 1)) } },
+            OR: amended.map((d) => ({ supplierGstin: d.supplierGstin, documentType: d.documentType, numberKey: numberKey(d.originalNumber) })),
+          },
+          orderBy: { import: { period: 'desc' } },
+          select: {
+            supplierGstin: true,
+            documentType: true,
+            numberKey: true,
+            igst: true,
+            cgst: true,
+            sgst: true,
+            cess: true,
+            itcAvailable: true,
+            reverseCharge: true,
+            supplierBill: { select: { status: true } },
+            supplierReturn: { select: { status: true } },
+          },
+        })
+      : [];
+    const originalRow = (d: StoredDocument) =>
+      d.originalNumber ? originals.find((x) => x.supplierGstin === d.supplierGstin && x.documentType === d.documentType && x.numberKey === numberKey(d.originalNumber)) : undefined;
+    const originalOf = (d: StoredDocument): Tax | null => {
+      const o = originalRow(d);
+      return o ? { igst: o.igst, cgst: o.cgst, sgst: o.sgst, cess: o.cess } : null;
+    };
+    // The original's credit was taken in its month only when it was matched to a live bill (or return), available and
+    // not under reverse charge: otherwise the amendment stands on its own.
+    const originalTaken = (d: StoredDocument): boolean => {
+      const o = originalRow(d);
+      if (!o || !o.itcAvailable || o.reverseCharge) return false;
+      return (o.supplierBill !== null && isLiveBill(o.supplierBill.status)) || (o.supplierReturn !== null && LIVE_RETURN.includes(o.supplierReturn.status as (typeof LIVE_RETURN)[number]));
+    };
+
+    const items: ItcDocument[] = documents.map((d) => {
+      const row = rowById.get(d.id)!;
+      const book = row.bookId && (row.status === 'MATCHED' || row.status === 'MISMATCH') ? byBook.get(row.bookId) : undefined;
+      return {
+        label: `${d.number} (${d.supplierGstin})`,
+        documentType: d.documentType,
+        amended: Boolean(d.originalNumber) || d.section === 'b2ba' || d.section === 'cdnra',
+        reverseCharge: d.reverseCharge,
+        itcAvailable: d.itcAvailable,
+        status: row.status,
+        accepted: row.accepted,
+        tax: { igst: d.igst, cgst: d.cgst, sgst: d.sgst, cess: d.cess },
+        original: originalOf(d),
+        originalTaken: originalTaken(d),
+        books: book ? { igst: book.igst, cgst: book.cgst, sgst: book.sgst, cess: book.cess } : null,
+        booksReverseCharge: book ? book.reverseCharge : null,
+        takenFromBooks: book ? takenFromBooks(book) : false,
+        blocked: book?.kind === 'BILL' ? (blockedBy.get(book.id) ?? null) : null,
+      };
+    });
+    const itc = itcFromGstr2b(items);
+    let heldBack = noTax();
+    for (const b of missing) {
+      const blocked = blockedBy.get(b.id) ?? noTax();
+      heldBack = { igst: heldBack.igst.add(b.igst).sub(blocked.igst), cgst: heldBack.cgst.add(b.cgst).sub(blocked.cgst), sgst: heldBack.sgst.add(b.sgst).sub(blocked.sgst), cess: heldBack.cess.add(b.cess).sub(blocked.cess) };
+    }
+    return {
+      import: { id: header.id, period: month, generatedOn: header.generatedOn ? iso(header.generatedOn) : null, uploadedAt: header.updatedAt.toISOString() },
+      itc,
+      heldBack,
+      heldBackBills: missing.length,
+    };
+  }
+
+  /**
+   * Bills booked in the month (YYYY-MM) under the GSTIN that are matched to an earlier month's GSTR-2B: their credit was
+   * taken there, so a GSTR-3B for this month from the books counts it a second time.
+   */
+  async billsTakenEarlier(companyId: string, gstin: string, month: string): Promise<number> {
+    const start = new Date(`${month}-01T00:00:00.000Z`);
+    const shopIds = await this.shopIds(companyId, gstin);
+    return this.prisma.gstr2bDocument.count({
+      where: { companyId, import: { gstin, period: { lt: start } }, supplierBill: { shopId: { in: shopIds }, billDate: { gte: start, lte: endOfMonth(start) } } },
+    });
+  }
+
   /** Removes an uploaded 2B and its links. The bills are untouched. */
   async remove(user: RequestUser, companyId: string, id: string) {
     const header = await this.header(companyId, id);
@@ -630,6 +754,7 @@ function billOf(b: BillRow, matchedIn: string | null): BookDocument {
     number: b.billNumber,
     supplierNumber: b.supplierInvoiceNumber,
     date: iso(b.supplierInvoiceDate ?? b.billDate),
+    bookedOn: iso(b.billDate),
     supplierId: b.supplier.id,
     supplierName: b.supplier.supplierName,
     supplierGstin: gstinOf(b.supplier.taxId),
@@ -646,6 +771,7 @@ function returnOf(r: ReturnRow, matchedIn: string | null): BookDocument {
     number: r.returnNumber,
     supplierNumber: r.supplierRef,
     date: iso(r.returnDate),
+    bookedOn: iso(r.returnDate),
     supplierId: r.supplier?.id ?? null,
     supplierName: r.supplier?.supplierName ?? r.supplierName,
     supplierGstin: gstinOf(r.supplier?.taxId),

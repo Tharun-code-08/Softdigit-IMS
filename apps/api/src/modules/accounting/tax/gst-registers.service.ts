@@ -20,7 +20,10 @@ import {
   storedLine,
 } from './gst-registers';
 import { buildGstr1, gstr1Json, type IssuedDocument } from './gstr1';
-import { buildGstr3b, gstr3bJson } from './gstr3b';
+import { buildGstr3b, fromSupplierWithoutTaxId, gstr3bJson } from './gstr3b';
+import { monthName } from './gstr2b';
+import type { Tax } from './gstr2b-itc';
+import { Gstr2bService } from './gstr2b.service';
 
 const D = (v: Prisma.Decimal.Value | null | undefined) => new Prisma.Decimal(v ?? 0);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -29,7 +32,9 @@ const MAX_ROWS = 5000;
 
 export type GstRegisterQuery = { from?: string; to?: string; registrationId?: string; shopId?: string };
 export type RegisterView = 'documents' | 'items';
-export type ReturnMonthQuery = { month: string; registrationId?: string; shopId?: string };
+export type ReturnMonthQuery = { month: string; registrationId?: string; shopId?: string; itc?: ItcSource };
+/** Where GSTR-3B's input tax credit comes from: the month's GSTR-2B when uploaded (the default), or the books. */
+export type ItcSource = 'auto' | 'books';
 
 type ShopInfo = { gstin: string | null; stateCode: string | null };
 
@@ -50,7 +55,10 @@ const lineInBase = (line: RegisterLine, rate: Prisma.Decimal): RegisterLine =>
 
 @Injectable()
 export class GstRegistersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly gstr2b: Gstr2bService,
+  ) {}
 
   async salesRegister(companyId: string, query: GstRegisterQuery & { view?: RegisterView }) {
     const { period, docs } = await this.sales(companyId, query);
@@ -123,15 +131,64 @@ export class GstRegistersService {
    * GSTR-3B for the period (this month to date by default): outward and reverse charge supplies, inter-state supplies
    * to unregistered persons, input tax credit, and exempt inward supplies; with the GSTIN when the scope has one.
    */
-  async gstr3b(companyId: string, query: GstRegisterQuery) {
+  async gstr3b(companyId: string, query: GstRegisterQuery & { itc?: ItcSource }) {
     const [sales, purchases, gstins] = await Promise.all([this.sales(companyId, query), this.purchases(companyId, query), this.gstins(companyId, query)]);
-    return { period: sales.period, gstin: gstins.length === 1 ? gstins[0] : null, gstins, ...buildGstr3b(sales.docs, purchases.docs) };
+    const gstin = gstins.length === 1 ? gstins[0] : null;
+    const month = wholeMonth(sales.period);
+    // Table 4 from the GSTIN's GSTR-2B for the month (slice 9.2), when there is one and the return is that whole month
+    // for that whole GSTIN; else from the books, saying why.
+    const fromGstr2b = query.itc !== 'books' && gstin && month && !query.shopId ? await this.gstr2b.itcForReturn(companyId, gstin, month) : null;
+    const itcNotes: string[] = [];
+    if (fromGstr2b) {
+      itcNotes.push(...fromGstr2b.itc.notes);
+      if (fromGstr2b.heldBackBills) {
+        itcNotes.push(`${fromGstr2b.heldBackBills} bill${fromGstr2b.heldBackBills === 1 ? '' : 's'} with ${money(fromGstr2b.heldBack)} of credit ${fromGstr2b.heldBackBills === 1 ? 'is' : 'are'} not in any GSTR-2B yet; the credit is taken in the month the 2B shows ${fromGstr2b.heldBackBills === 1 ? 'it' : 'them'}`);
+      }
+      itcNotes.push('Credit reversed in an earlier month under 4(B)(2) and now received is not added back here (4(D)(1)); add it by hand');
+      // Bills from suppliers with no GSTIN (imports) are in no GSTR-2B: their credit stays from the books.
+      const unregistered = purchases.docs.filter((d) => fromSupplierWithoutTaxId(d) && d.lines.some((l) => l.rate.gt(0) && (l.igst.gt(0) || l.cgst.gt(0) || l.sgst.gt(0) || l.cess.gt(0)))).length;
+      if (unregistered) {
+        itcNotes.push(`Credit on ${unregistered} bill${unregistered === 1 ? '' : 's'} from suppliers with no GSTIN (imports) is taken from the books: GSTR-2B's import documents are not reconciled here yet`);
+      }
+    } else if (query.itc === 'books') {
+      itcNotes.push('Input tax credit is from the books, as asked');
+    } else if (!gstin) {
+      itcNotes.push('Input tax credit is from the books: a GSTR-2B is per GSTIN, and these shops have none or several');
+    } else if (!month) {
+      itcNotes.push('Input tax credit is from the books: a GSTR-2B covers a whole month, and this period is not one');
+    } else if (query.shopId) {
+      itcNotes.push('Input tax credit is from the books: a GSTR-2B covers the whole GSTIN, not one shop');
+    } else {
+      itcNotes.push(`Input tax credit is from the books, which may take credit the portal does not allow: upload the GSTR-2B for ${monthName(month)} to take it as GSTR-2B shows it`);
+    }
+    // From the books for one GSTIN's whole month: bills already taken through an earlier month's GSTR-2B count again.
+    if (!fromGstr2b && gstin && month && !query.shopId) {
+      const takenEarlier = await this.gstr2b.billsTakenEarlier(companyId, gstin, month);
+      if (takenEarlier) {
+        itcNotes.push(`${takenEarlier} bill${takenEarlier === 1 ? '' : 's'} booked this month ${takenEarlier === 1 ? 'was' : 'were'} already taken in an earlier month's GSTR-2B, so the books count ${takenEarlier === 1 ? 'its' : 'their'} credit again here: upload this month's GSTR-2B to take credit as it shows it`);
+      }
+    }
+    const tax = (t: Tax) => ({ igst: t.igst.toFixed(2), cgst: t.cgst.toFixed(2), sgst: t.sgst.toFixed(2), cess: t.cess.toFixed(2) });
+    return {
+      period: sales.period,
+      gstin,
+      gstins,
+      ...buildGstr3b(sales.docs, purchases.docs, fromGstr2b?.itc),
+      itcSource: fromGstr2b ? ('GSTR2B' as const) : ('BOOKS' as const),
+      gstr2b: fromGstr2b ? fromGstr2b.import : null,
+      itcReversedBreakdown: fromGstr2b
+        ? { creditNotes: tax(fromGstr2b.itc.breakdown.creditNotes), notInBooks: tax(fromGstr2b.itc.breakdown.notInBooks), aboveBooks: tax(fromGstr2b.itc.breakdown.aboveBooks), amendmentsDown: tax(fromGstr2b.itc.breakdown.amendmentsDown) }
+        : null,
+      itcHeldBack: fromGstr2b ? { ...tax(fromGstr2b.heldBack), bills: fromGstr2b.heldBackBills } : null,
+      itcNotes,
+    };
   }
 
   /** GSTR-3B for one GSTIN and month in the GST portal's JSON. */
   async gstr3bJson(companyId: string, query: ReturnMonthQuery) {
     const { scope, gstin, fp } = await this.returnScope(companyId, query, 'GSTR-3B');
-    const report = await this.gstr3b(companyId, scope);
+    // The same input tax credit as the GSTR-3B shown for the month: from its GSTR-2B unless the books are asked for.
+    const report = await this.gstr3b(companyId, { ...scope, itc: query.itc });
     return { filename: `GSTR3B_${gstin}_${fp}.json`, content: JSON.stringify(gstr3bJson(report, gstin, fp), null, 2) };
   }
 
@@ -404,6 +461,7 @@ export class GstRegistersService {
           partyId: bill.supplier.id,
           partyName: bill.supplier.supplierName,
           partyGstin: validGstin(bill.supplier.taxId),
+          partyTaxIdGiven: Boolean(bill.supplier.taxId?.trim()),
           ownGstin: shop?.gstin ?? null,
           placeOfSupply: shop?.stateCode ?? null,
           interState: interState(shop?.stateCode ?? null, partyGstStateCode(bill.supplier), lines),
@@ -426,6 +484,7 @@ export class GstRegistersService {
           partyId: ret.supplier?.id ?? null,
           partyName: ret.supplier?.supplierName ?? ret.supplierName,
           partyGstin: validGstin(ret.supplier?.taxId),
+          partyTaxIdGiven: Boolean(ret.supplier?.taxId?.trim()),
           ownGstin: shop?.gstin ?? null,
           placeOfSupply: shop?.stateCode ?? null,
           interState: interState(shop?.stateCode ?? null, partyGstStateCode(ret.supplier ?? null), lines),
@@ -437,6 +496,19 @@ export class GstRegistersService {
     ].sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
     return { period: { from: iso(from), to: iso(to) }, docs };
   }
+}
+
+/** The month (YYYY-MM) when the period is exactly one calendar month, else null. */
+function wholeMonth(period: { from: string; to: string }): string | null {
+  const [y, m] = period.from.split('-').map(Number);
+  if (!period.from.endsWith('-01')) return null;
+  const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  return period.to === last ? period.from.slice(0, 7) : null;
+}
+
+/** A tax total in rupees, as notes print it. */
+function money(t: Tax): string {
+  return `₹${t.igst.add(t.cgst).add(t.sgst).add(t.cess).toFixed(2)}`;
 }
 
 /** Inter-state when the two states differ; with a state unknown, when IGST was charged. */

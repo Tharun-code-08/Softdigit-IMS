@@ -38,6 +38,8 @@ export type RegisterDocument = {
   partyName: string;
   /** The party's GSTIN, when it is a valid one (B2B); otherwise unregistered. */
   partyGstin: string | null;
+  /** Purchases: the supplier has a tax id on record, valid or not (a mistyped GSTIN is still a registered supplier's). */
+  partyTaxIdGiven?: boolean;
   /** The registered GSTIN the document was issued or received under. */
   ownGstin: string | null;
   placeOfSupply: string | null;
