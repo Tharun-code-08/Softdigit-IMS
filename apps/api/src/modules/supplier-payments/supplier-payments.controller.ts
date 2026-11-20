@@ -8,6 +8,8 @@ import { ListSupplierPaymentsDto } from './dto/list-supplier-payments.dto';
 import { ReverseSupplierPaymentDto } from './dto/reverse-supplier-payment.dto';
 import { SupplierPaymentsService } from './supplier-payments.service';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { listPaymentModes } from '../../common/finance/payment-modes';
+import { PrismaService } from '../../prisma/prisma.service';
 import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 
 @ApiTags('supplier-payments')
@@ -15,13 +17,24 @@ import { RequireAnyPermission } from '../../common/decorators/require-any-permis
 @RequiresModule('supplier-payments')
 @Controller('supplier-payments')
 export class SupplierPaymentsController {
-  constructor(private readonly supplierPayments: SupplierPaymentsService) {}
+  constructor(
+    private readonly supplierPayments: SupplierPaymentsService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   @RequirePermission('shop:read')
   @Get()
   @ApiOperation({ summary: 'List supplier payments (paginated, shop-scoped)' })
   list(@CurrentUser() user: RequestUser, @Query() query: ListSupplierPaymentsDto) {
     return this.supplierPayments.list(user, query);
+  }
+
+  /** Apps plan S15: the books' modes of payment for the method picker (empty until the books are active). Before :id. */
+  @RequirePermission('shop:read')
+  @Get('modes-of-payment')
+  @ApiOperation({ summary: "The books' modes of payment, for choosing a payment method" })
+  modes(@CurrentUser() user: RequestUser) {
+    return listPaymentModes(this.prisma, user.companyId);
   }
 
   @RequirePermission('shop:read')

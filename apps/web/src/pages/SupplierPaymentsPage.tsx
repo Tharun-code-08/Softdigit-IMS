@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { PaymentEntryBanner, PaymentMethodField } from '@/components/payments/PaymentMethodField';
 import { AppLayout } from '@/components/AppLayout';
 import { PaymentRateField } from '@/components/fx/ForeignCurrencyFields';
 import { DocumentReferenceSelect, PageHeader } from '@/components/shared';
@@ -83,6 +84,7 @@ export function SupplierPaymentsPage() {
           title="Supplier Payments"
           description="Record outbound payments against supplier bills."
         />
+        <PaymentEntryBanner />
 
         <Card>
           <CardHeader>
@@ -112,13 +114,7 @@ export function SupplierPaymentsPage() {
                 onChange={(e) => setForm((p) => ({ ...p, amount: e.target.value }))}
               />
             </div>
-            <div className="space-y-2">
-              <Label>Method</Label>
-              <Input
-                value={form.method}
-                onChange={(e) => setForm((p) => ({ ...p, method: e.target.value }))}
-              />
-            </div>
+            <PaymentMethodField side="supplier-payments" value={form.method} onChange={(method) => setForm((p) => ({ ...p, method }))} />
             <PaymentRateField
               billCurrency={selectedBill?.currency}
               billRate={selectedBill?.fxRateUsed}
