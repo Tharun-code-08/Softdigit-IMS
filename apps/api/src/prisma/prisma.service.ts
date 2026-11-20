@@ -183,6 +183,20 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
   async onModuleInit() {
     await this.$connect();
+    // Row-level security is the database half of tenant isolation, and PostgreSQL skips it
+    // for superusers and BYPASSRLS roles: say so loudly when the app connects as one.
+    try {
+      const [role] = await TenantContext.runWithSystemAccess(
+        () => this.$queryRaw<{ name: string; bypasses: boolean }[]>`SELECT current_user AS name, (rolsuper OR rolbypassrls) AS bypasses FROM pg_roles WHERE rolname = current_user`,
+      );
+      if (role?.bypasses) {
+        const message = `Database role "${role.name}" is a superuser or has BYPASSRLS, so row-level security does not isolate tenants. Connect DATABASE_URL as a NOSUPERUSER NOBYPASSRLS role (docs/DEPLOYMENT.md, "Database roles").`;
+        if (process.env.NODE_ENV === 'production') this.logger.error(message);
+        else this.logger.warn(message);
+      }
+    } catch (error) {
+      this.logger.warn(`Could not check the database role: ${(error as Error).message}`);
+    }
   }
 
   async onModuleDestroy() {

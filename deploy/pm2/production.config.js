@@ -18,6 +18,9 @@ module.exports = {
       env: {
         NODE_ENV: 'production',
         PORT: '3001',
+        // nginx is the only way in: bound to loopback, nobody can reach the API directly and
+        // pick their own X-Forwarded-For (the API trusts one proxy hop for client addresses).
+        API_HOST: '127.0.0.1',
       },
     },
   ],

@@ -10,7 +10,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { AllowDuringOnboarding } from '../../common/decorators/onboarding-stage.decorator';
 import { SystemAccess } from '../../common/decorators/system-access.decorator';
-import { CSRF_COOKIE_NAME, CsrfGuard } from '../../common/guards/csrf.guard';
+import { CSRF_COOKIE_NAME, CsrfGuard, SameOriginGuard } from '../../common/guards/csrf.guard';
 import { LoginLockoutService } from '../../common/guards/login-rate-limit.guard';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
@@ -176,6 +176,7 @@ export class AuthController {
   @Public()
   @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @UseGuards(SameOriginGuard)
   @Post('invite/accept')
   @ApiOperation({ summary: 'Accept invitation, set password, and sign in' })
   async inviteAccept(
@@ -191,6 +192,7 @@ export class AuthController {
   @Public()
   @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @UseGuards(SameOriginGuard)
   @Post('mfa/login/verify')
   @ApiOperation({ summary: 'Complete a login MFA challenge with TOTP or backup code' })
   async mfaLoginVerify(
@@ -233,6 +235,7 @@ export class AuthController {
   @Public()
   @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @UseGuards(SameOriginGuard)
   @Post('password-reset/link/complete')
   @ApiOperation({ summary: 'Complete password reset using a magic link and sign in' })
   async passwordResetLinkComplete(
@@ -241,6 +244,8 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.passwordReset.completeMagicLink(dto, this.loginCtx(req));
+    // An account with an authenticator gets the login challenge, and no session yet.
+    if ('mfaRequired' in result) return result;
     this.writeAuthCookies(res, result.refreshCookieValue);
     return { accessToken: result.accessToken, user: result.user };
   }
@@ -248,6 +253,7 @@ export class AuthController {
   @Public()
   @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @UseGuards(SameOriginGuard)
   @Post('password-reset/otp/complete')
   @ApiOperation({ summary: 'Complete password reset using an OTP and sign in' })
   async passwordResetOtpComplete(
@@ -256,6 +262,8 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.passwordReset.completeOtp(dto, this.loginCtx(req));
+    // An account with an authenticator gets the login challenge, and no session yet.
+    if ('mfaRequired' in result) return result;
     this.writeAuthCookies(res, result.refreshCookieValue);
     return { accessToken: result.accessToken, user: result.user };
   }
@@ -263,6 +271,7 @@ export class AuthController {
   @Public()
   @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @UseGuards(SameOriginGuard)
   @Post('login')
   @ApiOperation({
     summary: 'Authenticate with email + password',
@@ -303,7 +312,8 @@ export class AuthController {
   }
 
   private loginCtx(req: any) {
-    const ip = (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() || req.ip;
+    // req.ip honours 'trust proxy'; the leftmost X-Forwarded-For entry is chosen by the client.
+    const ip = req.ip;
     return {
       ip: ip ?? null,
       userAgent: (req.headers['user-agent'] as string | undefined) ?? null,

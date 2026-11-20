@@ -1,4 +1,5 @@
 import { ImportDomain } from '@prisma/client';
+import { deflateRawSync } from 'node:zlib';
 import * as XLSX from 'xlsx';
 import { mappingFromSuggestions, normalizeHeader, suggestMapping, validateMapping } from './column-mapping';
 import { CsvParseError, detectDelimiter, parseCsv } from './csv-parser';
@@ -118,6 +119,48 @@ describe('file inspection', () => {
   it('refuses a zip that is not a workbook, and a damaged workbook', () => {
     const notWorkbook = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(40)]);
     expect(() => assertSafeXlsx(notWorkbook)).toThrow(FileRejectedError);
+  });
+
+  /** A deflated zip whose directory may state a different uncompressed size than the data really has. */
+  function craftedZip(entries: { name: string; data: Buffer; declaredSize?: number }[]): Buffer {
+    const locals: Buffer[] = [];
+    const centrals: Buffer[] = [];
+    let offset = 0;
+    for (const { name, data, declaredSize } of entries) {
+      const nameBuf = Buffer.from(name);
+      const packed = deflateRawSync(data);
+      const size = declaredSize ?? data.length;
+      const local = Buffer.alloc(30);
+      local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(8, 8);
+      local.writeUInt32LE(packed.length, 18); local.writeUInt32LE(size, 22); local.writeUInt16LE(nameBuf.length, 26);
+      const central = Buffer.alloc(46);
+      central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt16LE(8, 10);
+      central.writeUInt32LE(packed.length, 20); central.writeUInt32LE(size, 24); central.writeUInt16LE(nameBuf.length, 28); central.writeUInt32LE(offset, 42);
+      locals.push(local, nameBuf, packed);
+      centrals.push(central, nameBuf);
+      offset += 30 + nameBuf.length + packed.length;
+    }
+    const dir = Buffer.concat(centrals);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(entries.length, 8); eocd.writeUInt16LE(entries.length, 10);
+    eocd.writeUInt32LE(dir.length, 12); eocd.writeUInt32LE(offset, 16);
+    return Buffer.concat([...locals, dir, eocd]);
+  }
+  const types = { name: '[Content_Types].xml', data: Buffer.from('<Types/>') };
+
+  it('accepts a zip whose directory tells the truth', () => {
+    expect(() => assertSafeXlsx(craftedZip([types, { name: 'xl/workbook.xml', data: Buffer.from('<workbook/>') }]))).not.toThrow();
+  });
+
+  it('refuses a zip bomb whose directory understates what it inflates to', () => {
+    // 64 MB of zeros deflate to about 64 KB; the directory claims 10 bytes.
+    const bomb = craftedZip([types, { name: 'xl/media/x.bin', data: Buffer.alloc(64 * 1024 * 1024), declaredSize: 10 }]);
+    expect(() => assertSafeXlsx(bomb)).toThrow(/expands to far more data/);
+  });
+
+  it('refuses an entry whose real size differs from its directory, even within the budget', () => {
+    const lying = craftedZip([types, { name: 'xl/workbook.xml', data: Buffer.from('<workbook>' + 'x'.repeat(500) + '</workbook>'), declaredSize: 20 }]);
+    expect(() => assertSafeXlsx(lying)).toThrow(/does not match its own zip directory/);
   });
 
   it('detects the header row after title rows', () => {

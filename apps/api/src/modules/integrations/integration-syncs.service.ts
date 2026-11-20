@@ -2,9 +2,11 @@ import { aKind } from '../../common/integrations/connection-kinds';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, Prisma, type IntegrationSync } from '@prisma/client';
 import { requireTenantCompanyId } from '../../common/config/config-resolver.service';
+import { assertMayDefineSync } from '../../common/integrations/sync-permissions';
 import { shopGstins } from '../../common/utils/gst-supply-type';
 import { assertIntegrationLimit, syncLimit } from '../../common/integrations/integration-limits';
 import { SHOPIFY_LOCATION_ID } from '../../common/integrations/shopify/shopify-catalog';
+import { spreadsheetIdOf } from '../../common/integrations/google-sheets/google-sheets-api';
 import type { RequestUser } from '../../common/types/request-user';
 import { templateIssues } from '../../common/workflow-engine/plugins/payload-template';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -16,16 +18,19 @@ import { plaintextCredentialFindings, SECRET_NAME } from '../secret-vault/secret
  * Each entity names the records the dispatcher reads: changed invoices
  * (webhooks to a REST API), changed products, or changed stock in one shop
  * (the Shopify adapter, #195). An order sync reads the store instead: its new
- * orders (Shopify or WooCommerce) become sales orders.
+ * orders (Shopify or WooCommerce) become sales orders. A Google Sheets sync keeps a tab of a
+ * spreadsheet: a row per invoice, the stock of one shop, or the products typed into it.
  */
 export const SYNC_ENTITIES: Readonly<Record<string, readonly SyncEntity[]>> = {
   REST: ['invoice'],
   SHOPIFY: ['product', 'stock', 'order', 'invoice'],
   WOOCOMMERCE: ['product', 'stock', 'order', 'invoice'],
   ZOHO_BOOKS: ['invoice'],
-  RAZORPAY: ['invoice'],
+  RAZORPAY: ['invoice', 'payment', 'settlement'],
+  GOOGLE_SHEETS: ['invoice', 'stock', 'product'],
 };
-export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order';
+export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order' | 'payment' | 'settlement';
+
 
 /**
  * A stock sync's options: whose stock it sends, and for Shopify the location it goes to (a
@@ -42,12 +47,23 @@ export type ZohoInvoiceSyncOptions = { taxes: Record<string, string>; shopIds?: 
 /** At most this many shops in a Zoho Books invoice sync's filter. */
 export const ZOHO_SYNC_MAX_SHOPS = 50;
 export type OrderSyncOptions = ShopSyncOptions;
+/** A Razorpay settlement sync's options: the company's bank account that stands for the Razorpay balance (its clearing account). */
+export type SettlementSyncOptions = { bankAccountId: string };
 /**
  * A Razorpay invoice sync's options (#195): whether Razorpay texts or emails each payment link to the
  * customer (and reminds them), and how many days a link stays open. Without them a link is made and
  * nobody is told; it stays open until paid or cancelled.
  */
 export type RazorpayInvoiceSyncOptions = { notifySms?: boolean; notifyEmail?: boolean; expireDays?: number };
+/**
+ * A Google Sheets sync's options (#195): the spreadsheet (its id, or its address), and the tab it keeps,
+ * made when missing. A stock sync names the shop whose stock it writes; a product sync the shop new
+ * products are stocked in.
+ */
+export type GoogleSheetsSyncOptions = { spreadsheetId: string; sheet: string; shopId?: string };
+/** The tab a Google Sheets sync keeps when its options name none. */
+export const GOOGLE_SHEETS_DEFAULT_TAB: Readonly<Record<string, string>> = { invoice: 'Invoices', stock: 'Stock', product: 'Products' };
+
 /** The longest a Razorpay payment link may stay open, as a sync sets it. */
 export const RAZORPAY_MAX_EXPIRE_DAYS = 180;
 
@@ -149,7 +165,8 @@ export class IntegrationSyncsService {
 
   /**
    * Checks a definition as it will be stored, and resolves its connection. A Zoho Books invoice sync's
-   * shops are checked when its definition is new or changes, so it can always be switched off.
+   * shops, and a settlement sync's clearing account, are checked when its definition is new or changes,
+   * so it can always be switched off.
    */
   private async validate(companyId: string, input: Required<Pick<SyncInput, 'connection' | 'intervalMinutes'>> & SyncInput, selfId?: string, definitionChanged = true) {
     const connection = await this.prisma.integrationConnection.findUnique({ where: { companyId_name: { companyId, name: input.connection } }, select: { id: true, name: true, kind: true } });
@@ -173,8 +190,9 @@ export class IntegrationSyncsService {
       const issues = templateIssues(input.body);
       if (issues.length) throw new BadRequestException({ code: issues[0].code, message: issues.map((i) => i.message).join('; ') });
     }
-    let options: StockSyncOptions | ShopSyncOptions | ZohoInvoiceSyncOptions | RazorpayInvoiceSyncOptions | null = null;
-    if (entity === 'stock' && connection.kind === 'WOOCOMMERCE') {
+    let options: StockSyncOptions | ShopSyncOptions | ZohoInvoiceSyncOptions | RazorpayInvoiceSyncOptions | SettlementSyncOptions | GoogleSheetsSyncOptions | null = null;
+    if (connection.kind === 'GOOGLE_SHEETS') options = await this.googleSheetsOptions(companyId, connection.id, entity, input.options, selfId);
+    else if (entity === 'stock' && connection.kind === 'WOOCOMMERCE') {
       options = await this.shopOption(companyId, input.options, 'A WooCommerce stock sync needs options { shopId }: the shop whose stock it sends');
       // One count per product in the store: two stock syncs would overwrite each other.
       const other = await this.prisma.integrationSync.findFirst({ where: { connectionId: connection.id, entity: 'stock', ...(selfId ? { id: { not: selfId } } : {}) }, select: { name: true } });
@@ -186,8 +204,9 @@ export class IntegrationSyncsService {
       if (definitionChanged) options = await this.zohoShops(companyId, options);
     }
     else if (entity === 'invoice' && connection.kind === 'RAZORPAY') options = razorpayInvoiceOptions(input.options);
-    else if (input.options != null) throw invalid('BAD_SYNC', 'options are for a stock or order sync, or a Zoho Books or Razorpay invoice sync, only');
-    return { entity, connection: { id: connection.id, name: connection.name }, options };
+    else if (entity === 'settlement') options = definitionChanged ? await this.clearingAccount(companyId, input.options) : (input.options as SettlementSyncOptions);
+    else if (input.options != null) throw invalid('BAD_SYNC', 'options are for a stock, order or settlement sync, a Zoho Books or Razorpay invoice sync, or a Google Sheets sync, only');
+    return { entity, connection: { id: connection.id, name: connection.name, kind: connection.kind }, options };
   }
 
   /**
@@ -209,6 +228,52 @@ export class IntegrationSyncsService {
       );
     }
     return options;
+  }
+
+  /**
+   * A Google Sheets sync's spreadsheet, tab and shop. One tab is kept by one sync: two would overwrite
+   * each other's rows.
+   */
+  private async googleSheetsOptions(companyId: string, connectionId: string, entity: SyncEntity, options: unknown, selfId?: string): Promise<GoogleSheetsSyncOptions> {
+    const needsShop = entity !== 'invoice';
+    const shape = `A Google Sheets ${entity} sync needs options { spreadsheet, sheet?${needsShop ? ', shopId' : ''} }: the spreadsheet's address or id, the tab (default "${GOOGLE_SHEETS_DEFAULT_TAB[entity]}")${
+      entity === 'stock' ? ', and the shop whose stock it writes' : entity === 'product' ? ', and the shop new products are stocked in' : ''
+    }`;
+    if (!options || typeof options !== 'object' || Array.isArray(options)) throw invalid('BAD_SYNC', shape);
+    const { spreadsheet, spreadsheetId, sheet, shopId, ...rest } = options as Record<string, unknown>;
+    if (Object.keys(rest).length) throw invalid('BAD_SYNC', `options has no setting ${Object.keys(rest).join(', ')}`);
+    if (!needsShop && shopId !== undefined) throw invalid('BAD_SYNC', 'options.shopId is for a Google Sheets stock or product sync');
+    const given = spreadsheet ?? spreadsheetId;
+    const id = typeof given === 'string' ? spreadsheetIdOf(given) : null;
+    if (!id) throw invalid('BAD_SYNC', `options.spreadsheet is the spreadsheet's address (https://docs.google.com/spreadsheets/d/…) or its id; ${shape}`);
+    const tab = sheet === undefined || sheet === null ? GOOGLE_SHEETS_DEFAULT_TAB[entity] : typeof sheet === 'string' ? sheet.trim() : '';
+    const control = [...tab].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127);
+    if (!tab || tab.length > 100 || control) throw invalid('BAD_SYNC', 'options.sheet is the name of a tab, at most 100 characters');
+    const out: GoogleSheetsSyncOptions = { spreadsheetId: id, sheet: tab };
+    if (needsShop) {
+      const shop = typeof shopId === 'string' && UUID.test(shopId) ? await this.prisma.shop.findFirst({ where: { id: shopId, companyId }, select: { id: true } }) : null;
+      if (!shop) throw invalid('BAD_SYNC', `options.shopId must be one of this company's shops; ${shape}`);
+      out.shopId = shop.id;
+    }
+    const others = await this.prisma.integrationSync.findMany({ where: { connectionId, ...(selfId ? { id: { not: selfId } } : {}) }, select: { name: true, options: true } });
+    const clash = others.find((o) => {
+      const opts = (o.options ?? {}) as Partial<GoogleSheetsSyncOptions>;
+      return opts.spreadsheetId === id && opts.sheet?.toLowerCase() === tab.toLowerCase();
+    });
+    if (clash) throw invalid('BAD_SYNC', `Sync ${clash.name} already keeps the tab "${tab}" of this spreadsheet: choose another tab`);
+    return out;
+  }
+
+  /** A settlement sync's bank account: one of the company's, active, standing for the Razorpay balance. */
+  private async clearingAccount(companyId: string, options: unknown): Promise<SettlementSyncOptions> {
+    const shape = "A settlement sync needs options { bankAccountId }: the company's bank account that stands for the Razorpay balance (its clearing account)";
+    if (!options || typeof options !== 'object' || Array.isArray(options)) throw invalid('BAD_SYNC', shape);
+    const { bankAccountId, ...rest } = options as Record<string, unknown>;
+    if (Object.keys(rest).length) throw invalid('BAD_SYNC', `options has no setting ${Object.keys(rest).join(', ')}`);
+    const account = typeof bankAccountId === 'string' && UUID.test(bankAccountId) ? await this.prisma.companyBankAccount.findFirst({ where: { id: bankAccountId, companyId }, select: { id: true, isActive: true } }) : null;
+    if (!account) throw invalid('BAD_SYNC', `options.bankAccountId must be one of this company's bank accounts; ${shape}`);
+    if (!account.isActive) throw invalid('BAD_SYNC', 'options.bankAccountId names an inactive bank account');
+    return { bankAccountId: account.id };
   }
 
   /** A sync's shop (one of the company's): where an order sync's sales orders are made, or whose stock a WooCommerce stock sync sends. */
@@ -245,6 +310,7 @@ export class IntegrationSyncsService {
     if (typeof input.connection !== 'string' || input.intervalMinutes === undefined) throw invalid('BAD_SYNC', 'connection and intervalMinutes are required');
     if (input.startFrom !== undefined && input.startFrom !== 'now' && input.startFrom !== 'all') throw invalid('BAD_SYNC', 'startFrom must be "now" or "all"');
     const { entity, connection, options } = await this.validate(companyId, { ...input, connection: input.connection, intervalMinutes: input.intervalMinutes });
+    assertMayDefineSync(user, connection.kind, entity);
     try {
       const row = await this.prisma.$transaction(async (tx) => {
         await assertIntegrationLimit(tx, 'syncs', companyId, syncLimit(), () => tx.integrationSync.count({ where: { companyId } }));
@@ -278,10 +344,11 @@ export class IntegrationSyncsService {
   async update(user: RequestUser, name: string, input: SyncInput) {
     const before = await this.find(name);
     const entityAfter = input.entity ?? before.entity;
-    // A Zoho tax map names one organization's taxes: it stays only with the same invoice sync and connection.
-    const keepsTaxes = entityAfter === 'invoice' && before.entity === 'invoice' && (input.connection === undefined || input.connection === before.connection.name);
+    // Options name the connection's own things (a Zoho tax map, a Razorpay clearing account): they stay
+    // with the same entity on the same connection. A stock or order sync's shop stays whatever changes.
+    const keepsOptions = entityAfter === before.entity && (input.connection === undefined || input.connection === before.connection.name);
     const definitionChanged = ['connection', 'entity', 'path', 'body', 'options'].some((k) => input[k as keyof SyncInput] !== undefined);
-    // Checked as it will be stored: changed fields, else the current ones. Options go with a stock, order or Zoho Books invoice sync.
+    // Checked as it will be stored: changed fields, else the current ones.
     const { entity, connection, options } = await this.validate(
       before.companyId,
       {
@@ -294,13 +361,15 @@ export class IntegrationSyncsService {
         options:
           input.options !== undefined
             ? input.options
-            : entityAfter === 'stock' || entityAfter === 'order' || keepsTaxes
+            : entityAfter === 'stock' || entityAfter === 'order' || keepsOptions
               ? (before.options as Record<string, unknown> | null)
               : null,
       },
       before.id,
       definitionChanged,
     );
+    // Switching a sync on or off, or its interval, changes nothing it does; anything else is defined anew.
+    if (definitionChanged) assertMayDefineSync(user, connection.kind, entity);
     const row = await this.prisma.integrationSync.update({
       where: { id: before.id },
       data: {
@@ -312,6 +381,9 @@ export class IntegrationSyncsService {
         ...(input.intervalMinutes !== undefined ? { intervalMinutes: input.intervalMinutes } : {}),
         ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
         ...(definitionChanged ? { version: { increment: 1 } } : {}),
+        // A Google Sheets stock sync pointed at another tab or shop writes the tab whole on its next run:
+        // its cursorId marks the tab it last wrote (see SheetsStockSyncAction).
+        ...(definitionChanged && connection.kind === 'GOOGLE_SHEETS' && entity === 'stock' ? { cursorId: null } : {}),
         updatedById: user.id,
       },
       include: { connection: { select: { name: true } } },

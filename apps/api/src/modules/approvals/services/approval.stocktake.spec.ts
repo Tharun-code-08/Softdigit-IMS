@@ -155,3 +155,12 @@ describe('ApprovalHandlerRegistry', () => {
     expect(registry.get(ApprovalType.GOODS_RECEIPT)).toBeUndefined();
   });
 });
+
+describe('ApprovalService requests made by hand', () => {
+  it('refuses a request for a document type that is approved by submitting the document', async () => {
+    const { service } = makeHarness(null);
+    await expect(
+      service.createApprovalRequest({ approvalType: ApprovalType.INVENTORY_ADJUSTMENT, referenceId: 'stc-1', assignedTo: 'colleague-1' } as never, 'counter-1', 'company-1'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});

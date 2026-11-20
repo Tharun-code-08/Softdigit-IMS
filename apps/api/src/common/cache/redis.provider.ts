@@ -15,6 +15,9 @@ export const redisProvider: Provider = {
     const client = new Redis({
       host,
       port,
+      // Unset means no auth, as before; set REDIS_PASSWORD (and REDIS_USERNAME for an ACL user) once Redis requires it.
+      username: config.get<string>('REDIS_USERNAME') || undefined,
+      password: config.get<string>('REDIS_PASSWORD') || undefined,
       retryStrategy: (times) => Math.min(times * 50, 2000),
       maxRetriesPerRequest: null,
       enableReadyCheck: false,

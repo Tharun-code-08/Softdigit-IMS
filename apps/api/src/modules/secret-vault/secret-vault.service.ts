@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { AuditAction } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
+import { assertMayRedirectSyncs } from '../../common/integrations/sync-permissions';
 import { requireTenantCompanyId } from '../../common/config/config-resolver.service';
 import { assertIntegrationLimit, secretLimit } from '../../common/integrations/integration-limits';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -99,6 +100,7 @@ export class SecretVaultService {
     if (typeof value !== 'string' || !value.length || Buffer.byteLength(value) > MAX_SECRET_BYTES) {
       throw new BadRequestException(`A secret value is 1 to ${MAX_SECRET_BYTES} bytes`);
     }
+    await this.assertMayRedirect(user, companyId, name);
     const sealed = sealSecret(this.keyring(), companyId, name, value);
     const existing = await this.prisma.tenantSecret.findUnique({ where: { companyId_name: { companyId, name } }, select: { id: true } });
     // Rotating a secret is always allowed; a new one counts against the company's limit.
@@ -115,6 +117,20 @@ export class SecretVaultService {
       newValues: { name, version: row.version },
     });
     return { name: row.name, version: row.version, lastUsedAt: row.lastUsedAt, createdAt: row.createdAt, updatedAt: row.updatedAt };
+  }
+
+  /**
+   * A new value for a secret a connection refers to reaches whatever that value opens: for a sync on that
+   * connection that writes into the books (a Razorpay key, say), that decides what it does.
+   */
+  private async assertMayRedirect(user: RequestUser, companyId: string, name: string): Promise<void> {
+    const ref = `{{secret:${name}}}`;
+    const connections = (await this.prisma.integrationConnection.findMany({ where: { companyId }, select: { id: true, kind: true, headers: true, auth: true } })).filter((c) =>
+      JSON.stringify([c.headers, c.auth]).includes(ref),
+    );
+    if (!connections.length) return;
+    const syncs = await this.prisma.integrationSync.findMany({ where: { companyId, connectionId: { in: connections.map((c) => c.id) } }, select: { name: true, entity: true, connectionId: true } });
+    for (const c of connections) assertMayRedirectSyncs(user, c.kind, syncs.filter((s) => s.connectionId === c.id));
   }
 
   async remove(user: RequestUser, name: string): Promise<void> {
