@@ -64,6 +64,13 @@ export class ApprovalService {
     requestedBy: string,
     companyId: string,
   ): Promise<ApprovalRequestResponseDto> {
+    // Document types with a decision handler (journal and payment entries, stocktakes) are
+    // asked for by submitting the document, which links it to its request. A request made
+    // here would point at a document without being its request, and deciding it would act on it.
+    if (this.handlers.get(dto.approvalType)) {
+      throw new BadRequestException(`A ${dto.approvalType} approval is requested by submitting the document itself`);
+    }
+
     // A requester cannot approve their own document.
     if (dto.assignedTo === requestedBy) {
       throw new BadRequestException('You cannot assign an approval to yourself');

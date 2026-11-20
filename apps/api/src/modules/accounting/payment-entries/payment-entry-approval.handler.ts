@@ -17,11 +17,11 @@ export class PaymentEntryApprovalHandler implements ApprovalDecisionHandler {
 
   async onApproved(tx: Prisma.TransactionClient, ctx: ApprovalDecisionContext): Promise<void> {
     if (!ctx.request.referenceId) return;
-    await this.entries.approveInTx(tx, ctx.companyId, ctx.request.referenceId, ctx.approverId);
+    await this.entries.approveInTx(tx, ctx.companyId, ctx.request.referenceId, ctx.approverId, ctx.request.id);
   }
 
   async onRejected(tx: Prisma.TransactionClient, ctx: ApprovalDecisionContext & { reason: string }): Promise<void> {
     if (!ctx.request.referenceId) return;
-    await this.entries.rejectInTx(tx, ctx.companyId, ctx.request.referenceId, ctx.approverId, ctx.reason);
+    await this.entries.rejectInTx(tx, ctx.companyId, ctx.request.referenceId, ctx.approverId, ctx.request.id, ctx.reason);
   }
 }

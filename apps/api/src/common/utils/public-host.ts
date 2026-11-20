@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { promises as dns } from 'dns';
 import { isIP } from 'net';
+import { isBlockedAddress } from '../net/safe-egress';
 
 /** Ports a tenant-supplied SMTP server may use. */
 export const ALLOWED_SMTP_PORTS: ReadonlySet<number> = new Set([25, 465, 587, 2525]);
@@ -50,7 +51,8 @@ export async function assertPublicSmtpTarget(host: string, port: number): Promis
   } catch {
     throw new BadRequestException('SMTP host could not be resolved');
   }
-  if (addresses.length === 0 || addresses.some(isPrivateAddress)) {
+  // Also the wider egress blocklist (documentation, benchmarking and other reserved ranges).
+  if (addresses.length === 0 || addresses.some((a) => isPrivateAddress(a) || isBlockedAddress(a))) {
     throw new BadRequestException('SMTP host must be a public mail server');
   }
 }

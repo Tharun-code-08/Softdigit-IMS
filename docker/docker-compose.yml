@@ -7,11 +7,13 @@ services:
     image: postgres:15-alpine
     environment:
       POSTGRES_USER: retail
-      POSTGRES_PASSWORD: retail
+      # Set POSTGRES_PASSWORD before the first start anywhere but a laptop (it only applies to a new volume).
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-retail}
       POSTGRES_DB: retail_ims
     # Use 5433 on the host if 5432 is already taken (e.g. local PostgreSQL).
+    # Loopback only: Docker publishes ports past ufw, and this is a superuser with a known password.
     ports:
-      - '5433:5432'
+      - '127.0.0.1:5433:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -22,8 +24,9 @@ services:
 
   redis:
     image: redis:7-alpine
+    # Loopback only: this Redis has no password, and its queues and caches drive the API.
     ports:
-      - '6379:6379'
+      - '127.0.0.1:6379:6379'
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 5s

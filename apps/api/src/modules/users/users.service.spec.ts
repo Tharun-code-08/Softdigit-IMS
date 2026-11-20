@@ -221,3 +221,87 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
     await expect(service.get(admin, 'staff-1')).resolves.toMatchObject({ isActive: false });
   });
 });
+
+describe('UsersService email and password of a shared account (multi-workspace)', () => {
+  const memberRow = (role: RoleName = RoleName.SALES, email = 'staff@example.com') => ({
+    id: 'staff-1', email, roleId: `role-${role}`, shopId: 'shop-1', isActive: true,
+    role: { id: `role-${role}`, name: role }, shop: { id: 'shop-1', companyId: 'co-1' },
+    memberships: [{ status: 'ACTIVE', roleId: `role-${role}`, defaultShopId: 'shop-1', role: { id: `role-${role}`, name: role }, defaultShop: { id: 'shop-1' } }],
+  });
+  function harness(row = memberRow(), opts: { otherCompanies?: number; accountActive?: boolean; allowlist?: string } = {}) {
+    const tx = {
+      user: { update: jest.fn().mockResolvedValue(row), findUniqueOrThrow: jest.fn().mockResolvedValue(row) },
+      companyMembership: { update: jest.fn(), findUniqueOrThrow: jest.fn().mockResolvedValue({ status: 'ACTIVE' }) },
+      session: { updateMany: jest.fn() },
+      trustedMfaDevice: { updateMany: jest.fn() },
+    };
+    const prisma = {
+      user: { findFirst: jest.fn().mockImplementation(({ where }) => (where.email ? null : row)), findUniqueOrThrow: jest.fn().mockResolvedValue({ isActive: opts.accountActive ?? true }), count: jest.fn().mockResolvedValue(1), update: jest.fn() },
+      companyMembership: { findFirst: jest.fn().mockResolvedValue({ companyId: 'co-1' }), count: jest.fn().mockResolvedValue(opts.otherCompanies ?? 0) },
+      systemSetting: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
+      userChannelLink: { findMany: jest.fn().mockResolvedValue([]) },
+      $transaction: jest.fn(async (work: (t: unknown) => unknown) => work(tx)),
+    } as any;
+    const config = { get: jest.fn((key: string) => (key === 'PLATFORM_ADMIN_EMAILS' ? (opts.allowlist ?? '') : undefined)) };
+    const service = new UsersService(prisma, config as any, { log: jest.fn(), logTenant: jest.fn() } as any, {} as any, { assertUserLimit: jest.fn() } as any, {} as any, { del: jest.fn() } as any);
+    return { service, prisma, tx };
+  }
+
+  it('refuses to set the password of someone who also belongs to another company', async () => {
+    const { service, prisma, tx } = harness(memberRow(), { otherCompanies: 1 });
+    await expect(service.update(admin, 'staff-1', { password: 'NewPassw0rd!' } as any)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.companyMembership.count).toHaveBeenCalledWith({ where: { userId: 'staff-1', status: { not: 'REMOVED' }, companyId: { not: 'co-1' } } });
+    expect(tx.user.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses to change the email of someone who also belongs to another company', async () => {
+    const { service, tx } = harness(memberRow(), { otherCompanies: 2 });
+    await expect(service.update(admin, 'staff-1', { email: 'new@example.com' } as any)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(tx.user.update).not.toHaveBeenCalled();
+  });
+
+  it("still sets the password of an account that is this company's alone", async () => {
+    const { service, tx } = harness(memberRow(), { otherCompanies: 0 });
+    await service.update(admin, 'staff-1', { password: 'NewPassw0rd!' } as any);
+    expect(tx.user.update.mock.calls[0][0].data.passwordHash).toEqual(expect.any(String));
+    expect(tx.session.updateMany).toHaveBeenCalled();
+  });
+
+  it('a name-only change, or sending the current email, needs no credential checks', async () => {
+    const { service, prisma, tx } = harness(memberRow(), { otherCompanies: 3 });
+    await service.update(admin, 'staff-1', { name: 'Renamed', email: 'Staff@Example.com' } as any);
+    expect(prisma.companyMembership.count).not.toHaveBeenCalled();
+    expect(tx.user.update).toHaveBeenCalled();
+  });
+
+  it('refuses to move an account onto a platform admin address', async () => {
+    const { service, tx } = harness(memberRow(), { allowlist: 'root@platform.test' });
+    await expect(service.update(admin, 'staff-1', { email: ' Root@Platform.test ' } as any)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(tx.user.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses to change a platform admin account's password from a company", async () => {
+    const { service, tx } = harness(memberRow(RoleName.SALES, 'root@platform.test'), { allowlist: 'root@platform.test' });
+    await expect(service.update(admin, 'staff-1', { password: 'NewPassw0rd!' } as any)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(tx.user.update).not.toHaveBeenCalled();
+  });
+
+  it("stops a non-administrator holding user:manage from setting an Admin's password", async () => {
+    const manager: RequestUser = { ...admin, id: 'manager-1', role: RoleName.INVENTORY_MANAGER };
+    const { service, tx } = harness(memberRow(RoleName.ADMIN));
+    await expect(service.update(manager, 'staff-1', { password: 'NewPassw0rd!' } as any)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(tx.user.update).not.toHaveBeenCalled();
+  });
+
+  it('reactivating here does not re-enable a switched-off account that belongs to another company', async () => {
+    const { service, tx } = harness(memberRow(), { otherCompanies: 1, accountActive: false });
+    await service.update(admin, 'staff-1', { isActive: true } as any);
+    expect(tx.user.update.mock.calls[0][0].data.isActive).toBeUndefined();
+  });
+
+  it("reactivating re-enables a switched-off account that is this company's alone", async () => {
+    const { service, tx } = harness(memberRow(), { otherCompanies: 0, accountActive: false });
+    await service.update(admin, 'staff-1', { isActive: true } as any);
+    expect(tx.user.update.mock.calls[0][0].data.isActive).toBe(true);
+  });
+});

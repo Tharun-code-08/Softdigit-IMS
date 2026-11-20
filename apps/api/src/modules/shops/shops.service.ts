@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, ForbiddenException, NotFoundException 
 import { MembershipStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
-import { shopListWhere } from '../../common/utils/shop-scope';
+import { companyShopsWhere } from '../../common/utils/shop-scope';
 import { repairOrphanShopsForUser } from '../../common/utils/shop-access';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { CreateShopDto } from './dto/create-shop.dto';
@@ -50,7 +50,7 @@ export class ShopsService {
       if (creator?.status === MembershipStatus.ACTIVE) return;
     }
 
-    const allowed = shopListWhere(user);
+    const allowed = companyShopsWhere(user);
     const visible = await this.prisma.shop.findFirst({
       where: { id: shopId, ...allowed },
       select: { id: true },
@@ -82,7 +82,7 @@ export class ShopsService {
     await this.repairOrphanShops(user);
     const take = clampTake(query.take);
     const where: Prisma.ShopWhereInput = {
-      ...shopListWhere(user),
+      ...companyShopsWhere(user),
     };
     if (query.is_active !== undefined) where.isActive = query.is_active;
 

@@ -28,7 +28,7 @@ export class CsrfGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const req = context.switchToHttp().getRequest<Request & { signedCookies?: Record<string, string> }>();
 
-    if (this.isOriginAllowed(req) === false) {
+    if (!isAllowedOrigin(req, this.config)) {
       throw new ForbiddenException('Origin not allowed for cookie-authenticated request');
     }
 
@@ -55,33 +55,52 @@ export class CsrfGuard implements CanActivate {
     }
     return diff === 0;
   }
+}
 
-  private isOriginAllowed(req: Request) {
-    const origin = (req.headers.origin || req.headers.referer) as string | undefined;
-    if (!origin) {
-      // CLI / non-browser callers cannot be CSRF'd. Allow when no Origin/Referer is set.
-      return true;
-    }
-    const allowList = this.config.get<string>('WEB_ORIGIN', '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+function isAllowedOrigin(req: Request, config: ConfigService): boolean {
+  const origin = (req.headers.origin || req.headers.referer) as string | undefined;
+  if (!origin) {
+    // CLI / non-browser callers cannot be CSRF'd. Allow when no Origin/Referer is set.
+    return true;
+  }
+  const allowList = config.get<string>('WEB_ORIGIN', '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
 
-    if (allowList.length === 0) return true;
-    try {
-      const originUrl = new URL(origin);
-      return allowList.some((entry) => {
-        try {
-          const entryUrl = new URL(entry);
-          return entryUrl.origin === originUrl.origin;
-        } catch {
-          return false;
-        }
-      });
-    } catch {
-      return false;
-    }
+  if (allowList.length === 0) return true;
+  try {
+    const originUrl = new URL(origin);
+    return allowList.some((entry) => {
+      try {
+        const entryUrl = new URL(entry);
+        return entryUrl.origin === originUrl.origin;
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return false;
   }
 }
 
-export { CSRF_COOKIE_NAME, CSRF_HEADER_NAME };
+/**
+ * For public routes that sign someone in and set the session cookie (login, invite
+ * acceptance, MFA verification, password reset): a page on another site must not be able
+ * to post a form there and drop the attacker's session into the victim's browser (login
+ * CSRF). There is no session yet to pair a token with, so the Origin (or Referer) must be
+ * one of WEB_ORIGIN. Requests with neither, such as the mobile app, are not CSRF-able.
+ */
+@Injectable()
+export class SameOriginGuard implements CanActivate {
+  constructor(private readonly config: ConfigService) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    if (!isAllowedOrigin(context.switchToHttp().getRequest<Request>(), this.config)) {
+      throw new ForbiddenException('Origin not allowed for sign-in');
+    }
+    return true;
+  }
+}
+
+export { CSRF_COOKIE_NAME, CSRF_HEADER_NAME, isAllowedOrigin };
