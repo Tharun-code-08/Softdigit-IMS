@@ -54,6 +54,12 @@ export function PaymentEntriesPage() {
         ) : null}
       </PageHeader>
 
+      {/* Apps plan S15: the simple screens, for one invoice or bill paid in full or in part. */}
+      <p className="mb-4 text-sm text-muted-foreground">
+        One invoice or bill, nothing else? Use the simple <Link to="/payments" className="text-primary hover:underline">customer receipt</Link> or{' '}
+        <Link to="/supplier-payments" className="text-primary hover:underline">supplier payment</Link>.
+      </p>
+
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by kind">
           {TYPES.map((t) => (

@@ -3,6 +3,7 @@ import { ReceiptRateField } from '@/components/fx/ForeignCurrencyFields';
 import { Link, useNavigate } from 'react-router-dom';
 import { Download } from '@/components/ui/icons';
 import { toast } from 'sonner';
+import { PaymentEntryBanner, PaymentMethodField } from '@/components/payments/PaymentMethodField';
 import { AppLayout } from '@/components/AppLayout';
 import { DocumentReferenceSelect, PageHeader, P2PFlowTimeline } from '@/components/shared';
 import { DocumentRowActions } from '@/components/shared/DocumentRowActions';
@@ -115,6 +116,7 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
             </>
           )}
         </PageHeader>
+        <PaymentEntryBanner />
         {!createOnly && <P2PFlowTimeline
           title="P2P flow"
           steps={[
@@ -150,7 +152,7 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
               />
             </div>
             <div className="space-y-2"><Label>Amount</Label><Input type="number" min="0.01" max={openBalance || undefined} value={form.amount} onChange={(e) => updateForm({ amount: e.target.value })} /></div>
-            <div className="space-y-2"><Label>Method</Label><Input value={form.method} onChange={(e) => setForm((p) => ({ ...p, method: e.target.value }))} placeholder="Bank Transfer / Cash / UPI" /></div>
+            <PaymentMethodField side="payments" value={form.method} onChange={(method) => setForm((p) => ({ ...p, method }))} placeholder="Bank Transfer / Cash / UPI" />
             <ReceiptRateField invoiceCurrency={selectedInvoice?.currency} invoiceRate={selectedInvoice?.fxRateUsed} rate={form.exchangeRate} onChange={(exchangeRate) => setForm((p) => ({ ...p, exchangeRate }))} />
             <div className="space-y-2"><Label>Reference</Label><Input value={form.reference} onChange={(e) => setForm((p) => ({ ...p, reference: e.target.value }))} /></div>
             <div className="space-y-2 md:col-span-2"><Label>Remarks</Label><Input value={form.remarks} onChange={(e) => setForm((p) => ({ ...p, remarks: e.target.value }))} /></div>
