@@ -14,6 +14,7 @@ import {
   type CsvRow,
   type Gstr2bDocumentType,
   Gstr2bFileError,
+  Gstr2bTooLargeError,
   monthName,
   parseGstr2b,
   type PortalDocument,
@@ -28,6 +29,17 @@ type UploadFile = { originalname: string; buffer: Buffer };
 
 /** A 2B this large is refused rather than reconciled slowly. */
 const MAX_DOCUMENTS = 20_000;
+/**
+ * The most an upload's files may hold together: 20,000 documents come to well under 20 MB of the portal's JSON, so
+ * anything past this is refused before it is read.
+ */
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+/** `matchedBy` of a document a person unlinked from its automatic match: matching by number leaves it alone. */
+const UNLINKED = 'UNLINKED';
+/** What a document says, for carrying an acceptance over only to the same document saying the same thing. */
+const said = (d: { taxable: Prisma.Decimal.Value; igst: Prisma.Decimal.Value; cgst: Prisma.Decimal.Value; sgst: Prisma.Decimal.Value; cess: Prisma.Decimal.Value; reverseCharge: boolean; itcAvailable: boolean }) =>
+  [d.taxable, d.igst, d.cgst, d.sgst, d.cess].map((v) => new Prisma.Decimal(v).toFixed(2)).join('|') + `|${d.reverseCharge}|${d.itcAvailable}`;
+const NO_ACCEPTANCE = { acceptedNote: null, acceptedById: null, acceptedAt: null } as const;
 /** Bills and returns up to a year before the month are matched (suppliers report late), and two months after it. */
 const LOOKBACK_MONTHS = 12;
 const LOOKAHEAD_DAYS = 62;
@@ -87,15 +99,18 @@ export class Gstr2bService {
    * for the GSTIN is only replaced when asked; links and acceptances made by hand carry over to the same documents.
    */
   async upload(user: RequestUser, companyId: string, files: UploadFile[], replace: boolean) {
+    const bytes = files.reduce((n, f) => n + f.buffer.length, 0);
+    if (bytes > MAX_UPLOAD_BYTES) {
+      throw new BadRequestException({ code: 'GSTR2B_TOO_LARGE', message: `These files hold ${Math.ceil(bytes / 1024 / 1024)} MB; a GSTR-2B that can be reconciled here (up to ${MAX_DOCUMENTS.toLocaleString('en-IN')} documents) is well under ${MAX_UPLOAD_BYTES / 1024 / 1024} MB` });
+    }
     let parsed;
     try {
-      parsed = parseGstr2b(files.map((f) => ({ name: f.originalname, content: f.buffer.toString('utf8') })));
+      // One file's text at a time, and no further than one document past what can be reconciled.
+      parsed = parseGstr2b(files.map((f) => ({ name: f.originalname, content: () => f.buffer.toString('utf8') })), MAX_DOCUMENTS);
     } catch (error) {
+      if (error instanceof Gstr2bTooLargeError) throw new BadRequestException({ code: 'GSTR2B_TOO_LARGE', message: error.message });
       if (error instanceof Gstr2bFileError) throw new BadRequestException({ code: 'GSTR2B_UNREADABLE', message: error.message });
       throw error;
-    }
-    if (parsed.documents.length > MAX_DOCUMENTS) {
-      throw new BadRequestException(`This GSTR-2B has ${parsed.documents.length} documents; up to ${MAX_DOCUMENTS.toLocaleString('en-IN')} can be reconciled at once`);
     }
     const own = await this.companyGstins(companyId);
     if (!own.includes(parsed.gstin)) {
@@ -111,24 +126,33 @@ export class Gstr2bService {
     try {
       return await this.prisma.$transaction(
         async (tx) => {
+          // One upload of a GSTIN's month at a time: a second replace waits, then sees what the first stored.
+          await this.lockMonth(tx, companyId, parsed.gstin, parsed.period);
           const existing = await tx.gstr2bImport.findUnique({ where: { companyId_gstin_period: { companyId, gstin: parsed.gstin, period } }, select: { id: true } });
           if (existing && !replace) {
             throw new ConflictException({ code: 'GSTR2B_EXISTS', message: `The GSTR-2B for ${monthName(parsed.period)} (${parsed.gstin}) is already uploaded` });
           }
-          // Links and acceptances made by hand, kept for the same documents in the new upload.
-          const kept = new Map<string, Partial<StoredDocument>>();
+          // What people did, kept for the same documents in the new upload: links made by hand, unlinks, and an
+          // acceptance with the link it was given for, as long as the document still says the same.
+          const kept = new Map<string, { said: string; link: Partial<StoredDocument>; accepted: Partial<StoredDocument> | null }>();
           if (existing) {
-            const old = await tx.gstr2bDocument.findMany({ where: { importId: existing.id, OR: [{ matchedBy: 'MANUAL' }, { acceptedAt: { not: null } }] } });
+            const old = await tx.gstr2bDocument.findMany({ where: { importId: existing.id, OR: [{ matchedBy: { in: ['MANUAL', UNLINKED] } }, { acceptedAt: { not: null } }] } });
             for (const d of old) {
-              kept.set(`${d.documentType}|${d.supplierGstin}|${d.numberKey}|${iso(d.documentDate)}`, {
-                ...(d.matchedBy === 'MANUAL' ? { supplierBillId: d.supplierBillId, supplierReturnId: d.supplierReturnId, matchedBy: 'MANUAL', matchedById: d.matchedById, matchedAt: d.matchedAt } : {}),
-                acceptedNote: d.acceptedNote,
-                acceptedById: d.acceptedById,
-                acceptedAt: d.acceptedAt,
+              const byHand = d.matchedBy === 'MANUAL' || d.matchedBy === UNLINKED;
+              const link = { supplierBillId: d.supplierBillId, supplierReturnId: d.supplierReturnId, matchedBy: d.matchedBy, matchedById: d.matchedById, matchedAt: d.matchedAt };
+              kept.set(keyOf(d.section, d.documentType, d.supplierGstin, d.numberKey, iso(d.documentDate)), {
+                said: said({ ...d, taxable: d.taxableValue }),
+                link: byHand ? link : {},
+                accepted: d.acceptedAt ? { ...link, acceptedNote: d.acceptedNote, acceptedById: d.acceptedById, acceptedAt: d.acceptedAt } : null,
               });
             }
             await tx.gstr2bDocument.deleteMany({ where: { importId: existing.id } });
           }
+          const carried = (d: (typeof parsed.documents)[number]): Partial<StoredDocument> => {
+            const k = kept.get(keyOf(d.section, d.documentType, d.supplierGstin, d.numberKey, d.date));
+            if (!k) return {};
+            return k.accepted && k.said === said(d) ? k.accepted : k.link;
+          };
           const header = {
             generatedOn: parsed.generatedOn ? new Date(`${parsed.generatedOn}T00:00:00.000Z`) : null,
             fileNames: files.map((f) => f.originalname),
@@ -165,7 +189,7 @@ export class Gstr2bService {
             sgst: d.sgst,
             cess: d.cess,
             documentValue: d.value,
-            ...(kept.get(`${d.documentType}|${d.supplierGstin}|${d.numberKey}|${d.date}`) ?? {}),
+            ...carried(d),
           }));
           for (let i = 0; i < rows.length; i += 1000) await tx.gstr2bDocument.createMany({ data: rows.slice(i, i + 1000) });
 
@@ -328,13 +352,15 @@ export class Gstr2bService {
     const header = await this.header(companyId, id);
     return this.prisma.$transaction(
       async (tx) => {
+        await this.lockMonth(tx, companyId, header.gstin, month(header.period));
         const linked = await tx.gstr2bDocument.findMany({
           where: { importId: id, OR: [{ supplierBillId: { not: null } }, { supplierReturnId: { not: null } }] },
           select: { id: true, supplierBill: { select: { status: true } }, supplierReturn: { select: { status: true } } },
         });
         const stale = linked.filter((d) => (d.supplierBill && !isLiveBill(d.supplierBill.status)) || (d.supplierReturn && !LIVE_RETURN.includes(d.supplierReturn.status as (typeof LIVE_RETURN)[number])));
         if (stale.length) {
-          await tx.gstr2bDocument.updateMany({ where: { id: { in: stale.map((d) => d.id) } }, data: { supplierBillId: null, supplierReturnId: null, matchedBy: null, matchedById: null, matchedAt: null } });
+          // An acceptance was given for the link: it goes with it.
+          await tx.gstr2bDocument.updateMany({ where: { id: { in: stale.map((d) => d.id) } }, data: { supplierBillId: null, supplierReturnId: null, matchedBy: null, matchedById: null, matchedAt: null, ...NO_ACCEPTANCE } });
         }
         const matched = await this.matchOpen(tx, companyId, id, header.gstin, header.period, user.id);
         await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'GSTR2B_IMPORT', entityId: id, newValues: { rematched: matched, droppedVoided: stale.length } }, tx);
@@ -389,11 +415,14 @@ export class Gstr2bService {
     return { id: doc.id, status: differences.length ? 'MISMATCH' : 'MATCHED', book: bookOut(book), differences };
   }
 
-  /** Removes a 2B document's link (and any acceptance of a difference). */
+  /**
+   * Removes a 2B document's link (and any acceptance of a difference). It stays unlinked: matching again, or uploading
+   * the month again, does not link it by number until someone links it by hand.
+   */
   async unlink(user: RequestUser, companyId: string, id: string, documentId: string) {
     const doc = await this.document(companyId, id, documentId);
     if (!doc.supplierBillId && !doc.supplierReturnId) throw new BadRequestException('It is not linked to anything');
-    await this.prisma.gstr2bDocument.update({ where: { id: doc.id }, data: { supplierBillId: null, supplierReturnId: null, matchedBy: null, matchedById: null, matchedAt: null, acceptedNote: null, acceptedById: null, acceptedAt: null } });
+    await this.prisma.gstr2bDocument.update({ where: { id: doc.id }, data: { supplierBillId: null, supplierReturnId: null, matchedBy: UNLINKED, matchedById: user.id, matchedAt: new Date(), ...NO_ACCEPTANCE } });
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'GSTR2B_DOCUMENT', entityId: doc.id, newValues: { unlinked: true, document: `${doc.supplierGstin} ${doc.number}` } });
     return { id: doc.id };
   }
@@ -430,6 +459,11 @@ export class Gstr2bService {
   }
 
   // ------------------------------------------------------------------------------------------------- loading
+
+  /** Holds the GSTIN's month for the rest of the transaction: uploads and matching of one month never interleave. */
+  private async lockMonth(tx: Prisma.TransactionClient, companyId: string, gstin: string, period: string) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`gstr2b:${companyId}:${gstin}:${period}`}, 0))`;
+  }
 
   private async header(companyId: string, id: string) {
     const header = await this.prisma.gstr2bImport.findFirst({ where: { id, companyId } });
@@ -478,18 +512,26 @@ export class Gstr2bService {
     const billIds = documents.map((d) => d.supplierBillId).filter((x): x is string => Boolean(x));
     const returnIds = documents.map((d) => d.supplierReturnId).filter((x): x is string => Boolean(x));
     const linkSelect = { gstr2bDocument: { select: { importId: true, import: { select: { period: true } } } } } as const;
-    const [bills, returns] = await Promise.all([
+    // Linked ones always, whatever their date or number; the window's, newest first, up to the cap.
+    const [linkedBills, windowBills, linkedReturns, windowReturns] = await Promise.all([
+      billIds.length ? db.supplierBillHeader.findMany({ where: { id: { in: billIds } }, select: { ...billSelect, status: true, ...linkSelect } }) : [],
       db.supplierBillHeader.findMany({
-        where: { OR: [{ shopId: { in: shopIds }, status: LIVE_BILL, isOpening: false, billDate: { gte: from, lte: to } }, ...(billIds.length ? [{ id: { in: billIds } }] : [])] },
+        where: { shopId: { in: shopIds }, status: LIVE_BILL, isOpening: false, billDate: { gte: from, lte: to } },
         select: { ...billSelect, status: true, ...linkSelect },
+        orderBy: [{ billDate: 'desc' }, { id: 'asc' }],
         take: MAX_DOCUMENTS,
       }),
+      returnIds.length ? db.supplierReturn.findMany({ where: { id: { in: returnIds } }, select: { ...returnSelect, ...linkSelect } }) : [],
       db.supplierReturn.findMany({
-        where: { OR: [{ shopId: { in: shopIds }, status: { in: LIVE_RETURN }, returnDate: { gte: from, lte: to } }, ...(returnIds.length ? [{ id: { in: returnIds } }] : [])] },
+        where: { shopId: { in: shopIds }, status: { in: LIVE_RETURN }, returnDate: { gte: from, lte: to } },
         select: { ...returnSelect, ...linkSelect },
+        orderBy: [{ returnDate: 'desc' }, { id: 'asc' }],
         take: MAX_DOCUMENTS,
       }),
     ]);
+    const unique = <T extends { id: string }>(rows: T[]) => [...new Map(rows.map((r) => [r.id, r])).values()];
+    const bills = unique([...linkedBills, ...windowBills]);
+    const returns = unique([...linkedReturns, ...windowReturns]);
     const elsewhere = (link: { importId: string; import: { period: Date } } | null) => (link && link.importId !== importId ? month(link.import.period) : null);
     const voided = new Map<string, string>();
     const books: BookDocument[] = [];
@@ -508,12 +550,14 @@ export class Gstr2bService {
   private async matchOpen(tx: Prisma.TransactionClient, companyId: string, importId: string, gstin: string, period: Date, userId: string): Promise<number> {
     const documents = await tx.gstr2bDocument.findMany({ where: { importId } });
     const { books } = await this.books(tx, companyId, importId, gstin, period, documents);
-    const matches = autoMatch(documents.map(portalOf), books);
+    // A document someone unlinked stays unlinked until they link it by hand.
+    const matches = autoMatch(documents.filter((d) => d.matchedBy !== UNLINKED).map(portalOf), books);
     const kindOf = new Map(books.map((b) => [b.id, b.kind]));
     const now = new Date();
     for (const [documentId, bookId] of matches) {
       const isBill = kindOf.get(bookId) === 'BILL';
-      await tx.gstr2bDocument.update({ where: { id: documentId }, data: { supplierBillId: isBill ? bookId : null, supplierReturnId: isBill ? null : bookId, matchedBy: 'AUTO', matchedById: userId, matchedAt: now } });
+      // An acceptance was given for the document unlinked (not in the books): a new link calls for a new look.
+      await tx.gstr2bDocument.update({ where: { id: documentId }, data: { supplierBillId: isBill ? bookId : null, supplierReturnId: isBill ? null : bookId, matchedBy: 'AUTO', matchedById: userId, matchedAt: now, ...NO_ACCEPTANCE } });
     }
     return matches.size;
   }
@@ -603,6 +647,11 @@ function returnOf(r: ReturnRow, matchedIn: string | null): BookDocument {
     ...toAmounts({ taxable: r.taxableValue, igst: r.totalIgst, cgst: r.totalCgst, sgst: r.totalSgst, cess: r.totalCess }),
     matchedIn,
   };
+}
+
+/** A document as the same one in another upload of the month: its section, type, supplier, number and date. */
+function keyOf(section: string, documentType: string, supplierGstin: string, numberKey: string, date: string): string {
+  return `${section}|${documentType}|${supplierGstin}|${numberKey}|${date}`;
 }
 
 function portalOf(d: StoredDocument): PortalDocument {
