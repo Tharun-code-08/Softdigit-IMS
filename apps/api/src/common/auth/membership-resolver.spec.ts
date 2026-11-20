@@ -3,15 +3,18 @@ import { resolveRequestUser } from './membership-resolver';
 const owner = { id: 'r-owner', name: 'OWNER', permissions: ['*'] };
 const sales = { id: 'r-sales', name: 'SALES', permissions: ['sales:read'] };
 
-function setup(membership: unknown) {
+function setup(membership: unknown, lastUsed: string | null = 'A') {
   const db = {
-    companyMembership: { findUnique: jest.fn().mockResolvedValue(membership) },
+    companyMembership: {
+      findUnique: jest.fn().mockResolvedValue(membership),
+      findFirst: jest.fn().mockResolvedValue(lastUsed ? { companyId: lastUsed } : null),
+    },
     shop: { findMany: jest.fn().mockResolvedValue([{ id: 'a-hq' }, { id: 'a-2' }]) },
     systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
   };
   return db;
 }
-const user = { id: 'u1', email: 'p@example.com', shopId: 'a-hq', onboardingStage: 'DONE' as const, role: owner as never, shop: { companyId: 'A' } };
+const user = { id: 'u1', email: 'p@example.com', onboardingStage: 'DONE' as const, role: owner as never };
 
 describe('request user from the active membership', () => {
   it('takes role and home shop from the membership in the active company', async () => {
@@ -21,9 +24,15 @@ describe('request user from the active membership', () => {
     expect(resolved).toMatchObject({ companyId: 'A', role: 'SALES', shopId: 'a-2', tenantShopIds: ['a-hq', 'a-2'], permissions: ['sales:read'] });
   });
 
-  it('without an active company in the token, uses the last-used company', async () => {
+  it('without an active company in the token, uses the most recently used membership', async () => {
     const db = setup({ status: 'ACTIVE', defaultShopId: 'a-hq', role: owner });
-    await expect(resolveRequestUser(db as never, user)).resolves.toMatchObject({ companyId: 'A', role: 'OWNER' });
+    await expect(resolveRequestUser(db as never, user)).resolves.toMatchObject({ companyId: 'A', role: 'OWNER', shopId: 'a-hq' });
+    expect(db.companyMembership.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: 'u1', status: 'ACTIVE' } }));
+  });
+
+  it('a membership without a home shop has no shop (never the account row)', async () => {
+    const db = setup({ status: 'ACTIVE', defaultShopId: null, role: owner });
+    await expect(resolveRequestUser(db as never, user, 'A')).resolves.toMatchObject({ companyId: 'A', shopId: null, tenantShopIds: ['a-hq', 'a-2'] });
   });
 
   it.each(['SUSPENDED', 'REMOVED'])('refuses a %s membership', async (status) => {
@@ -43,10 +52,10 @@ describe('request user from the active membership', () => {
     await expect(resolveRequestUser(db as never, user)).resolves.toBeNull();
   });
 
-  it('a person with no workspace yet resolves with no company', async () => {
-    const db = setup(null);
-    const resolved = await resolveRequestUser(db as never, { ...user, shopId: null, shop: null });
-    expect(resolved).toMatchObject({ companyId: null, tenantShopIds: [] });
+  it('a person with no workspace yet resolves with no company, their account role and no shop', async () => {
+    const db = setup(null, null);
+    const resolved = await resolveRequestUser(db as never, user);
+    expect(resolved).toMatchObject({ companyId: null, role: 'OWNER', shopId: null, tenantShopIds: [] });
     expect(db.companyMembership.findUnique).not.toHaveBeenCalled();
   });
 });

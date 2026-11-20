@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { lastUsedCompanyId } from '../auth/company-members';
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
 import * as fs from 'node:fs/promises';
@@ -63,7 +64,8 @@ export class StorageInventoryService {
     if (kind === 'returns' && uuid.test(owner ?? '')) return (await this.prisma.supplierReturn.findUnique({ where: { id: owner }, select: { shop: { select: { companyId: true } } } }))?.shop.companyId;
     const id = owner?.slice(0, 36); if (!uuid.test(id ?? '')) return undefined;
     if (kind === 'products') return (await this.prisma.product.findUnique({ where: { id }, select: { companyId: true } }))?.companyId;
-    if (kind === 'avatars') return (await this.prisma.user.findUnique({ where: { id }, select: { shop: { select: { companyId: true } } } }))?.shop?.companyId;
+    // An avatar belongs to a person, not a company: attributed to the one they last worked in.
+    if (kind === 'avatars') return (await lastUsedCompanyId(this.prisma, id)) ?? undefined;
     return undefined;
   }
   async scanBatch() {

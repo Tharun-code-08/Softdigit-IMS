@@ -24,6 +24,8 @@ export type GoodsReceiptItem = {
 
 export type GoodsReceipt = {
   customFields?: Record<string, unknown> | null;
+  /** Apps plan S14: bills raised on this receipt (from GET /goods-receipts/:id; void ones left out). */
+  supplierBills?: { id: string; billNumber: string; billDate: string; status: string; totalValue: string | number }[];
   id: string;
   grNumber: string;
   grDate: string;

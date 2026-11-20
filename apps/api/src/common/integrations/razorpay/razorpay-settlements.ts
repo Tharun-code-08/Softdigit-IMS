@@ -4,7 +4,7 @@ import { RazorpayError, razorpayRequest, type RazorpayAccess, type RazorpayCall 
 export const RAZORPAY_STATEMENT_ACTION = 'razorpay.statement.import';
 
 const PER_PAGE = 100;
-/** The most entries of one kind one run reads; a busier window is read on by the next run. */
+/** The most entries of one kind one run reads; a run reads a stretch that holds no more (see readableWindow), and the next run reads on. */
 export const ENTRIES_PER_RUN = 1000;
 
 /** A payout to the merchant's bank: the day's payments less refunds, Razorpay's fees and the GST on them. Amounts are in paise. */

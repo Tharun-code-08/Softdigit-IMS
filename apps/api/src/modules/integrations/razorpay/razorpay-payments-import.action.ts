@@ -1,7 +1,9 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { holdsPermission } from '@/common/auth/permission-catalog';
 import { getLink, isOpen, RAZORPAY_PAYMENT_LINK } from '@/common/integrations/razorpay/razorpay-payment-links';
-import { paymentsBetween, RAZORPAY_PAYMENT, RAZORPAY_PAYMENTS_ACTION } from '@/common/integrations/razorpay/razorpay-payments';
+import { PAYMENTS_PER_RUN, paymentsBetween, RAZORPAY_PAYMENT, RAZORPAY_PAYMENTS_ACTION } from '@/common/integrations/razorpay/razorpay-payments';
+import { readableWindow } from '@/common/integrations/razorpay/razorpay-window';
 import type { RequestUser } from '@/common/types/request-user';
 import { invoiceOpenBalance } from '@/common/utils/invoice-balance';
 import { razorpayAccount, razorpayCall, razorpayFailure, razorpayFinal, rupees, type RazorpayAccount, type RazorpayActionDeps } from '@/common/workflow-engine/connectors/razorpay-actions';
@@ -27,6 +29,10 @@ const paise = (n: Prisma.Decimal.Value) => Math.round(Number(n) * 100);
 /** The payment's day in India, where a Razorpay (INR) payment is made: its receipt date. */
 const indianDate = (unixSeconds: number) => new Date((unixSeconds + 5.5 * 3600) * 1000).toISOString().slice(0, 10);
 
+/** Recording a receipt over the API needs one of these (payments.controller); so does a sync that records them. */
+export const RECEIPT_PERMISSIONS = ['shop:write', 'billing:write'] as const;
+export const mayRecordReceipts = (user: Pick<RequestUser, 'permissions'>) => RECEIPT_PERMISSIONS.some((p) => holdsPermission(user.permissions ?? [], p));
+
 type Run = { recorded: string[]; skipped: string[]; unmatched: string[] };
 /** A captured payment to record: its id, amount in paise, currency, and when it was made (Unix seconds). */
 type Paid = { readonly id: string; readonly amount: number; readonly currency: string; readonly at: number };
@@ -46,11 +52,16 @@ type LinkDetail = PaymentLinkDetail & { recorded?: boolean };
  *   twice.
  * - Never more than is owed: a payment over the invoice's open balance records the balance and
  *   says so; one for an invoice already settled, or voided, is not recorded and is reported.
- * - Receipts are made as the user who created the sync, with that user's permissions.
+ * - Receipts are made as the user who created the sync, who must still be allowed to record them
+ *   (shop:write or billing:write).
+ * - A payment that cannot be recorded is reported and the run goes on: one changed by another
+ *   payment at the same moment is tried once more, and one refused for good (no bank account in
+ *   the books, its key used for another payment) needs a person. A link's payments are looked at
+ *   again until each is recorded; any other payment, on each run that reads it again.
  *
  * Each run reads payments from a day before its cursor (one captured late is still seen) up to a
- * minute ago, then moves the cursor there; a busier window is read on by the next run at once.
- * Refunds are not imported.
+ * minute ago, a stretch it can read whole (see readableWindow), then moves the cursor to its end;
+ * a busier window is read on by the next run at once. Refunds are not imported.
  */
 export class RazorpayPaymentsImportAction implements WorkflowAction {
   readonly type = RAZORPAY_PAYMENTS_ACTION;
@@ -76,6 +87,7 @@ export class RazorpayPaymentsImportAction implements WorkflowAction {
     if (!sync) return razorpayFinal('its sync no longer exists');
     const user = await syncActingUser(prisma, ctx.companyId, sync.createdById);
     if (!user) return razorpayFinal('the user who created the sync can no longer act for the company; create the sync again as an active user');
+    if (!mayRecordReceipts(user)) return razorpayFinal('the user who created the sync may not record payments (shop:write or billing:write); create the sync again as a user who may');
 
     const call = razorpayCall(this.deps, this.type, ctx);
     const run: Run = { recorded: [], skipped: [], unmatched: [] };
@@ -104,13 +116,22 @@ export class RazorpayPaymentsImportAction implements WorkflowAction {
         }
         const detail = row.detail as LinkDetail;
         const next: LinkDetail = { ...detail, status: link.status, recorded: !isOpen(link.status) && all };
-        await prisma.integrationLink.update({ where: { id: row.id }, data: { detail: next as unknown as Prisma.InputJsonValue } });
+        // Only while the row still stands for this link: the invoice sync may have replaced it meanwhile
+        // (a new link for a changed amount), and the new link's state is the invoice sync's to keep.
+        await prisma.integrationLink.updateMany({ where: { id: row.id, externalId: row.externalId }, data: { detail: next as unknown as Prisma.InputJsonValue } });
       }
 
       // Any other payment: only one whose notes name the invoice.
-      const from = sync.cursorAt ? Math.floor(sync.cursorAt.getTime() / 1000) - LOOKBACK_SECONDS : to - FIRST_RUN_SECONDS;
-      const window = await paymentsBetween(account.access, Math.max(0, from), to, call);
-      for (const p of window.payments) {
+      const window = await readableWindow(
+        account.access,
+        ['/payments'],
+        sync.cursorAt
+          ? { start: Math.floor(sync.cursorAt.getTime() / 1000), lookback: LOOKBACK_SECONDS, to, limit: PAYMENTS_PER_RUN }
+          : { start: to - FIRST_RUN_SECONDS, lookback: 0, to, limit: PAYMENTS_PER_RUN },
+        call,
+      );
+      const read = await paymentsBetween(account.access, window.from, window.to, call);
+      for (const p of read.payments) {
         if (p.status !== 'captured') continue;
         const known = await prisma.integrationLink.findUnique({
           where: { connectionId_entity_externalId: { connectionId: account.id, entity: RAZORPAY_PAYMENT, externalId: p.id } },
@@ -124,10 +145,9 @@ export class RazorpayPaymentsImportAction implements WorkflowAction {
         }
         await this.record(ctx, user, account, run, { id: p.id, amount: p.amount, currency: p.currency, at: p.createdAt }, invoiceId, p.method);
       }
-      const last = window.payments.at(-1);
       await prisma.integrationSync.update({
         where: { id: sync.id },
-        data: window.more && last ? { cursorAt: new Date(last.createdAt * 1000), cursorId: null, nextRunAt: this.now() } : { cursorAt: new Date(to * 1000), cursorId: null },
+        data: { cursorAt: new Date(window.cursor * 1000), cursorId: null, ...(window.more ? { nextRunAt: this.now() } : {}) },
       });
       return { performed: true, detail: `razorpay: ${this.summary(run)}` };
     } catch (err) {
@@ -138,8 +158,8 @@ export class RazorpayPaymentsImportAction implements WorkflowAction {
 
   /**
    * Records one captured payment against the invoice, once. True when it is recorded (now or
-   * before), false when it is not and was reported. A database or conflict error is thrown, so
-   * the run is retried with nothing moved on.
+   * before), false when it is not and was reported. A database or server error is thrown, so the
+   * run is retried with nothing moved on.
    */
   private async record(ctx: ActionContext, user: RequestUser, account: RazorpayAccount, run: Run, payment: Paid, invoiceRef: string, how: string): Promise<boolean> {
     const { prisma } = this.deps;
@@ -154,36 +174,45 @@ export class RazorpayPaymentsImportAction implements WorkflowAction {
       return false;
     };
     if (!UUID.test(invoiceRef)) return skip(`its notes name invoice ${invoiceRef.slice(0, 40)}, not one of this company's`);
-    const invoice = await prisma.invoiceHeader.findFirst({
-      where: { id: invoiceRef, shop: { companyId: ctx.companyId } },
-      select: { id: true, invoiceNumber: true, status: true, currency: true, totalValue: true, paidValue: true, creditedValue: true },
-    });
-    if (!invoice) return skip(`invoice ${invoiceRef} is not one of this company's`);
-    if (currency !== 'INR' || (invoice.currency && invoice.currency !== 'INR')) return skip(`in ${currency}, for ${invoice.invoiceNumber} in ${invoice.currency}; record it by hand`);
-    if (invoice.status === 'VOID') return skip(`${rupees(amount)} for ${invoice.invoiceNumber}, which is void; refund it or record it by hand`);
-    const open = paise(invoiceOpenBalance(invoice));
-    if (open <= 0) return skip(`${rupees(amount)} for ${invoice.invoiceNumber}, already settled; refund it or record it by hand`);
-    const recorded = Math.min(amount, open);
 
-    let receipt: { id: string; receiptNumber: string };
-    try {
-      receipt = (await this.deps.payments.create(user, {
-        invoiceId: invoice.id,
-        amount: recorded / 100,
-        // The day the customer paid; a payment whose time Razorpay did not give is dated today.
-        receiptDate: indianDate(payment.at > 0 ? payment.at : Math.floor(this.now().getTime() / 1000)),
-        method: 'Razorpay',
-        reference: paymentId,
-        remarks: `Razorpay payment ${paymentId}${how ? ` (${how})` : ''}`.slice(0, 500),
-        // Never recorded twice, even by two runs at once.
-        idempotencyKey: `razorpay-payment:${paymentId}`,
-      } as Parameters<PaymentsService['create']>[1])) as { id: string; receiptNumber: string };
-    } catch (err) {
-      // A conflict (another payment on the invoice at the same moment) or a server error may succeed
-      // later: the run is retried. A refusal by the payment rules (the plan, a validation) needs a person.
-      if (!(err instanceof HttpException) || err.getStatus() === HttpStatus.CONFLICT || err.getStatus() >= HttpStatus.INTERNAL_SERVER_ERROR) throw err;
-      return skip(`not recorded on ${invoice.invoiceNumber}: ${refusalMessage(err)}`);
+    let receipt: { id: string; receiptNumber: string } | undefined;
+    let invoice: { invoiceNumber: string } | null = null;
+    let recorded = 0;
+    for (let attempt = 1; !receipt; attempt += 1) {
+      const found = await prisma.invoiceHeader.findFirst({
+        where: { id: invoiceRef, shop: { companyId: ctx.companyId } },
+        select: { id: true, invoiceNumber: true, status: true, currency: true, totalValue: true, paidValue: true, creditedValue: true },
+      });
+      if (!found) return skip(`invoice ${invoiceRef} is not one of this company's`);
+      invoice = found;
+      if (currency !== 'INR' || (found.currency && found.currency !== 'INR')) return skip(`in ${currency}, for ${found.invoiceNumber} in ${found.currency}; record it by hand`);
+      if (found.status === 'VOID') return skip(`${rupees(amount)} for ${found.invoiceNumber}, which is void; refund it or record it by hand`);
+      const open = paise(invoiceOpenBalance(found));
+      if (open <= 0) return skip(`${rupees(amount)} for ${found.invoiceNumber}, already settled; refund it or record it by hand`);
+      recorded = Math.min(amount, open);
+      try {
+        receipt = (await this.deps.payments.create(user, {
+          invoiceId: found.id,
+          amount: recorded / 100,
+          // The day the customer paid; a payment whose time Razorpay did not give is dated today.
+          receiptDate: indianDate(payment.at > 0 ? payment.at : Math.floor(this.now().getTime() / 1000)),
+          method: 'Razorpay',
+          reference: paymentId,
+          remarks: `Razorpay payment ${paymentId}${how ? ` (${how})` : ''}`.slice(0, 500),
+          // Never recorded twice, even by two runs at once.
+          idempotencyKey: `razorpay-payment:${paymentId}`,
+        } as Parameters<PaymentsService['create']>[1])) as { id: string; receiptNumber: string };
+      } catch (err) {
+        // A server error may succeed later: the run is retried with nothing moved on.
+        if (!(err instanceof HttpException) || err.getStatus() >= HttpStatus.INTERNAL_SERVER_ERROR) throw err;
+        // Another payment changed the invoice at the same moment: read it again and try once more.
+        if (err.getStatus() === HttpStatus.CONFLICT && attempt < 2) continue;
+        // Refused by the payment rules (the plan, a validation), or a conflict that stays (no bank account
+        // in the books to receive it, its key used for another payment): it needs a person.
+        return skip(`not recorded on ${found.invoiceNumber}: ${refusalMessage(err)}`);
+      }
     }
+    if (!invoice) return false;
     try {
       await prisma.integrationLink.create({
         data: {

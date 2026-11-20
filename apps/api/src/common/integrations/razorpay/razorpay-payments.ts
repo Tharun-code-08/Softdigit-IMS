@@ -7,7 +7,7 @@ export const RAZORPAY_PAYMENT = 'razorpay:payment';
 
 /** The most Razorpay returns per page of payments. */
 export const PAYMENTS_PER_PAGE = 100;
-/** The most payments one run reads; a busier window is read on by the next run. */
+/** The most payments one run reads; a run reads a stretch that holds no more (see readableWindow), and the next run reads on. */
 export const PAYMENTS_PER_RUN = 1000;
 
 /** A payment as the import reads it. Amounts are in paise; times are Unix seconds. */

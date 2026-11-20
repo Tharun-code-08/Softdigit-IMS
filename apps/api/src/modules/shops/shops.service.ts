@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { MembershipStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { shopListWhere } from '../../common/utils/shop-scope';
@@ -42,11 +42,12 @@ export class ShopsService {
     if (user.companyId && shop.companyId === user.companyId) return;
     if (!shop.companyId && shop.createdById === user.id) return;
     if (!shop.companyId && shop.createdById && user.companyId) {
-      const creator = await this.prisma.user.findUnique({
-        where: { id: shop.createdById },
-        select: { shop: { select: { companyId: true } } },
+      // A shop not yet tied to a company, made by someone who works here.
+      const creator = await this.prisma.companyMembership.findUnique({
+        where: { userId_companyId: { userId: shop.createdById, companyId: user.companyId } },
+        select: { status: true },
       });
-      if (creator?.shop?.companyId === user.companyId) return;
+      if (creator?.status === MembershipStatus.ACTIVE) return;
     }
 
     const allowed = shopListWhere(user);
@@ -238,7 +239,8 @@ export class ShopsService {
       ] = await Promise.all([
         this.prisma.productPlant.count({ where: { shopId: id } }),
         this.prisma.storageLocation.count({ where: { shopId: id } }),
-        this.prisma.user.count({ where: { shopId: id } }),
+        // People whose home shop here it is.
+        this.prisma.companyMembership.count({ where: { defaultShopId: id, status: { in: [MembershipStatus.ACTIVE, MembershipStatus.SUSPENDED] } } }),
         this.prisma.goodsReceiptHeader.count({ where: { shopId: id } }),
         this.prisma.goodsIssueHeader.count({ where: { shopId: id } }),
         this.prisma.damagedStock.count({ where: { shopId: id } }),

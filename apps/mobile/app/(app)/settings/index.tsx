@@ -5,7 +5,8 @@ import { disableBiometric, isBiometricEnabled } from '@/lib/biometric';
 import { router, type Href } from 'expo-router';
 import Constants from 'expo-constants';
 import { useAuthStore } from '@/store/authStore';
-import { logoutSession } from '@/lib/session';
+import { logoutSession, switchWorkspace } from '@/lib/session';
+import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { Badge, Button, Card, IconCircle, ListRow, Muted, Screen, Subtitle } from '@/components/ui';
 import { DetailField } from '@/components/DetailField';
@@ -23,6 +24,29 @@ export default function SettingsScreen() {
   async function handleDisableBiometric() {
     await disableBiometric();
     setBiometricOn(false);
+  }
+
+  const [switchingTo, setSwitchingTo] = useState<string | null>(null);
+  const workspaces = user?.workspaces ?? [];
+
+  function handleSwitch(companyId: string, companyName: string) {
+    confirmAlert('Switch workspace', `Open ${companyName}? You will see its products, stock and documents.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Switch',
+        onPress: async () => {
+          setSwitchingTo(companyId);
+          try {
+            await switchWorkspace(companyId);
+            router.replace('/' as Href);
+          } catch (err) {
+            confirmAlert('Could not switch', getApiErrorMessage(err, 'Try again.'), [{ text: 'OK' }]);
+          } finally {
+            setSwitchingTo(null);
+          }
+        },
+      },
+    ]);
   }
 
   async function handleSignOut() {
@@ -57,6 +81,24 @@ export default function SettingsScreen() {
             </View>
           </View>
         </Card>
+
+        {workspaces.length > 1 ? (
+          <>
+            <Subtitle>Workspaces</Subtitle>
+            <View style={styles.group}>
+              {workspaces.map((w) => (
+                <ListRow
+                  key={w.companyId}
+                  left={<IconCircle name="business-outline" tone={w.active ? 'primary' : 'default'} size={36} />}
+                  title={w.companyName}
+                  subtitle={humanizeCode(w.role)}
+                  right={w.active ? <Badge label="Current" tone="primary" /> : switchingTo === w.companyId ? <Badge label="Switching…" tone="default" /> : undefined}
+                  onPress={w.active || switchingTo ? undefined : () => handleSwitch(w.companyId, w.companyName)}
+                />
+              ))}
+            </View>
+          </>
+        ) : null}
 
         <Subtitle>Preferences</Subtitle>
         <View style={styles.group}>

@@ -35,7 +35,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   private async load(payload: JwtPayload): Promise<RequestUser> {
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      include: { role: true, shop: { select: { companyId: true } } },
+      include: { role: true },
     });
     if (!user || !user.isActive || user.onboardingRequired) {
       throw new UnauthorizedException();

@@ -57,7 +57,7 @@ function buildPrismaMock() {
     },
     companyMembership: {
       // An ACTIVE member of their shop's company, with the same role.
-      findUnique: jest.fn(async () => { const u = await prisma.user.findUnique.mock.results.at(-1)?.value; return u ? { status: 'ACTIVE', defaultShopId: u.shopId, role: u.role } : null; }),
+      findUnique: jest.fn(async () => { const u = await prisma.user.findUnique.mock.results.at(-1)?.value; return u ? { status: 'ACTIVE', defaultShopId: u.shopId, role: u.role } : null; }), findFirst: jest.fn(async () => { const u = await prisma.user.findUnique.mock.results.at(-1)?.value; return u?.shop?.companyId ? { companyId: u.shop.companyId } : null; }),
     },
   };
   // Array form resolves all ops; callback form runs against the same mock (tx = prisma).

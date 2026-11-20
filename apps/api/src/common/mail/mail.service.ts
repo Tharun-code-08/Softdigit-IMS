@@ -38,12 +38,6 @@ import {
   type PurchaseOrderEmailContent,
 } from './purchase-order-supplier.template';
 import {
-  signupOtpHtml,
-  signupOtpSubject,
-  signupOtpText,
-  type SignupOtpEmailContent,
-} from './signup-otp.template';
-import {
   returnNoticeHtml,
   returnNoticeSubject,
   returnNoticeText,
@@ -672,36 +666,6 @@ export class MailService implements OnModuleInit {
       bcc: args.overrides?.bcc,
       fromName: args.content.companyName,
       attachments: args.attachments,
-    });
-  }
-
-  async sendSignupOtp(args: {
-    to: string;
-    adminName: string;
-    companyName: string;
-    otpCode: string;
-    expiresMinutes: number;
-  }): Promise<EmailDeliveryResult> {
-    if (!this.isConfigured()) {
-      throw new Error(
-        'SMTP is not configured. Set SMTP_HOST, SMTP_USER, and SMTP_PASS in apps/api/.env and restart the API.',
-      );
-    }
-
-    const content: SignupOtpEmailContent = {
-      adminName: args.adminName,
-      companyName: args.companyName,
-      email: args.to,
-      otpCode: args.otpCode,
-      expiresMinutes: args.expiresMinutes,
-    };
-
-    return this.sendPlatformMail({
-      to: args.to,
-      subject: signupOtpSubject(args.companyName),
-      text: signupOtpText(content),
-      html: signupOtpHtml(content),
-      fromName: 'Softdigit Consulting',
     });
   }
 

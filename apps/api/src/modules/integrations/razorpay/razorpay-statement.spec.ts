@@ -36,7 +36,7 @@ describe('razorpayStatementRows', () => {
     expect(net.toFixed(2)).toBe('0.00');
   });
 
-  it('leaves out what did not happen: payments not captured or not in rupees, refunds and settlements not processed', () => {
+  it('leaves out what did not happen: payments not captured or not in rupees, refunds that failed, settlements not processed', () => {
     const rows = razorpayStatementRows({
       payments: [
         payment('pay_ok', 100, LATE_16TH),
@@ -45,10 +45,14 @@ describe('razorpayStatementRows', () => {
         payment('pay_failed', 100, LATE_16TH, { status: 'failed' }),
         payment('pay_usd', 100, LATE_16TH, { currency: 'USD' }),
       ],
-      refunds: [{ id: 'rfnd_pending', paymentId: 'pay_ok', amount: 100, status: 'pending', createdAt: LATE_16TH }],
+      // Razorpay takes a refund from the balance when it is made: a pending one is a line, a failed one is not.
+      refunds: [
+        { id: 'rfnd_pending', paymentId: 'pay_ok', amount: 100, status: 'pending', createdAt: LATE_16TH },
+        { id: 'rfnd_failed', paymentId: 'pay_ok', amount: 100, status: 'failed', createdAt: LATE_16TH },
+      ],
       settlements: [{ id: 'setl_new', amount: 100, fees: 0, tax: 0, utr: null, status: 'created', createdAt: LATE_16TH }],
     });
-    expect(rows.map((r) => r.key)).toEqual(['razorpay:payment:pay_ok', 'razorpay:payment:pay_refunded']);
+    expect(rows.map((r) => r.key)).toEqual(['razorpay:payment:pay_ok', 'razorpay:payment:pay_refunded', 'razorpay:refund:rfnd_pending']);
   });
 
   it("keys each line by the Razorpay id it comes from, so reading it again adds nothing, and a settlement without a UTR goes by its id", () => {

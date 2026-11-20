@@ -391,7 +391,12 @@ export class GoodsReceiptsService {
   async get(user: RequestUser, id: string) {
     const gr = await this.prisma.goodsReceiptHeader.findUnique({
       where: { id },
-      include: { items: { include: { product: true, storageLocation: true } }, shop: true },
+      include: {
+        items: { include: { product: true, storageLocation: true } },
+        shop: true,
+        // Apps plan S14: bills raised on this receipt (void ones left out), for "View bill".
+        supplierBills: { where: { status: { not: 'VOID' } }, select: { id: true, billNumber: true, billDate: true, status: true, totalValue: true }, orderBy: { billDate: 'asc' } },
+      },
     });
     if (!gr) throw new NotFoundException('Goods receipt not found');
     assertShopScope(user, gr.shopId);

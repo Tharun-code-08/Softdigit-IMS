@@ -26,8 +26,8 @@ export class OperationalAlertsService implements OnModuleInit {
       // delivery is invented; the existing in-app notification feed reads these rows.
       await tx.$executeRaw(Prisma.sql`INSERT INTO notifications(id,user_id,company_id,title,message,type,priority,module,status,is_read,created_at,reference_type,reference_id,deep_link,action_url)
         SELECT gen_random_uuid(),u.id,${input.companyId}::uuid,'Usage alert',${message},'TENANT_USAGE_ALERT'::"AlertType",${input.severity === 'CRITICAL' || input.threshold === 100 ? 'HIGH' : 'NORMAL'}::"NotificationPriority",'SYSTEM'::"NotificationModule",'UNREAD'::"NotificationStatus",false,now(),'tenant_usage_alert',${id},'/settings/usage','/settings/usage'
-        FROM users u JOIN roles r ON r.id=u.role_id JOIN shops s ON s.id=u.shop_id
-        WHERE s.company_id=${input.companyId}::uuid AND u.is_active=true AND u.deleted_at IS NULL AND r.name IN ('OWNER','ADMIN')`);
+        FROM users u JOIN company_memberships m ON m.user_id=u.id AND m.company_id=${input.companyId}::uuid AND m.status='ACTIVE' JOIN roles r ON r.id=m.role_id
+        WHERE u.is_active=true AND u.deleted_at IS NULL AND r.name IN ('OWNER','ADMIN')`);
     }));
   }
 

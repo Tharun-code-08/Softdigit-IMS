@@ -17,7 +17,9 @@ const ZERO = new Prisma.Decimal(0);
  * - A payment's reference is its id, as on the receipt the payment sync records, so the two match.
  * - A settlement's reference is its UTR, as the bank's statement shows the payout, so the transfer matches too.
  * - Each line's key is the Razorpay id it comes from, so a line comes in once however often it is read.
- * - Only what happened: payments captured (or captured and since refunded), refunds and settlements processed.
+ * - Only what happened: payments captured (or captured and since refunded), settlements processed, and refunds once
+ *   made: Razorpay takes a refund from the balance when it is made, so one still pending is a line too (a failed one
+ *   is not). A refund that fails after it was imported needs a line by hand.
  *
  * Lines are oldest first, a day's payments before its refunds and settlements.
  */
@@ -31,7 +33,7 @@ export function razorpayStatementRows(entries: { payments: RazorpayPayment[]; re
     add(p.createdAt, 0, `razorpay:payment:${p.id}`, `Razorpay payment ${p.id}${p.method ? ` (${p.method})` : ''}`, p.id, rupees(p.amount), ZERO);
   }
   for (const r of entries.refunds) {
-    if (r.status !== 'processed' || r.amount <= 0) continue;
+    if ((r.status !== 'processed' && r.status !== 'pending') || r.amount <= 0) continue;
     add(r.createdAt, 1, `razorpay:refund:${r.id}`, `Razorpay refund ${r.id}${r.paymentId ? ` of payment ${r.paymentId}` : ''}`, r.id, ZERO, rupees(r.amount));
   }
   for (const s of entries.settlements) {

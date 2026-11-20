@@ -1,4 +1,6 @@
 import { Injectable, Module, type OnModuleInit } from '@nestjs/common';
+import { TenantConfigModule } from '@/common/config/config.module';
+import { ModuleAccessService } from '@/common/config/module-access.service';
 import { WorkflowEngineModule } from '@/common/workflow-engine/workflow-engine.module';
 import { ActionRegistry } from '@/common/workflow-engine/plugins/action-registry';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -20,6 +22,7 @@ export class RazorpayPaymentsRegistrar implements OnModuleInit {
     private readonly connections: ConnectionsService,
     private readonly payments: PaymentsService,
     private readonly bankAccounts: BankAccountsService,
+    private readonly modules: ModuleAccessService,
   ) {}
 
   onModuleInit(): void {
@@ -38,6 +41,7 @@ export class RazorpayPaymentsRegistrar implements OnModuleInit {
         connections: (name) => this.connections.lookup(name),
         http: () => this.connections.deps,
         bankAccounts: this.bankAccounts,
+        modules: this.modules,
       }),
     );
   }
@@ -48,7 +52,7 @@ export class RazorpayPaymentsRegistrar implements OnModuleInit {
  * record payment receipts and bank statement lines: the workflow engine cannot depend on those modules.
  */
 @Module({
-  imports: [WorkflowEngineModule, IntegrationsModule, PaymentsModule, AccountingModule],
+  imports: [WorkflowEngineModule, IntegrationsModule, PaymentsModule, AccountingModule, TenantConfigModule],
   providers: [RazorpayPaymentsRegistrar],
 })
 export class RazorpayPaymentsModule {}

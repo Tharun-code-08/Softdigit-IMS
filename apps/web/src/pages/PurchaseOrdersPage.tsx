@@ -1,6 +1,8 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { LinkedDocuments } from '@/components/documents/LinkedDocuments';
+import { useModuleUsable } from '@/hooks/use-module-config';
 import { useForm, useFieldArray, useWatch, Controller } from 'react-hook-form';
 import { formResolver } from '@/lib/form-resolver';
 import { z } from 'zod';
@@ -455,14 +457,9 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
   const detailQuery = usePurchaseOrder(detailId ?? '');
   const detailPO = detailId ? detailQuery.data : null;
   const emailHistoryQuery = useDocumentEmailHistory('purchase-order', detailId);
-  const { data: supplierBills = [] } = useSupplierBills({
-    shopId: detailPO?.shopId,
-    take: 100,
-  });
-  const detailPoBills = useMemo(
-    () => supplierBills.filter((bill) => bill.purchaseOrderId === detailPO?.id),
-    [supplierBills, detailPO?.id],
-  );
+  // Apps plan S14: the order's bills, filtered by the API rather than the first 100 of the shop.
+  const { data: detailPoBills = [] } = useSupplierBills({ purchaseOrderId: detailPO?.id, take: 100 }, Boolean(detailPO?.id));
+  const usable = useModuleUsable();
 
   const { data: rfqs = [] } = useRfqs();
   const rfqMap = useMemo(() => new Map(rfqs.map((r) => [r.id, r])), [rfqs]);
@@ -2496,6 +2493,12 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
           ) : detailPO ? (
             <div className="space-y-4">
               <P2PFlowTimeline title="P2P progress" steps={lifecycleSteps(detailPO as PurchaseOrder)} />
+              {usable('supplier-bills') ? (
+                <LinkedDocuments
+                  title="Supplier bills"
+                  documents={detailPoBills.map((b) => ({ id: b.id, number: b.billNumber, to: `/supplier-bills/${b.id}`, date: b.billDate, status: b.status, amount: b.totalValue }))}
+                />
+              ) : null}
               <DocumentEmailHistoryPanel
                 summary={emailHistoryQuery.data?.summary}
                 history={emailHistoryQuery.data?.history}

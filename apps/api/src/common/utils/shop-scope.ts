@@ -130,11 +130,8 @@ export function userListWhere(actor: RequestUser): Prisma.UserWhereInput {
   if (actor.companyId) {
     return memberOf(actor.companyId, { statuses, ...(tenantShops && tenantShops.length > 0 ? { shopIds: tenantShops } : {}) });
   }
-  if (actor.shopId) {
-    return { shopId: actor.shopId };
-  }
-  // No tenant context -> fail closed
-  return { shopId: { in: [] } };
+  // No company -> fail closed (a home shop only exists inside a company)
+  return { id: { in: [] } };
 }
 
 /**

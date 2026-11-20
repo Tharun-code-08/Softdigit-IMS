@@ -97,7 +97,7 @@ describe('owner/admin MFA requirement at sign-in', () => {
       user: { findUnique: jest.fn().mockResolvedValue(row) },
       shop: { findMany: jest.fn().mockResolvedValue([{ id: 'shop-1' }]) },
       // Each person is an ACTIVE member of their shop's company, with the same role.
-      companyMembership: { findUnique: jest.fn(async () => { const u = await prisma.user.findUnique.mock.results.at(-1)?.value; return u ? { status: 'ACTIVE', defaultShopId: u.shopId, role: u.role } : null; }) },
+      companyMembership: { findUnique: jest.fn(async () => { const u = await prisma.user.findUnique.mock.results.at(-1)?.value; return u ? { status: 'ACTIVE', defaultShopId: u.shopId, role: u.role } : null; }), findFirst: jest.fn(async () => { const u = await prisma.user.findUnique.mock.results.at(-1)?.value; return u?.shop?.companyId ? { companyId: u.shop.companyId } : null; }) },
       systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const strategy = new JwtStrategy(prisma as never, config);
@@ -165,20 +165,22 @@ describe('account security prompts', () => {
   });
   function service(role: string, mfaEnabled: boolean, google: { verifiedEmail: string } | null) {
     const prisma = {
-      user: { findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'u1', mfaEnabled, role: { name: role } }) },
+      user: { findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'u1', mfaEnabled }) },
       oAuthAccount: { findUnique: jest.fn().mockResolvedValue(google) },
     };
-    return new AuthService(prisma as never, {} as never, config, {} as never, {} as never);
+    return { auth: new AuthService(prisma as never, {} as never, config, {} as never, {} as never), role };
   }
 
   it('recommends 2FA to owners even where enforcement is turned off, and reports Google', async () => {
     process.env.MFA_REQUIRED_ROLES = '';
-    await expect(service('OWNER', false, { verifiedEmail: 'o@example.com' }).accountSecurity('u1'))
+    const { auth, role } = service('OWNER', false, { verifiedEmail: 'o@example.com' });
+    await expect(auth.accountSecurity('u1', role))
       .resolves.toEqual({ mfaEnabled: false, mfaRecommended: true, googleConnected: true, googleEmail: 'o@example.com' });
   });
 
   it('does not nag staff roles, and reports no Google account', async () => {
-    await expect(service('SALES', false, null).accountSecurity('u1'))
+    const { auth, role } = service('SALES', false, null);
+    await expect(auth.accountSecurity('u1', role))
       .resolves.toEqual({ mfaEnabled: false, mfaRecommended: false, googleConnected: false, googleEmail: null });
   });
 });

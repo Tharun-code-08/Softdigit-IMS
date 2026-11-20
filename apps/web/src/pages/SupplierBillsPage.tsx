@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -22,6 +22,8 @@ export function SupplierBillsPage() {
   const { data: bills = [], refetch } = useSupplierBills({ shopId, take: 100 });
   const voidBill = useVoidSupplierBill();
   const [mode, setMode] = useState<'receipt' | 'standalone'>('receipt');
+  const [params] = useSearchParams();
+  const fromReceipt = params.get('goodsReceiptId') ?? '';
 
   const onVoidBill = async (billId: string) => {
     const reason = window.prompt('Reason for voiding this bill (optional):') ?? undefined;
@@ -66,7 +68,7 @@ export function SupplierBillsPage() {
             <CardTitle>Create from Goods Receipt</CardTitle>
           </CardHeader>
           <CardContent>
-            <ReceiptBillForm shopId={shopId} onCreated={() => refetch()} />
+            <ReceiptBillForm key={fromReceipt} shopId={shopId} initialGrId={fromReceipt} onCreated={() => refetch()} />
           </CardContent>
         </Card>
         )}

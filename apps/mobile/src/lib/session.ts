@@ -2,6 +2,8 @@ import { applyAccessToken, extractMobileAuthPayload, api, refreshSessionOnce } f
 import { clearSession, loadSession, saveSession } from '@/lib/secure-storage';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { clearLocalSession } from '@/lib/session-cleanup';
+import { clearQueryCache } from '@/lib/query-client';
+import { warehouseQueue } from '@/lib/warehouse-queue';
 import { disableBiometric } from '@/lib/biometric';
 import { unregisterCurrentDevice } from '@/lib/device-info';
 import { extractMfaChallenge, type MfaChallenge, type MfaFactor } from '@/lib/mfa';
@@ -88,6 +90,23 @@ export async function completeMfaLogin(
   factor: MfaFactor,
 ): Promise<void> {
   const res = await api.post('/auth/mobile/mfa/login/verify', { challengeToken, ...factor });
+  await storeSignedInSession(res.data);
+}
+
+/**
+ * Moves this session to another workspace the person belongs to. Refused while the phone
+ * still holds documents it has not sent: they belong to the current workspace. Cached
+ * data of the old workspace is dropped; the caller sends the user back to the start.
+ */
+export async function switchWorkspace(companyId: string): Promise<void> {
+  const { user, refreshToken } = useAuthStore.getState();
+  if (!user || !refreshToken) throw new Error('Sign in again to switch workspaces.');
+  const unsent = (await warehouseQueue.list()).filter((row) => row.owner.startsWith(`${user.id}:`) && row.state !== 'done');
+  if (unsent.length > 0) {
+    throw new Error(`This phone has ${unsent.length} document${unsent.length === 1 ? '' : 's'} not sent yet. Send or review them in Sync status before switching.`);
+  }
+  const res = await api.post('/auth/mobile/workspaces/switch', { companyId, refreshToken });
+  await clearQueryCache();
   await storeSignedInSession(res.data);
 }
 
