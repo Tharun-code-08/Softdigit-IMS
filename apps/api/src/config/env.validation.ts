@@ -48,6 +48,8 @@ export const envValidationSchema = Joi.object({
 
   REDIS_HOST: Joi.string().default('127.0.0.1'),
   REDIS_PORT: Joi.number().default(6379),
+  /** The Redis database for the cache, throttler and every queue (two apps on one Redis need different ones). */
+  REDIS_DB: Joi.number().integer().min(0).default(0),
   REDIS_USERNAME: Joi.string().trim().empty('').optional(),
   REDIS_PASSWORD: Joi.string().empty('').optional(),
   EXPORT_STORAGE_DIR: Joi.string().default('./storage/exports'),
