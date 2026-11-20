@@ -1,8 +1,8 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, InternalServerErrorException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { RazorpayAccess } from '@/common/integrations/razorpay/razorpay-api';
 import { RAZORPAY_PAYMENT_LINK } from '@/common/integrations/razorpay/razorpay-payment-links';
-import { RAZORPAY_PAYMENT } from '@/common/integrations/razorpay/razorpay-payments';
+import { PAYMENTS_PER_RUN, RAZORPAY_PAYMENT } from '@/common/integrations/razorpay/razorpay-payments';
 import { policyFor, runConnector } from '@/common/workflow-engine/connectors/connector-test-kit';
 import type { PrismaService } from '@/prisma/prisma.service';
 import { FIRST_RUN_SECONDS, LOOKBACK_SECONDS, RazorpayPaymentsImportAction, SETTLE_SECONDS } from './razorpay-payments-import.action';
@@ -16,6 +16,9 @@ const INV1 = '00000000-0000-4000-8000-0000000000f1';
 const INV2 = '00000000-0000-4000-8000-0000000000f2';
 const NOW = new Date('2026-11-17T10:00:00Z');
 const NOW_S = NOW.getTime() / 1000;
+const TO = NOW_S - SETTLE_SECONDS;
+const CURSOR = new Date('2026-11-17T09:00:00Z');
+const CURSOR_S = CURSOR.getTime() / 1000;
 /** 2026-11-16T20:00:00Z: already the 17th in India. */
 const PAID_AT = Date.UTC(2026, 10, 16, 20, 0, 0) / 1000;
 
@@ -23,36 +26,51 @@ type Row = { id: string; entity: string; localId: string; externalId: string; de
 type Invoice = { id: string; invoiceNumber: string; status: string; currency: string; total: number; paid?: number; credited?: number };
 type Payment = { id: string; amount: number; currency?: string; status?: string; method?: string; created_at: number; notes?: Record<string, string> | [] };
 
+/** Razorpay's list: the entries made from `from` to `to` (both inclusive), newest first, `count` of them after `skip`. */
+function listPage<T extends { id: string; created_at: number }>(all: readonly T[], q: URLSearchParams): T[] {
+  const from = Number(q.get('from') ?? 0);
+  const to = Number(q.get('to') ?? Number.MAX_SAFE_INTEGER);
+  const skip = Number(q.get('skip') ?? 0);
+  const count = Number(q.get('count') ?? 10);
+  return all
+    .filter((e) => e.created_at >= from && e.created_at <= to)
+    .sort((a, b) => b.created_at - a.created_at || b.id.localeCompare(a.id))
+    .slice(skip, skip + count);
+}
+
 function setup(
   opts: {
     invoices?: Invoice[];
     linkRows?: Omit<Row, 'id'>[];
     linkPayments?: { payment_id: string; amount: number; status: string; created_at: number }[];
     linkStatus?: string;
+    /** Runs while Razorpay answers for the link: the invoice sync replacing it at that moment, say. */
+    onLinkRead?: (rows: Row[]) => void;
     payments?: Payment[];
-    /** More payments than one run reads. */
-    more?: boolean;
     cursorAt?: Date | null;
     create?: jest.Mock;
     user?: boolean;
+    permissions?: string[];
   } = {},
 ) {
   const rows: Row[] = (opts.linkRows ?? []).map((r, i) => ({ id: `row-${i}`, ...r }));
   const requests: { path: string; query: Record<string, string> }[] = [];
+  /** Every payment Razorpay listed in a page the action read (not the one-entry checks). */
+  const listed: string[] = [];
+  const all = (opts.payments ?? []).map((p) => ({ currency: 'INR', status: 'captured', method: 'upi', notes: [], ...p }));
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
   const fetch = jest.fn(async (url: unknown) => {
     const u = new URL(String(url));
     const path = u.pathname.replace('/v1', '');
     requests.push({ path, query: Object.fromEntries(u.searchParams) });
     if (path === '/payment_links/plink_1') {
+      opts.onLinkRead?.(rows);
       return json(200, { id: 'plink_1', reference_id: INV1, status: opts.linkStatus ?? 'paid', amount: 11800, amount_paid: 11800, short_url: 'https://rzp.io/i/L1', payments: opts.linkPayments ?? [] });
     }
     if (path === '/payments') {
-      const all = opts.payments ?? [];
-      const skip = Number(u.searchParams.get('skip') ?? 0);
-      // A full page when the window holds more than one run reads.
-      const page = opts.more ? Array.from({ length: 100 }, (_, i) => all[i % all.length]) : skip === 0 ? all : [];
-      return json(200, { entity: 'collection', count: page.length, items: page.map((p) => ({ currency: 'INR', status: 'captured', method: 'upi', notes: [], ...p })) });
+      const page = listPage(all, u.searchParams);
+      if (u.searchParams.get('count') !== '1') listed.push(...page.map((p) => p.id));
+      return json(200, { entity: 'collection', count: page.length, items: page });
     }
     return json(404, { error: { description: 'not found' } });
   });
@@ -64,14 +82,20 @@ function setup(
       return { id: `rcpt-${receipts}`, receiptNumber: `RCPT-000${receipts}` };
     });
   const syncUpdates: Record<string, unknown>[] = [];
+  let cursorAt = opts.cursorAt === undefined ? CURSOR : opts.cursorAt;
   const invoices = opts.invoices ?? [{ id: INV1, invoiceNumber: 'INV-0042', status: 'ISSUED', currency: 'INR', total: 118 }];
+  const role = { name: 'OWNER', permissions: opts.permissions ?? ['shop:write'] };
   const prisma = {
     integrationSync: {
-      findFirst: jest.fn(async () => ({ id: SYNC, cursorAt: opts.cursorAt === undefined ? new Date('2026-11-17T09:00:00Z') : opts.cursorAt, createdById: USER })),
-      update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => syncUpdates.push(data)),
+      findFirst: jest.fn(async () => ({ id: SYNC, cursorAt, createdById: USER })),
+      update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        syncUpdates.push(data);
+        if (data.cursorAt !== undefined) cursorAt = data.cursorAt as Date;
+      }),
     },
     integrationLink: {
-      findMany: jest.fn(async () => rows.filter((r) => r.entity === RAZORPAY_PAYMENT_LINK)),
+      // Copies, as the database returns them.
+      findMany: jest.fn(async () => rows.filter((r) => r.entity === RAZORPAY_PAYMENT_LINK).map((r) => ({ ...r, detail: { ...r.detail } }))),
       findUnique: jest.fn(async ({ where }: { where: { connectionId_entity_externalId: { entity: string; externalId: string } } }) =>
         rows.find((r) => r.entity === where.connectionId_entity_externalId.entity && r.externalId === where.connectionId_entity_externalId.externalId) ?? null,
       ),
@@ -81,7 +105,11 @@ function setup(
         }
         rows.push({ ...data, id: `row-${rows.length}` });
       }),
-      update: jest.fn(async ({ where, data }: { where: { id: string }; data: Partial<Row> }) => Object.assign(rows.find((r) => r.id === where.id)!, data)),
+      updateMany: jest.fn(async ({ where, data }: { where: { id: string; externalId: string }; data: Partial<Row> }) => {
+        const row = rows.find((r) => r.id === where.id && r.externalId === where.externalId);
+        if (row) Object.assign(row, data);
+        return { count: row ? 1 : 0 };
+      }),
     },
     invoiceHeader: {
       findFirst: jest.fn(async ({ where }: { where: { id: string } }) => {
@@ -99,10 +127,10 @@ function setup(
           : null;
       }),
     },
-    user: { findFirst: jest.fn(async () => (opts.user === false ? null : { id: USER, email: 'owner@acme.test', shopId: SHOP, role: { name: 'OWNER', permissions: ['payment:create'] } })) },
+    user: { findFirst: jest.fn(async () => (opts.user === false ? null : { id: USER, email: 'owner@acme.test', shopId: SHOP, role })) },
     shop: { findMany: jest.fn(async () => [{ id: SHOP }]) },
     // The sync creator acts through their ACTIVE membership in the company.
-    companyMembership: { findUnique: jest.fn(async () => (opts.user === false ? null : { status: 'ACTIVE', defaultShopId: SHOP, role: { name: 'OWNER', permissions: ['payment:create'] } })) },
+    companyMembership: { findUnique: jest.fn(async () => (opts.user === false ? null : { status: 'ACTIVE', defaultShopId: SHOP, role })) },
   };
   const access: RazorpayAccess = { credentials: async () => ({ keyId: 'rzp_test_AbCdEf123456', keySecret: 'S3cretKey' }) };
   const action = new RazorpayPaymentsImportAction(
@@ -117,7 +145,7 @@ function setup(
   );
   const run = (connection = 'rzp') => runConnector(action, { connection }, { companyId: COMPANY, syncId: SYNC });
   const paymentRows = () => rows.filter((r) => r.entity === RAZORPAY_PAYMENT);
-  return { run, create, rows, paymentRows, requests, syncUpdates };
+  return { run, create, rows, paymentRows, requests, listed, syncUpdates, invoiceReads: prisma.invoiceHeader.findFirst };
 }
 
 const linkRow = (detail: Record<string, unknown> = {}) => ({
@@ -157,7 +185,21 @@ describe('RazorpayPaymentsImportAction', () => {
     expect(again.create).toHaveBeenCalledTimes(1);
   });
 
-  it('records another payment only when its notes name one of the company\'s invoices, and lists the rest by id', async () => {
+  it("leaves a link row the invoice sync replaced while the run read it: the new link's state is not the run's to write", async () => {
+    const t = setup({
+      linkRows: [linkRow()],
+      linkPayments: [{ payment_id: 'pay_A2', amount: 11800, status: 'captured', created_at: PAID_AT }],
+      onLinkRead: (rows) => Object.assign(rows[0], { externalId: 'plink_2', detail: { referenceId: INV1, generation: 2, amount: 5000, status: 'created', shortUrl: 'https://rzp.io/i/L2' } }),
+    });
+    await t.run();
+    // The payment through the old link is recorded…
+    expect(t.paymentRows().map((r) => r.externalId)).toEqual(['pay_A2']);
+    // …and the row still stands for the new, open link.
+    expect(t.rows[0]).toMatchObject({ externalId: 'plink_2', detail: { generation: 2, status: 'created' } });
+    expect(t.rows[0].detail.recorded).toBeUndefined();
+  });
+
+  it("records another payment only when its notes name one of the company's invoices, and lists the rest by id", async () => {
     const t = setup({
       invoices: [
         { id: INV1, invoiceNumber: 'INV-0042', status: 'ISSUED', currency: 'INR', total: 118 },
@@ -205,7 +247,7 @@ describe('RazorpayPaymentsImportAction', () => {
     expect(voided.create).not.toHaveBeenCalled();
   });
 
-  it("reports a payment the payment rules refuse, and keeps the link to look at again", async () => {
+  it('reports a payment the payment rules refuse, and keeps the link to look at again', async () => {
     const t = setup({
       linkRows: [linkRow()],
       linkPayments: [{ payment_id: 'pay_D1', amount: 11800, status: 'captured', created_at: PAID_AT }],
@@ -219,36 +261,110 @@ describe('RazorpayPaymentsImportAction', () => {
     expect(t.rows[0].detail).toMatchObject({ status: 'paid', recorded: false });
   });
 
-  it('retries the run, with its cursor where it was, when another payment changed the invoice at the same moment', async () => {
+  it('reads the invoice again and tries once more when another payment changed it at the same moment', async () => {
+    const create = jest
+      .fn()
+      .mockRejectedValueOnce(new ConflictException('Invoice was modified by another payment. Please retry.'))
+      .mockResolvedValueOnce({ id: 'rcpt-1', receiptNumber: 'RCPT-0001' });
+    const t = setup({ payments: [{ id: 'pay_E1', amount: 11800, created_at: PAID_AT, notes: { invoice_id: INV1 } }], create });
+    expect(await t.run()).toEqual({ performed: true, detail: 'razorpay: recorded 1 payment(s): pay_E1 → RCPT-0001 on INV-0042 (₹118.00)' });
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(t.invoiceReads).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a payment a conflict keeps refusing (no bank account in the books, say) and goes on with the others and the cursor', async () => {
+    const create = jest.fn(async (_user: unknown, dto: { reference: string }) => {
+      if (dto.reference === 'pay_E2') throw new ConflictException('Add an active bank account to the chart of accounts before recording bank payments');
+      return { id: 'rcpt-1', receiptNumber: 'RCPT-0001' };
+    });
     const t = setup({
-      payments: [{ id: 'pay_E1', amount: 11800, created_at: PAID_AT, notes: { invoice_id: INV1 } }],
+      invoices: [
+        { id: INV1, invoiceNumber: 'INV-0042', status: 'ISSUED', currency: 'INR', total: 118 },
+        { id: INV2, invoiceNumber: 'INV-0043', status: 'ISSUED', currency: 'INR', total: 118 },
+      ],
+      payments: [
+        { id: 'pay_E2', amount: 11800, created_at: PAID_AT, notes: { invoice_id: INV1 } },
+        { id: 'pay_E3', amount: 11800, created_at: PAID_AT + 1, notes: { invoice_id: INV2 } },
+      ],
+      create,
+    });
+    expect(await t.run()).toEqual({
+      performed: true,
+      detail:
+        'razorpay: recorded 1 payment(s): pay_E3 → RCPT-0001 on INV-0043 (₹118.00); ' +
+        'not recorded: pay_E2 (not recorded on INV-0042: Add an active bank account to the chart of accounts before recording bank payments)',
+    });
+    expect(t.syncUpdates).toEqual([{ cursorAt: new Date(TO * 1000), cursorId: null }]);
+  });
+
+  it('retries the run, with its cursor where it was, on a server error', async () => {
+    const t = setup({
+      payments: [{ id: 'pay_E4', amount: 11800, created_at: PAID_AT, notes: { invoice_id: INV1 } }],
       create: jest.fn(async () => {
-        throw new ConflictException('Invoice was modified by another payment. Please retry.');
+        throw new InternalServerErrorException('database unavailable');
       }),
     });
     expect(await t.run()).toMatchObject({ performed: false, retryable: true });
     expect(t.syncUpdates).toEqual([]);
   });
 
-  it('reads from a day before its cursor up to a minute ago, a month back on its first run, and catches up a busy window at once', async () => {
-    const t = setup({ cursorAt: new Date('2026-11-17T09:00:00Z') });
+  it('reads from a day before its cursor up to a minute ago, and a month back on its first run', async () => {
+    const t = setup();
     await t.run();
-    const to = NOW_S - SETTLE_SECONDS;
-    expect(t.requests[0]).toMatchObject({ path: '/payments', query: { from: String(Date.parse('2026-11-17T09:00:00Z') / 1000 - LOOKBACK_SECONDS), to: String(to), count: '100', skip: '0' } });
-    expect(t.syncUpdates).toEqual([{ cursorAt: new Date(to * 1000), cursorId: null }]);
+    const from = String(CURSOR_S - LOOKBACK_SECONDS);
+    // First: is there a payment past what one run reads? No, so the whole window is read.
+    expect(t.requests.filter((r) => r.path === '/payments').map((r) => r.query)).toEqual([
+      { from, to: String(TO), count: '1', skip: String(PAYMENTS_PER_RUN) },
+      { from, to: String(TO), count: '100', skip: '0' },
+    ]);
+    expect(t.syncUpdates).toEqual([{ cursorAt: new Date(TO * 1000), cursorId: null }]);
 
     const first = setup({ cursorAt: null });
     await first.run();
-    expect(first.requests[0].query.from).toBe(String(to - FIRST_RUN_SECONDS));
-
-    const busy = setup({ more: true, payments: [{ id: 'pay_F1', amount: 100, created_at: PAID_AT }] });
-    await busy.run();
-    expect(busy.requests.filter((r) => r.path === '/payments')).toHaveLength(10);
-    expect(busy.syncUpdates).toEqual([{ cursorAt: new Date(PAID_AT * 1000), cursorId: null, nextRunAt: NOW }]);
+    expect(first.requests[0].query.from).toBe(String(TO - FIRST_RUN_SECONDS));
   });
 
-  it('needs its sync, an active user who made it, and a Razorpay connection', async () => {
+  it('reads a busy month whole, oldest first, a stretch a run, and records every payment in it once', async () => {
+    // 2,500 payments in the month before the first run: more than two runs read.
+    const start = TO - FIRST_RUN_SECONDS;
+    const payments = Array.from({ length: 2500 }, (_, i) => ({ id: `pay_${String(i).padStart(4, '0')}`, amount: 100, created_at: start + 1000 + i * 1000, notes: { invoice_id: INV1 } }));
+    const t = setup({ cursorAt: null, invoices: [{ id: INV1, invoiceNumber: 'INV-0042', status: 'ISSUED', currency: 'INR', total: 1_000_000 }], payments });
+    const cursors: number[] = [];
+    for (let runs = 0; runs < 10; runs += 1) {
+      expect((await t.run()).performed).toBe(true);
+      const update = t.syncUpdates.at(-1)!;
+      cursors.push((update.cursorAt as Date).getTime() / 1000);
+      if (!update.nextRunAt) break;
+    }
+    // Each run read no more than one run reads, and got further than the last.
+    expect(cursors.length).toBeGreaterThanOrEqual(3);
+    expect(cursors).toEqual([...cursors].sort((a, b) => a - b));
+    expect(new Set(cursors).size).toBe(cursors.length);
+    expect(cursors.at(-1)).toBe(TO);
+    // Every payment was read, and recorded exactly once.
+    expect(new Set(t.listed)).toEqual(new Set(payments.map((p) => p.id)));
+    expect(t.create).toHaveBeenCalledTimes(2500);
+    expect(new Set(t.create.mock.calls.map((c) => (c[1] as { reference: string }).reference)).size).toBe(2500);
+  });
+
+  it('reads on from its cursor when the day it looks back over alone holds more than a run reads', async () => {
+    // 1,500 payments in the day before the cursor, read already, and 20 since.
+    const before = Array.from({ length: 1500 }, (_, i) => ({ id: `pay_old_${i}`, amount: 100, created_at: CURSOR_S - LOOKBACK_SECONDS + 10 + i * 50 }));
+    const since = Array.from({ length: 20 }, (_, i) => ({ id: `pay_new_${i}`, amount: 100, created_at: CURSOR_S + 10 + i * 60 }));
+    const t = setup({ payments: [...before, ...since] });
+    expect((await t.run()).performed).toBe(true);
+    const reads = t.requests.filter((r) => r.path === '/payments' && r.query.count === '100');
+    expect(reads.map((r) => [r.query.from, r.query.to])).toEqual([[String(CURSOR_S), String(TO)]]);
+    expect(t.listed).toEqual(expect.arrayContaining(since.map((p) => p.id)));
+    expect(t.syncUpdates).toEqual([{ cursorAt: new Date(TO * 1000), cursorId: null }]);
+  });
+
+  it('needs its sync, an active user who made it and may still record payments, and a Razorpay connection', async () => {
     expect(await setup({ user: false }).run()).toMatchObject({ performed: false, retryable: false, detail: expect.stringContaining('can no longer act for the company') });
+    const refused = setup({ permissions: ['shop:read'], payments: [{ id: 'pay_G1', amount: 11800, created_at: PAID_AT, notes: { invoice_id: INV1 } }] });
+    expect(await refused.run()).toMatchObject({ performed: false, retryable: false, detail: expect.stringContaining('may not record payments (shop:write or billing:write)') });
+    expect(refused.create).not.toHaveBeenCalled();
+    expect((await setup({ permissions: ['billing:write'] }).run()).performed).toBe(true);
     expect(await setup().run('other')).toEqual({ performed: false, detail: 'razorpay: no connection named other', retryable: false });
   });
 });
