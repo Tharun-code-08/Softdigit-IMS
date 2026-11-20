@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { CreditNoteStatus, EinvoiceDocumentType, EinvoiceStatus, GstInvoiceType, InvoiceKind, InvoiceStatus, Prisma } from '@prisma/client';
 import { OutboxService } from '../../../common/event-platform/outbox.service';
-import { INVOICE_TYPE_LABEL } from '../../../common/utils/gst-invoice-type';
+import { isExport } from '../../../common/utils/gst-invoice-type';
 import { isValidGstin } from '../../../common/utils/gstin';
 import { isForeignDocument } from '../posting/document-fx';
 
@@ -87,19 +87,18 @@ export class EinvoiceRequestService {
     const doc = await documentOf(tx, documentType, documentId);
     if (!doc || !doc.kindMatches) return { ok: false, reason: 'Document not found' };
     if (!doc.live) return { ok: false, reason: `${doc.number} is not issued (it is void or a draft)` };
-    // Exports, SEZ supplies and deemed exports need their own e-invoice supply types and export details (slice 9.3b).
-    if (doc.invoiceType !== GstInvoiceType.REGULAR) {
-      return { ok: false, reason: `${doc.number} is ${INVOICE_TYPE_LABEL[doc.invoiceType].toLowerCase()}; such documents are not e-invoiced here yet, so generate their IRN on the e-invoice portal` };
-    }
-    if (!isValidGstin(doc.buyerGstin)) return { ok: false, reason: `${doc.number} is to a buyer without a valid GSTIN; only B2B documents get an e-invoice` };
+    // An export's buyer is abroad, without a GSTIN; everything else e-invoiced is B2B (an SEZ supply or deemed export too).
+    const exported = isExport(doc.invoiceType);
+    if (!exported && !isValidGstin(doc.buyerGstin)) return { ok: false, reason: `${doc.number} is to a buyer without a valid GSTIN; only B2B documents and exports get an e-invoice` };
     const shop = await tx.shop.findUnique({ where: { id: doc.shopId }, select: { companyId: true, gstRegistration: { select: { id: true, gstin: true, einvoiceEnabled: true, isActive: true } } } });
     const registration = shop?.gstRegistration;
     if (!shop?.companyId || !registration) return { ok: false, reason: `The shop of ${doc.number} has no GST registration` };
     if (!registration.isActive || !registration.einvoiceEnabled) return { ok: false, reason: `E-invoicing is off for ${registration.gstin}` };
-    // An e-invoice is in rupees; foreign-currency (export) invoices are not e-invoiced yet.
-    if ('currency' in doc && doc.currency && doc.fxRateUsed != null) {
+    // An e-invoice is in rupees: an export in a foreign currency goes at its rate (slice 9.3b); other foreign-currency
+    // invoices are not e-invoiced.
+    if (!exported && 'currency' in doc && doc.currency && doc.fxRateUsed != null) {
       const books = await tx.accountingSettings.findUnique({ where: { companyId: shop.companyId }, select: { baseCurrency: true } });
-      if (isForeignDocument(doc, books?.baseCurrency ?? 'INR')) return { ok: false, reason: `${doc.number} is in ${doc.currency}; foreign-currency invoices are not e-invoiced` };
+      if (isForeignDocument(doc, books?.baseCurrency ?? 'INR')) return { ok: false, reason: `${doc.number} is in ${doc.currency}; only exports are e-invoiced from a foreign currency` };
     }
     return { ok: true, companyId: shop.companyId, registrationId: registration.id, number: doc.number };
   }

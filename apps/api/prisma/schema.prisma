@@ -3135,6 +3135,9 @@ model EwayBill {
   toPlace     String? @map("to_place")
   toPincode   String? @map("to_pincode")
   toStateCode String? @map("to_state_code")
+  /// Where the goods are delivered, when it differs from toStateCode: an export is billed to "Other Country" (99) and
+  /// delivered to the port of export, in its state (slice 9.3b).
+  actualToStateCode String? @map("actual_to_state_code")
 
   // Transport
   transporterGstin String?           @map("transporter_gstin")

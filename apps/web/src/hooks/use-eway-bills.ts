@@ -23,9 +23,15 @@ export type EwayBill = {
   toGstin?: string | null;
   toName: string;
   toAddress?: string | null;
+  toAddress1?: string | null;
   toPlace?: string | null;
   toPincode?: string | null;
+  /** 99 (other countries) on an export, whose goods go to the port in `actualToStateCode`. */
   toStateCode?: string | null;
+  actualToStateCode?: string | null;
+  /** SUPPLY, EXPORT and so on (the portal's sub supply type). */
+  subType?: string | null;
+  transactionType?: string | null;
   transporterName?: string | null;
   transportMode: EwayTransportMode;
   vehicleNumber?: string | null;
@@ -192,6 +198,11 @@ export function useCreateEwayBillFromInvoice() {
       transporterName?: string;
       vehicleNumber?: string;
       distanceKm?: number;
+      /** Exports (slice 9.3b): the port of export the goods go to. */
+      portAddress?: string;
+      portPlace?: string;
+      portPincode?: string;
+      portStateCode?: string;
     }) => {
       const res = await api.post('/eway-bills/from-invoice', payload);
       return res.data.data as EwayBill;

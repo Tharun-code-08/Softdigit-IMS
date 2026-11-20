@@ -125,7 +125,7 @@ describe('buildEinvoicePayload', () => {
       'The GST registration has no address.',
       'The GST registration has no city.',
       'The GST registration has no valid PIN code.',
-      'Walk-in has no valid GSTIN; only B2B documents get an e-invoice.',
+      'Walk-in has no valid GSTIN; only B2B documents and exports get an e-invoice.',
       'Walk-in has no street address.',
       'Walk-in has no city.',
       'Walk-in has no valid PIN code.',
@@ -138,5 +138,56 @@ describe('buildEinvoicePayload', () => {
 
   it('writes dates as the portal does', () => {
     expect(portalDate(new Date('2027-01-09T00:00:00.000Z'))).toBe('09/01/2027');
+  });
+
+  describe('exports, SEZ supplies and deemed exports (slice 9.3b)', () => {
+    const igstLine = (over: Partial<EinvoiceLine> = {}) => line({ cgst: D(0), sgst: D(0), igst: D(50), discount: null, ...over });
+    const abroad = { gstin: null, name: 'Dubai Imports LLC', street: 'Al Quoz Industrial Area 3', city: 'Dubai', pincode: null, placeOfSupply: '96' };
+
+    it('sends an export to a buyer abroad as URP, state 96, with its country, currency and shipping bill', () => {
+      const { payload, problems } = buildEinvoicePayload(
+        source({
+          buyer: abroad,
+          invoiceType: 'EXPORT_UNDER_LUT',
+          lines: [igstLine({ igst: D(0) })],
+          total: null,
+          exportDetails: { country: 'AE', portCode: 'INMAA1', shippingBillNumber: '1234567', shippingBillDate: new Date('2026-11-07T00:00:00.000Z'), currency: 'USD' },
+        }),
+      );
+      expect(problems).toEqual([]);
+      expect(payload!.TranDtls).toEqual({ TaxSch: 'GST', SupTyp: 'EXPWOP', RegRev: 'N', IgstOnIntra: 'N' });
+      expect(payload!.BuyerDtls).toEqual({ Gstin: 'URP', LglNm: 'Dubai Imports LLC', Addr1: 'Al Quoz Industrial Area 3', Loc: 'Dubai', Pin: 999999, Stcd: '96', Pos: '96' });
+      expect(payload!.ExpDtls).toEqual({ ShipBNo: '1234567', ShipBDt: '07/11/2026', Port: 'INMAA1', ForCur: 'USD', CntCode: 'AE' });
+      expect(payload!.ValDtls).toMatchObject({ AssVal: 1000, IgstVal: 0, TotInvVal: 1000 });
+    });
+
+    it("sends an export's shipping bill and port only once all three are known", () => {
+      const { payload } = buildEinvoicePayload(
+        source({ buyer: abroad, invoiceType: 'EXPORT_WITH_TAX', lines: [igstLine()], total: D(1050), exportDetails: { country: 'US', portCode: 'INMAA1', shippingBillNumber: null, shippingBillDate: null, currency: null } }),
+      );
+      expect(payload!.TranDtls.SupTyp).toBe('EXPWP');
+      expect(payload!.ExpDtls).toEqual({ CntCode: 'US' });
+    });
+
+    it('asks an export for its country and address, not for a GSTIN or PIN code', () => {
+      const { problems } = buildEinvoicePayload(source({ buyer: { ...abroad, street: null }, invoiceType: 'EXPORT_WITH_TAX', lines: [igstLine()], exportDetails: null }));
+      expect(problems).toEqual(['Dubai Imports LLC has no street address.', 'The export names no country of destination.']);
+    });
+
+    it('supplies an SEZ unit, or a deemed export, with its own supply type', () => {
+      expect(buildEinvoicePayload(source({ invoiceType: 'SEZ_WITH_TAX', lines: [igstLine()] })).payload!.TranDtls.SupTyp).toBe('SEZWP');
+      expect(buildEinvoicePayload(source({ invoiceType: 'SEZ_UNDER_LUT', lines: [igstLine({ igst: D(0) })], total: D(1000) })).payload!.TranDtls.SupTyp).toBe('SEZWOP');
+      expect(buildEinvoicePayload(source({ invoiceType: 'DEEMED_EXPORT' })).payload!.TranDtls.SupTyp).toBe('DEXP');
+    });
+
+    it("refuses what the portal would, once it has said what the buyer is registered as", () => {
+      expect(buildEinvoicePayload(source({ invoiceType: 'SEZ_WITH_TAX', lines: [igstLine()], buyerRegistrationType: 'Regular' })).problems).toEqual([
+        'Acme Traders is registered as Regular on the GST portal, not as an SEZ unit or developer, so the portal refuses an SEZ supply to them.',
+      ]);
+      expect(buildEinvoicePayload(source({ buyerRegistrationType: 'SEZ Unit' })).problems).toEqual([
+        'Acme Traders is an SEZ unit or developer on the GST portal: make the invoice a supply to an SEZ (with or without IGST).',
+      ]);
+      expect(buildEinvoicePayload(source({ invoiceType: 'SEZ_WITH_TAX', lines: [igstLine()], buyerRegistrationType: 'SEZ Developer' })).problems).toEqual([]);
+    });
   });
 });

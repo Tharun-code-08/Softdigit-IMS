@@ -3,6 +3,7 @@ import { toBase } from '../accounting/fx/exchange-rates';
 import { documentRate } from '../accounting/posting/document-fx';
 import { partyGstStateCode, shopGstStateCode } from '../../common/utils/place-of-supply';
 import { isExport } from '../../common/utils/gst-invoice-type';
+import { isGstStateCode } from '../../common/utils/gst-states';
 import { EwayBillStatus, EwayDocumentType, EwaySubType, EwayTransactionType, EwayVehicleType, GstInvoiceType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
@@ -192,9 +193,14 @@ export class EwayBillsService {
     });
     if (!invoice) throw new NotFoundException('Invoice not found');
     assertShopScope(user, invoice.shopId);
-    // An export's goods go to the port of export, not to its place of supply (96): made by hand for now (slice 9.3).
-    if (isExport(invoice.invoiceType)) {
-      throw new BadRequestException(`${invoice.invoiceNumber} is an export: make its e-way bill by hand, to the port of export`);
+    // An export (slice 9.3b) is billed to the buyer abroad (URP, "Other Country", state 99) and delivered to the port of
+    // export, whose place, PIN code and state the request gives.
+    const exported = isExport(invoice.invoiceType);
+    if (exported) {
+      if (!dto.portPlace?.trim() || !dto.portPincode || !dto.portStateCode) {
+        throw new BadRequestException(`${invoice.invoiceNumber} is an export: its e-way bill takes the goods to the port of export, so give the port's place, PIN code and state`);
+      }
+      if (!isGstStateCode(dto.portStateCode)) throw new BadRequestException(`${dto.portStateCode} is not a GST state code`);
     }
     // An SEZ supply under a LUT carries no IGST, and the e-way bill tells an inter-state supply by its IGST: it would go
     // out as intra-state CGST and SGST. Made by hand for now. (With IGST, and deemed exports taxed as usual, the rates
@@ -238,20 +244,32 @@ export class EwayBillsService {
         customerId: invoice.customerId ?? null,
         status: EwayBillStatus.DRAFT,
         supplyType: 'OUTWARD',
-        subType: EwaySubType.SUPPLY,
-        transactionType: EwayTransactionType.REGULAR,
+        subType: exported ? EwaySubType.EXPORT : EwaySubType.SUPPLY,
+        transactionType: exported ? EwayTransactionType.BILL_TO_SHIP_TO : EwayTransactionType.REGULAR,
         documentType: EwayDocumentType.TAX_INVOICE,
         documentNumber: invoice.invoiceNumber,
         documentDate: invoice.invoiceDate,
         // Dispatched from the shop, under its GSTIN, in its registration's city and PIN code.
         ...dispatchFromShop(invoice.shop),
-        toGstin: invoice.customer.taxId ?? null,
-        toName: invoice.customer.customerName,
-        toAddress1: invoice.customer.street ?? null,
-        toPlace: invoice.customer.city ?? null,
-        toPincode: invoice.customer.postalCode ?? null,
-        // Where the goods go: the invoice's place of supply, else the customer's GST state.
-        toStateCode: invoice.placeOfSupply ?? partyGstStateCode(invoice.customer),
+        ...(exported
+          ? {
+              toGstin: null,
+              toName: invoice.customer.customerName,
+              toAddress1: dto.portAddress?.trim() || `Port of export${invoice.exportPortCode ? ` ${invoice.exportPortCode}` : ''}`,
+              toPlace: dto.portPlace!.trim(),
+              toPincode: dto.portPincode!,
+              toStateCode: '99',
+              actualToStateCode: dto.portStateCode!,
+            }
+          : {
+              toGstin: invoice.customer.taxId ?? null,
+              toName: invoice.customer.customerName,
+              toAddress1: invoice.customer.street ?? null,
+              toPlace: invoice.customer.city ?? null,
+              toPincode: invoice.customer.postalCode ?? null,
+              // Where the goods go: the invoice's place of supply, else the customer's GST state.
+              toStateCode: invoice.placeOfSupply ?? partyGstStateCode(invoice.customer),
+            }),
         transporterGstin: dto.transporterGstin ?? null,
         transporterName: dto.transporterName ?? null,
         transportMode: dto.transportMode ?? 'ROAD',

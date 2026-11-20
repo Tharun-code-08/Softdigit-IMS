@@ -62,6 +62,8 @@ export type EwayBillSource = {
   toPlace: string | null;
   toPincode: string | null;
   toStateCode: string | null;
+  /** Where the goods are delivered when it is not toStateCode: an export billed to "Other Country" (99), delivered to the port's state. */
+  actualToStateCode?: string | null;
   transporterId: string | null;
   transporterName: string | null;
   transportMode: string;
@@ -116,6 +118,8 @@ export function buildEwayBillPayload(bill: EwayBillSource, now = new Date()): { 
   if (!bill.toPlace?.trim()) problems.push("The consignee's place is missing.");
   if (!PIN.test(bill.toPincode?.trim() ?? '')) problems.push("The consignee's PIN code is missing or not valid.");
   if (!STATE.test(bill.toStateCode ?? '')) problems.push("The consignee's state is missing.");
+  if (bill.actualToStateCode && !STATE.test(bill.actualToStateCode)) problems.push('The state the goods are delivered to is not a state code.');
+  if (bill.toStateCode === '99' && !bill.actualToStateCode) problems.push('An export to another country is delivered to the port of export: give its state.');
   if (!(bill.transactionType in TRANSACTION)) problems.push(`The transaction type ${bill.transactionType} is not one the portal takes.`);
   if (!(bill.subType in SUB_SUPPLY)) problems.push(`The sub-type ${bill.subType} is not one the portal takes.`);
   if (!bill.items.length) problems.push('The e-way bill has no items.');
@@ -133,7 +137,9 @@ export function buildEwayBillPayload(bill: EwayBillSource, now = new Date()): { 
   if (problems.length) return { payload: null, problems };
 
   const itemList: EwayBillItemPayload[] = bill.items.map((item, i) => {
-    const rate = Number(D(item.gstRate));
+    // An item that carries no tax (an export or SEZ supply under a letter of undertaking) goes with no rates.
+    const taxed = D(item.igst).add(D(item.cgst)).add(D(item.sgst)).gt(0);
+    const rate = taxed ? Number(D(item.gstRate)) : 0;
     const interState = D(item.igst).gt(0);
     const itemTaxable = D(item.taxableAmount);
     const cessRate = itemTaxable.gt(0) ? n2(D(item.cess).mul(100).div(itemTaxable)) : 0;
@@ -178,7 +184,7 @@ export function buildEwayBillPayload(bill: EwayBillSource, now = new Date()): { 
     toPlace: bill.toPlace!.trim().slice(0, 50),
     toPincode: Number(bill.toPincode!.trim()),
     toStateCode: Number(bill.toStateCode),
-    actToStateCode: Number(bill.toStateCode),
+    actToStateCode: Number(bill.actualToStateCode ?? bill.toStateCode),
     transactionType: TRANSACTION[bill.transactionType],
     totalValue: n2(taxable),
     cgstValue: n2(D(bill.cgstValue)),

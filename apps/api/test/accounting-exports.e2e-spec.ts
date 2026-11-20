@@ -15,8 +15,8 @@ const gstin = (stateAndPan: string) => `${stateAndPan}${gstinCheckChar(stateAndP
 /**
  * Exports and SEZ supplies (accounting roadmap 2, slice 9.3): letters of undertaking; exports with IGST and under LUT,
  * supplies to an SEZ unit, and who each may be to; the port and shipping bill added afterwards; debit and credit notes
- * following their invoice; GSTR-1 table 6A and the SEZ invoice types; GSTR-3B 3.1(b); and an export's e-way bill refused
- * from the invoice.
+ * following their invoice; GSTR-1 table 6A and the SEZ invoice types; GSTR-3B 3.1(b); and an export's e-way bill made from
+ * the invoice to the port.
  */
 describe('Exports and SEZ supplies (e2e)', () => {
   let app: INestApplication;
@@ -123,8 +123,13 @@ describe('Exports and SEZ supplies (e2e)', () => {
     const portOnly = ok<Invoice>(await api.patch(`/api/v1/invoices/${withTax.id}/export-details`).send({ exportCountry: 'AE', exportPortCode: 'INMUN1', shippingBillNumber: '', shippingBillDate: '' }));
     expect(portOnly).toMatchObject({ exportPortCode: 'INMUN1', shippingBillNumber: null, shippingBillDate: null });
 
-    // An export's e-way bill is made by hand, to the port; so is an SEZ supply's under a LUT (no IGST to tell it inter-state by).
-    refused(await api.post('/api/v1/eway-bills/from-invoice').send({ invoiceId: withTax.id, vehicleNumber: 'KA01AB1234', distanceKm: 300 }), 400, 'make its e-way bill by hand');
+    // An export's e-way bill (9.3b) takes the goods to the port of export: billed to "Other Country", delivered to the port.
+    refused(await api.post('/api/v1/eway-bills/from-invoice').send({ invoiceId: withTax.id, vehicleNumber: 'KA01AB1234', distanceKm: 300 }), 400, "give the port's place, PIN code and state");
+    const ewb = ok<{ subType: string; transactionType: string; toGstin: string | null; toStateCode: string; actualToStateCode: string; toPincode: string }>(
+      await api.post('/api/v1/eway-bills/from-invoice').send({ invoiceId: withTax.id, vehicleNumber: 'KA01AB1234', distanceKm: 340, portAddress: 'Chennai Port, Rajaji Salai', portPlace: 'Chennai', portPincode: '600001', portStateCode: '33' }),
+    );
+    expect(ewb).toMatchObject({ subType: 'EXPORT', transactionType: 'BILL_TO_SHIP_TO', toGstin: null, toStateCode: '99', actualToStateCode: '33', toPincode: '600001' });
+    // An SEZ supply's under a LUT is still made by hand (no IGST to tell it inter-state by).
     refused(await api.post('/api/v1/eway-bills/from-invoice').send({ invoiceId: toSez.id, vehicleNumber: 'KA01AB1234', distanceKm: 30 }), 400, 'a supply to an SEZ under a letter of undertaking: make its e-way bill by hand');
   });
 });

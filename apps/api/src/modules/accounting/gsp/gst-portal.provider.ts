@@ -10,16 +10,26 @@ export type GspCredentials = { gstin: string; username: string; password: string
 /** A signed-in session; providers' tokens last a few hours. */
 export type GspSession = { gstin: string; token: string; expiresAt: Date };
 
+/**
+ * The e-invoice's supply type: B2B, a supply to an SEZ with or without payment of IGST, an export with or without it,
+ * or a deemed export (slice 9.3b).
+ */
+export type EinvoiceSupplyType = 'B2B' | 'SEZWP' | 'SEZWOP' | 'EXPWP' | 'EXPWOP' | 'DEXP';
+
+/** An export's details: the shipping bill and port (sent together), the country's two-letter code, its currency. */
+export type EinvoiceExportDetails = { ShipBNo?: string; ShipBDt?: string; Port?: string; RefClm?: 'Y' | 'N'; ForCur?: string; CntCode?: string };
+
 /** The e-invoice schema (NIC, version 1.1) as sent to the portal. Amounts are rupees to the paisa. */
 export type EinvoicePayload = {
   Version: '1.1';
-  TranDtls: { TaxSch: 'GST'; SupTyp: 'B2B'; RegRev: 'Y' | 'N'; IgstOnIntra: 'N' };
+  TranDtls: { TaxSch: 'GST'; SupTyp: EinvoiceSupplyType; RegRev: 'Y' | 'N'; IgstOnIntra: 'N' };
   DocDtls: { Typ: 'INV' | 'CRN' | 'DBN'; No: string; Dt: string };
   SellerDtls: EinvoiceParty;
   BuyerDtls: EinvoiceParty & { Pos: string };
   ItemList: EinvoiceItem[];
   ValDtls: { AssVal: number; CgstVal: number; SgstVal: number; IgstVal: number; CesVal: number; Discount: number; RndOffAmt: number; TotInvVal: number };
   RefDtls?: { PrecDocDtls: { InvNo: string; InvDt: string }[] };
+  ExpDtls?: EinvoiceExportDetails;
 };
 
 export type EinvoiceParty = { Gstin: string; LglNm: string; TrdNm?: string; Addr1: string; Loc: string; Pin: number; Stcd: string };

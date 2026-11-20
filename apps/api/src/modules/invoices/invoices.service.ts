@@ -113,6 +113,8 @@ export class InvoicesService {
         againstInvoiceId: true,
         shopId: true,
         customerId: true,
+        // An export's e-way bill goes to the port (slice 9.3b): the invoice list says which invoices are exports.
+        invoiceType: true,
         customer: { select: { id: true, customerCode: true, customerName: true } },
       },
     });
