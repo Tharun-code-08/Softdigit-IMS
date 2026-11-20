@@ -143,4 +143,21 @@ describe('Workspace switching (e2e)', () => {
     const back = await signIn(personEmail);
     expect(back.user.companyId).toBe(a.companyId);
   });
+
+  it('last-used lives on the membership: switching and signing in never write the account row', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const before = await prisma.user.findUniqueOrThrow({ where: { id: personId }, select: { shopId: true, roleId: true } });
+    const aOwner = await signIn(a.ownerEmail);
+    // Give the person a second workspace again (they were removed from B above).
+    const sales = await prisma.role.findFirstOrThrow({ where: { name: RoleName.SALES } });
+    await prisma.companyMembership.update({ where: { userId_companyId: { userId: personId, companyId: b.companyId } }, data: { status: 'ACTIVE', removedAt: null, roleId: sales.id } });
+    const session = await signIn(personEmail);
+    await switchTo(session, b.companyId).expect(201);
+    const memberships = await prisma.companyMembership.findMany({ where: { userId: personId }, select: { companyId: true, lastUsedAt: true } });
+    const usedAt = (id: string) => memberships.find((m) => m.companyId === id)?.lastUsedAt?.getTime() ?? 0;
+    expect(usedAt(b.companyId)).toBeGreaterThan(usedAt(a.companyId));
+    expect((await signIn(personEmail)).user).toMatchObject({ companyId: b.companyId, role: RoleName.SALES });
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: personId }, select: { shopId: true, roleId: true } })).toEqual(before);
+    void aOwner;
+  });
 });

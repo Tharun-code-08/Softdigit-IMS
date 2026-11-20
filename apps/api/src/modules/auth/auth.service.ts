@@ -10,7 +10,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
 import { AuditAction, MembershipStatus, OnboardingStage, RoleName } from '@prisma/client';
-import { memberOf, roleInCompany } from '../../common/auth/company-members';
+import { lastUsedCompanyId, markLastUsed, memberOf, roleInCompany } from '../../common/auth/company-members';
 import { mfaRecommendedFor, mfaRequiredFor, securityStageUpdateFor, type SignInMethod } from '../../common/auth/onboarding-stage';
 import {
   IDLE_TIMEOUT_KEY,
@@ -42,24 +42,13 @@ type SessionUserRecord = {
   name: string;
   email: string;
   avatarUrl: string | null;
-  shopId: string | null;
   passwordChangedAt?: Date | null;
   onboardingStage?: OnboardingStage;
+  /** The account's own role: used only when the person has no workspace (yet). */
   role: {
     name: string;
     permissions: unknown;
   };
-  shop: {
-    id: string;
-    shopNumber: string;
-    shopName: string;
-    address: string;
-    contactPerson: string;
-    mobile: string;
-    email: string;
-    isActive: boolean;
-    companyId: string | null;
-  } | null;
 };
 
 type LoginUserRecord = SessionUserRecord & {
@@ -123,10 +112,10 @@ export class AuthService {
    * role, home shop and permissions from their membership there, plus every workspace
    * they can switch to. Memberships span companies, so they are read with system access.
    */
-  private async toSessionUser(user: SessionUserRecord, companyId: string | null = user.shop?.companyId ?? null) {
+  private async toSessionUser(user: SessionUserRecord, companyId: string | null) {
     let role: { name: string; permissions: unknown } = user.role;
-    let shop = user.shop;
-    let shopId = user.shopId;
+    let shop: { id: string; shopNumber: string; shopName: string; isActive: boolean; companyId: string | null } | null = null;
+    let shopId: string | null = null;
     const { membership, workspaces } = await TenantContext.runWithSystemAccess(async () => ({
       membership: companyId
         ? await this.prisma.companyMembership.findUnique({ where: { userId_companyId: { userId: user.id, companyId } }, include: { role: true, defaultShop: true } })
@@ -175,20 +164,32 @@ export class AuthService {
   }
 
   /**
-   * The company a sign-in opens: the last-used one while the person is still an active
-   * member there, otherwise their earliest remaining membership (which becomes last-used).
-   * Null when they belong to none.
+   * The company a sign-in opens: the person's most recently used ACTIVE membership (the
+   * earliest joined when none was used yet), marked as used now. Null when they belong to none.
    */
-  private async chooseSignInCompany(user: { id: string; shop: { companyId: string | null } | null }): Promise<string | null> {
+  private async chooseSignInCompany(userId: string): Promise<string | null> {
     return TenantContext.runWithSystemAccess(async () => {
-      const active = await this.prisma.companyMembership.findMany({ where: { userId: user.id, status: MembershipStatus.ACTIVE }, orderBy: { joinedAt: 'asc' } });
-      const home = user.shop?.companyId ?? null;
-      if (home && active.some((m) => m.companyId === home)) return home;
-      const first = active[0];
-      if (!first) return null;
-      await this.prisma.user.update({ where: { id: user.id }, data: { shopId: first.defaultShopId, roleId: first.roleId } });
-      return first.companyId;
+      const companyId = await lastUsedCompanyId(this.prisma, userId);
+      if (companyId) await markLastUsed(this.prisma, userId, companyId);
+      return companyId;
     });
+  }
+
+  /** The person's last-used company, read with system access (memberships span companies). */
+  private lastUsedCompany(userId: string): Promise<string | null> {
+    return TenantContext.runWithSystemAccess(() => lastUsedCompanyId(this.prisma, userId));
+  }
+
+  /**
+   * The role that decides the security policy: the one held in the company being opened,
+   * or the account's own role when there is none.
+   */
+  private async roleForPolicy(user: { id: string; role: { name: RoleName } }, companyId: string | null): Promise<{ name: RoleName }> {
+    if (!companyId) return user.role;
+    const membership = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.companyMembership.findUnique({ where: { userId_companyId: { userId: user.id, companyId } }, include: { role: { select: { name: true } } } }),
+    );
+    return membership?.role ?? user.role;
   }
 
   /**
@@ -210,7 +211,7 @@ export class AuthService {
       if (!membership || membership.status !== MembershipStatus.ACTIVE) throw new ForbiddenException('You are not a member of that workspace.');
       const updated = await this.prisma.session.updateMany({ where: { id: payload.sid, userId: actor.id, revokedAt: null }, data: { activeCompanyId: companyId } });
       if (updated.count !== 1) throw new UnauthorizedException('Invalid refresh token');
-      await this.prisma.user.update({ where: { id: actor.id }, data: { shopId: membership.defaultShopId, roleId: membership.roleId } });
+      await markLastUsed(this.prisma, actor.id, companyId);
       for (const [side, id] of [['left', actor.companyId], ['joined', companyId]] as const) {
         if (!id) continue;
         await this.audit.log({ companyId: id, userId: actor.id, action: AuditAction.UPDATE, entityType: 'WORKSPACE_SWITCH', entityId: actor.id, newValues: { side, from: actor.companyId, to: companyId }, ipAddress: ctx.ip ?? null, userAgent: ctx.userAgent ?? null, requestId: ctx.requestId });
@@ -296,7 +297,7 @@ export class AuthService {
     const email = dto.email.toLowerCase().trim();
     const user = await this.prisma.user.findUnique({
       where: { email },
-      include: { role: true, shop: true },
+      include: { role: true },
     });
     // Generic message — don't leak whether the email exists or whether the
     // account is locked. Ops can still see lock state in logs/admin.
@@ -315,7 +316,7 @@ export class AuthService {
     }
     if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
       // Log failed login with user identified but account locked
-      const companyId = user.shop?.companyId;
+      const companyId = await this.lastUsedCompany(user.id);
       if (companyId) {
         await this.audit.log({
           companyId,
@@ -371,7 +372,7 @@ export class AuthService {
         }
       });
       // Log failed login with user identified but invalid password
-      const companyId = user.shop?.companyId;
+      const companyId = await this.lastUsedCompany(user.id);
       if (companyId) {
         await this.audit.log({
           companyId,
@@ -413,12 +414,7 @@ export class AuthService {
       }
       // It becomes the last-used workspace, so the session that follows (now, or after
       // the MFA step) opens it.
-      if (user.shop?.companyId !== membership.companyId) {
-        await TenantContext.runWithSystemAccess(() =>
-          this.prisma.user.update({ where: { id: user.id }, data: { shopId: membership.defaultShopId, roleId: membership.roleId } }),
-        );
-        Object.assign(user, await this.prisma.user.findUniqueOrThrow({ where: { id: user.id }, include: { role: true, shop: true } }));
-      }
+      await TenantContext.runWithSystemAccess(() => markLastUsed(this.prisma, user.id, membership.companyId));
     }
 
     // Reset lockout state on success.
@@ -492,15 +488,16 @@ export class AuthService {
 
     const user = await this.prisma.user.findUnique({
       where: { id: session.userId },
-      include: { role: true, shop: true },
+      include: { role: true },
     });
     if (!user || !user.isActive || user.onboardingRequired) {
       throw new UnauthorizedException('Invalid refresh token');
     }
-    await this.applySecurityPolicy(user, session.authMethod === 'google' ? 'google' : 'password');
 
-    // The session's active company; sessions from before it existed use the last-used one.
-    const activeCompanyId = session.activeCompanyId ?? user.shop?.companyId ?? null;
+    // The session's active company; a session without one (opened before the person had a
+    // workspace) takes their last-used one.
+    const activeCompanyId = session.activeCompanyId ?? (await this.lastUsedCompany(user.id));
+    await this.applySecurityPolicy({ ...user, role: await this.roleForPolicy(user, activeCompanyId) }, session.authMethod === 'google' ? 'google' : 'password', user);
     const policy = await this.sessionPolicy(activeCompanyId);
     const idleFor = inactiveMs(session.lastSeenAt, ctx.idleMs);
     if (policy.idleTimeoutHours > 0 && idleFor > policy.idleTimeoutHours * 3600_000) {
@@ -533,10 +530,11 @@ export class AuthService {
       throw new UnauthorizedException('Refresh token already used');
     }
 
+    const sessionUser = await this.toSessionUser(user as SessionUserRecord, activeCompanyId);
     const accessToken = await this.signAccessToken({
       userId: user.id,
       email: user.email,
-      roleName: String(user.role.name),
+      roleName: sessionUser.role,
       passwordChangedAt: user.passwordChangedAt,
       companyId: activeCompanyId,
     });
@@ -552,7 +550,7 @@ export class AuthService {
       accessToken,
       refreshCookieValue: newRefreshToken,
       sessionId: session.id,
-      user: await this.toSessionUser(user as SessionUserRecord, activeCompanyId),
+      user: sessionUser,
     };
   }
 
@@ -606,11 +604,11 @@ export class AuthService {
   async revokeSession(actor: { id: string; companyId: string | null; isAdmin: boolean }, sessionId: string) {
     const session = await this.prisma.session.findUnique({
       where: { id: sessionId },
-      select: { userId: true, activeCompanyId: true, user: { select: { shop: { select: { companyId: true } } } } },
+      select: { userId: true, activeCompanyId: true },
     });
     if (!session) throw new NotFoundException('Session not found');
     if (session.userId !== actor.id) {
-      const sessionCompany = session.activeCompanyId ?? session.user.shop?.companyId ?? null;
+      const sessionCompany = session.activeCompanyId ?? (await this.lastUsedCompany(session.userId));
       const sameCompany = Boolean(actor.companyId) && sessionCompany === actor.companyId;
       // Another company's session answers as not found, so its id cannot be probed.
       if (!sameCompany) throw new NotFoundException('Session not found');
@@ -629,12 +627,14 @@ export class AuthService {
    */
   async revokeAllForUser(userId: string, companyId: string | null) {
     const target = companyId
-      ? await this.prisma.user.findFirst({ where: { id: userId, ...memberOf(companyId, { statuses: [MembershipStatus.ACTIVE, MembershipStatus.SUSPENDED] }) }, select: { shop: { select: { companyId: true } } } })
+      ? await this.prisma.user.findFirst({ where: { id: userId, ...memberOf(companyId, { statuses: [MembershipStatus.ACTIVE, MembershipStatus.SUSPENDED] }) }, select: { id: true } })
       : null;
     if (!target || !companyId) {
       throw new NotFoundException('User not found');
     }
-    const legacy = target.shop?.companyId === companyId; // sessions from before the active company existed
+    // A session without a company (opened before the person had a workspace) belongs to
+    // their last-used one.
+    const legacy = (await this.lastUsedCompany(userId)) === companyId;
     const result = await this.prisma.session.updateMany({
       where: { userId, revokedAt: null, OR: [{ activeCompanyId: companyId }, ...(legacy ? [{ activeCompanyId: null }] : [])] },
       data: { revokedAt: new Date() },
@@ -755,12 +755,12 @@ export class AuthService {
   async me(userId: string, companyId?: string | null) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      include: { role: true, shop: true },
+      include: { role: true },
     });
     if (!user || !user.isActive) {
       throw new UnauthorizedException();
     }
-    return companyId === undefined ? await this.toSessionUser(user as SessionUserRecord) : await this.toSessionUser(user as SessionUserRecord, companyId);
+    return this.toSessionUser(user as SessionUserRecord, companyId === undefined ? await this.lastUsedCompany(userId) : companyId);
   }
 
   async updateProfile(
@@ -768,10 +768,12 @@ export class AuthService {
     dto: UpdateProfileDto,
     avatar?: Express.Multer.File,
     permissions: string[] = [],
+    /** The company and home shop of the request (the signed-in person's active membership). */
+    at: { companyId: string | null; shopId: string | null } = { companyId: null, shopId: null },
   ) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      include: { role: true, shop: true },
+      include: { role: true },
     });
     if (!user || !user.isActive) {
       throw new UnauthorizedException();
@@ -783,11 +785,11 @@ export class AuthService {
     if (nextShopName && !permissions.includes('shop:write') && !permissions.includes('*')) {
       throw new ForbiddenException('Missing permission: shop:write');
     }
-    const nextAvatarUrl = avatar ? await this.avatarStorage.store(userId, avatar, user.shop?.companyId) : undefined;
+    const nextAvatarUrl = avatar ? await this.avatarStorage.store(userId, avatar, at.companyId) : undefined;
 
     const hasChange = !!(nextName || nextShopName || avatar);
     if (!hasChange) {
-      return this.me(userId);
+      return this.me(userId, at.companyId);
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -798,16 +800,16 @@ export class AuthService {
         await tx.user.update({ where: { id: userId }, data: userData });
       }
 
-      if (nextShopName && user.shopId) {
+      if (nextShopName && at.shopId) {
         await tx.shop.update({
-          where: { id: user.shopId },
+          where: { id: at.shopId },
           data: { shopName: nextShopName, updatedById: userId },
         });
       }
 
       return tx.user.findUnique({
         where: { id: userId },
-        include: { role: true, shop: true },
+        include: { role: true },
       });
     });
 
@@ -815,7 +817,7 @@ export class AuthService {
       throw new UnauthorizedException();
     }
 
-    return await this.toSessionUser(updated as SessionUserRecord);
+    return await this.toSessionUser(updated as SessionUserRecord, at.companyId);
   }
 
   async updatePassword(userId: string, dto: UpdatePasswordDto) {
@@ -875,44 +877,41 @@ export class AuthService {
     mfaEnabled: boolean;
     onboardingStage: OnboardingStage;
     securityReturnStage: OnboardingStage | null;
-  }, method: SignInMethod = 'password'): Promise<void> {
+  }, method: SignInMethod = 'password', target: object = user): Promise<void> {
     const update = securityStageUpdateFor(user, method);
     if (!update) return;
     await this.prisma.user.update({ where: { id: user.id }, data: update });
-    Object.assign(user, update);
+    Object.assign(target, update);
   }
 
   /**
    * For the account-security prompts: two-step verification state (recommended for the
    * roles that would otherwise be required to use it) and the connected Google account.
    */
-  async accountSecurity(userId: string) {
-    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, include: { role: true } });
+  async accountSecurity(userId: string, roleName: string) {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     const google = await this.prisma.oAuthAccount.findUnique({ where: { userId_provider: { userId, provider: 'google' } } });
     return {
       mfaEnabled: user.mfaEnabled,
-      mfaRecommended: mfaRecommendedFor(user.role.name),
+      mfaRecommended: mfaRecommendedFor(roleName as RoleName),
       googleConnected: Boolean(google),
       googleEmail: google?.verifiedEmail ?? null,
     };
   }
 
-  /** Issue tokens after signup verification (same shape as login). */
+  /** Issue tokens for a person who has proven who they are (password, Google, invite, MFA). */
   async issueSessionForUser(userId: string, ctx: LoginContext = {}) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      include: { role: true, shop: true },
+      include: { role: true },
     });
     if (!user || !user.isActive) {
       throw new UnauthorizedException('Account is not active');
     }
     if (user.onboardingRequired) throw new UnauthorizedException('Complete Google onboarding and verified checkout before opening this workspace.');
 
-    // The workspace this sign-in opens (may move the last-used pointer to another membership).
-    const companyId = await this.chooseSignInCompany(user);
-    if (companyId && companyId !== (user.shop?.companyId ?? null)) {
-      Object.assign(user, await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, include: { role: true, shop: true } }));
-    }
+    // The workspace this sign-in opens: the most recently used one.
+    const companyId = await this.chooseSignInCompany(user.id);
     // A Google sign-up has no workspace until a plan is chosen: its session is limited
     // to the onboarding routes by OnboardingAccessGuard. Everyone else needs a company.
     const preWorkspace = user.onboardingStage === OnboardingStage.PROFILE || user.onboardingStage === OnboardingStage.PLAN;
@@ -923,12 +922,13 @@ export class AuthService {
         message: 'You are not a member of any workspace any more. Ask an administrator to invite you again.',
       });
     }
-    await this.applySecurityPolicy(user, ctx.method);
+    await this.applySecurityPolicy({ ...user, role: await this.roleForPolicy(user, companyId) }, ctx.method, user);
 
+    const sessionUser = await this.toSessionUser(user as SessionUserRecord, companyId);
     const accessToken = await this.signAccessToken({
       userId: user.id,
       email: user.email,
-      roleName: String(user.role.name),
+      roleName: sessionUser.role,
       passwordChangedAt: user.passwordChangedAt,
       companyId,
     });
@@ -976,7 +976,7 @@ export class AuthService {
       accessToken,
       refreshCookieValue: result.refreshToken,
       sessionId: result.sessionId,
-      user: await this.toSessionUser(user as SessionUserRecord, companyId),
+      user: sessionUser,
     };
   }
 }

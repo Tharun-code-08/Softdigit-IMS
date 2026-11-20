@@ -1,7 +1,8 @@
 /**
  * Spec helper: a `companyMembership` mock where the person loaded last by
- * `prisma.user.findUnique` is an ACTIVE member of their shop's company, with the same role
- * and home shop (what every single-company account looks like).
+ * `prisma.user.findUnique` is an ACTIVE member of one company, with a role and home shop.
+ * Fixtures describe that membership as the user's `shop` and `role` (what every
+ * single-company account looks like); the code under test reads only the membership.
  */
 export function membershipOfLoadedUser(prisma: { user: { findUnique: jest.Mock } }) {
   const loaded = async () =>
@@ -20,5 +21,11 @@ export function membershipOfLoadedUser(prisma: { user: { findUnique: jest.Mock }
         ? [{ companyId: u.shop.companyId, status: 'ACTIVE', roleId: 'role-1', defaultShopId: u.shopId, joinedAt: new Date(0), company: { companyName: 'Company' }, role: { name: u.role.name } }]
         : [];
     }),
+    // Their one company is also their last-used one.
+    findFirst: jest.fn(async () => {
+      const u = await loaded();
+      return u?.shop?.companyId ? { companyId: u.shop.companyId } : null;
+    }),
+    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
   };
 }

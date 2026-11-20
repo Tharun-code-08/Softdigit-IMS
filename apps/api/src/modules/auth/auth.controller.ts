@@ -500,7 +500,7 @@ export class AuthController {
   @Get('account-security')
   @ApiOperation({ summary: 'Whether two-step verification is on (and recommended for this role) and whether Google is connected' })
   accountSecurity(@CurrentUser() user: RequestUser) {
-    return this.auth.accountSecurity(user.id);
+    return this.auth.accountSecurity(user.id, user.role);
   }
 
   @ApiBearerAuth()
@@ -574,7 +574,7 @@ export class AuthController {
     @Body() dto: UpdateProfileDto,
     @UploadedFile() avatar?: Express.Multer.File,
   ) {
-    return this.auth.updateProfile(user.id, dto, avatar, user.permissions);
+    return this.auth.updateProfile(user.id, dto, avatar, user.permissions, { companyId: user.companyId ?? null, shopId: user.shopId ?? null });
   }
 
   @ApiBearerAuth()

@@ -64,7 +64,7 @@ export class TenantActivityService {
       this.prisma.integrationConnection.findMany({ where: { companyId }, orderBy: { id: 'asc' }, take: 51, select: { id: true, kind: true, lastTestOk: true, lastTestedAt: true } }),
       this.prisma.$queryRaw<Array<{ kind: string; day: Date; quantity: bigint; last_created: Date }>>(Prisma.join(queries, ' UNION ALL ')),
       this.prisma.tenantUsageEvent.findFirst({ where: { companyId }, orderBy: { occurredAt: 'desc' }, select: { occurredAt: true } }),
-      this.prisma.$queryRaw<Array<{ day: Date; count: bigint }>>(Prisma.sql`SELECT date_trunc('day',u.last_login_at,'UTC') AS day,COUNT(*)::bigint AS count FROM users u JOIN shops s ON s.id=u.shop_id WHERE s.company_id=${companyId}::uuid AND u.deleted_at IS NULL AND u.is_active=true AND u.last_login_at>=${from.toISOString()}::timestamptz GROUP BY day`),
+      this.prisma.$queryRaw<Array<{ day: Date; count: bigint }>>(Prisma.sql`SELECT date_trunc('day',u.last_login_at,'UTC') AS day,COUNT(*)::bigint AS count FROM users u JOIN company_memberships m ON m.user_id=u.id AND m.company_id=${companyId}::uuid AND m.status='ACTIVE' WHERE u.deleted_at IS NULL AND u.is_active=true AND u.last_login_at>=${from.toISOString()}::timestamptz GROUP BY day`),
     ]);
     const activities = [latestLogin._max.lastLoginAt, latestUsage?.occurredAt, ...dailyDocuments.map((row) => row.last_created)].filter((value): value is Date => value instanceof Date);
     return { from, storage,
