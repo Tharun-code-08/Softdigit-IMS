@@ -33,6 +33,9 @@ export type SupplierBillFilters = {
   shopId?: string;
   status?: SupplierBillStatus;
   supplierId?: string;
+  /** Apps plan S14: bills on one purchase order or goods receipt. */
+  purchaseOrderId?: string;
+  goodsReceiptId?: string;
   take?: number;
 };
 
@@ -163,14 +166,17 @@ function extractRows(payload: unknown): SupplierBill[] {
   return [];
 }
 
-export function useSupplierBills(filters: SupplierBillFilters = {}) {
+export function useSupplierBills(filters: SupplierBillFilters = {}, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: keys.list(filters),
     queryFn: async () => {
       const params = new URLSearchParams();
       if (filters.shopId) params.set('shop_id', filters.shopId);
       if (filters.status) params.set('status', filters.status);
       if (filters.supplierId) params.set('supplier_id', filters.supplierId);
+      if (filters.purchaseOrderId) params.set('purchase_order_id', filters.purchaseOrderId);
+      if (filters.goodsReceiptId) params.set('goods_receipt_id', filters.goodsReceiptId);
       if (filters.take) params.set('take', String(filters.take));
       const qs = params.toString();
       const res = await api.get(`/supplier-bills${qs ? `?${qs}` : ''}`);

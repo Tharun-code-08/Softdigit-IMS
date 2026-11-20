@@ -57,6 +57,8 @@ export type SalesOrder = {
   shop?: { id: string; shopName: string; shopNumber: string };
   items?: SalesOrderItem[];
   salesQuotation?: { id: string; quoteNumber: string } | null;
+  /** Apps plan S14: invoices raised from this order. */
+  invoices?: { id: string; invoiceNumber: string; invoiceDate: string; status: string; kind?: string; totalValue: string | number }[];
 };
 
 export type CreateSalesOrderPayload = {

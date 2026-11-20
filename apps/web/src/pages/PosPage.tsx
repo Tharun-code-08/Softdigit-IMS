@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
+import { AppLayout } from '@/components/AppLayout';
 
 type CartLine = { product: Product; quantity: number; discountAmount: number };
 
@@ -58,14 +59,15 @@ export function PosPage() {
         idempotencyKey: crypto.randomUUID(),
       });
       const invoice = res.data?.data?.invoice ?? res.data?.invoice;
-      toast.success(`Sale completed${invoice?.invoiceNumber ? ` · ${invoice.invoiceNumber}` : ''}`);
+      // Apps plan S14: the toast opens the invoice the sale issued.
+      toast.success(`Sale completed${invoice?.invoiceNumber ? ` · ${invoice.invoiceNumber}` : ''}`, invoice?.id ? { action: { label: 'View invoice', onClick: () => navigate(`/invoices/${invoice.id}`) } } : undefined);
       setCart([]); setTendered('');
     } catch (error: any) {
       toast.error(error?.response?.data?.message ?? 'Could not complete the sale');
     } finally { setBusy(false); }
   }
 
-  return <div className="mx-auto max-w-7xl space-y-6 p-6">
+  return <AppLayout active="Point of sale"><div className="space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm text-muted-foreground">Selling</p><h1 className="text-2xl font-semibold">Point of sale</h1><p className="text-sm text-muted-foreground">Scan or search products, take payment, and issue a GST invoice.</p></div><Button variant="outline" onClick={() => navigate('/invoices')}>View invoices</Button></div>
     <div className="grid gap-6 lg:grid-cols-[1fr_420px]">
       <Card><CardHeader><CardTitle>Products</CardTitle><Input placeholder="Search by product or barcode" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus /></CardHeader><CardContent><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{products.data?.items?.map((product) => <button key={product.id} type="button" className="rounded-lg border p-3 text-left transition hover:border-primary hover:bg-accent" onClick={() => add(product)}><p className="font-medium">{product.description}</p><p className="text-xs text-muted-foreground">{product.productCode} · GST {product.gstRate ?? 0}%</p><p className="mt-2 font-semibold">{money(product.sellingPrice)}</p></button>)}</div>{products.isLoading && <p className="py-8 text-center text-sm text-muted-foreground">Loading products…</p>}{!products.isLoading && !products.data?.items?.length && <p className="py-8 text-center text-sm text-muted-foreground">No products found.</p>}</CardContent></Card>
@@ -77,5 +79,5 @@ export function PosPage() {
         <Button className="w-full" disabled={busy || !cart.length} onClick={() => void complete()}>{busy ? 'Completing sale…' : 'Complete sale'}</Button>
       </CardContent></Card>
     </div>
-  </div>;
+  </div></AppLayout>;
 }

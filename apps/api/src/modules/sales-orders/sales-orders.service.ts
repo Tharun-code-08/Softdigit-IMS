@@ -338,6 +338,8 @@ export class SalesOrdersService {
         shop: { select: { id: true, shopName: true, shopNumber: true } },
         items: { include: { product: true } },
         salesQuotation: { select: { id: true, quoteNumber: true } },
+        // Apps plan S14: the order's invoices, for links from the order page.
+        invoices: { select: { id: true, invoiceNumber: true, invoiceDate: true, status: true, kind: true, totalValue: true }, orderBy: { invoiceDate: 'asc' } },
       },
     });
     if (!so) throw new NotFoundException('Sales order not found');

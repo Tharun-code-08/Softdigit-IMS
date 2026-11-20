@@ -36,11 +36,11 @@ function rateNote(line: PreviewLine | undefined, preview: ReceiptBillPreview | u
  * goes: the receipt's prices or the supplier's, the GST the supplier charged (Auto takes the product's
  * HSN code rate, else its own rate, when the supplier has a GSTIN), blocked credit, and reverse charge.
  */
-export function ReceiptBillForm({ shopId, onCreated }: { shopId?: string; onCreated?: () => void }) {
+export function ReceiptBillForm({ shopId, onCreated, initialGrId = '' }: { shopId?: string; onCreated?: () => void; /** Apps plan S14: the receipt "Create bill" came from. */ initialGrId?: string }) {
   const { data: grData } = useGoodsReceipts({ status: 'POSTED', shopId, limit: 100 });
   const postedGrs = grData?.items ?? [];
   const create = useCreateSupplierBillFromGr();
-  const [grId, setGrId] = useState('');
+  const [grId, setGrId] = useState(initialGrId);
   const [head, setHead] = useState({ dueDate: '', remarks: '', supplierInvoiceNumber: '', supplierInvoiceDate: '' });
   const [reverseCharge, setReverseCharge] = useState(false);
   /** A foreign currency ('' is the base currency) and its rate ('' is the company rate on the bill date). */

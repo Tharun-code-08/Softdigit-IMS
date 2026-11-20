@@ -20,6 +20,18 @@ export class ListSupplierBillsDto extends IntersectionType(CursorPageDto, DateRa
   @IsUUID()
   supplier_id?: string;
 
+  /** Apps plan S14: bills raised against one purchase order. */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  purchase_order_id?: string;
+
+  /** Apps plan S14: bills raised on one goods receipt. */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  goods_receipt_id?: string;
+
   @ApiPropertyOptional({ description: 'Number or party name contains (case-insensitive)' })
   @IsOptional()
   @IsString()
