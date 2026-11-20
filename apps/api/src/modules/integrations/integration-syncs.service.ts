@@ -1,8 +1,8 @@
 import { aKind } from '../../common/integrations/connection-kinds';
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, Prisma, type IntegrationSync } from '@prisma/client';
-import { holdsPermission } from '../../common/auth/permission-catalog';
 import { requireTenantCompanyId } from '../../common/config/config-resolver.service';
+import { assertMayDefineSync } from '../../common/integrations/sync-permissions';
 import { shopGstins } from '../../common/utils/gst-supply-type';
 import { assertIntegrationLimit, syncLimit } from '../../common/integrations/integration-limits';
 import { SHOPIFY_LOCATION_ID } from '../../common/integrations/shopify/shopify-catalog';
@@ -28,22 +28,6 @@ export const SYNC_ENTITIES: Readonly<Record<string, readonly SyncEntity[]>> = {
 };
 export type SyncEntity = 'invoice' | 'product' | 'stock' | 'order' | 'payment' | 'settlement';
 
-/**
- * Syncs that write into the books do it as the user who created them, so whoever defines one must be
- * allowed to make those records over the API too (any one of the permissions listed): a Razorpay
- * payment sync records payment receipts, a settlement sync imports bank statement lines. Checked when
- * a sync is created and whenever its definition changes; the import checks its creator on every run.
- */
-export const SYNC_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
-  'RAZORPAY:payment': ['shop:write', 'billing:write'],
-  'RAZORPAY:settlement': ['accounting:bank'],
-};
-
-function assertMayDefine(user: RequestUser, kind: string, entity: SyncEntity) {
-  const needs = SYNC_PERMISSIONS[`${kind}:${entity}`];
-  if (!needs || needs.some((p) => holdsPermission(user.permissions ?? [], p))) return;
-  throw new ForbiddenException({ code: 'SYNC_FORBIDDEN', message: `A ${kind} ${entity} sync writes into the books as the user who made it, so defining one needs ${needs.join(' or ')}` });
-}
 
 /**
  * A stock sync's options: whose stock it sends, and for Shopify the location it goes to (a
@@ -279,7 +263,7 @@ export class IntegrationSyncsService {
     if (typeof input.connection !== 'string' || input.intervalMinutes === undefined) throw invalid('BAD_SYNC', 'connection and intervalMinutes are required');
     if (input.startFrom !== undefined && input.startFrom !== 'now' && input.startFrom !== 'all') throw invalid('BAD_SYNC', 'startFrom must be "now" or "all"');
     const { entity, connection, options } = await this.validate(companyId, { ...input, connection: input.connection, intervalMinutes: input.intervalMinutes });
-    assertMayDefine(user, connection.kind, entity);
+    assertMayDefineSync(user, connection.kind, entity);
     try {
       const row = await this.prisma.$transaction(async (tx) => {
         await assertIntegrationLimit(tx, 'syncs', companyId, syncLimit(), () => tx.integrationSync.count({ where: { companyId } }));
@@ -338,7 +322,7 @@ export class IntegrationSyncsService {
       definitionChanged,
     );
     // Switching a sync on or off, or its interval, changes nothing it does; anything else is defined anew.
-    if (definitionChanged) assertMayDefine(user, connection.kind, entity);
+    if (definitionChanged) assertMayDefineSync(user, connection.kind, entity);
     const row = await this.prisma.integrationSync.update({
       where: { id: before.id },
       data: {

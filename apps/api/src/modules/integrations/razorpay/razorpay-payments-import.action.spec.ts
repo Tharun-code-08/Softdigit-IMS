@@ -347,15 +347,37 @@ describe('RazorpayPaymentsImportAction', () => {
     expect(new Set(t.create.mock.calls.map((c) => (c[1] as { reference: string }).reference)).size).toBe(2500);
   });
 
-  it('reads on from its cursor when the day it looks back over alone holds more than a run reads', async () => {
-    // 1,500 payments in the day before the cursor, read already, and 20 since.
-    const before = Array.from({ length: 1500 }, (_, i) => ({ id: `pay_old_${i}`, amount: 100, created_at: CURSOR_S - LOOKBACK_SECONDS + 10 + i * 50 }));
+  it('keeps the most recent part of a busy look back, as much as one run reads, and every payment since the cursor', async () => {
+    // 1,500 payments in the day before the cursor, read already, and 20 since: more than a run reads.
+    const before = Array.from({ length: 1500 }, (_, i) => ({ id: `pay_old_${String(i).padStart(4, '0')}`, amount: 100, created_at: CURSOR_S - LOOKBACK_SECONDS + 10 + i * 50 }));
     const since = Array.from({ length: 20 }, (_, i) => ({ id: `pay_new_${i}`, amount: 100, created_at: CURSOR_S + 10 + i * 60 }));
     const t = setup({ payments: [...before, ...since] });
     expect((await t.run()).performed).toBe(true);
     const reads = t.requests.filter((r) => r.path === '/payments' && r.query.count === '100');
-    expect(reads.map((r) => [r.query.from, r.query.to])).toEqual([[String(CURSOR_S), String(TO)]]);
+    const from = Number(reads[0].query.from);
+    expect(from).toBeGreaterThan(CURSOR_S - LOOKBACK_SECONDS);
+    expect(from).toBeLessThan(CURSOR_S);
+    expect(reads.every((r) => r.query.to === String(TO))).toBe(true);
+    // Every payment since the cursor, and the newest of the look back up to what one run reads.
     expect(t.listed).toEqual(expect.arrayContaining(since.map((p) => p.id)));
+    expect(t.listed.length).toBeLessThanOrEqual(PAYMENTS_PER_RUN);
+    expect(t.listed.length).toBeGreaterThan(PAYMENTS_PER_RUN - 5);
+    expect(t.listed).toContain(before[before.length - 1].id);
+    expect(t.syncUpdates).toEqual([{ cursorAt: new Date(TO * 1000), cursorId: null }]);
+  });
+
+  it('keeps the look back when only the look back and the new payments together hold more than a run reads', async () => {
+    // 700 in the look back and 400 since: each fits a run, together they do not.
+    const before = Array.from({ length: 700 }, (_, i) => ({ id: `pay_lb_${String(i).padStart(3, '0')}`, amount: 100, created_at: CURSOR_S - LOOKBACK_SECONDS + 100 + i * 120 }));
+    const since = Array.from({ length: 400 }, (_, i) => ({ id: `pay_nw_${String(i).padStart(3, '0')}`, amount: 100, created_at: CURSOR_S + 1 + i * 8 }));
+    const t = setup({ payments: [...before, ...since] });
+    expect((await t.run()).performed).toBe(true);
+    expect(t.listed).toEqual(expect.arrayContaining(since.map((p) => p.id)));
+    // Most of the look back is read again (all of it would be 1,100), the most recent first.
+    const lookedBack = t.listed.filter((id) => id.startsWith('pay_lb_'));
+    expect(lookedBack.length).toBeGreaterThan(550);
+    expect(lookedBack).toContain(before[before.length - 1].id);
+    expect(t.listed.length).toBeLessThanOrEqual(PAYMENTS_PER_RUN);
     expect(t.syncUpdates).toEqual([{ cursorAt: new Date(TO * 1000), cursorId: null }]);
   });
 

@@ -87,7 +87,7 @@ function setup(
   );
   const run = () => runConnector(action, { connection: 'rzp', bankAccountId: BANK }, { companyId: COMPANY, syncId: SYNC });
   const keys = () => importFeed.mock.calls.flatMap((c) => (c[3] as { rows: { key: string }[] }).rows.map((r) => r.key));
-  return { run, requests, importFeed, syncUpdates, keys };
+  return { run, requests, importFeed, syncUpdates, keys, lists };
 }
 
 describe('RazorpayStatementImportAction', () => {
@@ -152,6 +152,24 @@ describe('RazorpayStatementImportAction', () => {
     const keys = new Set(t.keys());
     for (const p of payments) expect(keys.has(`razorpay:payment:${p.id}`)).toBe(true);
     for (const s of settlements) expect(keys.has(`razorpay:settlement:${s.id}`)).toBe(true);
+  });
+
+  it('reads a quiet kind over its whole look back even when payments are busy: a settlement processed later still comes in', async () => {
+    const cursor = CURSOR.getTime() / 1000;
+    // 1,100 payments in the three days before the cursor: more than a run reads with the new ones.
+    const payments = Array.from({ length: 1100 }, (_, i) => ({ id: `pay_${String(i).padStart(4, '0')}`, amount: 100, currency: 'INR', status: 'captured', created_at: cursor - LOOKBACK_SECONDS + 60 + i * 200 }));
+    // A settlement made two days before the cursor, still being processed when first read.
+    const settlement = { id: 'setl_late', amount: 5000, fees: 0, tax: 0, utr: 'UTRLATE', status: 'created', created_at: cursor - 2 * 86_400 };
+    const t = setup({ payments, settlements: [settlement] });
+    await t.run();
+    expect(t.keys()).not.toContain('razorpay:settlement:setl_late');
+    const reads = t.requests.filter((r) => r.query.count === '100');
+    expect(reads.find((r) => r.path === '/settlements')!.query.from).toBe(String(cursor - LOOKBACK_SECONDS));
+    expect(Number(reads.find((r) => r.path === '/payments')!.query.from)).toBeGreaterThan(cursor - LOOKBACK_SECONDS);
+    // Processed since: the next run reads it again, over the whole look back, and takes it in.
+    t.lists['/settlements'][0].status = 'processed';
+    await t.run();
+    expect(t.keys()).toContain('razorpay:settlement:setl_late');
   });
 
   it('stops for a person when the bank account is gone or inactive, without moving the cursor', async () => {
