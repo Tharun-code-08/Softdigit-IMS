@@ -152,8 +152,23 @@ export function assertUserInTenant(actor: RequestUser, targetShopId: string | nu
   }
 }
 
-/** Plants visible to the signed-in user. */
+/**
+ * Shops whose documents and records the signed-in user may list. A shop-scoped role
+ * (sales, warehouse staff, viewer and the like) works in its own shop only, as
+ * assertShopScope already enforces for single documents; everyone else sees the company.
+ */
 export function shopListWhere(actor: RequestUser): Prisma.ShopWhereInput {
+  if (actor.companyId && isShopScopedRole(actor.role)) {
+    return actor.shopId ? { id: actor.shopId, companyId: actor.companyId } : { id: { in: [] } };
+  }
+  return companyShopsWhere(actor);
+}
+
+/**
+ * The plants of the user's company, for the shop list itself (pickers such as a
+ * transfer's destination need every shop), not for whose records they may read.
+ */
+export function companyShopsWhere(actor: RequestUser): Prisma.ShopWhereInput {
   const companyScope = tenantCompanyShopWhere(actor);
   if (companyScope) return companyScope;
 

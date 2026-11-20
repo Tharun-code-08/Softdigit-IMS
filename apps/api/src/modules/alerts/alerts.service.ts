@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { ForbiddenException, Injectable, Optional } from '@nestjs/common';
 import { AlertType, DocumentStatus, InvoiceStatus, PurchaseOrderStatus } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -83,8 +83,14 @@ export class AlertsService {
     @Optional() private readonly emailNotifications: EmailNotificationsService | null = null,
   ) {}
 
-  private configKey(shopId?: string | null) {
-    return `${CONFIG_KEY_PREFIX}:${shopId ?? 'global'}`;
+  /**
+   * system_settings has no tenant isolation, so the key carries the tenant: the user's
+   * shop, or their company when they have no home shop (never one row shared by everyone).
+   */
+  private configKey(user: Pick<RequestUser, 'shopId' | 'companyId'>) {
+    if (user.shopId) return `${CONFIG_KEY_PREFIX}:${user.shopId}`;
+    if (!user.companyId) throw new ForbiddenException('Company context is required');
+    return `${CONFIG_KEY_PREFIX}:company-${user.companyId}`;
   }
 
   async list(user: RequestUser) {
@@ -113,7 +119,7 @@ export class AlertsService {
   }
 
   async getNotificationConfig(user: RequestUser) {
-    const key = this.configKey(user.shopId);
+    const key = this.configKey(user);
     const setting = await this.prisma.systemSetting.findUnique({ where: { key } });
     if (!setting) {
       return defaultNotificationConfig;
@@ -122,7 +128,7 @@ export class AlertsService {
   }
 
   async updateNotificationConfig(user: RequestUser, dto: UpdateNotificationConfigDto) {
-    const key = this.configKey(user.shopId);
+    const key = this.configKey(user);
     const value = {
       version: dto.version ?? '1.0',
       groups: dto.groups.map((group) => ({

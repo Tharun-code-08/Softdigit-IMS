@@ -36,6 +36,18 @@ SCHEMA="prisma/schema.prisma"
 
 cd "$API_DIR"
 
+# Migrations run as the schema owner, while the API connects as a role without
+# superuser or BYPASSRLS so row-level security applies to it (docs/DEPLOYMENT.md,
+# "Database roles"). MIGRATION_DATABASE_URL, from the environment or apps/api/.env,
+# names the owner; without it migrations use DATABASE_URL, as before.
+if [ -z "${MIGRATION_DATABASE_URL:-}" ] && [ -f .env ]; then
+  MIGRATION_DATABASE_URL="$(grep -E '^MIGRATION_DATABASE_URL=' .env | tail -n 1 | cut -d= -f2- | sed -e "s/^[\"']//" -e "s/[\"']\$//")"
+fi
+if [ -n "${MIGRATION_DATABASE_URL:-}" ]; then
+  export DATABASE_URL="$MIGRATION_DATABASE_URL"
+  echo -e "${GREEN}» Migrating as the MIGRATION_DATABASE_URL role${NC}"
+fi
+
 echo -e "${GREEN}» Prisma migrate: current status...${NC}"
 # Informational: shows applied / pending. Exits non-zero when pending, so never
 # let it fail the deploy here — it is diagnostics only.

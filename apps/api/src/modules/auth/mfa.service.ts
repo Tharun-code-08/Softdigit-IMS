@@ -88,6 +88,7 @@ export class MfaService {
       'aes-256-gcm',
       this.encryptionKey(),
       Buffer.from(ivRaw, 'base64url'),
+      { authTagLength: 16 },
     );
     decipher.setAuthTag(Buffer.from(tagRaw, 'base64url'));
     const decrypted = Buffer.concat([
