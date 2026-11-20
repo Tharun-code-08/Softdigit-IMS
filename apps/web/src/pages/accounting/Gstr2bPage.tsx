@@ -43,6 +43,12 @@ const STATUS: Record<Gstr2bStatus, { label: string; tone: string }> = {
 const TYPE_WORD = { INVOICE: 'Invoice', DEBIT_NOTE: 'Debit note', CREDIT_NOTE: 'Credit note' } as const;
 
 type Filter = 'attention' | 'all' | Gstr2bStatus | 'MISSING_IN_2B';
+/** The GST registers page on GSTR-3B for the whole month, whose table 4 comes from this 2B (slice 9.2). */
+const gstr3bLink = (period: string) => {
+  const [y, m] = period.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  return `/accounting/gst/registers?tab=gstr3b&from=${period}-01&to=${last}`;
+};
 const needsAttention = (d: Gstr2bDocument) => d.status === 'SUGGESTED' || ((d.status === 'MISMATCH' || d.status === 'MISSING_IN_BOOKS') && !d.accepted);
 
 const differenceText = (d: Difference) => (d.field === 'date' ? `${FIELD_LABEL.date}: 2B ${formatDate(d.portal)}, books ${formatDate(d.books)}` : d.field === 'reverseCharge' ? `${FIELD_LABEL.reverseCharge}: 2B ${d.portal}, books ${d.books}` : `${FIELD_LABEL[d.field]}: 2B ${formatAmount(d.portal)}, books ${formatAmount(d.books)}`);
@@ -370,6 +376,9 @@ function Reconciliation({ id, canAct, onRemoved }: { id: string; canAct: boolean
           ) : null}
           <Button size="sm" variant="outline" onClick={() => downloadGstr2bCsv(id).catch((e) => toast.error(getApiErrorMessage(e, 'The CSV could not be downloaded')))}>
             Download CSV
+          </Button>
+          <Button size="sm" variant="outline" asChild>
+            <Link to={gstr3bLink(data.import.period)}>GSTR-3B for {monthLabel(data.import.period)}</Link>
           </Button>
           {canAct ? (
             <Button

@@ -15,6 +15,7 @@ import {
   type Gstr2bDocumentType,
   Gstr2bFileError,
   monthName,
+  numberKey,
   parseGstr2b,
   type PortalDocument,
   reconcile,
@@ -22,6 +23,7 @@ import {
   summarise,
   toAmounts,
 } from './gstr2b';
+import { type ItcDocument, itcFromGstr2b, noTax, type Tax } from './gstr2b-itc';
 
 type Db = PrismaService | Prisma.TransactionClient;
 type UploadFile = { originalname: string; buffer: Buffer };
@@ -419,6 +421,76 @@ export class Gstr2bService {
     await this.prisma.gstr2bDocument.update({ where: { id: doc.id }, data: { acceptedNote: null, acceptedById: null, acceptedAt: null } });
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'GSTR2B_DOCUMENT', entityId: doc.id, newValues: { accepted: false } });
     return { id: doc.id, accepted: false };
+  }
+
+  /**
+   * GSTR-3B table 4 from the GSTIN's GSTR-2B for the month (slice 9.2), or null when none is uploaded: the credit it
+   * shows, what is reversed and why, and the credit in the books not yet in any GSTR-2B (held back, for information).
+   */
+  async itcForReturn(companyId: string, gstin: string, month: string) {
+    const found = await this.prisma.gstr2bImport.findUnique({ where: { companyId_gstin_period: { companyId, gstin, period: new Date(`${month}-01T00:00:00.000Z`) } }, select: { id: true } });
+    if (!found) return null;
+    const { header, documents, books, rows, suggestions } = await this.load(companyId, found.id);
+    const byBook = new Map(books.books.map((b) => [b.id, b]));
+    const rowById = new Map(rows.map((r) => [r.id, r]));
+    const missing = this.missingIn2b(header, books, documents, suggestions);
+
+    // Blocked credit on the bills matched to the 2B and on those missing from it.
+    const linkedBills = rows.filter((r) => (r.status === 'MATCHED' || r.status === 'MISMATCH') && r.bookId && byBook.get(r.bookId)?.kind === 'BILL').map((r) => r.bookId!);
+    const blockedLines = await this.prisma.supplierBillItem.findMany({
+      where: { billHeaderId: { in: [...linkedBills, ...missing.map((b) => b.id)] }, itcEligible: false },
+      select: { billHeaderId: true, igstAmount: true, cgstAmount: true, sgstAmount: true, cessAmount: true },
+    });
+    const blockedBy = new Map<string, Tax>();
+    for (const l of blockedLines) {
+      const t = blockedBy.get(l.billHeaderId) ?? noTax();
+      blockedBy.set(l.billHeaderId, { igst: t.igst.add(l.igstAmount), cgst: t.cgst.add(l.cgstAmount), sgst: t.sgst.add(l.sgstAmount), cess: t.cess.add(l.cessAmount) });
+    }
+
+    // An amendment's original, from the latest earlier GSTR-2B of the GSTIN that has it.
+    const amended = documents.filter((d) => d.originalNumber);
+    const originals = amended.length
+      ? await this.prisma.gstr2bDocument.findMany({
+          where: { companyId, import: { gstin, period: { lt: header.period } }, OR: amended.map((d) => ({ supplierGstin: d.supplierGstin, documentType: d.documentType, numberKey: numberKey(d.originalNumber) })) },
+          orderBy: { import: { period: 'desc' } },
+          select: { supplierGstin: true, documentType: true, numberKey: true, igst: true, cgst: true, sgst: true, cess: true },
+        })
+      : [];
+    const originalOf = (d: StoredDocument): Tax | null => {
+      if (!d.originalNumber) return null;
+      const o = originals.find((x) => x.supplierGstin === d.supplierGstin && x.documentType === d.documentType && x.numberKey === numberKey(d.originalNumber));
+      return o ? { igst: o.igst, cgst: o.cgst, sgst: o.sgst, cess: o.cess } : null;
+    };
+
+    const items: ItcDocument[] = documents.map((d) => {
+      const row = rowById.get(d.id)!;
+      const book = row.bookId && (row.status === 'MATCHED' || row.status === 'MISMATCH') ? byBook.get(row.bookId) : undefined;
+      return {
+        label: `${d.number} (${d.supplierGstin})`,
+        documentType: d.documentType,
+        amended: Boolean(d.originalNumber) || d.section === 'b2ba' || d.section === 'cdnra',
+        reverseCharge: d.reverseCharge,
+        itcAvailable: d.itcAvailable,
+        status: row.status,
+        accepted: row.accepted,
+        tax: { igst: d.igst, cgst: d.cgst, sgst: d.sgst, cess: d.cess },
+        original: originalOf(d),
+        books: book ? { igst: book.igst, cgst: book.cgst, sgst: book.sgst, cess: book.cess } : null,
+        blocked: book?.kind === 'BILL' ? (blockedBy.get(book.id) ?? null) : null,
+      };
+    });
+    const itc = itcFromGstr2b(items);
+    let heldBack = noTax();
+    for (const b of missing) {
+      const blocked = blockedBy.get(b.id) ?? noTax();
+      heldBack = { igst: heldBack.igst.add(b.igst).sub(blocked.igst), cgst: heldBack.cgst.add(b.cgst).sub(blocked.cgst), sgst: heldBack.sgst.add(b.sgst).sub(blocked.sgst), cess: heldBack.cess.add(b.cess).sub(blocked.cess) };
+    }
+    return {
+      import: { id: header.id, period: month, generatedOn: header.generatedOn ? iso(header.generatedOn) : null, uploadedAt: header.updatedAt.toISOString() },
+      itc,
+      heldBack,
+      heldBackBills: missing.length,
+    };
   }
 
   /** Removes an uploaded 2B and its links. The bills are untouched. */

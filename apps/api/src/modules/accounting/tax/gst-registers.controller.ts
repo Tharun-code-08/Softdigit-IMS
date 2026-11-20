@@ -31,6 +31,13 @@ export class GstReportQueryDto {
   shopId?: string;
 }
 
+export class Gstr3bQueryDto extends GstReportQueryDto {
+  @ApiPropertyOptional({ enum: ['auto', 'books'], description: "Input tax credit from the month's GSTR-2B when uploaded (auto, the default) or from the books" })
+  @IsOptional()
+  @IsIn(['auto', 'books'])
+  itc?: 'auto' | 'books';
+}
+
 export class GstRegisterQueryDto extends GstReportQueryDto {
   @ApiPropertyOptional({ enum: ['documents', 'items'], description: 'One row per document (default) or per line' })
   @IsOptional()
@@ -134,8 +141,8 @@ export class GstRegistersController {
 
   @RequirePermission('accounting:report')
   @Get('gstr3b')
-  @ApiOperation({ summary: 'GSTR-3B: outward and reverse charge supplies, inter-state supplies to unregistered persons, input tax credit, exempt inward supplies' })
-  gstr3b(@CurrentUser() user: RequestUser, @Query() query: GstReportQueryDto) {
+  @ApiOperation({ summary: "GSTR-3B: outward and reverse charge supplies, inter-state supplies to unregistered persons, input tax credit (from the month's GSTR-2B when uploaded), exempt inward supplies" })
+  gstr3b(@CurrentUser() user: RequestUser, @Query() query: Gstr3bQueryDto) {
     return this.registers.gstr3b(requireCompanyId(user), query);
   }
 

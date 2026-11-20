@@ -66,10 +66,19 @@ const gstr3b: Gstr3b = {
     reversedRules: amounts('0.00', '0.00', '50.00', '50.00'),
     reversedOthers: nothing,
     net: amounts('0.00', '500.00', '100.00', '100.00'),
+    reclaimed: nothing,
+    ineligible: nothing,
   },
   inwardExempt: { interState: '0.00', intraState: '300.00' },
   reverseChargeCash: amounts('0.00', '500.00', '0.00', '0.00'),
+  itcSource: 'BOOKS',
+  gstr2b: null,
+  itcReversedBreakdown: null,
+  itcHeldBack: null,
+  itcNotes: ['Input tax credit is from the books, which may take credit the portal does not allow: upload the GSTR-2B for Nov 2026 to take it as GSTR-2B shows it'],
 };
+const tax = (cgst: string) => ({ igst: '0.00', cgst, sgst: cgst, cess: '0.00' });
+let gstr3bData: Gstr3b = gstr3b;
 
 const registerArgs = vi.fn();
 const downloadJson = vi.fn((_return: unknown, _input: unknown) => Promise.resolve());
@@ -81,7 +90,7 @@ vi.mock('@/hooks/accounting/use-gst-reports', () => ({
   },
   useHsnSummary: () => ({ data: hsn, isLoading: false, isError: false }),
   useGstr1: () => ({ data: gstr1, isLoading: false, isError: false }),
-  useGstr3b: () => ({ data: gstr3b, isLoading: false, isError: false }),
+  useGstr3b: () => ({ data: gstr3bData, isLoading: false, isError: false }),
   downloadGstReportCsv: (report: unknown, filters: unknown) => download(report, filters),
   downloadReturnJson: (gstReturn: unknown, input: unknown) => downloadJson(gstReturn, input),
 }));
@@ -157,6 +166,43 @@ describe('GstRegistersPage', () => {
     fireEvent.change(screen.getByLabelText('Return month'), { target: { value: '2026-11' } });
     fireEvent.click(screen.getByRole('button', { name: 'Download GSTR-3B JSON' }));
     expect(downloadJson).toHaveBeenCalledWith('gstr3b', { month: '2026-11', registrationId: '', shopId: '' });
+    expect(screen.getByTestId('gstr3b-itc-source')).toHaveTextContent('Credit from the books.');
+    expect(screen.getByTestId('gstr3b-itc-notes')).toHaveTextContent('upload the GSTR-2B for Nov 2026');
+  });
+
+  it("says GSTR-3B's credit comes from the month's GSTR-2B, and what its reversals are made of", () => {
+    gstr3bData = {
+      ...gstr3b,
+      itc: { ...gstr3b.itc, reversedOthers: amounts('0.00', '0.00', '378.00', '378.00'), ineligible: amounts('0.00', '0.00', '30.00', '30.00') },
+      itcSource: 'GSTR2B',
+      gstr2b: { id: 'imp-1', period: '2026-11', generatedOn: '2026-12-14', uploadedAt: '2026-12-15T10:00:00Z' },
+      itcReversedBreakdown: { creditNotes: tax('90.00'), notInBooks: tax('270.00'), aboveBooks: tax('18.00'), amendmentsDown: tax('0.00') },
+      itcHeldBack: { ...tax('90.00'), bills: 1 },
+      itcNotes: ['1 bill with ₹180.00 of credit is not in any GSTR-2B yet; the credit is taken in the month the 2B shows it'],
+    };
+    renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: 'GSTR-3B' }));
+    const source = screen.getByTestId('gstr3b-itc-source');
+    expect(source).toHaveTextContent('Credit as the GSTR-2B for Nov 2026 shows it');
+    expect(within(source).getByRole('link', { name: 'Open the reconciliation' })).toHaveAttribute('href', '/accounting/gst/gstr-2b?id=imp-1');
+    expect(within(screen.getByTestId('gstr3b-itc')).getByText('(D)(2) Not available: section 16(4) and place of supply')).toBeInTheDocument();
+    const reversed = screen.getByTestId('gstr3b-itc-reversed');
+    expect(within(reversed).getByText('Credit notes from suppliers')).toBeInTheDocument();
+    expect(within(reversed).queryByText('Amendments that lower a document')).not.toBeInTheDocument();
+    expect(screen.getByTestId('gstr3b-itc-notes')).toHaveTextContent('not in any GSTR-2B yet');
+    gstr3bData = gstr3b;
+  });
+
+  it('opens on the report and period a link gives', () => {
+    render(
+      <MemoryRouter initialEntries={['/accounting/gst/registers?tab=gstr3b&from=2026-10-01&to=2026-10-31']}>
+        <GstRegistersPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('tab', { name: 'GSTR-3B' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByLabelText('From')).toHaveValue('2026-10-01');
+    expect(screen.getByLabelText('To')).toHaveValue('2026-10-31');
+    expect(screen.getByLabelText('Return month')).toHaveValue('2026-10');
   });
 
   it('shows the HSN summary of sales split B2B and B2C', () => {

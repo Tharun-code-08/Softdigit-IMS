@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { RegisterDocument, RegisterLine } from './gst-registers';
+import type { Tax } from './gstr2b-itc';
 
 const ZERO = new Prisma.Decimal(0);
 const money = (v: Prisma.Decimal) => v.toFixed(2);
@@ -33,8 +34,13 @@ export type Gstr3b = {
     available: Gstr3bAmounts;
     /** 4(B)(1): credit that may not be taken (section 17(5) blocked credit). */
     reversedRules: Gstr3bAmounts;
+    /** 4(B)(2): other reversals (from GSTR-2B: credit notes, documents not in the books, tax above the bill). */
     reversedOthers: Gstr3bAmounts;
     net: Gstr3bAmounts;
+    /** 4(D)(1): credit reversed under 4(B)(2) earlier and taken back now (not tracked yet: always zero). */
+    reclaimed: Gstr3bAmounts;
+    /** 4(D)(2): credit GSTR-2B says is not available (section 16(4), place of supply), not taken. */
+    ineligible: Gstr3bAmounts;
   };
   /** 5: exempt, nil-rated and non-GST inward supplies (0% purchases), inter- and intra-state. */
   inwardExempt: { interState: string; intraState: string };
@@ -42,13 +48,19 @@ export type Gstr3b = {
   reverseChargeCash: Gstr3bAmounts;
 };
 
+/** Table 4 as the GSTIN's GSTR-2B for the month gives it (slice 9.2), in place of the books' other purchases. */
+export type Gstr3bItcFromGstr2b = { others: Tax; blocked: Tax; reversed: Tax; ineligible: Tax };
+
 /**
  * GSTR-3B from a period's sales and purchase documents (the register documents, signed: notes and returns reduce).
  * Outward taxable supplies are the taxed sales lines; 0% sales lines are nil-rated (3.1(c)); purchases under reverse
  * charge are 3.1(d), and their tax is credit (4(A)(3)). Other purchases' tax is credit (4(A)(5)); tax on lines credit
  * may not be taken on is reversed (4(B)(1)). Zero-rated, non-GST, imports and ISD credit are not kept and stay at zero.
+ *
+ * With `fromGstr2b` (the month's GSTR-2B uploaded and reconciled), 4(A)(5), 4(B)(2) and 4(D)(2) come from it, and
+ * 4(B)(1) is the reverse charge bills' blocked credit plus that of the bills matched to the 2B.
  */
-export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocument[]): Gstr3b {
+export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocument[], fromGstr2b?: Gstr3bItcFromGstr2b): Gstr3b {
   const taxableOut = zero();
   const nilOut = zero();
   const interUnreg = new Map<string, Amounts>();
@@ -71,7 +83,8 @@ export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocume
   const rcmInward = zero();
   const rcmItc = zero();
   const otherItc = zero();
-  const blocked = zero();
+  const rcmBlocked = zero();
+  const otherBlocked = zero();
   let exemptInter = ZERO;
   let exemptIntra = ZERO;
   for (const doc of purchases) {
@@ -87,12 +100,18 @@ export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocume
       } else {
         addTo(otherItc, line, doc.sign, false);
       }
-      if (line.itcEligible === false) addTo(blocked, line, doc.sign, false);
+      if (line.itcEligible === false) addTo(doc.reverseCharge ? rcmBlocked : otherBlocked, line, doc.sign, false);
     }
   }
+  const asAmounts = (t: Tax): Amounts => ({ taxable: ZERO, ...t });
+  const others = fromGstr2b ? asAmounts(fromGstr2b.others) : otherItc;
+  const blocked = zero();
+  addTo(blocked, rcmBlocked, 1, false);
+  addTo(blocked, fromGstr2b ? asAmounts(fromGstr2b.blocked) : otherBlocked, 1, false);
+  const reversedOthers = fromGstr2b ? asAmounts(fromGstr2b.reversed) : zero();
   const available = zero();
   addTo(available, rcmItc, 1, false);
-  addTo(available, otherItc, 1, false);
+  addTo(available, others, 1, false);
   const none = fixed(zero());
   return {
     outward: { taxable: fixed(taxableOut), zeroRated: none, nilExempt: fixed(nilOut), reverseCharge: fixed(rcmInward), nonGst: none },
@@ -105,11 +124,13 @@ export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocume
       importServices: none,
       reverseCharge: fixed(rcmItc),
       isd: none,
-      others: fixed(otherItc),
+      others: fixed(others),
       available: fixed(available),
       reversedRules: fixed(blocked),
-      reversedOthers: none,
-      net: fixed(minus(available, blocked)),
+      reversedOthers: fixed(reversedOthers),
+      net: fixed(minus(minus(available, blocked), reversedOthers)),
+      reclaimed: none,
+      ineligible: fromGstr2b ? fixed(asAmounts(fromGstr2b.ineligible)) : none,
     },
     inwardExempt: { interState: money(exemptInter), intraState: money(exemptIntra) },
     reverseChargeCash: { ...fixed(rcmInward), taxable: money(ZERO) },
@@ -124,7 +145,6 @@ export function gstr3bJson(model: Gstr3b, gstin: string, period: string): Record
   const n = (v: string) => Number(v);
   const all = (a: Gstr3bAmounts) => ({ txval: n(a.taxable), iamt: n(a.igst), camt: n(a.cgst), samt: n(a.sgst), csamt: n(a.cess) });
   const tax = (a: Gstr3bAmounts) => ({ iamt: n(a.igst), camt: n(a.cgst), samt: n(a.sgst), csamt: n(a.cess) });
-  const none = { iamt: 0, camt: 0, samt: 0, csamt: 0 };
   return {
     gstin,
     ret_period: period,
@@ -153,9 +173,10 @@ export function gstr3bJson(model: Gstr3b, gstin: string, period: string): Record
         { ty: 'OTH', ...tax(model.itc.reversedOthers) },
       ],
       itc_net: tax(model.itc.net),
+      // 4(D)(1) and 4(D)(2) keep the schema's old keys (RUL, OTH) since the 2022 change of the table.
       itc_inelg: [
-        { ty: 'RUL', ...none },
-        { ty: 'OTH', ...none },
+        { ty: 'RUL', ...tax(model.itc.reclaimed) },
+        { ty: 'OTH', ...tax(model.itc.ineligible) },
       ],
     },
     inward_sup: {
