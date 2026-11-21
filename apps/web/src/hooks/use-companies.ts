@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
+import { apiData } from '@/lib/api-data';
 
 export type Company = {
   id: string;
@@ -36,7 +37,7 @@ export function useCompanies() {
     queryKey: companyKeys.list(tenant),
     queryFn: async () => {
       const res = await api.get('/companies');
-      return extractCompanyRows(res.data?.data ?? res.data);
+      return extractCompanyRows(apiData(res));
     },
   });
 }

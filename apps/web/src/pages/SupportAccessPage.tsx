@@ -12,10 +12,11 @@ import { isOrgAdminUser, isPlatformAdminUser } from '@/lib/roles';
 import { setActiveSupportSession } from '@/lib/support-session';
 import { useAuthStore } from '@/store/authStore';
 import { toast } from 'sonner';
+import { apiData } from '@/lib/api-data';
 
 type Session = { id: string; status: string; purpose: string; justification: string; startsAt: string; expiresAt: string; requestedPermissions: string[]; grantedPermissions?: string[]; operator?: { name: string; email: string }; company?: { name: string } };
 type Audit = { id: string; action: string; resourceType?: string; resourceId?: string; sourceIp?: string; createdAt: string; actor?: { name: string }; session?: { purpose: string; startsAt: string; expiresAt: string } };
-const data = <T,>(response: any): T => (response?.data?.data ?? response?.data) as T;
+const data = <T,>(response: any): T => apiData(response) as T;
 /** A refused list reads as a sentence, not the API's bare "Missing permission"; it is a notice, not an error. */
 const DENIED = 'denied:';
 const listError = (error: unknown, what: string) => (error as { response?: { status?: number } })?.response?.status === 403

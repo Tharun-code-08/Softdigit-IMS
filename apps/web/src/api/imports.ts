@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
+import { apiData } from '@/lib/api-data';
 
 export type ImportDomain = 'PRODUCTS' | 'SUPPLIERS' | 'CUSTOMERS' | 'OPENING_STOCK' | 'OPENING_BALANCES';
 export type ImportStatus =
@@ -108,7 +109,7 @@ export type RollbackEligibility = {
 
 export const IN_FLIGHT: ImportStatus[] = ['VALIDATING', 'IMPORTING', 'ROLLBACK_PENDING'];
 
-const body = <T,>(res: { data: { data?: T } & T }) => (res.data?.data ?? res.data) as T;
+const body = <T,>(res: { data: { data?: T } & T }) => apiData(res) as T;
 
 function tenantKey() {
   const user = useAuthStore.getState().user;

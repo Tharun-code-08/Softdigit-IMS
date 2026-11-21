@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 
 export type RfqFulfillmentLine = {
   rfqItemId: string;
@@ -166,7 +167,7 @@ export function useDeleteRfq() {
   return useMutation({
     mutationFn: async (id: string) => {
       const res = await api.delete(`/rfqs/${id}`);
-      const payload = res.data?.data ?? res.data;
+      const payload = apiData(res);
       return payload as { id: string; rfqNumber: string; deleted: boolean };
     },
     onSuccess: () => {

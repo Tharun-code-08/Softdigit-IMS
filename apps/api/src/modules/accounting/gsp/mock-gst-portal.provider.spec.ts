@@ -79,6 +79,41 @@ describe('MockGstPortalProvider', () => {
     expect(expired.retryable).toBe(true);
   });
 
+  it('checks exports and supplies to SEZs as the portal does (slice 9.3b)', async () => {
+    const session = await provider.authenticate({ gstin: SELLER, username: 'u', password: 'secret1' });
+    const SEZ = gstin('27AAPFU0939F6Z');
+    expect(mockGstinDetails(SEZ).registrationType).toBe('SEZ Unit');
+    const build = (over: Partial<Parameters<typeof buildEinvoicePayload>[0]>) =>
+      buildEinvoicePayload({
+        documentType: 'INVOICE',
+        number: 'EXP-0001',
+        date: new Date('2026-11-05T00:00:00.000Z'),
+        seller: { gstin: SELLER, legalName: 'Welsolved Retail Pvt Ltd', tradeName: null, address: '12 MG Road', location: 'Bengaluru', pincode: '560001' },
+        buyer: { gstin: null, name: 'Dubai Imports LLC', street: 'Al Quoz 3', city: 'Dubai', pincode: null, placeOfSupply: '96' },
+        lines: [{ hsn: '6109', description: 'T-shirt', quantity: D(10), uom: 'PCS', rate: D(5), taxable: D(1000), cgst: D(0), sgst: D(0), igst: D(0), cess: D(0) }],
+        total: D(1000),
+        invoiceType: 'EXPORT_UNDER_LUT',
+        exportDetails: { country: 'AE', portCode: null, shippingBillNumber: null, shippingBillDate: null, currency: null },
+        ...over,
+      }).payload!;
+    // An export to a buyer abroad, under LUT, registers.
+    expect((await provider.generateIrn(session, build({}))).irn).toMatch(/^[0-9a-f]{64}$/);
+    const code = async (p: EinvoicePayload) => (await refused(provider.generateIrn(session, p))).code;
+    const withTax = build({ number: 'EXP-0002', invoiceType: 'EXPORT_UNDER_LUT' });
+    withTax.ItemList[0].IgstAmt = 50;
+    expect(await code(withTax)).toBe('MOCK-WOP');
+    const named = build({ number: 'EXP-0003' });
+    named.BuyerDtls.Gstin = BUYER;
+    expect(await code(named)).toBe('MOCK-EXP');
+    // An SEZ supply only to an SEZ unit; a B2B one never to one.
+    const sezLine = [{ hsn: '6109', description: 'T-shirt', quantity: D(10), uom: 'PCS', rate: D(5), taxable: D(1000), cgst: D(0), sgst: D(0), igst: D(50), cess: D(0) }];
+    const toSez = (gstinOf: string, invoiceType: 'SEZ_WITH_TAX' | 'REGULAR', number: string) =>
+      build({ number, invoiceType, buyer: { gstin: gstinOf, name: 'Unit', street: '1 Road', city: 'Pune', pincode: '411004', placeOfSupply: '27' }, lines: sezLine, total: D(1050), exportDetails: null });
+    expect((await provider.generateIrn(session, toSez(SEZ, 'SEZ_WITH_TAX', 'SEZ-0001'))).irn).toBeTruthy();
+    expect(await code(toSez(BUYER, 'SEZ_WITH_TAX', 'SEZ-0002'))).toBe('MOCK-SEZ');
+    expect(await code(toSez(SEZ, 'REGULAR', 'SEZ-0003'))).toBe('MOCK-SEZ');
+  });
+
   it('cancels an IRN within 24 hours, once; a cancelled number cannot be registered again', async () => {
     const session = await provider.authenticate({ gstin: SELLER, username: 'u', password: 'secret1' });
     const { irn } = await provider.generateIrn(session, payload());

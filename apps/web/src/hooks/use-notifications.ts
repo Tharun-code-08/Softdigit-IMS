@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 
 export type NotificationSeverity = 'URGENT' | 'WARNING' | 'ACTION' | 'INFO';
 export type NotificationChannel = 'Email' | 'SMS' | 'In-app' | 'WhatsApp';
@@ -41,7 +42,7 @@ export function useNotificationConfig() {
     queryKey: keys.all,
     queryFn: async () => {
       const res = await api.get('/alerts/notification-config');
-      return normalizeConfig(res.data.data ?? res.data);
+      return normalizeConfig(apiData(res));
     },
   });
 }
@@ -51,7 +52,7 @@ export function useUpdateNotificationConfig() {
   return useMutation({
     mutationFn: async (payload: NotificationConfig) => {
       const res = await api.put('/alerts/notification-config', payload);
-      return normalizeConfig(res.data.data ?? res.data);
+      return normalizeConfig(apiData(res));
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.all });

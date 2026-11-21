@@ -114,6 +114,7 @@ import {
 import { useCompanies } from '@/hooks/use-companies';
 import { passwordProblem } from '@/lib/password-policy';
 import { AccountingSettingsCard } from '@/components/settings/AccountingSettingsCard';
+import { apiData } from '@/lib/api-data';
 
 const profileSchema = z.object({
   name: z.string().min(1, 'Name is required'),
@@ -220,12 +221,12 @@ function ProfileTab() {
         const res = await api.patch<{
           data?: AuthUser;
         }>('/auth/profile', form);
-        return (res.data?.data ?? res.data) as AuthUser;
+        return apiData(res) as AuthUser;
       }
       const res = await api.patch<{ data?: AuthUser }>('/auth/profile', {
         name: values.name.trim(),
       });
-      return (res.data?.data ?? res.data) as AuthUser;
+      return apiData(res) as AuthUser;
     },
     onSuccess: (nextUser) => {
       setUser(nextUser);
@@ -1162,7 +1163,7 @@ function BrandingTab() {
       if (!company?.id) return null;
       try {
         const res = await api.get(`/companies/${company.id}/branding`);
-        return res.data.data ?? res.data;
+        return apiData(res);
       } catch (err) {
         console.error('Failed to fetch company branding:', err);
         return null;

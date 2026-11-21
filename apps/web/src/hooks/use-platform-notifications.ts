@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { isPlatformAdminUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
+import { apiData } from '@/lib/api-data';
 
 export type PlatformNotification = {
   id: string;
@@ -48,7 +49,7 @@ export function usePlatformNotifications(opts?: { unreadOnly?: boolean }) {
     queryFn: async () => {
       const params = opts?.unreadOnly ? '?unreadOnly=true' : '';
       const res = await api.get(`/platform/notifications${params}`);
-      return (res.data?.data ?? res.data ?? []) as PlatformNotification[];
+      return (apiData(res) ?? []) as PlatformNotification[];
     },
     retry: false,
     enabled,
@@ -62,7 +63,7 @@ export function usePlatformUnreadCount() {
     queryKey: keys.unread(),
     queryFn: async () => {
       const res = await api.get('/platform/notifications/unread-count');
-      const payload = res.data?.data ?? res.data;
+      const payload = apiData(res);
       return Number(payload?.count ?? 0);
     },
     retry: false,
@@ -77,7 +78,7 @@ export function usePlatformHealth() {
     queryKey: keys.health(),
     queryFn: async () => {
       const res = await api.get('/platform/health');
-      return (res.data?.data ?? res.data) as PlatformHealthSnapshot;
+      return apiData(res) as PlatformHealthSnapshot;
     },
     retry: false,
     enabled,
@@ -90,7 +91,7 @@ export function useMarkPlatformNotificationRead() {
   return useMutation({
     mutationFn: async (id: string) => {
       const res = await api.post(`/platform/notifications/${id}/read`);
-      return res.data?.data ?? res.data;
+      return apiData(res);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
@@ -101,7 +102,7 @@ export function useMarkAllPlatformNotificationsRead() {
   return useMutation({
     mutationFn: async () => {
       const res = await api.post('/platform/notifications/read-all');
-      return res.data?.data ?? res.data;
+      return apiData(res);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });

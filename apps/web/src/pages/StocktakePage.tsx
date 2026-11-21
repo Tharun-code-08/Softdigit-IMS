@@ -12,6 +12,7 @@ import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
 import { StatusBadge } from '@/components/StatusBadge';
 import { cn } from '@/lib/cn';
+import { apiData } from '@/lib/api-data';
 
 type Stocktake = { id: string; sessionNumber: string; status: string; items: Array<{ id: string; productId: string; countedQty: number; expectedQty?: number | null; product?: { productCode: string; description: string } }> };
 
@@ -24,11 +25,11 @@ export function StocktakePage() {
   const [approver, setApprover] = useState('');
   const [selected, setSelected] = useState<Stocktake | null>(null);
   const [busy, setBusy] = useState(false);
-  async function load() { const response = await api.get('/stocktakes'); setRows(response.data?.data ?? response.data ?? []); }
+  async function load() { const response = await api.get('/stocktakes'); setRows(apiData(response) ?? []); }
   useEffect(() => { void load(); }, []);
   async function create() { if (!approver) return toast.error('Choose an approver'); setBusy(true); try { await api.post('/stocktakes', { approvalAssigneeId: approver, countType: 'FULL' }); toast.success('Stocktake created'); await load(); } catch (error: any) { toast.error(error?.response?.data?.message ?? 'Could not create stocktake'); } finally { setBusy(false); } }
   async function updateItem(item: Stocktake['items'][number], value: string) { if (!selected) return; const quantity = Number(value); await api.patch(`/stocktakes/${selected.id}/items/${item.id}`, { countedQty: quantity }); setSelected((current) => current ? { ...current, status: 'COUNTING', items: current.items.map((row) => row.id === item.id ? { ...row, countedQty: quantity } : row) } : current); }
-  async function action(path: string, body?: unknown) { if (!selected) return; setBusy(true); try { await api.post(`/stocktakes/${selected.id}/${path}`, body); toast.success(`Stocktake ${ACTION_DONE[path] ?? path}`); await load(); const refreshed = await api.get('/stocktakes'); setRows(refreshed.data?.data ?? refreshed.data ?? []); setSelected(null); } catch (error: any) { toast.error(error?.response?.data?.message ?? `Could not ${path} stocktake`); } finally { setBusy(false); } }
+  async function action(path: string, body?: unknown) { if (!selected) return; setBusy(true); try { await api.post(`/stocktakes/${selected.id}/${path}`, body); toast.success(`Stocktake ${ACTION_DONE[path] ?? path}`); await load(); const refreshed = await api.get('/stocktakes'); setRows(apiData(refreshed) ?? []); setSelected(null); } catch (error: any) { toast.error(error?.response?.data?.message ?? `Could not ${path} stocktake`); } finally { setBusy(false); } }
   return (
     <AppLayout>
       <div className="space-y-6">

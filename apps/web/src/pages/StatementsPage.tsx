@@ -12,6 +12,7 @@ import { useCustomers } from '@/hooks/use-customers';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { useSuppliers } from '@/hooks/use-suppliers';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { apiData } from '@/lib/api-data';
 
 type Kind = 'customer' | 'supplier';
 
@@ -59,7 +60,7 @@ export function StatementsPage() {
       const res = await api.get(`/statements/${kind === 'customer' ? 'customers' : 'suppliers'}/${partyId}`, {
         params: { date_from: from || undefined, date_to: to || undefined },
       });
-      return (res.data?.data ?? res.data) as Statement;
+      return apiData(res) as Statement;
     },
   });
 

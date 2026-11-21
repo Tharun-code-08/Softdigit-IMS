@@ -9,14 +9,15 @@ import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
 import { StatusBadge } from '@/components/StatusBadge';
 import { cn } from '@/lib/cn';
+import { apiData } from '@/lib/api-data';
 
 type Closing = { id: string; closingDate: string; status: string; expectedCash: number; actualCash?: number | null };
 const ACTION_DONE: Record<string, string> = { approve: 'approved', reject: 'rejected', complete: 'finalized' };
 export function StoreClosingPage() {
   const [rows, setRows] = useState<Closing[]>([]); const [actual, setActual] = useState(''); const [selected, setSelected] = useState<Closing | null>(null); const [busy, setBusy] = useState(false);
-  async function load() { const response = await api.get('/store-closings'); setRows(response.data?.data ?? response.data ?? []); }
+  async function load() { const response = await api.get('/store-closings'); setRows(apiData(response) ?? []); }
   useEffect(() => { void load(); }, []);
-  async function open() { setBusy(true); try { const response = await api.post('/store-closings', {}); setSelected(response.data?.data ?? response.data); await load(); } catch (error: any) { toast.error(error?.response?.data?.message ?? 'Could not open store day'); } finally { setBusy(false); } }
+  async function open() { setBusy(true); try { const response = await api.post('/store-closings', {}); setSelected(apiData(response)); await load(); } catch (error: any) { toast.error(error?.response?.data?.message ?? 'Could not open store day'); } finally { setBusy(false); } }
   async function submit() { if (!selected) return; setBusy(true); try { await api.post(`/store-closings/${selected.id}/submit`, { actualCash: Number(actual), varianceReason: Number(actual) === Number(selected.expectedCash) ? undefined : 'Counted cash differs from expected' }); toast.success('Closing submitted for approval'); await load(); } catch (error: any) { toast.error(error?.response?.data?.message ?? 'Could not submit closing'); } finally { setBusy(false); } }
   async function action(path: string) { if (!selected) return; setBusy(true); try { await api.post(`/store-closings/${selected.id}/${path}`); toast.success(`Closing ${ACTION_DONE[path] ?? path}`); await load(); } catch (error: any) { toast.error(error?.response?.data?.message ?? `Could not ${path} closing`); } finally { setBusy(false); } }
   return (

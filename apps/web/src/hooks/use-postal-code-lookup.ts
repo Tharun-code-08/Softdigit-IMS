@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { apiData } from '@/lib/api-data';
 
 export type PostalCodeLookup = {
   postalCode: string;
@@ -28,7 +29,7 @@ export function usePostalCodeLookup(postalCode: string) {
     queryKey: ['postal-code-lookup', debouncedPostalCode],
     queryFn: async () => {
       const res = await api.get(`/postal-codes/${debouncedPostalCode}`);
-      return (res.data.data ?? res.data) as PostalCodeLookup;
+      return apiData(res) as PostalCodeLookup;
     },
     enabled: debouncedPostalCode.length === 6,
     retry: 1,

@@ -1,5 +1,6 @@
 import { api } from './client';
-const data = <T>(response: { data?: { data?: T } & T }): T => (response.data?.data ?? response.data) as T;
+import { apiData } from '@/lib/api-data';
+const data = <T>(response: { data?: { data?: T } & T }): T => apiData(response) as T;
 export type IndustryTemplate = { key: string; label: string; industry: string; visibility: string; version: number; source: string };
 export type TemplatePreview = { key: string; version: number; valid: boolean; issues: Array<{ path: string; message: string }>; baseVersion: number; changes: Array<{ path: string; action: string }>; leavesPublishedConfigUntouched: boolean };
 export const listTemplates = async () => data<IndustryTemplate[]>(await api.get('/industry-templates'));

@@ -37,6 +37,7 @@ import {
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { HandmadeEwayBillForm } from '@/components/eway-bills/HandmadeEwayBillForm';
 import { EwayBillPortalActions } from '@/components/eway-bills/EwayBillPortalActions';
+import { exportPortOf } from '@/lib/eway-bill-port';
 
 const TABS: { key: EwayBillStatus | 'ALL'; label: string }[] = [
   { key: 'ALL', label: 'All' },
@@ -283,6 +284,7 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
                 <DetailRow label="Consignor" value={active.fromName} />
                 <DetailRow label="Consignee" value={active.toName} />
                 {active.toGstin && <DetailRow label="Consignee GSTIN" value={active.toGstin} />}
+                {exportPortOf(active) && <DetailRow label="Port of export" value={<span className="block text-right">{exportPortOf(active)}</span>} />}
                 {active.transporterName && <DetailRow label="Transporter" value={active.transporterName} />}
                 <DetailRow label="Transport" value={`${active.transportMode}${active.vehicleNumber ? ` · ${active.vehicleNumber}` : ''}`} />
                 {active.distanceKm != null && <DetailRow label="Distance" value={`${active.distanceKm} km`} />}
@@ -384,7 +386,7 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
 function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-4">
-      <dt className="text-muted-foreground">{label}</dt>
+      <dt className="shrink-0 text-muted-foreground">{label}</dt>
       <dd className="font-medium text-foreground">{value}</dd>
     </div>
   );

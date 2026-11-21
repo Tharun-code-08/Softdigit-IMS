@@ -17,6 +17,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { apiData } from '@/lib/api-data';
 
 const types = [
   'consolidated-dashboard', 'overview', 'store-comparison', 'daily-sales', 'sales', 'product-sales', 'category-sales',
@@ -77,7 +78,7 @@ export function EnterpriseReportsPage() {
   const [page, setPage] = useState(1);
   useEffect(() => {
     void api.get('/shops').then((response) => {
-      const value = response.data?.data ?? response.data;
+      const value = apiData(response);
       const rows = Array.isArray(value) ? value : value?.items ?? value?.data ?? [];
       setStores(rows);
     }).catch(() => setStores([]));
@@ -91,7 +92,7 @@ export function EnterpriseReportsPage() {
     setError(null);
     try {
       const response = await api.get('/reports/enterprise', { params: { type, date_from: from || undefined, date_to: to || undefined, shop_ids: selectedStores.join(',') || undefined, page, limit: PAGE_SIZE } });
-      setResult(response.data?.data ?? response.data);
+      setResult(apiData(response));
     } catch {
       setResult(null);
       setError('Could not load this report. Please retry.');

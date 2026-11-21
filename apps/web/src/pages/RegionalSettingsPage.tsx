@@ -9,9 +9,10 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
 import { translate } from '@/lib/translations';
+import { apiData } from '@/lib/api-data';
 
 type Regional = { tenant: { locale: string; timeZone: string; accountingCurrency: string; dateStyle: string; numberStyle: string }; personalOverride: { locale?: string; timeZone?: string } };
-const body = <T,>(response: any) => (response?.data?.data ?? response?.data) as T;
+const body = <T,>(response: any) => apiData(response) as T;
 
 export function RegionalSettingsPage() {
   const [regional, setRegional] = useState<Regional | null>(null);

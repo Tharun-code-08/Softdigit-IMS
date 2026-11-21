@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 
 /** GST e-way bills backed by the `/eway-bills` API. */
 
@@ -23,9 +24,15 @@ export type EwayBill = {
   toGstin?: string | null;
   toName: string;
   toAddress?: string | null;
+  toAddress1?: string | null;
   toPlace?: string | null;
   toPincode?: string | null;
+  /** 99 (other countries) on an export, whose goods go to the port in `actualToStateCode`. */
   toStateCode?: string | null;
+  actualToStateCode?: string | null;
+  /** SUPPLY, EXPORT and so on (the portal's sub supply type). */
+  subType?: string | null;
+  transactionType?: string | null;
   transporterName?: string | null;
   transportMode: EwayTransportMode;
   vehicleNumber?: string | null;
@@ -151,7 +158,7 @@ export function useEwayBillStats() {
     queryKey: keys.stats(),
     queryFn: async () => {
       const res = await api.get('/eway-bills/stats/summary');
-      return (res.data.data ?? res.data) as EwayBillStats;
+      return apiData(res) as EwayBillStats;
     },
   });
 }
@@ -164,7 +171,7 @@ export function useDispatchFrom(shopId: string | undefined, enabled = true) {
     queryKey: [...keys.all, 'dispatch-from', shopId ?? 'mine'],
     queryFn: async () => {
       const res = await api.get('/eway-bills/dispatch-from', { params: shopId ? { shopId } : {} });
-      return (res.data?.data ?? res.data) as DispatchFrom;
+      return apiData(res) as DispatchFrom;
     },
     enabled,
     retry: false,
@@ -192,6 +199,11 @@ export function useCreateEwayBillFromInvoice() {
       transporterName?: string;
       vehicleNumber?: string;
       distanceKm?: number;
+      /** Exports (slice 9.3b): the port of export the goods go to. */
+      portAddress?: string;
+      portPlace?: string;
+      portPincode?: string;
+      portStateCode?: string;
     }) => {
       const res = await api.post('/eway-bills/from-invoice', payload);
       return res.data.data as EwayBill;

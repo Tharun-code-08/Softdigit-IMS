@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 
 export type EmailTemplateConfig = {
   enabled: boolean;
@@ -61,7 +62,7 @@ export function useEmailNotifications(shopId?: string) {
     queryFn: async () => {
       const params = shopId ? `?shopId=${encodeURIComponent(shopId)}` : '';
       const res = await api.get(`/settings/email-notifications${params}`);
-      return (res.data?.data ?? res.data) as EmailNotificationsResponse;
+      return apiData(res) as EmailNotificationsResponse;
     },
   });
 }
@@ -90,7 +91,7 @@ export function useUpdateEmailNotifications(shopId?: string) {
       const res = shopId
         ? await api.put(`/settings/email-notifications/shops/${shopId}`, body)
         : await api.put('/settings/email-notifications', body);
-      return (res.data?.data ?? res.data) as EmailNotificationsResponse;
+      return apiData(res) as EmailNotificationsResponse;
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.all });
@@ -106,7 +107,7 @@ export function usePreviewEmailTemplate() {
       sampleContext?: Record<string, string>;
     }) => {
       const res = await api.post('/settings/email-notifications/preview', payload);
-      return (res.data?.data ?? res.data) as { subject: string; text: string; html: string };
+      return apiData(res) as { subject: string; text: string; html: string };
     },
   });
 }

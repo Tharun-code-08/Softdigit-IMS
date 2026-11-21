@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { SubscriptionSnapshot } from '@/lib/plans';
+import { apiData } from '@/lib/api-data';
 
 export function useSubscription(enabled = true) {
   return useQuery({
@@ -8,7 +9,7 @@ export function useSubscription(enabled = true) {
     enabled,
     queryFn: async () => {
       const res = await api.get('/billing/subscription');
-      return (res.data?.data ?? res.data) as SubscriptionSnapshot;
+      return apiData(res) as SubscriptionSnapshot;
     },
     staleTime: 5 * 60 * 1000,
   });

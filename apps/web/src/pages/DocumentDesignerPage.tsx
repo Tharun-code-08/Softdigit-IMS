@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { AppLayout } from '@/components/AppLayout';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/shared/page-header';
+import { apiData } from '@/lib/api-data';
 
 const fieldClass = 'h-9 rounded-md border border-input bg-background px-3 text-sm font-normal';
 const DOCUMENT_KINDS = [
@@ -23,14 +24,14 @@ export function DocumentDesignerPage() {
   const [shopId, setShopId] = useState('');
   const [documentId, setDocumentId] = useState('');
   useEffect(() => { void api.get('/shops').then((response) => {
-    const data = response.data?.data ?? response.data;
+    const data = apiData(response);
     setShops(Array.isArray(data) ? data : data?.items ?? []);
   }).catch(() => setShops([])); }, []);
   useEffect(() => {
     let cancelled = false;
     setState(null);
     void api.get(`/document-designs/${kind}`, { params: { shopId: shopId || undefined } }).then((response) => {
-      if (!cancelled) setState(response.data?.data ?? response.data);
+      if (!cancelled) setState(apiData(response));
     }).catch(() => { if (!cancelled) setMessage('Could not load templates. Tenant administrator access is required.'); });
     return () => { cancelled = true; };
   }, [kind, shopId]);
@@ -41,7 +42,7 @@ export function DocumentDesignerPage() {
       const response = action === 'draft'
         ? await api.put(`/document-designs/${kind}/draft`, state.draft, { params: { shopId: shopId || undefined } })
         : await api.post(`/document-designs/${kind}/${action}`, { version }, { params: { shopId: shopId || undefined } });
-      setState(response.data?.data ?? response.data);
+      setState(apiData(response));
       setMessage(action === 'draft' ? 'Draft saved. Publish to use it for new document renders.' : 'Published selection updated. Previously rendered documents retain their template.');
     } catch { setMessage('Could not save. Use plain text and only the supported placeholders.'); }
     finally { setBusy(false); }

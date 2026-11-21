@@ -1,4 +1,5 @@
 import { api as apiClient } from './client';
+import { apiData } from '@/lib/api-data';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 export interface DeliveryFunnel {
@@ -47,11 +48,13 @@ export interface AssistantAction {
   status: string;
   createdAt: string;
 }
+export type WorkflowNodeKind = 'ENTRY' | 'ACTION' | 'CONDITION' | 'WAIT' | 'ESCALATE' | 'TERMINAL';
 export interface WorkflowNodeDef {
   key: string;
-  kind: string;
+  kind: WorkflowNodeKind;
   label?: string;
-  action?: { type: string; channel?: string; tone?: string };
+  action?: { type: string; channel?: string; tone?: string; params?: Record<string, unknown> };
+  condition?: { type: string; params?: Record<string, unknown> };
   waitHours?: number;
   escalateTo?: string;
   terminalReason?: string;
@@ -60,17 +63,26 @@ export interface WorkflowEdgeDef {
   from: string;
   to: string;
   when?: boolean;
+  label?: string;
 }
 export interface WorkflowGraphDef {
   key: string;
   name: string;
+  trigger?: { type: string; version?: number; params?: Record<string, unknown> };
   nodes: WorkflowNodeDef[];
   edges: WorkflowEdgeDef[];
 }
 export interface PublishedWorkflow {
   graphId: string;
   version: number;
-  workflow: { key: string; name: string; entryKey: string; nodes: Record<string, WorkflowNodeDef> };
+  workflow: {
+    key: string;
+    name: string;
+    entryKey: string;
+    nodes: Record<string, WorkflowNodeDef>;
+    /** Outgoing edges of each node, as the compiler stored them. */
+    adjacency: Record<string, WorkflowEdgeDef[]>;
+  };
 }
 export interface SimulatedStep {
   day: number;
@@ -79,14 +91,20 @@ export interface SimulatedStep {
   nodeKey: string;
   detail: string;
 }
+export interface CatalogParam {
+  type: 'string' | 'number' | 'boolean' | 'object';
+  required?: boolean;
+  description: string;
+}
 export interface WorkflowCatalog {
-  actions: Array<{ type: string; executable?: boolean; version: number; description: string; params: Record<string, unknown>; strict: boolean }>;
-  conditions: Array<{ type: string; version: number; description: string; params: Record<string, unknown>; strict: boolean }>;
+  actions: Array<{ type: string; executable?: boolean; version: number; description: string; params: Record<string, CatalogParam>; strict: boolean }>;
+  conditions: Array<{ type: string; version: number; description: string; params: Record<string, CatalogParam>; strict: boolean }>;
   triggers: Array<{ type: string; executable: boolean; version: number; description: string; params: Record<string, unknown>; strict: boolean; workflowKey: string | null }>;
 }
 export interface WorkflowValidation { valid: boolean; errors: Array<{ code: string; message: string; nodeKey?: string }>; compiled: unknown }
 
-const unwrap = <T>(res: { data?: { data?: T } & T }): T => (res.data?.data ?? res.data) as T;
+/** A null result (no workflow of the company's own yet) reads as null; see apiData. */
+const unwrap = <T>(res: { data?: unknown }): T => apiData<T>(res);
 
 // ── Analytics (§12) ──────────────────────────────────────────────────────────
 export const getDeliveryFunnel = async () =>
@@ -131,7 +149,8 @@ export const getWorkflowCatalog = async () => unwrap<WorkflowCatalog>(await apiC
 export const validateWorkflow = async (key: string, def: WorkflowGraphDef) => unwrap<WorkflowValidation>(await apiClient.post(`/workflow-engine/workflows/${key}/validate`, def));
 export const listWorkflowVersions = async (key: string) => unwrap<{ graphId: string; key: string; name: string; latestVersion: number; versions: Array<{ id: string; version: number; status: string; publishedAt: string | null; createdAt: string }> } | null>(await apiClient.get(`/workflow-engine/workflows/${key}/versions`));
 export const debugWorkflow = async (entityType: string, entityId: string) => unwrap<Array<{ id: string; kind: string; nodeKey: string | null; channel: string | null; occurredAt: string; detail: Record<string, unknown> }>>(await apiClient.get(`/workflow-engine/debug/${entityType}/${entityId}`));
-export const simulate = async (body: { workflowKey?: string; paidOnDay?: number }) =>
+/** Dry-run the published workflow, or `graph` (an unpublished draft) when given. Nothing is sent. */
+export const simulate = async (body: { workflowKey?: string; paidOnDay?: number; repliedOnDay?: number; graph?: WorkflowGraphDef }) =>
   unwrap<SimulatedStep[]>(await apiClient.post('/workflow-engine/simulate', body));
 
 // ── Feature flags (§10) ────────────────────────────────────────────────────────
