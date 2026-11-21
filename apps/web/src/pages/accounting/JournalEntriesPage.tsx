@@ -75,7 +75,9 @@ export function JournalEntriesPage() {
         <div className="h-48 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading journal entries" />
       ) : !entries || entries.length === 0 ? (
         <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-          {status ? 'No journal entries with this status.' : 'No journal entries yet.'}
+          {status
+            ? 'No journal entries with this status.'
+            : `No journal entries yet.${canPost ? ' Use New journal entry for adjustments that invoices, bills and payments do not post on their own.' : ''}`}
         </p>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border bg-card">
@@ -92,7 +94,7 @@ export function JournalEntriesPage() {
             <tbody>
               {entries.map((entry) => (
                 <tr key={entry.id} className="border-b border-border/60 last:border-0 hover:bg-accent/40">
-                  <td className="px-4 py-2 font-mono text-xs">
+                  <td className="whitespace-nowrap px-4 py-2 font-mono text-xs">
                     <Link to={`/accounting/journals/${entry.id}`} className="text-primary hover:underline">
                       {entry.entryNumber}
                     </Link>

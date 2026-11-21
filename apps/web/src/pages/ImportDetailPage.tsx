@@ -287,7 +287,7 @@ function SheetPicker({ job }: { job: ImportDetail }) {
           </div>
         </div>
         {sheet && sheet.preview.length > 0 && (
-          <div className="overflow-x-auto rounded border">
+          <div className="relative overflow-x-auto rounded border">
             <table className="w-full text-xs">
               <tbody>
                 {sheet.preview.map((row, i) => (

@@ -33,7 +33,8 @@ vi.mock('@/api/workflow-engine', () => ({
   debugWorkflow: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
-vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { companyId: 'c1' } }) }));
+// The page header works out the active app from the user's role and permissions.
+vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { companyId: 'c1', role: 'OWNER', permissions: [] } }) }));
 vi.mock('recharts', () => ({
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   BarChart: () => null,
@@ -52,6 +53,17 @@ beforeAll(() => {
   }
   globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver;
   globalThis.DOMMatrixReadOnly ??= class { m22 = 1; } as unknown as typeof DOMMatrixReadOnly;
+  // jsdom has no matchMedia; the page header uses it to pick a compact layout.
+  window.matchMedia ??= ((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia;
 });
 
 describe('WorkflowEnginePage workflow tab', () => {

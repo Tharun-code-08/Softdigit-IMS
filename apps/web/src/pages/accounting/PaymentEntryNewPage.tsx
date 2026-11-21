@@ -279,13 +279,18 @@ export function PaymentEntryNewPage() {
         </label>
       ) : null}
 
-      <div className="mt-5 flex gap-2">
+      <div className="mt-5 flex flex-wrap items-center gap-2">
         <Button onClick={save} disabled={!canSave}>
           {create.isPending ? 'Saving…' : needsApprover ? 'Send for approval' : receiving ? 'Record receipt' : 'Record payment'}
         </Button>
         <Button variant="ghost" onClick={() => navigate('/accounting/payment-entries')}>
           Back
         </Button>
+        {!partyId || !(total > 0) ? (
+          <span className="text-sm text-muted-foreground" data-testid="payment-entry-hint">
+            {!partyId ? `Choose ${receiving ? 'a customer' : 'a supplier'}${total > 0 ? '' : ' and enter the amount'} first.` : 'Enter the amount first.'}
+          </span>
+        ) : null}
       </div>
     </div>
   );

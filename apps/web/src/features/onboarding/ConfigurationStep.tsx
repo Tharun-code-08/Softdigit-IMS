@@ -37,6 +37,9 @@ export function ConfigurationStep({ canManage }: { canManage: boolean }) {
     return APP_GROUPS.map(([id, title]): [string, string, ModuleState[]] => [id, title, toggleable.filter((m) => (m.app && known.has(m.app) ? m.app : 'shared') === id)]).filter(([, , mods]) => mods.length > 0);
   }, [config.data]);
 
+  // Dependencies arrive as module keys: show their names.
+  const moduleLabel = useMemo(() => new Map((config.data?.modules ?? []).map((m) => [m.key, m.label])), [config.data]);
+
   const toggle = async (m: ModuleState, enabled: boolean) => {
     try {
       await setModule.mutateAsync({ key: m.key, enabled, revision: m.draft?.revision });
@@ -141,7 +144,7 @@ export function ConfigurationStep({ canManage }: { canManage: boolean }) {
                               </Badge>
                             )}
                             {m.draftEnabled !== m.liveEnabled && <Badge variant="info">Unpublished</Badge>}
-                            {m.dependsOn.length > 0 && <Badge variant="outline">Needs {m.dependsOn.join(', ')}</Badge>}
+                            {m.dependsOn.length > 0 && <Badge variant="outline">Needs {m.dependsOn.map((key) => moduleLabel.get(key) ?? key).join(', ')}</Badge>}
                           </div>
                         </div>
                         <Switch id={`module-${m.key}`} checked={m.draftEnabled} disabled={!canManage || setModule.isPending} onCheckedChange={(v) => toggle(m, v)} aria-label={`${m.label} enabled`} />

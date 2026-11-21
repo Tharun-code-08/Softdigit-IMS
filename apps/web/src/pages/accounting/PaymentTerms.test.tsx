@@ -95,7 +95,7 @@ describe('PaymentTermsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Set default' }));
     expect(assignTerms).toHaveBeenCalledWith({ partyType: 'CUSTOMER', partyId: 'c-2', paymentTermsTemplateId: 't-30' }, expect.anything());
 
-    fireEvent.click(within(screen.getByTestId('terms-assignments')).getByRole('button', { name: 'Remove' }));
+    fireEvent.click(within(screen.getByTestId('terms-assignments')).getByRole('button', { name: /^Remove/ }));
     expect(assignTerms).toHaveBeenLastCalledWith({ partyType: 'CUSTOMER', partyId: 'c-1', paymentTermsTemplateId: null }, expect.anything());
   });
 });

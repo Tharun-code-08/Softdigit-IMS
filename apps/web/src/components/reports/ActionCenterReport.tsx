@@ -170,7 +170,7 @@ export default function ActionCenterReport({ shopId }: Props) {
       </div>
 
       {/* Daily Ritual Card */}
-      <div className="bg-linear-to-r from-blue-500 to-blue-600 rounded-lg shadow-sm p-6 text-white">
+      <div className="rounded-lg bg-primary p-6 text-primary-foreground shadow-sm">
         <h3 className="text-lg font-bold mb-2">Daily Ritual</h3>
         <p className="text-sm mb-3">Start your day by reviewing these 5 steps:</p>
         <ol className="text-sm space-y-1">

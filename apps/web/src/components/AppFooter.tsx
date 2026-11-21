@@ -5,12 +5,12 @@ export function AppFooter() {
   const openPreferences = useCookieConsentStore((state) => state.setPreferencesOpen);
 
   return (
-    <footer className="mt-auto border-t border-border/90 bg-card/80 px-4 py-3 text-center text-xs text-muted-foreground dark:border-slate-800 dark:bg-slate-950/80 dark:text-muted-foreground sm:px-6">
-      <span className="font-medium text-muted-foreground dark:text-slate-300">{BRAND.productName}</span>
+    <footer className="mx-auto mt-8 w-full max-w-[1400px] border-t border-border px-4 py-4 text-center text-xs text-muted-foreground sm:px-6">
+      <span className="font-medium text-foreground/80">{BRAND.productName}</span>
       {' · '}
       {BRAND.poweredBy}
       {' · '}
-      <button type="button" className="font-medium hover:underline" onClick={() => openPreferences(true)}>
+      <button type="button" className="inline-flex min-h-6 items-center font-medium hover:text-foreground hover:underline" onClick={() => openPreferences(true)}>
         Cookie Preferences
       </button>
     </footer>

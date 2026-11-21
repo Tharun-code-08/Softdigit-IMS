@@ -8,7 +8,7 @@ export type DashboardKpiCardProps = {
  icon: ElementType; accent?: KpiAccent; ariaLabel: string; tooltip?: string; onClick: () => void;
 };
 export function DashboardKpiCard({ label, numericValue, format, context, trend, icon: Icon, ariaLabel, tooltip, onClick }: DashboardKpiCardProps) {
- return <button type="button" className="metric-display focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-primary" onClick={onClick} aria-label={ariaLabel} title={tooltip}>
+ return <button type="button" className="metric-display flex flex-col justify-start focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-primary" onClick={onClick} aria-label={ariaLabel} title={tooltip}>
  <span className="metric-label">{label}<Icon size={17} /></span>
  <AnimatedNumber value={numericValue} format={format} className="metric-number" />
  <span className="metric-caption">{trend ? `${trend.label} · ` : ''}{context ?? 'View detailed report'}</span>

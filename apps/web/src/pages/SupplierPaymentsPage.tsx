@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { PaymentEntryBanner, PaymentMethodField } from '@/components/payments/PaymentMethodField';
+import { PaymentEntryBanner, PaymentMethodField, paymentMethodLabel } from '@/components/payments/PaymentMethodField';
 import { AppLayout } from '@/components/AppLayout';
 import { PaymentRateField } from '@/components/fx/ForeignCurrencyFields';
 import { DocumentReferenceSelect, PageHeader } from '@/components/shared';
@@ -17,6 +17,17 @@ import { useAuthStore } from '@/store/authStore';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatBillOption } from '@/lib/document-display';
 import { foreignPrefix } from '@/lib/fx-display';
+import { formatRegionalDate } from '@/lib/format-money';
+import { getRegionalFormat } from '@/lib/regional-format';
+
+/** Base-currency amounts carry the currency symbol; foreign ones keep their currency code prefix. */
+function formatAmount(value: string | number | null | undefined, doc?: { currency?: string | null; fxRateUsed?: string | number | null }): string {
+  const amount = Number(value ?? 0);
+  const prefix = doc ? foreignPrefix(doc) : '';
+  const { locale, currency } = getRegionalFormat();
+  if (prefix) return `${prefix}${amount.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
+}
 
 export function SupplierPaymentsPage() {
   const user = useAuthStore((s) => s.user);
@@ -92,8 +103,9 @@ export function SupplierPaymentsPage() {
           </CardHeader>
           <CardContent className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
-              <Label>Supplier bill</Label>
+              <Label htmlFor="supplier-payment-bill">Supplier bill</Label>
               <DocumentReferenceSelect
+                id="supplier-payment-bill"
                 items={bills.filter((bill) => bill.status !== 'VOID' && bill.status !== 'PAID')}
                 value={form.supplierBillId}
                 onValueChange={(supplierBillId) =>
@@ -105,9 +117,11 @@ export function SupplierPaymentsPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label>Amount</Label>
+              <Label htmlFor="supplier-payment-amount">Amount</Label>
               <Input
+                id="supplier-payment-amount"
                 type="number"
+                inputMode="decimal"
                 min="0.01"
                 max={openBalance || undefined}
                 value={form.amount}
@@ -122,22 +136,24 @@ export function SupplierPaymentsPage() {
               onChange={(exchangeRate) => setForm((p) => ({ ...p, exchangeRate }))}
             />
             <div className="space-y-2">
-              <Label>Reference</Label>
+              <Label htmlFor="supplier-payment-reference">Reference</Label>
               <Input
+                id="supplier-payment-reference"
                 value={form.reference}
                 onChange={(e) => setForm((p) => ({ ...p, reference: e.target.value }))}
               />
             </div>
             <div className="space-y-2 md:col-span-2">
-              <Label>Remarks</Label>
+              <Label htmlFor="supplier-payment-remarks">Remarks</Label>
               <Input
+                id="supplier-payment-remarks"
                 value={form.remarks}
                 onChange={(e) => setForm((p) => ({ ...p, remarks: e.target.value }))}
               />
             </div>
-            <div className="rounded-md border px-3 py-2 text-sm md:col-span-2">
-              {selectedBill ? foreignPrefix(selectedBill) : ''}Total: {totalValue.toFixed(2)} | Paid: {paidValue.toFixed(2)} | Open:{' '}
-              <span className="font-semibold">{openBalance.toFixed(2)}</span>
+            <div className="rounded-md border px-3 py-2 text-sm tabular-nums md:col-span-2">
+              Total: {formatAmount(totalValue, selectedBill)} | Paid: {formatAmount(paidValue, selectedBill)} | Open:{' '}
+              <span className="font-semibold">{formatAmount(openBalance, selectedBill)}</span>
             </div>
             <div className="md:col-span-2">
               <Button onClick={onCreate} disabled={createPayment.isPending}>
@@ -166,21 +182,22 @@ export function SupplierPaymentsPage() {
               <TableBody>
                 {payments.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6}>No supplier payments found.</TableCell>
+                    <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                      No supplier payments yet. Record one above against an open supplier bill.
+                    </TableCell>
                   </TableRow>
                 ) : (
                   payments.map((payment) => (
                     <TableRow key={payment.id}>
-                      <TableCell><Link to={`/supplier-payments/${payment.id}`} className="font-medium hover:underline">{payment.paymentNumber}</Link></TableCell>
-                      <TableCell>
-                        {new Date(payment.paymentDate).toLocaleDateString()}
+                      <TableCell><Link to={`/supplier-payments/${payment.id}`} className="font-medium text-primary hover:underline">{payment.paymentNumber}</Link></TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {formatRegionalDate(payment.paymentDate)}
                       </TableCell>
                       <TableCell>{payment.supplierBill?.billNumber ?? '-'}</TableCell>
-                      <TableCell className="text-right">
-                        {foreignPrefix(payment)}
-                        {Number(payment.amount ?? 0).toFixed(2)}
+                      <TableCell className="text-right tabular-nums">
+                        {formatAmount(payment.amount, payment)}
                       </TableCell>
-                      <TableCell>{payment.method ?? '-'}</TableCell>
+                      <TableCell>{paymentMethodLabel(payment.method)}</TableCell>
                       <TableCell>
                         <div className="flex items-center justify-end gap-2">
                           <Button

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import {
   Building2,
@@ -116,11 +116,13 @@ type CompanyFormFieldsProps = {
 };
 
 function CompanyFormFields({ form, setForm, codeDisabled, firstFieldRef }: CompanyFormFieldsProps) {
+  const id = useId();
   return (
     <div className="grid gap-4">
       <div className="space-y-2">
-        <Label>Company Code</Label>
+        <Label htmlFor={`${id}-code`}>Company Code</Label>
         <Input
+          id={`${id}-code`}
           ref={firstFieldRef}
           value={form.companyCode}
           disabled={codeDisabled}
@@ -129,27 +131,31 @@ function CompanyFormFields({ form, setForm, codeDisabled, firstFieldRef }: Compa
         />
       </div>
       <div className="space-y-2">
-        <Label>Company Name *</Label>
+        <Label htmlFor={`${id}-name`}>Company Name *</Label>
         <Input
+          id={`${id}-name`}
           value={form.companyName}
           onChange={(e) => setForm((p) => ({ ...p, companyName: e.target.value }))}
         />
       </div>
       <div className="space-y-2">
-        <Label>Address</Label>
+        <Label htmlFor={`${id}-address`}>Address</Label>
         <Input
+          id={`${id}-address`}
           value={form.address}
           onChange={(e) => setForm((p) => ({ ...p, address: e.target.value }))}
         />
       </div>
       <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/50 p-3">
         <Switch
+          id={`${id}-active`}
+          aria-describedby={`${id}-active-help`}
           checked={form.isActive}
           onCheckedChange={(checked) => setForm((p) => ({ ...p, isActive: checked }))}
         />
         <div>
-          <Label className="cursor-pointer">Active</Label>
-          <p className="text-xs text-muted-foreground">Inactive companies are hidden from new assignments</p>
+          <Label htmlFor={`${id}-active`} className="cursor-pointer">Active</Label>
+          <p id={`${id}-active-help`} className="text-xs text-muted-foreground">Inactive companies are hidden from new assignments</p>
         </div>
       </div>
     </div>
@@ -172,7 +178,7 @@ function CompanyCard({ company, plants, onEdit, onDeactivate }: CompanyCardProps
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-primary">
-              <Building2 className="h-5 w-5" />
+              <Building2 className="h-5 w-5" aria-hidden />
             </div>
             <div className="min-w-0">
               <p className="truncate font-semibold text-foreground">{company.companyName}</p>
@@ -219,7 +225,7 @@ function CompanyCard({ company, plants, onEdit, onDeactivate }: CompanyCardProps
             variant="ghost"
             size="icon"
             className="h-8 w-8 text-muted-foreground"
-            aria-label="Edit organisation"
+            aria-label={`Edit ${company.companyName}`}
             onClick={onEdit}
           >
             <Pencil className="h-4 w-4" />
@@ -229,8 +235,8 @@ function CompanyCard({ company, plants, onEdit, onDeactivate }: CompanyCardProps
               type="button"
               variant="ghost"
               size="icon"
-              className="h-8 w-8 text-red-600 dark:text-red-400 hover:bg-red-50 hover:text-red-700"
-              aria-label="Deactivate organisation"
+              className="h-8 w-8 text-red-600 dark:text-red-400 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-500/10 dark:hover:text-red-300"
+              aria-label={`Deactivate ${company.companyName}`}
               onClick={onDeactivate}
             >
               <Trash2 className="h-4 w-4" />
@@ -340,22 +346,23 @@ export function CompaniesListView() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Organisation"
-        showBreadcrumbs={false}
-        description={
-          canCreateCompany
-            ? 'Legal entities and company master for plants and suppliers'
-            : 'Your organisation profile (created when you signed up)'
-        }
-      >
+      {/* Rendered inside Settings, which owns the page h1 — this is a section heading. */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold text-foreground sm:text-xl">Organisation</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
+            {canCreateCompany
+              ? 'Legal entities and company master for plants and suppliers'
+              : 'Your organisation profile (created when you signed up)'}
+          </p>
+        </div>
         {canCreateCompany ? (
-          <Button onClick={() => navigate('/companies/new')}>
+          <Button className="w-full sm:w-auto" onClick={() => navigate('/companies/new')}>
             <Plus className="mr-2 h-4 w-4" />
             Add Organisation
           </Button>
         ) : null}
-      </PageHeader>
+      </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
         <KpiCard
@@ -387,7 +394,7 @@ export function CompaniesListView() {
       ) : companies.length === 0 ? (
         <Card className="border-dashed border-border">
           <CardContent className="flex flex-col items-center justify-center py-16 text-center">
-            <Building2 className="mb-3 h-12 w-12 text-slate-300" />
+            <Building2 className="mb-3 h-12 w-12 text-muted-foreground/50" aria-hidden />
             <p className="font-medium text-foreground">No organisation found</p>
             <p className="mt-1 text-sm text-muted-foreground">
               {canCreateCompany
@@ -428,7 +435,7 @@ export function CompaniesListView() {
       >
         <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
           <SheetHeader>
-            <SheetTitle>Edit Company</SheetTitle>
+            <SheetTitle>Edit Organisation</SheetTitle>
             <SheetDescription>
               Update details for {editing?.companyName ?? 'this company'}
             </SheetDescription>
@@ -437,14 +444,14 @@ export function CompaniesListView() {
             <CompanyFormFields form={form} setForm={setForm} firstFieldRef={firstFieldRef} />
             {editing && !editing.isActive && (
               <Button type="button" variant="outline" className="w-full" onClick={() => onActivate(editing)}>
-                Activate company
+                Activate organisation
               </Button>
             )}
             {editing?.isActive && (
               <Button
                 type="button"
                 variant="outline"
-                className="w-full text-amber-700 dark:text-amber-300 hover:bg-amber-50"
+                className="w-full text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/10"
                 onClick={() => {
                   setSheetOpen(false);
                   setDeactivateTarget(editing);
@@ -542,7 +549,7 @@ function CompaniesCreateView() {
       </PageHeader>
       <Card>
         <CardHeader>
-          <CardTitle>Company details</CardTitle>
+          <CardTitle>Organisation details</CardTitle>
         </CardHeader>
         <CardContent className="space-y-5">
           <CompanyFormFields form={form} setForm={setForm} firstFieldRef={firstFieldRef} />
@@ -550,7 +557,7 @@ function CompaniesCreateView() {
             onClick={onCreate}
             disabled={isSubmitting}
           >
-            {isSubmitting ? 'Creating…' : 'Create Company'}
+            {isSubmitting ? 'Creating…' : 'Create Organisation'}
           </Button>
         </CardContent>
       </Card>

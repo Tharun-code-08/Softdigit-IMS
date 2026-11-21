@@ -26,7 +26,8 @@ type StatusBadgeProps = {
 };
 
 function formatStatusLabel(status: string): string {
-  return status.toLowerCase().replace(/_/g, ' ');
+  const words = status.toLowerCase().replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 export function StatusBadge({ status, variant, className, compact }: StatusBadgeProps) {
@@ -38,7 +39,7 @@ export function StatusBadge({ status, variant, className, compact }: StatusBadge
     <Badge
       key={label}
       variant={resolvedVariant}
-      className={cn('motion-badge-crossfade capitalize', compact && 'text-[10px]', className)}
+      className={cn('motion-badge-crossfade whitespace-nowrap', compact && 'text-[11px]', className)}
       aria-label={`Status: ${label}`}
     >
       {label}

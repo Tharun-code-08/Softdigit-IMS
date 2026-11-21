@@ -34,7 +34,7 @@ export function MarketingHeader() {
             <a
               key={link.href}
               href={link.href}
-              className="text-sm font-medium text-slate-600 transition hover:text-slate-900 dark:text-slate-400"
+              className="py-2 text-sm font-medium text-slate-600 transition hover:text-slate-900 dark:text-slate-400 dark:hover:text-foreground"
             >
               {link.label}
             </a>
@@ -73,7 +73,7 @@ export function MarketingHeader() {
             <a
               key={link.href}
               href={link.href}
-              className="rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-300"
+              className="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-muted dark:hover:text-foreground"
               onClick={() => setMobileOpen(false)}
             >
               {link.label}

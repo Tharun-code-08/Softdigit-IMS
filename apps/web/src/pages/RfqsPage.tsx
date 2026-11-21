@@ -14,6 +14,7 @@ import {
   X,
 } from '@/components/ui/icons';
 import { toast } from 'sonner';
+import { formatRegionalDate } from '@/lib/format-money';
 import { AppLayout } from '@/components/AppLayout';
 import { StatusBadge } from '@/components/StatusBadge';
 import { ConfirmDialog, CreatePageLayout, EmptyState, LoadingSkeleton, SearchInput } from '@/components/shared';
@@ -88,11 +89,7 @@ function rfqStatusLabel(status: string): string {
 
 function formatRfqDate(value?: string | null): string {
   if (!value) return '—';
-  return new Date(value).toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
+  return formatRegionalDate(value);
 }
 
 type KpiCardProps = {
@@ -468,16 +465,19 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1 sm:col-span-2">
-          <Label className="text-xs">Title *</Label>
+          <Label htmlFor="rfq-title" className="text-xs">Title *</Label>
           <Input
+            id="rfq-title"
+            required
             className="h-9"
             value={form.title}
             onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
           />
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">Deadline</Label>
+          <Label htmlFor="rfq-deadline" className="text-xs">Deadline</Label>
           <Input
+            id="rfq-deadline"
             type="date"
             className="h-9"
             value={form.deadline}
@@ -486,12 +486,12 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
         </div>
         {!user?.shopId && shops.length > 1 ? (
           <div className="space-y-1">
-            <Label className="text-xs">Plant (delivery location)</Label>
+            <Label htmlFor="rfq-plant" className="text-xs">Plant (delivery location)</Label>
             <Select
               value={resolvedShopId}
               onValueChange={(value) => setForm((p) => ({ ...p, shopId: value }))}
             >
-              <SelectTrigger className="h-9 text-sm">
+              <SelectTrigger id="rfq-plant" className="h-9 text-sm">
                 <SelectValue placeholder="Select plant" />
               </SelectTrigger>
               <SelectContent>
@@ -506,14 +506,14 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
         ) : null}
         <div className="space-y-2 sm:col-span-2">
           <div className="flex items-center justify-between">
-            <Label className="text-xs">Suppliers *</Label>
+            <Label htmlFor="rfq-supplier-picker" className="text-xs">Suppliers *</Label>
             <span className="text-[11px] text-muted-foreground">
               {form.supplierIds.length} selected
             </span>
           </div>
           <div className="flex items-start gap-2">
             <Select value={pendingSupplierId} onValueChange={setPendingSupplierId}>
-              <SelectTrigger className="h-9 flex-1 text-sm">
+              <SelectTrigger id="rfq-supplier-picker" className="h-9 flex-1 text-sm">
                 <SelectValue placeholder="Select supplier" />
               </SelectTrigger>
               <SelectContent>
@@ -553,7 +553,11 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
                   <span className="font-medium">
                     {supplier.supplierName} ({supplier.supplierCode})
                   </span>
-                  <span className="inline-flex items-center gap-0.5 text-amber-500">
+                  <span
+                    className="inline-flex items-center gap-0.5 text-amber-500"
+                    role="img"
+                    aria-label={`${Math.round(supplier.rating)} out of 5 stars`}
+                  >
                     {Array.from({ length: 5 }, (_, index) => (
                       <Star
                         key={`${supplier.id}-${index}`}
@@ -561,14 +565,14 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
                           'h-3 w-3',
                           index < Math.round(supplier.rating)
                             ? 'fill-current text-amber-500'
-                            : 'text-slate-300',
+                            : 'text-slate-300 dark:text-slate-600',
                         )}
                       />
                     ))}
                   </span>
                   <button
                     type="button"
-                    className="rounded-full text-muted-foreground transition hover:text-foreground"
+                    className="-m-1 rounded-full p-1 text-muted-foreground transition hover:text-foreground"
                     onClick={() => toggleSupplierSelection(supplier.id)}
                     aria-label={`Remove ${supplier.supplierName}`}
                   >
@@ -580,8 +584,9 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
           ) : null}
         </div>
         <div className="space-y-1 sm:col-span-2">
-          <Label className="text-xs">Notes</Label>
+          <Label htmlFor="rfq-notes" className="text-xs">Notes</Label>
           <Input
+            id="rfq-notes"
             className="h-9"
             value={form.notes}
             onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
@@ -591,19 +596,25 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
 
       <div className="space-y-2 border-t pt-4">
         <div className="flex items-center justify-between">
-          <Label className="text-sm font-semibold">Line items</Label>
+          <h2 className="text-sm font-semibold">Line items</h2>
           <Button type="button" variant="outline" size="sm" onClick={addItemRow}>
             + Add item
           </Button>
         </div>
+        <div className="hidden grid-cols-12 gap-2 px-2 text-xs font-medium text-muted-foreground sm:grid" aria-hidden>
+          <span className="col-span-5">Product</span>
+          <span className="col-span-2">Quantity</span>
+          <span className="col-span-2">Unit</span>
+          <span className="col-span-2">Specifications</span>
+        </div>
         {items.map((item, index) => (
           <div key={index} className="grid grid-cols-12 gap-2 rounded-lg border p-2">
-            <div className="col-span-5">
+            <div className="col-span-12 sm:col-span-5">
               <Select
                 value={item.productId}
                 onValueChange={(v) => updateItemRow(index, 'productId', v)}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger className="h-8 text-xs" aria-label={`Product, line ${index + 1}`}>
                   <SelectValue placeholder="Product" />
                 </SelectTrigger>
                 <SelectContent className="max-w-[min(24rem,90vw)]">
@@ -621,22 +632,25 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
                 </SelectContent>
               </Select>
             </div>
-            <div className="col-span-2">
+            <div className="col-span-3 sm:col-span-2">
               <Input
                 type="number"
                 min="1"
                 className="h-8 text-xs"
+                aria-label={`Quantity, line ${index + 1}`}
+                placeholder="Qty"
                 value={item.quantity}
                 onChange={(e) => updateItemRow(index, 'quantity', e.target.value)}
               />
             </div>
-            <div className="col-span-2">
-              <Input className="h-8 text-xs" value={item.uom} readOnly />
+            <div className="col-span-3 sm:col-span-2">
+              <Input className="h-8 text-xs" aria-label={`Unit, line ${index + 1}`} placeholder="Unit" value={item.uom === 'UNIT' ? 'Unit' : item.uom} readOnly />
             </div>
-            <div className="col-span-2">
+            <div className="col-span-5 sm:col-span-2">
               <Input
                 className="h-8 text-xs"
-                placeholder="Spec"
+                aria-label={`Specifications, line ${index + 1}`}
+                placeholder="Specifications"
                 value={item.specifications}
                 onChange={(e) => updateItemRow(index, 'specifications', e.target.value)}
               />
@@ -648,9 +662,10 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
                   variant="ghost"
                   size="sm"
                   className="h-8 px-2"
+                  aria-label={`Remove line ${index + 1}`}
                   onClick={() => removeItemRow(index)}
                 >
-                  ×
+                  <X className="h-4 w-4" />
                 </Button>
               )}
             </div>
@@ -658,24 +673,21 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
         ))}
       </div>
 
-      <div className="flex flex-col gap-2 pt-1">
-        <Button
-          className="w-full"
-          disabled={isSubmitting}
-          onClick={onCreateDraft}
-        >
-          {submitMode === 'draft' ? 'Saving draft…' : 'Create as Draft'}
-        </Button>
-        <Button
-          className="w-full"
-          variant="outline"
-          disabled={isSubmitting}
-          onClick={onCreateAndSend}
-        >
-          {submitMode === 'send' ? 'Confirming and sending…' : 'Confirm and send'}
-        </Button>
-      </div>
     </div>
+  );
+
+  const rfqCreateActions = (
+    <>
+      <Button type="button" variant="outline" disabled={isSubmitting} onClick={() => navigate('/rfqs')}>
+        Cancel
+      </Button>
+      <Button type="button" variant="outline" disabled={isSubmitting} onClick={onCreateDraft}>
+        {submitMode === 'draft' ? 'Saving draft…' : 'Create as Draft'}
+      </Button>
+      <Button type="button" disabled={isSubmitting} onClick={onCreateAndSend}>
+        {submitMode === 'send' ? 'Confirming and sending…' : 'Confirm and send'}
+      </Button>
+    </>
   );
 
   if (createOnly) {
@@ -685,6 +697,7 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
           title="Create RFQ"
           description="Draft a request for quotation and invite one or more suppliers. Each selected supplier receives a separate email when you send the RFQ."
           backTo="/rfqs"
+          actionBar={rfqCreateActions}
         >
           {rfqCreateForm}
         </CreatePageLayout>
@@ -792,7 +805,7 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
               </div>
 
               <TabsContent value={tab} className="mt-0">
-                <div className="overflow-x-auto rounded-lg border">
+                <div className="relative overflow-x-auto rounded-lg border">
                   {isLoading ? (
                     <div className="p-4">
                       <LoadingSkeleton rows={6} cols={9} />
@@ -859,7 +872,7 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
                               <TableCell>
                                 <button
                                   type="button"
-                                  className="font-semibold text-primary hover:underline"
+                                  className="inline-flex min-h-6 items-center font-semibold text-primary hover:underline"
                                   onClick={() => navigate(`/rfqs/${r.id}`)}
                                 >
                                   {r.rfqNumber}
@@ -925,6 +938,7 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
                                     size="sm"
                                     variant="ghost"
                                     title="View RFQ"
+                                    aria-label={`View ${r.rfqNumber}`}
                                     onClick={() => navigate(`/rfqs/${r.id}`)}
                                   >
                                     <Eye className="h-4 w-4" />
@@ -934,6 +948,7 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
                                     variant="ghost"
                                     className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                                     title={deleteBlock ?? 'Delete RFQ'}
+                                    aria-label={`Delete ${r.rfqNumber}`}
                                     disabled={Boolean(deleteBlock) || deleteRfq.isPending}
                                     onClick={() => setDeleteTarget(r)}
                                   >

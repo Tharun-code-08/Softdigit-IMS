@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { EmptyState } from '@/components/shared/empty-state';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
+import { Wallet } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { useGlAccounts } from '@/hooks/accounting/use-accounting-status';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
@@ -157,7 +159,7 @@ function SectionCard({ section, checked, onToggle, canPost, unattributed }: { se
                   </td>
                   <td className="px-4 py-1.5 text-muted-foreground">{line.shopName ?? ''}</td>
                   <td className="px-4 py-1.5">{line.partyName ?? ''}</td>
-                  <td className="px-4 py-1.5 text-xs text-muted-foreground">{line.detail}</td>
+                  <td className="px-4 py-1.5 text-xs text-muted-foreground">{line.detail?.replace(/\b\d+\.\d{2}\b/g, (n) => formatAmount(n))}</td>
                   <td className="px-4 py-1.5 text-right tabular-nums">{formatAmount(line.debit, true)}</td>
                   <td className="px-4 py-1.5 text-right tabular-nums">{formatAmount(line.credit, true)}</td>
                 </tr>
@@ -244,7 +246,7 @@ function TemporaryOpening({ proposal, canPost }: { proposal: OpeningProposal; ca
 
 /** /accounting/opening-balances — the starting position, proposed from the documents already in the system. */
 export function OpeningBalancesPage() {
-  const { data: proposal, isLoading, isError } = useOpeningProposal();
+  const { data: proposal, isLoading, isError, error } = useOpeningProposal();
   const user = useAuthStore((s) => s.user);
   const canPost = hasPermission(user, 'accounting:post');
   const canClose = hasPermission(user, 'accounting:close');
@@ -252,12 +254,27 @@ export function OpeningBalancesPage() {
   const [excluded, setExcluded] = useState<Set<OpeningSectionKey>>(new Set());
 
   if (isError) {
+    // 409: the books are not set up yet, an expected state rather than a failure.
+    const notSetUp = (error as { response?: { status?: number } } | null)?.response?.status === 409;
     return (
       <div>
         <PageHeader title="Opening balances" />
-        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-          Could not load the opening balances. Set up the books first.
-        </p>
+        {notSetUp ? (
+          <EmptyState
+            icon={Wallet}
+            title="The books are not set up yet"
+            description="Opening balances are proposed from your open invoices, bills and stock once the books are set up."
+            action={
+              <Button asChild>
+                <Link to="/accounting/setup">Go to books setup</Link>
+              </Button>
+            }
+          />
+        ) : (
+          <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+            {getApiErrorMessage(error, 'Could not load the opening balances.')}
+          </p>
+        )}
       </div>
     );
   }

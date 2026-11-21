@@ -43,14 +43,14 @@ export function AccountSecurityBanner() {
   const close = () => { snooze(user.id, kind!); setDismissed(kind); };
   return (
     <div role="status" className="mb-3 flex items-start gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm">
-      <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+      <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
       <div className="flex flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
         <span>{kind === 'mfa'
           ? <><strong>Protect your account with two-step verification.</strong> It takes a minute with an authenticator app.</>
           : <><strong>Sign in faster with Google.</strong> Connect your Google account; your password keeps working.</>}</span>
-        <Link to="/settings?tab=profile" className="text-xs font-semibold text-primary hover:underline">{kind === 'mfa' ? 'Turn it on' : 'Connect Google'}</Link>
+        <Link to="/settings?tab=profile" className="inline-flex min-h-6 shrink-0 items-center text-xs font-semibold text-primary hover:underline">{kind === 'mfa' ? 'Turn it on' : 'Connect Google'}</Link>
       </div>
-      <button type="button" aria-label="Dismiss" className="text-muted-foreground hover:text-foreground" onClick={close}><X className="h-4 w-4" /></button>
+      <button type="button" aria-label="Dismiss" className="-my-1 -mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground" onClick={close}><X className="h-4 w-4" aria-hidden="true" /></button>
     </div>
   );
 }

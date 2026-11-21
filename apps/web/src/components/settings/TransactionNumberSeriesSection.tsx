@@ -22,7 +22,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { PageHeader } from '@/components/shared/page-header';
+import { SettingsSectionHeader } from '@/components/settings/SettingsSectionHeader';
 import { useShops } from '@/hooks/use-shops';
 import {
   useDocumentSeries,
@@ -144,7 +144,7 @@ export function TransactionNumberSeriesSection() {
       <Card>
         <CardContent className="pt-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <PageHeader
+            <SettingsSectionHeader
               title="Transaction Number Series"
               description="Customize prefixes and starting numbers for each module. Numbers use the format PREFIX-00001."
             />

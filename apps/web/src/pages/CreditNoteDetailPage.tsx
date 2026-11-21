@@ -27,7 +27,7 @@ export function CreditNoteDetailPage() {
         <DocumentDetailLayout
           title={note.creditNumber}
           description={`Credit note for ${note.customer?.customerName ?? 'a customer'}`}
-          badges={<Badge variant={note.status === 'VOID' ? 'destructive' : 'outline'}>{note.status.toLowerCase()}</Badge>}
+          badges={<Badge variant={note.status === 'VOID' ? 'destructive' : 'outline'}>{note.status.charAt(0) + note.status.slice(1).replace(/_/g, ' ').toLowerCase()}</Badge>}
           actions={
             <Button variant="outline" size="sm" onClick={() => downloadCreditNotePdf(note.id, note.creditNumber).catch((e) => toast.error(getApiErrorMessage(e, 'Could not download the PDF')))}>
               Download PDF
@@ -39,7 +39,7 @@ export function CreditNoteDetailPage() {
             <div className="space-y-4">
               <Card>
                 <CardContent className="pt-6">
-                  <dl className="grid gap-4 sm:grid-cols-4">
+                  <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                     <Field label="Customer">
                       {note.customer ? <Link to={`/customers?record=${note.customerId}&app=accounting`} className="hover:underline">{note.customer.customerName}</Link> : '—'}
                     </Field>

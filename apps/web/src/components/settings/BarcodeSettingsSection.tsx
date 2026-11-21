@@ -192,10 +192,11 @@ export function BarcodeSettingsSection() {
           {/* Filters */}
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative flex-1 min-w-[200px]">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
               <Input
                 className="pl-9"
-                placeholder="Search barcode or product..."
+                aria-label="Search barcode or product"
+                placeholder="Search barcode or product…"
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -203,9 +204,9 @@ export function BarcodeSettingsSection() {
                 }}
               />
             </div>
-            <div className="w-[180px]">
+            <div className="w-full sm:w-[180px]">
               <Select value={barcodeType} onValueChange={(val) => { setBarcodeType(val); setPage(1); }}>
-                <SelectTrigger>
+                <SelectTrigger aria-label="Barcode type">
                   <SelectValue placeholder="Barcode Type" />
                 </SelectTrigger>
                 <SelectContent>
@@ -217,9 +218,9 @@ export function BarcodeSettingsSection() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="w-[200px]">
+            <div className="w-full sm:w-[200px]">
               <Select value={supplierId} onValueChange={(val) => { setSupplierId(val); setPage(1); }}>
-                <SelectTrigger>
+                <SelectTrigger aria-label="Supplier">
                   <SelectValue placeholder="Filter by Supplier" />
                 </SelectTrigger>
                 <SelectContent>

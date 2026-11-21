@@ -87,8 +87,14 @@ export function AgingPage() {
                 <Fragment key={row.partyId}>
                   <tr className="border-b border-border/60">
                     <td className="px-3 py-1.5">
-                      <button type="button" className="mr-1 text-xs text-muted-foreground" aria-expanded={open === row.partyId} aria-label={`Documents of ${row.partyName}`} onClick={() => setOpen(open === row.partyId ? null : row.partyId)}>
-                        {open === row.partyId ? '▾' : '▸'}
+                      <button
+                        type="button"
+                        className="mr-1 inline-flex h-6 w-6 items-center justify-center rounded text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                        aria-expanded={open === row.partyId}
+                        aria-label={`Documents of ${row.partyName}`}
+                        onClick={() => setOpen(open === row.partyId ? null : row.partyId)}
+                      >
+                        <span aria-hidden>{open === row.partyId ? '▾' : '▸'}</span>
                       </button>
                       <Link to={`/accounting/reports/party-ledger?partyType=${partyType}&partyId=${row.partyId}`} className="hover:underline">
                         {row.partyName}
@@ -106,7 +112,7 @@ export function AgingPage() {
                   {open === row.partyId
                     ? (row.documents ?? []).map((doc) => (
                         <tr key={doc.id} className="border-b border-border/40 bg-muted/20 text-xs">
-                          <td className="py-1 pl-9 pr-3">
+                          <td className="py-1 pl-10 pr-3">
                             <DocumentLink sourceType={doc.kind} sourceId={doc.id} className="font-mono">{doc.number}</DocumentLink>
                             {doc.kind === 'DEBIT_NOTE' ? <span className="ml-1 text-muted-foreground">(debit note)</span> : null}
                             <span className="ml-2 text-muted-foreground">

@@ -8,6 +8,7 @@ const requestMutate = vi.fn();
 const cancelMutate = vi.fn();
 const chargeMutate = vi.fn();
 const settingsMutate = vi.fn();
+let lateFeePreviewOverride: unknown = null;
 vi.mock('@/hooks/accounting/use-collections', () => ({
   useStatementRuns: () => ({ data: [{ id: 'run-1', periodFrom: '2026-11-01', periodTo: '2026-11-15', sent: 3, skipped: 1, failed: 0, createdAt: '2026-11-15T10:00:00Z' }] }),
   useStatementRun: (id: string | null) => ({
@@ -31,7 +32,7 @@ vi.mock('@/hooks/accounting/use-collections', () => ({
   useRequestPayment: () => ({ mutate: requestMutate, isPending: false }),
   useCancelPaymentRequest: () => ({ mutate: cancelMutate, isPending: false }),
   downloadStatementPdf: vi.fn().mockResolvedValue(undefined),
-  useLateFeePreview: () => ({
+  useLateFeePreview: () => lateFeePreviewOverride ?? ({
     data: {
       today: '2026-11-15',
       settings: { fixed: '100.00', annualPercent: '18.00', graceDays: 7, gstRate: '18.00' },
@@ -65,7 +66,19 @@ const renderPage = () =>
   );
 
 describe('CollectionsPage', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    lateFeePreviewOverride = null;
+  });
+
+  it('says late fees wait for the books to be set up instead of failing', () => {
+    lateFeePreviewOverride = { data: undefined, isError: true, error: { response: { status: 400, data: { error: { message: 'Set up the books first' } } } } };
+    renderPage();
+    expect(screen.getByTestId('late-fees-unavailable')).toHaveTextContent('once the books are set up');
+    expect(screen.getByRole('link', { name: 'Go to books setup' })).toHaveAttribute('href', '/accounting/setup');
+    expect(screen.queryByText('No overdue invoices.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 
   it('runs statements for the period and shows what happened per customer', () => {
     renderPage();
@@ -89,7 +102,7 @@ describe('CollectionsPage', () => {
     const list = screen.getByTestId('payment-requests');
     expect(list).toHaveTextContent('Waiting');
     expect(list).toHaveTextContent('Paid');
-    const cancels = within(list).getAllByRole('button', { name: 'Cancel' });
+    const cancels = within(list).getAllByRole('button', { name: /^Cancel/ });
     expect(cancels).toHaveLength(1);
     fireEvent.click(cancels[0]);
     expect(cancelMutate).toHaveBeenCalledWith('r1', expect.anything());

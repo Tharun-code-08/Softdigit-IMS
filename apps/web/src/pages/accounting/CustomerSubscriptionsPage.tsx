@@ -207,27 +207,27 @@ function SubscriptionRow({ row: r, canPost, showing, onShow, onEdit }: { row: Cu
           {canPost ? (
             <>
               {r.status !== 'CANCELLED' ? (
-                <Button size="sm" variant="ghost" onClick={onEdit}>
+                <Button aria-label={`Edit ${r.subscriptionNumber}`} size="sm" variant="ghost" onClick={onEdit}>
                   Edit
                 </Button>
               ) : null}
               {r.status === 'ACTIVE' ? (
-                <Button size="sm" variant="ghost" disabled={act.isPending} onClick={() => doAction('pause', `${r.subscriptionNumber} paused`)}>
+                <Button aria-label={`Pause ${r.subscriptionNumber}`} size="sm" variant="ghost" disabled={act.isPending} onClick={() => doAction('pause', `${r.subscriptionNumber} paused`)}>
                   Pause
                 </Button>
               ) : null}
               {r.status === 'PAUSED' ? (
-                <Button size="sm" variant="ghost" disabled={act.isPending} onClick={() => doAction('resume', `${r.subscriptionNumber} resumed from the next period to start`)}>
+                <Button aria-label={`Resume ${r.subscriptionNumber}`} size="sm" variant="ghost" disabled={act.isPending} onClick={() => doAction('resume', `${r.subscriptionNumber} resumed from the next period to start`)}>
                   Resume
                 </Button>
               ) : null}
               {live && !cancelling ? (
-                <Button size="sm" variant="ghost" onClick={() => setCancelling(true)}>
+                <Button aria-label={`Cancel ${r.subscriptionNumber}`} size="sm" variant="ghost" onClick={() => setCancelling(true)}>
                   Cancel
                 </Button>
               ) : null}
               {!r.lastPeriod ? (
-                <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(r.id, { onSuccess: () => toast.success(`${r.subscriptionNumber} deleted`), onError: failed('Could not delete it') })}>
+                <Button aria-label={`Delete ${r.subscriptionNumber}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(r.id, { onSuccess: () => toast.success(`${r.subscriptionNumber} deleted`), onError: failed('Could not delete it') })}>
                   Delete
                 </Button>
               ) : null}
@@ -586,11 +586,11 @@ function PlansSection({ plans, canPlans }: { plans: BillingPlan[]; canPlans: boo
                   <td className={cn(td, 'text-right')}>
                     {canPlans ? (
                       <div className="flex justify-end gap-1">
-                        <Button size="sm" variant="ghost" onClick={() => setEditing(p.id)}>
+                        <Button aria-label={`Edit ${p.name}`} size="sm" variant="ghost" onClick={() => setEditing(p.id)}>
                           Edit
                         </Button>
                         {!p.inUse ? (
-                          <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(p.id, { onSuccess: () => toast.success(`${p.name} deleted`), onError: failed('Could not delete the plan') })}>
+                          <Button aria-label={`Delete ${p.name}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(p.id, { onSuccess: () => toast.success(`${p.name} deleted`), onError: failed('Could not delete the plan') })}>
                             Delete
                           </Button>
                         ) : null}

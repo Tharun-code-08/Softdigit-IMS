@@ -24,6 +24,7 @@ import { toast } from 'sonner';
 
 import { cn } from '@/lib/cn';
 import { useAuthStore } from '@/store/authStore';
+import { formatRegionalDate } from '@/lib/format-money';
 import { AppLayout } from '@/components/AppLayout';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -90,7 +91,6 @@ import {
   useSendPurchaseOrder,
   poKeys,
   type PurchaseOrder,
-  type PurchaseOrderStatus,
 } from '@/hooks/use-purchase-orders';
 import { useProducts, type Product } from '@/hooks/use-products';
 import { useRfqs } from '@/hooks/use-rfqs';
@@ -390,7 +390,6 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
   // ---- list filters ----
   const [search, setSearch] = useState('');
   const [supplierSearch, setSupplierSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'' | PurchaseOrderStatus>('');
   const [lifecycleFilter, setLifecycleFilter] = useState<
     'ALL' | 'DRAFT' | 'CONFIRMED' | 'PARTIALLY_RECEIVED' | 'FULLY_RECEIVED' | 'CANCELLED'
   >('ALL');
@@ -420,7 +419,6 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     search: search || undefined,
     supplier: debouncedSupplier || undefined,
     lifecycle: lifecycleFilter === 'ALL' ? undefined : lifecycleFilter,
-    status: statusFilter || undefined,
     shopId: shopId || undefined,
   });
 
@@ -452,6 +450,9 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
   }, [poMeta]);
 
   const filteredPoList = poList;
+  const poFiltersActive = Boolean(
+    search.trim() || supplierSearch.trim() || lifecycleFilter !== 'ALL' || customFieldFilters.param,
+  );
 
 
   const detailQuery = usePurchaseOrder(detailId ?? '');
@@ -1307,6 +1308,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       </Button>
       <Button
         type="submit"
+        variant="outline"
         {...(createOnly ? { form: 'po-form' } : {})}
         disabled={createMut.isPending || sendMut.isPending || !canMutatePo}
       >
@@ -1319,7 +1321,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         disabled={createMut.isPending || sendMut.isPending || !canMutatePo || !canApprovePo}
         title={canApprovePo ? undefined : 'Sending confirms the PO, which needs approval permission'}
       >
-        <Send className="mr-2 h-4 w-4" />
+        <Send className="h-4 w-4" />
         {sendMut.isPending ? 'Sending...' : 'Save & Send'}
       </Button>
     </>
@@ -1335,9 +1337,9 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         <FormSection title="Order Source" hint="Choose how this PO is created">
           <FormGrid cols={3}>
             <div className="space-y-1">
-              <Label className="text-xs">PO Type</Label>
+              <Label htmlFor="po-type" className="text-xs">PO Type</Label>
               <Select value={sourceType} onValueChange={(v: 'DIRECT' | 'RFQ' | 'CONTRACT') => setSourceType(v)}>
-                <SelectTrigger className={PO_SELECT_TRIGGER}><SelectValue /></SelectTrigger>
+                <SelectTrigger id="po-type" className={PO_SELECT_TRIGGER}><SelectValue /></SelectTrigger>
                 <SelectContent className={PO_SELECT_CONTENT}>
                   <SelectItem value="DIRECT">Direct PO</SelectItem>
                   {!poFields.isHidden('rfqId') && <SelectItem value="RFQ">From RFQ</SelectItem>}
@@ -1347,7 +1349,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             </div>
             {sourceType === 'RFQ' && (
               <div className="space-y-1 sm:col-span-2">
-                <Label className="text-xs">RFQ</Label>
+                <Label htmlFor="po-source-rfq" className="text-xs">RFQ</Label>
                 <Select
                   value={sourceRfqId || undefined}
                   onValueChange={(id) => {
@@ -1392,7 +1394,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                     replace(nextItems.length > 0 ? nextItems : [defaultPoLineItem()]);
                   }}
                 >
-                  <SelectTrigger className={PO_SELECT_TRIGGER}><SelectValue placeholder="Select RFQ" /></SelectTrigger>
+                  <SelectTrigger id="po-source-rfq" className={PO_SELECT_TRIGGER}><SelectValue placeholder="Select RFQ" /></SelectTrigger>
                   <SelectContent className={PO_SELECT_CONTENT}>
                     {rfqs.map((r) => (
                       <SelectItem key={r.id} value={r.id}>{r.rfqNumber} - {r.title}</SelectItem>
@@ -1409,7 +1411,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             )}
             {sourceType === 'CONTRACT' && (
               <div className="space-y-1 sm:col-span-2">
-                <Label className="text-xs">Contract</Label>
+                <Label htmlFor="po-source-contract" className="text-xs">Contract</Label>
                 <Select
                   value={sourceContractId}
                   onValueChange={(id) => {
@@ -1435,7 +1437,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                     );
                   }}
                 >
-                  <SelectTrigger className={PO_SELECT_TRIGGER}><SelectValue placeholder="Select Contract" /></SelectTrigger>
+                  <SelectTrigger id="po-source-contract" className={PO_SELECT_TRIGGER}><SelectValue placeholder="Select Contract" /></SelectTrigger>
                   <SelectContent className={PO_SELECT_CONTENT}>
                     {contracts.map((c) => (
                       <SelectItem key={c.id} value={c.id}>{c.contractNumber} - {c.title}</SelectItem>
@@ -1451,7 +1453,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       <FormSection title="Order Details & Delivery">
         <FormGrid cols={3}>
           <div className="space-y-1">
-            <Label className="text-xs">Delivery Plant *</Label>
+            <Label htmlFor="po-delivery-plant" className="text-xs">Delivery Plant *</Label>
             <Controller
               control={form.control}
               name="deliveryPlantId"
@@ -1467,6 +1469,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                   disabled={deliveryPlantLocked}
                 >
                   <SelectTrigger
+                    id="po-delivery-plant"
                     className={cn(
                       PO_SELECT_TRIGGER,
                       deliveryPlantLocked && 'opacity-80',
@@ -1486,15 +1489,15 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               )}
             />
             {form.formState.errors.deliveryPlantId && (
-              <p className="text-[10px] text-destructive">
+              <p className="text-xs text-destructive">
                 {form.formState.errors.deliveryPlantId.message}
               </p>
             )}
             {deliveryPlantLocked && shops.length <= 1 && (
-              <p className="text-[10px] text-muted-foreground">Only one plant is available for your organisation.</p>
+              <p className="text-xs text-muted-foreground">Only one plant is available for your organisation.</p>
             )}
             {deliveryPlantLocked && shops.length > 1 && isShopScopedRole(user?.role) && (
-              <p className="text-[10px] text-muted-foreground">Locked to your assigned plant.</p>
+              <p className="text-xs text-muted-foreground">Locked to your assigned plant.</p>
             )}
           </div>
           {/* Storage location is chosen on the goods receipt: a PO has no
@@ -1516,6 +1519,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                   }}
                 >
                   <SelectTrigger
+                    id="supplier"
                     className={cn(
                       PO_SELECT_TRIGGER,
                       form.formState.errors.supplier && 'border-destructive',
@@ -1537,7 +1541,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               )}
             />
             {form.formState.errors.supplier && (
-              <p className="text-[10px] text-destructive">{form.formState.errors.supplier.message}</p>
+              <p className="text-xs text-destructive">{form.formState.errors.supplier.message}</p>
             )}
           </div>
         </FormGrid>
@@ -1551,19 +1555,19 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               className="h-8 text-xs"
               {...form.register('poDate')}
             />
-            <p className="text-[10px] text-muted-foreground">Date the order is issued (today or earlier)</p>
+            <p className="text-xs text-muted-foreground">Date the order is issued (today or earlier)</p>
             {form.formState.errors.poDate && (
-              <p className="text-[10px] text-destructive">{form.formState.errors.poDate.message}</p>
+              <p className="text-xs text-destructive">{form.formState.errors.poDate.message}</p>
             )}
           </div>
           <div className="space-y-1">
-            <Label className="text-xs">Payment Terms</Label>
+            <Label htmlFor="po-payment-terms" className="text-xs">Payment Terms</Label>
             <Controller
               control={form.control}
               name="paymentTerms"
               render={({ field }) => (
                 <Select value={field.value} onValueChange={field.onChange}>
-                  <SelectTrigger className={PO_SELECT_TRIGGER}>
+                  <SelectTrigger id="po-payment-terms" className={PO_SELECT_TRIGGER}>
                     <SelectValue placeholder="Payment terms" />
                   </SelectTrigger>
                   <SelectContent className={PO_SELECT_CONTENT}>
@@ -1578,21 +1582,22 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             />
           </div>
           <div className="space-y-1">
-            <Label className="text-xs">Requested By</Label>
+            <Label htmlFor="po-requisitioner" className="text-xs">Requested By</Label>
             <Input
+              id="po-requisitioner"
               className="h-8 text-xs"
               placeholder="Name"
               {...form.register('requisitioner')}
             />
           </div>
           <div className="space-y-1">
-            <Label className="text-xs">Department</Label>
+            <Label htmlFor="po-department" className="text-xs">Department</Label>
             <Controller
               control={form.control}
               name="department"
               render={({ field }) => (
                 <Select value={field.value || undefined} onValueChange={field.onChange}>
-                  <SelectTrigger className={PO_SELECT_TRIGGER}>
+                  <SelectTrigger id="po-department" className={PO_SELECT_TRIGGER}>
                     <SelectValue placeholder="Department" />
                   </SelectTrigger>
                   <SelectContent className={PO_SELECT_CONTENT}>
@@ -1607,13 +1612,13 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             />
           </div>
           <div className="space-y-1">
-            <Label className="text-xs">Priority</Label>
+            <Label htmlFor="po-priority" className="text-xs">Priority</Label>
             <Controller
               control={form.control}
               name="priority"
               render={({ field }) => (
                 <Select value={field.value} onValueChange={field.onChange}>
-                  <SelectTrigger className={PO_SELECT_TRIGGER}>
+                  <SelectTrigger id="po-priority" className={PO_SELECT_TRIGGER}>
                     <SelectValue placeholder="Priority" />
                   </SelectTrigger>
                   <SelectContent className={PO_SELECT_CONTENT}>
@@ -1626,33 +1631,38 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             />
           </div>
           <div className="space-y-1 sm:col-span-2 lg:col-span-4">
-            <Label className="text-xs">PO numbering</Label>
+            <p className="text-xs font-medium leading-none">PO numbering</p>
             <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="checkbox"
-                className="h-4 w-4"
-                checked={!!manualNumberEnabled}
-                onChange={(e) =>
-                  form.setValue('useManualPoNumber', e.target.checked, { shouldDirty: true })
-                }
-              />
-              <span className="text-xs">Enter PO number manually</span>
+              <label className="inline-flex min-h-8 cursor-pointer items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-primary"
+                  checked={!!manualNumberEnabled}
+                  onChange={(e) =>
+                    form.setValue('useManualPoNumber', e.target.checked, { shouldDirty: true })
+                  }
+                />
+                Enter PO number manually
+              </label>
               <Input
+                aria-label="PO number"
                 className="h-8 text-xs sm:w-64"
                 placeholder="PO-0001"
                 disabled={!manualNumberEnabled}
                 {...form.register('poNumberManual')}
               />
             </div>
-            <p className="text-[10px] text-muted-foreground">Leave unchecked to auto-generate.</p>
+            <p className="text-xs text-muted-foreground">Leave unchecked to auto-generate.</p>
           </div>
           <div className="space-y-1 sm:col-span-2 lg:col-span-4">
-            <Label className="text-xs">Delivery address</Label>
-            <p className="text-[10px] text-muted-foreground">
+            <Label htmlFor="po-delivery-address" className="text-xs">Delivery address</Label>
+            <p id="po-delivery-address-hint" className="text-xs text-muted-foreground">
               From selected plant
               {(() => { const n = shops.find((s) => s.id === resolvedDeliveryPlantId)?.shopName; return n ? `: ${n}` : ''; })()}
             </p>
             <Input
+              id="po-delivery-address"
+              aria-describedby="po-delivery-address-hint"
               readOnly
               className="h-8 cursor-default bg-muted/80 text-xs"
               {...form.register('deliveryAddress')}
@@ -1669,8 +1679,10 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
           </DialogHeader>
           <div className="grid gap-3 py-2">
             <div className="space-y-1">
-              <Label className="text-xs">Supplier Name *</Label>
+              <Label htmlFor="po-quick-supplier-name" className="text-xs">Supplier Name *</Label>
               <Input
+                id="po-quick-supplier-name"
+                required
                 className="h-8 text-sm"
                 value={quickSupplier.supplierName}
                 onChange={(e) =>
@@ -1679,8 +1691,9 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Contact Person</Label>
+              <Label htmlFor="po-quick-supplier-contact" className="text-xs">Contact Person</Label>
               <Input
+                id="po-quick-supplier-contact"
                 className="h-8 text-sm"
                 value={quickSupplier.contactPerson}
                 onChange={(e) =>
@@ -1688,10 +1701,11 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                 }
               />
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid gap-2 sm:grid-cols-2">
               <div className="space-y-1">
-                <Label className="text-xs">Email</Label>
+                <Label htmlFor="po-quick-supplier-email" className="text-xs">Email</Label>
                 <Input
+                  id="po-quick-supplier-email"
                   className="h-8 text-sm"
                   type="email"
                   value={quickSupplier.email}
@@ -1699,8 +1713,10 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs">Phone</Label>
+                <Label htmlFor="po-quick-supplier-phone" className="text-xs">Phone</Label>
                 <Input
+                  id="po-quick-supplier-phone"
+                  type="tel"
                   className="h-8 text-sm"
                   value={quickSupplier.phone}
                   onChange={(e) => setQuickSupplier((p) => ({ ...p, phone: e.target.value }))}
@@ -1730,6 +1746,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         <FormSection title={poFields.isRequired('remarks') ? 'Remarks *' : 'Remarks'}>
           <Textarea
             id="remarks"
+            aria-label="Remarks"
             rows={2}
             required={poFields.isRequired('remarks')}
             placeholder={poFields.isRequired('remarks') ? 'Required by your organisation' : 'Optional notes…'}
@@ -1764,7 +1781,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         )}
 
         {/* Items table */}
-        <div className="overflow-x-auto rounded-md border">
+        <div className="relative overflow-x-auto rounded-md border">
           <Table className="table-fixed w-full min-w-[760px]">
             <TableHeader>
               <TableRow>
@@ -1776,7 +1793,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                 <TableHead className="w-[11%] text-right">Rate</TableHead>
                 <TableHead className="w-[8%] text-right">Tax %</TableHead>
                 <TableHead className="w-[12%] text-right">Gross Line Total</TableHead>
-                <TableHead className="w-[7%]" />
+                <TableHead className="w-[7%]"><span className="sr-only">Remove</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1795,13 +1812,13 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
 
                 return (
                   <TableRow key={field.id}>
-                    <Controller
-                      control={form.control}
-                      name={`items.${idx}.rfqItemId`}
-                      render={({ field: rfqField }) => <input type="hidden" {...rfqField} value={rfqField.value ?? ''} />}
-                    />
                     {/* Product select */}
                     <TableCell className="overflow-hidden">
+                      <Controller
+                        control={form.control}
+                        name={`items.${idx}.rfqItemId`}
+                        render={({ field: rfqField }) => <input type="hidden" {...rfqField} value={rfqField.value ?? ''} />}
+                      />
                       <Controller
                         control={form.control}
                         name={`items.${idx}.productId`}
@@ -1819,13 +1836,14 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                               handleProductChange(idx, v);
                             }}
                           >
-                            <SelectTrigger className={cn('h-8 w-full max-w-full text-xs', PO_SELECT_TRIGGER)}>
+                            <SelectTrigger className={cn('h-8 w-full max-w-full text-xs', PO_SELECT_TRIGGER)} aria-label={`Product, line ${idx + 1}`}>
                               <SelectValue placeholder="Product (optional)…" className="truncate" />
                             </SelectTrigger>
                             <SelectContent className={PO_SELECT_CONTENT}>
-                              <SelectItem value="__none__">— Service / no product —</SelectItem>
+                              <SelectItem value="__none__">Service line</SelectItem>
                               <div className="p-2">
                                 <Input
+                                  aria-label="Search products"
                                   placeholder="Search products..."
                                   value={productSearch}
                                   onChange={(e) => setProductSearch(e.target.value)}
@@ -1847,7 +1865,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                         )}
                       />
                       {form.formState.errors.items?.[idx]?.productId && (
-                        <p className="mt-0.5 text-[10px] text-destructive">
+                        <p className="mt-0.5 text-xs text-destructive">
                           {form.formState.errors.items[idx]?.productId?.message}
                         </p>
                       )}
@@ -1858,6 +1876,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                       <Input
                         readOnly
                         tabIndex={-1}
+                        aria-label={`Stock, line ${idx + 1}`}
                         className="h-8 w-full bg-muted text-right text-xs"
                         value={String(numPo(row.currentStock))}
                       />
@@ -1871,7 +1890,8 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                         ) : (
                           <Input
                             className="h-8 w-full text-xs"
-                            placeholder={product?.description ?? 'Description (required if no product)'}
+                            aria-label={`Description, line ${idx + 1}`}
+                            placeholder={product?.description ?? 'Description'}
                             {...form.register(`items.${idx}.lineDescription`)}
                             onChange={(e) => {
                               form.setValue(`items.${idx}.lineDescription`, e.target.value, {
@@ -1892,8 +1912,11 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                             }}
                           />
                         )}
+                        {!product && !poFields.isHidden('lineDescription') && (
+                          <p className="text-xs text-muted-foreground">Required without a product</p>
+                        )}
                         {!poFields.isHidden('lineCategory') && (
-                          <p className="text-[10px] text-muted-foreground">
+                          <p className="text-xs text-muted-foreground">
                             Category: {row.lineCategory || product?.category || '—'}
                           </p>
                         )}
@@ -1906,13 +1929,14 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                         type="number"
                         min={1}
                         step={1}
+                        aria-label={`Order quantity, line ${idx + 1}`}
                         className="h-8 w-full text-right text-xs"
                         {...form.register(`items.${idx}.orderQty`, {
                           onChange: () => form.trigger(`items.${idx}.orderQty`),
                         })}
                       />
                       {form.formState.errors.items?.[idx]?.orderQty && (
-                        <p className="mt-0.5 text-[10px] text-destructive">
+                        <p className="mt-0.5 text-xs text-destructive">
                           {form.formState.errors.items[idx]?.orderQty?.message}
                         </p>
                       )}
@@ -1923,6 +1947,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                       <Input
                         readOnly
                         tabIndex={-1}
+                        aria-label={`Unit, line ${idx + 1}`}
                         className="h-8 w-full truncate bg-muted text-xs"
                         value={product?.uom ?? ''}
                         placeholder="—"
@@ -1935,6 +1960,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                         type="number"
                         min={0}
                         step={0.01}
+                        aria-label={`Rate, line ${idx + 1}`}
                         className="h-8 w-full text-right text-xs"
                         {...form.register(`items.${idx}.rate`, {
                           onChange: () => form.trigger(`items.${idx}.rate`),
@@ -1949,6 +1975,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                         min={0}
                         max={100}
                         step={0.01}
+                        aria-label={`Tax percent, line ${idx + 1}`}
                         className="h-8 w-full text-right text-xs"
                         placeholder={isNonTaxable ? 'Fixed at 0' : '0'}
                         value={
@@ -1989,6 +2016,8 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                         variant="ghost"
                         size="icon"
                         className="h-7 w-7 text-destructive hover:text-destructive"
+                        aria-label={`Remove line ${idx + 1}`}
+                        title={fields.length <= 1 ? 'A purchase order needs at least one line' : undefined}
                         onClick={() => fields.length > 1 && remove(idx)}
                         disabled={fields.length <= 1}
                       >
@@ -1999,7 +2028,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                 );
               })}
             </TableBody>
-            <TableFooter>
+            <TableFooter className="hidden sm:table-footer-group">
               <TableRow>
                 <TableCell colSpan={7} className="text-right text-xs text-muted-foreground">
                   Subtotal (Excl. GST)
@@ -2030,6 +2059,20 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             </TableFooter>
           </Table>
         </div>
+        <dl className="mt-3 space-y-1 text-sm sm:hidden" aria-label="Order totals">
+          <div className="flex justify-between gap-4 text-xs text-muted-foreground">
+            <dt>Subtotal (Excl. GST)</dt>
+            <dd className="tabular-nums">{formatCurrency(lineTotals.subtotal)}</dd>
+          </div>
+          <div className="flex justify-between gap-4 text-xs text-muted-foreground">
+            <dt>GST / Tax</dt>
+            <dd className="tabular-nums">{formatCurrency(lineTotals.taxTotal)}</dd>
+          </div>
+          <div className="flex justify-between gap-4 font-semibold">
+            <dt>Gross Amount</dt>
+            <dd className="font-bold tabular-nums">{formatCurrency(lineTotals.grandTotal)}</dd>
+          </div>
+        </dl>
       </FormSection>
 
       <CustomFieldsSection form={customFieldForm} />
@@ -2053,7 +2096,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
           <button
             type="button"
             onClick={() => setDetailId(po.id)}
-            className="truncate text-left text-primary hover:underline"
+            className="max-w-full truncate py-1 text-left text-primary hover:underline"
           >
             {po.poNumber}
           </button>
@@ -2068,7 +2111,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       cell: (po) => (
         <>
           <div className="flex flex-col leading-tight">
-            <span>{new Date(po.poDate).toLocaleDateString()}</span>
+            <span>{formatRegionalDate(po.poDate)}</span>
             {(() => {
               const status = po.lifecycleStatus ?? po.status;
               const poDate = new Date(po.poDate);
@@ -2079,7 +2122,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                 1,
                 Math.ceil((today.getTime() - poDate.getTime()) / (1000 * 60 * 60 * 24)),
               );
-              return <span className="text-[10px] text-amber-700 dark:text-amber-300">Overdue by {diffDays} day(s)</span>;
+              return <span className="text-xs text-amber-700 dark:text-amber-300">Overdue by {diffDays} day(s)</span>;
             })()}
           </div>
         </>
@@ -2137,7 +2180,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         <>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-7 w-7">
+              <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Actions for ${po.poNumber}`}>
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -2292,6 +2335,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               key={value}
               type="button"
               variant={lifecycleFilter === value ? 'default' : 'outline'}
+              aria-pressed={lifecycleFilter === value}
               size="sm"
               onClick={() => {
                 setLifecycleFilter(value);
@@ -2318,20 +2362,10 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               setPage(1);
             }}
             placeholder="Search by supplier..."
+            aria-label="Search by supplier"
             className="w-full sm:w-56"
           />
 
-          <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v === 'ALL' ? '' as typeof statusFilter : v as typeof statusFilter); setPage(1); }}>
-            <SelectTrigger className="w-full sm:w-44">
-              <SelectValue placeholder="All Statuses" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">All Statuses</SelectItem>
-              <SelectItem value="DRAFT">Draft</SelectItem>
-              <SelectItem value="CONFIRMED">Confirmed</SelectItem>
-              <SelectItem value="CANCELLED">Cancelled</SelectItem>
-            </SelectContent>
-          </Select>
           {!user?.shopId && (
             <Select
               value={effectiveSelectedShopId}
@@ -2344,7 +2378,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                 }
               }}
             >
-              <SelectTrigger className="w-full sm:w-52">
+              <SelectTrigger className="w-full sm:w-52" aria-label="Plant">
                 <SelectValue placeholder="Select Plant" />
               </SelectTrigger>
               <SelectContent>
@@ -2373,12 +2407,18 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         ) : filteredPoList.length === 0 ? (
           <EmptyState
             icon={ClipboardList}
-            title="No purchase orders found"
-            description="Create your first purchase order to get started."
+            title={poFiltersActive ? 'No purchase orders match your filters' : 'No purchase orders found'}
+            description={
+              poFiltersActive
+                ? 'Try a different search, status or tab.'
+                : 'Create your first purchase order to get started.'
+            }
             action={
-              <Button variant="outline" onClick={() => navigate('/purchase-orders/new')} disabled={!canMutatePo}>
-                <Plus className="h-4 w-4" /> New Order
-              </Button>
+              poFiltersActive ? undefined : (
+                <Button variant="outline" onClick={() => navigate('/purchase-orders/new')} disabled={!canMutatePo}>
+                  <Plus className="h-4 w-4" /> New Order
+                </Button>
+              )
             }
           />
         ) : (
@@ -2443,7 +2483,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
 
       {/* ---- DETAIL DIALOG ---- */}
       <Dialog open={!!detailId} onOpenChange={(open) => !open && setDetailId(null)}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
+        <DialogContent className="max-h-[85vh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-3xl">
           <DialogHeader>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
@@ -2504,10 +2544,10 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                 history={emailHistoryQuery.data?.history}
                 isLoading={emailHistoryQuery.isLoading}
               />
-              <div className="grid gap-4 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                 <div>
                   <p className="text-xs text-muted-foreground">PO Date</p>
-                  <p className="font-medium">{new Date(detailPO.poDate).toLocaleDateString()}</p>
+                  <p className="font-medium">{formatRegionalDate(detailPO.poDate)}</p>
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">Supplier</p>

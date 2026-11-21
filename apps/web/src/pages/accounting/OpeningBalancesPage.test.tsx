@@ -125,6 +125,20 @@ describe('OpeningBalancesPage', () => {
     expect(screen.getByText(/2 opening entries are still a draft or waiting for approval/)).toBeInTheDocument();
   });
 
+  it('points to books setup, not an error, while the books are not set up', () => {
+    proposalResult.mockReturnValue({ isLoading: false, isError: true, error: { response: { status: 409, data: { error: { message: 'Set up the books first' } } } } });
+    renderPage();
+    expect(screen.getByText('The books are not set up yet')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Go to books setup' })).toHaveAttribute('href', '/accounting/setup');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows the reason when the opening balances cannot be loaded', () => {
+    proposalResult.mockReturnValue({ isLoading: false, isError: true, error: { response: { status: 500, data: { error: { message: 'Database unavailable' } } } } });
+    renderPage();
+    expect(screen.getByRole('alert')).toHaveTextContent('Database unavailable');
+  });
+
   it('is read-only once the books are active', () => {
     proposalResult.mockReturnValue({ isLoading: false, isError: false, data: proposal({ books: 'ACTIVE' }) });
     renderPage();

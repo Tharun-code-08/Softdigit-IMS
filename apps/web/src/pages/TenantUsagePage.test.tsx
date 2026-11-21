@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { TenantUsagePage } from './TenantUsagePage';
 import { api } from '@/api/client';
 vi.mock('@/api/client', () => ({ api: { get: vi.fn() } }));
+vi.mock('@/components/shared/page-header', () => ({ PageHeader: ({ title, children }: { title: string; children?: React.ReactNode }) => <header><h1>{title}</h1>{children}</header> }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 describe('tenant usage page', () => {
   it('uses the API plan and explicitly reports unconfigured quotas', async () => {

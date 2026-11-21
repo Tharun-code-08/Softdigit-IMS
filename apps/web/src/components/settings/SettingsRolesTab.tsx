@@ -30,27 +30,27 @@ import {
 
 function CapabilityIndicator({ level }: { level: AccessLevel }) {
   if (level === 'full') {
-    return <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-label="Full access" />;
+    return <span role="img" aria-label="Full access" title="Full access" className="inline-flex"><CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /></span>;
   }
   if (level === 'partial') {
     return (
-      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-500/15 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-500/15 text-[11px] font-bold text-amber-800 dark:text-amber-300" role="img" aria-label="Partial access" title="Partial access">
         P
       </span>
     );
   }
-  return <span className="inline-block h-1.5 w-4 rounded bg-slate-300" aria-label="No access" />;
+  return <span className="inline-block h-1.5 w-4 rounded bg-slate-300 dark:bg-slate-600" role="img" aria-label="No access" />;
 }
 
 function MatrixCell({ level }: { level: AccessLevel }) {
   return (
     <div className="flex justify-center">
       {level === 'full' ? (
-        <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" title="Full" />
+        <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" role="img" aria-label="Full access" title="Full" />
       ) : level === 'partial' ? (
-        <span className="h-2.5 w-2.5 rounded-full bg-amber-500" title="Partial" />
+        <span className="h-2.5 w-2.5 rounded-full bg-amber-500" role="img" aria-label="Partial access" title="Partial" />
       ) : (
-        <span className="h-2.5 w-2.5 rounded-full bg-slate-200 dark:bg-slate-800" title="None" />
+        <span className="h-2.5 w-2.5 rounded-full bg-slate-200 dark:bg-slate-600" role="img" aria-label="No access" title="None" />
       )}
     </div>
   );

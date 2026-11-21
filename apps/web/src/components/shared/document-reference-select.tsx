@@ -16,6 +16,10 @@ type DocumentReferenceSelectProps<T> = {
   placeholder: string;
   noneLabel?: string;
   disabled?: boolean;
+  /** Lets a page tie a visible <Label htmlFor> to the trigger. */
+  id?: string;
+  'aria-label'?: string;
+  'aria-invalid'?: boolean;
 };
 
 export function DocumentReferenceSelect<T>({
@@ -27,6 +31,9 @@ export function DocumentReferenceSelect<T>({
   placeholder,
   noneLabel,
   disabled,
+  id,
+  'aria-label': ariaLabel,
+  'aria-invalid': ariaInvalid,
 }: DocumentReferenceSelectProps<T>) {
   const selected = items.find((item) => getValue(item) === value);
   const selectedLabel = selected ? getLabel(selected) : null;
@@ -37,8 +44,11 @@ export function DocumentReferenceSelect<T>({
       onValueChange={(next) => onValueChange(next === DOCUMENT_SELECT_NONE ? '' : next)}
       disabled={disabled}
     >
-      <SelectTrigger>
-        <SelectValue placeholder={placeholder}>{selectedLabel}</SelectValue>
+      <SelectTrigger id={id} aria-label={ariaLabel} aria-invalid={ariaInvalid || undefined}>
+        {/* The "none" sentinel is a real value, so Radix never shows the placeholder: show it ourselves. */}
+        <SelectValue placeholder={placeholder}>
+          {selectedLabel ?? <span className="text-muted-foreground">{noneLabel ?? placeholder}</span>}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent>
         <SelectItem value={DOCUMENT_SELECT_NONE}>{noneLabel ?? placeholder}</SelectItem>

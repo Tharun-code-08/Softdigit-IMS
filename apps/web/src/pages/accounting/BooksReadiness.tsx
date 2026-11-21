@@ -41,7 +41,7 @@ function PanFix() {
       }}
     >
       <Input aria-label="Company PAN" className="w-40 uppercase" maxLength={10} placeholder="AAACW1234K" value={pan} onChange={(e) => setPan(e.target.value)} />
-      <Button type="submit" size="sm" disabled={!valid || update.isPending}>
+      <Button type="submit" disabled={!valid || update.isPending}>
         Save PAN
       </Button>
     </form>
@@ -72,8 +72,8 @@ function BankFix() {
         );
       }}
     >
-      <Input aria-label="Bank account name" className="w-64" maxLength={120} placeholder="e.g. HDFC Current Account" value={name} onChange={(e) => setName(e.target.value)} />
-      <Button type="submit" size="sm" disabled={!name.trim() || create.isPending}>
+      <Input aria-label="Bank account name" className="w-full sm:w-64" maxLength={120} placeholder="e.g. HDFC Current Account" value={name} onChange={(e) => setName(e.target.value)} />
+      <Button type="submit" disabled={!name.trim() || create.isPending}>
         Add bank account
       </Button>
     </form>
@@ -96,7 +96,7 @@ function ThresholdFix() {
       }}
     >
       <Input aria-label="Approval threshold" inputMode="decimal" className="w-40" placeholder="100000" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />
-      <Button type="submit" size="sm" variant="outline" disabled={!(value > 0) || update.isPending}>
+      <Button type="submit" variant="outline" disabled={!(value > 0) || update.isPending}>
         Save threshold
       </Button>
     </form>
@@ -134,7 +134,7 @@ function CheckRow({ check, canAdminister }: { check: ReadinessCheck; canAdminist
         <p className="text-sm text-muted-foreground">{check.detail}</p>
         {fix}
         {link ? (
-          <Link to={link.to} className="mt-1 inline-block text-xs text-primary hover:underline">
+          <Link to={link.to} className="mt-1 inline-flex min-h-6 items-center text-xs text-primary hover:underline">
             {link.label}
           </Link>
         ) : null}

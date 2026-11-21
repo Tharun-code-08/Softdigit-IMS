@@ -307,7 +307,7 @@ export function RfqComparePage() {
                     <TableRow className="bg-muted/80">
                       <TableHead className="text-xs uppercase">Rank</TableHead>
                       <TableHead className="text-xs uppercase">Supplier</TableHead>
-                      <TableHead className="text-xs uppercase">Total price</TableHead>
+                      <TableHead className="text-right text-xs uppercase">Total price</TableHead>
                       <TableHead className="text-xs uppercase">Lead time</TableHead>
                       <TableHead className="text-center text-xs uppercase">Price score</TableHead>
                       <TableHead className="text-center text-xs uppercase">LT score</TableHead>
@@ -351,7 +351,7 @@ export function RfqComparePage() {
                           </TableCell>
                           <TableCell
                             className={cn(
-                              'font-medium tabular-nums',
+                              'text-right font-medium tabular-nums',
                               lowestPrice && 'text-emerald-700 dark:text-emerald-300',
                             )}
                           >
@@ -372,7 +372,7 @@ export function RfqComparePage() {
                             <span
                               className={cn(
                                 'inline-flex min-w-10 justify-center rounded px-2 py-0.5 text-xs font-bold tabular-nums text-white',
-                                isTop ? 'bg-emerald-600' : 'bg-slate-500',
+                                isTop ? 'bg-emerald-700' : 'bg-slate-600',
                               )}
                             >
                               {row.weightedScore}
@@ -440,7 +440,7 @@ export function RfqComparePage() {
                   Save allocations
                 </Button>
               </CardHeader>
-              <CardContent className="overflow-x-auto p-0">
+              <CardContent className="relative overflow-x-auto p-0">
                 <Table>
                   <TableHeader>
                     <TableRow className="bg-muted/80">
@@ -456,14 +456,14 @@ export function RfqComparePage() {
                             <p className="font-semibold text-foreground">
                               {quote.supplier?.supplierName}
                             </p>
-                            <p className="mt-0.5 text-[10px] font-medium uppercase text-muted-foreground">
+                            <p className="mt-0.5 text-[11px] font-medium uppercase text-muted-foreground">
                               Lead: {lead != null ? `${lead}d` : '—'}
                             </p>
                             <p className="text-xs text-muted-foreground">
                               {formatInr(score?.totalPrice ?? 0)}
                             </p>
                             {isSel && (
-                              <span className="mt-1 inline-block rounded bg-slate-700 px-1.5 py-0.5 text-[10px] font-medium uppercase text-white">
+                              <span className="mt-1 inline-block rounded bg-slate-700 px-1.5 py-0.5 text-[11px] font-medium uppercase text-white">
                                 Selected
                               </span>
                             )}
@@ -494,7 +494,7 @@ export function RfqComparePage() {
                               <p className="text-xs text-muted-foreground">{productSub}</p>
                             )}
                           </TableCell>
-                          <TableCell>
+                          <TableCell className="whitespace-nowrap tabular-nums">
                             {required} {rfqItem.uom}
                           </TableCell>
                           {bids.map((quote) => {
@@ -513,17 +513,18 @@ export function RfqComparePage() {
                                   type="number"
                                   min={0}
                                   max={Math.max(quotedQty, required)}
+                                  aria-label={`Quantity of ${productLabel} from ${quote.supplier?.supplierName ?? 'supplier'}`}
                                   className={cn('h-9 text-center', overQuoted && 'border-red-300 focus-visible:ring-red-500 dark:border-red-500/30')}
                                   value={val === 0 ? '' : val}
                                   onChange={(e) =>
                                     setAllocation(rfqItem.id, quote.id, e.target.value)
                                   }
                                 />
-                                <p className="mt-1 text-center text-[10px] text-muted-foreground">
+                                <p className="mt-1 text-center text-[11px] text-muted-foreground">
                                   Quoted: {quotedQty || 0}
                                 </p>
                                 {overQuoted ? (
-                                  <p className="mt-1 text-center text-[10px] font-medium text-red-600 dark:text-red-400">
+                                  <p className="mt-1 text-center text-[11px] font-medium text-red-600 dark:text-red-400">
                                     Exceeds quoted qty
                                   </p>
                                 ) : null}
@@ -545,7 +546,7 @@ export function RfqComparePage() {
                                 {rowTotal} / {required}
                               </span>
                               {over ? (
-                                <p className="text-[10px] font-medium text-red-600 dark:text-red-400">
+                                <p className="text-[11px] font-medium text-red-600 dark:text-red-400">
                                   Over-allocated: {rowTotal - required}
                                 </p>
                               ) : null}

@@ -145,7 +145,7 @@ function Allocations({ entry, canPost }: { entry: PaymentEntry; canPost: boolean
                 const undo = a.reversesAllocationId !== null;
                 return (
                   <tr key={a.id} className={cn('border-b border-border/60 last:border-0', (undo || a.reversed) && 'text-muted-foreground')}>
-                    <td className="px-3 py-1.5 font-mono text-xs">{a.documentNumber}</td>
+                    <td className="whitespace-nowrap px-3 py-1.5 font-mono text-xs">{a.documentNumber}</td>
                     <td className="px-3 py-1.5">
                       {formatDate(a.createdAt)}
                       {undo ? <span className="ml-2 text-xs">Unreconciled{a.reason ? `: ${a.reason}` : ''}</span> : null}

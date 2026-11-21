@@ -21,6 +21,12 @@ import { getApiErrorMessage } from '@/lib/api-error';
 /** An invoice's page (apps plan S11a) at /invoices/:id: details, ledger, receipts and emails, with its related documents. */
 
 
+/** A status as words in sentence case ('PARTIALLY_PAID' → 'Partially paid'). */
+const sentenceCase = (status: string) => {
+  const words = status.replace(/_/g, ' ').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
 /** What is still owed: total less paid and credited, never below nil. */
 export function openAmount(inv: Pick<InvoiceDetail, 'totalValue' | 'paidValue' | 'creditedValue'>): number {
   return Math.max(0, Math.round((num(inv.totalValue) - num(inv.paidValue) - num(inv.creditedValue)) * 100) / 100);
@@ -60,7 +66,7 @@ function Details({ inv }: { inv: InvoiceDetail }) {
     <div className="space-y-4">
       <Card>
         <CardContent className="pt-6">
-          <dl className="grid gap-4 sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <Field label="Customer">
               {inv.customer ? <Link to={`/customers?record=${inv.customerId}&app=accounting`} className="hover:underline">{inv.customer.customerName}</Link> : '—'}
             </Field>
@@ -100,7 +106,7 @@ function Details({ inv }: { inv: InvoiceDetail }) {
               <tbody>
                 {inv.items.map((it) => (
                   <tr key={it.id} className="border-b last:border-0">
-                    <td className="px-3 py-2">{it.lineNo}</td>
+                    <td className="px-3 py-2 tabular-nums">{it.lineNo}</td>
                     <td className="px-3 py-2">{it.description}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{num(it.quantity)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{money(it.unitPrice)}</td>
@@ -141,7 +147,7 @@ function ExportCard({ inv }: { inv: InvoiceDetail }) {
       </CardHeader>
       <CardContent>
         {!editing ? (
-          <dl className="grid gap-4 sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <Field label="Country of destination">{inv.exportCountry ? `${countryName(inv.exportCountry)} (${inv.exportCountry})` : '—'}</Field>
             <Field label="Port code">{inv.exportPortCode ?? '—'}</Field>
             <Field label="Shipping bill">{inv.shippingBillNumber ?? '—'}</Field>
@@ -202,8 +208,8 @@ function Payments({ inv }: { inv: InvoiceDetail }) {
             <tbody>
               {inv.payments.map((p) => (
                 <tr key={p.id} className="border-b last:border-0">
-                  <td className="px-3 py-2"><Link to={`/payments/${p.id}`} className="hover:underline">{p.receiptNumber}</Link></td>
-                  <td className="px-3 py-2">{day(p.receiptDate)}</td>
+                  <td className="whitespace-nowrap px-3 py-2"><Link to={`/payments/${p.id}`} className="hover:underline">{p.receiptNumber}</Link></td>
+                  <td className="whitespace-nowrap px-3 py-2">{day(p.receiptDate)}</td>
                   <td className="px-3 py-2">{p.method ?? '—'}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{money(p.amount)}</td>
                 </tr>
@@ -231,7 +237,7 @@ export function InvoiceDetailPage() {
           description={`${isDebit ? 'Debit note' : 'Invoice'} for ${inv.customer?.customerName ?? 'a customer'}`}
           badges={
             <>
-              <Badge variant="outline">{inv.status.replace(/_/g, ' ').toLowerCase()}</Badge>
+              <Badge variant="outline">{sentenceCase(inv.status)}</Badge>
               {isDebit ? <Badge variant="warning">Debit note</Badge> : null}
               {inv.invoiceType && inv.invoiceType !== 'REGULAR' ? <Badge variant="outline">{invoiceTypeLabel(inv.invoiceType)}</Badge> : null}
             </>

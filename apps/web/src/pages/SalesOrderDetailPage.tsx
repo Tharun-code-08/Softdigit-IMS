@@ -315,9 +315,6 @@ export function SalesOrderDetailPage() {
                       Product
                     </TableHead>
                     <TableHead className="text-xs font-semibold uppercase tracking-wide">
-                      Description
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold uppercase tracking-wide">
                       Plant
                     </TableHead>
                     <TableHead className="text-xs font-semibold uppercase tracking-wide">
@@ -340,14 +337,14 @@ export function SalesOrderDetailPage() {
                 <TableBody>
                   {(order.items ?? []).length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
+                      <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
                         No line items
                       </TableCell>
                     </TableRow>
                   ) : (
                     (order.items ?? []).map((line) => (
                       <TableRow key={line.id}>
-                        <TableCell>
+                        <TableCell className="min-w-40">
                           <p className="font-medium text-foreground">
                             {line.product?.description ?? '—'}
                           </p>
@@ -355,21 +352,18 @@ export function SalesOrderDetailPage() {
                             {line.product?.productCode ?? '—'}
                           </p>
                         </TableCell>
-                        <TableCell className="text-sm text-foreground">
-                          {line.product?.description ?? '—'}
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">{plantName}</TableCell>
-                        <TableCell className="text-sm text-muted-foreground">—</TableCell>
+                        <TableCell className="text-muted-foreground">{plantName}</TableCell>
+                        <TableCell className="text-muted-foreground">—</TableCell>
                         <TableCell className="text-right tabular-nums">
                           {Number(line.quantity)}
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
                           {Number(line.shippedQty ?? 0)}
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">
+                        <TableCell className="whitespace-nowrap text-right tabular-nums">
                           {formatOrderAmount(line.unitPrice)}
                         </TableCell>
-                        <TableCell className="text-right font-medium tabular-nums text-foreground">
+                        <TableCell className="whitespace-nowrap text-right font-medium tabular-nums text-foreground">
                           {formatOrderAmount(line.lineValue)}
                         </TableCell>
                       </TableRow>

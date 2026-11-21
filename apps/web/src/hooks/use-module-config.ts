@@ -48,6 +48,8 @@ export function useModuleUsable(): (keyOrPath: string) => boolean {
 
 /** Core pages whose headers belong to many sub-sections; never relabelled. */
 const UNLABELLED = new Set(['settings', 'upgrade']);
+/** Pages gated by another module's key: they keep their own title, not that module's custom name. */
+const ALIAS_SEGMENTS = new Set(['credit-notes', 'pos', 'statements', 'stocktakes', 'store-closing']);
 
 /**
  * The organisation's own name for a module, when it set one, for the module whose
@@ -58,7 +60,8 @@ export function useCustomModuleLabel(): (path: string) => string | undefined {
   return useMemo(
     () => (path: string) => {
       const key = moduleKeyForPath(path);
-      if (!key || UNLABELLED.has(key) || path.replace(/\/+$/, '').split('/').length !== 2) return undefined;
+      const segments = path.replace(/\/+$/, '').split('/');
+      if (!key || UNLABELLED.has(key) || segments.length !== 2 || ALIAS_SEGMENTS.has(segments[1])) return undefined;
       return meConfig?.modules[key]?.config.label;
     },
     [meConfig],

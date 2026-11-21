@@ -44,12 +44,14 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Di
 .workspace-topbar { margin: 12px 20px 0; border-radius: 12px; border: 1px solid hsl(var(--border)); box-shadow: none; }
 .workspace-topbar > div { padding-inline: 16px; height: 62px; }
 .workspace-topbar h2 { font-size: 13px; font-weight: 500; }
-.workspace-topbar button[aria-label='Open jump menu'] { background: hsl(var(--muted)); border-color: transparent; font-weight: 400; border-radius: 8px; }
+.workspace-topbar button[data-shell-search] { background: hsl(var(--muted)); border-color: transparent; font-weight: 400; border-radius: 8px; }
 .workspace-shell main { padding: 22px 28px; }
 .workspace-page-header h1 { font-size: 27px; letter-spacing: -1px; line-height: 1.25; font-weight: 550; }
 .workspace-page-header p { margin-top: 7px; font-size: 13px; }
 .workspace-page-header nav { font-size: 11px; }
-.workspace-panel, .workspace-shell .surface-1, .workspace-shell .surface-2, .workspace-shell .surface-elevated, .workspace-shell .glass-panel { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 10px; box-shadow: 0 2px 3px rgb(25 45 60 / 2%); backdrop-filter: none; }
+/* Layered so a Card's own colour utilities (e.g. an amber warning card) still win. */
+@layer components { .workspace-panel { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 10px; box-shadow: 0 2px 3px rgb(25 45 60 / 2%); backdrop-filter: none; } }
+.workspace-shell .surface-1, .workspace-shell .surface-2, .workspace-shell .surface-elevated, .workspace-shell .glass-panel { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 10px; box-shadow: 0 2px 3px rgb(25 45 60 / 2%); backdrop-filter: none; }
 .workspace-shell .motion-card-lift:hover, .workspace-shell .motion-kpi-card:hover { transform: none; box-shadow: none; }
 .workspace-shell [class*='backdrop-blur'] { backdrop-filter: none; }
 .workspace-shell [class*='blur-2xl'], .workspace-shell [class*='blur-3xl'] { display: none; }

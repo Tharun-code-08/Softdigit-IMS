@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { formatDate } from '../accounting/format-date';
 
 /**
  * Compliance home cards (apps plan S7): e-way bills in force or expiring, this
@@ -21,6 +22,7 @@ type Gstr1 = { period: { from: string; to: string }; summary: { section: string;
 type Gstr3b = { period: { from: string; to: string }; outward: { taxable: Amounts; zeroRated?: Amounts }; itc: { net: Amounts } };
 
 const body = <T,>(res: { data: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const headerLink = 'inline-flex min-h-6 items-center text-sm text-primary underline-offset-4 hover:underline';
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const money = (n: number) => inr.format(n);
 const taxOf = (a: { igst: string; cgst: string; sgst: string; cess: string }) => Number(a.igst) + Number(a.cgst) + Number(a.sgst) + Number(a.cess);
@@ -38,7 +40,8 @@ function when(iso: string | null) {
 
 function Stat({ label, value, testId, warn }: { label: string; value: string | number; testId: string; warn?: boolean }) {
   return (
-    <div className="rounded-lg border border-border p-3" data-testid={testId}>
+    // Values sit on one line across a row even when a label wraps.
+    <div className="flex flex-col justify-between gap-1 rounded-lg border border-border p-3" data-testid={testId}>
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className={`text-lg font-semibold tabular-nums ${warn ? 'text-amber-700 dark:text-amber-300' : ''}`}>{value}</p>
     </div>
@@ -67,7 +70,7 @@ export function ComplianceSummaryCards() {
         <Card data-testid="eway-summary">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-base">E-way bills</CardTitle>
-            <Link to="/eway-bills" className="text-sm text-primary underline-offset-4 hover:underline">All e-way bills</Link>
+            <Link to="/eway-bills" className={headerLink}>All e-way bills</Link>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="grid grid-cols-3 gap-2">
@@ -95,7 +98,7 @@ export function ComplianceSummaryCards() {
         <Card data-testid="gst-this-month">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-base">GST this month</CardTitle>
-            <Link to="/accounting/gst/registers" className="text-sm text-primary underline-offset-4 hover:underline">Registers and returns</Link>
+            <Link to="/accounting/gst/registers" className={headerLink}>Registers and returns</Link>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             {gstr1.isError || gstr3b.isError ? <p role="alert" className="text-destructive">Could not load this month's returns.</p> : null}
@@ -103,7 +106,9 @@ export function ComplianceSummaryCards() {
               gstr1.isError || gstr3b.isError ? null : <p className="text-muted-foreground">Loading…</p>
             ) : (
               <>
-                <p className="text-xs text-muted-foreground">So far this month ({gstr1.data!.period.from} to {gstr1.data!.period.to})</p>
+                <p className="text-xs text-muted-foreground">
+                  So far this month ({formatDate(gstr1.data!.period.from)} to {formatDate(gstr1.data!.period.to)})
+                </p>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <Stat testId="gstr1-documents" label="GSTR-1 documents" value={one.documents} />
                   <Stat testId="gstr1-tax" label="GSTR-1 tax" value={money(one.tax)} />
@@ -125,7 +130,7 @@ export function ComplianceSummaryCards() {
         <Card data-testid="einvoice-summary">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-base">E-invoices</CardTitle>
-            <Link to="/accounting/gst/einvoicing" className="text-sm text-primary underline-offset-4 hover:underline">E-invoicing</Link>
+            <Link to="/accounting/gst/einvoicing" className={headerLink}>E-invoicing</Link>
           </CardHeader>
           <CardContent className="grid grid-cols-2 gap-2">
             <Stat testId="einvoice-pending" label="Waiting for an IRN" value={einv.pending} warn={einv.pending > 0} />

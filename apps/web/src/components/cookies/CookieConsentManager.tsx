@@ -64,7 +64,7 @@ function CookiePreferencesDialog() {
           {cookieRows.map((row) => (
             <div key={row.category} className="rounded-2xl border border-border bg-muted p-4">
               <div className="flex items-start justify-between gap-4">
-                <div className="space-y-1">
+                <div className="min-w-0 space-y-1">
                   <p className="text-sm font-semibold text-foreground">{row.category}</p>
                   <p className="text-sm text-muted-foreground">{row.description}</p>
                   <div className="flex flex-wrap gap-2 pt-1">
@@ -79,11 +79,11 @@ function CookiePreferencesDialog() {
                   </div>
                 </div>
                 {row.category === 'Essential' ? (
-                  <div className="rounded-full border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                  <div className="shrink-0 whitespace-nowrap rounded-full border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
                     Always on
                   </div>
                 ) : (
-                  <div className="flex items-center gap-3">
+                  <div className="flex shrink-0 items-center gap-3">
                     <span className="text-sm font-medium text-foreground">
                       {row.enabled ? 'Enabled' : 'Disabled'}
                     </span>
@@ -143,27 +143,31 @@ export function CookieConsentManager() {
   return (
     <>
       {!preferences.decided ? (
-        <div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 px-4 sm:px-6">
-          <div className="pointer-events-auto mx-auto max-w-4xl overflow-hidden rounded-4xl border border-white/10 bg-[#101010] text-white shadow-[0_28px_80px_rgba(2,6,23,0.45)]">
-            <div className="grid gap-6 p-6 md:grid-cols-[minmax(0,1fr)_240px] md:p-8">
-              <div className="space-y-5">
+        <div
+          role="region"
+          aria-labelledby="cookie-notice-title"
+          className="pointer-events-none fixed inset-x-0 bottom-3 z-50 px-3 sm:bottom-4 sm:px-6"
+        >
+          <div className="pointer-events-auto mx-auto max-h-[calc(100dvh-1.5rem)] max-w-4xl overflow-y-auto rounded-3xl border border-white/10 bg-[#101010] text-white shadow-[0_28px_80px_rgba(2,6,23,0.45)] md:rounded-4xl">
+            <div className="grid gap-6 p-5 md:grid-cols-[minmax(0,1fr)_240px] md:p-8">
+              <div className="space-y-4 md:space-y-5">
                 <div className="space-y-2">
                   <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">
                     Cookie notice
                   </p>
-                  <h2 className="max-w-xl text-3xl font-semibold leading-tight text-white">
+                  <h2 id="cookie-notice-title" className="max-w-xl text-lg font-semibold leading-tight text-white sm:text-2xl md:text-3xl">
                     Before you dig in, a quick heads up.
                   </h2>
-                  <p className="max-w-2xl text-sm leading-7 text-slate-300">
+                  <p className="max-w-2xl text-sm leading-6 text-slate-300 md:leading-7">
                     We use essential cookies to keep your session secure. You can separately opt in
                     to functional cookies for convenience and analytics cookies for site usage
                     measurement.
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-3">
+                <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3">
                   <Button
                     type="button"
-                    className="rounded-xl bg-white text-slate-950 hover:bg-slate-200 dark:bg-card dark:text-foreground"
+                    className="rounded-xl bg-white text-slate-950 hover:bg-slate-200"
                     disabled={acceptingAll || acceptingNecessary}
                     onClick={async () => {
                       setAcceptingAll(true);
@@ -181,15 +185,6 @@ export function CookieConsentManager() {
                     variant="outline"
                     className="rounded-xl border-slate-700 bg-transparent text-white hover:bg-slate-900"
                     disabled={acceptingAll || acceptingNecessary}
-                    onClick={() => setPreferencesOpen(true)}
-                  >
-                    Customise
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="rounded-xl border-slate-700 bg-transparent text-white hover:bg-slate-900"
-                    disabled={acceptingAll || acceptingNecessary}
                     onClick={async () => {
                       setAcceptingNecessary(true);
                       try {
@@ -200,6 +195,15 @@ export function CookieConsentManager() {
                     }}
                   >
                     {acceptingNecessary ? 'Saving...' : 'Necessary only'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="col-span-2 rounded-xl border-slate-700 bg-transparent text-white hover:bg-slate-900"
+                    disabled={acceptingAll || acceptingNecessary}
+                    onClick={() => setPreferencesOpen(true)}
+                  >
+                    Customise
                   </Button>
                 </div>
               </div>

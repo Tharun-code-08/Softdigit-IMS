@@ -198,7 +198,7 @@ function CustomerFormFields({
     <div className="space-y-4">
       {showPlantSelect && !shopLocked && shops.length > 0 ? (
         <div className="space-y-2">
-          <Label>Plant *</Label>
+          <Label htmlFor="customer-plant">Plant *</Label>
           <Select
             value={form.shopId || resolvedShopId}
             onValueChange={(v) => {
@@ -206,7 +206,7 @@ function CustomerFormFields({
               syncPreferredOrgId(v, functionalCookiesEnabled);
             }}
           >
-            <SelectTrigger>
+            <SelectTrigger id="customer-plant">
               <SelectValue placeholder="Select plant" />
             </SelectTrigger>
             <SelectContent>
@@ -220,8 +220,10 @@ function CustomerFormFields({
         </div>
       ) : null}
       <div className="space-y-2">
-        <Label>Name *</Label>
+        <Label htmlFor="customer-name">Name *</Label>
         <Input
+          id="customer-name"
+          required
           value={form.customerName}
           onChange={(e) => setForm((p) => ({ ...p, customerName: e.target.value }))}
           aria-invalid={Boolean(fieldErrors.customerName)}
@@ -229,8 +231,9 @@ function CustomerFormFields({
         />
       </div>
       <div className="space-y-2">
-        <Label>Email</Label>
+        <Label htmlFor="customer-email">Email</Label>
         <Input
+          id="customer-email"
           type="email"
           value={form.email}
           onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
@@ -239,16 +242,19 @@ function CustomerFormFields({
         />
       </div>
       <div className="space-y-2">
-        <Label>Phone</Label>
+        <Label htmlFor="customer-phone">Phone</Label>
         <Input
+          id="customer-phone"
+          type="tel"
           value={form.phone}
           onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
         />
       </div>
       <div className="grid gap-3 md:grid-cols-2">
         <div className="space-y-2">
-          <Label>GSTIN</Label>
+          <Label htmlFor="customer-gstin">GSTIN</Label>
           <Input
+            id="customer-gstin"
             value={form.taxId}
             onChange={(e) => setForm((p) => ({ ...p, taxId: e.target.value }))}
             placeholder="15-character GSTIN"
@@ -269,8 +275,9 @@ function CustomerFormFields({
           />
         </div>
         <div className="space-y-2">
-          <Label>PAN</Label>
+          <Label htmlFor="customer-pan">PAN</Label>
           <Input
+            id="customer-pan"
             value={form.pan}
             onChange={(e) => setForm((p) => ({ ...p, pan: e.target.value }))}
             placeholder="10-character PAN"
@@ -278,8 +285,9 @@ function CustomerFormFields({
         </div>
       </div>
       <div className="space-y-2">
-        <Label>Street / address line</Label>
+        <Label htmlFor="customer-street">Street / address line</Label>
         <Input
+          id="customer-street"
           value={form.street}
           onChange={(e) => setForm((p) => ({ ...p, street: e.target.value }))}
           placeholder="Building, street, locality"
@@ -287,8 +295,10 @@ function CustomerFormFields({
       </div>
       <div className="grid gap-3 md:grid-cols-3">
         <div className="space-y-2">
-          <Label>ZIP / postal code</Label>
+          <Label htmlFor="customer-postal-code">ZIP / postal code</Label>
           <Input
+            id="customer-postal-code"
+            aria-describedby="customer-postal-code-help"
             value={form.postalCode}
             inputMode="numeric"
             maxLength={6}
@@ -296,7 +306,7 @@ function CustomerFormFields({
               setForm((p) => ({ ...p, postalCode: normalizePostalCodeInput(e.target.value) }))
             }
           />
-          <p className="text-xs text-muted-foreground">
+          <p id="customer-postal-code-help" className="text-xs text-muted-foreground">
             {postalLookup.isFetching
               ? 'Fetching city from postal code...'
               : postalLookup.data
@@ -307,8 +317,9 @@ function CustomerFormFields({
           </p>
         </div>
         <div className="space-y-2">
-          <Label>City</Label>
+          <Label htmlFor="customer-city">City</Label>
           <Input
+            id="customer-city"
             value={form.city}
             onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))}
           />
@@ -626,18 +637,18 @@ function CustomersListView() {
               isSearching={isSearchPending}
               showNoResults={!isLoading && !isSearchPending && search.trim().length > 0 && filtered.length === 0}
               noResultsMessage="No customers match your search."
-              className="max-w-md"
+              className="w-full sm:max-w-md"
             />
             <CustomFieldFilters fields={customFieldFilters.fields} values={customFieldFilters.values} onChange={customFieldFilters.change} />
             <Select
               value={statusFilter}
               onValueChange={(v) => setStatusFilter(v as StatusFilter)}
             >
-              <SelectTrigger className="h-9 w-full sm:w-[160px]">
+              <SelectTrigger className="h-9 w-full sm:w-[160px]" aria-label="Filter by status">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All</SelectItem>
+                <SelectItem value="all">All statuses</SelectItem>
                 <SelectItem value="active">Active</SelectItem>
                 <SelectItem value="inactive">Inactive</SelectItem>
               </SelectContent>
@@ -714,19 +725,19 @@ function CustomersListView() {
                           >
                             {customerInitials(c.customerName)}
                           </span>
-                          <span className="font-medium text-foreground">{c.customerName}</span>
+                          <span className="min-w-32 font-medium text-foreground">{c.customerName}</span>
                         </div>
                       </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{c.customerCode}</TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
+                      <TableCell className="whitespace-nowrap text-muted-foreground">{c.customerCode}</TableCell>
+                      <TableCell className="text-muted-foreground">
                         {c.city || c.state || '—'}
                       </TableCell>
-                      <TableCell className="max-w-[180px] truncate text-sm text-muted-foreground">
+                      <TableCell className="max-w-[180px] truncate text-muted-foreground" title={c.email || undefined}>
                         {c.email || '—'}
                       </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{c.phone || '—'}</TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{c.taxId || '—'}</TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{c.pan || '—'}</TableCell>
+                      <TableCell className="whitespace-nowrap text-muted-foreground">{c.phone || '—'}</TableCell>
+                      <TableCell className="whitespace-nowrap text-muted-foreground">{c.taxId || '—'}</TableCell>
+                      <TableCell className="whitespace-nowrap text-muted-foreground">{c.pan || '—'}</TableCell>
                       <TableCell>
                         <span
                           className={cn(
@@ -746,6 +757,7 @@ function CustomersListView() {
                             size="sm"
                             variant="ghost"
                             title="View"
+                            aria-label={`View ${c.customerName}`}
                             onClick={() => setViewing(c)}
                           >
                             <Eye className="h-4 w-4" />
@@ -754,6 +766,7 @@ function CustomersListView() {
                             size="sm"
                             variant="ghost"
                             title="Edit"
+                            aria-label={`Edit ${c.customerName}`}
                             onClick={() => openEdit(c)}
                           >
                             <Pencil className="h-4 w-4" />
@@ -764,6 +777,7 @@ function CustomersListView() {
                               variant="ghost"
                               className="text-destructive hover:bg-destructive/10"
                               title="Deactivate"
+                              aria-label={`Deactivate ${c.customerName}`}
                               onClick={() => setDeactivateTarget(c)}
                             >
                               <Trash2 className="h-4 w-4" />

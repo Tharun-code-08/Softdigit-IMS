@@ -24,6 +24,8 @@ import {
   YAxis,
 } from 'recharts';
 
+import { formatRegionalDate } from '@/lib/format-money';
+import { getRegionalFormat } from '@/lib/regional-format';
 import { AppLayout } from '@/components/AppLayout';
 import { ColumnFilter } from '@/components/shared/column-filter';
 import { PageHeader } from '@/components/shared/page-header';
@@ -62,6 +64,19 @@ import { buildWarehouseExpiryMap, useWarehouseInventory } from '@/hooks/use-ware
 import { downloadCsv, parseCsv, toCsv, type CsvColumn } from '@/lib/csv';
 import { isAdminUser, isShopOnlyUser, productListShopId } from '@/lib/shop-scope';
 import { useAuthStore } from '@/store/authStore';
+
+/** Alert types arrive as enum keys (LOW_STOCK); show them as words. */
+/** Expiry is a calendar date: format it in UTC so no time zone shifts the day. */
+function formatExpiryDate(value: string | null | undefined): string {
+  const datePart = value ? String(value).split('T')[0] : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return value || '—';
+  return formatRegionalDate(`${datePart}T00:00:00Z`, { locale: getRegionalFormat().locale, timeZone: 'UTC', dateStyle: 'medium' });
+}
+
+function formatAlertType(value: string): string {
+  const words = String(value ?? '').toLowerCase().replaceAll('_', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 const CATEGORY_COLORS = [
   '#3b82f6',
@@ -420,11 +435,15 @@ export function WarehousePage() {
   );
 
   const topByStock = useMemo(() => {
-    return [...scopeFilteredRows]
-      .filter((row) => row.currentStock > 0)
-      .sort((a, b) => b.currentStock - a.currentStock)
-      .slice(0, 8)
-      .map((row) => ({ name: row.productName, stock: row.currentStock }));
+    // One bar per product: the same product held at several plants or locations is summed.
+    const byProduct = new Map<string, { name: string; stock: number }>();
+    for (const row of scopeFilteredRows) {
+      if (row.currentStock <= 0) continue;
+      const entry = byProduct.get(row.sku) ?? { name: row.productName, stock: 0 };
+      entry.stock += row.currentStock;
+      byProduct.set(row.sku, entry);
+    }
+    return [...byProduct.values()].sort((a, b) => b.stock - a.stock).slice(0, 8);
   }, [scopeFilteredRows]);
 
   const categoryData = dashboard?.categoryBreakdown ?? [];
@@ -554,7 +573,11 @@ export function WarehousePage() {
                           ))}
                         </Pie>
                         <Tooltip />
-                        <Legend />
+                        <Legend
+                          formatter={(value: string) => (
+                            <span className="text-xs text-foreground">{value}</span>
+                          )}
+                        />
                       </PieChart>
                     </ResponsiveContainer>
                   )}
@@ -574,15 +597,16 @@ export function WarehousePage() {
                     </p>
                   ) : (
                     <ResponsiveContainer width="100%" height={260}>
-                      <BarChart data={topByStock} layout="vertical" margin={{ left: 20 }}>
+                      <BarChart data={topByStock} layout="vertical" margin={{ left: 8 }}>
                         <CartesianGrid strokeDasharray="3 3" />
                         <XAxis type="number" fontSize={11} />
                         <YAxis
                           type="category"
                           dataKey="name"
                           fontSize={11}
-                          width={110}
-                          tickFormatter={(v: string) => (v.length > 16 ? `${v.slice(0, 16)}…` : v)}
+                          width={136}
+                          interval={0}
+                          tickFormatter={(v: string) => (v.length > 14 ? `${v.slice(0, 13)}…` : v)}
                         />
                         <Tooltip />
                         <Bar dataKey="stock" fill="#3b82f6" radius={[0, 4, 4, 0]} />
@@ -596,7 +620,7 @@ export function WarehousePage() {
             {dashboard && dashboard.lowStockCount > 0 && (
               <div className="flex flex-col gap-2 rounded-md border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-amber-900 sm:flex-row sm:items-center sm:justify-between dark:text-amber-300">
                 <div className="flex items-start gap-3">
-                  <AlertTriangle className="mt-0.5 h-5 w-5" />
+                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
                   <div>
                     <p className="font-semibold">Low Stock Alert</p>
                     <p className="text-sm">
@@ -657,12 +681,14 @@ export function WarehousePage() {
               <TableBody>
                 {alerts.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5}>No alerts.</TableCell>
+                    <TableCell colSpan={5} className="py-6 text-center text-sm text-muted-foreground">
+                      No alerts. Run Automation Checks to scan for low stock and other issues.
+                    </TableCell>
                   </TableRow>
                 ) : (
                   alerts.map((a) => (
                     <TableRow key={a.id}>
-                      <TableCell>{a.alertType}</TableCell>
+                      <TableCell className="whitespace-nowrap">{formatAlertType(a.alertType)}</TableCell>
                       <TableCell>{a.title}</TableCell>
                       <TableCell>{a.message}</TableCell>
                       <TableCell>{a.isRead ? 'Read' : 'Unread'}</TableCell>
@@ -749,6 +775,7 @@ function StockTableSection({
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
           <Input
+            aria-label="Search by product name or SKU"
             value={search}
             onChange={(e) => onSearch(e.target.value)}
             placeholder="Search by product name or SKU..."
@@ -828,19 +855,21 @@ function StockTableSection({
                   : undefined;
                 return (
                   <TableRow key={row.key}>
-                    <TableCell className="font-medium text-primary">{row.sku}</TableCell>
-                    <TableCell>{row.productName}</TableCell>
+                    <TableCell className="whitespace-nowrap font-medium text-primary">{row.sku}</TableCell>
+                    <TableCell className="min-w-[160px]">{row.productName}</TableCell>
                     <TableCell>{row.plant}</TableCell>
-                    <TableCell>{row.location}</TableCell>
-                    <TableCell className="text-sm">{batch ?? '—'}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      {expiry ?? '—'}
+                    <TableCell>
+                      {row.location === 'DEFAULT' ? <span className="text-muted-foreground">Unassigned</span> : row.location}
+                    </TableCell>
+                    <TableCell>{batch ?? '—'}</TableCell>
+                    <TableCell className="whitespace-nowrap text-muted-foreground">
+                      {formatExpiryDate(expiry)}
                     </TableCell>
                     <TableCell className="text-right">
                       <Badge variant={stock.variant}>{stock.label}</Badge>
                     </TableCell>
                     <TableCell
-                      className={`text-right ${belowMin ? 'text-amber-600 dark:text-amber-400 font-medium' : ''}`}
+                      className={`text-right ${belowMin ? 'text-amber-700 dark:text-amber-400 font-medium' : ''}`}
                     >
                       {row.minStock || '—'}
                     </TableCell>
@@ -991,9 +1020,9 @@ function UploadInventoryDialog({
 
           <label
             htmlFor="inventory-csv-file"
-            className="flex h-32 cursor-pointer flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border text-sm text-muted-foreground transition hover:border-primary hover:text-primary"
+            className="relative flex h-32 cursor-pointer flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border text-sm text-muted-foreground transition hover:border-primary hover:text-primary focus-within:border-primary focus-within:ring-2 focus-within:ring-ring"
           >
-            <Upload className="h-6 w-6" />
+            <Upload className="h-6 w-6" aria-hidden />
             <span>
               {file ? file.name : 'Click to select CSV file'}
             </span>
@@ -1002,7 +1031,7 @@ function UploadInventoryDialog({
               id="inventory-csv-file"
               type="file"
               accept=".csv,text/csv"
-              className="hidden"
+              className="sr-only"
               onChange={(e) => onFileSelected(e.target.files?.[0] ?? null)}
             />
           </label>

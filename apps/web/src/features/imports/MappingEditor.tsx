@@ -62,7 +62,7 @@ export function MappingEditor({ job, onSaved }: { job: ImportDetail; onSaved: ()
   return (
     <form onSubmit={submit} className="space-y-4">
       {problems.length > 0 && <FormErrorBanner message={problems.map((p) => p.message).join(' · ')} />}
-      <div className="overflow-x-auto rounded-lg border">
+      <div className="relative overflow-x-auto rounded-lg border">
         <table className="w-full text-sm">
           <thead className="bg-muted/50 text-left">
             <tr>

@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { PageHeader } from '@/components/shared/page-header';
+import { SettingsSectionHeader } from '@/components/settings/SettingsSectionHeader';
 import { useShops } from '@/hooks/use-shops';
 import {
   useEmailNotifications,
@@ -230,12 +230,12 @@ export function EmailNotificationsSection() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
+      <SettingsSectionHeader
         title="Email Notifications"
         description="Configure sender preferences, editable templates, payment reminders, and internal alert emails."
       >
         <Select value={scopeShopId} onValueChange={onScopeChange}>
-          <SelectTrigger className="w-[220px]">
+          <SelectTrigger className="w-full sm:w-[220px]" aria-label="Settings scope">
             <SelectValue placeholder="Scope" />
           </SelectTrigger>
           <SelectContent>
@@ -251,7 +251,7 @@ export function EmailNotificationsSection() {
           <Save className="mr-2 h-4 w-4" />
           Save
         </Button>
-      </PageHeader>
+      </SettingsSectionHeader>
 
       {draft.isOverride ? (
         <div className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-950 dark:text-amber-300">
@@ -262,7 +262,7 @@ export function EmailNotificationsSection() {
         </div>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
         <Card className="h-fit">
           <CardHeader className="pb-3">
             <CardTitle className="text-base">Sections</CardTitle>

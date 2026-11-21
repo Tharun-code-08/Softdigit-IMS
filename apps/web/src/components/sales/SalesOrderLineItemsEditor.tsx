@@ -80,15 +80,17 @@ function GstPercentSelect({
   onChange,
   presets,
   compact,
+  label,
 }: {
   value: string;
   onChange: (value: string) => void;
   presets: readonly number[];
   compact?: boolean;
+  label: string;
 }) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger className={compact ? 'h-8 w-18 text-xs' : 'h-8 w-20 text-xs'}>
+      <SelectTrigger aria-label={label} className={compact ? 'h-8 w-18 text-xs' : 'h-8 w-20 text-xs'}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -247,7 +249,9 @@ export function SalesOrderLineItemsEditor({
               )}
               <TableHead className="text-xs text-right">Tax</TableHead>
               <TableHead className="text-xs text-right">Total</TableHead>
-              <TableHead className="w-10" />
+              <TableHead className="w-10">
+                <span className="sr-only">Remove</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -282,7 +286,7 @@ export function SalesOrderLineItemsEditor({
                         );
                       }}
                     >
-                      <SelectTrigger className="h-8 text-xs">
+                      <SelectTrigger aria-label={`Line ${index + 1} product`} className="h-8 text-xs">
                         <SelectValue placeholder="Product" />
                       </SelectTrigger>
                       <SelectContent className={selectContentClass}>
@@ -302,7 +306,9 @@ export function SalesOrderLineItemsEditor({
                   </TableCell>
                   <TableCell>
                     <Input
+                      aria-label={`Line ${index + 1} quantity`}
                       type="number"
+                      inputMode="decimal"
                       min="0.0001"
                       className="h-8 w-20 text-xs"
                       value={line.quantity}
@@ -312,11 +318,13 @@ export function SalesOrderLineItemsEditor({
                     />
                   </TableCell>
                   <TableCell>
-                    <Input className="h-8 w-16 text-xs" value={line.uom} readOnly />
+                    <Input aria-label={`Line ${index + 1} unit of measure`} className="h-8 w-16 text-xs" value={line.uom} readOnly />
                   </TableCell>
                   <TableCell>
                     <Input
+                      aria-label={`Line ${index + 1} rate`}
                       type="number"
+                      inputMode="decimal"
                       min="0"
                       className="h-8 w-24 text-xs"
                       value={line.unitPrice}
@@ -332,6 +340,7 @@ export function SalesOrderLineItemsEditor({
                     <TableCell>
                       <GstPercentSelect
                         compact={compact}
+                        label={`Line ${index + 1} IGST %`}
                         presets={GST_FULL_PRESETS}
                         value={line.igstPercent}
                         onChange={(v) => onChange(updateLine(items, index, { igstPercent: v }))}
@@ -342,6 +351,7 @@ export function SalesOrderLineItemsEditor({
                       <TableCell>
                         <GstPercentSelect
                           compact={compact}
+                          label={`Line ${index + 1} CGST %`}
                           presets={GST_HALF_PRESETS}
                           value={line.cgstPercent}
                           onChange={(v) => onChange(updateLine(items, index, { cgstPercent: v }))}
@@ -350,6 +360,7 @@ export function SalesOrderLineItemsEditor({
                       <TableCell>
                         <GstPercentSelect
                           compact={compact}
+                          label={`Line ${index + 1} SGST %`}
                           presets={GST_HALF_PRESETS}
                           value={line.sgstPercent}
                           onChange={(v) => onChange(updateLine(items, index, { sgstPercent: v }))}
@@ -369,7 +380,8 @@ export function SalesOrderLineItemsEditor({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="h-8 w-8 text-red-600 dark:text-red-400"
+                        aria-label={`Remove line ${index + 1}`}
+                        className="h-8 w-8 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10"
                         onClick={() => onChange(items.filter((_, i) => i !== index))}
                       >
                         <Trash2 className="h-4 w-4" />

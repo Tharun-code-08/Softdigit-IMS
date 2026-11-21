@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useEffect } from 'react';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -12,7 +13,9 @@ vi.mock('@/api/client', () => ({ api: { post: vi.fn() } }));
 vi.mock('@/lib/session', () => ({ initializeSessionFromAuthResponse: vi.fn() }));
 // Google is the primary way in; its own behaviour is covered in GoogleSignIn.test.tsx.
 const { googleProps } = vi.hoisted(() => ({ googleProps: vi.fn() }));
-vi.mock('@/components/auth/GoogleSignIn', () => ({ GoogleSignIn: (props: Record<string, unknown>) => { googleProps(props); return <div>Google sign-in</div>; } }));
+// The mock reports Google as configured, so the email and password form stays one click away.
+vi.mock('@/components/auth/GoogleSignIn', () => ({ GoogleSignIn: (props: Record<string, unknown>) => { googleProps(props); const report = props.onAvailability as ((available: boolean) => void) | undefined; // eslint-disable-next-line react-hooks/exhaustive-deps -- report once on mount, like the real component
+  useEffect(() => { report?.(true); }, []); return <div>Google sign-in</div>; } }));
 afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
@@ -45,6 +48,13 @@ describe('enterprise login integration', () => {
     expect(googleProps).toHaveBeenCalledWith(expect.objectContaining({ mode:'signup', start:{ purpose:'signup', plan:'plus', billing:'yearly' } }));
     expect(screen.queryByRole('button', { name:'Use email and password instead' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+  });
+  it('opens the email and password form straight away when Google is not configured', async () => {
+    setup();
+    const { onAvailability } = googleProps.mock.calls[0][0] as { onAvailability: (available: boolean) => void };
+    await waitFor(() => onAvailability(false));
+    expect(await screen.findByLabelText('Email')).toBeInTheDocument();
+    expect(screen.getByText('Sign in with your email and password.')).toBeInTheDocument();
   });
   it('a Google account with 2FA on continues with the authenticator step', async () => {
     setup();

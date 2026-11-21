@@ -56,7 +56,7 @@ export function ModesOfPaymentPage() {
                   <td className="px-4 py-2">{m.account ? `${m.account.code} ${m.account.name}` : '—'}</td>
                   <td className="px-4 py-2 text-right">
                     {canConfigure ? (
-                      <Button size="sm" variant="ghost" onClick={() => setEditing(m)}>
+                      <Button aria-label={`Edit ${m.name}`} size="sm" variant="ghost" onClick={() => setEditing(m)}>
                         Edit
                       </Button>
                     ) : null}

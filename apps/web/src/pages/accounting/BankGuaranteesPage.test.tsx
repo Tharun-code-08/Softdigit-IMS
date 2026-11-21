@@ -67,8 +67,8 @@ describe('BankGuaranteesPage', () => {
   it('sums guarantees given and received, shows where each stands, and filters', () => {
     render();
     const summary = screen.getByTestId('guarantee-summary');
-    expect(summary).toHaveTextContent('Given5,00,000.001 active guarantee · 1 expiring within 30 days · margin money 50,000.00');
-    expect(summary).toHaveTextContent('Received1,00,000.001 active guarantee · 1 expired, not yet released');
+    expect(summary).toHaveTextContent('Given₹5,00,0001 active guarantee · 1 expiring within 30 days · margin money 50,000.00');
+    expect(summary).toHaveTextContent('Received₹1,00,0001 active guarantee · 1 expired, not yet released');
     expect(screen.getByTestId('guarantee-g-hdfc')).toHaveTextContent('Expires in 20 days');
     expect(screen.getByTestId('guarantee-g-hdfc')).toHaveTextContent('Performance guarantee');
     expect(screen.getByTestId('guarantee-g-sbi')).toHaveTextContent('Expired; claims until 14 Dec 2026');

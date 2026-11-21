@@ -34,7 +34,7 @@ export function MarketingFaq() {
                     aria-expanded={isOpen}
                     aria-controls={panelId}
                     onClick={() => setOpenIndex(isOpen ? null : index)}
-                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-slate-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:px-5"
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-slate-50 dark:hover:bg-muted/60 focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:px-5"
                   >
                     <span className="text-sm font-semibold text-slate-900 dark:text-foreground">{item.q}</span>
                     <ChevronDown
@@ -53,7 +53,7 @@ export function MarketingFaq() {
                   hidden={!isOpen}
                   className="px-4 pb-4 sm:px-5"
                 >
-                  <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">{item.a}</p>
+                  <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400">{item.a}</p>
                 </div>
               </div>
             );

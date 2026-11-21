@@ -10,6 +10,8 @@ type SearchInputProps = {
   isSearching?: boolean;
   showNoResults?: boolean;
   noResultsMessage?: string;
+  /** Accessible name; defaults to the placeholder without its trailing ellipsis. */
+  ariaLabel?: string;
 };
 
 export function SearchInput({
@@ -20,7 +22,9 @@ export function SearchInput({
   isSearching = false,
   showNoResults = false,
   noResultsMessage = 'No results match your search.',
+  ariaLabel,
 }: SearchInputProps) {
+  const label = ariaLabel ?? placeholder.replace(/[.…]+$/, '').trim();
   return (
     <div className={cn('space-y-2', className)}>
       <div className="group relative">
@@ -43,6 +47,7 @@ export function SearchInput({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           className="pl-9 pr-9"
+          aria-label={label}
           aria-busy={isSearching}
         />
         {value ? (
@@ -57,7 +62,7 @@ export function SearchInput({
         ) : null}
       </div>
       {showNoResults ? (
-        <p className="motion-fade-up px-1 text-xs text-muted-foreground">{noResultsMessage}</p>
+        <p role="status" className="motion-fade-up px-1 text-xs text-muted-foreground">{noResultsMessage}</p>
       ) : null}
     </div>
   );

@@ -395,16 +395,16 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
 
   const draftForm = (onCancel: () => void) => (
     <div className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-2">
-          <Label>Goods Receipt</Label>
+          <Label htmlFor="return-goods-receipt">Goods Receipt</Label>
           <Select
             value={form.goodsReceiptId}
             onValueChange={(value) =>
               setForm((prev) => ({ ...prev, goodsReceiptId: value, items: [] }))
             }
           >
-            <SelectTrigger>
+            <SelectTrigger id="return-goods-receipt">
               <SelectValue placeholder="Select a posted goods receipt" />
             </SelectTrigger>
             <SelectContent>
@@ -417,8 +417,9 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
           </Select>
         </div>
         <div className="space-y-2">
-          <Label>Return Date</Label>
+          <Label htmlFor="return-date">Return Date</Label>
           <Input
+            id="return-date"
             type="date"
             value={form.returnDate}
             max={maxReturnDate}
@@ -428,8 +429,9 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
           />
         </div>
         <div className="space-y-2">
-          <Label>Supplier Ref</Label>
+          <Label htmlFor="return-supplier-ref">Supplier Ref</Label>
           <Input
+            id="return-supplier-ref"
             value={form.supplierRef}
             onChange={(event) =>
               setForm((prev) => ({ ...prev, supplierRef: event.target.value }))
@@ -438,8 +440,9 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
           />
         </div>
         <div className="space-y-2">
-          <Label>Internal CC Email</Label>
+          <Label htmlFor="return-cc-email">Internal CC Email</Label>
           <Input
+            id="return-cc-email"
             type="email"
             value={form.internalCcEmail}
             onChange={(event) =>
@@ -451,8 +454,9 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
       </div>
 
       <div className="space-y-2">
-        <Label>Remarks</Label>
+        <Label htmlFor="return-remarks">Remarks</Label>
         <Textarea
+          id="return-remarks"
           rows={2}
           value={form.remarks}
           onChange={(event) =>
@@ -463,6 +467,13 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
       </div>
 
       <div className="rounded-lg border">
+        {form.items.length === 0 ? (
+          <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+            {goodsReceiptQuery.isLoading
+              ? 'Loading goods receipt lines...'
+              : 'Select a posted goods receipt to start a return draft.'}
+          </p>
+        ) : (
         <Table>
           <TableHeader>
             <TableRow>
@@ -475,20 +486,13 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {form.items.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
-                  {goodsReceiptQuery.isLoading
-                    ? 'Loading goods receipt lines...'
-                    : 'Select a posted goods receipt to start a return draft.'}
-                </TableCell>
-              </TableRow>
-            ) : (
-              form.items.map((item, index) => (
+            {form.items.map((item, index) => (
                 <TableRow key={item.goodsReceiptItemId}>
                   <TableCell>
                     <input
                       type="checkbox"
+                      className="h-4 w-4 accent-primary"
+                      aria-label={`Return ${item.productCode || item.description || `line ${index + 1}`}`}
                       checked={item.enabled}
                       onChange={(event) =>
                         setForm((prev) => ({
@@ -506,7 +510,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                     <p className="font-medium">{item.productCode || 'Item'}</p>
                     <p className="text-xs text-muted-foreground">{item.description || '—'}</p>
                   </TableCell>
-                  <TableCell className="text-right">{item.grnQty}</TableCell>
+                  <TableCell className="text-right tabular-nums">{item.grnQty}</TableCell>
                   <TableCell>{item.uom}</TableCell>
                   <TableCell className="text-right">
                     <Input
@@ -514,6 +518,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                       min="0.001"
                       step="0.001"
                       value={item.returnQty}
+                      aria-label={`Return quantity for ${item.productCode || `line ${index + 1}`}`}
                       disabled={!item.enabled}
                       onChange={(event) =>
                         setForm((prev) => ({
@@ -546,7 +551,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                       }
                       disabled={!item.enabled}
                     >
-                      <SelectTrigger className="w-40">
+                      <SelectTrigger className="w-40" aria-label={`Reason for returning ${item.productCode || `line ${index + 1}`}`}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -559,10 +564,10 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                     </Select>
                   </TableCell>
                 </TableRow>
-              ))
-            )}
+              ))}
           </TableBody>
         </Table>
+        )}
       </div>
 
       <div className="flex justify-end gap-2">
@@ -651,29 +656,29 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                 {returns.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
-                      No return orders yet.
+                      No return orders yet. Use Create Return to send items from a posted goods receipt back to the supplier.
                     </TableCell>
                   </TableRow>
                 ) : (
                   returns.map((ret) => (
                     <TableRow key={ret.id}>
-                      <TableCell className="font-medium">{ret.returnNumber}</TableCell>
-                      <TableCell>{ret.goodsReceipt?.grNumber ?? '—'}</TableCell>
+                      <TableCell className="whitespace-nowrap font-medium">{ret.returnNumber}</TableCell>
+                      <TableCell className="whitespace-nowrap">{ret.goodsReceipt?.grNumber ?? '—'}</TableCell>
                       <TableCell>{ret.supplier?.supplierName ?? ret.supplierName}</TableCell>
                       <TableCell>
                         <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusTone(ret.status)}`}>
                           {formatReturnStatus(ret.status)}
                         </span>
                       </TableCell>
-                      <TableCell>{formatDate(ret.returnDate)}</TableCell>
-                      <TableCell className="text-right">{formatMoney(ret.totalValue)}</TableCell>
+                      <TableCell className="whitespace-nowrap">{formatDate(ret.returnDate)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{formatMoney(ret.totalValue)}</TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
-                          <Button variant="ghost" size="icon" onClick={() => setSelectedReturnId(ret.id)}>
+                          <Button variant="ghost" size="icon" aria-label={`View ${ret.returnNumber}`} onClick={() => setSelectedReturnId(ret.id)}>
                             <Eye className="h-4 w-4" />
                           </Button>
                           {ret.status === 'DRAFT' ? (
-                            <Button variant="ghost" size="icon" onClick={() => openEdit(ret)}>
+                            <Button variant="ghost" size="icon" aria-label={`Edit ${ret.returnNumber}`} onClick={() => openEdit(ret)}>
                               <Pencil className="h-4 w-4" />
                             </Button>
                           ) : null}
@@ -694,7 +699,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
             if (!open) setEditingReturn(null);
           }}
         >
-          <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-4xl">
+          <DialogContent className="max-h-[85vh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-4xl">
             <DialogHeader>
               <DialogTitle>Edit Return Draft</DialogTitle>
               <DialogDescription>
@@ -709,7 +714,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
         </Dialog>
 
         <Dialog open={!!selectedReturnId} onOpenChange={(open) => !open && setSelectedReturnId(null)}>
-          <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-5xl">
+          <DialogContent className="max-h-[85vh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-5xl">
             <DialogHeader>
               <DialogTitle>{detailReturn?.returnNumber ?? 'Return Order'}</DialogTitle>
               <DialogDescription>Review return lines, upload item photos, and track when stock will actually move.</DialogDescription>
@@ -785,9 +790,9 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                               {item.product?.description ?? item.goodsReceiptItem?.product?.description ?? '—'}
                             </p>
                           </TableCell>
-                          <TableCell className="text-right">{String(item.grnQuantity ?? item.goodsReceiptItem?.quantity ?? 0)}</TableCell>
-                          <TableCell className="text-right">{String(item.quantity)}</TableCell>
-                          <TableCell>{item.reasonCode ?? '—'}</TableCell>
+                          <TableCell className="text-right tabular-nums">{String(item.grnQuantity ?? item.goodsReceiptItem?.quantity ?? 0)}</TableCell>
+                          <TableCell className="text-right tabular-nums">{String(item.quantity)}</TableCell>
+                          <TableCell>{REASON_OPTIONS.find((reason) => reason.value === item.reasonCode)?.label ?? item.reasonCode ?? '—'}</TableCell>
                           <TableCell>
                             <div className="space-y-2">
                               <div className="flex flex-wrap gap-2">
@@ -801,7 +806,8 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                                     {detailReturn.status === 'DRAFT' ? (
                                       <button
                                         type="button"
-                                        className="absolute -right-2 -top-2 rounded-full bg-card p-1 shadow-sm"
+                                        className="absolute -right-2 -top-2 rounded-full border bg-card p-1.5 shadow-sm"
+                                        aria-label={`Remove ${image.originalFilename}`}
                                         onClick={() => onDeleteImage(detailReturn.id, image.id)}
                                       >
                                         <Trash2 className="h-3 w-3 text-rose-600 dark:text-rose-400" />
@@ -811,14 +817,14 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                                 ))}
                               </div>
                               {detailReturn.status === 'DRAFT' ? (
-                                <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-medium text-foreground">
+                                <label className="relative inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-medium text-foreground focus-within:ring-2 focus-within:ring-ring/40">
                                   <ImagePlus className="h-3.5 w-3.5" />
                                   {uploadingItemId === item.id ? 'Uploading...' : 'Attach images'}
                                   <input
                                     type="file"
                                     accept="image/png,image/jpeg,image/webp"
                                     multiple
-                                    className="hidden"
+                                    className="sr-only"
                                     onChange={(event) =>
                                       void onUploadImages(detailReturn.id, item.id, event.target.files)
                                     }

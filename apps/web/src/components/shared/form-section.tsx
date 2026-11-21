@@ -31,7 +31,7 @@ export function FormSection({
           <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
             {title}
           </h2>
-          {hint && <p className="mt-0.5 text-xs text-muted-foreground/80">{hint}</p>}
+          {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
         </div>
         {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
       </header>

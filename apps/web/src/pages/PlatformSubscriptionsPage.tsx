@@ -43,7 +43,7 @@ export function PlatformSubscriptionsPage() {
   if (isLoading) {
     return (
       <AppLayout active="Platform Admin">
-        <p className="text-sm text-muted-foreground">Loading platform dashboard...</p>
+        <p role="status" className="text-sm text-muted-foreground">Loading platform dashboard…</p>
       </AppLayout>
     );
   }
@@ -51,7 +51,7 @@ export function PlatformSubscriptionsPage() {
   if (isError || !data) {
     return (
       <AppLayout active="Platform Admin">
-        <div className="rounded-xl border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-4 py-3 text-sm text-red-800 dark:text-red-300">
+        <div role="alert" className="rounded-xl border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-4 py-3 text-sm text-red-800 dark:text-red-300">
           Platform admin access required. Set PLATFORM_ADMIN_EMAILS on the server and sign in with an
           allowlisted account.
         </div>
@@ -224,22 +224,23 @@ export function PlatformSubscriptionsPage() {
               <thead>
                 <tr className="border-b text-left text-muted-foreground">
                   <th className="pb-2 pr-4 font-medium">Template</th>
-                  <th className="pb-2 pr-4 font-medium">Sent</th>
-                  <th className="pb-2 pr-4 font-medium">Clicks</th>
-                  <th className="pb-2 font-medium">Opens</th>
+                  <th className="pb-2 pr-4 text-right font-medium">Sent</th>
+                  <th className="pb-2 pr-4 text-right font-medium">Clicks</th>
+                  <th className="pb-2 text-right font-medium">Opens</th>
                 </tr>
               </thead>
               <tbody>
                 {data.emailAnalytics.map((row) => (
-                  <tr key={row.templateId} className="border-b border-slate-50">
+                  <tr key={row.templateId} className="border-b border-border last:border-0">
                     <td className="py-2 pr-4 font-mono text-xs">{row.templateId}</td>
-                    <td className="py-2 pr-4">{row.sent}</td>
-                    <td className="py-2 pr-4">{row.clicks}</td>
-                    <td className="py-2">{row.opens}</td>
+                    <td className="py-2 pr-4 text-right tabular-nums">{row.sent}</td>
+                    <td className="py-2 pr-4 text-right tabular-nums">{row.clicks}</td>
+                    <td className="py-2 text-right tabular-nums">{row.opens}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            {data.emailAnalytics.length === 0 && <p className="pt-3 text-sm text-muted-foreground">No platform emails sent yet.</p>}
           </CardContent>
         </Card>
 

@@ -91,14 +91,14 @@ export function GoogleOnboardingPage() {
   return <AuthLayout headline={'A simpler start.\nA secure workspace.'} description="Continue with Google, pick a plan, and you are in. No long forms.">
     <div className="auth-form-heading">
       <span className="auth-eyebrow">GOOGLE SIGN-IN</span>
-      <h2>{snapshot?.next === 'link' ? 'Link your existing account' : snapshot?.next === 'signup-offer' ? 'No account yet' : 'Continue with Google'}</h2>
+      <h1>{snapshot?.next === 'link' ? 'Link your existing account' : snapshot?.next === 'signup-offer' ? 'No account yet' : 'Continue with Google'}</h1>
     </div>
     {snapshot?.user && <div className="my-5 flex items-center gap-3 rounded-lg border border-border p-3">
       {snapshot.user.picture ? <img src={snapshot.user.picture} alt="" referrerPolicy="no-referrer" className="h-10 w-10 rounded-full" /> : <ShieldCheck className="h-8 w-8 text-primary" />}
       <div className="min-w-0"><strong className="block text-sm">{snapshot.user.name}</strong><span className="block truncate text-xs text-muted-foreground">{snapshot.user.email} · Verified by Google</span></div>
     </div>}
     {busy && <p role="status" className="auth-notice">{busy}</p>}
-    {error && <div role="alert" className="my-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm"><p>{error}</p><div className="mt-2 flex gap-4"><Link className="underline" to="/signup">Create an account</Link><Link className="underline" to="/login">Sign in</Link></div></div>}
+    {error && <div role="alert" className="my-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm"><p>{error}</p><div className="mt-2 flex flex-wrap gap-4"><Link className="inline-flex min-h-6 items-center underline" to="/signup">Create an account</Link><Link className="inline-flex min-h-6 items-center underline" to="/login">Sign in</Link></div></div>}
     {snapshot?.next === 'link' && <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void action('Verifying your existing account…', async () => { await api.post('/auth/onboarding/link', { password }); setPassword(''); await handle(await finishGoogleSignIn()); }); }}>
       <p className="text-sm">An account already uses this email. Enter its password once to connect Google; after that you can sign in with either. Your current two-step verification still applies.</p>
       <div><Label htmlFor="existing-password">Existing account password</Label><Input id="existing-password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></div>

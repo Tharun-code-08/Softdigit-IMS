@@ -2,7 +2,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { COUNTRY_OPTIONS, INVOICE_TYPES, isExport, type GstInvoiceType } from '@/lib/gst-invoice-type';
 
-const selectClass = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm';
+const selectClass =
+  'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';
 
 export type GstTreatment = {
   invoiceType: GstInvoiceType;

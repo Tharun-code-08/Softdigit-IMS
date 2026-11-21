@@ -137,7 +137,7 @@ export function DocumentEmailHistoryPanel({
                 <li key={row.id} className="rounded-lg border border-border bg-muted/80 px-3 py-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-medium">{formatDateTime(row.sentAt ?? row.createdAt)}</span>
-                    <Badge variant="outline" className={cn('border text-[10px]', statusBadgeClass(row.status))}>
+                    <Badge variant="outline" className={cn('border text-[11px]', statusBadgeClass(row.status))}>
                       {statusLabel(row.status)}
                     </Badge>
                   </div>

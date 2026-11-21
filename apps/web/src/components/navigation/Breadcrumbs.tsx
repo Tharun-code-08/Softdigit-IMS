@@ -35,15 +35,15 @@ export function Breadcrumbs({ items, className }: BreadcrumbsProps) {
                   to={item.href}
                   className={cn(
                     labelClass,
-                    'transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2',
+                    'inline-block min-w-6 px-0.5 py-1 text-center transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2',
                   )}
                 >
                   {item.label}
                 </Link>
               ) : (
-                <span className={labelClass}>{item.label}</span>
+                <span className={labelClass} aria-current={isLast ? 'page' : undefined}>{item.label}</span>
               )}
-              {!isLast && <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />}
+              {!isLast && <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
             </li>
           );
         })}

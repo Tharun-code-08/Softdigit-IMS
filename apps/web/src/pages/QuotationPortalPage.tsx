@@ -179,20 +179,22 @@ export function QuotationPortalPage() {
 
       <main className="mx-auto max-w-3xl px-4 py-8 pb-16">
         {!token && (
-          <div className="rounded-2xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-6 text-amber-900 dark:text-amber-300">
-            Invalid link. Please open the quotation from the email we sent you.
+          <div role="alert" className="rounded-2xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-6 text-amber-900 dark:text-amber-300">
+            <h1 className="text-base font-semibold">Invalid link</h1>
+            <p className="mt-1 text-sm">Please open the quotation from the email we sent you.</p>
           </div>
         )}
 
         {token && loading && (
-          <div className="rounded-2xl border border-border bg-card p-8 text-center text-muted-foreground shadow-xs">
+          <div role="status" className="rounded-2xl border border-border bg-card p-8 text-center text-muted-foreground shadow-xs">
             Loading quotation…
           </div>
         )}
 
         {token && !loading && !quote && (
-          <div className="rounded-2xl border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 p-6 text-red-800 dark:text-red-300">
-            This quotation link is invalid or has expired.
+          <div role="alert" className="rounded-2xl border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 p-6 text-red-800 dark:text-red-300">
+            <h1 className="text-base font-semibold">Link unavailable</h1>
+            <p className="mt-1 text-sm">This quotation link is invalid or has expired. Ask the sender to email you a new one.</p>
           </div>
         )}
 
@@ -290,7 +292,7 @@ export function QuotationPortalPage() {
             {quote.canRespond && (
               <div className="flex flex-col gap-3 sm:flex-row">
                 <Button
-                  className="flex-1 bg-emerald-600 hover:bg-emerald-700"
+                  className="flex-1 bg-emerald-700 text-white hover:bg-emerald-800"
                   disabled={acting}
                   onClick={handleAccept}
                 >
@@ -332,6 +334,7 @@ export function QuotationPortalPage() {
               <Input
                 id="requested-total"
                 type="number"
+                inputMode="decimal"
                 min={0}
                 step="0.01"
                 placeholder="Enter amount lower than quoted total"

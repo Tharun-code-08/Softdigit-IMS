@@ -107,12 +107,12 @@ describe('InvoiceDiscountingPage', () => {
     expect(within(live).getByTestId('discounting-coverage')).toHaveTextContent('Since pledging, the customers have paid 1,50,000.00 and still owe 1,00,000.00, 40,000.00 of it past due.');
     expect(live).toHaveTextContent('INV-00032Kaveri Mills10 Nov 20261,00,000.001,00,000.00');
     expect(within(live).getByRole('button', { name: 'Repaid' })).toBeInTheDocument();
-    expect(within(live).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(within(live).queryByRole('button', { name: /^Edit/ })).not.toBeInTheDocument();
 
     const draft = screen.getByTestId('discounting-INVD-00002');
     fireEvent.click(within(draft).getByRole('button', { name: 'Advance received' }));
     expect(mutates.disburse).toHaveBeenCalledWith('d-2', expect.anything());
-    fireEvent.click(within(draft).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(draft).getByRole('button', { name: /^Delete/ }));
     expect(mutates.remove).toHaveBeenCalledWith('d-2', expect.anything());
 
     const settled = screen.getByTestId('discounting-INVD-00003');
@@ -140,7 +140,7 @@ describe('InvoiceDiscountingPage', () => {
   it('cancels a disbursed discounting only with a reason', () => {
     render();
     const live = screen.getByTestId('discounting-INVD-00001');
-    fireEvent.click(within(live).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(live).getByRole('button', { name: /^Cancel/ }));
     const form = within(live).getByTestId('cancel-form');
     const confirm = within(form).getByRole('button', { name: 'Cancel and reverse the advance' });
     expect(confirm).toBeDisabled();
@@ -197,7 +197,7 @@ describe('InvoiceDiscountingPage', () => {
 
   it("offers a draft's own invoices again when it is edited", () => {
     render();
-    fireEvent.click(within(screen.getByTestId('discounting-INVD-00002')).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(within(screen.getByTestId('discounting-INVD-00002')).getByRole('button', { name: /^Edit/ }));
     const editor = screen.getByTestId('discounting-editor');
     expect(within(editor).getByLabelText('Pledge INV-00031')).toBeChecked();
     expect(within(editor).getByLabelText('Pledge INV-00041')).not.toBeChecked();

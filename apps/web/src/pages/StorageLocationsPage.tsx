@@ -57,9 +57,9 @@ function StorageLocationFormFields({
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <div className="space-y-2 md:col-span-2">
-        <Label>Plant *</Label>
+        <Label htmlFor="storage-location-plant">Plant *</Label>
         <Select value={shopId} onValueChange={onShopIdChange}>
-          <SelectTrigger>
+          <SelectTrigger id="storage-location-plant">
             <SelectValue placeholder="Select plant" />
           </SelectTrigger>
           <SelectContent>
@@ -72,8 +72,10 @@ function StorageLocationFormFields({
         </Select>
       </div>
       <div className="space-y-2">
-        <Label>Code *</Label>
+        <Label htmlFor="storage-location-code">Code *</Label>
         <Input
+          id="storage-location-code"
+          aria-describedby="storage-location-code-help"
           value={form.code}
           placeholder="SL-01"
           onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))}
@@ -84,17 +86,18 @@ function StorageLocationFormFields({
             }))
           }
         />
-        <p className="text-xs text-muted-foreground">
+        <p id="storage-location-code-help" className="text-xs text-muted-foreground">
           Unique within each plant. The same code can exist on different plants.
         </p>
       </div>
       <div className="space-y-2">
-        <Label>Name *</Label>
-        <Input value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} />
+        <Label htmlFor="storage-location-name">Name *</Label>
+        <Input id="storage-location-name" value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} />
       </div>
       <div className="space-y-2 md:col-span-2">
-        <Label>Description</Label>
+        <Label htmlFor="storage-location-description">Description</Label>
         <Input
+          id="storage-location-description"
           value={form.description}
           onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
         />
@@ -175,7 +178,7 @@ function StorageLocationsCreateView() {
             setForm={setForm}
           />
           <Button onClick={onCreate} disabled={isSubmitting}>
-            {isSubmitting ? 'Creating…' : 'Add Location'}
+            {isSubmitting ? 'Creating…' : 'Add storage area'}
           </Button>
         </CardContent>
       </Card>
@@ -217,7 +220,7 @@ function StorageLocationsListView() {
       <PageHeader title="Storage Locations" description="Manage plant-wise storage areas and bins.">
         <Button onClick={() => navigate('/storage-locations/new')}>
           <Plus className="mr-2 h-4 w-4" />
-          Add Location
+          Add storage area
         </Button>
       </PageHeader>
 
@@ -227,9 +230,9 @@ function StorageLocationsListView() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="max-w-sm space-y-2">
-            <Label>Filter by plant</Label>
+            <Label htmlFor="storage-location-filter">Filter by plant</Label>
             <Select value={shopId} onValueChange={setShopId}>
-              <SelectTrigger>
+              <SelectTrigger id="storage-location-filter">
                 <SelectValue placeholder="Select plant" />
               </SelectTrigger>
               <SelectContent>
@@ -255,17 +258,21 @@ function StorageLocationsListView() {
             <TableBody>
               {rows.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6}>No locations found.</TableCell>
+                  <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
+                    {shopId
+                      ? 'No storage locations for this plant yet. Use Add storage area to create one.'
+                      : 'No storage locations yet. Use Add storage area to create one.'}
+                  </TableCell>
                 </TableRow>
               ) : (
                 rows.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell>{r.shop?.shopName ?? shopNameById.get(r.shopId) ?? '—'}</TableCell>
-                    <TableCell>{r.code}</TableCell>
+                    <TableCell className="whitespace-nowrap font-mono text-sm">{r.code}</TableCell>
                     <TableCell>{r.name}</TableCell>
                     <TableCell>{r.description || '-'}</TableCell>
                     <TableCell>
-                      <StatusBadge status={r.isActive ? 'Active' : 'Deactive'} />
+                      <StatusBadge status={r.isActive ? 'Active' : 'Inactive'} />
                     </TableCell>
                     <TableCell>
                       {r.isActive ? (
@@ -282,7 +289,7 @@ function StorageLocationsListView() {
                           size="sm"
                           variant="outline"
                           className={cn(
-                            'border-emerald-300 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 hover:text-emerald-900 dark:border-emerald-500/30',
+                            'border-emerald-300 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 hover:text-emerald-900 dark:border-emerald-500/30 dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200',
                           )}
                           onClick={() => onActivate(r.id)}
                           disabled={actionPending}

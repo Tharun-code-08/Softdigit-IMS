@@ -89,7 +89,7 @@ export function EmailLogPage() {
       </PageHeader>
       {log.isError ? <p role="alert" className="mb-4 text-sm text-destructive">{getApiErrorMessage(log.error, 'Could not load the email log.')}</p> : null}
       {log.data && log.data.failedCount > 0 ? (
-        <Card className="mb-4 border-red-300 bg-red-50 dark:bg-red-950/30" data-testid="email-failures">
+        <Card className="mb-4 border-red-300 bg-red-50 dark:border-red-500/30 dark:bg-red-950/30" data-testid="email-failures">
           <CardContent className="py-3 text-sm">
             <strong>{log.data.failedCount} document email{log.data.failedCount === 1 ? '' : 's'} failed.</strong> Check the error on each, fix the address or the sender settings, then send the document again.
           </CardContent>
@@ -133,7 +133,7 @@ export function EmailLogPage() {
                 docs.map((d) => (
                   <tr key={d.id} className="border-b align-top last:border-0">
                     <td className="whitespace-nowrap px-3 py-2">{when(d.sentAt ?? d.createdAt)}</td>
-                    <td className="px-3 py-2"><div>{d.documentNumber}</div><div className="text-xs text-muted-foreground">{d.entityType.replace(/_/g, ' ').toLowerCase()}</div></td>
+                    <td className="px-3 py-2"><div>{d.documentNumber}</div><div className="text-xs text-muted-foreground">{templateLabel(d.entityType)}</div></td>
                     <td className="px-3 py-2">{d.recipient}</td>
                     <td className="px-3 py-2"><Badge variant={STATUS_VARIANT[d.status]}>{STATUS_LABEL[d.status]}</Badge></td>
                     <td className="px-3 py-2 text-xs">

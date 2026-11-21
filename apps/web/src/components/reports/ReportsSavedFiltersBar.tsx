@@ -47,7 +47,7 @@ export function ReportsSavedFiltersBar({
           onSelect(match);
         }}
       >
-        <SelectTrigger className="h-9 w-[220px]">
+        <SelectTrigger className="h-9 w-full sm:w-[220px]" aria-label="Saved filters">
           <SelectValue placeholder="Saved filters" />
         </SelectTrigger>
         <SelectContent>

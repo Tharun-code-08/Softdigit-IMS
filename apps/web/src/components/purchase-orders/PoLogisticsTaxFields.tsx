@@ -25,13 +25,13 @@ export function PoLogisticsTaxFields({ form }: Props) {
     >
       <FormGrid cols={3}>
         <div className="space-y-1">
-          <Label className="text-xs">Ship via</Label>
+          <Label htmlFor="po-ship-via" className="text-xs">Ship via</Label>
           <Controller
             control={form.control}
             name="shipVia"
             render={({ field }) => (
               <Select value={field.value || undefined} onValueChange={field.onChange}>
-                <SelectTrigger className={trigger}>
+                <SelectTrigger id="po-ship-via" className={trigger}>
                   <SelectValue placeholder="Select carrier" />
                 </SelectTrigger>
                 <SelectContent>
@@ -47,13 +47,13 @@ export function PoLogisticsTaxFields({ form }: Props) {
         </div>
 
         <div className="space-y-1">
-          <Label className="text-xs">F.O.B.</Label>
+          <Label htmlFor="po-fob" className="text-xs">F.O.B.</Label>
           <Controller
             control={form.control}
             name="fob"
             render={({ field }) => (
               <Select value={field.value || undefined} onValueChange={field.onChange}>
-                <SelectTrigger className={trigger}>
+                <SelectTrigger id="po-fob" className={trigger}>
                   <SelectValue placeholder="FOB terms" />
                 </SelectTrigger>
                 <SelectContent>
@@ -69,13 +69,13 @@ export function PoLogisticsTaxFields({ form }: Props) {
         </div>
 
         <div className="space-y-1 sm:col-span-2 lg:col-span-1">
-          <Label className="text-xs">Shipping terms</Label>
+          <Label htmlFor="po-shipping-terms" className="text-xs">Shipping terms</Label>
           <Controller
             control={form.control}
             name="shippingTerms"
             render={({ field }) => (
               <Select value={field.value || undefined} onValueChange={field.onChange}>
-                <SelectTrigger className={trigger}>
+                <SelectTrigger id="po-shipping-terms" className={trigger}>
                   <SelectValue placeholder="Shipping terms" />
                 </SelectTrigger>
                 <SelectContent>

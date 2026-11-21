@@ -155,7 +155,7 @@ function SectionEditor({ section, onDone }: { section: TdsSection; onDone: () =>
       <td className={td}>
         <span className="font-medium">{section.code}</span>
         <label className="ml-2 inline-flex items-center gap-1 text-xs">
-          <input type="checkbox" checked={form.isActive} onChange={(e) => set({ isActive: e.target.checked })} /> On
+          <input type="checkbox" className="h-4 w-4 accent-primary" checked={form.isActive} onChange={(e) => set({ isActive: e.target.checked })} /> On
         </label>
       </td>
       {field('rateIndividual', 'individual rate')}

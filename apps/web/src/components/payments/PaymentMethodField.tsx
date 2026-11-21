@@ -19,6 +19,20 @@ type Side = 'payments' | 'supplier-payments';
 const selectClass =
   'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';
 
+const METHOD_LABELS: Record<string, string> = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card', BANK_TRANSFER: 'Bank transfer', CHEQUE: 'Cheque', NEFT: 'NEFT', RTGS: 'RTGS', IMPS: 'IMPS', OTHER: 'Other' };
+
+/** A readable method for lists: POS enums like BANK_TRANSFER become "Bank transfer"; mode names and typed text show as entered. */
+export function paymentMethodLabel(method: string | null | undefined): string {
+  const value = method?.trim();
+  if (!value) return '—';
+  if (METHOD_LABELS[value]) return METHOD_LABELS[value];
+  if (/^[A-Z0-9]+(_[A-Z0-9]+)+$/.test(value)) {
+    const words = value.toLowerCase().replace(/_/g, ' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+  return value;
+}
+
 export function usePaymentModes(side: Side) {
   return useQuery({
     queryKey: ['payment-modes', side],

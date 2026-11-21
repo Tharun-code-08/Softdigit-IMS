@@ -594,7 +594,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
       <div className="grid gap-3 sm:grid-cols-2">
         {!user?.shopId && (
           <div className="space-y-1 sm:col-span-2">
-            <Label className="text-xs">Plant</Label>
+            <Label htmlFor="quote-plant" className="text-xs">Plant</Label>
             <Select
               value={form.shopId || resolvedShopId}
               onValueChange={(v) => {
@@ -602,7 +602,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                 syncPreferredOrgId(v, functionalCookiesEnabled);
               }}
             >
-              <SelectTrigger className="h-9">
+              <SelectTrigger id="quote-plant" className="h-9">
                 <SelectValue placeholder="Select plant" />
               </SelectTrigger>
               <SelectContent>
@@ -616,12 +616,12 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
           </div>
         )}
         <div className="space-y-1 sm:col-span-2">
-          <Label className="text-xs">Customer *</Label>
+          <Label htmlFor="quote-customer" className="text-xs">Customer *</Label>
           <Select
             value={form.customerId}
             onValueChange={(v) => setForm((p) => ({ ...p, customerId: v }))}
           >
-            <SelectTrigger className="h-9">
+            <SelectTrigger id="quote-customer" className="h-9">
               <SelectValue placeholder="Select customer" />
             </SelectTrigger>
             <SelectContent>
@@ -635,8 +635,9 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
           </Select>
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">Valid until</Label>
+          <Label htmlFor="quote-valid-until" className="text-xs">Valid until</Label>
           <Input
+            id="quote-valid-until"
             type="date"
             className="h-9"
             value={form.validUntil}
@@ -653,19 +654,26 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
 
       <div className="space-y-2 border-t pt-4">
         <div className="flex items-center justify-between">
-          <Label className="text-sm font-semibold">Line items</Label>
+          <h2 className="text-sm font-semibold">Line items</h2>
           <Button type="button" variant="outline" size="sm" onClick={addItemRow}>
             + Add item
           </Button>
         </div>
+        <div className="hidden grid-cols-12 gap-2 px-2 text-xs font-medium text-muted-foreground sm:grid" aria-hidden="true">
+          <span className="col-span-5">Product</span>
+          <span className="col-span-2">Qty</span>
+          <span className="col-span-2">UOM</span>
+          <span className="col-span-2">Unit price</span>
+        </div>
         {items.map((item, index) => (
           <div key={index} className="grid grid-cols-12 gap-2 rounded-lg border p-2">
-            <div className="col-span-5">
+            <div className="col-span-12 space-y-1 sm:col-span-5">
+              <Label htmlFor={`quote-line-${index}-product`} className="text-xs text-muted-foreground sm:sr-only">Line {index + 1} product</Label>
               <Select
                 value={item.productId}
                 onValueChange={(v) => updateItemRow(index, 'productId', v)}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger id={`quote-line-${index}-product`} className="h-8 text-xs">
                   <SelectValue placeholder="Product" />
                 </SelectTrigger>
                 <SelectContent className="max-w-[min(24rem,90vw)]">
@@ -683,9 +691,12 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                 </SelectContent>
               </Select>
             </div>
-            <div className="col-span-2">
+            <div className="col-span-4 space-y-1 sm:col-span-2">
+              <Label htmlFor={`quote-line-${index}-qty`} className="text-xs text-muted-foreground sm:sr-only">Qty</Label>
               <Input
+                id={`quote-line-${index}-qty`}
                 type="number"
+                inputMode="decimal"
                 min="0.001"
                 step="any"
                 className="h-8 text-xs"
@@ -693,12 +704,16 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                 onChange={(e) => updateItemRow(index, 'quantity', e.target.value)}
               />
             </div>
-            <div className="col-span-2">
-              <Input className="h-8 text-xs" value={item.uom} readOnly />
+            <div className="col-span-3 space-y-1 sm:col-span-2">
+              <Label htmlFor={`quote-line-${index}-uom`} className="text-xs text-muted-foreground sm:sr-only">UOM</Label>
+              <Input id={`quote-line-${index}-uom`} className="h-8 text-xs" value={item.uom} readOnly />
             </div>
-            <div className="col-span-2">
+            <div className="col-span-4 space-y-1 sm:col-span-2">
+              <Label htmlFor={`quote-line-${index}-price`} className="text-xs text-muted-foreground sm:sr-only">Unit price</Label>
               <Input
+                id={`quote-line-${index}-price`}
                 type="number"
+                inputMode="decimal"
                 min="0"
                 step="any"
                 className="h-8 text-xs"
@@ -706,16 +721,17 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                 onChange={(e) => updateItemRow(index, 'unitPrice', e.target.value)}
               />
             </div>
-            <div className="col-span-1 flex items-center">
+            <div className="col-span-1 flex items-end sm:items-center">
               {items.length > 1 && (
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
-                  className="h-8 px-2"
+                  size="icon"
+                  className="h-8 w-6 text-muted-foreground hover:text-destructive sm:w-8"
+                  aria-label={`Remove line ${index + 1}`}
                   onClick={() => removeItemRow(index)}
                 >
-                  ×
+                  <XCircle className="h-4 w-4" />
                 </Button>
               )}
             </div>
@@ -730,16 +746,16 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
         </span>
       </div>
 
-      <div className="flex flex-col gap-2 pt-1">
+      <div className="flex flex-col gap-2 pt-1 sm:flex-row">
         <Button
-          className="w-full"
+          className="w-full sm:w-auto"
           disabled={isSubmitting}
           onClick={onCreateDraft}
         >
           {submitMode === 'draft' ? 'Saving draft…' : 'Save as Draft'}
         </Button>
         <Button
-          className="w-full"
+          className="w-full sm:w-auto"
           variant="outline"
           disabled={isSubmitting}
           onClick={onCreateAndSend}
@@ -821,7 +837,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
         <Card className={uiSurfaces.pageCard}>
           <CardContent className="p-4 pt-4">
             <Tabs value={tab} onValueChange={(v) => setTab(v as QuoteTab)}>
-              <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="mb-4 flex flex-col gap-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
                 <TabsList className="h-auto flex-wrap justify-start gap-1 bg-transparent p-0">
                   <TabsTrigger
                     value="all"
@@ -843,7 +859,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                   </TabsTrigger>
                   <TabsTrigger
                     value="user_requested"
-                    className="rounded-lg px-3 py-1.5 data-[state=active]:bg-amber-50 data-[state=active]:text-amber-900"
+                    className="rounded-lg px-3 py-1.5 data-[state=active]:bg-amber-50 data-[state=active]:text-amber-900 dark:data-[state=active]:bg-amber-500/15 dark:data-[state=active]:text-amber-300"
                   >
                     Customer request ({stats.userRequested})
                   </TabsTrigger>
@@ -868,13 +884,14 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                 </TabsList>
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <Input
-                    placeholder="Search by quote number or customer…"
+                    placeholder="Search quotes…"
+                    aria-label="Search by quote number or customer"
                     className="h-9 w-full min-w-[200px] text-sm sm:max-w-xs"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                   />
                   <Select value={customerFilter} onValueChange={setCustomerFilter}>
-                    <SelectTrigger className="h-9 w-full sm:w-[180px]">
+                    <SelectTrigger className="h-9 w-full sm:w-[180px]" aria-label="Filter by customer">
                       <SelectValue placeholder="Customer" />
                     </SelectTrigger>
                     <SelectContent>
@@ -900,7 +917,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                         <TableHead className="text-xs font-semibold uppercase tracking-wide">
                           Customer
                         </TableHead>
-                        <TableHead className="text-xs font-semibold uppercase tracking-wide">
+                        <TableHead className="text-right text-xs font-semibold uppercase tracking-wide">
                           Amount
                         </TableHead>
                         <TableHead className="text-xs font-semibold uppercase tracking-wide">
@@ -930,14 +947,14 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                               <TableCell>
                                 <button
                                   type="button"
-                                  className="font-semibold text-primary hover:underline"
+                                  className="inline-flex min-h-6 items-center whitespace-nowrap font-semibold text-primary hover:underline"
                                   onClick={() => openView(q)}
                                 >
                                   {q.quoteNumber}
                                 </button>
                               </TableCell>
                               <TableCell>{q.customer?.customerName ?? '—'}</TableCell>
-                              <TableCell className="tabular-nums text-foreground">
+                              <TableCell className="whitespace-nowrap text-right tabular-nums text-foreground">
                                 <div>{formatAmount(q.totalValue)}</div>
                                 {q.status === 'USER_REQUESTED' && q.customerRequestedTotal != null && (
                                   <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
@@ -945,7 +962,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                                   </p>
                                 )}
                               </TableCell>
-                              <TableCell className="text-sm text-muted-foreground">
+                              <TableCell className="whitespace-nowrap text-muted-foreground">
                                 {formatQuoteDate(q.validUntil)}
                               </TableCell>
                               <TableCell>
@@ -965,7 +982,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                                     <Button
                                       size="sm"
                                       variant="ghost"
-                                      className="text-sky-700 dark:text-sky-300 hover:bg-sky-50"
+                                      className="text-sky-700 hover:bg-sky-50 dark:text-sky-300 dark:hover:bg-sky-500/10"
                                       title="Send quote"
                                       disabled={sendQuote.isPending}
                                       onClick={() => onSend(q)}
@@ -1021,7 +1038,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                                     <Button
                                       size="sm"
                                       variant="ghost"
-                                      className="text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50"
+                                      className="text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-500/10"
                                       title="Convert to sales order"
                                       disabled={convertQuote.isPending}
                                       onClick={() => onConvert(q)}
@@ -1301,9 +1318,11 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                       Qty {line.quantity} {line.uom}
                     </p>
                     <div className="mt-2 space-y-1">
-                      <Label className="text-xs">Unit price</Label>
+                      <Label htmlFor={`revise-line-${idx}-price`} className="text-xs">Unit price</Label>
                       <Input
+                        id={`revise-line-${idx}-price`}
                         type="number"
+                        inputMode="decimal"
                         min="0"
                         step="any"
                         value={line.unitPrice}

@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { Button } from '@/components/ui/button';
+import { XCircle } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import type { Product } from '@/hooks/use-products';
 import { emptyInvoiceLine, estimateInvoice, estimateLine, formatPaise, type InvoiceLineDraft } from '@/lib/invoice-lines';
@@ -18,6 +19,8 @@ export function InvoiceLinesEditor({
   products,
   servicePeriods = false,
   withoutTax = false,
+  documentNoun = 'invoice',
+  totalLabel = 'Total (estimate)',
 }: {
   lines: InvoiceLineDraft[];
   /** A state setter: changes are applied to the latest lines, so quick successive edits never overwrite each other. */
@@ -26,6 +29,9 @@ export function InvoiceLinesEditor({
   servicePeriods?: boolean;
   /** An export or SEZ supply under a letter of undertaking (slice 9.3): the rates stay, but no GST is charged. */
   withoutTax?: boolean;
+  /** What the lines belong to, for the helper text (e.g. "credit note"). */
+  documentNoun?: string;
+  totalLabel?: string;
 }) {
   const set = (key: number, patch: Partial<InvoiceLineDraft>) => onChange((current) => current.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const pickProduct = (key: number, productId: string) => {
@@ -46,7 +52,7 @@ export function InvoiceLinesEditor({
 
   return (
     <div className="space-y-2">
-      <div className="overflow-x-auto rounded-lg border border-border">
+      <div className="relative overflow-x-auto rounded-lg border border-border">
         <table className="w-full min-w-[52rem] text-sm">
           <thead className="border-b border-border text-left text-xs text-muted-foreground">
             <tr>
@@ -114,12 +120,13 @@ export function InvoiceLinesEditor({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
+                    size="icon"
+                    className="text-muted-foreground hover:text-destructive"
                     aria-label={`Remove line ${index + 1}`}
                     disabled={lines.length <= 1}
                     onClick={() => onChange((current) => current.filter((l) => l.key !== line.key))}
                   >
-                    ×
+                    <XCircle className="h-4 w-4" aria-hidden="true" />
                   </Button>
                 </td>
               </tr>
@@ -136,13 +143,13 @@ export function InvoiceLinesEditor({
           <dd className="text-right tabular-nums">{formatPaise(totals.taxable)}</dd>
           <dt className="text-muted-foreground">GST</dt>
           <dd className="text-right tabular-nums">{withoutTax ? 'None (LUT)' : formatPaise(totals.tax)}</dd>
-          <dt className="font-semibold">Total (estimate)</dt>
+          <dt className="font-semibold">{totalLabel}</dt>
           <dd className="text-right font-semibold tabular-nums">{formatPaise(totals.total)}</dd>
         </dl>
       </div>
       {withoutTax ? <p className="text-xs text-muted-foreground">Under the letter of undertaking no GST is charged; each line keeps its rate for GSTR-1.</p> : null}
       <p className="text-xs text-muted-foreground">
-        GST % left on Auto uses the product&apos;s HSN rate and cess (GST setup), else its own rate. The final GST, cess and total are worked out when the invoice is saved (IGST
+        GST % left on Auto uses the product&apos;s HSN rate and cess (GST setup), else its own rate. The final GST, cess and total are worked out when the {documentNoun} is saved (IGST
         instead of CGST + SGST for a customer in another state).
       </p>
     </div>

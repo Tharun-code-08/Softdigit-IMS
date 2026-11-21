@@ -17,20 +17,21 @@ export function Layout() {
   return (
     <div className="min-h-screen">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
           <Link to="/tenants" className="font-semibold tracking-tight">
-            SoftDigit <span className="text-slate-500">Platform Admin</span>
+            SoftDigit <span className="text-slate-600">Platform Admin</span>
           </Link>
-          <div className="flex items-center gap-4 text-sm">
-            <Link to="/usage">Operational usage</Link>
-            <span className="text-slate-600">{user?.email}</span>
+          <nav aria-label="Platform" className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+            <Link to="/tenants" className="inline-flex min-h-6 items-center hover:underline">Tenants</Link>
+            <Link to="/usage" className="inline-flex min-h-6 items-center hover:underline">Operational usage</Link>
+            <span className="hidden max-w-[16rem] truncate text-slate-600 sm:inline" title={user?.email}>{user?.email}</span>
             <button type="button" onClick={signOut} className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-100">
               Sign out
             </button>
-          </div>
+          </nav>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-6 py-8">
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         <Outlet />
       </main>
     </div>

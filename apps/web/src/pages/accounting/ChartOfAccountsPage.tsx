@@ -17,7 +17,7 @@ import { journalSelectClass } from './JournalLinesEditor';
 const ROOT_LABEL = { ASSET: 'Asset', LIABILITY: 'Liability', EQUITY: 'Equity', INCOME: 'Income', EXPENSE: 'Expense' } as const;
 
 function typeLabel(accountType: string | null): string {
-  if (!accountType) return '';
+  if (!accountType) return 'Ledger';
   return accountType.charAt(0) + accountType.slice(1).toLowerCase().replace(/_/g, ' ');
 }
 
@@ -145,7 +145,7 @@ function MergePanel({ source, accounts, onDone }: { source: GlAccount; accounts:
       </div>
       <label className="block space-y-1 text-sm">
         <span className="block text-xs font-medium text-muted-foreground">Into</span>
-        <select aria-label="Merge into" className={cn(journalSelectClass, 'w-80')} value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+        <select aria-label="Merge into" className={cn(journalSelectClass, 'w-full sm:w-80')} value={targetId} onChange={(e) => setTargetId(e.target.value)}>
           <option value="">Choose…</option>
           {targets.map((a) => (
             <option key={a.id} value={a.id}>

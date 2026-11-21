@@ -197,6 +197,9 @@ type TabShellProps = {
   categoryOptions: Array<{ value: string; label: string }>;
 };
 
+/** Executive-summary KPIs that are rupee amounts (the rest are counts). */
+const MONEY_KPI_KEYS = new Set(['revenue', 'inventory_value', 'po_value', 'open_po_value', 'gr_value']);
+
 function ExecutiveSummaryTab({ filters }: Pick<TabShellProps, 'filters'>) {
   const { data, isLoading } = useExecutiveSummary(filters);
   const kpis = Array.isArray(data?.kpis) ? data.kpis : [];
@@ -214,8 +217,8 @@ function ExecutiveSummaryTab({ filters }: Pick<TabShellProps, 'filters'>) {
                     <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                       {kpi.label}
                     </p>
-                    <p className="mt-2 text-2xl font-semibold text-foreground">
-                      {typeof kpi.value === 'number' ? kpi.value.toLocaleString('en-IN') : kpi.value}
+                    <p className="mt-2 text-2xl font-semibold tabular-nums text-foreground">
+                      {typeof kpi.value === 'number' ? `${MONEY_KPI_KEYS.has(kpi.key) ? '₹' : ''}${kpi.value.toLocaleString('en-IN')}` : kpi.value}
                     </p>
                     {trend ? (
                       <p className="mt-1 text-xs text-muted-foreground">{trend.label}</p>

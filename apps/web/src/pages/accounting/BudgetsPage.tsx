@@ -166,22 +166,22 @@ function BudgetRow({ budget: b, canConfigure, showing, onShow, onEdit }: { budge
             {showing ? 'Hide months' : 'Months'}
           </Button>
           {canConfigure && live ? (
-            <Button size="sm" variant="ghost" onClick={onEdit}>
+            <Button aria-label={`${b.status === 'ACTIVE' ? 'Revise' : 'Edit'} budget for ${b.costCenter.name}`} size="sm" variant="ghost" onClick={onEdit}>
               {b.status === 'ACTIVE' ? 'Revise' : 'Edit'}
             </Button>
           ) : null}
           {canConfigure && b.status === 'DRAFT' ? (
             <>
-              <Button size="sm" disabled={activate.isPending} onClick={() => activate.mutate(b.id, { onSuccess: done('Budget active: postings are checked against it'), onError: failed('Could not activate the budget') })}>
+              <Button aria-label={`Activate budget for ${b.costCenter.name}`} size="sm" disabled={activate.isPending} onClick={() => activate.mutate(b.id, { onSuccess: done('Budget active: postings are checked against it'), onError: failed('Could not activate the budget') })}>
                 Activate
               </Button>
-              <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(b.id, { onSuccess: done('Draft deleted'), onError: failed('Could not delete the draft') })}>
+              <Button aria-label={`Delete budget for ${b.costCenter.name}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(b.id, { onSuccess: done('Draft deleted'), onError: failed('Could not delete the draft') })}>
                 Delete
               </Button>
             </>
           ) : null}
           {canConfigure && b.status === 'ACTIVE' && !cancelling ? (
-            <Button size="sm" variant="ghost" onClick={() => setCancelling(true)}>
+            <Button aria-label={`Cancel budget for ${b.costCenter.name}`} size="sm" variant="ghost" onClick={() => setCancelling(true)}>
               Cancel
             </Button>
           ) : null}
@@ -398,7 +398,7 @@ function BudgetEditor({ budget, years, defaultYearId, onDone }: { budget: Budget
               <Input aria-label={`Line ${i + 1} amount`} inputMode="decimal" className="w-36" value={line.amount} onChange={(e) => set(i, { amount: e.target.value.replace(/[^0-9.]/g, '') })} />
             </label>
             {lines.length > 1 ? (
-              <Button size="sm" variant="ghost" onClick={() => setLines((cur) => cur.filter((_, j) => j !== i))}>
+              <Button aria-label={`Remove line ${i + 1}`} size="sm" variant="ghost" onClick={() => setLines((cur) => cur.filter((_, j) => j !== i))}>
                 Remove
               </Button>
             ) : null}
@@ -442,7 +442,7 @@ function DistributionsSection({ canConfigure }: { canConfigure: boolean }) {
           <p className="text-xs text-muted-foreground">For spending that is not even across the year (a festive season, an annual fee): each month’s share of the year, adding up to 100%.</p>
         </div>
         {canConfigure ? (
-          <Button size="sm" onClick={() => setEditing('new')}>
+          <Button size="sm" variant="outline" onClick={() => setEditing('new')}>
             New distribution
           </Button>
         ) : null}
@@ -476,11 +476,11 @@ function DistributionsSection({ canConfigure }: { canConfigure: boolean }) {
                   <td className={cn(td, 'text-right whitespace-nowrap')}>
                     {canConfigure ? (
                       <>
-                        <Button size="sm" variant="ghost" onClick={() => setEditing(d)}>
+                        <Button aria-label={`Edit ${d.name}`} size="sm" variant="ghost" onClick={() => setEditing(d)}>
                           Edit
                         </Button>
                         {!d.budgets ? (
-                          <Button
+                          <Button aria-label={`Delete ${d.name}`}
                             size="sm"
                             variant="ghost"
                             disabled={remove.isPending}

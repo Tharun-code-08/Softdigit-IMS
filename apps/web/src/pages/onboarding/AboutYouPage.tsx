@@ -60,7 +60,7 @@ export function AboutYouPage() {
   return <AuthLayout headline={'Almost there.\nTell us a little.'} description="Three quick questions help us tailor SoftdigitIMS. Every one is optional.">
     <div className="auth-form-heading">
       <span className="auth-eyebrow">ABOUT YOU · OPTIONAL</span>
-      <h2>{firstName ? `Welcome, ${firstName}` : 'Welcome'}</h2>
+      <h1>{firstName ? `Welcome, ${firstName}` : 'Welcome'}</h1>
       <p>Answer what you like, or skip straight to choosing a plan.</p>
     </div>
     <form className="space-y-6" onSubmit={(event) => { event.preventDefault(); void submit(false); }}>

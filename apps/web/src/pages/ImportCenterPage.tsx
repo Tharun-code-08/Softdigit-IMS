@@ -25,6 +25,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ImportStatusBadge, ProgressBar, formatBytes, formatDateTime } from '@/features/onboarding/shared';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { formatRegionalDate } from '@/lib/format-money';
 import { useAuthStore } from '@/store/authStore';
 
 const selectClass = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm';
@@ -183,14 +184,14 @@ export function ImportCenterPage() {
                       <span className="text-muted-foreground">CSV, XLSX or XLS{quota.data ? `, up to ${formatBytes(quota.data.limits.maxFileBytes)} and ${quota.data.limits.maxRowsPerImport.toLocaleString()} rows` : ''}.</span>
                     )}
                   </div>
-                  <input ref={inputRef} type="file" accept=".csv,.xlsx,.xls" className="sr-only" id="import-file" onChange={(e) => chooseFile(e.target.files?.[0] ?? null)} />
+                  <input ref={inputRef} type="file" accept=".csv,.xlsx,.xls" className="sr-only" id="import-file" aria-label="Import file" tabIndex={-1} onChange={(e) => chooseFile(e.target.files?.[0] ?? null)} />
                   <Button type="button" variant="outline" onClick={() => inputRef.current?.click()}>
                     <FileSpreadsheet /> {file ? 'Choose another file' : 'Choose file'}
                   </Button>
                 </div>
 
                 {percent !== null && upload.isPending && <ProgressBar value={percent} max={100} label="Uploading" />}
-                {!allowedInPlan && <p className="text-sm text-amber-700">This import type is not included in your plan.</p>}
+                {!allowedInPlan && <p className="text-sm text-amber-700 dark:text-amber-300">This import type is not included in your plan.</p>}
                 <div className="flex justify-end">
                   <Button type="submit" disabled={!file || upload.isPending || !allowedInPlan || !definition || definition.allowed === false}>
                     <Upload /> {upload.isPending ? 'Uploading and checking…' : 'Upload and inspect'}
@@ -204,7 +205,7 @@ export function ImportCenterPage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Your import allowance</CardTitle>
-            <CardDescription>{quota.data ? `${quota.data.plan} plan · resets ${quota.data.period.end}` : 'Loading…'}</CardDescription>
+            <CardDescription>{quota.data ? `${quota.data.plan} plan · resets ${formatRegionalDate(quota.data.period.end)}` : 'Loading…'}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
             {quota.isLoading ? (
@@ -232,15 +233,15 @@ export function ImportCenterPage() {
       </div>
 
       <section aria-labelledby="history-heading" className="mt-8 space-y-3">
-        <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="history-heading" className="text-base font-semibold">
             Import history
           </h2>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
             <label className="sr-only" htmlFor="filter-domain">
               Filter by type
             </label>
-            <select id="filter-domain" className={`${selectClass} w-44`} value={filterDomain} onChange={(e) => { setFilterDomain(e.target.value as ImportDomain | ''); setCursors([]); }}>
+            <select id="filter-domain" className={`${selectClass.replace('w-full', 'w-full sm:w-44')}`} value={filterDomain} onChange={(e) => { setFilterDomain(e.target.value as ImportDomain | ''); setCursors([]); }}>
               <option value="">All types</option>
               {Object.entries(DOMAIN_LABELS).map(([k, v]) => (
                 <option key={k} value={k}>
@@ -251,7 +252,7 @@ export function ImportCenterPage() {
             <label className="sr-only" htmlFor="filter-status">
               Filter by status
             </label>
-            <select id="filter-status" className={`${selectClass} w-48`} value={filterStatus} onChange={(e) => { setFilterStatus(e.target.value as ImportStatus | ''); setCursors([]); }}>
+            <select id="filter-status" className={`${selectClass.replace('w-full', 'w-full sm:w-48')}`} value={filterStatus} onChange={(e) => { setFilterStatus(e.target.value as ImportStatus | ''); setCursors([]); }}>
               <option value="">All statuses</option>
               {Object.entries(STATUS_LABELS).map(([k, v]) => (
                 <option key={k} value={k}>
@@ -271,7 +272,7 @@ export function ImportCenterPage() {
           <EmptyState icon={FileSpreadsheet} title="No imports yet" description="Imports you start appear here with their status and results." />
         ) : (
           <>
-            <div className="overflow-x-auto rounded-lg border">
+            <div className="relative overflow-x-auto rounded-lg border">
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-left">
                   <tr>

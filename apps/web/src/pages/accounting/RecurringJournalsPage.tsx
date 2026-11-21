@@ -159,26 +159,26 @@ function RecurringRow({ row: r, canPost, showing, onShow, onEdit }: { row: Recur
           </Button>
           {canPost ? (
             <>
-              <Button size="sm" variant="ghost" onClick={onEdit}>
+              <Button aria-label={`Edit ${r.name}`} size="sm" variant="ghost" onClick={onEdit}>
                 Edit
               </Button>
               {r.status === 'ACTIVE' ? (
-                <Button size="sm" variant="ghost" disabled={act.isPending} onClick={() => doAction('pause', `${r.name} paused`)}>
+                <Button aria-label={`Pause ${r.name}`} size="sm" variant="ghost" disabled={act.isPending} onClick={() => doAction('pause', `${r.name} paused`)}>
                   Pause
                 </Button>
               ) : null}
               {r.status === 'PAUSED' ? (
-                <Button size="sm" variant="ghost" disabled={act.isPending} onClick={() => doAction('resume', `${r.name} resumed from the next date to come`)}>
+                <Button aria-label={`Resume ${r.name}`} size="sm" variant="ghost" disabled={act.isPending} onClick={() => doAction('resume', `${r.name} resumed from the next date to come`)}>
                   Resume
                 </Button>
               ) : null}
               {r.status !== 'ENDED' ? (
-                <Button size="sm" variant="ghost" disabled={act.isPending} onClick={() => doAction('end', `${r.name} ended`)}>
+                <Button aria-label={`End ${r.name}`} size="sm" variant="ghost" disabled={act.isPending} onClick={() => doAction('end', `${r.name} ended`)}>
                   End
                 </Button>
               ) : null}
               {!r.lastRun ? (
-                <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(r.id, { onSuccess: () => toast.success(`${r.name} deleted`), onError: failed('Could not delete it') })}>
+                <Button aria-label={`Delete ${r.name}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(r.id, { onSuccess: () => toast.success(`${r.name} deleted`), onError: failed('Could not delete it') })}>
                   Delete
                 </Button>
               ) : null}
@@ -364,7 +364,7 @@ function RecurringEditor({ row, accounts, onDone }: { row: RecurringJournal | nu
           Post each journal as it is made
         </label>
         {postAutomatically ? (
-          <label className="flex items-center gap-2">
+          <label className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-muted-foreground">Approver, at or above the approval threshold</span>
             <select aria-label="Approver" className={cn(journalSelectClass, 'w-56')} value={approverId} onChange={(e) => setApproverId(e.target.value)}>
               <option value="">None: leave those as drafts</option>

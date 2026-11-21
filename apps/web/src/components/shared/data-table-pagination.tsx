@@ -38,18 +38,18 @@ export function DataTablePagination({
         className,
       )}
     >
-      <div className="text-sm text-muted-foreground">
-        Showing {start}-{end} of {total}
+      <div className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
+        Showing {start}–{end} of {total}
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6">
         <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground">Rows per page</span>
+          <span className="text-sm text-muted-foreground" aria-hidden="true">Rows per page</span>
           <Select
             value={String(limit)}
             onValueChange={(v) => onLimitChange(Number(v))}
           >
-            <SelectTrigger className="h-8 w-[70px]">
+            <SelectTrigger className="h-8 w-[70px]" aria-label="Rows per page">
               <SelectValue placeholder={String(limit)} />
             </SelectTrigger>
             <SelectContent side="top">
@@ -67,40 +67,44 @@ export function DataTablePagination({
             variant="outline"
             size="icon"
             className="h-8 w-8"
+            aria-label="First page"
             onClick={() => onPageChange(1)}
             disabled={page <= 1}
           >
-            <ChevronsLeft className="h-4 w-4" />
+            <ChevronsLeft className="h-4 w-4" aria-hidden="true" />
           </Button>
           <Button
             variant="outline"
             size="icon"
             className="h-8 w-8"
+            aria-label="Previous page"
             onClick={() => onPageChange(page - 1)}
             disabled={page <= 1}
           >
-            <ChevronLeft className="h-4 w-4" />
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           </Button>
-          <span className="px-2 text-sm text-muted-foreground">
-            Page {page} of {totalPages}
+          <span className="px-2 text-sm text-muted-foreground tabular-nums">
+            Page {page} of {Math.max(totalPages, 1)}
           </span>
           <Button
             variant="outline"
             size="icon"
             className="h-8 w-8"
+            aria-label="Next page"
             onClick={() => onPageChange(page + 1)}
             disabled={page >= totalPages}
           >
-            <ChevronRight className="h-4 w-4" />
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />
           </Button>
           <Button
             variant="outline"
             size="icon"
             className="h-8 w-8"
+            aria-label="Last page"
             onClick={() => onPageChange(totalPages)}
             disabled={page >= totalPages}
           >
-            <ChevronsRight className="h-4 w-4" />
+            <ChevronsRight className="h-4 w-4" aria-hidden="true" />
           </Button>
         </div>
       </div>

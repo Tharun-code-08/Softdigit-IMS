@@ -16,7 +16,7 @@ import {
   downloadSubscriptionInvoicePdf,
   useSubscriptionInvoices,
 } from '@/hooks/use-billing-invoices';
-import { formatInr } from '@/lib/format-money';
+import { formatInr, formatRegionalDate } from '@/lib/format-money';
 import { planDisplayName, type SubscriptionSnapshot } from '@/lib/plans';
 import { apiData } from '@/lib/api-data';
 
@@ -29,6 +29,13 @@ function lifecycleStageLabel(stage: string | null | undefined): string | null {
   if (!stage) return null;
   return stage.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 }
+
+const SUBSCRIPTION_STATUS_LABEL: Record<string, string> = {
+  ACTIVE: 'Active',
+  EXPIRED: 'Expired',
+  CANCELLED: 'Cancelled',
+  SUSPENDED: 'Suspended',
+};
 
 function PlanStat({
   icon,
@@ -119,6 +126,7 @@ export function UpgradePage() {
   }
 
   const stageLabel = lifecycleStageLabel(data?.lifecycleStage);
+  const statusLabel = data ? SUBSCRIPTION_STATUS_LABEL[data.status] ?? data.status : '';
 
   return (
     <AppLayout active="Upgrade">
@@ -139,7 +147,7 @@ export function UpgradePage() {
             <CardContent className="p-6 text-sm text-muted-foreground">Loading plan details…</CardContent>
           ) : data ? (
             <div className="grid gap-0 md:grid-cols-[1.1fr_1fr]">
-              <div className="relative flex flex-col gap-4 bg-linear-to-br from-slate-900 via-slate-900 to-indigo-950 p-6 text-white">
+              <div className="relative flex flex-col gap-4 bg-slate-900 bg-linear-to-br from-slate-900 via-slate-900 to-indigo-950 p-6 text-white">
                 <div className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full bg-primary/20 blur-2xl" />
                 <div className="pointer-events-none absolute -bottom-6 left-10 h-20 w-20 rounded-full bg-cyan-400/20 blur-2xl" />
                 <div className="relative flex items-center gap-2 text-xs font-medium uppercase tracking-[0.18em] text-slate-300">
@@ -157,7 +165,7 @@ export function UpgradePage() {
                       )}
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      {data.status}
+                      {statusLabel}
                     </span>
                     {stageLabel ? (
                       <span className="rounded-full bg-card/10 px-2.5 py-0.5 text-xs text-slate-200">
@@ -199,15 +207,17 @@ export function UpgradePage() {
                 <PlanStat
                   icon={<CheckCircle2 className="h-4 w-4" />}
                   label="Status"
-                  value={data.status}
+                  value={statusLabel}
                 />
                 <PlanStat
                   icon={<CalendarClock className="h-4 w-4" />}
                   label="Renews / ends"
                   value={
-                    data.subscriptionEndsAt
-                      ? new Date(data.subscriptionEndsAt).toLocaleDateString()
-                      : '—'
+                    !data.subscriptionEndsAt
+                      ? '—'
+                      : new Date(data.subscriptionEndsAt).getFullYear() >= 2099
+                        ? 'No end date'
+                        : formatRegionalDate(data.subscriptionEndsAt)
                   }
                 />
                 <PlanStat
@@ -241,17 +251,17 @@ export function UpgradePage() {
                   <tr className="border-b text-left text-muted-foreground">
                     <th className="pb-2 pr-4 font-medium">Invoice</th>
                     <th className="pb-2 pr-4 font-medium">Plan</th>
-                    <th className="pb-2 pr-4 font-medium">Amount</th>
+                    <th className="pb-2 pr-4 text-right font-medium">Amount</th>
                     <th className="pb-2 pr-4 font-medium">Date</th>
                     <th className="pb-2 font-medium" />
                   </tr>
                 </thead>
                 <tbody>
                   {invoices.map((inv) => (
-                    <tr key={inv.id} className="border-b border-slate-50">
+                    <tr key={inv.id} className="border-b border-border last:border-0">
                       <td className="py-2 pr-4 font-medium text-foreground">{inv.invoiceNumber}</td>
                       <td className="py-2 pr-4">{inv.plan}</td>
-                      <td className="py-2 pr-4">{formatInr(inv.totalPaise / 100)}</td>
+                      <td className="py-2 pr-4 text-right tabular-nums">{formatInr(inv.totalPaise / 100)}</td>
                       <td className="py-2 pr-4">{new Date(inv.issuedAt).toLocaleDateString()}</td>
                       <td className="py-2 text-right">
                         <Button

@@ -34,6 +34,18 @@ import { resolvePageTitle } from '@/lib/page-titles';
 import { PageTransition, RouteProgressBar } from '@/components/motion';
 import { WorkspaceSwitcher } from '@/components/WorkspaceSwitcher';
 import { activeWorkspace } from '@/lib/workspaces';
+import { roleDisplayLabel } from '@/lib/roles';
+
+/** Below this width the sidebar starts collapsed to icons, so tablets keep room for content. */
+const COMPACT_SIDEBAR_QUERY = '(max-width: 1023px)';
+function prefersCompactSidebar() {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia(COMPACT_SIDEBAR_QUERY).matches
+    : false;
+}
+
+/** The user's last explicit expand/collapse, kept across page mounts until the breakpoint changes. */
+let sidebarChoice: boolean | null = null;
 
 function useIsMobile() {
   const [isMobile, setIsMobile] = useState(() =>
@@ -66,7 +78,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
   // Loads /me/config so navigation follows the company's module config.
   useMeConfigSync();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
-    typeof window !== 'undefined' ? false : true,
+    typeof window !== 'undefined' ? sidebarChoice ?? prefersCompactSidebar() : true,
   );
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [spotlightOpen, setSpotlightOpen] = useState(false);
@@ -135,9 +147,17 @@ export function AppLayout({ children, active }: AppLayoutProps) {
   useEffect(() => {
     if (!isMobile) {
       setMobileSidebarOpen(false);
-      setSidebarCollapsed(false);
+      setSidebarCollapsed(sidebarChoice ?? prefersCompactSidebar());
     }
   }, [isMobile]);
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const mql = window.matchMedia(COMPACT_SIDEBAR_QUERY);
+    const onChange = (event: MediaQueryListEvent) => { sidebarChoice = null; setSidebarCollapsed(event.matches); };
+    mql.addEventListener?.('change', onChange);
+    return () => mql.removeEventListener?.('change', onChange);
+  }, []);
 
   useEffect(() => {
     if (!isMobile || !mobileSidebarOpen) return;
@@ -168,7 +188,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
       {showLogoutSplash && <div className="fixed inset-0 z-100 flex items-center justify-center bg-background" role="status"><div className="flex items-center gap-3 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Signing you out…</div></div>}
       <Sidebar
         collapsed={sidebarCollapsed}
-        onCollapsedChange={setSidebarCollapsed}
+        onCollapsedChange={(collapsed) => { sidebarChoice = collapsed; setSidebarCollapsed(collapsed); }}
         isMobile={isMobile}
         mobileOpen={mobileSidebarOpen}
         onMobileOpenChange={setMobileSidebarOpen}
@@ -186,7 +206,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
               <button
                 type="button"
                 onClick={() =>
-                  isMobile ? setMobileSidebarOpen(true) : setSidebarCollapsed((c) => !c)
+                  isMobile ? setMobileSidebarOpen(true) : setSidebarCollapsed((c) => { sidebarChoice = !c; return !c; })
                 }
                 className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground dark:text-muted-foreground dark:hover:bg-slate-800 dark:hover:text-slate-100"
                 aria-label={
@@ -197,10 +217,10 @@ export function AppLayout({ children, active }: AppLayoutProps) {
                       : 'Collapse sidebar'
                 }
               >
-                <Menu className="h-5 w-5" />
+                <Menu className="h-5 w-5" aria-hidden="true" />
               </button>
               <ApplicationLauncher />
-              <div className="erp-header-breadcrumb hidden min-w-0 md:block">{breadcrumbs.items.length ? <Breadcrumbs items={breadcrumbs.items} /> : <span className="text-sm font-medium">{pageTitle}</span>}</div>
+              <div className="erp-header-breadcrumb hidden min-w-0 lg:block">{breadcrumbs.items.length ? <Breadcrumbs items={breadcrumbs.items} /> : <span className="text-sm font-medium">{pageTitle}</span>}</div>
             </div>
 
             <OrganisationIdBadge className="hidden shrink-0 xl:flex" />
@@ -214,11 +234,12 @@ export function AppLayout({ children, active }: AppLayoutProps) {
                 type="button"
                 onClick={() => setNotificationsOpen((open) => !open)}
                 className="relative rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground dark:text-muted-foreground dark:hover:bg-slate-800 dark:hover:text-slate-100"
-                aria-label="Notifications"
+                aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+                aria-expanded={notificationsOpen}
               >
-                <Bell className="h-5 w-5" />
+                <Bell className="h-5 w-5" aria-hidden="true" />
                 {unreadCount > 0 && (
-                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-semibold leading-none text-white">
+                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[11px] font-semibold leading-none text-white" aria-hidden="true">
                     {unreadCount > 99 ? '99+' : unreadCount}
                   </span>
                 )}
@@ -315,6 +336,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
                   type="button"
                   onClick={() => setProfileOpen((open) => !open)}
                   className="flex items-center gap-2 rounded-xl p-1.5 hover:bg-muted dark:hover:bg-slate-800"
+                  aria-expanded={profileOpen}
                 >
                   <div className="erp-avatar flex h-8 w-8 items-center justify-center rounded-full bg-accent text-sm text-primary">
                     {avatarUrl ? (
@@ -324,14 +346,14 @@ export function AppLayout({ children, active }: AppLayoutProps) {
                         className="h-8 w-8 rounded-full object-cover"
                       />
                     ) : (
-                      <span aria-label={'Account avatar'} role="img">{(user?.name ?? 'User').split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
+                      <span aria-hidden="true">{(user?.name ?? 'User').split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
                     )}
                   </div>
                   <div className="hidden text-left md:block">
                     <div className="text-sm font-medium leading-tight text-foreground dark:text-slate-100">{user?.name}</div>
-                    <div className="text-xs text-muted-foreground dark:text-muted-foreground">{(user?.workspaces?.length ?? 0) > 1 ? activeWorkspace(user?.workspaces)?.companyName ?? user?.role : user?.role}</div>
+                    <div className="text-xs text-muted-foreground dark:text-muted-foreground">{(user?.workspaces?.length ?? 0) > 1 ? activeWorkspace(user?.workspaces)?.companyName ?? roleDisplayLabel(user?.role) : roleDisplayLabel(user?.role)}</div>
                   </div>
-                  <ChevronDown className="hidden h-4 w-4 text-muted-foreground md:block" />
+                  <ChevronDown className="hidden h-4 w-4 text-muted-foreground md:block" aria-hidden="true" />
                 </button>
 
                 {profileOpen && (

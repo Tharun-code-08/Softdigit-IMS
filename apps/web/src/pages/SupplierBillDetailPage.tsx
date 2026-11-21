@@ -10,6 +10,12 @@ import { getApiErrorMessage } from '@/lib/api-error';
 
 /** A supplier bill's page (apps plan S11b) at /supplier-bills/:id: details, ledger, payments and emails. */
 
+/** `PARTIALLY_PAID` → `Partially paid`. */
+function sentenceCase(status: string): string {
+  const words = status.replace(/_/g, ' ').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** What the supplier is still owed: total less TDS withheld, paid and debited, never below nil. */
 export function billOpenAmount(bill: Pick<SupplierBillDetail, 'totalValue' | 'paidValue' | 'debitedValue' | 'tdsAmount'>): number {
   const open = num(bill.totalValue) - num(bill.tdsAmount) - num(bill.paidValue) - num(bill.debitedValue);
@@ -60,7 +66,7 @@ function Details({ bill }: { bill: SupplierBillDetail }) {
     <div className="space-y-4">
       <Card>
         <CardContent className="pt-6">
-          <dl className="grid gap-4 sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4 [&>div]:min-w-0 [&_dd]:break-words">
             <Field label="Supplier">
               {bill.supplier ? <Link to={`/suppliers?record=${bill.supplierId}&app=accounting`} className="hover:underline">{bill.supplier.supplierName}</Link> : '—'}
             </Field>
@@ -91,9 +97,9 @@ function Details({ bill }: { bill: SupplierBillDetail }) {
       {bill.items?.length ? (
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-base">Lines</CardTitle></CardHeader>
-          <CardContent className="overflow-x-auto p-0">
-            <table className="w-full text-sm">
-              <thead className="border-b bg-muted/40 text-left text-xs uppercase text-muted-foreground">
+          <CardContent className="relative overflow-x-auto p-0">
+            <table className="w-full min-w-[40rem] text-sm">
+              <thead className="whitespace-nowrap border-b bg-muted/40 text-left text-xs uppercase text-muted-foreground">
                 <tr><th className="px-3 py-2">#</th><th className="px-3 py-2">Item</th><th className="px-3 py-2">Account</th><th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2 text-right">Rate</th><th className="px-3 py-2 text-right">GST %</th><th className="px-3 py-2 text-right">Taxable</th></tr>
               </thead>
               <tbody>
@@ -120,18 +126,18 @@ function Details({ bill }: { bill: SupplierBillDetail }) {
 function Payments({ bill }: { bill: SupplierBillDetail }) {
   return (
     <Card>
-      <CardContent className="overflow-x-auto p-0">
+      <CardContent className="relative overflow-x-auto p-0">
         {bill.payments.length === 0 ? (
           <p className="px-6 py-4 text-sm text-muted-foreground">No payments yet.</p>
         ) : (
           <table className="w-full text-sm" data-testid="bill-payments">
-            <thead className="border-b bg-muted/40 text-left text-xs uppercase text-muted-foreground">
+            <thead className="whitespace-nowrap border-b bg-muted/40 text-left text-xs uppercase text-muted-foreground">
               <tr><th className="px-3 py-2">Payment</th><th className="px-3 py-2">Date</th><th className="px-3 py-2">Method</th><th className="px-3 py-2 text-right">Amount</th></tr>
             </thead>
             <tbody>
               {bill.payments.map((p) => (
                 <tr key={p.id} className="border-b last:border-0">
-                  <td className="px-3 py-2"><Link to={`/supplier-payments/${p.id}`} className="hover:underline">{p.paymentNumber}</Link></td>
+                  <td className="px-3 py-2"><Link to={`/supplier-payments/${p.id}`} className="text-primary hover:underline">{p.paymentNumber}</Link></td>
                   <td className="px-3 py-2">{day(p.paymentDate)}</td>
                   <td className="px-3 py-2">{p.method ?? '—'}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{p.currency && p.currency !== 'INR' ? `${p.currency} ` : ''}{money(p.amount)}</td>
@@ -159,7 +165,7 @@ export function SupplierBillDetailPage() {
           description={`Bill from ${bill.supplier?.supplierName ?? 'a supplier'}`}
           badges={
             <>
-              <Badge variant={bill.status === 'VOID' ? 'destructive' : 'outline'}>{bill.status.replace(/_/g, ' ').toLowerCase()}</Badge>
+              <Badge variant={bill.status === 'VOID' ? 'destructive' : 'outline'}>{sentenceCase(bill.status)}</Badge>
               {bill.reverseCharge ? <Badge variant="warning">Reverse charge</Badge> : null}
               {bill.isImport ? <Badge variant="outline">{bill.reverseCharge ? 'Import of services' : 'Import'}</Badge> : null}
             </>

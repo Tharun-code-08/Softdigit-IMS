@@ -36,7 +36,7 @@ export function ResetPasswordPage() {
 
   useEffect(() => {
     if (!token) {
-      setError('Missing password reset token.');
+      setError('This reset link is incomplete. Open the full link from your email, or request a new one below.');
       setState('error');
       return;
     }
@@ -97,11 +97,11 @@ export function ResetPasswordPage() {
     }
   }
 
-  return <AuthLayout headline="A fresh start.\nA secure workspace." description="Get back to your business with the account recovery options already set up for your workspace.">
-    <div className="auth-form-heading"><span className="auth-eyebrow">ACCOUNT RECOVERY</span><h2>Set a new password</h2><p>Choose a strong password to protect your account.</p></div>
+  return <AuthLayout headline={'A fresh start.\nA secure workspace.'} description="Get back to your business with the account recovery options already set up for your workspace.">
+    <div className="auth-form-heading"><span className="auth-eyebrow">ACCOUNT RECOVERY</span><h1>Set a new password</h1>{state !== 'error' && <p>Choose a strong password to protect your account.</p>}</div>
     <Card className="auth-inner-card">
           <CardContent className="space-y-4">
-            {state === 'loading' ? <p className="text-sm text-muted-foreground">Validating reset link...</p> : null}
+            {state === 'loading' ? <p role="status" className="text-sm text-muted-foreground">Validating reset link...</p> : null}
 
             {state === 'error' ? (
               <>
@@ -167,7 +167,7 @@ export function ResetPasswordPage() {
             ) : null}
           </CardContent>
         </Card>
-    <Link className="auth-return-link" to="/login">Back to sign in</Link>
+    <Link className="auth-return-link py-1" to="/login">Back to sign in</Link>
   </AuthLayout>;
 }
 export default ResetPasswordPage;

@@ -22,13 +22,13 @@ export function PlaceOfSupplySelect({
   id?: string;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="place-of-supply">
-      <label htmlFor={id} className="font-medium text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="place-of-supply">
+      <label htmlFor={id} className="font-medium text-foreground">
         Place of supply
       </label>
       <select
         id={id}
-        className="h-8 max-w-full rounded-md border border-input bg-background px-2 text-sm"
+        className="h-9 max-w-full rounded-md border border-input bg-background px-2 text-sm"
         value={automatic ? '' : (value ?? '')}
         onChange={(e) => onChange(e.target.value)}
       >
@@ -39,7 +39,7 @@ export function PlaceOfSupplySelect({
           </option>
         ))}
       </select>
-      <span className="font-medium text-muted-foreground">{supplyTypeLabel(supplyType)}</span>
+      <span className="text-xs font-medium text-muted-foreground">{supplyTypeLabel(supplyType)}</span>
     </div>
   );
 }

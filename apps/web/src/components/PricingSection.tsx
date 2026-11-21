@@ -111,6 +111,8 @@ export function PricingSection({ variant = 'landing', currentPlan, onPaidUpgrade
             Flexible plans for warehouses of every size. No lock-in, cancel anytime.
           </p>
           <div
+            role="group"
+            aria-label="Billing period"
             className={
               lightSurface
                 ? 'mt-8 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 p-1 shadow-xs dark:border-border dark:bg-muted/40'
@@ -119,26 +121,28 @@ export function PricingSection({ variant = 'landing', currentPlan, onPaidUpgrade
           >
             <button
               type="button"
+              aria-pressed={billing === 'monthly'}
               onClick={() => setBilling('monthly')}
               className={cn(
                 'rounded-full px-4 py-2 text-sm font-medium transition',
                 billing === 'monthly'
                   ? 'bg-white text-slate-900 shadow-sm dark:bg-card dark:text-foreground'
                   : lightSurface
-                    ? 'text-slate-600 hover:text-slate-900 hover:bg-white dark:text-slate-400'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white dark:text-slate-400',
+                    ? 'text-slate-600 hover:text-slate-900 hover:bg-white dark:text-slate-400 dark:hover:bg-card dark:hover:text-foreground'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white dark:text-slate-400 dark:hover:bg-card dark:hover:text-foreground',
               )}
             >
               Monthly
             </button>
             <button
               type="button"
+              aria-pressed={billing === 'yearly'}
               onClick={() => setBilling('yearly')}
               className={cn(
                 'rounded-full px-4 py-2 text-sm font-medium transition',
                 billing === 'yearly'
                   ? 'bg-white text-slate-900 shadow-sm dark:bg-card dark:text-foreground'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white dark:text-slate-400',
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white dark:text-slate-400 dark:hover:bg-card dark:hover:text-foreground',
               )}
             >
               Yearly
@@ -241,13 +245,12 @@ export function PricingSection({ variant = 'landing', currentPlan, onPaidUpgrade
                   disabled={loading || isCurrent || isDowngrade}
                   onClick={() => void handlePlanClick(planId)}
                   className={cn(
-                    'motion-marketing-cta mt-8 w-full rounded-xl px-4 py-3 text-sm font-semibold disabled:opacity-60',
-                    planId === 'pro' &&
-                      'border border-emerald-600 bg-emerald-700 text-white hover:bg-emerald-600',
-                    planId === 'plus' &&
-                      'border border-violet-500 bg-violet-600 text-white hover:bg-violet-500',
-                    planId === 'trial' &&
-                      'border border-slate-200 bg-white text-slate-900 hover:bg-slate-50 dark:border-border dark:bg-card dark:text-foreground',
+                    'motion-marketing-cta mt-8 w-full rounded-xl px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed',
+                    isCurrent || isDowngrade
+                      ? 'border border-border bg-muted text-muted-foreground'
+                      : planId === 'pro'
+                        ? 'border border-primary bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-60'
+                        : 'border border-slate-200 bg-white text-slate-900 hover:bg-slate-50 disabled:opacity-60 dark:border-border dark:bg-card dark:text-foreground dark:hover:bg-muted',
                   )}
                 >
                   {isCurrent
@@ -256,13 +259,18 @@ export function PricingSection({ variant = 'landing', currentPlan, onPaidUpgrade
                       ? 'Downgrade blocked'
                       : plan.cta}
                 </button>
+                {isDowngrade ? (
+                  <p className="mt-2 text-center text-xs text-muted-foreground">
+                    To move to a lower plan, contact support.
+                  </p>
+                ) : null}
               </div>
               </Reveal>
             );
           })}
         </div>
 
-        <Reveal delay={100} className="mt-14">
+        {active && active !== 'trial' ? null : <Reveal delay={100} className="mt-14">
           <h3 className="text-center text-2xl font-semibold text-slate-900 dark:text-foreground">
             Why upgrade from Trial?
           </h3>
@@ -282,7 +290,7 @@ export function PricingSection({ variant = 'landing', currentPlan, onPaidUpgrade
               </div>
             ))}
           </div>
-        </Reveal>
+        </Reveal>}
 
         {variant === 'landing' ? (
           <p className="mt-10 text-center text-sm text-slate-500 dark:text-slate-400">

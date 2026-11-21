@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PageHeader } from '@/components/shared/page-header';
+import { SettingsSectionHeader } from '@/components/settings/SettingsSectionHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -23,10 +23,9 @@ export function ExtensionsSection() {
       <Card>
         <CardContent className="pt-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <PageHeader
+            <SettingsSectionHeader
               title="Extensions"
               description="Industry-specific screens, fields, menus and workflows for this company. Extensions are validated declarations: they never run code and never grant more than your roles allow."
-              showBreadcrumbs={false}
             />
             <Button size="sm" onClick={() => setInstallOpen(true)}>
               <Plus className="mr-1 h-4 w-4" aria-hidden />

@@ -1,5 +1,6 @@
 import { Link, useParams } from 'react-router-dom';
 import { AppLayout } from '@/components/AppLayout';
+import { paymentMethodLabel } from '@/components/payments/PaymentMethodField';
 import { DocumentDetailLayout } from '@/components/documents/DocumentDetailLayout';
 import { Field, day, money, num } from '@/components/documents/detail-fields';
 import { DocumentDetailActions } from '@/components/shared/DocumentDetailActions';
@@ -24,7 +25,7 @@ export function SupplierPaymentDetailPage() {
         <DocumentDetailLayout
           title={p.paymentNumber}
           description={`Payment to ${supplier?.supplierName ?? 'a supplier'}`}
-          badges={p.reversedAt ? <Badge variant="destructive">Reversed</Badge> : <Badge variant="outline">paid</Badge>}
+          badges={p.reversedAt ? <Badge variant="destructive">Reversed</Badge> : <Badge variant="outline">Paid</Badge>}
           actions={<DocumentDetailActions kind="supplier-payment" id={p.id} showHistory={false} canSend={!p.reversedAt} />}
           back={{ to: '/supplier-payments', label: 'Supplier payments' }}
           emails={{ kind: 'supplier-payment', id: p.id }}
@@ -32,7 +33,7 @@ export function SupplierPaymentDetailPage() {
           details={
             <Card>
               <CardContent className="pt-6">
-                <dl className="grid gap-4 sm:grid-cols-4">
+                <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4 [&>div]:min-w-0 [&_dd]:break-words">
                   <Field label="Supplier">
                     {supplier ? <Link to={`/suppliers?record=${supplier.id}&app=accounting`} className="hover:underline">{supplier.supplierName}</Link> : '—'}
                   </Field>
@@ -42,7 +43,7 @@ export function SupplierPaymentDetailPage() {
                   <Field label="Date">{day(p.paymentDate)}</Field>
                   <Field label="Amount"><span data-testid="payment-amount" className="font-semibold">{foreign ? `${foreign} ` : ''}{money(p.amount)}</span></Field>
                   {foreign && p.fxRateUsed ? <Field label="Exchange rate">{num(p.fxRateUsed)}</Field> : null}
-                  <Field label="Method">{p.method ?? '—'}</Field>
+                  <Field label="Method">{paymentMethodLabel(p.method)}</Field>
                   <Field label="Reference">{p.reference || '—'}</Field>
                   {p.shop ? <Field label="Shop">{p.shop.shopName}</Field> : null}
                   {p.reversedAt ? <Field label="Reversed on">{day(p.reversedAt)}</Field> : null}

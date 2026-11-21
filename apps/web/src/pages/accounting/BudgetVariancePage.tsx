@@ -8,7 +8,7 @@ import { BUDGET_ACTION_LABEL, type BudgetVariance, downloadBudgetVarianceCsv, us
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { money } from './banking-format';
-import { selectClass } from './StatementTable';
+import { BooksNotSetUp, booksNotSetUp, selectClass } from './StatementTable';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -27,7 +27,7 @@ export function BudgetVariancePage() {
   const [costCenterId, setCostCenterId] = useState('');
   const [through, setThrough] = useState('');
   const query = { fiscalYearId: fiscalYearId || undefined, costCenterId: costCenterId || undefined, through: through || undefined };
-  const { data, isLoading, isError, error } = useBudgetVariance(query);
+  const { data, isLoading, isError, error, isPlaceholderData } = useBudgetVariance(query);
   const [downloading, setDownloading] = useState(false);
 
   const onDownload = async () => {
@@ -57,6 +57,7 @@ export function BudgetVariancePage() {
             <select
               aria-label="Fiscal year"
               className={cn(selectClass, 'w-36')}
+              disabled={!years.length}
               value={fiscalYearId || data?.fiscalYear.id || ''}
               onChange={(e) => {
                 setFiscalYearId(e.target.value);
@@ -83,7 +84,7 @@ export function BudgetVariancePage() {
           </label>
           <label className="space-y-1 text-sm">
             <span className={caption}>To the end of</span>
-            <select aria-label="To the end of" className={cn(selectClass, 'w-36')} value={through || data?.through.month || ''} onChange={(e) => setThrough(e.target.value)}>
+            <select aria-label="To the end of" className={cn(selectClass, 'w-36')} disabled={!data || isPlaceholderData} value={through || data?.through.month || ''} onChange={(e) => setThrough(e.target.value)}>
               {(data?.months ?? []).map((m) => (
                 <option key={m.start} value={m.start.slice(0, 7)}>
                   {m.label}
@@ -91,13 +92,15 @@ export function BudgetVariancePage() {
               ))}
             </select>
           </label>
-          <Button variant="outline" onClick={onDownload} disabled={!data || downloading}>
+          <Button variant="outline" onClick={onDownload} disabled={!data || isPlaceholderData || downloading}>
             {downloading ? 'Downloading…' : 'Download CSV'}
           </Button>
         </div>
       </section>
 
-      {isError ? (
+      {isError && booksNotSetUp(error) ? (
+        <BooksNotSetUp />
+      ) : isError ? (
         <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
           {getApiErrorMessage(error, 'Could not load the report. Set up the books first.')}
         </p>

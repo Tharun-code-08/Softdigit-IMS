@@ -8,7 +8,7 @@ import { downloadIncomeTaxDepreciationCsv, useIncomeTaxDepreciation } from '@/ho
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { money } from './banking-format';
-import { selectClass } from './StatementTable';
+import { BooksNotSetUp, booksNotSetUp, selectClass } from './StatementTable';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const th = 'py-2 pr-3 font-medium';
@@ -51,7 +51,7 @@ export function IncomeTaxDepreciationPage() {
         <div className="flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-sm">
             <span className="block text-xs font-medium text-muted-foreground">Fiscal year</span>
-            <select aria-label="Fiscal year" className={cn(selectClass, 'w-36')} value={selected} onChange={(e) => setFiscalYearId(e.target.value)}>
+            <select aria-label="Fiscal year" className={cn(selectClass, 'w-36')} disabled={!years.length} value={selected} onChange={(e) => setFiscalYearId(e.target.value)}>
               {years.map((y) => (
                 <option key={y.id} value={y.id}>
                   {y.label}
@@ -69,7 +69,9 @@ export function IncomeTaxDepreciationPage() {
         </p>
       </section>
 
-      {isError ? (
+      {isError && booksNotSetUp(error) ? (
+        <BooksNotSetUp />
+      ) : isError ? (
         <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
           {getApiErrorMessage(error, 'Could not load the report. Set up the books first.')}
         </p>

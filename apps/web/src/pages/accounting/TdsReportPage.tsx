@@ -39,9 +39,9 @@ export function TdsReportPage() {
         </Button>
       </PageHeader>
       <StatementFilterBar from={from} to={to} onFrom={setFrom} onTo={setTo} range={data?.period}>
-        <label className="space-y-1 text-sm">
-          <span className="text-xs font-medium text-muted-foreground">Section</span>
-          <select aria-label="Section" className={selectClass} value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
+        <label className="w-full space-y-1 text-sm sm:w-auto">
+          <span className="block text-xs font-medium text-muted-foreground">Section</span>
+          <select aria-label="Section" className={`${selectClass} sm:w-56`} value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
             <option value="">All sections</option>
             {(setup?.sections ?? []).map((s) => (
               <option key={s.id} value={s.id}>
@@ -50,9 +50,9 @@ export function TdsReportPage() {
             ))}
           </select>
         </label>
-        <label className="space-y-1 text-sm">
-          <span className="text-xs font-medium text-muted-foreground">Supplier</span>
-          <select aria-label="Supplier" className={selectClass} value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+        <label className="w-full space-y-1 text-sm sm:w-auto">
+          <span className="block text-xs font-medium text-muted-foreground">Supplier</span>
+          <select aria-label="Supplier" className={`${selectClass} sm:w-56`} value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
             <option value="">All suppliers</option>
             {(suppliers ?? []).map((s) => (
               <option key={s.id} value={s.id}>

@@ -141,7 +141,7 @@ export function ChoosePlanPage() {
   return <AuthLayout full headline={'Pick a plan.\nStart working today.'} description="Start free for 7 days, or go straight to Pro or Plus. Change or cancel any time.">
     <div className="auth-form-heading">
       <span className="auth-eyebrow">CHOOSE YOUR PLAN</span>
-      <h2>{snapshot?.firstName ? `${snapshot.firstName}, choose a plan` : 'Choose a plan'}</h2>
+      <h1>{snapshot?.firstName ? `${snapshot.firstName}, choose a plan` : 'Choose a plan'}</h1>
       <p>Your workspace is ready as soon as you pick one. No payment is needed for the trial.</p>
     </div>
 
@@ -164,6 +164,13 @@ export function ChoosePlanPage() {
       ))}
     </div>
 
+    <div className="mb-5 space-y-2 text-sm">
+      <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
+        <span>I agree to the <Link className="underline" to="/terms" target="_blank">Terms of Service</Link> and <Link className="underline" to="/privacy" target="_blank">Privacy Policy</Link>.</span></label>
+      <label className="flex items-start gap-2 text-muted-foreground"><input type="checkbox" className="mt-1" checked={marketing} onChange={(event) => setMarketing(event.target.checked)} />
+        <span>Send me product tips and offers by email (optional).</span></label>
+    </div>
+
     <div className="grid gap-4 md:grid-cols-3">
       <PlanCard
         title="Free trial" price={inr(0)} period={`for ${TRIAL_DAYS} days`} features={PLAN_CATALOG.trial.features}
@@ -183,15 +190,8 @@ export function ChoosePlanPage() {
       ))}
     </div>
 
-    <div className="mt-5 space-y-2 text-sm">
-      <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
-        <span>I agree to the <Link className="underline" to="/terms" target="_blank">Terms of Service</Link> and <Link className="underline" to="/privacy" target="_blank">Privacy Policy</Link>.</span></label>
-      <label className="flex items-start gap-2 text-muted-foreground"><input type="checkbox" className="mt-1" checked={marketing} onChange={(event) => setMarketing(event.target.checked)} />
-        <span>Send me product tips and offers by email (optional).</span></label>
-    </div>
-
     {trialOpen && trialState === 'open' && <section aria-label="Start your free trial" className="mt-5 space-y-4 rounded-xl border border-border p-4">
-      <h3 className="font-semibold">Verify your mobile number to start the trial</h3>
+      <h2 className="font-semibold">Verify your mobile number to start the trial</h2>
       {trial?.testMode && <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">Test mode: no message is sent. Use the code 000000.</p>}
       {!codeSentTo ? <>
         <div><Label htmlFor="trial-mobile">Mobile number</Label><Input id="trial-mobile" type="tel" inputMode="tel" autoComplete="tel" placeholder="98765 43210" value={mobile} onChange={(event) => setMobile(event.target.value)} /></div>
@@ -218,7 +218,7 @@ function PlanCard({ title, badge, price, period, features, note, action, selecte
   features: readonly { label: string; included: boolean }[]; action: React.ReactNode;
 }) {
   return <article className={cn('flex flex-col rounded-2xl border bg-card p-5', selected ? 'border-primary ring-2 ring-primary/20' : 'border-border')}>
-    <div className="flex items-center justify-between gap-2"><h3 className="text-base font-semibold">{title}</h3>{badge && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">{badge}</span>}</div>
+    <div className="flex items-center justify-between gap-2"><h2 className="text-base font-semibold">{title}</h2>{badge && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">{badge}</span>}</div>
     <p className="mt-3"><span className="text-3xl font-bold">{price}</span> <span className="text-sm text-muted-foreground">{period}</span></p>
     <p className="mt-1 text-xs text-muted-foreground">{note}</p>
     <ul className="my-4 flex-1 space-y-1.5 text-sm">

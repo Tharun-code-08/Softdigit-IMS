@@ -38,7 +38,7 @@
   --muted-foreground: 220 13% 42%;
   --accent: 243 70% 97%;
   --accent-foreground: 245 58% 45%;
-  --destructive: 0 78% 56%;
+  --destructive: 0 72% 45%; /* ≥4.5:1 as text on cards and the page background */
   --destructive-foreground: 0 0% 100%;
   --border: 220 18% 91%;
   --input: 220 18% 88%;
@@ -92,8 +92,8 @@
   --muted-foreground: 217 17% 68%;
   --accent: 243 38% 22%;
   --accent-foreground: 243 90% 88%;
-  --destructive: 0 72% 60%;
-  --destructive-foreground: 0 0% 100%;
+  --destructive: 0 72% 65%;
+  --destructive-foreground: 222 47% 11%; /* light red needs dark text, like primary */
   --border: 222 18% 20%;
   --input: 222 18% 22%;
   --ring: 243 80% 75%;

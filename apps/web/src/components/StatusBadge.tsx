@@ -20,8 +20,10 @@ const variants: Record<string, string> = {
   CANCELLED: 'border border-border bg-muted text-foreground',
 };
 
+/** PENDING_APPROVAL → "Pending approval", matching the sentence-case badges elsewhere. */
 function formatStatusLabel(status: string): string {
-  return status.replaceAll('_', ' ');
+  const words = String(status ?? '').replaceAll('_', ' ').trim().toLowerCase();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : '';
 }
 
 export function StatusBadge({ status, compact }: { status: string; compact?: boolean }) {
@@ -33,8 +35,8 @@ export function StatusBadge({ status, compact }: { status: string; compact?: boo
     <span
       key={label}
       className={cn(
-        'motion-badge-crossfade inline-flex items-center rounded-full font-semibold tracking-wide',
-        compact ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-1 text-xs',
+        'motion-badge-crossfade inline-flex items-center whitespace-nowrap rounded-full font-semibold',
+        compact ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs',
         cls,
       )}
       data-testid="status-badge"

@@ -167,6 +167,7 @@ function RulesTable({ rules, canEdit, onEdit }: { rules: BankRule[]; canEdit: bo
                     <label className="mr-2 inline-flex items-center gap-1 text-xs">
                       <input
                         type="checkbox"
+                        className="h-4 w-4 accent-primary"
                         aria-label={`${r.name} is on`}
                         checked={r.isActive}
                         disabled={update.isPending}

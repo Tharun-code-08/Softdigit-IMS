@@ -55,7 +55,7 @@ export function TemplateGalleryPage() {
       ) : (
         <div className="space-y-6">
           {!templates.data?.templatesAllowed && (
-            <p className="flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:bg-amber-500/10" role="status">
+            <p className="flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-500/30 dark:bg-amber-500/10" role="status">
               <Lock className="h-4 w-4" /> Templates are not included in your plan. You can browse them, but not install them.
             </p>
           )}
@@ -74,6 +74,7 @@ export function TemplateGalleryPage() {
               <TemplateCard key={t.key} template={t} comparing={compare.includes(t.key)} onCompare={() => toggleCompare(t.key)} onPreview={() => setPreviewKey(t.key)} />
             ))}
           </div>
+          {compare.length === 1 && <p className="text-sm text-muted-foreground" role="status">Choose one or two more templates to compare them side by side.</p>}
           {compare.length >= 2 && <CompareTable templates={list.filter((t) => compare.includes(t.key))} />}
         </div>
       )}
@@ -147,6 +148,7 @@ function TemplateCard({ template: t, comparing, onCompare, onPreview }: { templa
 
 function CompareTable({ templates }: { templates: TemplateSummary[] }) {
   const moduleKeys = [...new Set(templates.flatMap((t) => Object.keys(t.modules)))].sort();
+  const moduleLabel = new Map(templates.flatMap((t) => t.supportedModules.map((m) => [m.key, m.label] as const)));
   const rows: [string, (t: TemplateSummary) => string][] = [
     ['Industry', (t) => t.industry],
     ['Default tax rate', (t) => (t.catalog ? `${t.catalog.tax.defaultRate}% (${t.catalog.tax.regime})` : '—')],
@@ -189,7 +191,7 @@ function CompareTable({ templates }: { templates: TemplateSummary[] }) {
             {moduleKeys.map((key) => (
               <tr key={key} className="border-t">
                 <th scope="row" className="p-2 text-left font-normal text-muted-foreground">
-                  {key}
+                  {moduleLabel.get(key) ?? key}
                 </th>
                 {templates.map((t) => (
                   <td key={t.key} className="p-2">
@@ -243,7 +245,7 @@ function PreviewDialog({ templateKey, canInstall, onClose }: { templateKey: stri
         ) : (
           <div className="space-y-4 text-sm">
             {p.conflicts.length > 0 && (
-              <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 dark:bg-amber-500/10">
+              <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 dark:border-amber-500/30 dark:bg-amber-500/10">
                 <p className="flex items-center gap-2 font-medium">
                   <AlertTriangle className="h-4 w-4" /> This template changes {p.conflicts.length} setting(s) you already chose
                 </p>
@@ -318,7 +320,7 @@ function PreviewDialog({ templateKey, canInstall, onClose }: { templateKey: stri
               <span className="font-medium">Sample import files:</span>
               {(['PRODUCTS', 'CUSTOMERS', 'OPENING_STOCK'] as const).map((d) => (
                 <Button key={d} size="sm" variant="ghost" onClick={() => downloadFromApi(`/imports/templates/${d}?format=xlsx&template=${templateKey}`, `${d.toLowerCase()}-sample.xlsx`).catch((err) => toast.error(getApiErrorMessage(err, 'Download failed')))}>
-                  <Download /> {d.toLowerCase().replace('_', ' ')}
+                  <Download /> {d.charAt(0) + d.slice(1).toLowerCase().replace('_', ' ')}
                 </Button>
               ))}
             </section>

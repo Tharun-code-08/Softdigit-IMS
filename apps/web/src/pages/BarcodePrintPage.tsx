@@ -245,9 +245,10 @@ function ProductSelector({ onAdd }: { onAdd: (product: Product) => void }) {
   return (
     <div className="relative">
       <div className="relative">
-        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <Input
           id="barcode-product-search"
+          aria-label="Search products by name or code"
           className="pl-9 pr-9"
           placeholder="Search products by name or code…"
           value={search}
@@ -258,7 +259,7 @@ function ProductSelector({ onAdd }: { onAdd: (product: Product) => void }) {
           onFocus={() => setOpen(true)}
           autoComplete="off"
         />
-        <ChevronDown className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
       </div>
       {open && (
         <>
@@ -288,7 +289,7 @@ function ProductSelector({ onAdd }: { onAdd: (product: Product) => void }) {
                   <Package className="h-4 w-4 shrink-0 text-primary" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-foreground">{p.description}</p>
-                    <p className="text-xs text-muted-foreground">{p.productCode} · {p.category}</p>
+                    <p className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{p.productCode}</span> · {p.category}</p>
                   </div>
                   <Plus className="ml-auto h-4 w-4 shrink-0 text-primary" />
                 </button>
@@ -488,7 +489,7 @@ export function BarcodePrintPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-7 text-xs text-red-600 dark:text-red-400 hover:text-red-700 hover:bg-red-50 p-1"
+                    className="h-7 text-xs text-red-600 dark:text-red-400 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-500/10 dark:hover:text-red-300 p-1"
                     onClick={() => setQueue([])}
                   >
                     Clear All
@@ -502,31 +503,34 @@ export function BarcodePrintPage() {
                     >
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-xs font-semibold text-foreground">{product.description}</p>
-                        <p className="text-[10px] text-muted-foreground">{product.productCode}</p>
+                        <p className="text-[11px] text-muted-foreground">{product.productCode}</p>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
-                          className="rounded border border-border p-0.5 hover:bg-slate-200 bg-card"
+                          aria-label={`Fewer labels for ${product.description}`}
+                          className="flex h-6 w-6 items-center justify-center rounded border border-border bg-card hover:bg-accent"
                           onClick={() => changeQty(product.id, -1)}
                         >
-                          <Minus className="h-3 w-3" />
+                          <Minus className="h-3 w-3" aria-hidden />
                         </button>
-                        <span className="w-6 text-center text-xs font-bold">{qty}</span>
+                        <span className="w-6 text-center text-xs font-bold tabular-nums">{qty}<span className="sr-only"> labels</span></span>
                         <button
                           type="button"
-                          className="rounded border border-border p-0.5 hover:bg-slate-200 bg-card"
+                          aria-label={`More labels for ${product.description}`}
+                          className="flex h-6 w-6 items-center justify-center rounded border border-border bg-card hover:bg-accent"
                           onClick={() => changeQty(product.id, 1)}
                         >
-                          <Plus className="h-3 w-3" />
+                          <Plus className="h-3 w-3" aria-hidden />
                         </button>
                       </div>
                       <button
                         type="button"
-                        className="rounded p-1 text-muted-foreground hover:bg-red-50 hover:text-red-500 shrink-0"
+                        aria-label={`Remove ${product.description} from queue`}
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10 dark:hover:text-red-300"
                         onClick={() => removeItem(product.id)}
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden />
                       </button>
                     </div>
                   ))}
@@ -551,6 +555,7 @@ export function BarcodePrintPage() {
                         <button
                           key={key}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => setOptions((o) => ({ ...o, size: key }))}
                           className={cn(
                             'flex flex-col items-start rounded-lg border p-3 text-left transition-colors relative overflow-hidden',
@@ -563,7 +568,7 @@ export function BarcodePrintPage() {
                             {key} Template
                             {active && <CheckSquare className="h-3.5 w-3.5 text-primary" />}
                           </span>
-                          <span className="mt-0.5 text-[10px] text-muted-foreground leading-normal">{item.label}</span>
+                          <span className="mt-0.5 text-[11px] text-muted-foreground leading-normal">{item.label}</span>
                         </button>
                       );
                     })}
@@ -587,6 +592,7 @@ export function BarcodePrintPage() {
                         <button
                           key={key}
                           type="button"
+                          aria-pressed={isChecked}
                           className="flex w-full items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs bg-card hover:bg-muted transition-colors"
                           onClick={() => setOptions((o) => ({ ...o, [key]: !o[key] }))}
                         >
@@ -604,7 +610,7 @@ export function BarcodePrintPage() {
 
                 {/* Info status */}
                 {queue.length > 0 && (
-                  <div className="rounded-lg bg-muted border border-slate-150 p-3 text-xs space-y-1 text-muted-foreground leading-relaxed">
+                  <div className="rounded-lg bg-muted border border-border p-3 text-xs space-y-1 text-muted-foreground leading-relaxed">
                     <p className="font-semibold text-foreground">Sheet Print Summary</p>
                     <p>Total Labels: <strong>{totalLabels}</strong></p>
                     <p>Labels per A4 Page: <strong>{perPage}</strong></p>
@@ -617,8 +623,8 @@ export function BarcodePrintPage() {
 
           {/* ── Right A4 Live Preview Frame ── */}
           <Card className="min-h-[500px] flex flex-col">
-            <CardHeader className="border-b border-border pb-3 flex flex-row items-center justify-between space-y-0">
-              <div>
+            <CardHeader className="border-b border-border pb-3 flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+              <div className="min-w-0">
                 <CardTitle className="text-sm">Live Print Sheet Preview</CardTitle>
                 <CardDescription className="text-xs">
                   Showing first page grid ({size.cols} × {size.rows}) scaled inside standard A4 sheet aspect ratios.
@@ -630,7 +636,7 @@ export function BarcodePrintPage() {
                 </Badge>
               )}
             </CardHeader>
-            <CardContent className="p-6 flex-1 flex items-center justify-center bg-muted">
+            <CardContent className="p-3 sm:p-6 flex-1 flex items-center justify-center bg-muted">
               {queue.length === 0 ? (
                 <div className="flex flex-col items-center justify-center gap-4 text-muted-foreground py-12">
                   <Barcode className="h-16 w-16 opacity-25" />
@@ -640,13 +646,14 @@ export function BarcodePrintPage() {
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-col items-center gap-4">
+                <div className="flex w-full min-w-0 flex-col gap-4 text-center">
                   {/* Page indicator */}
                   <MutedText>Page 1 of {pagesCount}</MutedText>
 
-                  {/* Rendered A4 sheet mockup */}
+                  {/* Rendered A4 sheet mockup — scrolls inside the card when the screen is narrower than the sheet */}
+                  <div className="overflow-x-auto pb-2">
                   <div
-                    className="bg-card shadow-2xl border border-border box-border flex flex-wrap content-start overflow-hidden relative"
+                    className="mx-auto bg-card shadow-2xl border border-border box-border flex flex-wrap content-start overflow-hidden relative text-left"
                     style={{
                       width: a4Width,
                       height: a4Height,
@@ -661,6 +668,7 @@ export function BarcodePrintPage() {
                       />
                     ))}
                   </div>
+                  </div>
                 </div>
               )}
             </CardContent>
@@ -672,5 +680,5 @@ export function BarcodePrintPage() {
 }
 
 function MutedText({ children }: { children: React.ReactNode }) {
-  return <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground">{children}</span>;
+  return <span className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground">{children}</span>;
 }

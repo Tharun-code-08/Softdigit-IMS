@@ -51,13 +51,15 @@ const STEPS = [
 ] as const;
 
 function Stepper({ current }: { current: Step }) {
+  const currentLabel = STEPS.find((s) => s.n === current)?.label;
   return (
-    <ol className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-4 py-6">
+    <>
+    <ol aria-label="Quote submission progress" className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-4 pt-6 pb-2 sm:pb-6">
       {STEPS.map((s, idx) => {
         const done = current > s.n;
         const active = current === s.n;
         return (
-          <li key={s.n} className="flex flex-1 items-center">
+          <li key={s.n} className="flex flex-1 items-center" aria-current={active ? 'step' : undefined}>
             <div className="flex flex-col items-center gap-1">
               <div
                 className={cn(
@@ -71,7 +73,7 @@ function Stepper({ current }: { current: Step }) {
               </div>
               <span
                 className={cn(
-                  'hidden text-[10px] font-medium uppercase tracking-wide sm:block',
+                  'sr-only text-[11px] font-medium uppercase tracking-wide sm:not-sr-only sm:block',
                   active ? 'text-primary' : 'text-muted-foreground',
                 )}
               >
@@ -90,6 +92,11 @@ function Stepper({ current }: { current: Step }) {
         );
       })}
     </ol>
+    {/* Step names are hidden under the circles on phones: name the current one here. */}
+    <p aria-hidden="true" className="pb-4 text-center text-xs font-medium text-muted-foreground sm:hidden">
+      Step {current} of {STEPS.length} · <span className="text-primary">{currentLabel}</span>
+    </p>
+    </>
   );
 }
 
@@ -226,22 +233,24 @@ export function SupplierPortalSubmitPage() {
               <h1 className="text-xl font-semibold text-foreground">
                 {token && loading ? 'Opening your RFQ…' : 'Get your quotation link'}
               </h1>
-              <p className="mt-1 text-sm text-muted-foreground">
+              <p role={linkError ? 'alert' : undefined} className={cn('mt-1 text-sm', linkError ? 'text-red-700 dark:text-red-300' : 'text-muted-foreground')}>
                 {linkError ??
                   'Enter the email address the buyer has on file. We will email you a secure link to each open RFQ.'}
               </p>
             </div>
             {linkSent ? (
-              <p className="rounded-lg bg-muted px-4 py-3 text-center text-sm text-foreground">
+              <p role="status" className="rounded-lg bg-muted px-4 py-3 text-center text-sm text-foreground">
                 If {email.trim()} belongs to an invited supplier, a link is on its way. Check your inbox (and
                 spam folder).
               </p>
             ) : (
               <>
                 <div className="space-y-1">
-                  <Label>Email address</Label>
+                  <Label htmlFor="supplier-link-email">Email address</Label>
                   <Input
+                    id="supplier-link-email"
                     type="email"
+                    autoComplete="email"
                     placeholder="supplier@company.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -271,7 +280,7 @@ export function SupplierPortalSubmitPage() {
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Requested items
             </p>
-            <div className="overflow-hidden rounded-lg border">
+            <div className="overflow-x-auto rounded-lg border">
               <table className="w-full text-sm">
                 <thead className="bg-muted text-left text-xs uppercase text-muted-foreground">
                   <tr>
@@ -305,7 +314,7 @@ export function SupplierPortalSubmitPage() {
               <h1 className="text-xl font-semibold">Submit your quote</h1>
               <p className="text-sm text-muted-foreground">Enter unit pricing for each line</p>
             </div>
-            <div className="overflow-hidden rounded-lg border">
+            <div className="overflow-x-auto rounded-lg border">
               <table className="w-full text-sm">
                 <thead className="bg-muted text-xs uppercase text-muted-foreground">
                   <tr>
@@ -325,9 +334,11 @@ export function SupplierPortalSubmitPage() {
                         <td className="px-3 py-2">
                           <Input
                             type="number"
+                            inputMode="decimal"
                             min="0"
                             step="0.01"
-                            className="h-8 text-right text-xs"
+                            aria-label={`Unit price for ${line.label}`}
+                            className="h-8 min-w-24 text-right text-xs"
                             value={line.unitPrice}
                             onChange={(e) =>
                               setLines((prev) =>
@@ -359,9 +370,11 @@ export function SupplierPortalSubmitPage() {
             </div>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <Label className="text-xs">Lead time (days)</Label>
+                <Label htmlFor="supplier-lead-time" className="text-xs">Lead time (days)</Label>
                 <Input
+                  id="supplier-lead-time"
                   type="number"
+                  inputMode="numeric"
                   min="0"
                   className="h-9"
                   value={leadTimeDays}
@@ -369,8 +382,8 @@ export function SupplierPortalSubmitPage() {
                 />
               </div>
               <div className="space-y-1 sm:col-span-2">
-                <Label className="text-xs">Additional notes</Label>
-                <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
+                <Label htmlFor="supplier-notes" className="text-xs">Additional notes</Label>
+                <Textarea id="supplier-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
               </div>
             </div>
             <div className="mt-6 flex justify-between">
@@ -394,12 +407,12 @@ export function SupplierPortalSubmitPage() {
               Your quote has been submitted successfully.
             </p>
             <div className="mx-auto mt-6 max-w-sm rounded-xl bg-muted px-4 py-4 text-left">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 Reference number
               </p>
               <p className="text-lg font-bold text-foreground">{confirmation.referenceCode}</p>
               <hr className="my-3 border-border" />
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 Total quote value
               </p>
               <p className="text-lg font-bold text-primary">

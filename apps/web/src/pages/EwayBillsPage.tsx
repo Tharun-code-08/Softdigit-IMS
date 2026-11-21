@@ -190,6 +190,7 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
             key={t.key}
             type="button"
             onClick={() => setTab(t.key)}
+            aria-pressed={tab === t.key}
             className={
               'rounded-lg px-4 py-1.5 text-sm font-medium transition-colors ' +
               (tab === t.key
@@ -213,6 +214,12 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
               icon={FileSpreadsheet}
               title="No e-way bills"
               description="Create an e-way bill to document the transport of taxable goods."
+              action={
+                <Button onClick={() => navigate('/eway-bills/new')}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  New e-way bill
+                </Button>
+              }
             />
           ) : (
             <Table>
@@ -350,6 +357,7 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
                   {/* One generated through the GST portal is changed and cancelled there (above). */}
                   {!active.provider && (<>
                   <Textarea
+                    aria-label="Reason for cancellation"
                     placeholder="Reason for cancellation…"
                     value={cancelReason}
                     onChange={(e) => setCancelReason(e.target.value)}
@@ -357,7 +365,7 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
                   />
                   <Button
                     variant="outline"
-                    className="w-full border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-50 dark:border-red-900 dark:text-red-400"
+                    className="w-full border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-500/10"
                     onClick={handleCancel}
                     disabled={cancelBill.isPending}
                   >

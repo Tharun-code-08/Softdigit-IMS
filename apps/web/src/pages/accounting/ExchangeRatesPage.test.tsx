@@ -115,7 +115,7 @@ describe('ExchangeRatesPage', () => {
       expect.anything(),
     );
 
-    fireEvent.click(within(screen.getByTestId('rate-history')).getAllByRole('button', { name: 'Delete' })[0]);
+    fireEvent.click(within(screen.getByTestId('rate-history')).getAllByRole('button', { name: /^Delete/ })[0]);
     expect(mutates.remove).toHaveBeenCalledWith({ id: 'r1' }, expect.anything());
 
     const stale = screen.getByTestId('stale-settings');
@@ -131,6 +131,6 @@ describe('ExchangeRatesPage', () => {
     render();
     expect(screen.queryByTestId('enter-rates')).not.toBeInTheDocument();
     expect(screen.queryByTestId('stale-settings')).not.toBeInTheDocument();
-    expect(within(screen.getByTestId('rate-history')).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('rate-history')).queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument();
   });
 });
