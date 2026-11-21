@@ -232,6 +232,7 @@ export const APP_MANIFEST: AppManifest[] = [
           { id: 'einvoicing', label: 'E-invoicing', hint: 'Portal credentials, e-invoicing per GSTIN, IRNs', path: '/accounting/gst/einvoicing', module: 'accounting', keywords: ['IRN', 'e-invoice', 'GSP', 'portal'] },
           { id: 'gst-registers', label: 'GST registers and returns', hint: 'Sales and purchase registers, GSTR-1 and GSTR-3B', path: '/accounting/gst/registers', module: 'accounting', keywords: ['GSTR-1', 'GSTR-3B', 'HSN summary'] },
           { id: 'gstr2b', label: 'GSTR-2B reconciliation', hint: 'Supplier invoices in GSTR-2B matched to your bills', path: '/accounting/gst/gstr-2b', module: 'accounting', keywords: ['GSTR-2B', '2B', 'ITC', 'input tax credit', 'purchase reconciliation'] },
+          { id: 'bills-of-entry', label: 'Bills of entry', hint: 'Imported goods: customs duty and IGST paid', path: '/accounting/gst/bills-of-entry', module: 'accounting', keywords: ['BOE', 'bill of entry', 'customs', 'import', 'IGST', 'ICEGATE'] },
         ],
       },
       {

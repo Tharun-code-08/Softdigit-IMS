@@ -41,7 +41,9 @@ const STATUS: Record<Gstr2bStatus, { label: string; tone: string }> = {
   SUGGESTED: { label: 'Suggested match', tone: 'bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200' },
   MISSING_IN_BOOKS: { label: 'Not in your books', tone: 'bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200' },
 };
-const TYPE_WORD = { INVOICE: 'Invoice', DEBIT_NOTE: 'Debit note', CREDIT_NOTE: 'Credit note' } as const;
+const TYPE_WORD = { INVOICE: 'Invoice', DEBIT_NOTE: 'Debit note', CREDIT_NOTE: 'Credit note', BILL_OF_ENTRY: 'Bill of entry' } as const;
+/** Where a book document opens: a bill's page, or a bill of entry on the bills of entry page (slice 9.4b). */
+const bookHref = (book: { id: string; kind: string }) => (book.kind === 'BILL_OF_ENTRY' ? `/accounting/gst/bills-of-entry?record=${book.id}` : book.kind === 'BILL' ? `/supplier-bills/${book.id}` : null);
 
 type Filter = 'attention' | 'all' | Gstr2bStatus | 'MISSING_IN_2B';
 /**
@@ -167,9 +169,12 @@ function LinkPicker({ importId, doc, onDone }: { importId: string; doc: Gstr2bDo
   const { data, isLoading } = useGstr2bCandidates(importId, doc.id);
   const link = useLinkGstr2b();
   const [choice, setChoice] = useState('');
-  const what = doc.documentType === 'CREDIT_NOTE' ? 'return to the supplier' : 'bill';
-  if (isLoading) return <p className="text-sm text-muted-foreground">Looking for {what}s…</p>;
-  if (!data?.length) return <p className="text-sm text-muted-foreground">No free {what} from {doc.supplierGstin}. Record it first, then match again.</p>;
+  const entry = doc.documentType === 'BILL_OF_ENTRY';
+  const what = doc.documentType === 'CREDIT_NOTE' ? 'return to the supplier' : entry ? 'bill of entry' : 'bill';
+  if (isLoading) return <p className="text-sm text-muted-foreground">Looking for {entry ? 'bills of entry' : `${what}s`}…</p>;
+  if (!data?.length) {
+    return <p className="text-sm text-muted-foreground">No free {what} {entry ? `at port ${doc.portCode}` : `from ${doc.supplierGstin}`}. Record it first, then match again.</p>;
+  }
   const picked = data.find((c) => c.id === choice);
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -178,7 +183,7 @@ function LinkPicker({ importId, doc, onDone }: { importId: string; doc: Gstr2bDo
         {data.map((c) => (
           <option key={c.id} value={c.id}>
             {c.number}
-            {c.supplierNumber ? ` · ${c.supplierNumber}` : ''} · {formatDate(c.date)} · {formatAmount(Number(c.taxable) + totalTax(c))}
+            {c.kind === 'BILL_OF_ENTRY' ? ` · ${c.portCode}` : c.supplierNumber ? ` · ${c.supplierNumber}` : ''} · {formatDate(c.date)} · {formatAmount(Number(c.taxable) + totalTax(c))}
             {c.differences.length ? ` · ${c.differences.length} difference${c.differences.length === 1 ? '' : 's'}` : ' · same figures'}
           </option>
         ))}
@@ -243,13 +248,15 @@ function DocumentRow({ importId, doc, canAct }: { importId: string; doc: Gstr2bD
     <>
       <tr className="border-b border-border/60 last:border-0" data-testid={`gstr2b-row-${doc.number}`}>
         <td className={td}>
-          <div>{doc.supplierName ?? '—'}</div>
+          <div>{doc.supplierName ?? (doc.documentType === 'BILL_OF_ENTRY' ? 'Customs' : '—')}</div>
           <div className="font-mono text-xs text-muted-foreground">{doc.supplierGstin}</div>
         </td>
         <td className={td}>
           <div>{doc.number}</div>
           <div className="text-xs text-muted-foreground">
             {TYPE_WORD[doc.documentType]}
+            {doc.portCode ? ` · ${doc.portCode}` : ''}
+            {doc.amended ? ', amended' : ''}
             {doc.originalNumber ? `, amends ${doc.originalNumber}` : ''}
             {doc.reverseCharge ? ', reverse charge' : ''}
           </div>
@@ -267,9 +274,9 @@ function DocumentRow({ importId, doc, canAct }: { importId: string; doc: Gstr2bD
         </td>
         <td className={td}>
           {doc.book ? (
-            doc.book.kind === 'BILL' ? (
-              <Link to={`/supplier-bills/${doc.book.id}`} className="text-primary underline-offset-4 hover:underline">
-                {doc.book.number}
+            bookHref(doc.book) ? (
+              <Link to={bookHref(doc.book)!} className="text-primary underline-offset-4 hover:underline">
+                {doc.book.kind === 'BILL_OF_ENTRY' ? `Bill of entry ${doc.book.number}` : doc.book.number}
               </Link>
             ) : (
               doc.book.number
@@ -277,7 +284,7 @@ function DocumentRow({ importId, doc, canAct }: { importId: string; doc: Gstr2bD
           ) : (
             '—'
           )}
-          {doc.book?.supplierNumber ? <div className="text-xs text-muted-foreground">their {doc.book.supplierNumber}</div> : null}
+          {doc.book?.supplierNumber && doc.book.kind !== 'BILL_OF_ENTRY' ? <div className="text-xs text-muted-foreground">their {doc.book.supplierNumber}</div> : null}
         </td>
         <td className={cn(td, 'text-xs')}>
           {doc.differences.length ? (
@@ -351,6 +358,8 @@ function Reconciliation({ id, canAct, onRemoved }: { id: string; canAct: boolean
   if (error || !data) return <p className="text-sm text-red-700">{getApiErrorMessage(error, 'The reconciliation could not be loaded')}</p>;
 
   const skipped = Object.entries(data.import.skipped).filter(([, n]) => n > 0);
+  // A 2B uploaded before its import sections were read (slice 9.4b) says so; uploading it again reads them.
+  const importsSkipped = skipped.some(([section]) => section === 'impg' || section === 'impgsez');
   const attention = data.documents.filter(needsAttention).length;
   const filters: { key: Filter; label: string }[] = [
     { key: 'attention', label: `Needs attention (${attention})` },
@@ -404,6 +413,7 @@ function Reconciliation({ id, canAct, onRemoved }: { id: string; canAct: boolean
       {skipped.length ? (
         <p className="rounded-md border border-border bg-muted/40 p-3 text-sm">
           Not reconciled here yet: {skipped.map(([section, n]) => `${n} ${SECTION_LABEL[section] ?? section} document${n === 1 ? '' : 's'}`).join(', ')}.
+          {importsSkipped ? ' Upload this GSTR-2B again to match its bills of entry; until then GSTR-3B takes import credit from the books.' : ''}
         </p>
       ) : null}
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Show">
@@ -415,46 +425,50 @@ function Reconciliation({ id, canAct, onRemoved }: { id: string; canAct: boolean
       </div>
       {filter === 'MISSING_IN_2B' ? (
         data.missingIn2b.length ? (
-          <div className="overflow-x-auto rounded-lg border border-border bg-card">
-            <table className="w-full min-w-[48rem] text-sm" data-testid="gstr2b-missing">
-              <thead className="border-b border-border text-left text-xs text-muted-foreground">
-                <tr>
-                  <th className={th}>Bill</th>
-                  <th className={th}>Supplier</th>
-                  <th className={th}>Their number</th>
-                  <th className={th}>Date</th>
-                  <th className={cn(th, 'text-right')}>Taxable value</th>
-                  <th className={cn(th, 'text-right')}>Tax</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.missingIn2b.map((b) => (
-                  <tr key={b.id} className="border-b border-border/60 last:border-0">
-                    <td className={td}>
-                      <Link to={`/supplier-bills/${b.id}`} className="text-primary underline-offset-4 hover:underline">
-                        {b.number}
-                      </Link>
-                      {b.earlier ? <div className="text-xs text-muted-foreground">from an earlier month</div> : null}
-                    </td>
-                    <td className={td}>
-                      <div>{b.supplierName}</div>
-                      <div className="font-mono text-xs text-muted-foreground">{b.supplierGstin}</div>
-                    </td>
-                    <td className={td}>{b.supplierNumber ?? '—'}</td>
-                    <td className={cn(td, 'whitespace-nowrap')}>{formatDate(b.date)}</td>
-                    <td className={cn(td, 'text-right tabular-nums')}>{formatAmount(b.taxable)}</td>
-                    <td className={cn(td, 'text-right tabular-nums')}>{formatAmount(totalTax(b))}</td>
+          <div key="missing" className="rounded-lg border border-border bg-card">
+            <div className="relative overflow-x-auto">
+              <table className="w-full min-w-[48rem] text-sm" data-testid="gstr2b-missing">
+                <thead className="border-b border-border text-left text-xs text-muted-foreground">
+                  <tr>
+                    <th className={th}>Bill</th>
+                    <th className={th}>Supplier</th>
+                    <th className={th}>Their number</th>
+                    <th className={th}>Date</th>
+                    <th className={cn(th, 'text-right')}>Taxable value</th>
+                    <th className={cn(th, 'text-right')}>Tax</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="border-t border-border p-3 text-xs text-muted-foreground">Credit on these may not be taken until the supplier reports them in their GSTR-1 and they reach your GSTR-2B.</p>
+                </thead>
+                <tbody>
+                  {data.missingIn2b.map((b) => (
+                    <tr key={b.id} className="border-b border-border/60 last:border-0">
+                      <td className={td}>
+                        <Link to={bookHref(b)!} className="text-primary underline-offset-4 hover:underline">
+                          {b.kind === 'BILL_OF_ENTRY' ? `Bill of entry ${b.number}` : b.number}
+                        </Link>
+                        {b.earlier ? <div className="text-xs text-muted-foreground">from an earlier month</div> : null}
+                      </td>
+                      <td className={td}>
+                        <div>{b.supplierName}</div>
+                        <div className="font-mono text-xs text-muted-foreground">{b.kind === 'BILL_OF_ENTRY' ? `port ${b.portCode}` : b.supplierGstin}</div>
+                      </td>
+                      <td className={td}>{b.kind === 'BILL_OF_ENTRY' ? '—' : (b.supplierNumber ?? '—')}</td>
+                      <td className={cn(td, 'whitespace-nowrap')}>{formatDate(b.date)}</td>
+                      <td className={cn(td, 'text-right tabular-nums')}>{formatAmount(b.taxable)}</td>
+                      <td className={cn(td, 'text-right tabular-nums')}>{formatAmount(totalTax(b))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="border-t border-border p-3 text-xs text-muted-foreground">
+              Credit on these may not be taken until the supplier reports them in their GSTR-1 and they reach your GSTR-2B; bills of entry reach it from customs (ICEGATE).
+            </p>
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">Every bill with GST up to the end of the month is in a GSTR-2B.</p>
         )
       ) : rows.length ? (
-        <div className="overflow-x-auto rounded-lg border border-border bg-card">
+        <div key="documents" className="relative overflow-x-auto rounded-lg border border-border bg-card">
           <table className="w-full min-w-[64rem] text-sm" data-testid="gstr2b-documents">
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
@@ -499,7 +513,7 @@ export function Gstr2bPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="GSTR-2B reconciliation" description="Match the supplier invoices and notes in your GSTR-2B to your bills. Input tax credit may only be taken on invoices that appear in GSTR-2B.">
+      <PageHeader title="GSTR-2B reconciliation" description="Match the supplier invoices and notes in your GSTR-2B to your bills, and its bills of entry to yours. Input tax credit may only be taken on documents that appear in GSTR-2B.">
         <Button variant="outline" asChild>
           <Link to="/accounting/gst/registers">GST registers and returns</Link>
         </Button>

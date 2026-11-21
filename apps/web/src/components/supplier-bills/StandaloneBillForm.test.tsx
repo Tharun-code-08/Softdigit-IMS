@@ -95,7 +95,7 @@ describe('StandaloneBillForm', () => {
     expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ items: [expect.objectContaining({ serviceStartDate: '2026-12-01', serviceEndDate: '2027-11-30' })] }), expect.anything());
   });
 
-  it('sends a foreign currency and its rate, and says what an import means', () => {
+  it('sends a foreign currency and its rate, and takes the bill as an import of goods unless told otherwise', () => {
     render(<StandaloneBillForm defaultShopId="s-1" />);
     fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
     fireEvent.change(screen.getByLabelText('Line 1 description'), { target: { value: 'Software licence' } });
@@ -103,9 +103,32 @@ describe('StandaloneBillForm', () => {
     fireEvent.change(screen.getByLabelText('Line 1 account'), { target: { value: 'rent' } });
     fireEvent.change(screen.getByLabelText('Bill currency'), { target: { value: 'USD' } });
     fireEvent.change(screen.getByLabelText('Bill exchange rate'), { target: { value: '83.25' } });
-    expect(screen.getByTestId('standalone-bill-import')).toHaveTextContent('A bill in USD is an import: the prices are in USD, its GST (if any) is IGST, and no TDS is deducted.');
+    expect(screen.getByTestId('standalone-bill-import')).toHaveTextContent('A bill in USD: the prices are in USD, and no TDS is deducted.');
+    // A bill in a foreign currency is an import by default (the server decides it the same way, so nothing is sent).
+    expect(screen.getByLabelText('Supplier outside India (an import)')).toBeChecked();
+    expect(screen.getByTestId('import-bill-note')).toHaveTextContent('An import of goods: the supplier charges no GST.');
     expect(screen.getByTestId('standalone-bill-totals')).toHaveTextContent(/^USD · Before GST 1,000.00/);
     fireEvent.click(screen.getByRole('button', { name: 'Create bill' }));
     expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ currency: 'USD', exchangeRate: 83.25 }), expect.anything());
+    expect(mutate.mock.calls.at(-1)![0]).not.toHaveProperty('isImport');
+    // Goods from abroad carry no GST: the line's GST is locked at 0% and sent as 0.
+    expect(screen.getByLabelText('Line 1 GST')).toBeDisabled();
+    expect(mutate.mock.calls.at(-1)![0]).toMatchObject({ items: [expect.objectContaining({ gstRate: 0 })] });
+  });
+
+  it('marks a bill from a supplier outside India an import of services under reverse charge (slice 9.4)', () => {
+    render(<StandaloneBillForm defaultShopId="s-1" />);
+    fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 'v-1' } });
+    fireEvent.change(screen.getByLabelText('Line 1 description'), { target: { value: 'Design services' } });
+    fireEvent.change(screen.getByLabelText('Line 1 quantity'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Line 1 price'), { target: { value: '50000' } });
+    fireEvent.change(screen.getByLabelText('Line 1 account'), { target: { value: 'rent' } });
+    const imported = screen.getByLabelText('Supplier outside India (an import)');
+    expect(imported).not.toBeChecked();
+    fireEvent.click(imported);
+    fireEvent.click(screen.getByLabelText(/^Reverse charge/));
+    expect(screen.getByTestId('import-bill-note')).toHaveTextContent('An import of services: you pay the IGST under reverse charge.');
+    fireEvent.click(screen.getByRole('button', { name: 'Create bill' }));
+    expect(mutate).toHaveBeenLastCalledWith(expect.objectContaining({ isImport: true, reverseCharge: true }), expect.anything());
   });
 });

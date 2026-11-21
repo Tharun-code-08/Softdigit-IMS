@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { BillCurrencyFields } from '@/components/fx/ForeignCurrencyFields';
+import { ImportBillFields } from './ImportBillFields';
 import { DocumentReferenceSelect } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -43,6 +44,8 @@ export function ReceiptBillForm({ shopId, onCreated, initialGrId = '' }: { shopI
   const [grId, setGrId] = useState(initialGrId);
   const [head, setHead] = useState({ dueDate: '', remarks: '', supplierInvoiceNumber: '', supplierInvoiceDate: '' });
   const [reverseCharge, setReverseCharge] = useState(false);
+  /** Whether the bill is an import, when chosen on the form; until then the server decides by currency and supplier. */
+  const [importChoice, setImportChoice] = useState<boolean | null>(null);
   /** A foreign currency ('' is the base currency) and its rate ('' is the company rate on the bill date). */
   const [fx, setFx] = useState({ currency: '', rate: '' });
   const [choices, setChoices] = useState<Record<string, Choice>>({});
@@ -61,9 +64,10 @@ export function ReceiptBillForm({ shopId, onCreated, initialGrId = '' }: { shopI
   });
   const currencyPart = fx.currency ? { currency: fx.currency, ...(Number(fx.rate) > 0 ? { exchangeRate: Number(fx.rate) } : {}) } : {};
   // Debounced as text, so typing a price asks the server once it settles.
-  const payloadText = JSON.stringify({ ...(reverseCharge ? { reverseCharge: true } : {}), ...currencyPart, ...(lines.length ? { lines } : {}) });
+  const importPart = importChoice !== null ? { isImport: importChoice } : {};
+  const payloadText = JSON.stringify({ ...(reverseCharge ? { reverseCharge: true } : {}), ...importPart, ...currencyPart, ...(lines.length ? { lines } : {}) });
   const settledText = useDebouncedValue(payloadText, 300);
-  const settled = useMemo(() => JSON.parse(settledText) as { reverseCharge?: boolean; currency?: string; exchangeRate?: number; lines?: ReceiptBillLinePayload[] }, [settledText]);
+  const settled = useMemo(() => JSON.parse(settledText) as { reverseCharge?: boolean; isImport?: boolean; currency?: string; exchangeRate?: number; lines?: ReceiptBillLinePayload[] }, [settledText]);
   const preview = useReceiptBillPreview(grId, settled);
   const bill = preview.data?.goodsReceiptId === grId ? preview.data : undefined;
   const lineOf = new Map((bill?.lines ?? []).map((l) => [l.grItemId, l]));
@@ -74,6 +78,7 @@ export function ReceiptBillForm({ shopId, onCreated, initialGrId = '' }: { shopI
     setGrId('');
     setHead({ dueDate: '', remarks: '', supplierInvoiceNumber: '', supplierInvoiceDate: '' });
     setReverseCharge(false);
+    setImportChoice(null);
     setFx({ currency: '', rate: '' });
     setChoices({});
   };
@@ -91,6 +96,7 @@ export function ReceiptBillForm({ shopId, onCreated, initialGrId = '' }: { shopI
         supplierInvoiceNumber: head.supplierInvoiceNumber.trim() || undefined,
         supplierInvoiceDate: head.supplierInvoiceDate || undefined,
         ...(reverseCharge ? { reverseCharge: true } : {}),
+        ...importPart,
         ...currencyPart,
         lines: lines.length ? lines : undefined,
       });
@@ -154,9 +160,10 @@ export function ReceiptBillForm({ shopId, onCreated, initialGrId = '' }: { shopI
           />
           {fx.currency ? (
             <p className="text-xs text-muted-foreground" data-testid="receipt-bill-import">
-              A bill in {fx.currency} is an import: the supplier&apos;s prices are in {fx.currency} (left blank, the receipt&apos;s price converted), its GST (if any) is IGST, and no TDS is deducted.
+              A bill in {fx.currency}: the supplier&apos;s prices are in {fx.currency} (left blank, the receipt&apos;s price converted), and no TDS is deducted.
             </p>
           ) : null}
+          <ImportBillFields isImport={importChoice ?? bill?.isImport ?? Boolean(fx.currency)} reverseCharge={reverseCharge} onChange={setImportChoice} />
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-0.5 h-4 w-4" checked={reverseCharge} onChange={(e) => setReverseCharge(e.target.checked)} />
             <span>

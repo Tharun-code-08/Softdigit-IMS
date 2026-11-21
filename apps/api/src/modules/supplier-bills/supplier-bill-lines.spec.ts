@@ -1,6 +1,18 @@
 import { Prisma } from '@prisma/client';
 import type { VoucherLine } from '../accounting/posting/document-voucher.service';
-import { billTotalsInBase, billVoucherLines, blockedInputTax, buildBillLines, buildReceiptBillLines, foreignBillVoucherLines, supplierInvoiceKey, supplierIsRegistered } from './supplier-bill-lines';
+import {
+  assertNoGstOnImportedGoods,
+  billIsImport,
+  billTotalsInBase,
+  billVoucherLines,
+  blockedInputTax,
+  buildBillLines,
+  buildReceiptBillLines,
+  foreignBillVoucherLines,
+  supplierAbroad,
+  supplierInvoiceKey,
+  supplierIsRegistered,
+} from './supplier-bill-lines';
 
 const D = (n: number) => new Prisma.Decimal(n);
 
@@ -379,5 +391,39 @@ describe('bill vouchers', () => {
       ['output_igst_rcm', '-1501.56'],
       ['creditors', '-8342.00'],
     ]);
+  });
+});
+
+describe('imports (slice 9.4)', () => {
+  it('tells a supplier outside India by its country, when it has no Indian GSTIN', () => {
+    expect(supplierAbroad({ taxId: null, country: 'United States' })).toBe(true);
+    expect(supplierAbroad({ taxId: 'US-EIN 12-3456789', country: 'USA' })).toBe(true);
+    expect(supplierAbroad({ taxId: null, country: ' India ' })).toBe(false);
+    expect(supplierAbroad({ taxId: null, country: 'IN' })).toBe(false);
+    expect(supplierAbroad({ taxId: null, country: null })).toBe(false);
+    expect(supplierAbroad({ taxId: '29AAAAA0000A1Z5', country: 'Singapore' })).toBe(false);
+  });
+
+  it('makes a bill an import as asked, else when it is in a foreign currency or from a supplier abroad', () => {
+    expect(billIsImport(undefined, true, { country: 'India' })).toBe(true);
+    expect(billIsImport(undefined, false, { country: 'Germany' })).toBe(true);
+    expect(billIsImport(undefined, false, { country: 'India' })).toBe(false);
+    expect(billIsImport(false, true, { country: 'Germany' })).toBe(false);
+    expect(billIsImport(true, false, { taxId: '29AAAAA0000A1Z5' })).toBe(true);
+  });
+
+  it('charges an import IGST, even from a supplier in the same state, and refuses GST on imported goods', async () => {
+    const tx = fakeTx('29AAAAA0000A1Z5', null);
+    const items = [{ description: 'Software licence', accountId: 'rent', quantity: 1, unitCost: 50000, gstRate: 18 }];
+    const services = await buildBillLines(tx, { shopId: 's', supplierId: 'v', items, requireAccounts: true, reverseCharge: true, imported: true });
+    expect(services.supplyType).toBe('INTER_STATE');
+    expect(services.rows.map((r) => [r.igstAmount.toFixed(2), r.cgstAmount.toFixed(2), r.lineValue.toFixed(2)])).toEqual([['9000.00', '0.00', '50000.00']]);
+    expect(() => assertNoGstOnImportedGoods(services.rows, { isImport: true, reverseCharge: true })).not.toThrow();
+
+    const goods = await buildBillLines(tx, { shopId: 's', supplierId: 'v', items: [{ ...items[0], gstRate: undefined }, items[0]], requireAccounts: true, imported: true });
+    expect(() => assertNoGstOnImportedGoods(goods.rows, { isImport: true, reverseCharge: false })).toThrow(
+      'Line 2: a supplier outside India charges no GST. On goods the IGST is paid at customs: record it on the bill of entry.',
+    );
+    expect(() => assertNoGstOnImportedGoods(goods.rows, { isImport: false, reverseCharge: false })).not.toThrow();
   });
 });
