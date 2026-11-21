@@ -309,6 +309,21 @@ describe('GSTR-2B (slice 9.1)', () => {
       expect(second.cess.toFixed(2)).toBe('15.00');
     });
 
+    it('keeps one bill of entry listed twice in a 2B: its amendment in place of the original, else the first', () => {
+      const parsed = parseGstr2b([
+        {
+          name: '1.json',
+          content: portalFile({
+            impg: [boe(4567890, '18-10-2026', 277500, 13875), boe('4567890', '18-10-2026', 300000, 15000, { isamd: 'Y' }), boe(4567890, '18-10-2026', 1, 1), boe(1111111, '18-10-2026', 1000, 50)],
+          }),
+        },
+      ]);
+      expect(parsed.documents.map((d) => [d.number, d.amended, d.igst.toFixed(2)])).toEqual([
+        ['4567890', true, '15000.00'],
+        ['1111111', false, '50.00'],
+      ]);
+    });
+
     it('refuses a bill of entry without its number, port or date', () => {
       expect(() => parseGstr2b([{ name: 'x.json', content: portalFile({ impg: [boe('', '18-10-2026', 1, 0)] }) }])).toThrow('the bill of entry has no number');
       expect(() => parseGstr2b([{ name: 'x.json', content: portalFile({ impg: [boe('1', '18-10-2026', 1, 0, { portcode: '' })] }) }])).toThrow('the bill of entry has no port code');

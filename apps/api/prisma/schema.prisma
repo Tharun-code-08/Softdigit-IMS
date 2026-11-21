@@ -7234,6 +7234,10 @@ model Gstr2bDocument {
   matchedBy        String?            @map("matched_by")
   matchedById      String?            @map("matched_by_id") @db.Uuid
   matchedAt        DateTime?          @map("matched_at") @db.Timestamptz(6)
+  /// It has been matched to a book document, so its month's GSTR-3B took its credit: kept when that document is voided
+  /// and the link dropped (a bill of entry is amended by voiding and recording it again), and carried to a re-upload of
+  /// the month. An amendment in a later 2B then counts only its change. Cleared when someone unlinks it.
+  wasMatched       Boolean            @default(false) @map("was_matched")
   /// A difference or a document missing in the books, accepted as it stands, with why.
   acceptedNote     String?            @map("accepted_note")
   acceptedById     String?            @map("accepted_by_id") @db.Uuid

@@ -26,6 +26,7 @@ vi.mock('@/hooks/accounting/use-accounting-status', async (importOriginal) => ({
       { id: 'acc-payable', code: '2160', name: 'Customs Duty Payable', rootType: 'LIABILITY', accountType: null, isGroup: false, isActive: true, isFrozen: false, templateKey: 'customs_duty_payable', parentId: null },
       { id: 'acc-bank', code: '1121', name: 'HDFC Current', rootType: 'ASSET', accountType: 'BANK', isGroup: false, isActive: true, isFrozen: false, templateKey: null, parentId: null },
       { id: 'acc-creditors', code: '2111', name: 'Creditors', rootType: 'LIABILITY', accountType: 'PAYABLE', isGroup: false, isActive: true, isFrozen: false, templateKey: 'creditors', parentId: null },
+      { id: 'acc-output-igst', code: '2133', name: 'Output Tax IGST', rootType: 'LIABILITY', accountType: 'TAX', isGroup: false, isActive: true, isFrozen: false, templateKey: 'output_igst', parentId: null },
     ],
   }),
 }));
@@ -77,8 +78,9 @@ describe('bills of entry', () => {
     fireEvent.change(screen.getByLabelText('Line 1 customs duty'), { target: { value: '27500' } });
     expect(screen.getByLabelText('Line 1 IGST')).toHaveAttribute('placeholder', '13,875.00');
     expect(screen.getByTestId('boe-totals')).toHaveTextContent('Paid to customs ₹41,375.00');
-    // Creditors (a party account) is not offered for what customs is owed.
+    // Creditors (a party account) and Output IGST (a tax account) are not offered for what customs is owed.
     expect(within(screen.getByLabelText('Paid from or owed in')).queryByText(/Creditors/)).toBeNull();
+    expect(within(screen.getByLabelText('Paid from or owed in')).queryByText(/Output Tax IGST/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Record and post' }));
     expect(createMutate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -92,6 +94,21 @@ describe('bills of entry', () => {
       }),
       expect.anything(),
     );
+  });
+
+  it("starts from a goods-receipt bill's line with no description of its own, and asks for one", () => {
+    state.draft = {
+      shopId: 's-1',
+      supplierBill: { id: 'bill-2', billNumber: 'SB-0008', supplierInvoiceNumber: null, billDate: '2026-11-10', currency: 'USD' },
+      supplier: { id: 'v-1', supplierName: 'Shenzhen Spindles Ltd' },
+      billsOfEntry: [],
+      lines: [{ description: null, hsnCode: '84483310', quantity: '100', uom: 'NOS', assessableValue: '252000.00', customsDuty: '0.00', gstRate: '18' }],
+    };
+    page('/accounting/gst/bills-of-entry?bill=bill-2');
+    expect(screen.getByLabelText('Line 1 item')).toHaveValue('');
+    fireEvent.change(screen.getByLabelText('Bill of entry number'), { target: { value: '4567890' } });
+    fireEvent.change(screen.getByLabelText('Port code'), { target: { value: 'INMAA1' } });
+    expect(screen.getByTestId('boe-form')).toHaveTextContent('Every line needs a description');
   });
 
   it('says what a bill of entry still needs before it can be recorded', () => {

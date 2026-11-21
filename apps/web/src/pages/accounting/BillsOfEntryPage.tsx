@@ -53,12 +53,12 @@ export function billOfEntryTotals(lines: Line[]) {
 }
 
 const dutyAccount = (a: GlAccount) => !a.isGroup && a.isActive && !a.isFrozen && (a.rootType === 'EXPENSE' || a.rootType === 'ASSET') && !['RECEIVABLE', 'PAYABLE', 'BANK', 'CASH', 'TAX', 'STOCK', 'STOCK_RECEIVED_NOT_BILLED', 'TEMPORARY'].includes(a.accountType ?? '');
-const payableAccount = (a: GlAccount) =>
-  !a.isGroup && a.isActive && !a.isFrozen && (a.accountType === 'BANK' || a.accountType === 'CASH' || (a.rootType === 'LIABILITY' && a.accountType !== 'PAYABLE' && a.accountType !== 'RECEIVABLE'));
+/** Where customs is paid from or owed, as the API allows: a bank or cash account, or a liability account with no account type. */
+const payableAccount = (a: GlAccount) => !a.isGroup && a.isActive && !a.isFrozen && (a.accountType === 'BANK' || a.accountType === 'CASH' || (a.rootType === 'LIABILITY' && !a.accountType));
 
 function linesFromDraft(draft: BillOfEntryDraft): Line[] {
   return draft.lines.map((l) => ({
-    description: l.description,
+    description: l.description ?? '',
     hsnCode: l.hsnCode ?? '',
     quantity: l.quantity,
     uom: l.uom,

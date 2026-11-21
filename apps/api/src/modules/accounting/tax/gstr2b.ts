@@ -141,6 +141,8 @@ export function parseGstr2b(files: { name: string; content: string | (() => stri
   const documents: ParsedDocument[] = [];
   const skipped: Record<string, number> = {};
   const seen = new Set<string>();
+  // Where each bill of entry is in `documents`, so its amendment in the same 2B can take its place.
+  const entryAt = new Map<string, number>();
 
   for (const file of files) {
     let raw: unknown;
@@ -183,13 +185,16 @@ export function parseGstr2b(files: { name: string; content: string | (() => stri
             const date = portalDate(doc.boedt, where);
             if (!date) throw new Gstr2bFileError(`${where}: the bill of entry has no date`);
             const key = `${section}|BILL_OF_ENTRY|${portCode}|${digitsKey(number)}|${date}`;
-            if (seen.has(key)) continue;
-            if (documents.length >= maxDocuments) {
+            const amended = text(doc.isamd)?.toUpperCase() === 'Y';
+            // The same bill of entry twice in one 2B: its amendment replaces the original (it keeps the port, number and
+            // date); any other repeat is dropped.
+            const at = entryAt.get(key);
+            if (at !== undefined && !(amended && !documents[at].amended)) continue;
+            if (at === undefined && documents.length >= maxDocuments) {
               throw new Gstr2bTooLargeError(`This GSTR-2B has more than ${maxDocuments.toLocaleString('en-IN')} documents; up to ${maxDocuments.toLocaleString('en-IN')} can be reconciled at once`);
             }
-            seen.add(key);
             const amounts = documentAmounts(doc, where);
-            documents.push({
+            const entry: ParsedDocument = {
               section: section as Gstr2bSection,
               documentType: 'BILL_OF_ENTRY',
               supplierGstin,
@@ -208,8 +213,14 @@ export function parseGstr2b(files: { name: string; content: string | (() => stri
               ...amounts,
               value: amounts.taxable.add(amounts.igst).add(amounts.cess),
               portCode,
-              amended: text(doc.isamd)?.toUpperCase() === 'Y',
-            });
+              amended,
+            };
+            if (at === undefined) {
+              entryAt.set(key, documents.length);
+              documents.push(entry);
+            } else {
+              documents[at] = entry;
+            }
           }
         }
         continue;

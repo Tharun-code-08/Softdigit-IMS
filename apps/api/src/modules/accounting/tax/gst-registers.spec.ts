@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { documentRegister, documentRegisterCsv, headerLine, hsnSummary, hsnSummaryCsv, itemRegister, type RegisterDocument, type RegisterLine, salesOrderLine } from './gst-registers';
+import { documentRegister, documentRegisterCsv, headerLine, hsnSummary, hsnSummaryCsv, importOfGoodsLines, itemRegister, type RegisterDocument, type RegisterLine, salesOrderLine } from './gst-registers';
 
 const D = (n: number) => new Prisma.Decimal(n);
 const line = (over: Partial<RegisterLine> = {}): RegisterLine => ({
@@ -104,5 +104,18 @@ describe('GST registers', () => {
     );
     const hsn = hsnSummary([doc()], { splitB2b: true });
     expect(hsnSummaryCsv(hsn.rows, true).split('\n')[1]).toBe('"B2B","1006","Rice","KG","5","10","1000.00","0.00","25.00","25.00","0.00","1050.00"');
+  });
+  it("leaves an import of goods' lines without GST to its bill of entry, so the goods count once", () => {
+    // 100 spindles bought abroad at 0% on the bill, and on the bill of entry at 5% on the assessable value plus duty.
+    const billLines = [line({ hsn: '84483310', description: 'Spindles', quantity: D(100), uom: 'nos', rate: D(0), taxable: D(252000), cgst: D(0), sgst: D(0), igst: D(0) })];
+    const kept = importOfGoodsLines(billLines, true);
+    expect(kept).toEqual([]);
+    // A bill that is not an import of goods (or an import of services) keeps its 0% lines; GST lines always stay.
+    expect(importOfGoodsLines(billLines, false)).toHaveLength(1);
+    const withIgst = line({ rate: D(18), igst: D(180), cgst: D(0), sgst: D(0) });
+    expect(importOfGoodsLines([withIgst], true)).toEqual([withIgst]);
+    const entry = doc({ documentType: 'BILL_OF_ENTRY', documentId: 'boe-1', number: '4567890', sign: 1, lines: [line({ hsn: '84483310', description: 'Spindles', quantity: D(100), uom: 'nos', rate: D(5), taxable: D(277500), cgst: D(0), sgst: D(0), igst: D(13875) })] });
+    const { rows } = hsnSummary([entry], { splitB2b: false });
+    expect(rows.map((r) => [r.hsn, r.quantity, r.rate, r.igst])).toEqual([['84483310', '100', '5', '13875.00']]);
   });
 });

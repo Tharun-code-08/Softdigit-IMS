@@ -11,6 +11,7 @@ import {
   documentRegisterCsv,
   headerLine,
   hsnSummary,
+  importOfGoodsLines,
   hsnSummaryCsv,
   itemRegister,
   itemRegisterCsv,
@@ -485,14 +486,19 @@ export class GstRegistersService {
       : [[], [], []];
 
     const docs: RegisterDocument[] = [
-      ...bills.map((bill) => {
+      ...bills.flatMap((bill) => {
         const shop = shops.get(bill.shopId);
         const billLines = bill.items.length
           ? bill.items.map((l) => storedLine({ ...l, taxable: l.taxableValue }))
           : [headerLine({ taxable: bill.taxableValue, cgst: bill.totalCgst, sgst: bill.totalSgst, igst: bill.totalIgst, cess: bill.totalCess })];
-        // GST returns are in rupees: a foreign-currency bill's (an import's) values at its rate (6.1c).
-        const lines = billLines.map((l) => lineInBase(l, documentRate(bill)));
-        return {
+        // GST returns are in rupees: a foreign-currency bill's (an import's) values at its rate (6.1c). An import of goods'
+        // lines without GST are its bill of entry's to report; a bill left with none is not a register document.
+        const lines = importOfGoodsLines(
+          billLines.map((l) => lineInBase(l, documentRate(bill))),
+          bill.isImport && !bill.reverseCharge,
+        );
+        if (!lines.length) return [];
+        return [{
           date: iso(bill.billDate),
           documentType: 'BILL' as const,
           documentId: bill.id,
@@ -510,14 +516,18 @@ export class GstRegistersService {
           imported: bill.isImport,
           sign: 1 as const,
           lines,
-        };
+        }];
       }),
-      ...returns.map((ret) => {
+      ...returns.flatMap((ret) => {
         const shop = shops.get(ret.shopId);
-        const lines = ret.items.length
-          ? ret.items.map((l) => storedLine({ ...l, taxable: l.lineValue }))
-          : [headerLine({ taxable: ret.taxableValue, cgst: ret.totalCgst, sgst: ret.totalSgst, igst: ret.totalIgst, cess: ret.totalCess })];
-        return {
+        const lines = importOfGoodsLines(
+          ret.items.length
+            ? ret.items.map((l) => storedLine({ ...l, taxable: l.lineValue }))
+            : [headerLine({ taxable: ret.taxableValue, cgst: ret.totalCgst, sgst: ret.totalSgst, igst: ret.totalIgst, cess: ret.totalCess })],
+          Boolean(ret.supplierBill?.isImport) && !ret.reverseCharge,
+        );
+        if (!lines.length) return [];
+        return [{
           date: iso(ret.returnDate),
           documentType: 'RETURN' as const,
           documentId: ret.id,
@@ -534,7 +544,7 @@ export class GstRegistersService {
           imported: ret.supplierBill?.isImport ?? false,
           sign: -1 as const,
           lines,
-        };
+        }];
       }),
       // A bill of entry is an import of goods: inter-state (IGST), its lines' value the assessable value plus the duty
       // (what the IGST is charged on). Its party is the overseas supplier when known, or the SEZ unit it came from.

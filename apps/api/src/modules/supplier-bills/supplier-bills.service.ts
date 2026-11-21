@@ -68,6 +68,14 @@ function tdsColumns(tds: BillTds | null) {
   };
 }
 
+/**
+ * No TDS on an import (slice 9.4): payments to a supplier outside India are under section 195, which is not covered yet,
+ * so a section asked for is refused, as on a bill in a foreign currency, and the supplier's own section is not applied.
+ */
+function assertNoTdsOnImport(dto: { tdsSectionId?: string | null }, isImport: boolean): void {
+  if (isImport && dto.tdsSectionId) throw new BadRequestException('TDS is not deducted on an import: payments to suppliers abroad (section 195) are not covered yet');
+}
+
 @Injectable()
 export class SupplierBillsService {
   constructor(
@@ -308,8 +316,9 @@ export class SupplierBillsService {
     const tax = reverseCharge
       ? { templateId: null, accounts: {} }
       : await documentTaxTemplate(tx, gr.shopId, { kind: 'PURCHASE', partyGstin: supplier.taxId, supply: built.supplyType });
-    // TDS under the section given (else the supplier's), on the bill's value before GST; none on an import.
-    const tds = await billTds(tx, { companyId, supplier, sectionId: dto.tdsSectionId, skip: dto.skipTds || Boolean(fx.rate), billDate, base: built.totals.taxableValue });
+    // TDS under the section given (else the supplier's), on the bill's value before GST; none on an import, in rupees or not.
+    assertNoTdsOnImport(dto, isImport);
+    const tds = await billTds(tx, { companyId, supplier, sectionId: dto.tdsSectionId, skip: dto.skipTds || Boolean(fx.rate) || isImport, billDate, base: built.totals.taxableValue });
     return { gr, companyId, supplier, reverseCharge, isImport, ...built, overBilling, tax, tds, billDate, fx };
   }
 
@@ -555,8 +564,9 @@ export class SupplierBillsService {
       const invoice = this.supplierInvoice(dto.supplierId, dto);
       await this.assertInvoiceNumberFree(tx, invoice.supplierInvoiceKey, invoice.supplierInvoiceNumber);
 
-      // TDS under the section given (else the supplier's), on the bill's value before GST; none on an import.
-      const tds = await billTds(tx, { companyId: shop.companyId, supplier, sectionId: dto.tdsSectionId, skip: dto.skipTds || Boolean(fx.rate), billDate, base: totals.taxableValue });
+      // TDS under the section given (else the supplier's), on the bill's value before GST; none on an import, in rupees or not.
+      assertNoTdsOnImport(dto, isImport);
+      const tds = await billTds(tx, { companyId: shop.companyId, supplier, sectionId: dto.tdsSectionId, skip: dto.skipTds || Boolean(fx.rate) || isImport, billDate, base: totals.taxableValue });
       const billNumber =
         dto.billNumber?.trim() || (await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'SBILL', date: dto.billDate ? billDate : now }));
       const created = await tx.supplierBillHeader.create({

@@ -5,10 +5,11 @@
  */
 
 const INDIA = new Set(['india', 'in', 'ind', 'bharat', 'republic of india']);
-const GSTIN_STATE = /^\d{2}/;
+/** An Indian GSTIN as the API reads one: a state code and a PAN. A foreign tax id starting with digits (a UEN, an EIN) is not one. */
+const GSTIN_START = /^\d{2}[A-Z]{5}\d{4}[A-Z]/;
 
 export function supplierAbroad(supplier: { taxId?: string | null; country?: string | null } | null | undefined): boolean {
-  if (!supplier || GSTIN_STATE.test((supplier.taxId ?? '').trim())) return false;
+  if (!supplier || GSTIN_START.test((supplier.taxId ?? '').replace(/\s+/g, '').toUpperCase())) return false;
   const country = (supplier.country ?? '').trim().toLowerCase().replace(/\./g, '');
   return country !== '' && !INDIA.has(country);
 }

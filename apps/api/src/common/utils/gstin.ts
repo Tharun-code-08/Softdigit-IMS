@@ -6,6 +6,15 @@
 const CHARSET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const GSTIN_PATTERN = /^(\d{2})[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
+/**
+ * Whether a tax id reads as an Indian GSTIN: a two-digit state code followed by a PAN (five letters, four digits, a
+ * letter). The last three characters and the check character are not checked, so a GSTIN mistyped there still counts
+ * as one, while a foreign tax id that merely starts with two digits (a Singapore UEN, a US EIN) does not.
+ */
+export function looksLikeGstin(raw: string | null | undefined): boolean {
+  return /^\d{2}[A-Z]{5}\d{4}[A-Z]/.test((raw ?? '').replace(/\s+/g, '').toUpperCase());
+}
+
 export function gstinCheckChar(first14: string): string {
   let sum = 0;
   for (let i = 0; i < 14; i++) {
