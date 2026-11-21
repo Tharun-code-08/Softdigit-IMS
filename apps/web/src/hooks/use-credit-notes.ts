@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { EinvoiceStatus } from '@/hooks/accounting/use-gst-portal';
 import { api } from '@/api/client';
 import type { InvoiceLinePayload } from '@/lib/invoice-lines';
+import { apiData } from '@/lib/api-data';
 
 export type CreditNoteStatus = 'DRAFT' | 'ISSUED' | 'APPLIED' | 'VOID';
 
@@ -40,7 +41,7 @@ const keys = {
   list: (customerId?: string) => [...keys.all, 'list', customerId ?? 'all'] as const,
 };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 
 export function useCreditNotes(customerId?: string) {
   return useQuery({

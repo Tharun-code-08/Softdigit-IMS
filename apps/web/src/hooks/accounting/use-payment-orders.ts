@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
+import { apiData } from '@/lib/api-data';
 
 export type PayableBill = {
   supplierBillId: string;
@@ -48,7 +49,7 @@ export type PaymentOrder = {
 };
 export type CreatePaymentOrderInput = { postingDate?: string; method: string; remarks?: string; lines: { supplierBillId: string; amount?: number }[] };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 const keys = {
   orders: (tenant: string) => [...accountingKeys.all, 'payment-orders', tenant] as const,
   order: (tenant: string, id: string) => [...accountingKeys.all, 'payment-orders', tenant, id] as const,

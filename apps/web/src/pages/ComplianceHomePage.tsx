@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { CheckCircle2, AlertCircle } from '@/components/ui/icons';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { ComplianceSummaryCards } from './compliance/ComplianceSummaryCards';
+import { apiData } from '@/lib/api-data';
 
 /**
  * Compliance home: e-way bills in force or expiring, this month's GST returns and
@@ -17,7 +18,7 @@ import { ComplianceSummaryCards } from './compliance/ComplianceSummaryCards';
 export type TaxIdentityItem = { key: 'gstin' | 'pan' | 'legal_name' | 'address'; ok: boolean; title: string; detail: string };
 export type TaxIdentity = { applies: boolean; ready: boolean; items: TaxIdentityItem[]; gstins: string[]; einvoicingAvailable: boolean };
 
-const body = <T,>(res: { data: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const body = <T,>(res: { data: unknown }) => apiData<T>(res);
 /** A title mid-sentence: "Legal name" -> "legal name", but acronyms (GSTIN, PAN) stay as they are. */
 const inSentence = (title: string) => (/^[A-Z0-9]{2,}\b/.test(title) ? title : title.charAt(0).toLowerCase() + title.slice(1));
 const linkClass = 'inline-flex min-h-6 items-center text-sm font-medium text-primary underline-offset-4 hover:underline';

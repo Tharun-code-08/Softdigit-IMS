@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
+import { apiData } from '@/lib/api-data';
 
 /** What happens when a posting goes over a budget (accounting roadmap 6.5). */
 export type BudgetAction = 'STOP' | 'WARN' | 'IGNORE';
@@ -80,7 +81,7 @@ export type BudgetVariance = {
 
 export type VarianceQuery = { fiscalYearId?: string; costCenterId?: string; through?: string };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 const useTenant = () => useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
 const keys = {
   budgets: (tenant: string, fiscalYearId?: string) => [...accountingKeys.all, 'budgets', tenant, fiscalYearId ?? 'all'] as const,

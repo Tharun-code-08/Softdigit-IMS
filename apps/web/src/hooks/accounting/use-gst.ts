@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
+import { apiData } from '@/lib/api-data';
 
 export type TaxKind = 'SALES' | 'PURCHASE';
 export type GstComponent = 'CGST' | 'SGST' | 'IGST' | 'CESS';
@@ -50,7 +51,7 @@ export type TaxPreview = {
   totals: { taxable: string; cgst: string; sgst: string; igst: string; cess: string; tax: string; total: string };
 };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 const gstKey = (tenant: string) => [...accountingKeys.all, 'gst', tenant] as const;
 
 function useTenant() {

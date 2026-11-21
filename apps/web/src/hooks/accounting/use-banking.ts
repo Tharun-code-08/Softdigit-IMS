@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
+import { apiData } from '@/lib/api-data';
 
 export type BankAccountKind = 'CURRENT' | 'SAVINGS' | 'OVERDRAFT' | 'CASH_CREDIT';
 export const BANK_ACCOUNT_KINDS: { value: BankAccountKind; label: string }[] = [
@@ -92,7 +93,7 @@ export type RulesOutcome = { journals: number; ignored: number; needsApproval: n
 
 export type StatementImportResult = { import: StatementImport; imported: number; duplicates: number; skipped: number; autoMatched: number; rules: RulesOutcome | null };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 
 function useTenant() {
   return useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');

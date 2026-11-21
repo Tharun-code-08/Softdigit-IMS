@@ -5,6 +5,7 @@ import type { Invoice } from '@/hooks/use-invoices';
 import type { Payment } from '@/hooks/use-payments';
 import type { SupplierBill } from '@/hooks/use-supplier-bills';
 import type { SupplierPayment } from '@/hooks/use-supplier-payments';
+import { apiData } from '@/lib/api-data';
 
 /** One billing document for its page: invoices and credit notes (apps plan S11a), supplier bills and payments (S11b). */
 
@@ -73,7 +74,7 @@ export type SupplierPaymentDetail = SupplierPayment & {
   shop?: { id: string; shopName: string } | null;
 };
 
-const body = <T,>(res: { data: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const body = <T,>(res: { data: unknown }) => apiData<T>(res);
 
 export function useInvoiceDetail(id: string | undefined) {
   return useQuery({

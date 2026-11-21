@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import type { Periodicity, ReportColumn } from './use-financial-statements';
+import { apiData } from '@/lib/api-data';
 
 /** Custom financial statements (accounting roadmap 8.1c). */
 export type StatementBasis = 'PERIOD' | 'BALANCE';
@@ -39,7 +40,7 @@ export type StatementRun = {
 };
 export type RunQuery = { from?: string; to?: string; periodicity?: Periodicity; shopId?: string };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 const useTenant = () => useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
 const clean = (params: Record<string, string | undefined>) => Object.fromEntries(Object.entries(params).filter(([, v]) => v));
 const BASE = '/accounting/statement-templates';

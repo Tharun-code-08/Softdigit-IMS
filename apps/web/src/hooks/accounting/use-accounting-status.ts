@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
+import { apiData } from '@/lib/api-data';
 
 export type BooksStatus = 'NOT_SET_UP' | 'SETTING_UP' | 'ACTIVE';
 
@@ -69,7 +70,7 @@ export const accountingKeys = {
 export type ReadinessCheck = { key: string; severity: 'BLOCKER' | 'WARNING'; ok: boolean; title: string; detail: string };
 export type Readiness = { books: 'SETTING_UP' | 'ACTIVE'; canActivate: boolean; checks: ReadinessCheck[] };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 
 function useTenant() {
   return useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');

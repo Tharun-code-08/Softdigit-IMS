@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '@/api/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { apiData } from '@/lib/api-data';
 
 /** A document's ledger postings (apps plan S11a), from GET /accounting/vouchers (S10). */
 
@@ -10,7 +11,7 @@ export type VoucherLine = { account: { id: string; code: string; name: string };
 export type VoucherSummary = { id: string; voucherType: string; sourceEvent: string; reference: string | null; postingDate: string; description: string | null; reversesVoucherId: string | null; reversedByVoucherId: string | null };
 export type DocumentVouchers = { live: (VoucherSummary & { lines: VoucherLine[] }) | null; vouchers: VoucherSummary[] };
 
-const body = <T,>(res: { data: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const body = <T,>(res: { data: unknown }) => apiData<T>(res);
 const money = (v: string) => (Number(v) === 0 ? '' : Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
 /** "Posted", "Reversed", "Reposted" for a voucher's event. */

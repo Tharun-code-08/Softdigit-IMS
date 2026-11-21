@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { apiData } from '@/lib/api-data';
 
 /**
  * The payment method on the simple receipt and supplier-payment screens (apps plan S15). Once the books
@@ -38,7 +39,7 @@ export function usePaymentModes(side: Side) {
     queryKey: ['payment-modes', side],
     queryFn: async () => {
       const res = await api.get(`/${side}/modes-of-payment`);
-      const data = (res.data as { data?: PaymentMode[] })?.data ?? res.data;
+      const data = apiData<PaymentMode[]>(res);
       return Array.isArray(data) ? (data as PaymentMode[]) : [];
     },
     staleTime: 5 * 60_000,

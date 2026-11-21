@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
+import { apiData } from '@/lib/api-data';
 
 /** The share register (accounting roadmap 7.3): classes of share, shareholders, and issues, transfers and buy-backs. */
 export type ShareClass = 'EQUITY' | 'PREFERENCE';
@@ -96,7 +97,7 @@ export type ShareBalance = {
 
 export type ShareLedgerFilters = { shareholderId?: string; shareTypeId?: string };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 const useTenant = () => useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
 const clean = (params: Record<string, string | undefined>) => Object.fromEntries(Object.entries(params).filter(([, v]) => v));
 

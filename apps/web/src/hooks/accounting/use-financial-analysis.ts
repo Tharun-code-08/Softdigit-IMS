@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import type { ReportColumn, StatementSection } from './use-financial-statements';
+import { apiData } from '@/lib/api-data';
 
 /** Financial ratios, profitability and statements by shop (accounting roadmap 8.1a). */
 export type RatioUnit = 'TIMES' | 'PERCENT' | 'DAYS';
@@ -58,7 +59,7 @@ export type GrossProfit = {
   creditNotes: { count: number; amount: string };
 };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 const useTenant = () => useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
 const clean = (params: Record<string, string | undefined>) => Object.fromEntries(Object.entries(params).filter(([, v]) => v));
 const BASE = '/accounting/reports';
