@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 
@@ -89,7 +90,6 @@ export type CreateBillOfEntryInput = {
   lines: BillOfEntryLineInput[];
 };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
 const boeKey = (tenant: string) => [...accountingKeys.all, 'bills-of-entry', tenant] as const;
 
 function useTenant() {
@@ -105,7 +105,7 @@ export function useBillsOfEntry(query: { from?: string; to?: string; status?: Bi
   const tenant = useTenant();
   return useQuery({
     queryKey: [...boeKey(tenant), 'list', query],
-    queryFn: async () => unwrap<BillOfEntry[]>(await api.get('/accounting/bills-of-entry', { params: query })),
+    queryFn: async () => apiData<BillOfEntry[]>(await api.get('/accounting/bills-of-entry', { params: query })),
   });
 }
 
@@ -113,7 +113,7 @@ export function useBillOfEntry(id: string | null | undefined) {
   const tenant = useTenant();
   return useQuery({
     queryKey: [...boeKey(tenant), 'one', id],
-    queryFn: async () => unwrap<BillOfEntryDetail>(await api.get(`/accounting/bills-of-entry/${id}`)),
+    queryFn: async () => apiData<BillOfEntryDetail>(await api.get(`/accounting/bills-of-entry/${id}`)),
     enabled: Boolean(id),
   });
 }
@@ -122,7 +122,7 @@ export function useBillOfEntryDraft(billId: string | null | undefined) {
   const tenant = useTenant();
   return useQuery({
     queryKey: [...boeKey(tenant), 'draft', billId],
-    queryFn: async () => unwrap<BillOfEntryDraft>(await api.get(`/accounting/bills-of-entry/from-bill/${billId}`)),
+    queryFn: async () => apiData<BillOfEntryDraft>(await api.get(`/accounting/bills-of-entry/from-bill/${billId}`)),
     enabled: Boolean(billId),
     retry: false,
   });
@@ -134,6 +134,6 @@ function useBoeMutation<I, O>(fn: (input: I) => Promise<O>) {
   return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
 }
 
-export const useCreateBillOfEntry = () => useBoeMutation(async (input: CreateBillOfEntryInput) => unwrap<BillOfEntryDetail>(await api.post('/accounting/bills-of-entry', input)));
+export const useCreateBillOfEntry = () => useBoeMutation(async (input: CreateBillOfEntryInput) => apiData<BillOfEntryDetail>(await api.post('/accounting/bills-of-entry', input)));
 export const useVoidBillOfEntry = () =>
-  useBoeMutation(async ({ id, reason }: { id: string; reason: string }) => unwrap<BillOfEntryDetail>(await api.post(`/accounting/bills-of-entry/${id}/void`, { reason })));
+  useBoeMutation(async ({ id, reason }: { id: string; reason: string }) => apiData<BillOfEntryDetail>(await api.post(`/accounting/bills-of-entry/${id}/void`, { reason })));
