@@ -10,6 +10,7 @@ function makeService() {
       delete: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn(),
+      count: jest.fn().mockResolvedValue(0),
     },
     user: {
       findUnique: jest.fn(),
@@ -51,8 +52,12 @@ function makeService() {
     issueSessionForUser: jest.fn(),
   } as any;
 
-  const service = new PasswordResetService(prisma, config, mail, auth);
-  return { service, prisma, tx, config, mail, auth };
+  const mfa = {
+    createLoginChallenge: jest.fn(async (userId: string, email: string) => ({ mfaRequired: true, challengeToken: 'challenge', email, userId })),
+  } as any;
+
+  const service = new PasswordResetService(prisma, config, mail, auth, mfa);
+  return { service, prisma, tx, config, mail, auth, mfa };
 }
 
 describe('PasswordResetService', () => {
@@ -133,6 +138,53 @@ describe('PasswordResetService', () => {
     expect(result.ok).toBe(true);
     expect(tx.user.findUnique).not.toHaveBeenCalled();
     expect(mail.sendPasswordResetOtp).not.toHaveBeenCalled();
+  });
+
+  it('a code burnt by wrong guesses does not buy a fresh one inside the cooldown', async () => {
+    const { service, tx, mail } = makeService();
+    tx.passwordResetRequest.findFirst.mockResolvedValue({ id: 'burnt-1' });
+
+    await service.requestReset({ email: 'User@Example.com', method: 'otp' }, {});
+
+    // The cooldown looks at every recent request for the email, used up or not, any method.
+    expect(tx.passwordResetRequest.findFirst.mock.calls[0][0].where).toEqual({ email: 'user@example.com', createdAt: { gt: expect.any(Date) } });
+    expect(mail.sendPasswordResetOtp).not.toHaveBeenCalled();
+  });
+
+  it('sends at most five reset emails an hour to one address', async () => {
+    const { service, tx, mail } = makeService();
+    tx.passwordResetRequest.findFirst.mockResolvedValue(null);
+    tx.passwordResetRequest.count.mockResolvedValue(5);
+    tx.user.findUnique.mockResolvedValue({ id: 'user-1', email: 'user@example.com', name: 'Alex', isActive: true });
+
+    const result = await service.requestReset({ email: 'user@example.com', method: 'otp' }, {});
+
+    expect(result.ok).toBe(true);
+    expect(tx.passwordResetRequest.create).not.toHaveBeenCalled();
+    expect(mail.sendPasswordResetOtp).not.toHaveBeenCalled();
+  });
+
+  it('an account with an authenticator gets the login challenge after a reset, not a session', async () => {
+    const { service, tx, auth, mfa } = makeService();
+    tx.passwordResetRequest.findFirst.mockResolvedValue({
+      id: 'otp-mfa',
+      userId: 'user-1',
+      email: 'user@example.com',
+      otpHash: await bcrypt.hash('654321', 10),
+      attemptCount: 0,
+      consumedAt: null,
+      expiresAt: new Date(Date.now() + 5 * 60_000),
+      user: { id: 'user-1', email: 'user@example.com', isActive: true, mfaEnabled: true },
+    });
+    tx.user.findUnique.mockResolvedValue({ id: 'user-1', email: 'user@example.com', isActive: true });
+    tx.passwordResetRequest.updateMany.mockResolvedValue({ count: 1 });
+
+    const result = await service.completeOtp({ email: 'user@example.com', otp: '654321', newPassword: 'NewSecure123!' }, { ip: '127.0.0.1' });
+
+    expect(tx.user.update).toHaveBeenCalled();
+    expect(auth.issueSessionForUser).not.toHaveBeenCalled();
+    expect(mfa.createLoginChallenge).toHaveBeenCalledWith('user-1', 'user@example.com', { ip: '127.0.0.1' });
+    expect(result).toMatchObject({ mfaRequired: true, challengeToken: 'challenge' });
   });
 
   it('blocks OTP brute-force after the fifth failed attempt', async () => {
@@ -252,7 +304,7 @@ describe('PasswordResetService', () => {
       ip: '127.0.0.1',
       userAgent: 'Jest',
     });
-    expect(result.accessToken).toBe('access');
+    expect((result as { accessToken: string }).accessToken).toBe('access');
   });
 
   it('treats a magic link as single-use', async () => {

@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { CreditNoteStatus, EinvoiceDocumentType, EinvoiceStatus, InvoiceKind, InvoiceStatus, Prisma } from '@prisma/client';
+import { CreditNoteStatus, EinvoiceDocumentType, EinvoiceStatus, GstInvoiceType, InvoiceKind, InvoiceStatus, Prisma } from '@prisma/client';
 import { OutboxService } from '../../../common/event-platform/outbox.service';
+import { INVOICE_TYPE_LABEL } from '../../../common/utils/gst-invoice-type';
 import { isValidGstin } from '../../../common/utils/gstin';
 import { isForeignDocument } from '../posting/document-fx';
 
@@ -40,10 +41,19 @@ export async function einvoiceStatuses(db: Pick<Prisma.TransactionClient, 'einvo
 /** The document an e-invoice is for: its number, shop, buyer's GSTIN and whether it is void. */
 async function documentOf(tx: Tx, type: EinvoiceDocumentType, id: string) {
   if (type === EinvoiceDocumentType.CREDIT_NOTE) {
-    const note = await tx.creditNote.findUnique({ where: { id }, select: { creditNumber: true, shopId: true, status: true, customer: { select: { taxId: true } } } });
-    return note && { number: note.creditNumber, shopId: note.shopId, buyerGstin: note.customer.taxId, live: note.status !== CreditNoteStatus.VOID && note.status !== CreditNoteStatus.DRAFT, kindMatches: true };
+    const note = await tx.creditNote.findUnique({ where: { id }, select: { creditNumber: true, shopId: true, status: true, customer: { select: { taxId: true } }, invoice: { select: { invoiceType: true } } } });
+    return (
+      note && {
+        number: note.creditNumber,
+        shopId: note.shopId,
+        buyerGstin: note.customer.taxId,
+        live: note.status !== CreditNoteStatus.VOID && note.status !== CreditNoteStatus.DRAFT,
+        kindMatches: true,
+        invoiceType: note.invoice?.invoiceType ?? GstInvoiceType.REGULAR,
+      }
+    );
   }
-  const invoice = await tx.invoiceHeader.findUnique({ where: { id }, select: { invoiceNumber: true, shopId: true, status: true, kind: true, currency: true, fxRateUsed: true, customer: { select: { taxId: true } } } });
+  const invoice = await tx.invoiceHeader.findUnique({ where: { id }, select: { invoiceNumber: true, shopId: true, status: true, kind: true, currency: true, fxRateUsed: true, invoiceType: true, customer: { select: { taxId: true } } } });
   return (
     invoice && {
       number: invoice.invoiceNumber,
@@ -53,6 +63,7 @@ async function documentOf(tx: Tx, type: EinvoiceDocumentType, id: string) {
       kindMatches: (invoice.kind === InvoiceKind.DEBIT_NOTE) === (type === EinvoiceDocumentType.DEBIT_NOTE),
       currency: invoice.currency,
       fxRateUsed: invoice.fxRateUsed,
+      invoiceType: invoice.invoiceType,
     }
   );
 }
@@ -76,6 +87,10 @@ export class EinvoiceRequestService {
     const doc = await documentOf(tx, documentType, documentId);
     if (!doc || !doc.kindMatches) return { ok: false, reason: 'Document not found' };
     if (!doc.live) return { ok: false, reason: `${doc.number} is not issued (it is void or a draft)` };
+    // Exports, SEZ supplies and deemed exports need their own e-invoice supply types and export details (slice 9.3b).
+    if (doc.invoiceType !== GstInvoiceType.REGULAR) {
+      return { ok: false, reason: `${doc.number} is ${INVOICE_TYPE_LABEL[doc.invoiceType].toLowerCase()}; such documents are not e-invoiced here yet, so generate their IRN on the e-invoice portal` };
+    }
     if (!isValidGstin(doc.buyerGstin)) return { ok: false, reason: `${doc.number} is to a buyer without a valid GSTIN; only B2B documents get an e-invoice` };
     const shop = await tx.shop.findUnique({ where: { id: doc.shopId }, select: { companyId: true, gstRegistration: { select: { id: true, gstin: true, einvoiceEnabled: true, isActive: true } } } });
     const registration = shop?.gstRegistration;

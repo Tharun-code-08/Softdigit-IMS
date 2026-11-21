@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { EinvoiceStatus } from '@/hooks/accounting/use-gst-portal';
 import { api } from '@/api/client';
 import { fetchAllCursorPages } from '@/lib/fetch-cursor-pages';
+import type { GstInvoiceType } from '@/lib/gst-invoice-type';
 import type { InvoiceLinePayload } from '@/lib/invoice-lines';
 
 export type Invoice = {
@@ -30,6 +31,15 @@ export type Invoice = {
   shopId?: string;
   /** Its e-invoice, under a GSTIN with e-invoicing on: the IRN once generated. */
   einvoice?: { status: EinvoiceStatus; irn: string | null } | null;
+  /** The GST state code it was supplied to (96 for an export). */
+  placeOfSupply?: string | null;
+  /** Export, SEZ supply or deemed export (slice 9.3), and an export's details. */
+  invoiceType?: GstInvoiceType;
+  exportCountry?: string | null;
+  exportPortCode?: string | null;
+  shippingBillNumber?: string | null;
+  shippingBillDate?: string | null;
+  lut?: { id: string; referenceNumber: string; financialYear: string } | null;
 };
 
 export type CreateInvoicePayload = {
@@ -56,7 +66,16 @@ export type CreateInvoicePayload = {
   kind?: 'INVOICE' | 'DEBIT_NOTE';
   againstInvoiceId?: string;
   remarks?: string;
+  /** Export, SEZ supply or deemed export (slice 9.3); an export names its country, and its port and shipping bill when known. */
+  invoiceType?: GstInvoiceType;
+  exportCountry?: string;
+  exportPortCode?: string;
+  shippingBillNumber?: string;
+  shippingBillDate?: string;
 };
+
+/** An export's port, shipping bill and country, added or corrected once customs give them; '' clears one. */
+export type ExportDetailsPayload = { exportCountry?: string; exportPortCode?: string; shippingBillNumber?: string; shippingBillDate?: string };
 
 const keys = {
   all: ['invoices'] as const,
@@ -84,3 +103,14 @@ export function useCreateInvoice() {
   });
 }
 
+
+export function useUpdateExportDetails(invoiceId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: ExportDetailsPayload) => {
+      const res = await api.patch(`/invoices/${invoiceId}/export-details`, payload);
+      return res.data.data as Invoice;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
+  });
+}

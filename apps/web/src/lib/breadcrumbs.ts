@@ -489,6 +489,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Sales and purchase registers, the HSN summary, GSTR-1 and GSTR-3B.',
   },
   {
+    path: '/accounting/gst/gstr-2b',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup', href: '/accounting/gst' }, { label: 'GSTR-2B reconciliation' }],
+    subtitle: () => 'Supplier invoices in GSTR-2B matched to your bills.',
+  },
+  {
     path: '/accounting/tds',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'TDS' }],
     subtitle: () => 'TDS sections, rates and thresholds, and lower deduction certificates.',

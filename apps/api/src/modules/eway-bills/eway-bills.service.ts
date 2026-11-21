@@ -2,7 +2,8 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { toBase } from '../accounting/fx/exchange-rates';
 import { documentRate } from '../accounting/posting/document-fx';
 import { partyGstStateCode, shopGstStateCode } from '../../common/utils/place-of-supply';
-import { EwayBillStatus, EwayDocumentType, EwaySubType, EwayTransactionType, EwayVehicleType, Prisma } from '@prisma/client';
+import { isExport } from '../../common/utils/gst-invoice-type';
+import { EwayBillStatus, EwayDocumentType, EwaySubType, EwayTransactionType, EwayVehicleType, GstInvoiceType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope } from '../../common/utils/shop-scope';
@@ -191,6 +192,16 @@ export class EwayBillsService {
     });
     if (!invoice) throw new NotFoundException('Invoice not found');
     assertShopScope(user, invoice.shopId);
+    // An export's goods go to the port of export, not to its place of supply (96): made by hand for now (slice 9.3).
+    if (isExport(invoice.invoiceType)) {
+      throw new BadRequestException(`${invoice.invoiceNumber} is an export: make its e-way bill by hand, to the port of export`);
+    }
+    // An SEZ supply under a LUT carries no IGST, and the e-way bill tells an inter-state supply by its IGST: it would go
+    // out as intra-state CGST and SGST. Made by hand for now. (With IGST, and deemed exports taxed as usual, the rates
+    // come out right.)
+    if (invoice.invoiceType === GstInvoiceType.SEZ_UNDER_LUT) {
+      throw new BadRequestException(`${invoice.invoiceNumber} is a supply to an SEZ under a letter of undertaking: make its e-way bill by hand`);
+    }
 
     // The invoice's own lines, with their HSN codes, GST and cess; an invoice without lines becomes one
     // line for its total, split as the invoice records it (else its sales order).

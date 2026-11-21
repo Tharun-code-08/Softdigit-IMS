@@ -10,13 +10,20 @@ setup.setTimeout(120_000);
 
 setup('authenticate as admin', async ({ page }) => {
   await page.goto('/login');
-  await page.locator('#email').fill(process.env.PLAYWRIGHT_ADMIN_EMAIL ?? 'admin@retailims.com');
-  await page.locator('#password').fill(process.env.PLAYWRIGHT_ADMIN_PASSWORD ?? 'Admin@123');
 
   const cookieAcceptBtn = page.getByRole('button', { name: 'Accept all' });
   if ((await cookieAcceptBtn.count()) > 0 && (await cookieAcceptBtn.isVisible())) {
     await cookieAcceptBtn.click();
   }
+
+  // Sign-in is Google-first (#510): the email and password form opens on request.
+  const emailInstead = page.getByRole('button', { name: 'Use email and password instead' });
+  await emailInstead.or(page.locator('#email')).first().waitFor();
+  if (await emailInstead.isVisible()) {
+    await emailInstead.click();
+  }
+  await page.locator('#email').fill(process.env.PLAYWRIGHT_ADMIN_EMAIL ?? 'admin@retailims.com');
+  await page.locator('#password').fill(process.env.PLAYWRIGHT_ADMIN_PASSWORD ?? 'Admin@123');
 
   const [response] = await Promise.all([
     page.waitForResponse('**/api/v1/auth/login'),

@@ -5,6 +5,7 @@ import * as os from 'os';
 import { statfs } from 'fs/promises';
 import * as path from 'path';
 import { PrismaService } from '../../prisma/prisma.service';
+import { redisConnectionOptions } from '../../common/cache/redis-connection';
 import { MetricsService } from '../../common/observability/metrics.service';
 import {
   PlatformNotificationCategory,
@@ -96,10 +97,8 @@ export class PlatformHealthService {
   }
 
   private async getQueueStats() {
-    const connection = {
-      host: this.config.get<string>('REDIS_HOST') ?? process.env.REDIS_HOST ?? '127.0.0.1',
-      port: Number(this.config.get<string>('REDIS_PORT') ?? process.env.REDIS_PORT ?? '6379'),
-    };
+    // Where the queues are (REDIS_DB included), or the counts describe someone else's queues.
+    const connection = redisConnectionOptions(this.config);
 
     const stats: Record<string, { waiting: number; active: number; failed: number; delayed: number }> = {};
     for (const name of MONITORED_QUEUES) {

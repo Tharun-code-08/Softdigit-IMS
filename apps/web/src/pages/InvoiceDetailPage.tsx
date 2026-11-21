@@ -1,9 +1,19 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { DocumentDetailLayout } from '@/components/documents/DocumentDetailLayout';
 import { Field, day, money, num } from '@/components/documents/detail-fields';
 import { DocumentDetailActions } from '@/components/shared/DocumentDetailActions';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { useUpdateExportDetails } from '@/hooks/use-invoices';
+import { countryName, invoiceTypeLabel, isExport } from '@/lib/gst-invoice-type';
+import { formatPlaceOfSupply } from '@/lib/gst-states';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useInvoiceDetail, type InvoiceDetail } from '@/hooks/use-document-detail';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -66,6 +76,9 @@ function Details({ inv }: { inv: InvoiceDetail }) {
             <Field label="Paid">{money(inv.paidValue)}</Field>
             <Field label="Credited">{money(inv.creditedValue)}</Field>
             <Field label="Still owed"><span data-testid="invoice-open" className="font-semibold">{money(openAmount(inv))}</span></Field>
+            {inv.placeOfSupply ? <Field label="Place of supply">{formatPlaceOfSupply(inv.placeOfSupply)}</Field> : null}
+            {inv.invoiceType && inv.invoiceType !== 'REGULAR' ? <Field label="GST treatment">{invoiceTypeLabel(inv.invoiceType)}</Field> : null}
+            {inv.lut ? <Field label="Letter of undertaking">{inv.lut.referenceNumber} ({inv.lut.financialYear})</Field> : null}
             {inv.einvoice ? (
               <Field label="E-invoice">
                 <span className="break-all font-mono text-xs" title={inv.einvoice.irn ?? undefined}>{inv.einvoice.irn ?? inv.einvoice.status.toLowerCase()}</span>
@@ -75,6 +88,7 @@ function Details({ inv }: { inv: InvoiceDetail }) {
           {inv.remarks ? <p className="mt-4 text-sm text-muted-foreground">{inv.remarks}</p> : null}
         </CardContent>
       </Card>
+      {isExport(inv.invoiceType) ? <ExportCard inv={inv} /> : null}
       {inv.items?.length ? (
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-base">Lines</CardTitle></CardHeader>
@@ -101,6 +115,76 @@ function Details({ inv }: { inv: InvoiceDetail }) {
       ) : null}
       <Related inv={inv} />
     </div>
+  );
+}
+
+/**
+ * An export's country, port and shipping bill (slice 9.3): GSTR-1 table 6A reports them, and customs often give the
+ * shipping bill after the invoice, so they can be added here; nothing in the books changes.
+ */
+function ExportCard({ inv }: { inv: InvoiceDetail }) {
+  const user = useAuthStore((s) => s.user);
+  const canEdit = hasPermission(user, 'billing:write') || hasPermission(user, 'shop:write');
+  const save = useUpdateExportDetails(inv.id);
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState({ exportPortCode: inv.exportPortCode ?? '', shippingBillNumber: inv.shippingBillNumber ?? '', shippingBillDate: inv.shippingBillDate?.slice(0, 10) ?? '' });
+  const live = inv.status !== 'VOID' && inv.status !== 'DRAFT';
+  return (
+    <Card data-testid="invoice-export">
+      <CardHeader className="flex flex-row items-center justify-between pb-2">
+        <CardTitle className="text-base">Export</CardTitle>
+        {canEdit && live && !editing ? (
+          <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+            {inv.shippingBillNumber ? 'Change port or shipping bill' : 'Add port and shipping bill'}
+          </Button>
+        ) : null}
+      </CardHeader>
+      <CardContent>
+        {!editing ? (
+          <dl className="grid gap-4 sm:grid-cols-4">
+            <Field label="Country of destination">{inv.exportCountry ? `${countryName(inv.exportCountry)} (${inv.exportCountry})` : '—'}</Field>
+            <Field label="Port code">{inv.exportPortCode ?? '—'}</Field>
+            <Field label="Shipping bill">{inv.shippingBillNumber ?? '—'}</Field>
+            <Field label="Shipping bill date">{day(inv.shippingBillDate)}</Field>
+          </dl>
+        ) : (
+          <form
+            className="grid gap-3 sm:grid-cols-4 sm:items-end"
+            onSubmit={(e) => {
+              e.preventDefault();
+              save.mutate(form, {
+                onSuccess: () => {
+                  toast.success('Export details saved');
+                  setEditing(false);
+                },
+                onError: (err) => toast.error(getApiErrorMessage(err, 'Could not save the export details')),
+              });
+            }}
+          >
+            <div className="space-y-1">
+              <Label htmlFor="export-port">Port code</Label>
+              <Input id="export-port" maxLength={6} placeholder="e.g. INMAA1" value={form.exportPortCode} onChange={(e) => setForm((f) => ({ ...f, exportPortCode: e.target.value.toUpperCase() }))} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="export-sb">Shipping bill number</Label>
+              <Input id="export-sb" inputMode="numeric" maxLength={7} value={form.shippingBillNumber} onChange={(e) => setForm((f) => ({ ...f, shippingBillNumber: e.target.value.replace(/\D/g, '') }))} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="export-sb-date">Shipping bill date</Label>
+              <Input id="export-sb-date" type="date" value={form.shippingBillDate} onChange={(e) => setForm((f) => ({ ...f, shippingBillDate: e.target.value }))} />
+            </div>
+            <div className="flex gap-2">
+              <Button size="sm" type="submit" disabled={save.isPending}>
+                Save
+              </Button>
+              <Button size="sm" type="button" variant="ghost" onClick={() => setEditing(false)}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -149,6 +233,7 @@ export function InvoiceDetailPage() {
             <>
               <Badge variant="outline">{inv.status.replace(/_/g, ' ').toLowerCase()}</Badge>
               {isDebit ? <Badge variant="warning">Debit note</Badge> : null}
+              {inv.invoiceType && inv.invoiceType !== 'REGULAR' ? <Badge variant="outline">{invoiceTypeLabel(inv.invoiceType)}</Badge> : null}
             </>
           }
           actions={<DocumentDetailActions kind="invoice" id={inv.id} showHistory={false} canSend={inv.status !== 'VOID'} />}

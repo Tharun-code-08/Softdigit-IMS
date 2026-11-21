@@ -17,7 +17,7 @@ export function decryptSecret(payload: string, key: Buffer) {
   if (!ivRaw || !tagRaw || !encryptedRaw) {
     throw new Error('Invalid encrypted payload');
   }
-  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivRaw, 'base64url'));
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivRaw, 'base64url'), { authTagLength: 16 });
   decipher.setAuthTag(Buffer.from(tagRaw, 'base64url'));
   const decrypted = Buffer.concat([
     decipher.update(Buffer.from(encryptedRaw, 'base64url')),

@@ -18,7 +18,7 @@ export type ComplianceSummary = {
 };
 type Amounts = { taxable: string; igst: string; cgst: string; sgst: string; cess: string };
 type Gstr1 = { period: { from: string; to: string }; summary: { section: string; documents: number; taxable: string; igst: string; cgst: string; sgst: string; cess: string }[] };
-type Gstr3b = { period: { from: string; to: string }; outward: { taxable: Amounts }; itc: { net: Amounts } };
+type Gstr3b = { period: { from: string; to: string }; outward: { taxable: Amounts; zeroRated?: Amounts }; itc: { net: Amounts } };
 
 const body = <T,>(res: { data: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
@@ -57,7 +57,8 @@ export function ComplianceSummaryCards() {
   const ewb = summary.data?.ewayBills;
   const einv = summary.data?.einvoices;
   const one = gstr1.data ? gstr1Totals(gstr1.data) : null;
-  const outwardTax = gstr3b.data ? taxOf(gstr3b.data.outward.taxable) : null;
+  // 3.1(a) and 3.1(b): exports and SEZ supplies with IGST are output tax too.
+  const outwardTax = gstr3b.data ? taxOf(gstr3b.data.outward.taxable) + (gstr3b.data.outward.zeroRated ? taxOf(gstr3b.data.outward.zeroRated) : 0) : null;
   const itcNet = gstr3b.data ? taxOf(gstr3b.data.itc.net) : null;
 
   return (

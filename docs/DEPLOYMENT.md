@@ -16,6 +16,40 @@
 Staging uses a separate checkout, PM2 process, and API port. Do not copy
 staging commands into production procedures.
 
+## Database roles
+
+PostgreSQL row-level security is the database half of tenant isolation, and it
+does not apply to superusers or roles with `BYPASSRLS`. The Docker container's
+`retail` user is a superuser, so the API must not connect as it. At startup the
+API logs an error when its role bypasses RLS.
+
+Create an app role once (as `retail`), owned objects staying with `retail`:
+
+```sql
+CREATE ROLE retail_app LOGIN PASSWORD '<random>' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+GRANT CONNECT ON DATABASE retail_ims TO retail_app;
+GRANT USAGE ON SCHEMA public TO retail_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO retail_app;
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO retail_app;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO retail_app;
+-- Tables and sequences that later migrations (run as retail) create:
+ALTER DEFAULT PRIVILEGES FOR ROLE retail IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO retail_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE retail IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO retail_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE retail IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO retail_app;
+```
+
+Then in `apps/api/.env`:
+
+```
+DATABASE_URL=postgresql://retail_app:<random>@127.0.0.1:5433/retail_ims
+MIGRATION_DATABASE_URL=postgresql://retail:<owner password>@127.0.0.1:5433/retail_ims
+```
+
+`scripts/migrate-deploy.sh` migrates with `MIGRATION_DATABASE_URL` when it is
+set. Check the switch with `psql "$DATABASE_URL" -tAc "SELECT count(*) FROM companies"`:
+it must print `0` (no tenant context, so RLS hides every row). Try it on
+staging first, and keep the old `DATABASE_URL` at hand to switch back.
+
 ## Automated deployment
 
 The `Deploy to Production` workflow runs only after the CI Quality Gate succeeds

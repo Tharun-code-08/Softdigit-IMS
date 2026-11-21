@@ -34,7 +34,7 @@ export function decryptSecret(payload: string, secret: string): string {
   // Try HKDF-derived key first, then fall back to legacy SHA-256 for existing data
   for (const keyFn of [deriveKey, deriveKeyLegacy]) {
     try {
-      const decipher = createDecipheriv(ALGORITHM, keyFn(secret), iv);
+      const decipher = createDecipheriv(ALGORITHM, keyFn(secret), iv, { authTagLength: 16 });
       decipher.setAuthTag(tag);
       const decrypted = Buffer.concat([decipher.update(data), decipher.final()]);
       return decrypted.toString('utf8');

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { ConnectionOptions } from 'bullmq';
+import { redisConnectionOptions } from '../cache/redis-connection';
 
 @Injectable()
 export class QueueConfig {
@@ -8,10 +9,7 @@ export class QueueConfig {
 
   getRedisConnection(): ConnectionOptions {
     return {
-      host: this.config.get<string>('REDIS_HOST', 'localhost'),
-      port: this.config.get<number>('REDIS_PORT', 6379),
-      password: this.config.get<string>('REDIS_PASSWORD'),
-      db: this.config.get<number>('REDIS_DB', 0),
+      ...redisConnectionOptions(this.config),
       maxRetriesPerRequest: null,
       enableReadyCheck: false,
       enableOfflineQueue: true,

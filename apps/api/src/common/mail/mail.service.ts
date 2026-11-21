@@ -1,5 +1,6 @@
-import { Inject, Injectable, Logger, OnModuleInit, Optional, forwardRef } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, OnModuleInit, Optional, forwardRef } from '@nestjs/common';
 import { assertPublicSmtpTarget } from '../utils/public-host';
+import { EgressBlockedError, resolvePublic } from '../net/safe-egress';
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
@@ -175,8 +176,14 @@ export class MailService implements OnModuleInit {
   }
 
   private async getSenderTransport(senderId: string, smtp: SenderSmtpConfig): Promise<Transporter> {
+    let address: string;
+    try {
+      address = (await resolvePublic(smtp.host, undefined, 'SMTP'))[0].address;
+    } catch (err) {
+      throw new BadRequestException(err instanceof EgressBlockedError ? 'SMTP host must be a public mail server' : 'SMTP host could not be resolved');
+    }
     const key = this.smtpSettingsKey({
-      host: smtp.host,
+      host: `${smtp.host}@${address}`,
       port: smtp.port,
       secure: smtp.secure,
       user: smtp.user,
@@ -188,11 +195,15 @@ export class MailService implements OnModuleInit {
       return cached;
     }
 
+    // Connect to the address that was checked, not the name: nodemailer would resolve the
+    // name again itself, and a rebinding DNS answer could then point it at an internal host.
+    // The certificate is still checked against the name (servername).
     const transport = nodemailer.createTransport({
-      host: smtp.host,
+      host: address,
       port: smtp.port,
       secure: smtp.secure,
-      requireTLS: !smtp.secure && smtp.port === 587,
+      // Tenant credentials never cross the network in plain text: STARTTLS whenever the port is not implicit TLS.
+      requireTLS: !smtp.secure,
       auth: { user: smtp.user, pass: smtp.password },
       tls: { minVersion: 'TLSv1.2', servername: smtp.host },
     });

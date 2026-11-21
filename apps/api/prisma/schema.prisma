@@ -592,6 +592,9 @@ model Company {
   statementRows               FinancialStatementRow[]
   ledgerReposts               LedgerRepost[]
   accountMerges               AccountMerge[]
+  gstr2bImports               Gstr2bImport[]
+  gstr2bDocuments             Gstr2bDocument[]
+  gstLuts                     GstLut[]
 }
 
 model TenantUsageSnapshot {
@@ -2968,6 +2971,15 @@ model InvoiceHeader {
   taxTemplateId    String?       @map("tax_template_id") @db.Uuid
   /// Place of supply: the GST state code (29, 33, …) it was supplied to, which decided CGST + SGST or IGST; null before slice 4.2b.
   placeOfSupply    String?       @map("place_of_supply") @db.VarChar(2)
+  /// Exports, supplies to SEZ units and developers, and deemed exports (accounting roadmap 2, slice 9.3); REGULAR for
+  /// everything else. Exports and SEZ supplies are zero-rated: with IGST, or under a letter of undertaking (lutId) without.
+  invoiceType        GstInvoiceType @default(REGULAR) @map("invoice_type")
+  lutId              String?        @map("lut_id") @db.Uuid
+  /// Exports: the country of destination (ISO 3166 code), and the port and shipping bill, which may follow the invoice.
+  exportCountry      String?        @map("export_country") @db.VarChar(2)
+  exportPortCode     String?        @map("export_port_code") @db.VarChar(6)
+  shippingBillNumber String?        @map("shipping_bill_number") @db.VarChar(20)
+  shippingBillDate   DateTime?      @map("shipping_bill_date") @db.Date
   dueDate          DateTime?     @map("due_date") @db.Date
   /// An invoice, or a debit note: a further charge on the invoice in againstInvoiceId.
   kind             InvoiceKind   @default(INVOICE)
@@ -3002,6 +3014,7 @@ model InvoiceHeader {
   discountings     InvoiceDiscountingInvoice[]
 
   taxTemplate TaxTemplate? @relation(fields: [taxTemplateId], references: [id], onDelete: SetNull)
+  lut         GstLut?      @relation(fields: [lutId], references: [id], onDelete: NoAction)
 
   @@unique([shopId, invoiceNumber])
   @@index([shopId, invoiceDate])
@@ -3009,6 +3022,8 @@ model InvoiceHeader {
   @@index([customerId])
   @@index([salesOrderId])
   @@index([againstInvoiceId])
+  /// The invoices made under a letter of undertaking: its list count, narrowing it, and deleting it.
+  @@index([lutId])
   @@index([customFields(ops: JsonbPathOps)], map: "invoice_header_custom_fields_idx", type: Gin)
   @@map("invoice_header")
 }
@@ -3376,6 +3391,7 @@ model SupplierReturn {
   supplierBill  SupplierBillHeader?   @relation(fields: [supplierBillId], references: [id])
   purchaseOrder PurchaseOrderHeader?  @relation(fields: [purchaseOrderId], references: [id])
   goodsReceipt  GoodsReceiptHeader?   @relation(fields: [goodsReceiptId], references: [id])
+  gstr2bDocument Gstr2bDocument?
   items         SupplierReturnItem[]
   images        SupplierReturnImage[]
 
@@ -3601,6 +3617,7 @@ model SupplierBillHeader {
   taxTemplate    TaxTemplate?               @relation(fields: [taxTemplateId], references: [id], onDelete: SetNull)
   tdsSection     TdsSection?                @relation(fields: [tdsSectionId], references: [id], onDelete: SetNull)
   tdsCertificate LowerDeductionCertificate? @relation(fields: [tdsCertificateId], references: [id], onDelete: SetNull)
+  gstr2bDocument Gstr2bDocument?
 
   @@unique([shopId, billNumber])
   @@index([shopId, billDate])
@@ -7117,6 +7134,135 @@ model AccountMerge {
 
   @@index([companyId, createdAt])
   @@map("account_merges")
+}
+
+/// A GSTR-2B the company uploaded from the GST portal (accounting roadmap 2, slice 9.1): one per GSTIN and month.
+/// Uploading the same month again replaces its documents, keeping the links and acceptances made by hand.
+model Gstr2bImport {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId     String    @map("company_id") @db.Uuid
+  /// The company's own GSTIN the 2B is for.
+  gstin         String
+  /// The return month, as its first day.
+  period        DateTime  @db.Date
+  /// When the portal generated the 2B (gendt).
+  generatedOn   DateTime? @map("generated_on") @db.Date
+  fileNames     String[]  @map("file_names")
+  /// SHA-256 of the files' contents, in upload order.
+  fileHash      String    @map("file_hash")
+  documentCount Int       @map("document_count")
+  /// Documents in sections this slice does not reconcile (ISD, imports), by section, e.g. {"impg": 3}.
+  skipped       Json      @default("{}")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById   String?   @map("created_by") @db.Uuid
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedById   String?   @map("updated_by") @db.Uuid
+
+  company   Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  documents Gstr2bDocument[]
+
+  @@unique([companyId, gstin, period])
+  @@index([companyId, period])
+  @@map("gstr2b_imports")
+}
+
+enum Gstr2bDocumentType {
+  INVOICE
+  DEBIT_NOTE
+  CREDIT_NOTE
+}
+
+/// A supplier's invoice or note as GSTR-2B lists it, and the bill or supplier return it was matched to. Its status
+/// (matched, mismatched, suggested, missing in the books) is worked out when read, from the link and the documents.
+model Gstr2bDocument {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId        String             @map("company_id") @db.Uuid
+  importId         String             @map("import_id") @db.Uuid
+  /// The 2B section it came from: b2b, b2ba, cdnr or cdnra.
+  section          String
+  documentType     Gstr2bDocumentType @map("document_type")
+  supplierGstin    String             @map("supplier_gstin")
+  supplierName     String?            @map("supplier_name")
+  number           String
+  /// The number upper-cased with everything but letters and digits removed, as supplier bills compare numbers.
+  numberKey        String             @map("number_key")
+  /// An amended document's number before the amendment (b2ba, cdnra).
+  originalNumber   String?            @map("original_number")
+  documentDate     DateTime           @map("document_date") @db.Date
+  placeOfSupply    String?            @map("place_of_supply")
+  reverseCharge    Boolean            @default(false) @map("reverse_charge")
+  /// Whether the portal says credit can be taken on it (itcavl), and why not (rsn).
+  itcAvailable     Boolean            @default(true) @map("itc_available")
+  itcReason        String?            @map("itc_reason")
+  /// When the supplier filed the GSTR-1 it came from, and that return's month (MMYYYY).
+  supplierFiledOn  DateTime?          @map("supplier_filed_on") @db.Date
+  supplierPeriod   String?            @map("supplier_period")
+  taxableValue     Decimal            @default(0) @map("taxable_value") @db.Decimal(14, 2)
+  igst             Decimal            @default(0) @db.Decimal(14, 2)
+  cgst             Decimal            @default(0) @db.Decimal(14, 2)
+  sgst             Decimal            @default(0) @db.Decimal(14, 2)
+  cess             Decimal            @default(0) @db.Decimal(14, 2)
+  documentValue    Decimal            @default(0) @map("document_value") @db.Decimal(14, 2)
+  /// The bill (invoices and debit notes) or supplier return (credit notes) it is matched to; one 2B document each.
+  supplierBillId   String?            @unique @map("supplier_bill_id") @db.Uuid
+  supplierReturnId String?            @unique @map("supplier_return_id") @db.Uuid
+  /// AUTO when matching found it, MANUAL when someone linked it.
+  matchedBy        String?            @map("matched_by")
+  matchedById      String?            @map("matched_by_id") @db.Uuid
+  matchedAt        DateTime?          @map("matched_at") @db.Timestamptz(6)
+  /// A difference or a document missing in the books, accepted as it stands, with why.
+  acceptedNote     String?            @map("accepted_note")
+  acceptedById     String?            @map("accepted_by_id") @db.Uuid
+  acceptedAt       DateTime?          @map("accepted_at") @db.Timestamptz(6)
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company        Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  import         Gstr2bImport        @relation(fields: [importId], references: [id], onDelete: Cascade)
+  supplierBill   SupplierBillHeader? @relation(fields: [supplierBillId], references: [id], onDelete: SetNull)
+  supplierReturn SupplierReturn?     @relation(fields: [supplierReturnId], references: [id], onDelete: SetNull)
+
+  @@index([importId])
+  @@index([companyId, supplierGstin])
+  @@map("gstr2b_documents")
+}
+
+/// How a sale is treated under GST beyond its place of supply (slice 9.3).
+enum GstInvoiceType {
+  REGULAR
+  /// Export of goods or services on payment of IGST (refund of the IGST claimed).
+  EXPORT_WITH_TAX
+  /// Export under a letter of undertaking, without paying IGST.
+  EXPORT_UNDER_LUT
+  /// Supply to an SEZ unit or developer on payment of IGST.
+  SEZ_WITH_TAX
+  /// Supply to an SEZ unit or developer under a letter of undertaking, without paying IGST.
+  SEZ_UNDER_LUT
+  /// Deemed export (section 147, e.g. to an EOU or against an advance authorisation), taxed as usual.
+  DEEMED_EXPORT
+}
+
+/// A letter of undertaking (form GST RFD-11) a GSTIN has furnished for a financial year (slice 9.3): exports and
+/// supplies to SEZ units and developers are made under it without paying IGST.
+model GstLut {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId       String    @map("company_id") @db.Uuid
+  gstin           String
+  /// "2026-27".
+  financialYear   String    @map("financial_year")
+  /// The ARN the GST portal gave the LUT.
+  referenceNumber String    @map("reference_number")
+  validFrom       DateTime  @map("valid_from") @db.Date
+  validTo         DateTime  @map("valid_to") @db.Date
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById     String?   @map("created_by") @db.Uuid
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedById     String?   @map("updated_by") @db.Uuid
+
+  company  Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoices InvoiceHeader[]
+
+  @@unique([companyId, gstin, financialYear])
+  @@map("gst_luts")
 }
 
 enum LedgerRepostKind {

@@ -1,9 +1,9 @@
-import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
-import { CreateInvoiceDto } from './dto/create-invoice.dto';
+import { CreateInvoiceDto, ExportDetailsDto } from './dto/create-invoice.dto';
 import { ListInvoicesDto } from './dto/list-invoices.dto';
 import { VoidInvoiceDto } from './dto/void-invoice.dto';
 import { InvoicesService } from './invoices.service';
@@ -66,6 +66,13 @@ export class InvoicesController {
     @Body() dto: VoidInvoiceDto,
   ) {
     return this.invoices.voidInvoice(user, id, dto);
+  }
+
+  @RequireAnyPermission('shop:write', 'billing:write')
+  @Patch(':id/export-details')
+  @ApiOperation({ summary: "An export's port, shipping bill and country of destination, added once customs give them (the books do not change)" })
+  updateExportDetails(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: ExportDetailsDto) {
+    return this.invoices.updateExportDetails(user, id, dto);
   }
 
   @RequirePermission('shop:read')

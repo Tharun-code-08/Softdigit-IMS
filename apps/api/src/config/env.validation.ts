@@ -48,6 +48,10 @@ export const envValidationSchema = Joi.object({
 
   REDIS_HOST: Joi.string().default('127.0.0.1'),
   REDIS_PORT: Joi.number().default(6379),
+  /** The Redis database for the cache, throttler and every queue (two apps on one Redis need different ones). */
+  REDIS_DB: Joi.number().integer().min(0).default(0),
+  REDIS_USERNAME: Joi.string().trim().empty('').optional(),
+  REDIS_PASSWORD: Joi.string().empty('').optional(),
   EXPORT_STORAGE_DIR: Joi.string().default('./storage/exports'),
   UPLOAD_STORAGE_DIR: Joi.string().default('./storage/uploads'),
 
@@ -125,10 +129,31 @@ export const envValidationSchema = Joi.object({
   BACKUP_ENCRYPTION_KEYS: Joi.string().trim().empty('').optional(),
   BACKUP_ENCRYPTION_ACTIVE_KEY: Joi.string().trim().empty('').optional(),
 }).custom((env: Record<string, unknown>) => {
-  const problem = backupKeyProblem(env) ?? otpProviderProblem(env);
+  const problem = secretProblem(env) ?? backupKeyProblem(env) ?? otpProviderProblem(env);
   if (problem) throw new Error(problem);
   return env;
 });
+
+/** Values published in this repository (.env.example, CI) that must never sign production tokens. */
+const PUBLISHED_SECRET = /replace_me|change_?me|ci_(?:jwt|refresh|cookie)_secret|your[-_]?secret|^(.)\1+$/i;
+
+/**
+ * Production refuses to start with a secret copied from the example or CI, or with the same
+ * value for access and refresh tokens: anyone who has read the repository could sign tokens.
+ */
+export function secretProblem(env: Record<string, unknown>): string | null {
+  if (env.NODE_ENV !== 'production') return null;
+  for (const name of ['JWT_SECRET', 'REFRESH_SECRET', 'COOKIE_SECRET']) {
+    const value = env[name];
+    if (typeof value === 'string' && PUBLISHED_SECRET.test(value.trim())) {
+      return `${name} is a placeholder from the example or CI configuration. Generate a random value: node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`;
+    }
+  }
+  if (typeof env.JWT_SECRET === 'string' && env.JWT_SECRET.trim() === String(env.REFRESH_SECRET ?? '').trim()) {
+    return 'JWT_SECRET and REFRESH_SECRET must be different values.';
+  }
+  return null;
+}
 
 /** A known OTP code must never be a production verification mechanism: no override. */
 export function otpProviderProblem(env: Record<string, unknown>): string | null {

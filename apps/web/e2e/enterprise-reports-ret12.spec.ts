@@ -17,7 +17,7 @@ test.describe('enterprise consolidated reports (RET-12)', () => {
   });
 
   test('runs the product-sales report against invoice facts', async ({ page }) => {
-    await page.getByLabel('Report').selectOption('product-sales');
+    await page.getByRole('combobox', { name: /^Report/ }).selectOption('product-sales');
     await page.getByRole('button', { name: 'Run report' }).click();
     // A table when there are sales in the range; the empty state on a fresh database.
     await expect(page.locator('table').first().or(page.getByText('No records match this range.'))).toBeVisible({ timeout: 60_000 });
@@ -25,7 +25,7 @@ test.describe('enterprise consolidated reports (RET-12)', () => {
   });
 
   test('compares stores and drills down into a single store', async ({ page }) => {
-    await page.getByLabel('Report').selectOption('store-comparison');
+    await page.getByRole('combobox', { name: /^Report/ }).selectOption('store-comparison');
     await page.getByRole('button', { name: 'Run report' }).click();
     const rowsSection = page.locator('table tbody tr');
     await expect(rowsSection.first()).toBeVisible({ timeout: 60_000 });

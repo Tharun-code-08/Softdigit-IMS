@@ -51,7 +51,8 @@ describe('advisory-lock writes against a real database (e2e)', () => {
       shopId,
       companyId,
       tenantShopIds: [shopId],
-      permissions: [],
+      // Dashboard layouts need settings:write, which Owners hold (#516 moved the check from role to permission).
+      permissions: ['settings:write'],
     };
   });
 

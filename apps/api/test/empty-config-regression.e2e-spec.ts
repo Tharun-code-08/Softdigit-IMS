@@ -106,6 +106,15 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
   { field: 'fxRateUsed', value: null, on: (row) => 'invoiceNumber' in row && !('brandingMode' in row) },
   // Invoices report their e-invoice (IRN) status (#458). Null until one is requested.
   { field: 'einvoice', value: null, on: (row) => 'invoiceNumber' in row },
+  // Invoices record exports, SEZ supplies and deemed exports, with their letter of undertaking and export details
+  // (accounting roadmap 2, slice 9.3). A regular sale with none of them.
+  { field: 'invoiceType', value: 'REGULAR', on: (row) => 'invoiceNumber' in row },
+  { field: 'lutId', value: null, on: (row) => 'invoiceNumber' in row },
+  { field: 'lut', value: null, on: (row) => 'invoiceNumber' in row },
+  { field: 'exportCountry', value: null, on: (row) => 'invoiceNumber' in row },
+  { field: 'exportPortCode', value: null, on: (row) => 'invoiceNumber' in row },
+  { field: 'shippingBillNumber', value: null, on: (row) => 'invoiceNumber' in row },
+  { field: 'shippingBillDate', value: null, on: (row) => 'invoiceNumber' in row },
   // Invoices carry their GST split and their lines, copied from the sales order
   // (#439, #440; service dates #470). Values for this file's one sales order.
   { field: 'totalCgst', value: '5.31', on: (row) => 'invoiceNumber' in row },

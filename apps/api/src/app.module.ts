@@ -102,6 +102,7 @@ import { OnboardingModule } from './modules/onboarding/onboarding.module';
 import { OpeningBalancesModule } from './modules/opening-balances/opening-balances.module';
 import { SupportSessionGuard } from './modules/support-access/support-session.guard';
 import { SupportSessionAuditInterceptor } from './modules/support-access/support-session-audit.interceptor';
+import { redisConnectionOptions } from './common/cache/redis-connection';
 
 const envFileCandidates = resolveEnvFilePaths(__dirname);
 
@@ -157,10 +158,8 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
       extraOptions: { manualRegistration: true },
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
-        connection: {
-          host: config.get<string>('REDIS_HOST', '127.0.0.1'),
-          port: Number(config.get<string>('REDIS_PORT', '6379')),
-        },
+        // Every registerQueue queue: the same Redis, database and credentials as the cache and QueueService.
+        connection: redisConnectionOptions(config),
         defaultJobOptions: {
           attempts: 5,
           backoff: { type: 'exponential', delay: 5_000 },

@@ -1,0 +1,70 @@
+# Accounting roadmap 2: gaps against ERPNext v16
+
+As of 2026-11-20. Base: `deploy` at #538.
+
+The first accounting roadmap (slices 1.1 to 8.2d, #404 to #487) is complete, as are apps plan S0.1 to S15 and go-live gate 2. This page records what is still missing compared with ERPNext v16 and India Compliance, and the order to build it in. Keep it up to date as slices land: mark the status and add the PR number.
+
+## What is already covered
+
+Everything in the ERPNext Accounting workspace has a counterpart here, except the gaps below:
+
+- Chart of accounts (India template), fiscal years, periods, cost centers, account merge.
+- Append-only general ledger with self-checking vouchers, repost, ledger health.
+- Journal entries with maker-checker approval, recurring journals.
+- Sales and purchase documents posting to the ledger: invoices, credit and debit notes, supplier bills, receipts, supplier payments, stock documents, cost of sales, store closing.
+- Payment entries with allocation, reconciliation, unreconcile and approval limits; payment terms, credit limits, modes of payment; payment requests, payment orders, statement runs, late fees.
+- Aging, party balances, party ledgers.
+- GST masters, tax rules, item and HSN rates, cess, place of supply, reverse charge, input tax credit eligibility.
+- GST registers, HSN summary, GSTR-1 (B2B, B2CL, B2CS, CDNR, CDNUR, nil, HSN, documents) and GSTR-3B, with portal JSON.
+- E-invoicing and e-way bills through a GST portal provider (mock today), GSTIN lookup.
+- TDS sections, thresholds, lower deduction certificates, TDS on advances, TDS computation report.
+- Bank accounts, statement import, reconciliation, auto-match, bank rules, clearance summary, cheque printing, bank guarantees.
+- Year-end closing and reopening, lock-through, monthly period-lock reminder.
+- Exchange rates with a stale-rate guard, foreign-currency sales and purchases, revaluation.
+- Deferred revenue and expense, budgets with monthly distribution, fixed assets with book and Income Tax depreciation, disposal.
+- Customer subscriptions, share register, invoice discounting, opening balances and opening invoices.
+- Profit and loss, balance sheet, cash flow, trial balance, general ledger, financial ratios, profitability, gross profit, statements by shop, custom statements.
+
+Each of the 22 findings in the ERPNext Accounting Module Audit (13 Nov) also has a counterpart here, such as the tax identity readiness check, supplier invoice uniqueness, period locks, maker-checker approval and MFA for accountants.
+
+## Gaps, most valuable first
+
+| # | Gap | Why it matters | Value | Size |
+|---|---|---|---|---|
+| 1 | GSTR-2B purchase reconciliation | Input tax credit may only be taken on invoices that appear in the supplier-filed GSTR-2B (section 16(2)(aa)). Today GSTR-3B table 4 takes credit straight from the books, so it can claim credit the portal will not allow. | High | L |
+| 2 | Exports, SEZ supplies and imports | No zero-rated sales (under LUT, or with IGST paid), no GSTR-1 EXP or SEZ tables, no Bill of Entry for import IGST. GSTR-3B 3.1(b) and 4(A)(1) stay at zero. | High for exporters and importers | L |
+| 3 | TDS challans and Form 26Q | TDS is worked out and posted, but there is no record of paying it to the government (BSR code, challan number, date), and no quarterly 26Q data or Form 16A tracking. | Medium-high | M |
+| 4 | Accounting dimensions | Only shop and cost center. ERPNext lets a company add its own dimensions (project, department) on every line, with reports and budgets by them. | Medium | L |
+| 5 | Group consolidation | Accounts can now belong to several companies (multi-workspace 4a to 4e), but there is no consolidated trial balance, profit and loss or balance sheet, and no inter-company invoices or eliminations. | Medium | L |
+| 6 | Reports pack | Missing: item-wise sales and purchase registers, sales and purchase invoice trends, payment period based on invoice date, received-not-billed and delivered-not-billed, voucher-wise balance. | Medium | M |
+| 7 | Common party accounting | A customer who is also a supplier cannot have one balance netted against the other. | Low-medium | S |
+| 8 | Asset lifecycle | The chart has Capital Work in Progress, but nothing capitalises it. No asset value adjustment or impairment, and no moving an asset between shops. | Low-medium | M |
+| 9 | Exchange rates fetched automatically | Rates are typed in by hand; ERPNext fetches them daily. | Low | S |
+| 10 | GST on advances received | GSTR-1 AT and ATADJ tables. Mostly matters for services, since advances for goods carry no GST. | Low | M |
+| 11 | TCS on sales | The chart has TCS Receivable and Payable, but nothing collects it. Only a few goods still attract it. | Low | S |
+| 12 | Journal entry templates, chart of accounts import | Conveniences. Recurring journals and the India template cover most of it. | Low | S |
+
+Pricing rules, coupons, loyalty programs and shipping rules belong to ERPNext's Selling module, not Accounting, so they are left out here.
+
+## Slices
+
+Numbered after the first roadmap's 8.2d.
+
+| Slice | What it delivers | Status |
+|---|---|---|
+| 9.1 | GSTR-2B import and matching against supplier bills: upload the portal's JSON, match by supplier GSTIN, invoice number and date, compare taxable value and tax, list matched, mismatched, missing in the books and missing in 2B; link or accept by hand. | PR #539 |
+| 9.2 | GSTR-3B table 4 from the month's GSTR-2B (CBIC Circular 170/02/2022): 4(A)(5) as the 2B shows it; 4(B)(2) for its credit notes, documents not in the books and tax above the bill; 4(B)(1) for matched bills' blocked credit; 4(D)(2) for credit not available; credit in the books not yet in a 2B held back. 4(D)(1) reclaims are not tracked yet. | PR #541 |
+| 9.3 | Exports, supplies to SEZs and deemed exports: an invoice type (with IGST or under a letter of undertaking), letters of undertaking per GSTIN and year, the country, port and shipping bill (addable after issue), the rule 46 endorsement on the PDF, GSTR-1 table 6A, SEZ and deemed-export invoice types and notes, GSTR-3B 3.1(b). | In progress |
+| 9.3b | E-invoices for exports, SEZ supplies and deemed exports (supply types, export details, foreign-currency values), and e-way bills for exports to the port. Until then such invoices are not e-invoiced here. | Not started |
+| 9.4 | Imports: Bill of Entry with IGST and customs duty, credit in 4(A)(1); import of services under reverse charge in 4(A)(2). | Not started |
+| 9.5 | TDS challans and Form 26Q: record TDS paid, allocate deductions to the challan, quarterly 26Q data, Form 16A tracking. | Not started |
+| 9.6 | Fetch GSTR-2B through the GST portal provider instead of uploading it. Waits for a real provider: only the mock exists. | Not started |
+| 9.7 | 4(D)(1): track credit reversed under 4(B)(2) and take it back in the month its bill is matched. Needs a record of each filed GSTR-3B. | Not started |
+| 10.1 | Accounting dimensions on journal, invoice and bill lines, with reports and budgets by dimension. | Not started |
+| 10.2 | Group consolidation across companies, with inter-company eliminations. | Not started |
+| 10.3 | Common party accounting by a contra voucher. | Not started |
+| 11.1 | Reports pack (gap 6). | Not started |
+| 11.2 | Exchange rates fetched daily from a provider. | Not started |
+| 11.3 | Asset lifecycle: capitalising work in progress, value adjustment, movement between shops. | Not started |
+
+Gaps 10 to 12 wait until a customer needs them.

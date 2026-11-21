@@ -52,6 +52,10 @@ import { InvoicesModule } from '../invoices/invoices.module';
 import { TaxController } from './tax/tax.controller';
 import { GstRegistersController } from './tax/gst-registers.controller';
 import { GstRegistersService } from './tax/gst-registers.service';
+import { Gstr2bController } from './tax/gstr2b.controller';
+import { GstLutsController } from './tax/gst-luts.controller';
+import { GstLutsService } from './tax/gst-luts.service';
+import { Gstr2bService } from './tax/gstr2b.service';
 import { TdsController } from './tax/tds.controller';
 import { TdsService } from './tax/tds.service';
 import { TaxMastersService } from './tax/tax-masters.service';
@@ -149,6 +153,8 @@ import { YearEndService } from './periods/year-end.service';
     TaxController,
     TdsController,
     GstRegistersController,
+    Gstr2bController,
+    GstLutsController,
     GstPortalController,
     EinvoicesController,
     BankAccountsController,
@@ -184,6 +190,8 @@ import { YearEndService } from './periods/year-end.service';
     TaxResolverService,
     TdsService,
     GstRegistersService,
+    Gstr2bService,
+    GstLutsService,
     EinvoiceService,
     BankAccountsService,
     BankReconciliationService,

@@ -11,9 +11,9 @@
     "packages/*"
   ],
   "dependencies": {
-    "@nestjs/common": "^12.4.2",
-    "@nestjs/core": "^12.4.2",
-    "@nestjs/platform-express": "^12.4.2",
+    "@nestjs/common": "^12.5.1",
+    "@nestjs/core": "^12.5.1",
+    "@nestjs/platform-express": "^12.5.1",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "ioredis": "^6.0.0"
@@ -21,7 +21,7 @@
   "devDependencies": {
     "@testing-library/dom": "^10.4.2",
     "concurrently": "^10.0.7",
-    "eslint": "^10.14.0",
+    "eslint": "^10.15.0",
     "openapi-typescript": "^7.13.0",
     "turbo": "^2.11.11"
   },

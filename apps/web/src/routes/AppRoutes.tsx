@@ -67,6 +67,7 @@ const CollectionsPage = lazyPage(() => import('@/pages/accounting/CollectionsPag
 const PaymentOrdersPage = lazyPage(() => import('@/pages/accounting/PaymentOrdersPage'), 'PaymentOrdersPage');
 const GstSetupPage = lazyPage(() => import('@/pages/accounting/GstSetupPage'), 'GstSetupPage');
 const GstRegistersPage = lazyPage(() => import('@/pages/accounting/GstRegistersPage'), 'GstRegistersPage');
+const Gstr2bPage = lazyPage(() => import('@/pages/accounting/Gstr2bPage'), 'Gstr2bPage');
 const TdsSetupPage = lazyPage(() => import('@/pages/accounting/TdsSetupPage'), 'TdsSetupPage');
 const TdsReportPage = lazyPage(() => import('@/pages/accounting/TdsReportPage'), 'TdsReportPage');
 const BankAccountsPage = lazyPage(() => import('@/pages/accounting/BankAccountsPage'), 'BankAccountsPage');
@@ -671,6 +672,7 @@ export function AppRoutes() {
           <Route path="/accounting/budgets" element={<AccountingPage subscription={subscription}><BudgetsPage /></AccountingPage>} />
           <Route path="/accounting/reports/budget-variance" element={<AccountingPage subscription={subscription}><BudgetVariancePage /></AccountingPage>} />
           <Route path="/accounting/gst/registers" element={<AccountingPage subscription={subscription}><GstRegistersPage /></AccountingPage>} />
+          <Route path="/accounting/gst/gstr-2b" element={<AccountingPage subscription={subscription}><Gstr2bPage /></AccountingPage>} />
           <Route path="/accounting/tds" element={<AccountingPage subscription={subscription}><TdsSetupPage /></AccountingPage>} />
           <Route path="/accounting/tds/report" element={<AccountingPage subscription={subscription}><TdsReportPage /></AccountingPage>} />
           <Route path="/accounting/reports/party-balances" element={<AccountingPage subscription={subscription}><PartyBalancesPage /></AccountingPage>} />

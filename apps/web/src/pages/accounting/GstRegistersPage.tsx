@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
@@ -9,7 +9,10 @@ import {
   downloadGstReportCsv,
   downloadReturnJson,
   type Gstr1Entry,
+  type Gstr1Export,
+  type Gstr3b,
   type Gstr3bAmounts,
+  type Gstr3bTax,
   type GstDocumentRow,
   type GstDocumentType,
   type GstItemRow,
@@ -20,6 +23,7 @@ import {
   useGstRegister,
   useHsnSummary,
 } from '@/hooks/accounting/use-gst-reports';
+import { monthLabel } from '@/hooks/accounting/use-gstr2b';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatPlaceOfSupply } from '@/lib/gst-states';
@@ -46,14 +50,17 @@ const caption = 'text-xs font-medium text-muted-foreground';
  * for one GSTIN or shop if asked; the registers download as CSV and the returns as the GST portal's JSON.
  */
 export function GstRegistersPage() {
-  const [tab, setTab] = useState<Tab>('sales');
+  // A link may open a report for a period (?tab=gstr3b&from=…&to=…), as the GSTR-2B reconciliation does.
+  const [params] = useSearchParams();
+  const linked = (key: string) => params.get(key) ?? '';
+  const [tab, setTab] = useState<Tab>(() => (TABS.some((t) => t.key === params.get('tab')) ? (params.get('tab') as Tab) : 'sales'));
   const [view, setView] = useState<'documents' | 'items'>('documents');
   const [side, setSide] = useState<'outward' | 'inward'>('outward');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [registrationId, setRegistrationId] = useState('');
+  const [from, setFrom] = useState(() => linked('from'));
+  const [to, setTo] = useState(() => linked('to'));
+  const [registrationId, setRegistrationId] = useState(() => linked('registrationId'));
   const [shopId, setShopId] = useState('');
-  const [month, setMonth] = useState(() => localDateString().slice(0, 7));
+  const [month, setMonth] = useState(() => (/^\d{4}-\d{2}/.test(linked('from')) ? linked('from').slice(0, 7) : localDateString().slice(0, 7)));
   const { data: setup } = useGstOverview();
   const filters = { from, to, registrationId, shopId };
 
@@ -385,12 +392,60 @@ const SECTION_LABEL: Record<string, string> = {
   B2B: 'B2B invoices (4A)',
   B2CL: 'B2C large, inter-state above ₹1 lakh (5)',
   B2CS: 'B2C small (7)',
+  EXP: 'Exports (6A)',
   CDNR: 'Notes to registered buyers (9B)',
   CDNUR: 'Notes to unregistered buyers (9B)',
   NIL: 'Nil-rated supplies (8)',
 };
 const NIL_LABEL: Record<string, string> = { INTRB2B: 'Inter-state, to registered', INTRAB2B: 'Within the state, to registered', INTRB2C: 'Inter-state, to unregistered', INTRAB2C: 'Within the state, to unregistered' };
 const DOC_LABEL: Record<string, string> = { INVOICE: 'Invoices', DEBIT_NOTE: 'Debit notes', CREDIT_NOTE: 'Credit notes' };
+/** GSTR-1's invoice and note types other than regular (slice 9.3). */
+const GSTR1_TYPE_LABEL: Record<string, string> = { SEWP: 'SEZ, with IGST (6B)', SEWOP: 'SEZ, without IGST (6B)', DE: 'Deemed export (6C)', EXPWP: 'on an export with IGST', EXPWOP: 'on an export without IGST' };
+
+/** Table 6A: exports, with or without IGST, and their port and shipping bill (slice 9.3). */
+function Gstr1Exports({ entries }: { entries: Gstr1Export[] }) {
+  if (!entries.length) return null;
+  return (
+    <section>
+      <h3 className="mb-1 text-sm font-semibold">{SECTION_LABEL.EXP}</h3>
+      <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <table className="w-full min-w-[48rem] text-sm" data-testid="gstr1-exp">
+          <thead className="border-b border-border text-xs text-muted-foreground">
+            <tr>
+              <th className={`${head} text-left`}>Document</th>
+              <th className={`${head} text-left`}>Buyer</th>
+              <th className={`${head} text-left`}>Port and shipping bill</th>
+              <th className={`${head} text-left`}>Rates</th>
+              <th className={`${head} text-right`}>Value</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map((e) => (
+              <tr key={e.number} className="border-b border-border/60 last:border-0">
+                <td className="px-3 py-1.5">
+                  {e.number}
+                  <span className="block text-xs text-muted-foreground">
+                    {formatDate(e.date)} · {e.exportType === 'WPAY' ? 'with IGST' : 'without IGST (LUT)'}
+                  </span>
+                </td>
+                <td className="px-3 py-1.5">{e.partyName}</td>
+                <td className="px-3 py-1.5">
+                  {e.portCode && e.shippingBillNumber ? (
+                    `${e.portCode} · ${e.shippingBillNumber}${e.shippingBillDate ? ` (${formatDate(e.shippingBillDate)})` : ''}`
+                  ) : (
+                    <span className="text-amber-700 dark:text-amber-300">Not given yet</span>
+                  )}
+                </td>
+                <td className="px-3 py-1.5 text-xs">{e.items.map((i) => `${Number(i.rate)}% on ${formatAmount(i.taxable)}`).join(', ')}</td>
+                <td className={num}>{formatAmount(e.value)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
 
 function Gstr1Entries({ title, entries, testId }: { title: string; entries: Gstr1Entry[]; testId: string }) {
   if (!entries.length) return null;
@@ -416,6 +471,8 @@ function Gstr1Entries({ title, entries, testId }: { title: string; entries: Gstr
                   <span className="block text-xs text-muted-foreground">
                     {formatDate(e.date)}
                     {e.noteType ? ` · ${e.noteType === 'C' ? 'credit' : 'debit'} note${e.against ? ` on ${e.against}` : ''}` : ''}
+                    {e.invoiceType && e.invoiceType !== 'R' ? ` · ${GSTR1_TYPE_LABEL[e.invoiceType]}` : ''}
+                    {e.exportType ? ` · ${GSTR1_TYPE_LABEL[e.exportType]}` : ''}
                   </span>
                 </td>
                 <td className="px-3 py-1.5">
@@ -503,6 +560,7 @@ function Gstr1View({ filters }: { filters: { from: string; to: string; registrat
           </div>
         </section>
       ) : null}
+      <Gstr1Exports entries={data.exp ?? []} />
       <Gstr1Entries title={SECTION_LABEL.CDNR} entries={data.cdnr} testId="gstr1-cdnr" />
       <Gstr1Entries title={SECTION_LABEL.CDNUR} entries={data.cdnur} testId="gstr1-cdnur" />
       {data.nil.length ? (
@@ -583,6 +641,51 @@ function Gstr3bRows({ rows, withTaxable, testId }: { rows: [string, Gstr3bAmount
   );
 }
 
+const taxRow = (t: Gstr3bTax): Gstr3bAmounts => ({ taxable: '0', ...t });
+
+/** Where table 4's credit comes from: the month's GSTR-2B (slice 9.2) with a link to its reconciliation, or the books. */
+function ItcSource({ data }: { data: Gstr3b }) {
+  if (data.itcSource === 'GSTR2B' && data.gstr2b) {
+    return (
+      <p className="mb-2 rounded-md border border-emerald-300 bg-emerald-50 p-2 text-sm text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100" data-testid="gstr3b-itc-source">
+        Credit as the GSTR-2B for {monthLabel(data.gstr2b.period)} shows it, reconciled with your bills.{' '}
+        <Link to={`/accounting/gst/gstr-2b?id=${data.gstr2b.id}`} className="font-medium underline underline-offset-4">
+          Open the reconciliation
+        </Link>
+      </p>
+    );
+  }
+  return (
+    <p className="mb-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100" data-testid="gstr3b-itc-source">
+      Credit from the books.{' '}
+      <Link to="/accounting/gst/gstr-2b" className="font-medium underline underline-offset-4">
+        GSTR-2B reconciliation
+      </Link>
+    </p>
+  );
+}
+
+/** What 4(B)(2) is made of, when it comes from the GSTR-2B. */
+function ReversedBreakdown({ breakdown }: { breakdown: NonNullable<Gstr3b['itcReversedBreakdown']> }) {
+  const rows: [string, Gstr3bAmounts][] = (
+    [
+      ['Credit notes from suppliers', breakdown.creditNotes],
+      ['Documents not in your books (or matches not confirmed)', breakdown.notInBooks],
+      ['Tax above the bill on mismatches not accepted', breakdown.aboveBooks],
+      ['Amendments that lower a document', breakdown.amendmentsDown],
+    ] as [string, Gstr3bTax][]
+  )
+    .filter(([, t]) => Number(t.igst) + Number(t.cgst) + Number(t.sgst) + Number(t.cess) !== 0)
+    .map(([label, t]) => [label, taxRow(t)]);
+  if (!rows.length) return null;
+  return (
+    <div className="mt-3">
+      <h4 className="mb-1 text-xs font-medium text-muted-foreground">(B)(2) is made of</h4>
+      <Gstr3bRows testId="gstr3b-itc-reversed" withTaxable={false} rows={rows} />
+    </div>
+  );
+}
+
 function Gstr3bView({ filters }: { filters: { from: string; to: string; registrationId: string; shopId: string } }) {
   const { data, isLoading, isError } = useGstr3b(filters);
   if (isLoading || isError || !data) return <Loading isError={isError} what="GSTR-3B" />;
@@ -635,6 +738,7 @@ function Gstr3bView({ filters }: { filters: { from: string; to: string; registra
       </section>
       <section>
         <h3 className="mb-1 text-sm font-semibold">4 Input tax credit</h3>
+        <ItcSource data={data} />
         <Gstr3bRows
           testId="gstr3b-itc"
           withTaxable={false}
@@ -647,8 +751,18 @@ function Gstr3bView({ filters }: { filters: { from: string; to: string; registra
             ['(B)(1) Reversed: section 17(5) and rules 38, 42, 43', data.itc.reversedRules],
             ['(B)(2) Reversed: others', data.itc.reversedOthers],
             ['(C) Net credit available', data.itc.net],
+            ['(D)(1) Reclaimed: reversed under (B)(2) earlier', data.itc.reclaimed],
+            ['(D)(2) Not available: section 16(4) and place of supply', data.itc.ineligible],
           ]}
         />
+        {data.itcReversedBreakdown ? <ReversedBreakdown breakdown={data.itcReversedBreakdown} /> : null}
+        {data.itcNotes.length ? (
+          <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-muted-foreground" data-testid="gstr3b-itc-notes">
+            {data.itcNotes.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+        ) : null}
       </section>
       <section>
         <h3 className="mb-1 text-sm font-semibold">5 Exempt, nil-rated and non-GST inward supplies</h3>

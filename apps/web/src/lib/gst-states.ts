@@ -107,6 +107,8 @@ export function gstStateCode(text: string | null | undefined): string | null {
 /** "Karnataka (29)"; the bare code when it is not a GST state; null when there is none. */
 export function formatPlaceOfSupply(code: string | null | undefined): string | null {
   if (!code) return null;
+  // Exports (slice 9.3) are supplied outside India.
+  if (code === '96') return 'Other countries (96)';
   const state = byCode.get(code);
   return state ? `${state.name} (${code})` : code;
 }

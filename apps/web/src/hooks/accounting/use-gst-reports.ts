@@ -92,8 +92,24 @@ export function useHsnSummary(filters: GstReportFilters & { side: 'outward' | 'i
 }
 
 export type Gstr1RateItem = { rate: string; taxable: string; igst: string; cgst: string; sgst: string; cess: string };
-export type Gstr1Entry = { number: string; date: string; value: string; placeOfSupply: string | null; partyName: string; partyGstin: string | null; items: Gstr1RateItem[]; noteType?: 'C' | 'D'; against?: string | null };
-export type Gstr1Section = 'B2B' | 'B2CL' | 'B2CS' | 'CDNR' | 'CDNUR' | 'NIL';
+export type Gstr1Entry = {
+  number: string;
+  date: string;
+  value: string;
+  placeOfSupply: string | null;
+  partyName: string;
+  partyGstin: string | null;
+  items: Gstr1RateItem[];
+  noteType?: 'C' | 'D';
+  against?: string | null;
+  /** B2B and CDNR: regular, SEZ with or without IGST, deemed export (slice 9.3). */
+  invoiceType?: 'R' | 'SEWP' | 'SEWOP' | 'DE';
+  /** CDNUR: a note on an export, with or without IGST. */
+  exportType?: 'EXPWP' | 'EXPWOP';
+};
+/** Table 6A: an export (slice 9.3). */
+export type Gstr1Export = { exportType: 'WPAY' | 'WOPAY'; number: string; date: string; value: string; partyName: string; portCode: string | null; shippingBillNumber: string | null; shippingBillDate: string | null; items: Gstr1RateItem[] };
+export type Gstr1Section = 'B2B' | 'B2CL' | 'B2CS' | 'EXP' | 'CDNR' | 'CDNUR' | 'NIL';
 export type Gstr1 = {
   period: { from: string; to: string };
   gstin: string | null;
@@ -101,6 +117,7 @@ export type Gstr1 = {
   b2b: Gstr1Entry[];
   b2cl: Gstr1Entry[];
   b2cs: { supplyType: 'INTRA' | 'INTER'; placeOfSupply: string | null; rate: string; taxable: string; igst: string; cgst: string; sgst: string; cess: string }[];
+  exp: Gstr1Export[];
   cdnr: Gstr1Entry[];
   cdnur: Gstr1Entry[];
   nil: { supplyType: 'INTRB2B' | 'INTRAB2B' | 'INTRB2C' | 'INTRAB2C'; nilRated: string }[];
@@ -136,10 +153,21 @@ export type Gstr3b = {
     reversedRules: Gstr3bAmounts;
     reversedOthers: Gstr3bAmounts;
     net: Gstr3bAmounts;
+    /** 4(D)(1): not tracked yet, always zero. */
+    reclaimed: Gstr3bAmounts;
+    /** 4(D)(2): credit GSTR-2B says is not available. */
+    ineligible: Gstr3bAmounts;
   };
   inwardExempt: { interState: string; intraState: string };
   reverseChargeCash: Gstr3bAmounts;
+  /** Where table 4's credit came from: the month's GSTR-2B (slice 9.2), or the books. */
+  itcSource: 'GSTR2B' | 'BOOKS';
+  gstr2b: { id: string; period: string; generatedOn: string | null; uploadedAt: string } | null;
+  itcReversedBreakdown: Record<'creditNotes' | 'notInBooks' | 'aboveBooks' | 'amendmentsDown', Gstr3bTax> | null;
+  itcHeldBack: (Gstr3bTax & { bills: number }) | null;
+  itcNotes: string[];
 };
+export type Gstr3bTax = { igst: string; cgst: string; sgst: string; cess: string };
 
 /** GSTR-3B for the period: supplies, inter-state B2C by state, input tax credit, exempt purchases. */
 export function useGstr3b(filters: GstReportFilters) {

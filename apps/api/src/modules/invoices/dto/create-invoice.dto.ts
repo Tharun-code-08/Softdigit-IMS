@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { GstInvoiceType } from '@prisma/client';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { CustomFieldsProperty } from '../../../common/config/custom-field-values';
 
 export class InvoiceItemDto {
@@ -170,6 +171,39 @@ export class CreateInvoiceDto {
   @MaxLength(2)
   placeOfSupply?: string;
 
+  @ApiPropertyOptional({
+    enum: GstInvoiceType,
+    description:
+      "Export, supply to an SEZ unit or developer (each with IGST, or under the GSTIN's letter of undertaking without it), or deemed export; REGULAR when left out. A debit note takes its invoice's",
+  })
+  @IsOptional()
+  @IsEnum(GstInvoiceType)
+  invoiceType?: GstInvoiceType;
+
+  @ApiPropertyOptional({ example: 'US', description: "Exports: the country of destination's ISO 3166 code" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2)
+  exportCountry?: string;
+
+  @ApiPropertyOptional({ example: 'INMAA1', description: 'Exports of goods: the port code (it may be added later)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(6)
+  exportPortCode?: string;
+
+  @ApiPropertyOptional({ example: '1234567', description: 'Exports of goods: the shipping bill number (it may be added later)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  shippingBillNumber?: string;
+
+  @ApiPropertyOptional({ example: '2026-11-22', description: "Exports of goods: the shipping bill's date ('' for none, as a form sends it)" })
+  @IsOptional()
+  @ValidateIf((_, v: unknown) => v !== '')
+  @IsDateString()
+  shippingBillDate?: string;
+
   @ApiPropertyOptional({ description: 'Go over the customer credit limit (needs accounting:approve)' })
   @IsOptional()
   @IsBoolean()
@@ -188,3 +222,12 @@ export class CreateInvoiceDto {
   idempotencyKey?: string;
 }
 
+
+/** An export's port and shipping bill (and country), added or corrected once customs give them (slice 9.3). */
+export class ExportDetailsDto {
+  @ApiPropertyOptional({ example: 'US' }) @IsOptional() @IsString() @MaxLength(2) exportCountry?: string;
+  @ApiPropertyOptional({ example: 'INMAA1' }) @IsOptional() @IsString() @MaxLength(6) exportPortCode?: string;
+  @ApiPropertyOptional({ example: '1234567' }) @IsOptional() @IsString() @MaxLength(20) shippingBillNumber?: string;
+  /** '' clears it, as a form sends a field left blank. */
+  @ApiPropertyOptional({ example: '2026-11-22' }) @IsOptional() @ValidateIf((_, v: unknown) => v !== '') @IsDateString() shippingBillDate?: string;
+}

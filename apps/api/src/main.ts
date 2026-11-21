@@ -88,6 +88,9 @@ function corsOptions(): CorsOptions {
 
 const BULK_IMPORT_PATHS = ['/api/v1/products/bulk-inventory', '/api/v1/products/bulk-upsert'];
 
+/** Upload folders served publicly under /uploads (written by the avatar, product, return and branding services). */
+const PUBLIC_UPLOAD_FOLDERS = new Set(['avatars', 'products', 'returns', 'shop-logo', 'company-logo']);
+
 async function bootstrap() {
   // Sentry must initialize before NestFactory.create so any boot-time errors
   // are captured. No-op when SENTRY_DSN is unset.
@@ -144,6 +147,24 @@ async function bootstrap() {
   // Path matches AvatarStorageService.store() output. Kept outside `api/v1`
   // because these are user-generated static assets, not API endpoints.
   const uploadDir = path.resolve(process.env.UPLOAD_STORAGE_DIR ?? './storage/uploads');
+  // Only these folders hold images the apps and PDFs show by URL. Everything else in the
+  // upload directory (tenant-<id>/: import source files, generated documents) is private
+  // and is read through the API, never served here.
+  app.use('/uploads', (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    let relative: string;
+    try {
+      relative = path.posix.normalize(decodeURIComponent(req.path));
+    } catch {
+      res.status(400).end();
+      return;
+    }
+    const folder = relative.split('/').filter(Boolean)[0];
+    if (!folder || !PUBLIC_UPLOAD_FOLDERS.has(folder)) {
+      res.status(404).end();
+      return;
+    }
+    next();
+  });
   app.useStaticAssets(uploadDir, {
     prefix: '/uploads/',
     index: false,
