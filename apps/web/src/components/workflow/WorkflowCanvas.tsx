@@ -3,10 +3,9 @@ import {
   ReactFlow,
   Background,
   Controls,
-  applyNodeChanges,
   type Node,
   type Edge,
-  type NodeChange,
+  type NodeChangeset,
   type Connection,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -66,8 +65,8 @@ export function WorkflowCanvas({ initial }: { initial: wf.WorkflowGraphDef }) {
     [def],
   );
 
-  const onNodesChange = useCallback((changes: NodeChange[]) => {
-    const next = applyNodeChanges(changes, nodes);
+  const onNodesChange = useCallback((changes: NodeChangeset<Node>) => {
+    const next = changes.applyTo(nodes);
     setPositions(Object.fromEntries(next.map((n) => [n.id, n.position])));
   }, [nodes]);
 
