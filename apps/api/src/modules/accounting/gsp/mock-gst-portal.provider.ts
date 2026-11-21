@@ -77,7 +77,7 @@ export function mockGstinDetails(gstin: string): GstinDetails {
     legalName: `${business}${constitution.suffix}`,
     tradeName: business,
     status,
-    registrationType: entity === '7' ? 'Composition' : 'Regular',
+    registrationType: entity === '7' ? 'Composition' : entity === '6' ? 'SEZ Unit' : 'Regular',
     constitution: constitution.name,
     address: `${NAMES[hash[3] % NAMES.length]} Complex, ${1 + (hash[4] % 98)} Main Road`,
     city: place.city,
@@ -283,9 +283,23 @@ export class MockGstPortalProvider implements GstPortalProvider {
   private validate(session: GspSession, payload: EinvoicePayload) {
     if (session.expiresAt.getTime() < Date.now()) throw new GspError('AUTH-1036', 'The session has expired', true);
     if (payload.SellerDtls.Gstin !== session.gstin) throw new GspError('2258', "The seller's GSTIN is not the GSTIN signed in");
-    if (!isValidGstin(payload.BuyerDtls.Gstin)) throw new GspError('3028', "The buyer's GSTIN is not valid");
-    if (payload.BuyerDtls.Gstin === payload.SellerDtls.Gstin) throw new GspError('2211', "The buyer's GSTIN is the seller's");
-    if (['CANCELLED', 'INACTIVE'].includes(mockGstinDetails(payload.BuyerDtls.Gstin).status)) throw new GspError('3029', "The buyer's GSTIN is not active (cancelled)");
+    const supply = payload.TranDtls.SupTyp;
+    const exported = supply === 'EXPWP' || supply === 'EXPWOP';
+    // An export's buyer is abroad: URP, state and place of supply 96 (slice 9.3b). The checks below on exports and SEZ
+    // supplies follow the portal's published rules; their codes are the mock's own.
+    if (exported) {
+      if (payload.BuyerDtls.Gstin !== 'URP' || payload.BuyerDtls.Stcd !== '96' || payload.BuyerDtls.Pos !== '96') throw new GspError('MOCK-EXP', "An export's buyer is URP, with state and place of supply 96");
+    } else {
+      if (!isValidGstin(payload.BuyerDtls.Gstin)) throw new GspError('3028', "The buyer's GSTIN is not valid");
+      if (payload.BuyerDtls.Gstin === payload.SellerDtls.Gstin) throw new GspError('2211', "The buyer's GSTIN is the seller's");
+      const buyer = mockGstinDetails(payload.BuyerDtls.Gstin);
+      if (['CANCELLED', 'INACTIVE'].includes(buyer.status)) throw new GspError('3029', "The buyer's GSTIN is not active (cancelled)");
+      const sez = buyer.registrationType.toUpperCase().includes('SEZ');
+      if ((supply === 'SEZWP' || supply === 'SEZWOP') && !sez) throw new GspError('MOCK-SEZ', `Recipient should be SEZ for transaction ${supply}`);
+      if (supply === 'B2B' && sez) throw new GspError('MOCK-SEZ', 'Recipient cannot be SEZ for B2B transaction');
+    }
+    if ((supply === 'EXPWOP' || supply === 'SEZWOP') && payload.ItemList.some((i) => i.IgstAmt || i.CgstAmt || i.SgstAmt)) throw new GspError('MOCK-WOP', `No tax is charged on a ${supply} supply`);
+    if ((exported || supply === 'SEZWP' || supply === 'SEZWOP') && payload.ItemList.some((i) => i.CgstAmt || i.SgstAmt)) throw new GspError('MOCK-IGST', 'Exports and supplies to SEZs are charged IGST, not CGST and SGST');
     for (const party of [payload.SellerDtls, payload.BuyerDtls]) {
       if (!Number.isInteger(party.Pin) || party.Pin < 100000 || party.Pin > 999999) throw new GspError('2265', `The PIN code ${party.Pin} is not valid`);
     }

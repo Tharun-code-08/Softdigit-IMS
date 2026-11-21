@@ -157,4 +157,28 @@ describe('buildEwayBillPayload', () => {
     expect(normaliseVehicleNumber(' mh-12 de 1433 ')).toBe('MH12DE1433');
     expect(normaliseVehicleNumber(null)).toBe('');
   });
+
+  it('bills an export to the buyer abroad and delivers it to the port, with no rates on an item under LUT (slice 9.3b)', () => {
+    const exportBill = bill({
+      subType: 'EXPORT',
+      transactionType: 'BILL_TO_SHIP_TO',
+      toGstin: null,
+      toName: 'Dubai Imports LLC',
+      toAddress1: 'Chennai Port, Rajaji Salai',
+      toPlace: 'Chennai',
+      toPincode: '600001',
+      toStateCode: '99',
+      actualToStateCode: '33',
+      totalValue: 20000,
+      igstValue: 0,
+      items: [{ productName: 'Silk saree', description: null, hsnCode: '5007', quantity: 2, unit: 'PCS', taxableAmount: 20000, gstRate: 5, cgst: 0, sgst: 0, igst: 0, cess: 0 }],
+    });
+    const { payload, problems } = buildEwayBillPayload(exportBill, NOW);
+    expect(problems).toEqual([]);
+    expect(payload).toMatchObject({ subSupplyType: '3', transactionType: 2, toGstin: 'URP', toStateCode: 99, actToStateCode: 33, toPlace: 'Chennai', toPincode: 600001, igstValue: 0, totInvValue: 20000 });
+    expect(payload!.itemList[0]).toMatchObject({ igstRate: 0, cgstRate: 0, sgstRate: 0, taxableAmount: 20000 });
+    expect(buildEwayBillPayload(bill({ ...exportBill, actualToStateCode: null }), NOW).problems).toEqual([
+      'An export to another country is delivered to the port of export: give its state.',
+    ]);
+  });
 });

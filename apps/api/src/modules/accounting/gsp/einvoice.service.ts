@@ -6,6 +6,10 @@ import { assertShopScope } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { InvoicesService } from '../../invoices/invoices.service';
+import { isExport } from '../../../common/utils/gst-invoice-type';
+import { isValidGstin } from '../../../common/utils/gstin';
+import { toBase } from '../fx/exchange-rates';
+import { documentRate } from '../posting/document-fx';
 import { salesOrderLine, storedLine } from '../tax/gst-registers';
 import { buildEinvoicePayload, type EinvoiceLine, type EinvoiceSource } from './einvoice-payload';
 import { EinvoiceRequestService } from './einvoice-request.service';
@@ -252,6 +256,10 @@ export class EinvoiceService {
       placeOfSupply,
     });
 
+    // What the GST portal last said the buyer is registered as (GSTIN lookups), so an SEZ mismatch is caught here.
+    const registeredAs = async (gstin: string | null) =>
+      gstin && isValidGstin(gstin) ? ((await this.prisma.gstinLookup.findUnique({ where: { companyId_gstin: { companyId: registration.companyId, gstin } }, select: { registrationType: true } }))?.registrationType ?? null) : null;
+
     if (documentType === EinvoiceDocumentType.CREDIT_NOTE) {
       const note = await this.prisma.creditNote.findUnique({
         where: { id: documentId },
@@ -261,7 +269,7 @@ export class EinvoiceService {
           status: true,
           amount: true,
           customer: customerSelect,
-          invoice: { select: { invoiceNumber: true, invoiceDate: true, placeOfSupply: true } },
+          invoice: { select: { invoiceNumber: true, invoiceDate: true, placeOfSupply: true, invoiceType: true, exportCountry: true } },
           items: { orderBy: { lineNo: 'asc' }, select: lineSelect },
           return: {
             select: {
@@ -285,6 +293,10 @@ export class EinvoiceService {
           lines,
           total: D(note.amount),
           preceding: note.invoice ? { number: note.invoice.invoiceNumber, date: note.invoice.invoiceDate } : null,
+          // A note on an export, SEZ supply or deemed export is of its invoice's kind (slice 9.3b).
+          invoiceType: note.invoice?.invoiceType ?? null,
+          exportDetails: isExport(note.invoice?.invoiceType) ? { country: note.invoice!.exportCountry, portCode: null, shippingBillNumber: null, shippingBillDate: null, currency: null } : null,
+          buyerRegistrationType: await registeredAs(note.customer.taxId?.trim().toUpperCase() ?? null),
         },
       };
     }
@@ -298,6 +310,13 @@ export class EinvoiceService {
         kind: true,
         totalValue: true,
         placeOfSupply: true,
+        currency: true,
+        fxRateUsed: true,
+        invoiceType: true,
+        exportCountry: true,
+        exportPortCode: true,
+        shippingBillNumber: true,
+        shippingBillDate: true,
         customer: customerSelect,
         againstInvoice: { select: { invoiceNumber: true, invoiceDate: true } },
         items: { orderBy: { lineNo: 'asc' }, select: lineSelect },
@@ -309,9 +328,15 @@ export class EinvoiceService {
       },
     });
     if (!invoice) return null;
-    const lines = invoice.items.length
+    const documentLines = invoice.items.length
       ? invoice.items.map(fromStored)
       : (invoice.salesOrder?.items ?? []).map((l) => ({ ...salesOrderLine(l), discount: D(l.discountAmount), cessRate: D(l.cessRate) }));
+    // An e-invoice is in rupees: a foreign-currency export's lines at its rate (slice 9.3b), its value their sum.
+    const rate = documentRate(invoice);
+    const foreign = !rate.eq(1);
+    const lines: EinvoiceLine[] = foreign
+      ? documentLines.map((l) => ({ ...l, taxable: toBase(l.taxable, rate), cgst: toBase(l.cgst, rate), sgst: toBase(l.sgst, rate), igst: toBase(l.igst, rate), cess: toBase(l.cess, rate), discount: l.discount ? toBase(l.discount, rate) : l.discount }))
+      : documentLines;
     return {
       void: invoice.status === InvoiceStatus.VOID,
       source: {
@@ -321,8 +346,13 @@ export class EinvoiceService {
         seller,
         buyer: buyer(invoice.customer, invoice.placeOfSupply),
         lines,
-        total: D(invoice.totalValue),
+        total: foreign ? null : D(invoice.totalValue),
         preceding: invoice.againstInvoice ? { number: invoice.againstInvoice.invoiceNumber, date: invoice.againstInvoice.invoiceDate } : null,
+        invoiceType: invoice.invoiceType,
+        exportDetails: isExport(invoice.invoiceType)
+          ? { country: invoice.exportCountry, portCode: invoice.exportPortCode, shippingBillNumber: invoice.shippingBillNumber, shippingBillDate: invoice.shippingBillDate, currency: foreign ? invoice.currency : null }
+          : null,
+        buyerRegistrationType: await registeredAs(invoice.customer.taxId?.trim().toUpperCase() ?? null),
       },
     };
   }

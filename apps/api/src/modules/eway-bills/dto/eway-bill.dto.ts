@@ -207,6 +207,16 @@ export class GenerateFromInvoiceDto {
   @ApiPropertyOptional({ enum: EwayVehicleType, default: 'REGULAR' })
   @IsEnum(EwayVehicleType) @IsOptional() vehicleType?: EwayVehicleType;
   @ApiPropertyOptional() @IsInt() @Min(0) @IsOptional() distanceKm?: number;
+
+  // Exports (slice 9.3b): the goods go to the port of export, which the e-way bill is delivered to.
+  @ApiPropertyOptional({ example: 'Chennai Port, Rajaji Salai', description: "Exports: the port of export's name or address" })
+  @IsString() @IsOptional() @MaxLength(120) portAddress?: string;
+  @ApiPropertyOptional({ example: 'Chennai', description: "Exports: the port of export's place" })
+  @IsString() @IsOptional() @MaxLength(50) portPlace?: string;
+  @ApiPropertyOptional({ example: '600001', description: "Exports: the port of export's PIN code" })
+  @Matches(/^[1-9]\d{5}$/, { message: 'The port PIN code is 6 digits' }) @IsOptional() portPincode?: string;
+  @ApiPropertyOptional({ example: '33', description: "Exports: the port of export's GST state code" })
+  @Matches(/^\d{2}$/, { message: 'The port state is a 2-digit GST state code' }) @IsOptional() portStateCode?: string;
 }
 
 // ─── Record portal number ────────────────────────────────────────────────────
