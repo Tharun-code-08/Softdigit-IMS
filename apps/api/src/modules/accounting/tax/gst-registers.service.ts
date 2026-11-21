@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { toBase } from '../fx/exchange-rates';
 import { documentRate } from '../posting/document-fx';
-import { CreditNoteStatus, InvoiceKind, InvoiceStatus, Prisma, ReturnStatus, SupplierBillStatus } from '@prisma/client';
+import { BillOfEntryStatus, CreditNoteStatus, InvoiceKind, InvoiceStatus, Prisma, ReturnStatus, SupplierBillStatus } from '@prisma/client';
 import { businessDate, calendarDateIn, DEFAULT_TIME_ZONE, isValidTimeZone, toDateOnly } from '../../../common/utils/business-date';
 import { isValidGstin } from '../../../common/utils/gstin';
 import { partyGstStateCode, shopGstStateCode } from '../../../common/utils/place-of-supply';
@@ -149,6 +149,11 @@ export class GstRegistersService {
       const unregistered = purchases.docs.filter((d) => fromSupplierWithoutTaxId(d) && d.lines.some((l) => l.rate.gt(0) && (l.igst.gt(0) || l.cgst.gt(0) || l.sgst.gt(0) || l.cess.gt(0)))).length;
       if (unregistered) {
         itcNotes.push(`Credit on ${unregistered} bill${unregistered === 1 ? '' : 's'} from suppliers with no GSTIN (imports) is taken from the books: GSTR-2B's import documents are not reconciled here yet`);
+      }
+      // Bills of entry (slice 9.4): 4(A)(1) from the books until GSTR-2B's import section is read (9.4b).
+      const billsOfEntry = purchases.docs.filter((d) => d.documentType === 'BILL_OF_ENTRY').length;
+      if (billsOfEntry) {
+        itcNotes.push(`4(A)(1) is the IGST and cess on ${billsOfEntry} bill${billsOfEntry === 1 ? '' : 's'} of entry in the books: GSTR-2B's import section is not reconciled here yet`);
       }
     } else if (query.itc === 'books') {
       itcNotes.push('Input tax credit is from the books, as asked');
@@ -401,7 +406,7 @@ export class GstRegistersService {
     const shopIds = [...shops.keys()];
     const product = { select: { hsnCode: true, description: true } } as const;
     const supplier = { select: { id: true, supplierName: true, taxId: true, state: true } } as const;
-    const [bills, returns] = shopIds.length
+    const [bills, returns, billsOfEntry] = shopIds.length
       ? await Promise.all([
           this.prisma.supplierBillHeader.findMany({
             where: { shopId: { in: shopIds }, billDate: { gte: from, lte: to }, status: { notIn: [SupplierBillStatus.VOID, SupplierBillStatus.DRAFT] }, isOpening: false },
@@ -412,6 +417,7 @@ export class GstRegistersService {
               shopId: true,
               supplierInvoiceNumber: true,
               reverseCharge: true,
+              isImport: true,
               taxableValue: true,
               totalCgst: true,
               totalSgst: true,
@@ -442,14 +448,34 @@ export class GstRegistersService {
               totalIgst: true,
               totalCess: true,
               supplier,
-              supplierBill: { select: { billNumber: true, supplierInvoiceNumber: true } },
+              supplierBill: { select: { billNumber: true, supplierInvoiceNumber: true, isImport: true } },
               items: { select: { quantity: true, uom: true, gstRate: true, lineValue: true, cgstAmount: true, sgstAmount: true, igstAmount: true, cessAmount: true, itcEligible: true, product } },
             },
             orderBy: [{ returnDate: 'asc' }, { returnNumber: 'asc' }],
             take: MAX_ROWS,
           }),
+          // Bills of entry (slice 9.4): the IGST and cess paid at customs on imported goods.
+          this.prisma.billOfEntry.findMany({
+            where: { shopId: { in: shopIds }, date: { gte: from, lte: to }, status: BillOfEntryStatus.POSTED },
+            select: {
+              id: true,
+              number: true,
+              date: true,
+              shopId: true,
+              gstin: true,
+              portCode: true,
+              sezGstin: true,
+              supplier: { select: { id: true, supplierName: true } },
+              lines: {
+                orderBy: { lineNo: 'asc' },
+                select: { hsnCode: true, description: true, quantity: true, uom: true, gstRate: true, assessableValue: true, customsDuty: true, igst: true, cess: true, itcEligible: true },
+              },
+            },
+            orderBy: [{ date: 'asc' }, { number: 'asc' }],
+            take: MAX_ROWS,
+          }),
         ])
-      : [[], []];
+      : [[], [], []];
 
     const docs: RegisterDocument[] = [
       ...bills.map((bill) => {
@@ -471,8 +497,10 @@ export class GstRegistersService {
           partyTaxIdGiven: Boolean(bill.supplier.taxId?.trim()),
           ownGstin: shop?.gstin ?? null,
           placeOfSupply: shop?.stateCode ?? null,
-          interState: interState(shop?.stateCode ?? null, partyGstStateCode(bill.supplier), lines),
+          // An import (slice 9.4) is inter-state, with or without GST on it.
+          interState: bill.isImport || interState(shop?.stateCode ?? null, partyGstStateCode(bill.supplier), lines),
           reverseCharge: bill.reverseCharge,
+          imported: bill.isImport,
           sign: 1 as const,
           lines,
         };
@@ -494,10 +522,47 @@ export class GstRegistersService {
           partyTaxIdGiven: Boolean(ret.supplier?.taxId?.trim()),
           ownGstin: shop?.gstin ?? null,
           placeOfSupply: shop?.stateCode ?? null,
-          interState: interState(shop?.stateCode ?? null, partyGstStateCode(ret.supplier ?? null), lines),
+          interState: Boolean(ret.supplierBill?.isImport) || interState(shop?.stateCode ?? null, partyGstStateCode(ret.supplier ?? null), lines),
           reverseCharge: ret.reverseCharge,
+          imported: ret.supplierBill?.isImport ?? false,
           sign: -1 as const,
           lines,
+        };
+      }),
+      // A bill of entry is an import of goods: inter-state (IGST), its lines' value the assessable value plus the duty
+      // (what the IGST is charged on). Its party is the overseas supplier when known, or the SEZ unit it came from.
+      ...billsOfEntry.map((boe) => {
+        const shop = shops.get(boe.shopId);
+        return {
+          date: iso(boe.date),
+          documentType: 'BILL_OF_ENTRY' as const,
+          documentId: boe.id,
+          number: boe.number,
+          reference: boe.portCode,
+          partyId: boe.supplier?.id ?? null,
+          partyName: boe.supplier?.supplierName ?? 'Customs',
+          partyGstin: validGstin(boe.sezGstin),
+          ownGstin: boe.gstin,
+          placeOfSupply: shop?.stateCode ?? null,
+          interState: true,
+          reverseCharge: false,
+          imported: true,
+          sign: 1 as const,
+          lines: boe.lines.map((l) =>
+            storedLine({
+              hsnCode: l.hsnCode,
+              description: l.description,
+              quantity: l.quantity ?? 1,
+              uom: l.uom ?? 'NOS',
+              gstRate: l.gstRate,
+              taxable: l.assessableValue.add(l.customsDuty),
+              cgstAmount: 0,
+              sgstAmount: 0,
+              igstAmount: l.igst,
+              cessAmount: l.cess,
+              itcEligible: l.itcEligible,
+            }),
+          ),
         };
       }),
     ].sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));

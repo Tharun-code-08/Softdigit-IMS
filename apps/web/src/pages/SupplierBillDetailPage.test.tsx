@@ -26,6 +26,14 @@ const bill = {
   items: [{ id: 'l1', lineNo: 1, description: null, quantity: '10', unitCost: '100', gstRate: '18', taxableValue: '1000', product: { description: 'Wheat 50kg' }, account: null }],
   payments: [{ id: 'sp1', paymentNumber: 'SPAY-2', paymentDate: '2026-11-05', amount: '500', method: 'NEFT' }],
 };
+// An import of goods (slice 9.4): its bills of entry, a void one left out.
+const importBill = {
+  ...bill, id: 'b2', billNumber: 'BILL-10', isImport: true, currency: 'USD', totalCgst: '0', totalSgst: '0',
+  billsOfEntry: [
+    { id: 'boe1', number: '4567890', date: '2026-11-18', portCode: 'INMAA1', customsDuty: '27500', igst: '13875', cess: '0', totalAmount: '41375', status: 'POSTED' },
+    { id: 'boe0', number: '4567889', date: '2026-11-17', portCode: 'INMAA1', customsDuty: '1', igst: '1', cess: '0', totalAmount: '2', status: 'VOID' },
+  ],
+};
 const receipt = {
   id: 'r1', receiptNumber: 'RCPT-3', receiptDate: '2026-11-12', amount: '300', method: 'UPI', reference: 'UTR123', remarks: null, invoiceId: 'i1', reversedAt: null,
   invoice: { id: 'i1', invoiceNumber: 'INV-00015', customer: { id: 'c1', customerName: 'Asha Stores' } }, shop: { id: 's1', shopName: 'Main' },
@@ -38,6 +46,7 @@ const supplierPayment = {
 function show(path: string, route: string, element: React.ReactNode) {
   vi.mocked(api.get).mockImplementation(async (url: string) => {
     if (url === '/supplier-bills/b1') return { data: { data: bill } };
+    if (url === '/supplier-bills/b2') return { data: { data: importBill } };
     if (url === '/payments/r1') return { data: { data: receipt } };
     if (url === '/supplier-payments/sp1') return { data: { data: supplierPayment } };
     if (url === '/accounting/vouchers') return { data: { data: { live: null, vouchers: [] } } };
@@ -87,5 +96,22 @@ describe('Payment pages', () => {
     expect(screen.getByText('Reversed')).toBeInTheDocument();
     expect(screen.getByText('Bounced')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'BILL-9' })).toHaveAttribute('href', '/supplier-bills/b1');
+  });
+});
+
+describe('Supplier bill page for an import (slice 9.4)', () => {
+  it('shows an import of goods with its bills of entry and a link to record one', async () => {
+    show('/supplier-bills/b2', '/supplier-bills/:id', <SupplierBillDetailPage />);
+    const card = await screen.findByTestId('bill-bills-of-entry');
+    expect(screen.getByText('Import')).toBeInTheDocument();
+    expect(within(card).getByRole('link', { name: 'Record a bill of entry' })).toHaveAttribute('href', '/accounting/gst/bills-of-entry?bill=b2');
+    expect(within(card).getByRole('link', { name: /4567890/ })).toHaveAttribute('href', '/accounting/gst/bills-of-entry?record=boe1');
+    expect(card).not.toHaveTextContent('4567889');
+  });
+
+  it('shows no bills of entry on a bill that is not an import', async () => {
+    show('/supplier-bills/b1', '/supplier-bills/:id', <SupplierBillDetailPage />);
+    await screen.findByText('BILL-9');
+    expect(screen.queryByTestId('bill-bills-of-entry')).toBeNull();
   });
 });

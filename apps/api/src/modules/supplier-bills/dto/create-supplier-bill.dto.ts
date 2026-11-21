@@ -67,6 +67,14 @@ export class CreateSupplierBillDto {
   @IsBoolean()
   reverseCharge?: boolean;
 
+  @ApiPropertyOptional({
+    description:
+      'An import, from a supplier outside India (slice 9.4): its GST is IGST; its goods carry none (the IGST is paid at customs, on the bill of entry), and under reverse charge it is an import of services. Defaults to a bill in a foreign currency or from a supplier whose country is not India.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  isImport?: boolean;
+
   @ApiPropertyOptional({ description: "The TDS section the bill deducts under; defaults to the supplier's" })
   @IsOptional()
   @IsUUID()

@@ -112,6 +112,8 @@ export const INDIA_STANDARD_CHART: ChartTemplate = {
             { code: '2150', name: 'Provisions', group: true, children: [
               { code: '2151', name: 'Provision for Expenses', key: 'provision_expenses' },
             ] },
+            // Customs duty, IGST and cess on bills of entry (slice 9.4), owed to customs until paid.
+            { code: '2160', name: 'Customs Duty Payable', key: 'customs_duty_payable' },
           ],
         },
         {
@@ -161,6 +163,8 @@ export const INDIA_STANDARD_CHART: ChartTemplate = {
             { code: '5115', name: 'Stock Write-off (Damage)', key: 'stock_damage', type: T.STOCK_ADJUSTMENT },
           ] },
           { code: '5120', name: 'Freight Inward', key: 'freight_inward', type: T.CHARGEABLE },
+          // Basic customs duty and social welfare surcharge on imported goods (slice 9.4).
+          { code: '5130', name: 'Customs Duty', key: 'customs_duty', type: T.CHARGEABLE },
         ] },
         { code: '5200', name: 'Indirect Expenses', group: true, children: [
           { code: '5201', name: 'Salaries and Wages', key: 'salaries', type: T.EXPENSE_ACCOUNT },

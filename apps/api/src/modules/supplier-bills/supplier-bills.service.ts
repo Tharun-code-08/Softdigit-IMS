@@ -21,7 +21,7 @@ import { shopToday } from '../../common/utils/tenant-today';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateBillFromGoodsReceiptDto, CreateStandaloneSupplierBillDto, CreateSupplierBillDto } from './dto/create-supplier-bill.dto';
-import { billLineCost, billVoucherLines, blockedInputTax, buildBillLines, buildReceiptBillLines, foreignBillVoucherLines, supplierInvoiceKey } from './supplier-bill-lines';
+import { assertNoGstOnImportedGoods, billIsImport, billLineCost, billVoucherLines, blockedInputTax, buildBillLines, buildReceiptBillLines, foreignBillVoucherLines, supplierInvoiceKey } from './supplier-bill-lines';
 import { DeferredService } from '../accounting/deferred/deferred.service';
 import { BudgetControlService } from '../accounting/budgets/budget-control.service';
 import { baseCurrencyForShop, normalizeCurrencyCode } from '../../common/utils/base-currency';
@@ -174,6 +174,8 @@ export class SupplierBillsService {
         items: { include: { product: true, account: { select: { id: true, code: true, name: true } } }, orderBy: { lineNo: 'asc' } },
         // Reversed payments no longer count against the bill.
         payments: { where: { reversedAt: null } },
+        // An import of goods (slice 9.4): the bills of entry its goods cleared customs on.
+        billsOfEntry: { select: { id: true, number: true, date: true, portCode: true, customsDuty: true, igst: true, cess: true, totalAmount: true, status: true }, orderBy: { date: 'asc' } },
       },
     });
     if (!bill) throw new NotFoundException('Supplier bill not found');
@@ -184,7 +186,8 @@ export class SupplierBillsService {
   /**
    * A bill's currency and rate (accounting roadmap 6.1c). A currency other than the base takes the rate given, else the
    * company's rate on the bill date (refused when there is none or it is stale), whether or not the books are active.
-   * Such a bill is an import: it deducts no TDS (payments abroad, section 195, are not covered yet) and its GST is IGST.
+   * Such a bill deducts no TDS (payments abroad, section 195, are not covered yet), and is an import unless the request says
+   * otherwise (slice 9.4).
    * The base currency is kept as no currency.
    */
   private async billCurrency(
@@ -232,11 +235,11 @@ export class SupplierBillsService {
       throw new BadRequestException('Shop not linked to a company');
     }
 
-    let supplier: { id: string; supplierName: string; taxId: string | null; state: string | null; vatNumber: string | null; tdsSectionId: string | null };
+    let supplier: { id: string; supplierName: string; taxId: string | null; state: string | null; country: string | null; vatNumber: string | null; tdsSectionId: string | null };
     if (dto.supplierId) {
       const found = await tx.supplier.findUnique({
         where: { id: dto.supplierId },
-        select: { id: true, companyId: true, supplierName: true, taxId: true, state: true, vatNumber: true, tdsSectionId: true },
+        select: { id: true, companyId: true, supplierName: true, taxId: true, state: true, country: true, vatNumber: true, tdsSectionId: true },
       });
       if (!found) throw new NotFoundException('Supplier not found');
       assertSupplierInTenant(user, found.companyId);
@@ -249,7 +252,7 @@ export class SupplierBillsService {
           deletedAt: null,
           supplierName: { equals: supplierName, mode: 'insensitive' },
         },
-        select: { id: true, supplierName: true, taxId: true, state: true, vatNumber: true, tdsSectionId: true },
+        select: { id: true, supplierName: true, taxId: true, state: true, country: true, vatNumber: true, tdsSectionId: true },
       });
       if (!found) {
         throw new BadRequestException(
@@ -264,6 +267,8 @@ export class SupplierBillsService {
     const billDate = dto.billDate ? new Date(dto.billDate) : gr.grDate;
     // In a foreign currency (an import) the lines are in it, at its rate to the base currency.
     const fx = await this.billCurrency(tx, { shopId: gr.shopId, companyId, dto, billDate });
+    // An import (slice 9.4): from a supplier outside India. Its GST is IGST, and its goods carry none (paid at customs).
+    const isImport = billIsImport(dto.isImport, Boolean(fx.rate), supplier);
     // Each receipt line at the supplier's price where it differs (the difference is the bill's variance), with the
     // GST they charged: given on the line, else the product's HSN code rate or its own, when the supplier is registered.
     const built = await buildReceiptBillLines(tx, {
@@ -274,10 +279,12 @@ export class SupplierBillsService {
       supplierState: supplier.state,
       reverseCharge,
       rate: fx.rate,
+      imported: isImport,
       items: gr.items,
       lines: dto.lines ?? dto.lineCosts,
     });
     assertNonNegativeMoney(built.totals.totalValue, 'Supplier bill total');
+    assertNoGstOnImportedGoods(built.rows, { isImport, reverseCharge });
 
     // Over-billing compares values before GST (in the base currency): the supplier's prices may exceed the receipt's
     // by the allowance.
@@ -303,7 +310,7 @@ export class SupplierBillsService {
       : await documentTaxTemplate(tx, gr.shopId, { kind: 'PURCHASE', partyGstin: supplier.taxId, supply: built.supplyType });
     // TDS under the section given (else the supplier's), on the bill's value before GST; none on an import.
     const tds = await billTds(tx, { companyId, supplier, sectionId: dto.tdsSectionId, skip: dto.skipTds || Boolean(fx.rate), billDate, base: built.totals.taxableValue });
-    return { gr, companyId, supplier, reverseCharge, ...built, overBilling, tax, tds, billDate, fx };
+    return { gr, companyId, supplier, reverseCharge, isImport, ...built, overBilling, tax, tds, billDate, fx };
   }
 
   /** A bill from a goods receipt as it would be created, without saving it: the bill form shows its lines and totals. */
@@ -319,7 +326,9 @@ export class SupplierBillsService {
         supplier: { id: draft.supplier.id, supplierName: draft.supplier.supplierName, taxId: draft.supplier.taxId, registered: draft.supplierRegistered },
         supplyType: draft.supplyType,
         reverseCharge: draft.reverseCharge,
-        /** A foreign-currency bill (an import): its currency and rate; the lines and totals are in it. */
+        /** An import (slice 9.4): from a supplier outside India. */
+        isImport: draft.isImport,
+        /** A foreign-currency bill: its currency and rate; the lines and totals are in it. */
         currency: draft.fx.currency,
         exchangeRate: draft.fx.rate,
         baseCurrency: draft.fx.base,
@@ -355,7 +364,7 @@ export class SupplierBillsService {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'gr-bill:' + goodsReceiptId}::text))`;
 
       const draft = await this.receiptBill(tx, user, goodsReceiptId, dto);
-      const { gr, supplier, rows, totals, varianceAmount, reverseCharge, tax, tds, billDate, fx } = draft;
+      const { gr, supplier, rows, totals, varianceAmount, reverseCharge, isImport, tax, tds, billDate, fx } = draft;
       if (draft.overBilling) throw new BadRequestException(draft.overBilling.message);
       const supplierId = supplier.id;
 
@@ -386,6 +395,7 @@ export class SupplierBillsService {
           fxRateUsed: fx.rate,
           varianceAmount,
           reverseCharge,
+          isImport,
           taxTemplateId: tax.templateId,
           ...tdsColumns(tds),
           ...invoice,
@@ -506,7 +516,7 @@ export class SupplierBillsService {
       assertShopScope(user, shopId);
       const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { companyId: true } });
       if (!shop?.companyId) throw new BadRequestException('Shop not linked to a company');
-      const supplier = await tx.supplier.findUnique({ where: { id: dto.supplierId }, select: { id: true, companyId: true, deletedAt: true, taxId: true, vatNumber: true, tdsSectionId: true } });
+      const supplier = await tx.supplier.findUnique({ where: { id: dto.supplierId }, select: { id: true, companyId: true, deletedAt: true, taxId: true, country: true, vatNumber: true, tdsSectionId: true } });
       if (!supplier || supplier.deletedAt) throw new NotFoundException('Supplier not found');
       assertSupplierInTenant(user, supplier.companyId);
       if (supplier.companyId !== shop.companyId) throw new BadRequestException('The supplier belongs to another company');
@@ -516,16 +526,19 @@ export class SupplierBillsService {
       // Undated: today in the shop's own calendar, numbered by the moment itself.
       const now = new Date();
       const billDate = dto.billDate ? new Date(dto.billDate) : await shopToday(tx, shopId, now);
-      // In a foreign currency (an import) the lines are in it, at its rate to the base currency, and its GST is IGST.
+      // In a foreign currency the lines are in it, at its rate to the base currency.
       const fx = await this.billCurrency(tx, { shopId, companyId: shop.companyId, dto, billDate });
+      // An import (slice 9.4): from a supplier outside India. Its GST is IGST, and its goods carry none (paid at customs).
+      const isImport = billIsImport(dto.isImport, Boolean(fx.rate), supplier);
       const { rows, totals, supplyType } = await buildBillLines(tx, {
         shopId,
         supplierId: dto.supplierId,
         items: dto.items,
         requireAccounts: books?.status === 'ACTIVE',
         reverseCharge,
-        imported: Boolean(fx.rate),
+        imported: isImport,
       });
+      assertNoGstOnImportedGoods(rows, { isImport, reverseCharge });
       // Lines for a service over a period (6.4b): their cost waits in Deferred Expense and is recognized month by
       // month into the line's account. Only on a bill in the base currency, with the books active.
       const deferredRows = rows.filter((r) => r.serviceStartDate && r.serviceEndDate);
@@ -562,6 +575,7 @@ export class SupplierBillsService {
           remarks: dto.remarks ?? null,
           taxTemplateId: tax.templateId,
           reverseCharge,
+          isImport,
           ...tdsColumns(tds),
           createdById: user.id,
           items: { create: rows },

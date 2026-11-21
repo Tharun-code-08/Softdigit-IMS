@@ -51,6 +51,8 @@ export type SupplierBillDetail = SupplierBill & {
     account?: { id: string; code: string; name: string } | null;
   }[];
   payments: { id: string; paymentNumber: string; paymentDate: string; amount: string | number; method?: string | null; currency?: string | null }[];
+  /** An import of goods (accounting 9.4): the bills of entry its goods cleared customs on. */
+  billsOfEntry?: { id: string; number: string; date: string; portCode: string; customsDuty: string | number; igst: string | number; cess: string | number; totalAmount: string | number; status: 'POSTED' | 'VOID' }[];
 };
 
 export type PaymentDetail = Payment & {

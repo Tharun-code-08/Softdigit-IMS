@@ -22,6 +22,8 @@ export type SupplierBill = {
   supplierInvoiceDate?: string | null;
   /** Reverse charge: the buyer pays the GST, so totalValue is the value before GST. */
   reverseCharge?: boolean;
+  /** An import (accounting 9.4), from a supplier outside India. */
+  isImport?: boolean;
   /** TDS the bill deducted: the supplier is owed totalValue less this. */
   tdsAmount?: string | number;
   /** A foreign-currency bill (an import, accounting 6.1c): its currency and its rate to the base currency. */
@@ -50,7 +52,9 @@ export type CreateSupplierBillPayload = {
   paymentTermsTemplateId?: string;
   /** Reverse charge: you pay the GST to the government; the supplier is owed the value before GST. */
   reverseCharge?: boolean;
-  /** A foreign currency (an import), and its rate to the base currency (left out: the company rate on the bill date). */
+  /** An import (accounting 9.4), from a supplier outside India; left out, the server decides by currency and supplier. */
+  isImport?: boolean;
+  /** A foreign currency, and its rate to the base currency (left out: the company rate on the bill date). */
   currency?: string;
   exchangeRate?: number;
   /** Per goods-receipt line: the supplier's price where it differs, the GST they charged, and blocked credit. */
@@ -96,6 +100,8 @@ export type ReceiptBillPreview = {
   supplier: { id: string; supplierName: string; taxId: string | null; registered: boolean };
   supplyType: 'INTRA_STATE' | 'INTER_STATE';
   reverseCharge: boolean;
+  /** An import (accounting 9.4), from a supplier outside India. */
+  isImport?: boolean;
   /** A foreign-currency bill: its currency and rate (lines and totals are in it); the base currency. */
   currency?: string | null;
   exchangeRate?: Money | null;
@@ -137,7 +143,7 @@ export type ReceiptBillPreview = {
 };
 
 /** The bill a goods receipt would make with these choices, worked out by the server (lines, GST, totals, variance). */
-export function useReceiptBillPreview(grId: string, payload: Pick<CreateSupplierBillPayload, 'reverseCharge' | 'lines' | 'currency' | 'exchangeRate'>) {
+export function useReceiptBillPreview(grId: string, payload: Pick<CreateSupplierBillPayload, 'reverseCharge' | 'isImport' | 'lines' | 'currency' | 'exchangeRate'>) {
   return useQuery({
     queryKey: [...keys.all, 'preview', grId, payload],
     queryFn: async () => {

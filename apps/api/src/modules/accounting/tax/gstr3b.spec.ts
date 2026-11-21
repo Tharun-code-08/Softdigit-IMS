@@ -93,4 +93,32 @@ describe('GSTR-3B', () => {
       { ty: 'NONGST', inter: 0, intra: 0 },
     ]);
   });
+
+  it('takes imports of goods from bills of entry (4(A)(1)) and imports of services under reverse charge (4(A)(2)), and leaves imports out of table 5 (slice 9.4)', () => {
+    const imports = [
+      // Customs: 5% IGST on 2,77,500 (assessable value plus duty); uniforms with blocked credit; a 0% line.
+      doc({ documentType: 'BILL_OF_ENTRY', imported: true, interState: true, lines: [inter(277500), inter(1200, 12, { itcEligible: false, cess: D(30) }), inter(5000, 0)] }),
+      // A software subscription from abroad under reverse charge, part of it blocked.
+      doc({ documentType: 'BILL', imported: true, reverseCharge: true, interState: true, lines: [inter(50000, 18), inter(2000, 18, { itcEligible: false })] }),
+      // The overseas supplier's bill for the goods: no GST on it, and not an inward supply for table 5.
+      doc({ documentType: 'BILL', imported: true, interState: true, lines: [inter(80000, 0)] }),
+      // Domestic reverse charge stays 4(A)(3).
+      doc({ documentType: 'BILL', reverseCharge: true, interState: true, lines: [inter(10000)] }),
+    ];
+    const r = buildGstr3b([], imports);
+    expect(r.itc.importGoods).toEqual({ taxable: '0.00', igst: '14019.00', cgst: '0.00', sgst: '0.00', cess: '30.00' });
+    expect(r.itc.importServices).toMatchObject({ igst: '9360.00', cess: '0.00' });
+    expect(r.itc.reverseCharge).toMatchObject({ igst: '500.00' });
+    expect(r.outward.reverseCharge).toMatchObject({ taxable: '62000.00', igst: '9860.00' });
+    expect(r.itc.reversedRules).toMatchObject({ igst: '504.00', cess: '30.00' });
+    expect(r.itc.available).toMatchObject({ igst: '23879.00', cess: '30.00' });
+    expect(r.itc.net).toMatchObject({ igst: '23375.00', cess: '0.00' });
+    expect(r.inwardExempt).toEqual({ interState: '0.00', intraState: '0.00' });
+    const json = gstr3bJson(r, '29AAACW1234K1ZB', '112026') as { itc_elg: { itc_avl: unknown[] } };
+    expect(json.itc_elg.itc_avl.slice(0, 3)).toEqual([
+      { ty: 'IMPG', iamt: 14019, camt: 0, samt: 0, csamt: 30 },
+      { ty: 'IMPS', iamt: 9360, camt: 0, samt: 0, csamt: 0 },
+      { ty: 'ISRC', iamt: 500, camt: 0, samt: 0, csamt: 0 },
+    ]);
+  });
 });

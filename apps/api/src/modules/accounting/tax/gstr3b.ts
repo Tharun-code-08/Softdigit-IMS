@@ -62,9 +62,11 @@ export const fromSupplierWithoutTaxId = (doc: RegisterDocument) => doc.documentT
 /**
  * GSTR-3B from a period's sales and purchase documents (the register documents, signed: notes and returns reduce).
  * Outward taxable supplies are the taxed sales lines; 0% sales lines are nil-rated (3.1(c)); purchases under reverse
- * charge are 3.1(d), and their tax is credit (4(A)(3)). Other purchases' tax is credit (4(A)(5)); tax on lines credit
- * may not be taken on is reversed (4(B)(1)). Exports and supplies to SEZs are zero-rated (3.1(b)); non-GST supplies,
- * imports and ISD credit are not kept and stay at zero.
+ * charge are 3.1(d), and their tax is credit (4(A)(3)), or 4(A)(2) for an import of services (a bill from a supplier
+ * outside India, slice 9.4). Bills of entry are imports of goods: their IGST and cess are credit (4(A)(1)), never 3.1(d)
+ * or table 5, and stay from the books with a GSTR-2B too (9.4b reads its import section). Other purchases' tax is credit
+ * (4(A)(5)); tax on lines credit may not be taken on is reversed (4(B)(1)). Exports and supplies to SEZs are zero-rated
+ * (3.1(b)); non-GST supplies and ISD credit are not kept and stay at zero.
  *
  * With `fromGstr2b` (the month's GSTR-2B uploaded and reconciled), 4(A)(5), 4(B)(2) and 4(D)(2) come from it, and
  * 4(B)(1) is the reverse charge bills' blocked credit plus that of the bills matched to the 2B. Credit on bills from
@@ -98,6 +100,9 @@ export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocume
 
   const rcmInward = zero();
   const rcmItc = zero();
+  const importGoods = zero();
+  const importServices = zero();
+  const importBlocked = zero();
   const otherItc = zero();
   const rcmBlocked = zero();
   const otherBlocked = zero();
@@ -107,15 +112,23 @@ export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocume
   let exemptInter = ZERO;
   let exemptIntra = ZERO;
   for (const doc of purchases) {
+    const billOfEntry = doc.documentType === 'BILL_OF_ENTRY';
     for (const line of doc.lines) {
       if (line.rate.lte(0)) {
+        // Table 5 is inward supplies from suppliers here; imports are not.
+        if (billOfEntry || doc.imported) continue;
         if (doc.interState) exemptInter = exemptInter.add(line.taxable.mul(doc.sign));
         else exemptIntra = exemptIntra.add(line.taxable.mul(doc.sign));
         continue;
       }
+      if (billOfEntry) {
+        addTo(importGoods, line, doc.sign, false);
+        if (line.itcEligible === false) addTo(importBlocked, line, doc.sign, false);
+        continue;
+      }
       if (doc.reverseCharge) {
         addTo(rcmInward, line, doc.sign);
-        addTo(rcmItc, line, doc.sign, false);
+        addTo(doc.imported ? importServices : rcmItc, line, doc.sign, false);
       } else {
         addTo(otherItc, line, doc.sign, false);
         if (fromSupplierWithoutTaxId(doc)) addTo(unregisteredItc, line, doc.sign, false);
@@ -130,6 +143,7 @@ export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocume
   const others = zero();
   const blocked = zero();
   addTo(blocked, rcmBlocked, 1, false);
+  addTo(blocked, importBlocked, 1, false);
   if (fromGstr2b) {
     addTo(others, asAmounts(fromGstr2b.others), 1, false);
     addTo(others, unregisteredItc, 1, false);
@@ -141,6 +155,8 @@ export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocume
   }
   const reversedOthers = fromGstr2b ? asAmounts(fromGstr2b.reversed) : zero();
   const available = zero();
+  addTo(available, importGoods, 1, false);
+  addTo(available, importServices, 1, false);
   addTo(available, rcmItc, 1, false);
   addTo(available, others, 1, false);
   const none = fixed(zero());
@@ -151,8 +167,8 @@ export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocume
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([placeOfSupply, a]) => ({ placeOfSupply, taxable: money(a.taxable), igst: money(a.igst) })),
     itc: {
-      importGoods: none,
-      importServices: none,
+      importGoods: fixed(importGoods),
+      importServices: fixed(importServices),
       reverseCharge: fixed(rcmItc),
       isd: none,
       others: fixed(others),
