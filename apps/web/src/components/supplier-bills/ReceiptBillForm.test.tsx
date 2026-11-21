@@ -165,7 +165,7 @@ describe('ReceiptBillForm', () => {
     // A price typed in one currency means nothing in another: switching clears it.
     fireEvent.change(screen.getByLabelText('Bill currency'), { target: { value: 'USD' } });
     expect(price().value).toBe('');
-    expect(screen.getByTestId('receipt-bill-import')).toHaveTextContent('A bill in USD is an import');
+    expect(screen.getByTestId('receipt-bill-import')).toHaveTextContent('A bill in USD: the supplier');
     // In a foreign currency even a price equal to the receipt's (30, in rupees) is the supplier's price in dollars.
     fireEvent.change(price(), { target: { value: '30' } });
     const lines = [{ grItemId: 'i1', unitCost: 30 }];

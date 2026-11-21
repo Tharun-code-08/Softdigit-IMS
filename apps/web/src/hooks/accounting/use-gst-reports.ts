@@ -3,7 +3,7 @@ import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 
-export type GstDocumentType = 'INVOICE' | 'DEBIT_NOTE' | 'CREDIT_NOTE' | 'BILL' | 'RETURN';
+export type GstDocumentType = 'INVOICE' | 'DEBIT_NOTE' | 'CREDIT_NOTE' | 'BILL' | 'RETURN' | 'BILL_OF_ENTRY';
 
 export type GstDocumentRow = {
   date: string;

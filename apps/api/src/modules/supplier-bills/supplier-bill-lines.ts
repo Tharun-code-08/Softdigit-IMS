@@ -78,6 +78,42 @@ export function supplierIsRegistered(taxId: string | null | undefined): boolean 
   return gstStateCodeFromTaxId(taxId) !== null;
 }
 
+/** How India may be written as a supplier's country (any case, dots dropped). */
+const INDIA = new Set(['india', 'in', 'ind', 'bharat', 'republic of india']);
+
+/** A supplier outside India (slice 9.4): no Indian GSTIN, and a country that is given and is not India. */
+export function supplierAbroad(supplier: { taxId?: string | null; country?: string | null } | null | undefined): boolean {
+  if (!supplier || supplierIsRegistered(supplier.taxId)) return false;
+  const country = (supplier.country ?? '').trim().toLowerCase().replace(/\./g, '');
+  return country !== '' && !INDIA.has(country);
+}
+
+/**
+ * Whether a bill is an import (slice 9.4): as the request says, else when it is in a foreign currency or its supplier is
+ * outside India.
+ */
+export function billIsImport(asked: boolean | null | undefined, foreignCurrency: boolean, supplier: { taxId?: string | null; country?: string | null } | null | undefined): boolean {
+  if (asked !== undefined && asked !== null) return asked;
+  return foreignCurrency || supplierAbroad(supplier);
+}
+
+/**
+ * An import of goods carries no GST: a supplier outside India charges none, and the IGST on the goods is paid at customs,
+ * on the bill of entry. Services from abroad are an import of services, under reverse charge.
+ */
+export function assertNoGstOnImportedGoods(
+  rows: Pick<BillLineRow, 'cgstAmount' | 'sgstAmount' | 'igstAmount' | 'cessAmount'>[],
+  bill: { isImport: boolean; reverseCharge: boolean },
+): void {
+  if (!bill.isImport || bill.reverseCharge) return;
+  const index = rows.findIndex((r) => r.cgstAmount.gt(0) || r.sgstAmount.gt(0) || r.igstAmount.gt(0) || r.cessAmount.gt(0));
+  if (index >= 0) {
+    throw new BadRequestException(
+      `Line ${index + 1}: a supplier outside India charges no GST. On goods the IGST is paid at customs: record it on the bill of entry. On services, mark the bill reverse charge (an import of services).`,
+    );
+  }
+}
+
 /**
  * A bill line's GST rate and cess. A rate given on the line always applies (with the line's own cess).
  * Otherwise the line takes its item's rate (its HSN code's, else the product's own) when the supplier is
@@ -169,7 +205,7 @@ export async function buildBillLines(
   const reverseCharge = Boolean(args.reverseCharge);
   const supplierRegistered = supplierIsRegistered(supplier?.taxId);
   // In-state or out-of-state: the shop's GST state against the supplier's (its GSTIN's, else its address's). An
-  // import (a bill in a foreign currency) is an inter-state supply: IGST.
+  // import (slice 9.4: from a supplier outside India) is an inter-state supply: IGST.
   const supplyType = args.imported ? GstSupplyType.INTER_STATE : supplyTypeFor(shopGstStateCode(shop), partyGstStateCode(supplier));
   const hsnRates = await loadHsnRates(tx, shop?.companyId);
   const accountIds = [...new Set(args.items.map((i) => i.accountId).filter((v): v is string => Boolean(v)))];
@@ -296,6 +332,8 @@ export async function buildReceiptBillLines(
     reverseCharge?: boolean;
     /** A foreign-currency bill's rate to the base currency. */
     rate?: Prisma.Decimal | null;
+    /** An import (slice 9.4): IGST, as for a foreign-currency bill. */
+    imported?: boolean;
     items: ReceiptBillItem[];
     lines?: ReceiptBillLineInput[];
   },
@@ -303,7 +341,7 @@ export async function buildReceiptBillLines(
   const reverseCharge = Boolean(args.reverseCharge);
   const supplierRegistered = supplierIsRegistered(args.supplierTaxId);
   const rate = args.rate ?? null;
-  const supplyType = rate
+  const supplyType = rate || args.imported
     ? GstSupplyType.INTER_STATE
     : supplyTypeFor(
         shopGstStateCode({ taxId: args.shopTaxId, gstRegistration: args.shopRegistrationState ? { stateCode: args.shopRegistrationState } : null }),

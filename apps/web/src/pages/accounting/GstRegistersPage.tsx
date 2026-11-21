@@ -39,7 +39,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'gstr1', label: 'GSTR-1' },
   { key: 'gstr3b', label: 'GSTR-3B' },
 ];
-const TYPE_LABEL: Record<GstDocumentType, string> = { INVOICE: 'Invoice', DEBIT_NOTE: 'Debit note', CREDIT_NOTE: 'Credit note', BILL: 'Bill', RETURN: 'Return' };
+const TYPE_LABEL: Record<GstDocumentType, string> = { INVOICE: 'Invoice', DEBIT_NOTE: 'Debit note', CREDIT_NOTE: 'Credit note', BILL: 'Bill', RETURN: 'Return', BILL_OF_ENTRY: 'Bill of entry' };
 const num = 'px-3 py-1.5 text-right tabular-nums';
 const head = 'px-3 py-2 font-medium';
 const caption = 'text-xs font-medium text-muted-foreground';

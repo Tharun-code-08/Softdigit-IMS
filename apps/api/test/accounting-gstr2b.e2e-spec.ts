@@ -9,7 +9,7 @@ import { authed, todayDateString, uniqueCode, unwrap } from './helpers/e2e-http'
 import { seedWorkflowMasterData } from './helpers/workflow-fixture';
 
 type Bill = { id: string; billNumber: string; taxableValue: string; totalCgst: string; totalSgst: string; totalIgst: string };
-type Row = { id: string; number: string; status: string; accepted: boolean; matchedBy: string | null; book: { id: string; number: string } | null; differences: { field: string; portal: string; books: string }[]; note: string | null };
+type Row = { id: string; number: string; documentType: string; portCode: string | null; status: string; accepted: boolean; matchedBy: string | null; book: { id: string; number: string } | null; differences: { field: string; portal: string; books: string }[]; note: string | null };
 type Itc = { igst: string; cgst: string; sgst: string; cess: string; total: string };
 type Reconciliation = {
   import: { id: string; gstin: string; period: string; documentCount: number; skipped: Record<string, number> };
@@ -69,7 +69,8 @@ describe('GSTR-2B reconciliation (e2e)', () => {
     const b4 = ok<Bill>(await api.post('/api/v1/supplier-bills').send({ supplierId: mysore.id, shopId: ctx.shopId, billDate: today, supplierInvoiceNumber: 'MM/104', items: [{ description: 'Packing material', accountId: accounts.misc_expenses, hsnCode: '4819', quantity: 10, unitCost: 100, gstRate: 18 }] }));
 
     // The 2B, built from the bills' own totals: MM/101 as booked, MM/102 with 200 more taxable value, PP/42 (the
-    // number written differently), MM/150 not booked at all, and a Bill of Entry this slice does not reconcile.
+    // number written differently), MM/150 not booked at all, and a bill of entry from the import section (IMPG, read
+    // since slice 9.4b) that the books don't have.
     const n = (v: string) => Number(v);
     const inv = (inum: string, bill: Pick<Bill, 'taxableValue' | 'totalCgst' | 'totalSgst' | 'totalIgst'>, extra = 0) => ({
       inum,
@@ -111,21 +112,23 @@ describe('GSTR-2B reconciliation (e2e)', () => {
 
     // Uploaded: MM/101 and MM/102 linked by number.
     const uploaded = ok<{ id: string; documents: number; matched: number; skipped: Record<string, number> }>(await api.post('/api/v1/accounting/gstr2b').attach('files', file(ownGstin), 'gstr2b.json'));
-    expect(uploaded).toMatchObject({ documents: 4, matched: 2, skipped: { impg: 1 } });
+    expect(uploaded).toMatchObject({ documents: 5, matched: 2 });
+    expect(uploaded.skipped).toEqual({});
     const base = `/api/v1/accounting/gstr2b/${uploaded.id}`;
     const read = async () => ok<Reconciliation>(await api.get(base));
     const row = (r: Reconciliation, number: string) => r.documents.find((x) => x.number === number)!;
 
     let r = await read();
-    expect(r.import).toMatchObject({ gstin: ownGstin, period: `${y}-${m}`, documentCount: 4, skipped: { impg: 1 } });
+    expect(r.import).toMatchObject({ gstin: ownGstin, period: `${y}-${m}`, documentCount: 5, skipped: {} });
     expect(row(r, 'mm-101')).toMatchObject({ status: 'MATCHED', matchedBy: 'AUTO', book: { id: b1.id } });
     expect(row(r, 'MM/102')).toMatchObject({ status: 'MISMATCH', book: { id: b2.id } });
     expect(row(r, 'MM/102').differences.map((x) => x.field)).toEqual(['taxable', 'cgst', 'sgst']);
     expect(row(r, 'MM/102').differences[0]).toEqual({ field: 'taxable', portal: '5200.00', books: '5000.00' });
     expect(row(r, 'PP/42')).toMatchObject({ status: 'SUGGESTED', book: { id: b3.id } });
     expect(row(r, 'MM/150')).toMatchObject({ status: 'MISSING_IN_BOOKS', book: null });
+    expect(row(r, '1234567')).toMatchObject({ documentType: 'BILL_OF_ENTRY', portCode: 'INMAA1', status: 'MISSING_IN_BOOKS', book: null });
     expect(r.missingIn2b.map((b) => b.id)).toEqual([b4.id]);
-    expect(r.summary.counts).toEqual({ MATCHED: 1, MISMATCH: 1, SUGGESTED: 1, MISSING_IN_BOOKS: 1, accepted: 0, missingIn2b: 1 });
+    expect(r.summary.counts).toEqual({ MATCHED: 1, MISMATCH: 1, SUGGESTED: 1, MISSING_IN_BOOKS: 2, accepted: 0, missingIn2b: 1 });
     expect(r.summary.itcMatched.total).toBe((n(b1.totalCgst) + n(b1.totalSgst) + n(b1.totalIgst)).toFixed(2));
 
     // The same month again is refused unless replacing.
@@ -151,7 +154,7 @@ describe('GSTR-2B reconciliation (e2e)', () => {
     expect(row(r, 'PP/42')).toMatchObject({ status: 'MATCHED', matchedBy: 'MANUAL' });
     expect(row(r, 'MM/102')).toMatchObject({ status: 'MISMATCH', accepted: true });
     expect(row(r, 'MM/150')).toMatchObject({ status: 'MISSING_IN_BOOKS', accepted: true });
-    expect(r.summary.counts).toMatchObject({ MATCHED: 2, MISMATCH: 1, SUGGESTED: 0, MISSING_IN_BOOKS: 1, accepted: 2 });
+    expect(r.summary.counts).toMatchObject({ MATCHED: 2, MISMATCH: 1, SUGGESTED: 0, MISSING_IN_BOOKS: 2, accepted: 2 });
 
     // Uploaded again to replace it: the hand-made link and both acceptances carry over.
     const replaced = ok<{ id: string; replaced: boolean; keptByHand: number }>(await api.post('/api/v1/accounting/gstr2b').field('replace', 'true').attach('files', file(ownGstin), 'gstr2b.json'));

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, Prisma, ReturnStatus, SupplierBillStatus } from '@prisma/client';
+import { AuditAction, BillOfEntryStatus, Prisma, ReturnStatus, SupplierBillStatus } from '@prisma/client';
 import { isValidGstin } from '../../../common/utils/gstin';
 import type { RequestUser } from '../../../common/types/request-user';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -11,10 +11,13 @@ import {
   booksTax,
   type BookDocument,
   compareDocuments,
+  creditTakenFromBooks,
   type CsvRow,
   type Gstr2bDocumentType,
   Gstr2bFileError,
   Gstr2bTooLargeError,
+  importsRead,
+  linkOf,
   monthName,
   numberKey,
   parseGstr2b,
@@ -57,7 +60,9 @@ const gstinOf = (taxId: string | null | undefined) => {
   return isValidGstin(g) ? g : null;
 };
 const isUnique = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
-const TYPE_LABEL: Record<Gstr2bDocumentType, string> = { INVOICE: 'Invoice', DEBIT_NOTE: 'Debit note', CREDIT_NOTE: 'Credit note' };
+const TYPE_LABEL: Record<Gstr2bDocumentType, string> = { INVOICE: 'Invoice', DEBIT_NOTE: 'Debit note', CREDIT_NOTE: 'Credit note', BILL_OF_ENTRY: 'Bill of entry' };
+/** What tells a document apart in an upload besides its number: a bill of entry's port, else its supplier's GSTIN. */
+const partyOf = (d: { documentType: string; supplierGstin: string | null; portCode?: string | null }) => (d.documentType === 'BILL_OF_ENTRY' ? (d.portCode ?? '') : (d.supplierGstin ?? ''));
 
 type StoredDocument = Prisma.Gstr2bDocumentGetPayload<object>;
 type Books = { books: BookDocument[]; voided: Map<string, string>; window: { from: string; to: string } };
@@ -142,15 +147,18 @@ export class Gstr2bService {
           if (existing) {
             const old = await tx.gstr2bDocument.findMany({
               where: { importId: existing.id, OR: [{ matchedBy: { in: ['MANUAL', UNLINKED] } }, { acceptedAt: { not: null } }] },
-              include: { supplierBill: { select: { status: true } }, supplierReturn: { select: { status: true } } },
+              include: { supplierBill: { select: { status: true } }, supplierReturn: { select: { status: true } }, billOfEntry: { select: { status: true } } },
             });
             for (const d of old) {
               const byHand = d.matchedBy === 'MANUAL' || d.matchedBy === UNLINKED;
-              const link = { supplierBillId: d.supplierBillId, supplierReturnId: d.supplierReturnId, matchedBy: d.matchedBy, matchedById: d.matchedById, matchedAt: d.matchedAt };
+              const link = { supplierBillId: d.supplierBillId, supplierReturnId: d.supplierReturnId, billOfEntryId: d.billOfEntryId, matchedBy: d.matchedBy, matchedById: d.matchedById, matchedAt: d.matchedAt };
               // An automatic link to a bill (or return) since voided is not carried: matching links the document afresh,
               // and the acceptance given for the old link goes with it.
-              const live = (!d.supplierBill || isLiveBill(d.supplierBill.status)) && (!d.supplierReturn || LIVE_RETURN.includes(d.supplierReturn.status as (typeof LIVE_RETURN)[number]));
-              kept.set(keyOf(d.section, d.documentType, d.supplierGstin, d.numberKey, iso(d.documentDate)), {
+              const live =
+                (!d.supplierBill || isLiveBill(d.supplierBill.status)) &&
+                (!d.supplierReturn || LIVE_RETURN.includes(d.supplierReturn.status as (typeof LIVE_RETURN)[number])) &&
+                (!d.billOfEntry || d.billOfEntry.status === BillOfEntryStatus.POSTED);
+              kept.set(keyOf(d.section, d.documentType, partyOf(d), d.numberKey, iso(d.documentDate)), {
                 said: said({ ...d, taxable: d.taxableValue }),
                 link: byHand ? link : {},
                 accepted: d.acceptedAt && (byHand || live) ? { ...link, acceptedNote: d.acceptedNote, acceptedById: d.acceptedById, acceptedAt: d.acceptedAt } : null,
@@ -159,7 +167,7 @@ export class Gstr2bService {
             await tx.gstr2bDocument.deleteMany({ where: { importId: existing.id } });
           }
           const carried = (d: (typeof parsed.documents)[number]): Partial<StoredDocument> => {
-            const k = kept.get(keyOf(d.section, d.documentType, d.supplierGstin, d.numberKey, d.date));
+            const k = kept.get(keyOf(d.section, d.documentType, partyOf(d), d.numberKey, d.date));
             if (!k) return {};
             return k.accepted && k.said === said(d) ? k.accepted : k.link;
           };
@@ -199,6 +207,8 @@ export class Gstr2bService {
             sgst: d.sgst,
             cess: d.cess,
             documentValue: d.value,
+            amended: d.amended ?? false,
+            portCode: d.portCode ?? null,
             ...carried(d),
           }));
           for (let i = 0; i < rows.length; i += 1000) await tx.gstr2bDocument.createMany({ data: rows.slice(i, i + 1000) });
@@ -252,6 +262,8 @@ export class Gstr2bService {
           supplierName: d.supplierName,
           number: d.number,
           originalNumber: d.originalNumber,
+          amended: d.amended,
+          portCode: d.portCode,
           date: iso(d.documentDate),
           placeOfSupply: d.placeOfSupply,
           reverseCharge: d.reverseCharge,
@@ -287,7 +299,7 @@ export class Gstr2bService {
         accepted: d.accepted,
         documentType: TYPE_LABEL[d.documentType],
         supplierGstin: d.supplierGstin,
-        supplierName: d.supplierName,
+        supplierName: d.documentType === 'BILL_OF_ENTRY' ? [d.supplierName, `port ${d.portCode}`].filter(Boolean).join(', ') : d.supplierName,
         number: d.number,
         date: d.date,
         taxable: d.taxable,
@@ -303,9 +315,9 @@ export class Gstr2bService {
       ...r.missingIn2b.map((b) => ({
         status: 'MISSING_IN_2B' as const,
         accepted: false,
-        documentType: b.kind === 'BILL' ? 'Bill' : 'Return to supplier',
+        documentType: b.kind === 'BILL' ? 'Bill' : b.kind === 'BILL_OF_ENTRY' ? 'Bill of entry' : 'Return to supplier',
         supplierGstin: b.supplierGstin,
-        supplierName: b.supplierName,
+        supplierName: b.kind === 'BILL_OF_ENTRY' ? `${b.supplierName}, port ${b.portCode}` : b.supplierName,
         number: b.supplierNumber,
         date: b.date,
         taxable: b.taxable,
@@ -324,7 +336,8 @@ export class Gstr2bService {
 
   /**
    * Bills (or supplier returns, for a credit note) that the 2B document could be linked to: the same supplier GSTIN,
-   * live and not matched to another 2B document, nearest in date first.
+   * live and not matched to another 2B document, nearest in date first. For a bill of entry, the GSTIN's posted bills
+   * of entry at the same port.
    */
   async candidates(companyId: string, id: string, documentId: string) {
     const header = await this.header(companyId, id);
@@ -333,9 +346,17 @@ export class Gstr2bService {
     const kind = bookKindFor(doc.documentType);
     const near = (d: string) => Math.abs(Date.parse(`${d}T00:00:00Z`) - doc.documentDate.getTime());
     let found: BookDocument[];
-    if (kind === 'BILL') {
+    if (kind === 'BILL_OF_ENTRY') {
+      const entries = await this.prisma.billOfEntry.findMany({
+        where: { companyId, gstin: header.gstin, status: BillOfEntryStatus.POSTED, gstr2bDocument: null, portCode: doc.portCode ?? '' },
+        select: billOfEntrySelect,
+        orderBy: { date: 'desc' },
+        take: 200,
+      });
+      found = entries.map((e) => billOfEntryOf(e, null));
+    } else if (kind === 'BILL') {
       const bills = await this.prisma.supplierBillHeader.findMany({
-        where: { shopId: { in: shopIds }, status: LIVE_BILL, isOpening: false, gstr2bDocument: null, supplier: { taxId: { contains: doc.supplierGstin, mode: 'insensitive' } } },
+        where: { shopId: { in: shopIds }, status: LIVE_BILL, isOpening: false, gstr2bDocument: null, supplier: { taxId: { contains: doc.supplierGstin ?? '', mode: 'insensitive' } } },
         select: billSelect,
         orderBy: { billDate: 'desc' },
         take: 200,
@@ -343,7 +364,7 @@ export class Gstr2bService {
       found = bills.map((b) => billOf(b, null)).filter((b) => b.supplierGstin === doc.supplierGstin);
     } else {
       const returns = await this.prisma.supplierReturn.findMany({
-        where: { shopId: { in: shopIds }, status: { in: LIVE_RETURN }, gstr2bDocument: null, supplier: { taxId: { contains: doc.supplierGstin, mode: 'insensitive' } } },
+        where: { shopId: { in: shopIds }, status: { in: LIVE_RETURN }, gstr2bDocument: null, supplier: { taxId: { contains: doc.supplierGstin ?? '', mode: 'insensitive' } } },
         select: returnSelect,
         orderBy: { returnDate: 'desc' },
         take: 200,
@@ -364,13 +385,18 @@ export class Gstr2bService {
       async (tx) => {
         await this.lockMonth(tx, companyId, header.gstin, month(header.period));
         const linked = await tx.gstr2bDocument.findMany({
-          where: { importId: id, OR: [{ supplierBillId: { not: null } }, { supplierReturnId: { not: null } }] },
-          select: { id: true, supplierBill: { select: { status: true } }, supplierReturn: { select: { status: true } } },
+          where: { importId: id, OR: [{ supplierBillId: { not: null } }, { supplierReturnId: { not: null } }, { billOfEntryId: { not: null } }] },
+          select: { id: true, supplierBill: { select: { status: true } }, supplierReturn: { select: { status: true } }, billOfEntry: { select: { status: true } } },
         });
-        const stale = linked.filter((d) => (d.supplierBill && !isLiveBill(d.supplierBill.status)) || (d.supplierReturn && !LIVE_RETURN.includes(d.supplierReturn.status as (typeof LIVE_RETURN)[number])));
+        const stale = linked.filter(
+          (d) =>
+            (d.supplierBill && !isLiveBill(d.supplierBill.status)) ||
+            (d.supplierReturn && !LIVE_RETURN.includes(d.supplierReturn.status as (typeof LIVE_RETURN)[number])) ||
+            (d.billOfEntry && d.billOfEntry.status !== BillOfEntryStatus.POSTED),
+        );
         if (stale.length) {
           // An acceptance was given for the link: it goes with it.
-          await tx.gstr2bDocument.updateMany({ where: { id: { in: stale.map((d) => d.id) } }, data: { supplierBillId: null, supplierReturnId: null, matchedBy: null, matchedById: null, matchedAt: null, ...NO_ACCEPTANCE } });
+          await tx.gstr2bDocument.updateMany({ where: { id: { in: stale.map((d) => d.id) } }, data: { supplierBillId: null, supplierReturnId: null, billOfEntryId: null, matchedBy: null, matchedById: null, matchedAt: null, ...NO_ACCEPTANCE } });
         }
         const matched = await this.matchOpen(tx, companyId, id, header.gstin, header.period, user.id);
         await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'GSTR2B_IMPORT', entityId: id, newValues: { rematched: matched, droppedVoided: stale.length } }, tx);
@@ -380,19 +406,32 @@ export class Gstr2bService {
     );
   }
 
-  /** Links a 2B document to a bill (an invoice or debit note) or a supplier return (a credit note) by hand. */
-  async link(user: RequestUser, companyId: string, id: string, documentId: string, target: { supplierBillId?: string; supplierReturnId?: string }) {
+  /**
+   * Links a 2B document to a bill (an invoice or debit note), a supplier return (a credit note) or a bill of entry (a
+   * bill of entry from the 2B's import section) by hand.
+   */
+  async link(user: RequestUser, companyId: string, id: string, documentId: string, target: { supplierBillId?: string; supplierReturnId?: string; billOfEntryId?: string }) {
     const header = await this.header(companyId, id);
     const doc = await this.document(companyId, id, documentId);
     const kind = bookKindFor(doc.documentType);
-    if (Boolean(target.supplierBillId) === Boolean(target.supplierReturnId)) throw new BadRequestException('Give either a bill or a supplier return to link');
+    if ([target.supplierBillId, target.supplierReturnId, target.billOfEntryId].filter(Boolean).length !== 1) throw new BadRequestException('Give one bill, supplier return or bill of entry to link');
+    if (kind === 'BILL_OF_ENTRY' && !target.billOfEntryId) throw new BadRequestException('A bill of entry in the GSTR-2B is matched to a bill of entry in the books: choose one');
     if (kind === 'BILL' && !target.supplierBillId) throw new BadRequestException(`A supplier's ${TYPE_LABEL[doc.documentType].toLowerCase()} is booked as a bill: choose a bill`);
     if (kind === 'RETURN' && !target.supplierReturnId) throw new BadRequestException("A supplier's credit note is booked as a return to the supplier: choose a return");
     const shopIds = await this.shopIds(companyId, header.gstin);
 
     let book: BookDocument;
     let linkedTo: { importId: string; period: Date } | null;
-    if (target.supplierBillId) {
+    if (target.billOfEntryId) {
+      const entry = await this.prisma.billOfEntry.findFirst({
+        where: { id: target.billOfEntryId, companyId, gstin: header.gstin },
+        select: { ...billOfEntrySelect, gstr2bDocument: { select: { id: true, importId: true, import: { select: { period: true } } } } },
+      });
+      if (!entry) throw new NotFoundException(`Bill of entry not found under ${header.gstin}`);
+      if (entry.status !== BillOfEntryStatus.POSTED) throw new BadRequestException(`Bill of entry ${entry.number} is void: only a posted one can be matched`);
+      book = billOfEntryOf(entry, null);
+      linkedTo = entry.gstr2bDocument && entry.gstr2bDocument.id !== doc.id ? { importId: entry.gstr2bDocument.importId, period: entry.gstr2bDocument.import.period } : null;
+    } else if (target.supplierBillId) {
       const bill = await this.prisma.supplierBillHeader.findFirst({ where: { id: target.supplierBillId, shopId: { in: shopIds } }, select: { ...billSelect, status: true, gstr2bDocument: { select: { id: true, importId: true, import: { select: { period: true } } } } } });
       if (!bill) throw new NotFoundException(`Bill not found among the shops under ${header.gstin}`);
       if (!isLiveBill(bill.status)) throw new BadRequestException(`${bill.billNumber} is ${bill.status.toLowerCase()}: only a live bill can be matched`);
@@ -406,7 +445,9 @@ export class Gstr2bService {
       book = returnOf(ret, null);
       linkedTo = ret.gstr2bDocument && ret.gstr2bDocument.id !== doc.id ? { importId: ret.gstr2bDocument.importId, period: ret.gstr2bDocument.import.period } : null;
     }
-    if (book.supplierGstin !== doc.supplierGstin) {
+    if (book.kind === 'BILL_OF_ENTRY') {
+      if ((book.portCode ?? null) !== (doc.portCode ?? null)) throw new BadRequestException(`Bill of entry ${book.number} is at port ${book.portCode}, not ${doc.portCode}`);
+    } else if (book.supplierGstin !== doc.supplierGstin) {
       throw new BadRequestException(`${book.number} is from ${book.supplierName} (${book.supplierGstin ?? 'no GSTIN'}), not from ${doc.supplierGstin}`);
     }
     if (linkedTo) throw new ConflictException(`${book.number} is already matched to a document in the GSTR-2B for ${monthName(month(linkedTo.period))}. Unlink it there first`);
@@ -414,14 +455,24 @@ export class Gstr2bService {
     try {
       await this.prisma.gstr2bDocument.update({
         where: { id: doc.id },
-        data: { supplierBillId: target.supplierBillId ?? null, supplierReturnId: target.supplierReturnId ?? null, matchedBy: 'MANUAL', matchedById: user.id, matchedAt: new Date(), acceptedNote: null, acceptedById: null, acceptedAt: null },
+        data: {
+          supplierBillId: target.supplierBillId ?? null,
+          supplierReturnId: target.supplierReturnId ?? null,
+          billOfEntryId: target.billOfEntryId ?? null,
+          matchedBy: 'MANUAL',
+          matchedById: user.id,
+          matchedAt: new Date(),
+          acceptedNote: null,
+          acceptedById: null,
+          acceptedAt: null,
+        },
       });
     } catch (error) {
       if (isUnique(error)) throw new ConflictException(`${book.number} was matched to another document at the same moment. Refresh and try again`);
       throw error;
     }
     const differences = compareDocuments({ ...toAmounts({ taxable: doc.taxableValue, igst: doc.igst, cgst: doc.cgst, sgst: doc.sgst, cess: doc.cess }), date: iso(doc.documentDate), reverseCharge: doc.reverseCharge }, book);
-    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'GSTR2B_DOCUMENT', entityId: doc.id, newValues: { linked: book.number, document: `${doc.supplierGstin} ${doc.number}`, differences: differences.length } });
+    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'GSTR2B_DOCUMENT', entityId: doc.id, newValues: { linked: book.number, document: `${partyOf(doc)} ${doc.number}`, differences: differences.length } });
     return { id: doc.id, status: differences.length ? 'MISMATCH' : 'MATCHED', book: bookOut(book), differences };
   }
 
@@ -431,9 +482,9 @@ export class Gstr2bService {
    */
   async unlink(user: RequestUser, companyId: string, id: string, documentId: string) {
     const doc = await this.document(companyId, id, documentId);
-    if (!doc.supplierBillId && !doc.supplierReturnId) throw new BadRequestException('It is not linked to anything');
-    await this.prisma.gstr2bDocument.update({ where: { id: doc.id }, data: { supplierBillId: null, supplierReturnId: null, matchedBy: UNLINKED, matchedById: user.id, matchedAt: new Date(), ...NO_ACCEPTANCE } });
-    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'GSTR2B_DOCUMENT', entityId: doc.id, newValues: { unlinked: true, document: `${doc.supplierGstin} ${doc.number}` } });
+    if (!linkOf(doc)) throw new BadRequestException('It is not linked to anything');
+    await this.prisma.gstr2bDocument.update({ where: { id: doc.id }, data: { supplierBillId: null, supplierReturnId: null, billOfEntryId: null, matchedBy: UNLINKED, matchedById: user.id, matchedAt: new Date(), ...NO_ACCEPTANCE } });
+    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'GSTR2B_DOCUMENT', entityId: doc.id, newValues: { unlinked: true, document: `${partyOf(doc)} ${doc.number}` } });
     return { id: doc.id };
   }
 
@@ -463,6 +514,8 @@ export class Gstr2bService {
   /**
    * GSTR-3B table 4 from the GSTIN's GSTR-2B for the month (slice 9.2), or null when none is uploaded: the credit it
    * shows, what is reversed and why, and the credit in the books not yet in any GSTR-2B (held back, for information).
+   * With the 2B's import section read (slice 9.4b), 4(A)(1) and the held-back credit of bills of entry are as well; a
+   * 2B uploaded before leaves 4(A)(1) to the books' bills of entry.
    */
   async itcForReturn(companyId: string, gstin: string, month: string) {
     const found = await this.prisma.gstr2bImport.findUnique({ where: { companyId_gstin_period: { companyId, gstin, period: new Date(`${month}-01T00:00:00.000Z`) } }, select: { id: true } });
@@ -470,16 +523,19 @@ export class Gstr2bService {
     const { header, documents, books, rows, suggestions } = await this.load(companyId, found.id);
     const byBook = new Map(books.books.map((b) => [b.id, b]));
     const rowById = new Map(rows.map((r) => [r.id, r]));
-    // Months of the GSTIN with no GSTR-2B uploaded had their GSTR-3B credit from the books: a bill booked in one of
-    // those months before this one had its credit taken then, and is not taken again here, nor held back.
-    const months2b = new Set((await this.prisma.gstr2bImport.findMany({ where: { companyId, gstin }, select: { period: true } })).map((i) => iso(i.period).slice(0, 7)));
-    const takenFromBooks = (book: BookDocument) => {
-      const booked = (book.bookedOn ?? book.date).slice(0, 7);
-      return booked < month && !months2b.has(booked);
-    };
-    // Held back: bills not in any 2B yet whose credit is still to come. Reverse charge bills' is taken in 4(A)(3)
-    // from the books, and bills of a month filed from the books had theirs then.
-    const missing = this.missingIn2b(header, books, documents, suggestions).filter((b) => !b.reverseCharge && !takenFromBooks(b));
+    // Months of the GSTIN with no GSTR-2B uploaded had their GSTR-3B credit from the books, as did 4(A)(1) in months
+    // whose 2B's import section was not read: a bill (or bill of entry) booked in one of those months before this one
+    // had its credit taken then, and is not taken again here, nor held back.
+    const uploads = await this.prisma.gstr2bImport.findMany({ where: { companyId, gstin }, select: { period: true, skipped: true } });
+    const months2b = new Set(uploads.map((i) => iso(i.period).slice(0, 7)));
+    const monthsImportsRead = new Set(uploads.filter((i) => importsRead(i.skipped)).map((i) => iso(i.period).slice(0, 7)));
+    const takenFromBooks = (book: BookDocument) => creditTakenFromBooks(book, month, months2b, monthsImportsRead);
+    // Held back: bills (and bills of entry) not in any 2B yet whose credit is still to come. Reverse charge bills' is
+    // taken in 4(A)(3) from the books, and those of a month filed from the books had theirs then.
+    const read = importsRead(header.skipped);
+    const held = this.missingIn2b(header, books, documents, suggestions).filter((b) => !b.reverseCharge && !takenFromBooks(b));
+    const missing = held.filter((b) => b.kind === 'BILL');
+    const missingEntries = held.filter((b) => b.kind === 'BILL_OF_ENTRY');
 
     // Blocked credit on the bills matched to the 2B and on those missing from it.
     const linkedBills = rows.filter((r) => (r.status === 'MATCHED' || r.status === 'MISMATCH') && r.bookId && byBook.get(r.bookId)?.kind === 'BILL').map((r) => r.bookId!);
@@ -492,17 +548,32 @@ export class Gstr2bService {
       const t = blockedBy.get(l.billHeaderId) ?? noTax();
       blockedBy.set(l.billHeaderId, { igst: t.igst.add(l.igstAmount), cgst: t.cgst.add(l.cgstAmount), sgst: t.sgst.add(l.sgstAmount), cess: t.cess.add(l.cessAmount) });
     }
+    // And on the bills of entry matched to it and missing from it (IGST and cess only).
+    const linkedEntries = rows.filter((r) => (r.status === 'MATCHED' || r.status === 'MISMATCH') && r.bookId && byBook.get(r.bookId)?.kind === 'BILL_OF_ENTRY').map((r) => r.bookId!);
+    const entryIds = [...linkedEntries, ...missingEntries.map((b) => b.id)];
+    const blockedEntryLines = entryIds.length
+      ? await this.prisma.billOfEntryLine.findMany({ where: { billOfEntryId: { in: entryIds }, itcEligible: false }, select: { billOfEntryId: true, igst: true, cess: true } })
+      : [];
+    for (const l of blockedEntryLines) {
+      const t = blockedBy.get(l.billOfEntryId) ?? noTax();
+      blockedBy.set(l.billOfEntryId, { ...t, igst: t.igst.add(l.igst), cess: t.cess.add(l.cess) });
+    }
 
-    // An amendment's original, from the latest earlier GSTR-2B of the GSTIN that has it.
+    // An amendment's original, from the latest earlier GSTR-2B of the GSTIN that has it. A bill of entry customs amended
+    // keeps its port, number and date.
     const amended = documents.filter((d) => d.originalNumber);
-    const originals = amended.length
+    const amendedEntries = documents.filter((d) => d.documentType === 'BILL_OF_ENTRY' && d.amended);
+    const originals = amended.length || amendedEntries.length
       ? await this.prisma.gstr2bDocument.findMany({
           // Within the time an amendment may be made (up to the November after the financial year): numbers start again
           // each year, so an older document with the same number is not the original.
           where: {
             companyId,
             import: { gstin, period: { lt: header.period, gte: new Date(Date.UTC(header.period.getUTCFullYear(), header.period.getUTCMonth() - AMENDMENT_MONTHS, 1)) } },
-            OR: amended.map((d) => ({ supplierGstin: d.supplierGstin, documentType: d.documentType, numberKey: numberKey(d.originalNumber) })),
+            OR: [
+              ...amended.map((d) => ({ supplierGstin: d.supplierGstin, documentType: d.documentType, numberKey: numberKey(d.originalNumber) })),
+              ...amendedEntries.map((d) => ({ documentType: d.documentType, portCode: d.portCode, numberKey: d.numberKey, documentDate: d.documentDate })),
+            ],
           },
           orderBy: { import: { period: 'desc' } },
           select: {
@@ -515,13 +586,22 @@ export class Gstr2bService {
             cess: true,
             itcAvailable: true,
             reverseCharge: true,
+            portCode: true,
+            documentDate: true,
             supplierBill: { select: { status: true } },
             supplierReturn: { select: { status: true } },
+            billOfEntry: { select: { status: true } },
           },
         })
       : [];
-    const originalRow = (d: StoredDocument) =>
-      d.originalNumber ? originals.find((x) => x.supplierGstin === d.supplierGstin && x.documentType === d.documentType && x.numberKey === numberKey(d.originalNumber)) : undefined;
+    const originalRow = (d: StoredDocument) => {
+      if (d.documentType === 'BILL_OF_ENTRY') {
+        return d.amended
+          ? originals.find((x) => x.documentType === d.documentType && x.portCode === d.portCode && x.numberKey === d.numberKey && x.documentDate.getTime() === d.documentDate.getTime())
+          : undefined;
+      }
+      return d.originalNumber ? originals.find((x) => x.supplierGstin === d.supplierGstin && x.documentType === d.documentType && x.numberKey === numberKey(d.originalNumber)) : undefined;
+    };
     const originalOf = (d: StoredDocument): Tax | null => {
       const o = originalRow(d);
       return o ? { igst: o.igst, cgst: o.cgst, sgst: o.sgst, cess: o.cess } : null;
@@ -531,16 +611,22 @@ export class Gstr2bService {
     const originalTaken = (d: StoredDocument): boolean => {
       const o = originalRow(d);
       if (!o || !o.itcAvailable || o.reverseCharge) return false;
-      return (o.supplierBill !== null && isLiveBill(o.supplierBill.status)) || (o.supplierReturn !== null && LIVE_RETURN.includes(o.supplierReturn.status as (typeof LIVE_RETURN)[number]));
+      return (
+        (o.supplierBill !== null && isLiveBill(o.supplierBill.status)) ||
+        (o.supplierReturn !== null && LIVE_RETURN.includes(o.supplierReturn.status as (typeof LIVE_RETURN)[number])) ||
+        (o.billOfEntry !== null && o.billOfEntry.status === BillOfEntryStatus.POSTED)
+      );
     };
 
     const items: ItcDocument[] = documents.map((d) => {
       const row = rowById.get(d.id)!;
       const book = row.bookId && (row.status === 'MATCHED' || row.status === 'MISMATCH') ? byBook.get(row.bookId) : undefined;
+      const entry = d.documentType === 'BILL_OF_ENTRY';
       return {
-        label: `${d.number} (${d.supplierGstin})`,
+        label: entry ? `bill of entry ${d.number} (${d.portCode})` : `${d.number} (${d.supplierGstin})`,
         documentType: d.documentType,
-        amended: Boolean(d.originalNumber) || d.section === 'b2ba' || d.section === 'cdnra',
+        ...(entry ? { kind: 'IMPORT' as const } : {}),
+        amended: Boolean(d.originalNumber) || d.section === 'b2ba' || d.section === 'cdnra' || d.amended,
         reverseCharge: d.reverseCharge,
         itcAvailable: d.itcAvailable,
         status: row.status,
@@ -551,20 +637,32 @@ export class Gstr2bService {
         books: book ? { igst: book.igst, cgst: book.cgst, sgst: book.sgst, cess: book.cess } : null,
         booksReverseCharge: book ? book.reverseCharge : null,
         takenFromBooks: book ? takenFromBooks(book) : false,
-        blocked: book?.kind === 'BILL' ? (blockedBy.get(book.id) ?? null) : null,
+        blocked: book?.kind === 'BILL' || book?.kind === 'BILL_OF_ENTRY' ? (blockedBy.get(book.id) ?? null) : null,
       };
     });
-    const itc = itcFromGstr2b(items);
+    const computed = itcFromGstr2b(items);
+    // A 2B uploaded before its import section was read leaves 4(A)(1) to the books' bills of entry.
+    const itc = { ...computed, importGoods: read ? computed.importGoods : undefined, importBlocked: read ? computed.importBlocked : undefined };
     let heldBack = noTax();
     for (const b of missing) {
       const blocked = blockedBy.get(b.id) ?? noTax();
       heldBack = { igst: heldBack.igst.add(b.igst).sub(blocked.igst), cgst: heldBack.cgst.add(b.cgst).sub(blocked.cgst), sgst: heldBack.sgst.add(b.sgst).sub(blocked.sgst), cess: heldBack.cess.add(b.cess).sub(blocked.cess) };
+    }
+    let heldBackImports = noTax();
+    for (const b of missingEntries) {
+      const blocked = blockedBy.get(b.id) ?? noTax();
+      heldBackImports = { ...heldBackImports, igst: heldBackImports.igst.add(b.igst).sub(blocked.igst), cess: heldBackImports.cess.add(b.cess).sub(blocked.cess) };
     }
     return {
       import: { id: header.id, period: month, generatedOn: header.generatedOn ? iso(header.generatedOn) : null, uploadedAt: header.updatedAt.toISOString() },
       itc,
       heldBack,
       heldBackBills: missing.length,
+      /** Bills of entry not in any 2B yet (9.4b), and their credit. */
+      heldBackImports,
+      heldBackBillsOfEntry: missingEntries.length,
+      /** Whether the 2B's import section was read; uploaded before slice 9.4b, it was only counted. */
+      importsRead: read,
     };
   }
 
@@ -575,9 +673,13 @@ export class Gstr2bService {
   async billsTakenEarlier(companyId: string, gstin: string, month: string): Promise<number> {
     const start = new Date(`${month}-01T00:00:00.000Z`);
     const shopIds = await this.shopIds(companyId, gstin);
-    return this.prisma.gstr2bDocument.count({
-      where: { companyId, import: { gstin, period: { lt: start } }, supplierBill: { shopId: { in: shopIds }, billDate: { gte: start, lte: endOfMonth(start) } } },
-    });
+    const earlier = { companyId, import: { gstin, period: { lt: start } } };
+    const [bills, entries] = await Promise.all([
+      this.prisma.gstr2bDocument.count({ where: { ...earlier, supplierBill: { shopId: { in: shopIds }, billDate: { gte: start, lte: endOfMonth(start) } } } }),
+      // Bills of entry (9.4b) too.
+      this.prisma.gstr2bDocument.count({ where: { ...earlier, billOfEntry: { gstin, date: { gte: start, lte: endOfMonth(start) } } } }),
+    ]);
+    return bills + entries;
   }
 
   /** Removes an uploaded 2B and its links. The bills are untouched. */
@@ -633,17 +735,26 @@ export class Gstr2bService {
 
   /**
    * The live bills and supplier returns of the GSTIN's shops dated from a year before the month to two months after
-   * it, and any older ones its documents are linked to; with the month each is matched in, when another 2B's.
+   * it, and the GSTIN's posted bills of entry over the same dates (slice 9.4b); and any older ones its documents are
+   * linked to; with the month each is matched in, when another 2B's.
    */
-  private async books(db: Db, companyId: string, importId: string, gstin: string, period: Date, documents: { supplierBillId: string | null; supplierReturnId: string | null }[]): Promise<Books> {
+  private async books(
+    db: Db,
+    companyId: string,
+    importId: string,
+    gstin: string,
+    period: Date,
+    documents: { supplierBillId: string | null; supplierReturnId: string | null; billOfEntryId: string | null }[],
+  ): Promise<Books> {
     const shopIds = await this.shopIds(companyId, gstin, db);
     const from = new Date(Date.UTC(period.getUTCFullYear(), period.getUTCMonth() - LOOKBACK_MONTHS, 1));
     const to = new Date(endOfMonth(period).getTime() + LOOKAHEAD_DAYS * 86_400_000);
     const billIds = documents.map((d) => d.supplierBillId).filter((x): x is string => Boolean(x));
     const returnIds = documents.map((d) => d.supplierReturnId).filter((x): x is string => Boolean(x));
+    const entryIds = documents.map((d) => d.billOfEntryId).filter((x): x is string => Boolean(x));
     const linkSelect = { gstr2bDocument: { select: { importId: true, import: { select: { period: true } } } } } as const;
     // Linked ones always, whatever their date or number; the window's, newest first, up to the cap.
-    const [linkedBills, windowBills, linkedReturns, windowReturns] = await Promise.all([
+    const [linkedBills, windowBills, linkedReturns, windowReturns, linkedEntries, windowEntries] = await Promise.all([
       billIds.length ? db.supplierBillHeader.findMany({ where: { id: { in: billIds } }, select: { ...billSelect, status: true, ...linkSelect } }) : [],
       db.supplierBillHeader.findMany({
         where: { shopId: { in: shopIds }, status: LIVE_BILL, isOpening: false, billDate: { gte: from, lte: to } },
@@ -658,10 +769,18 @@ export class Gstr2bService {
         orderBy: [{ returnDate: 'desc' }, { id: 'asc' }],
         take: MAX_DOCUMENTS,
       }),
+      entryIds.length ? db.billOfEntry.findMany({ where: { id: { in: entryIds } }, select: { ...billOfEntrySelect, ...linkSelect } }) : [],
+      db.billOfEntry.findMany({
+        where: { companyId, gstin, status: BillOfEntryStatus.POSTED, date: { gte: from, lte: to } },
+        select: { ...billOfEntrySelect, ...linkSelect },
+        orderBy: [{ date: 'desc' }, { id: 'asc' }],
+        take: MAX_DOCUMENTS,
+      }),
     ]);
     const unique = <T extends { id: string }>(rows: T[]) => [...new Map(rows.map((r) => [r.id, r])).values()];
     const bills = unique([...linkedBills, ...windowBills]);
     const returns = unique([...linkedReturns, ...windowReturns]);
+    const entries = unique([...linkedEntries, ...windowEntries]);
     const elsewhere = (link: { importId: string; import: { period: Date } } | null) => (link && link.importId !== importId ? month(link.import.period) : null);
     const voided = new Map<string, string>();
     const books: BookDocument[] = [];
@@ -672,6 +791,10 @@ export class Gstr2bService {
     for (const r of returns) {
       if (!LIVE_RETURN.includes(r.status as (typeof LIVE_RETURN)[number])) voided.set(r.id, r.returnNumber);
       else books.push(returnOf(r, elsewhere(r.gstr2bDocument)));
+    }
+    for (const e of entries) {
+      if (e.status !== BillOfEntryStatus.POSTED) voided.set(e.id, `bill of entry ${e.number}`);
+      else books.push(billOfEntryOf(e, elsewhere(e.gstr2bDocument)));
     }
     return { books, voided, window: { from: iso(from), to: iso(to) } };
   }
@@ -685,23 +808,36 @@ export class Gstr2bService {
     const kindOf = new Map(books.map((b) => [b.id, b.kind]));
     const now = new Date();
     for (const [documentId, bookId] of matches) {
-      const isBill = kindOf.get(bookId) === 'BILL';
+      const kind = kindOf.get(bookId);
       // An acceptance was given for the document unlinked (not in the books): a new link calls for a new look.
-      await tx.gstr2bDocument.update({ where: { id: documentId }, data: { supplierBillId: isBill ? bookId : null, supplierReturnId: isBill ? null : bookId, matchedBy: 'AUTO', matchedById: userId, matchedAt: now, ...NO_ACCEPTANCE } });
+      await tx.gstr2bDocument.update({
+        where: { id: documentId },
+        data: {
+          supplierBillId: kind === 'BILL' ? bookId : null,
+          supplierReturnId: kind === 'RETURN' ? bookId : null,
+          billOfEntryId: kind === 'BILL_OF_ENTRY' ? bookId : null,
+          matchedBy: 'AUTO',
+          matchedById: userId,
+          matchedAt: now,
+          ...NO_ACCEPTANCE,
+        },
+      });
     }
     return matches.size;
   }
 
   /**
-   * Bills with GST from registered suppliers, dated up to the end of the month, that no 2B document is linked to or
-   * suggested for: credit the books take that the portal does not show yet.
+   * Bills with GST from registered suppliers, and bills of entry (slice 9.4b, once the 2B's import section is read),
+   * dated up to the end of the month, that no 2B document is linked to or suggested for: credit the books take that the
+   * portal does not show yet.
    */
-  private missingIn2b(header: { period: Date }, books: Books, documents: StoredDocument[], suggestions: Map<string, string>): BookDocument[] {
+  private missingIn2b(header: { period: Date; skipped?: Prisma.JsonValue }, books: Books, documents: StoredDocument[], suggestions: Map<string, string>): BookDocument[] {
     const to = iso(endOfMonth(header.period));
-    const linked = new Set(documents.flatMap((d) => [d.supplierBillId, d.supplierReturnId]).filter((x): x is string => Boolean(x)));
+    const read = importsRead(header.skipped);
+    const linked = new Set(documents.flatMap((d) => [d.supplierBillId, d.supplierReturnId, d.billOfEntryId]).filter((x): x is string => Boolean(x)));
     const suggested = new Set(suggestions.values());
     return books.books
-      .filter((b) => b.kind === 'BILL' && b.supplierGstin && !b.matchedIn && !linked.has(b.id) && !suggested.has(b.id) && b.date <= to)
+      .filter((b) => (b.kind === 'BILL' ? Boolean(b.supplierGstin) : b.kind === 'BILL_OF_ENTRY' && read) && !b.matchedIn && !linked.has(b.id) && !suggested.has(b.id) && b.date <= to)
       .filter((b) => b.igst.add(b.cgst).add(b.sgst).add(b.cess).gt(0))
       .sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
   }
@@ -742,7 +878,22 @@ const returnSelect = {
   supplier: { select: { id: true, supplierName: true, taxId: true } },
 } as const;
 
+const billOfEntrySelect = {
+  id: true,
+  number: true,
+  date: true,
+  portCode: true,
+  sezGstin: true,
+  status: true,
+  assessableValue: true,
+  customsDuty: true,
+  igst: true,
+  cess: true,
+  supplier: { select: { id: true, supplierName: true } },
+} as const;
+
 type BillRow = Prisma.SupplierBillHeaderGetPayload<{ select: typeof billSelect }>;
+type BillOfEntryRow = Prisma.BillOfEntryGetPayload<{ select: typeof billOfEntrySelect }>;
 type ReturnRow = Prisma.SupplierReturnGetPayload<{ select: typeof returnSelect }>;
 
 const isLiveBill = (status: SupplierBillStatus) => status !== SupplierBillStatus.VOID && status !== SupplierBillStatus.DRAFT;
@@ -781,7 +932,29 @@ function returnOf(r: ReturnRow, matchedIn: string | null): BookDocument {
   };
 }
 
-/** A document as the same one in another upload of the month: its section, type, supplier, number and date. */
+/**
+ * A bill of entry (slice 9.4b) as matching sees it: told apart by its port, its value the assessable value plus the
+ * duty (what the IGST is charged on), its party the overseas supplier or the SEZ unit when known.
+ */
+function billOfEntryOf(e: BillOfEntryRow, matchedIn: string | null): BookDocument {
+  return {
+    id: e.id,
+    kind: 'BILL_OF_ENTRY',
+    number: e.number,
+    supplierNumber: e.number,
+    date: iso(e.date),
+    bookedOn: iso(e.date),
+    supplierId: e.supplier?.id ?? null,
+    supplierName: e.supplier?.supplierName ?? 'Customs',
+    supplierGstin: e.sezGstin,
+    reverseCharge: false,
+    ...toAmounts({ taxable: e.assessableValue.add(e.customsDuty), igst: e.igst, cgst: 0, sgst: 0, cess: e.cess }),
+    matchedIn,
+    portCode: e.portCode,
+  };
+}
+
+/** A document as the same one in another upload of the month: its section, type, supplier (or port), number and date. */
 function keyOf(section: string, documentType: string, supplierGstin: string, numberKey: string, date: string): string {
   return `${section}|${documentType}|${supplierGstin}|${numberKey}|${date}`;
 }
@@ -800,6 +973,9 @@ function portalOf(d: StoredDocument): PortalDocument {
     ...toAmounts({ taxable: d.taxableValue, igst: d.igst, cgst: d.cgst, sgst: d.sgst, cess: d.cess }),
     supplierBillId: d.supplierBillId,
     supplierReturnId: d.supplierReturnId,
+    billOfEntryId: d.billOfEntryId,
+    portCode: d.portCode,
+    amended: d.amended,
     accepted: Boolean(d.acceptedAt),
     unlinked: d.matchedBy === UNLINKED,
   };
@@ -815,6 +991,7 @@ function bookOut(b: BookDocument) {
     supplierId: b.supplierId,
     supplierName: b.supplierName,
     supplierGstin: b.supplierGstin,
+    portCode: b.portCode ?? null,
     reverseCharge: b.reverseCharge,
     taxable: b.taxable.toFixed(2),
     igst: b.igst.toFixed(2),

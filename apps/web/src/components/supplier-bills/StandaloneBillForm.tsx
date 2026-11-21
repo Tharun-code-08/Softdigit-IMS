@@ -8,6 +8,8 @@ import { useShops } from '@/hooks/use-shops';
 import { estimateBillTotals, useBillAccounts, useCreateStandaloneSupplierBill } from '@/hooks/use-supplier-bills';
 import { useSuppliers } from '@/hooks/use-suppliers';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { billIsImport } from '@/lib/imports';
+import { ImportBillFields } from './ImportBillFields';
 import { VALID_GST_SLABS } from '@/lib/sales-order-gst';
 
 const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
@@ -27,15 +29,20 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
   const create = useCreateStandaloneSupplierBill();
   const [head, setHead] = useState({ supplierId: '', shopId: defaultShopId ?? '', billDate: '', supplierInvoiceNumber: '', supplierInvoiceDate: '', dueDate: '', remarks: '' });
   const [reverseCharge, setReverseCharge] = useState(false);
+  /** Whether the bill is an import, when chosen on the form; until then it follows the currency and the supplier. */
+  const [importChoice, setImportChoice] = useState<boolean | null>(null);
   /** A foreign currency ('' is the base currency) and its rate ('' is the company rate on the bill date). */
   const [fx, setFx] = useState({ currency: '', rate: '' });
   const [lines, setLines] = useState<Line[]>([blank()]);
   const needsAccounts = accounts.length > 0;
+  const isImport = billIsImport(importChoice, Boolean(fx.currency), suppliers.find((s) => s.id === head.supplierId));
+  // Goods from abroad carry no GST: the IGST is paid at customs, on the bill of entry.
+  const importOfGoods = isImport && !reverseCharge;
   const set = (i: number, patch: Partial<Line>) => setLines((cur) => cur.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   // A line on "Auto" is estimated without GST; the server takes the rate (and cess) from the HSN code when the
   // supplier has a GSTIN or the bill is reverse charge.
   const totals = estimateBillTotals(
-    lines.map((l) => ({ quantity: Number(l.quantity), unitCost: Number(l.unitCost), gstRate: Number(l.gstRate || 0) })),
+    lines.map((l) => ({ quantity: Number(l.quantity), unitCost: Number(l.unitCost), gstRate: importOfGoods ? 0 : Number(l.gstRate || 0) })),
     { reverseCharge },
   );
   const problem = !head.supplierId
@@ -63,13 +70,14 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
         dueDate: head.dueDate || undefined,
         remarks: head.remarks.trim() || undefined,
         ...(reverseCharge ? { reverseCharge: true } : {}),
+        ...(importChoice !== null ? { isImport: importChoice } : {}),
         ...(fx.currency ? { currency: fx.currency, ...(Number(fx.rate) > 0 ? { exchangeRate: Number(fx.rate) } : {}) } : {}),
         items: lines.map((l) => ({
           description: l.description.trim(),
           accountId: l.accountId || undefined,
           quantity: Number(l.quantity),
           unitCost: Number(l.unitCost),
-          ...(l.gstRate !== '' ? { gstRate: Number(l.gstRate) } : {}),
+          ...(importOfGoods ? { gstRate: 0 } : l.gstRate !== '' ? { gstRate: Number(l.gstRate) } : {}),
           hsnCode: l.hsnCode.trim() || undefined,
           ...(l.itc ? {} : { itcEligible: false }),
           ...(servicePeriods && l.serviceStart && l.serviceEnd ? { serviceStartDate: l.serviceStart, serviceEndDate: l.serviceEnd } : {}),
@@ -134,9 +142,11 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
       <BillCurrencyFields currency={fx.currency} rate={fx.rate} onChange={(next) => setFx({ currency: next.currency, rate: next.rate })} />
       {fx.currency ? (
         <p className="text-xs text-muted-foreground" data-testid="standalone-bill-import">
-          A bill in {fx.currency} is an import: the prices are in {fx.currency}, its GST (if any) is IGST, and no TDS is deducted.
+          A bill in {fx.currency}: the prices are in {fx.currency}, and no TDS is deducted.
         </p>
       ) : null}
+
+      <ImportBillFields isImport={isImport} reverseCharge={reverseCharge} onChange={setImportChoice} />
 
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-0.5 h-4 w-4" checked={reverseCharge} onChange={(e) => setReverseCharge(e.target.checked)} />
@@ -196,9 +206,14 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
                   <td className="px-2 py-1">
                     <select
                       aria-label={`Line ${i + 1} GST`}
-                      title="Auto: the HSN code's rate when the supplier has a GSTIN or the bill is reverse charge; otherwise none"
+                      title={
+                        importOfGoods
+                          ? 'No GST on goods from abroad: the IGST is paid at customs, on the bill of entry'
+                          : "Auto: the HSN code's rate when the supplier has a GSTIN or the bill is reverse charge; otherwise none"
+                      }
                       className={selectClass}
-                      value={l.gstRate}
+                      disabled={importOfGoods}
+                      value={importOfGoods ? '0' : l.gstRate}
                       onChange={(e) => set(i, { gstRate: e.target.value })}
                     >
                       <option value="">Auto</option>

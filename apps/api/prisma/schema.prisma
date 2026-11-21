@@ -595,6 +595,8 @@ model Company {
   gstr2bImports               Gstr2bImport[]
   gstr2bDocuments             Gstr2bDocument[]
   gstLuts                     GstLut[]
+  billsOfEntry                BillOfEntry[]
+  billOfEntryLines            BillOfEntryLine[]
 }
 
 model TenantUsageSnapshot {
@@ -945,6 +947,7 @@ model Shop {
   supplierReturns       SupplierReturn[]
   creditNotes           CreditNote[]
   supplierBills         SupplierBillHeader[]
+  billsOfEntry          BillOfEntry[]
   supplierPayments      SupplierPayment[]
   stockTransfersFrom    StockTransferHeader[]     @relation("StockTransferFromShop")
   stockTransfersTo      StockTransferHeader[]     @relation("StockTransferToShop")
@@ -1866,6 +1869,7 @@ model Supplier {
   quotations          SupplierQuotationHeader[]
   supplierReturns     SupplierReturn[]
   supplierBills       SupplierBillHeader[]
+  billsOfEntry        BillOfEntry[]
   productBarcodes     ProductBarcode[]
   legacyContacts      SupplierContact[]
   legacyBankAccounts  SupplierBankAccount[]
@@ -3588,6 +3592,9 @@ model SupplierBillHeader {
   taxTemplateId         String?            @map("tax_template_id") @db.Uuid
   /// Reverse charge: the buyer pays the GST to the government, so totalValue (owed to the supplier) is the value before GST.
   reverseCharge         Boolean            @default(false) @map("reverse_charge")
+  /// An import (slice 9.4): a bill from a supplier outside India, whose GST is IGST. Its goods carry none (the IGST is
+  /// paid at customs, on the bill of entry); under reverse charge it is an import of services, GSTR-3B 4(A)(2).
+  isImport              Boolean            @default(false) @map("is_import")
   /// TDS: the section, the certificate whose lower rate applied, the base (value before GST), the rate, and the TDS
   /// deducted. The supplier is owed totalValue less tdsAmount (paid to the government for them).
   tdsSectionId          String?            @map("tds_section_id") @db.Uuid
@@ -3616,6 +3623,7 @@ model SupplierBillHeader {
   payments          SupplierPayment[]
   paymentOrderLines PaymentOrderLine[]
   debitReturns      SupplierReturn[]
+  billsOfEntry      BillOfEntry[]
 
   taxTemplate    TaxTemplate?               @relation(fields: [taxTemplateId], references: [id], onDelete: SetNull)
   tdsSection     TdsSection?                @relation(fields: [tdsSectionId], references: [id], onDelete: SetNull)
@@ -6201,6 +6209,8 @@ model GlAccount {
   paymentEntries    PaymentEntry[]
   modesOfPayment    ModeOfPayment[]
   supplierBillItems SupplierBillItem[]
+  billOfEntryDutyAccounts    BillOfEntry[]      @relation("BillOfEntryDutyAccount")
+  billOfEntryPayableAccounts BillOfEntry[]      @relation("BillOfEntryPayableAccount")
   taxTemplateItems  TaxTemplateItem[]
   tdsSections       TdsSection[]
   bankMatchingRules BankMatchingRule[]
@@ -7173,24 +7183,33 @@ enum Gstr2bDocumentType {
   INVOICE
   DEBIT_NOTE
   CREDIT_NOTE
+  /// A bill of entry for imported goods (IMPG, or IMPGSEZ from an SEZ unit), slice 9.4b.
+  BILL_OF_ENTRY
 }
 
-/// A supplier's invoice or note as GSTR-2B lists it, and the bill or supplier return it was matched to. Its status
-/// (matched, mismatched, suggested, missing in the books) is worked out when read, from the link and the documents.
+/// A supplier's invoice or note as GSTR-2B lists it, and the bill or supplier return it was matched to; or a bill of
+/// entry from its import section, and the books' bill of entry (slice 9.4b). Its status (matched, mismatched, suggested,
+/// missing in the books) is worked out when read, from the link and the documents.
 model Gstr2bDocument {
   id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   companyId        String             @map("company_id") @db.Uuid
   importId         String             @map("import_id") @db.Uuid
-  /// The 2B section it came from: b2b, b2ba, cdnr or cdnra.
+  /// The 2B section it came from: b2b, b2ba, cdnr, cdnra, impg or impgsez.
   section          String
   documentType     Gstr2bDocumentType @map("document_type")
-  supplierGstin    String             @map("supplier_gstin")
+  /// The supplier's GSTIN; a bill of entry has one only for goods from an SEZ unit (IMPGSEZ).
+  supplierGstin    String?            @map("supplier_gstin")
   supplierName     String?            @map("supplier_name")
   number           String
-  /// The number upper-cased with everything but letters and digits removed, as supplier bills compare numbers.
+  /// The number upper-cased with everything but letters and digits removed, as supplier bills compare numbers; a bill
+  /// of entry's, its digits without leading zeros.
   numberKey        String             @map("number_key")
   /// An amended document's number before the amendment (b2ba, cdnra).
   originalNumber   String?            @map("original_number")
+  /// A bill of entry customs amended (isamd); its number, date and port stay the same.
+  amended          Boolean            @default(false)
+  /// A bill of entry's port of import (portcode).
+  portCode         String?            @map("port_code")
   documentDate     DateTime           @map("document_date") @db.Date
   placeOfSupply    String?            @map("place_of_supply")
   reverseCharge    Boolean            @default(false) @map("reverse_charge")
@@ -7209,7 +7228,9 @@ model Gstr2bDocument {
   /// The bill (invoices and debit notes) or supplier return (credit notes) it is matched to; one 2B document each.
   supplierBillId   String?            @unique @map("supplier_bill_id") @db.Uuid
   supplierReturnId String?            @unique @map("supplier_return_id") @db.Uuid
-  /// AUTO when matching found it, MANUAL when someone linked it.
+  /// A bill of entry's: the books' bill of entry it is matched to.
+  billOfEntryId    String?            @unique @map("bill_of_entry_id") @db.Uuid
+  /// AUTO when matching found it, MANUAL when someone linked it, UNLINKED when someone undid a link.
   matchedBy        String?            @map("matched_by")
   matchedById      String?            @map("matched_by_id") @db.Uuid
   matchedAt        DateTime?          @map("matched_at") @db.Timestamptz(6)
@@ -7223,6 +7244,7 @@ model Gstr2bDocument {
   import         Gstr2bImport        @relation(fields: [importId], references: [id], onDelete: Cascade)
   supplierBill   SupplierBillHeader? @relation(fields: [supplierBillId], references: [id], onDelete: SetNull)
   supplierReturn SupplierReturn?     @relation(fields: [supplierReturnId], references: [id], onDelete: SetNull)
+  billOfEntry    BillOfEntry?        @relation(fields: [billOfEntryId], references: [id], onDelete: SetNull)
 
   @@index([importId])
   @@index([companyId, supplierGstin])
@@ -7266,6 +7288,90 @@ model GstLut {
 
   @@unique([companyId, gstin, financialYear])
   @@map("gst_luts")
+}
+
+enum BillOfEntryStatus {
+  POSTED
+  VOID
+}
+
+/// A bill of entry (slice 9.4): the customs document for imported goods, with the customs duty, IGST and cess paid on
+/// them. The IGST and cess are input tax credit (GSTR-3B 4(A)(1)); the duty is a cost. Posted when recorded, and voided
+/// rather than changed. One that is posted per port, number and date.
+model BillOfEntry {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId        String            @map("company_id") @db.Uuid
+  shopId           String            @map("shop_id") @db.Uuid
+  /// The importer's GSTIN: the shop's when the bill of entry was recorded.
+  gstin            String
+  /// The number customs gave it (digits).
+  number           String
+  date             DateTime          @db.Date
+  /// The port of import: six characters, e.g. INMAA1.
+  portCode         String            @map("port_code")
+  supplierId       String?           @map("supplier_id") @db.Uuid
+  /// The overseas supplier's bill for the goods, when known.
+  supplierBillId   String?           @map("supplier_bill_id") @db.Uuid
+  /// Goods from an SEZ unit or developer: its GSTIN (GSTR-2B lists these apart, as IMPGSEZ).
+  sezGstin         String?           @map("sez_gstin")
+  assessableValue  Decimal           @map("assessable_value") @db.Decimal(14, 2)
+  customsDuty      Decimal           @map("customs_duty") @db.Decimal(14, 2)
+  igst             Decimal           @db.Decimal(14, 2)
+  cess             Decimal           @db.Decimal(14, 2)
+  /// What customs is paid: the duty, IGST and cess.
+  totalAmount      Decimal           @map("total_amount") @db.Decimal(14, 2)
+  /// The account the duty (and any blocked credit) is charged to, and the one credited: Customs Duty Payable, or the
+  /// bank or cash account it was paid from. Null when the books were not active.
+  dutyAccountId    String?           @map("duty_account_id") @db.Uuid
+  payableAccountId String?           @map("payable_account_id") @db.Uuid
+  status           BillOfEntryStatus @default(POSTED)
+  voidReason       String?           @map("void_reason")
+  voidedAt         DateTime?         @map("voided_at") @db.Timestamptz(6)
+  remarks          String?
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById      String?           @map("created_by") @db.Uuid
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedById      String?           @map("updated_by") @db.Uuid
+
+  company        Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop           Shop                @relation(fields: [shopId], references: [id])
+  supplier       Supplier?           @relation(fields: [supplierId], references: [id])
+  supplierBill   SupplierBillHeader? @relation(fields: [supplierBillId], references: [id])
+  dutyAccount    GlAccount?          @relation("BillOfEntryDutyAccount", fields: [dutyAccountId], references: [id])
+  payableAccount GlAccount?          @relation("BillOfEntryPayableAccount", fields: [payableAccountId], references: [id])
+  lines          BillOfEntryLine[]
+  /// The GSTR-2B import document it was matched to (slice 9.4b).
+  gstr2bDocument Gstr2bDocument?
+
+  @@index([shopId, date])
+  @@index([companyId, portCode, number])
+  @@index([supplierBillId])
+  @@map("bills_of_entry")
+}
+
+model BillOfEntryLine {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId       String   @map("company_id") @db.Uuid
+  billOfEntryId   String   @map("bill_of_entry_id") @db.Uuid
+  lineNo          Int      @map("line_no")
+  description     String
+  hsnCode         String?  @map("hsn_code")
+  quantity        Decimal? @db.Decimal(14, 3)
+  uom             String?
+  assessableValue Decimal  @map("assessable_value") @db.Decimal(14, 2)
+  customsDuty     Decimal  @map("customs_duty") @db.Decimal(14, 2)
+  /// The IGST rate (%), charged on the assessable value plus the customs duty.
+  gstRate         Decimal  @map("gst_rate") @db.Decimal(7, 4)
+  igst            Decimal  @db.Decimal(14, 2)
+  cess            Decimal  @default(0) @db.Decimal(14, 2)
+  /// Whether the IGST and cess may be taken as credit (section 17(5)); blocked credit is charged with the duty.
+  itcEligible     Boolean  @default(true) @map("itc_eligible")
+
+  company     Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  billOfEntry BillOfEntry @relation(fields: [billOfEntryId], references: [id], onDelete: Cascade)
+
+  @@unique([billOfEntryId, lineNo])
+  @@map("bill_of_entry_lines")
 }
 
 enum LedgerRepostKind {

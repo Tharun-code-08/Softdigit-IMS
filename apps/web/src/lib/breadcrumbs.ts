@@ -494,6 +494,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Supplier invoices in GSTR-2B matched to your bills.',
   },
   {
+    path: '/accounting/gst/bills-of-entry',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup', href: '/accounting/gst' }, { label: 'Bills of entry' }],
+    subtitle: () => 'Imported goods: the customs duty, IGST and cess paid at customs.',
+  },
+  {
     path: '/accounting/tds',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'TDS' }],
     subtitle: () => 'TDS sections, rates and thresholds, and lower deduction certificates.',

@@ -22,6 +22,43 @@ export function billOpenAmount(bill: Pick<SupplierBillDetail, 'totalValue' | 'pa
   return Math.max(0, Math.round(open * 100) / 100);
 }
 
+/**
+ * An import of goods (accounting 9.4): its IGST and customs duty are paid at customs, on bills of entry, which take
+ * the credit (GSTR-3B 4(A)(1)). Lists them, with a link to record one from this bill.
+ */
+function BillsOfEntry({ bill }: { bill: SupplierBillDetail }) {
+  const recorded = (bill.billsOfEntry ?? []).filter((b) => b.status === 'POSTED');
+  return (
+    <Card data-testid="bill-bills-of-entry">
+      <CardHeader className="flex flex-row items-center justify-between gap-3 pb-2">
+        <CardTitle className="text-base">Bills of entry</CardTitle>
+        {bill.status !== 'VOID' ? (
+          <Link to={`/accounting/gst/bills-of-entry?bill=${bill.id}`} className="text-sm font-medium text-primary hover:underline">
+            Record a bill of entry
+          </Link>
+        ) : null}
+      </CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        <p className="text-muted-foreground">An import of goods: the IGST and customs duty are paid at customs, on the bill of entry, and the IGST is your input tax credit.</p>
+        {recorded.length ? (
+          <ul className="divide-y divide-border rounded-md border border-border">
+            {recorded.map((b) => (
+              <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                <Link to={`/accounting/gst/bills-of-entry?record=${b.id}`} className="font-medium hover:underline">
+                  {b.number} · {day(b.date)} · {b.portCode}
+                </Link>
+                <span className="tabular-nums text-muted-foreground">Duty {money(b.customsDuty)} · IGST {money(b.igst)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-muted-foreground">None recorded yet.</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 function Details({ bill }: { bill: SupplierBillDetail }) {
   const prefix = bill.currency && bill.currency !== 'INR' ? `${bill.currency} ` : '';
   const tax = num(bill.totalCgst) + num(bill.totalSgst) + num(bill.totalIgst) + num(bill.totalCess);
@@ -56,6 +93,7 @@ function Details({ bill }: { bill: SupplierBillDetail }) {
           {bill.remarks ? <p className="mt-4 text-sm text-muted-foreground">{bill.remarks}</p> : null}
         </CardContent>
       </Card>
+      {bill.isImport && !bill.reverseCharge ? <BillsOfEntry bill={bill} /> : null}
       {bill.items?.length ? (
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-base">Lines</CardTitle></CardHeader>
@@ -129,6 +167,7 @@ export function SupplierBillDetailPage() {
             <>
               <Badge variant={bill.status === 'VOID' ? 'destructive' : 'outline'}>{sentenceCase(bill.status)}</Badge>
               {bill.reverseCharge ? <Badge variant="warning">Reverse charge</Badge> : null}
+              {bill.isImport ? <Badge variant="outline">{bill.reverseCharge ? 'Import of services' : 'Import'}</Badge> : null}
             </>
           }
           actions={<DocumentDetailActions kind="supplier-bill" id={bill.id} showHistory={false} canSend={bill.status !== 'VOID'} />}

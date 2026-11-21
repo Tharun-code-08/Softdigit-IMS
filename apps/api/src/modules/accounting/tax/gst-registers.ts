@@ -22,7 +22,8 @@ export type RegisterLine = {
 };
 
 export type SalesDocumentType = 'INVOICE' | 'DEBIT_NOTE' | 'CREDIT_NOTE';
-export type PurchaseDocumentType = 'BILL' | 'RETURN';
+/** A bill of entry (slice 9.4) is the customs document for imported goods, with the IGST paid on them. */
+export type PurchaseDocumentType = 'BILL' | 'RETURN' | 'BILL_OF_ENTRY';
 
 /** A sales or purchase document under GST, signed: credit notes and returns to suppliers take tax back. */
 export type RegisterDocument = {
@@ -45,6 +46,11 @@ export type RegisterDocument = {
   placeOfSupply: string | null;
   interState: boolean;
   reverseCharge: boolean;
+  /**
+   * Purchases: an import (slice 9.4), a bill from a supplier outside India (under reverse charge, an import of services)
+   * or a bill of entry (an import of goods).
+   */
+  imported?: boolean;
   sign: 1 | -1;
   lines: RegisterLine[];
   /** Sales: an export, SEZ supply or deemed export (slice 9.3); a note takes its invoice's. Regular when absent. */
@@ -351,7 +357,7 @@ export function hsnSummary(docs: RegisterDocument[], options: { splitB2b: boolea
   };
 }
 
-const TYPE_LABEL: Record<RegisterDocument['documentType'], string> = { INVOICE: 'Invoice', DEBIT_NOTE: 'Debit note', CREDIT_NOTE: 'Credit note', BILL: 'Bill', RETURN: 'Return to supplier' };
+const TYPE_LABEL: Record<RegisterDocument['documentType'], string> = { INVOICE: 'Invoice', DEBIT_NOTE: 'Debit note', CREDIT_NOTE: 'Credit note', BILL: 'Bill', RETURN: 'Return to supplier', BILL_OF_ENTRY: 'Bill of entry' };
 
 /** Rows as CSV: the header, then one quoted line per row (formulas neutralised). */
 function csv(header: string[], lines: (string | number | boolean | null)[][]): string {

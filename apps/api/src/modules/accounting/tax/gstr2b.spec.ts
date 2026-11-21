@@ -1,5 +1,21 @@
 import { Prisma } from '@prisma/client';
-import { autoMatch, type BookDocument, booksTax, compareDocuments, Gstr2bFileError, Gstr2bTooLargeError, numberKey, parseGstr2b, type PortalDocument, reconcile, reconciliationCsv, suggestMatches, summarise } from './gstr2b';
+import {
+  autoMatch,
+  type BookDocument,
+  booksTax,
+  compareDocuments,
+  creditTakenFromBooks,
+  Gstr2bFileError,
+  Gstr2bTooLargeError,
+  importsRead,
+  numberKey,
+  parseGstr2b,
+  type PortalDocument,
+  reconcile,
+  reconciliationCsv,
+  suggestMatches,
+  summarise,
+} from './gstr2b';
 
 const D = (v: number | string) => new Prisma.Decimal(v);
 const SUPPLIER = '29AAFCM4321P1ZX';
@@ -102,11 +118,11 @@ describe('GSTR-2B (slice 9.1)', () => {
 
     it('reads a 2B that comes in several files together, and counts the sections it does not reconcile', () => {
       const parsed = parseGstr2b([
-        { name: '1.json', content: portalFile({ b2b: [{ ctin: SUPPLIER, inv: [invoice('A1', '01-10-2026', 100, { igst: 18 })] }], impg: [{ boenum: '123', portcode: 'INMAA1' }, { boenum: '124' }] }) },
+        { name: '1.json', content: portalFile({ b2b: [{ ctin: SUPPLIER, inv: [invoice('A1', '01-10-2026', 100, { igst: 18 })] }], ecom: [{ etin: OTHER, inv: [{ inum: 'E1' }, { inum: 'E2' }] }] }) },
         { name: '2.json', content: portalFile({ b2b: [{ ctin: OTHER, inv: [invoice('B1', '02-10-2026', 200, { igst: 36 }), invoice('A1', '01-10-2026', 100, { igst: 18 })] }], isd: [{ ctin: OTHER, doclist: [{ docnum: 'I1' }] }] }) },
       ]);
       expect(parsed.documents.map((d) => `${d.supplierGstin}:${d.number}`)).toEqual([`${SUPPLIER}:A1`, `${OTHER}:B1`, `${OTHER}:A1`]);
-      expect(parsed.skipped).toEqual({ impg: 2, isd: 1 });
+      expect(parsed.skipped).toEqual({ ecom: 2, isd: 1 });
     });
 
     it('refuses files that are not a GSTR-2B, or are for different GSTINs or months, or have bad dates', () => {
@@ -235,6 +251,98 @@ describe('GSTR-2B (slice 9.1)', () => {
       expect(lines[1]).toContain('"Taxable value: 2B 10000.00, books 10500.00"');
       expect(lines[2]).toContain('"Not in GSTR-2B"');
       expect(lines[2]).toContain(`"'=cmd"`);
+    });
+  });
+
+  describe('credit already taken from the books (slice 9.4b)', () => {
+    it('reads an import section unless the upload only counted it', () => {
+      expect(importsRead({})).toBe(true);
+      expect(importsRead({ isd: 2 })).toBe(true);
+      expect(importsRead(null)).toBe(true);
+      expect(importsRead({ impg: 1 })).toBe(false);
+      expect(importsRead({ impgsez: 3, ecom: 1 })).toBe(false);
+    });
+
+    it("counts a month's GSTR-3B from the books when it had no 2B, and for bills of entry when its 2B's import section was not read", () => {
+      // September had no 2B; October's was uploaded before import sections were read; November's read them.
+      const months2b = new Set(['2026-10', '2026-11']);
+      const importsReadIn = new Set(['2026-11']);
+      const taken = (kind: BookDocument['kind'], bookedOn: string) => creditTakenFromBooks({ kind, date: bookedOn, bookedOn }, '2026-12', months2b, importsReadIn);
+      expect(taken('BILL', '2026-09-20')).toBe(true);
+      expect(taken('BILL', '2026-10-20')).toBe(false);
+      expect(taken('BILL_OF_ENTRY', '2026-09-20')).toBe(true);
+      expect(taken('BILL_OF_ENTRY', '2026-10-20')).toBe(true);
+      expect(taken('BILL_OF_ENTRY', '2026-11-20')).toBe(false);
+      // The month itself, or later: not an earlier month's.
+      expect(taken('BILL', '2026-12-02')).toBe(false);
+      expect(taken('BILL_OF_ENTRY', '2026-12-02')).toBe(false);
+      // A bill under the supplier's earlier date is filed under the date it was booked.
+      expect(creditTakenFromBooks({ kind: 'BILL', date: '2026-09-28', bookedOn: '2026-12-01' }, '2026-12', months2b, importsReadIn)).toBe(false);
+    });
+  });
+
+  describe('import sections (slice 9.4b)', () => {
+    const boe = (boenum: string | number, boedt: string, txval: number, igst: number, more: object = {}) => ({ refdt: '20-10-2026', portcode: 'inmaa1', boenum, boedt, isamd: 'N', txval, igst, cess: 0, ...more });
+    const entry = (over: Partial<PortalDocument> & { id: string }) =>
+      portal({ documentType: 'BILL_OF_ENTRY', supplierGstin: null, supplierName: null, number: '4567890', numberKey: '4567890', portCode: 'INMAA1', date: '2026-10-18', taxable: D(277500), igst: D(13875), cgst: D(0), sgst: D(0), ...over });
+    const booked = (over: Partial<BookDocument> & { id: string }) =>
+      bill({ kind: 'BILL_OF_ENTRY', number: '4567890', supplierNumber: '4567890', date: '2026-10-18', supplierId: null, supplierName: 'Customs', supplierGstin: null, portCode: 'INMAA1', taxable: D(277500), igst: D(13875), cgst: D(0), sgst: D(0), ...over });
+
+    it('reads bills of entry from abroad (impg) and from SEZ units (impgsez), and no longer counts them as skipped', () => {
+      const parsed = parseGstr2b([
+        {
+          name: '1.json',
+          content: portalFile({
+            impg: [boe(4567890, '18-10-2026', 277500, 13875), boe('0045678', '19-10-2026', 1000, 180, { isamd: 'Y', cess: 15 })],
+            impgsez: [{ ctin: OTHER, trdnm: 'Pune SEZ Unit', boe: [boe('7654321', '20-10-2026', 50000, 9000, { portcode: 'INPNQ6' })] }],
+          }),
+        },
+      ]);
+      expect(parsed.skipped).toEqual({});
+      expect(parsed.documents.map((d) => [d.section, d.documentType, d.number, d.numberKey, d.portCode, d.date, d.supplierGstin, d.supplierName, d.amended])).toEqual([
+        ['impg', 'BILL_OF_ENTRY', '4567890', '4567890', 'INMAA1', '2026-10-18', null, null, false],
+        ['impg', 'BILL_OF_ENTRY', '0045678', '45678', 'INMAA1', '2026-10-19', null, null, true],
+        ['impgsez', 'BILL_OF_ENTRY', '7654321', '7654321', 'INPNQ6', '2026-10-20', OTHER, 'Pune SEZ Unit', false],
+      ]);
+      const [first, second] = parsed.documents;
+      expect([first.taxable.toFixed(2), first.igst.toFixed(2), first.value.toFixed(2), String(first.itcAvailable), String(first.reverseCharge)]).toEqual(['277500.00', '13875.00', '291375.00', 'true', 'false']);
+      expect(second.cess.toFixed(2)).toBe('15.00');
+    });
+
+    it('refuses a bill of entry without its number, port or date', () => {
+      expect(() => parseGstr2b([{ name: 'x.json', content: portalFile({ impg: [boe('', '18-10-2026', 1, 0)] }) }])).toThrow('the bill of entry has no number');
+      expect(() => parseGstr2b([{ name: 'x.json', content: portalFile({ impg: [boe('1', '18-10-2026', 1, 0, { portcode: '' })] }) }])).toThrow('the bill of entry has no port code');
+      expect(() => parseGstr2b([{ name: 'x.json', content: portalFile({ impg: [boe('1', '', 1, 0)] }) }])).toThrow('the bill of entry has no date');
+      expect(() => parseGstr2b([{ name: 'x.json', content: portalFile({ impgsez: [{ trdnm: 'No GSTIN', boe: [] }] }) }])).toThrow('an SEZ unit in impgsez has no GSTIN');
+    });
+
+    it('matches a bill of entry by port, number (leading zeros aside) and the same date, never across ports or dates or kinds', () => {
+      const docs = [entry({ id: 'p1' }), entry({ id: 'p2', number: '0045678', numberKey: '45678', date: '2026-10-19' }), entry({ id: 'p3', number: '1111111', numberKey: '1111111' })];
+      const books = [
+        booked({ id: 'b1' }),
+        booked({ id: 'b2', number: '45678', supplierNumber: '45678', date: '2026-10-19' }),
+        // Same number, another port; same number and port, another day; a bill with the number.
+        booked({ id: 'b3', number: '1111111', supplierNumber: '1111111', portCode: 'INNSA1' }),
+        booked({ id: 'b4', number: '1111111', supplierNumber: '1111111', date: '2026-10-17' }),
+        bill({ id: 'b5', supplierNumber: '1111111', supplierGstin: null }),
+      ];
+      expect([...autoMatch(docs, books)]).toEqual([
+        ['p1', 'b1'],
+        ['p2', 'b2'],
+      ]);
+    });
+
+    it('stands a bill of entry matched, mismatched on its values, suggested, or missing in the books', () => {
+      const docs = [entry({ id: 'p1', billOfEntryId: 'b1' }), entry({ id: 'p2', billOfEntryId: 'b2', number: '2', numberKey: '2', igst: D(14000) }), entry({ id: 'p3', number: '3', numberKey: '3', date: '2026-10-20' }), entry({ id: 'p4', number: '4', numberKey: '4', taxable: D(5) })];
+      const books = [booked({ id: 'b1' }), booked({ id: 'b2', number: '2', supplierNumber: '2' }), booked({ id: 'b3', number: '33', supplierNumber: '33', date: '2026-10-19' })];
+      const { rows } = reconcile(docs, books);
+      expect(rows.map((r) => [r.id, r.status, r.bookId, r.differences.map((d) => d.field).join(',')])).toEqual([
+        ['p1', 'MATCHED', 'b1', ''],
+        ['p2', 'MISMATCH', 'b2', 'igst'],
+        // Same port and values, a day apart: suggested, never linked on its own.
+        ['p3', 'SUGGESTED', 'b3', 'date'],
+        ['p4', 'MISSING_IN_BOOKS', null, ''],
+      ]);
     });
   });
 });
