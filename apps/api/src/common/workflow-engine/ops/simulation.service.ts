@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { WorkflowRegistryService } from '../graph/workflow-registry.service';
 import { driveWorkflow, RuntimeContext } from '../graph/workflow-runtime';
-import { ConditionSpec } from '../graph/graph-types';
+import { CompiledWorkflow, ConditionSpec, WorkflowGraphDef } from '../graph/graph-types';
+import { compileWorkflow } from '../graph/workflow-compiler';
 
 /**
  * Simulation engine (Plan §10 "Simulation Engine"). Dry-runs a workflow over a
@@ -17,6 +18,12 @@ export interface SimulationScenario {
   readonly paidOnDay?: number;
   /** Day the customer replies; omit = never. */
   readonly repliedOnDay?: number;
+  /**
+   * An unpublished draft to dry-run instead of the published workflow, so the
+   * designer can show what a change would do before it goes live. It must
+   * compile; nothing is saved.
+   */
+  readonly graph?: WorkflowGraphDef;
 }
 
 export interface SimulatedStep {
@@ -33,8 +40,7 @@ export class SimulationService {
 
   async simulate(scenario: SimulationScenario): Promise<SimulatedStep[]> {
     const key = scenario.workflowKey ?? 'invoice-dunning';
-    const published = await this.registry.getPublished(scenario.companyId, key);
-    if (!published) throw new Error(`No published workflow "${key}" for company ${scenario.companyId}.`);
+    const workflow = scenario.graph !== undefined ? compileDraft(scenario.graph, key) : await this.published(scenario.companyId, key);
 
     const start = scenario.startAt ?? new Date();
     const dayMs = 24 * 60 * 60 * 1000;
@@ -45,7 +51,7 @@ export class SimulationService {
       evalCondition: (spec: ConditionSpec) => this.evalScenario(spec, dayOf(now), scenario),
     });
 
-    const steps = driveWorkflow(published.workflow, makeContext, { start });
+    const steps = driveWorkflow(workflow, makeContext, { start });
     return steps.map((s) => ({
       day: dayOf(s.at),
       at: s.at.toISOString(),
@@ -53,6 +59,12 @@ export class SimulationService {
       nodeKey: s.result.nodeKey,
       detail: this.describe(s.result),
     }));
+  }
+
+  private async published(companyId: string, key: string): Promise<CompiledWorkflow> {
+    const published = await this.registry.getPublished(companyId, key);
+    if (!published) throw new NotFoundException(`No published workflow "${key}".`);
+    return published.workflow;
   }
 
   private evalScenario(spec: ConditionSpec, day: number, scenario: SimulationScenario): boolean {
@@ -76,4 +88,16 @@ export class SimulationService {
     if (result.kind === 'TERMINAL') return `closed: ${String(result.reason)}`;
     return '';
   }
+}
+
+/** A draft compiled as publishing would; one that doesn't compile can't be previewed. */
+function compileDraft(graph: WorkflowGraphDef, key: string): CompiledWorkflow {
+  const def = typeof graph === 'object' && graph !== null ? { ...graph, key } : graph;
+  const compiled = compileWorkflow(def as WorkflowGraphDef);
+  if (compiled.ok) return compiled.workflow;
+  throw new UnprocessableEntityException({
+    code: 'WORKFLOW_INVALID',
+    message: `Cannot preview this draft: it has ${compiled.errors.length} problem(s)`,
+    details: compiled.errors,
+  });
 }
