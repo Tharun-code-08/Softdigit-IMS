@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 
 export type PurchaseOrderStatus = 'DRAFT' | 'CONFIRMED' | 'CANCELLED';
 export type PurchaseOrderLifecycleStatus = 'DRAFT' | 'CONFIRMED' | 'PARTIALLY_RECEIVED' | 'FULLY_RECEIVED' | 'CANCELLED';
@@ -263,7 +264,7 @@ export function useRequestPoCancel() {
   return useMutation({
     mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
       const res = await api.post(`/purchase-orders/${id}/cancel/request`, { reason });
-      return res.data.data ?? res.data;
+      return apiData(res);
     },
   });
 }
@@ -289,7 +290,7 @@ export function useSendPurchaseOrder() {
       const res = await api.post(
         `/purchase-orders/${id}/send${resend ? '?resend=true' : ''}`,
       );
-      return res.data.data ?? res.data;
+      return apiData(res);
     },
     onSuccess: (_data, { id }) => {
       qc.invalidateQueries({ queryKey: poKeys.lists() });

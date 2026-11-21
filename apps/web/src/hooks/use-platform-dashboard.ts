@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { isPlatformAdminUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
+import { apiData } from '@/lib/api-data';
 
 export type PlatformDashboard = {
   kpis: {
@@ -53,7 +54,7 @@ export type PlatformDashboard = {
 
 async function fetchPlatformDashboard(): Promise<PlatformDashboard> {
   const res = await api.get('/platform/subscriptions/dashboard');
-  return res.data?.data ?? res.data;
+  return apiData(res);
 }
 
 export function usePlatformDashboard() {

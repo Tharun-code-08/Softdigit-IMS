@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { apiData } from '@/lib/api-data';
 
 export type BackupArtifact = {
   id: string;
@@ -63,7 +64,7 @@ export function useBackupStatus(enabled = true) {
     queryKey: backupKeys.status(),
     queryFn: async () => {
       const res = await api.get('/backups/status');
-      return (res.data?.data ?? res.data) as BackupStatus;
+      return apiData(res) as BackupStatus;
     },
     enabled,
   });
@@ -74,7 +75,7 @@ export function useBackupArtifacts(enabled = true) {
     queryKey: backupKeys.artifacts(),
     queryFn: async () => {
       const res = await api.get('/backups/artifacts');
-      return (res.data?.data ?? res.data) as BackupArtifact[];
+      return apiData(res) as BackupArtifact[];
     },
     enabled,
   });
@@ -85,7 +86,7 @@ export function useUpdateBackupSchedule() {
   return useMutation({
     mutationFn: async (schedule: BackupSchedule) => {
       const res = await api.put('/backups/schedule', schedule);
-      return (res.data?.data ?? res.data) as BackupSchedule;
+      return apiData(res) as BackupSchedule;
     },
     onSuccess: () => {
       toast.success('Backup schedule saved.');
@@ -100,7 +101,7 @@ export function useCreateBackupJob() {
   return useMutation({
     mutationFn: async (provider: 'MANUAL' | 'GOOGLE_DRIVE' | 'EMAIL' = 'MANUAL') => {
       const res = await api.post('/backups/jobs', { provider });
-      return res.data?.data ?? res.data;
+      return apiData(res);
     },
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: backupKeys.all });
@@ -112,7 +113,7 @@ export function useConnectGoogleDrive() {
   return useMutation({
     mutationFn: async () => {
       const res = await api.get('/backups/google/connect');
-      const payload = res.data?.data ?? res.data;
+      const payload = apiData(res);
       if (payload?.url) window.location.href = payload.url as string;
       return payload;
     },
@@ -127,7 +128,7 @@ export function useDisconnectGoogleDrive() {
   return useMutation({
     mutationFn: async () => {
       const res = await api.delete('/backups/google/connect');
-      return res.data?.data ?? res.data;
+      return apiData(res);
     },
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: backupKeys.status() });
@@ -142,7 +143,7 @@ export function useUploadBackupFile() {
       const form = new FormData();
       form.append('file', file);
       const res = await api.post('/backups/artifacts/upload', form);
-      return res.data?.data ?? res.data;
+      return apiData(res);
     },
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: backupKeys.artifacts() });
@@ -154,7 +155,7 @@ export function useDryRunRestore() {
   return useMutation({
     mutationFn: async (artifactId: string) => {
       const res = await api.post('/backups/restore/dry-run', { artifactId });
-      return res.data?.data ?? res.data;
+      return apiData(res);
     },
   });
 }
@@ -164,7 +165,7 @@ export function useApplyRestore() {
   return useMutation({
     mutationFn: async (payload: { restoreJobId: string; confirmationToken: string }) => {
       const res = await api.post('/backups/restore/apply', payload);
-      return res.data?.data ?? res.data;
+      return apiData(res);
     },
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: backupKeys.all });
@@ -178,5 +179,5 @@ export function backupDownloadUrl(artifactId: string) {
 
 export async function fetchBackupJob(jobId: string): Promise<BackupJob> {
   const res = await api.get(`/backups/jobs/${jobId}`);
-  return (res.data?.data ?? res.data) as BackupJob;
+  return apiData(res) as BackupJob;
 }

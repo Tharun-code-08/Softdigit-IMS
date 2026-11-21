@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useUsers } from '@/hooks/use-users';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { apiData } from '@/lib/api-data';
 
 /**
  * Admin -> Audit log (B1.5): the statutory edit trail. Who changed what and when,
@@ -77,7 +78,7 @@ export function AuditLogPage() {
     queryKey: ['audit', filters, page],
     queryFn: async () => {
       const res = await api.get('/audit', { params: { ...auditParams(filters), page, limit: PAGE_SIZE, sortBy: 'createdAt', sortOrder: 'desc' } });
-      return (res.data?.data && Array.isArray(res.data.data) ? res.data : res.data?.data ?? res.data) as AuditPage;
+      return (res.data?.data && Array.isArray(res.data.data) ? res.data : apiData(res)) as AuditPage;
     },
     retry: false,
   });

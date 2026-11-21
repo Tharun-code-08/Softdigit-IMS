@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/table';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 
 type LinkToken = {
   token: string;
@@ -74,7 +75,7 @@ export function SettingsWhatsAppTab() {
     queryKey: ['whatsapp', 'devices'],
     queryFn: async () => {
       const res = await api.get('/agent-platform/whatsapp/link/devices');
-      return (res.data?.data ?? res.data) as LinkedDevice[];
+      return apiData(res) as LinkedDevice[];
     },
     // While a code is outstanding, poll so the table reflects the link the
     // moment the user texts LINK from their phone.
@@ -84,7 +85,7 @@ export function SettingsWhatsAppTab() {
   const generate = useMutation({
     mutationFn: async () => {
       const res = await api.post('/agent-platform/whatsapp/link/generate');
-      return (res.data?.data ?? res.data) as LinkToken;
+      return apiData(res) as LinkToken;
     },
     onSuccess: (data) => {
       setLinkToken(data);

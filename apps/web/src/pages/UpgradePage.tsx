@@ -18,10 +18,11 @@ import {
 } from '@/hooks/use-billing-invoices';
 import { formatInr } from '@/lib/format-money';
 import { planDisplayName, type SubscriptionSnapshot } from '@/lib/plans';
+import { apiData } from '@/lib/api-data';
 
 async function fetchSubscription(): Promise<SubscriptionSnapshot> {
   const res = await api.get('/billing/subscription');
-  return res.data?.data ?? res.data;
+  return apiData(res);
 }
 
 function lifecycleStageLabel(stage: string | null | undefined): string | null {

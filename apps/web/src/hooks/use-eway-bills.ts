@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 
 /** GST e-way bills backed by the `/eway-bills` API. */
 
@@ -157,7 +158,7 @@ export function useEwayBillStats() {
     queryKey: keys.stats(),
     queryFn: async () => {
       const res = await api.get('/eway-bills/stats/summary');
-      return (res.data.data ?? res.data) as EwayBillStats;
+      return apiData(res) as EwayBillStats;
     },
   });
 }
@@ -170,7 +171,7 @@ export function useDispatchFrom(shopId: string | undefined, enabled = true) {
     queryKey: [...keys.all, 'dispatch-from', shopId ?? 'mine'],
     queryFn: async () => {
       const res = await api.get('/eway-bills/dispatch-from', { params: shopId ? { shopId } : {} });
-      return (res.data?.data ?? res.data) as DispatchFrom;
+      return apiData(res) as DispatchFrom;
     },
     enabled,
     retry: false,

@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { api } from '@/api/client';
 import type { BillingInterval, PlanId } from '@/lib/plans';
+import { apiData } from '@/lib/api-data';
 
 declare global {
   interface Window {
@@ -82,7 +83,8 @@ export function useRazorpayCheckout() {
         } catch (err) {
           throw new Error(parseApiError(err, 'Could not start payment'), { cause: err });
         }
-        const data = orderRes.data?.data ?? orderRes.data;
+        const data = apiData(orderRes);
+        if (!data?.order_id) throw new Error('Could not start payment');
         const orderId = data.order_id as string;
         const amount = data.amount as number;
         const currency = data.currency as string;

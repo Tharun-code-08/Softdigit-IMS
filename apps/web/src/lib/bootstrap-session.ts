@@ -1,6 +1,7 @@
 import { api, applyAccessToken, isSessionRejected, refreshRequestOnce } from '@/api/client';
 import { initializeSessionFromAuthResponse } from '@/lib/session';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
+import { apiData } from '@/lib/api-data';
 
 /** Validate restored identity before rendering protected routes. */
 export async function bootstrapSession() {
@@ -14,7 +15,7 @@ export async function bootstrapSession() {
       // A valid bearer token needs no cookie rotation. The existing interceptor
       // refreshes an expired token once and retries /auth/me if necessary.
       const response = await api.get('/auth/me');
-      const user = (response.data?.data ?? response.data) as AuthUser;
+      const user = apiData(response) as AuthUser;
       const current = useAuthStore.getState();
       if (current.accessToken && current.user?.id === user.id) current.setUser(user);
     } else {
