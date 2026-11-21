@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 
 export type SubscriptionInvoiceRow = {
   id: string;
@@ -13,7 +14,7 @@ export type SubscriptionInvoiceRow = {
 
 async function fetchInvoices(): Promise<SubscriptionInvoiceRow[]> {
   const res = await api.get('/billing/invoices');
-  return res.data?.data ?? res.data ?? [];
+  return apiData(res) ?? [];
 }
 
 export function useSubscriptionInvoices() {

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 
 /**
  * Live notification feed backed by the `/notifications` API (per-user inbox).
@@ -55,7 +56,7 @@ export function useNotificationFeed(params?: { page?: number; limit?: number }) 
     queryFn: async (): Promise<NotificationFeed> => {
       const res = await api.get('/notifications', { params: { page, limit } });
       // The list endpoint returns the envelope at the top level.
-      const body = (res.data?.data ?? res.data) as NotificationFeed;
+      const body = apiData(res) as NotificationFeed;
       return {
         data: Array.isArray(body?.data) ? body.data : [],
         total: body?.total ?? 0,

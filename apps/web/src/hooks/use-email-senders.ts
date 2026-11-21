@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 
 export type EmailSenderStatus = 'PENDING' | 'VERIFIED' | 'FAILED';
 
@@ -51,7 +52,7 @@ export function useEmailSenders() {
     queryKey: keys.all,
     queryFn: async () => {
       const res = await api.get('/settings/email-notifications/senders');
-      return (res.data?.data ?? res.data) as EmailSendersResponse;
+      return apiData(res) as EmailSendersResponse;
     },
   });
 }
@@ -61,7 +62,7 @@ export function useCreateEmailSender() {
   return useMutation({
     mutationFn: async (payload: { displayName: string; email: string }) => {
       const res = await api.post('/settings/email-notifications/senders', payload);
-      return (res.data?.data ?? res.data) as EmailSenderRow;
+      return apiData(res) as EmailSenderRow;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
@@ -72,7 +73,7 @@ export function useUpdateEmailSender() {
   return useMutation({
     mutationFn: async (payload: { id: string; displayName?: string; isPrimary?: boolean }) => {
       const res = await api.patch(`/settings/email-notifications/senders/${payload.id}`, payload);
-      return (res.data?.data ?? res.data) as EmailSenderRow;
+      return apiData(res) as EmailSenderRow;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
@@ -95,7 +96,7 @@ export function useValidateEmailDomain() {
       const res = await api.post(
         `/settings/email-notifications/senders/domains/${encodeURIComponent(domain)}/validate`,
       );
-      return res.data?.data ?? res.data;
+      return apiData(res);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
@@ -107,7 +108,7 @@ export function useFetchDomainDkim() {
       const res = await api.get(
         `/settings/email-notifications/senders/domains/${encodeURIComponent(domain)}/dkim`,
       );
-      return res.data?.data ?? res.data;
+      return apiData(res);
     },
   });
 }
@@ -116,7 +117,7 @@ export function useSendSenderVerification() {
   return useMutation({
     mutationFn: async (senderId: string) => {
       const res = await api.post(`/settings/email-notifications/senders/${senderId}/send-verification`);
-      return res.data?.data ?? res.data;
+      return apiData(res);
     },
   });
 }
@@ -128,7 +129,7 @@ export function useVerifySenderOtp() {
       const res = await api.post(`/settings/email-notifications/senders/${payload.senderId}/verify-otp`, {
         otpCode: payload.otpCode,
       });
-      return (res.data?.data ?? res.data) as EmailSenderRow;
+      return apiData(res) as EmailSenderRow;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
@@ -148,7 +149,7 @@ export function useConfigureSenderSmtp() {
     mutationFn: async (payload: { senderId: string } & ConfigureSenderSmtpPayload) => {
       const { senderId, ...body } = payload;
       const res = await api.put(`/settings/email-notifications/senders/${senderId}/smtp`, body);
-      return (res.data?.data ?? res.data) as EmailSenderRow;
+      return apiData(res) as EmailSenderRow;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
@@ -160,7 +161,7 @@ export function useTestSenderSmtp() {
     mutationFn: async (payload: { senderId: string } & ConfigureSenderSmtpPayload) => {
       const { senderId, ...body } = payload;
       const res = await api.post(`/settings/email-notifications/senders/${senderId}/smtp/test`, body);
-      return res.data?.data ?? res.data;
+      return apiData(res);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });

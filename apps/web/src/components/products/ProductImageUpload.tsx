@@ -6,6 +6,7 @@ import { productKeys } from '@/hooks/use-products';
 import { uploadAssetUrl } from '@/lib/upload-url';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { apiData } from '@/lib/api-data';
 
 type Props = {
   productId: string;
@@ -33,7 +34,7 @@ export function ProductImageUpload({ productId, imageUrl, onChanged }: Props) {
       const res = await api.post(`/products/${productId}/image`, body, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
-      return (res.data?.data ?? res.data) as { imageUrl: string | null; thumbnailUrl: string | null };
+      return apiData(res) as { imageUrl: string | null; thumbnailUrl: string | null };
     },
     onSuccess: (data) => {
       setError(null);
@@ -52,7 +53,7 @@ export function ProductImageUpload({ productId, imageUrl, onChanged }: Props) {
   const remove = useMutation({
     mutationFn: async () => {
       const res = await api.delete(`/products/${productId}/image`);
-      return (res.data?.data ?? res.data) as { imageUrl: string | null; thumbnailUrl: string | null };
+      return apiData(res) as { imageUrl: string | null; thumbnailUrl: string | null };
     },
     onSuccess: (data) => {
       setPreview(null);

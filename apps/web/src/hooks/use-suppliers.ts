@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
+import { apiData } from '@/lib/api-data';
 
 export type Supplier = {
   customFields?: Record<string, unknown> | null;
@@ -67,7 +68,7 @@ function currentTenantKey() {
 }
 
 function normalizeSupplier(raw: unknown): Supplier {
-  const row = raw as Partial<Supplier> & { rating?: unknown; categories?: unknown };
+  const row = (raw ?? {}) as Partial<Supplier> & { rating?: unknown; categories?: unknown };
   return {
     id: String(row.id ?? ''),
     customFields: row.customFields ?? null,
@@ -115,7 +116,7 @@ export function useSupplier(id: string) {
     enabled: !!id,
     queryFn: async () => {
       const res = await api.get(`/suppliers/${id}`);
-      return normalizeSupplier(res.data?.data ?? res.data);
+      return normalizeSupplier(apiData(res));
     },
   });
 }

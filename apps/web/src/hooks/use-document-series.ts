@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
+import { apiData } from '@/lib/api-data';
 
 export type DocumentSeriesRestart = 'NONE' | 'MONTHLY' | 'YEARLY' | 'FISCAL_YEAR';
 
@@ -58,7 +59,7 @@ export function useDocumentSeries(shopId?: string | null) {
       const res = await api.get('/settings/document-series', {
         params: shopId ? { shopId } : undefined,
       });
-      return unwrapRows(res.data.data ?? res.data);
+      return unwrapRows(apiData(res));
     },
   });
 }
@@ -70,10 +71,10 @@ export function useUpdateDocumentSeries(shopId?: string | null) {
     mutationFn: async (rows: DocumentSeriesUpdateRow[]) => {
       if (shopId) {
         const res = await api.put(`/settings/document-series/shops/${shopId}`, { rows });
-        return unwrapRows(res.data.data ?? res.data);
+        return unwrapRows(apiData(res));
       }
       const res = await api.put('/settings/document-series', { rows });
-      return unwrapRows(res.data.data ?? res.data);
+      return unwrapRows(apiData(res));
     },
     onSuccess: (data) => {
       qc.setQueryData(documentSeriesKeys.list(tenant, shopId), data);
@@ -87,7 +88,7 @@ export function useDeleteDocumentSeriesOverride(shopId: string) {
   return useMutation({
     mutationFn: async (docType: string) => {
       const res = await api.delete(`/settings/document-series/shops/${shopId}/${docType}`);
-      return unwrapRows(res.data.data ?? res.data);
+      return unwrapRows(apiData(res));
     },
     onSuccess: (data) => {
       qc.setQueryData(documentSeriesKeys.list(tenant, shopId), data);

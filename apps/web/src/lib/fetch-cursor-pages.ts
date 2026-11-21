@@ -1,4 +1,5 @@
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 
 export type CursorPageMeta = {
   nextCursor?: string | null;
@@ -32,9 +33,9 @@ export async function fetchAllCursorPages<T>(
         ...(cursor ? { cursor } : {}),
       },
     });
-    const payload = (res.data?.data ?? res.data) as CursorListResponse<T> | T[];
-    const rows = Array.isArray(payload) ? payload : (payload.data ?? []);
-    const meta = Array.isArray(payload) ? (res.data?.meta as CursorPageMeta) : payload.meta;
+    const payload = apiData(res) as CursorListResponse<T> | T[];
+    const rows = Array.isArray(payload) ? payload : (payload?.data ?? []);
+    const meta = Array.isArray(payload) ? (res.data?.meta as CursorPageMeta) : payload?.meta;
 
     items.push(...rows);
     const next = meta?.nextCursor ?? null;

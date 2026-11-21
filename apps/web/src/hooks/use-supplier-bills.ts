@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 
 export type SupplierBillStatus = 'DRAFT' | 'ISSUED' | 'PARTIALLY_PAID' | 'PAID' | 'VOID';
 
@@ -148,7 +149,7 @@ export function useReceiptBillPreview(grId: string, payload: Pick<CreateSupplier
     queryKey: [...keys.all, 'preview', grId, payload],
     queryFn: async () => {
       const res = await api.post(`/supplier-bills/from-gr/${grId}/preview`, payload);
-      return (res.data?.data ?? res.data) as ReceiptBillPreview;
+      return apiData(res) as ReceiptBillPreview;
     },
     enabled: Boolean(grId),
     retry: false,
@@ -186,7 +187,7 @@ export function useSupplierBills(filters: SupplierBillFilters = {}, enabled = tr
       if (filters.take) params.set('take', String(filters.take));
       const qs = params.toString();
       const res = await api.get(`/supplier-bills${qs ? `?${qs}` : ''}`);
-      return extractRows(res.data?.data ?? res.data);
+      return extractRows(apiData(res));
     },
   });
 }
@@ -222,7 +223,7 @@ export function useBillAccounts() {
     queryFn: async () => {
       try {
         const res = await api.get('/accounting/accounts');
-        const rows = ((res.data?.data ?? res.data) ?? []) as (BillAccount & { accountType: string | null; isGroup: boolean; isActive: boolean; isFrozen: boolean })[];
+        const rows = ((apiData(res)) ?? []) as (BillAccount & { accountType: string | null; isGroup: boolean; isActive: boolean; isFrozen: boolean })[];
         return rows
           .filter((a) => !a.isGroup && a.isActive && !a.isFrozen && (a.rootType === 'EXPENSE' || a.rootType === 'ASSET') && !(a.accountType && NOT_FOR_BILL_LINES.has(a.accountType)))
           .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));

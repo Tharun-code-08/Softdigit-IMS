@@ -55,6 +55,25 @@ describe('Workflow publish (e2e)', () => {
     expect(ok.version).toBe(1);
   });
 
+  it('previews an unpublished draft without publishing it, and refuses a broken one', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const key = `e2e-preview-${Date.now()}`;
+
+    const steps = unwrap<Array<{ nodeKey: string; kind: string }>>(
+      (await api.post('/api/v1/workflow-engine/simulate').send({ workflowKey: key, graph: GRAPH }).expect(201)).body,
+    );
+    expect(steps.map((s) => s.nodeKey)).toEqual(['a', 't']);
+    // Nothing was saved: the key still has no versions.
+    expect(unwrap((await api.get(`/api/v1/workflow-engine/workflows/${key}/versions`).expect(200)).body)).toBeNull();
+
+    const broken = await api.post('/api/v1/workflow-engine/simulate').send({ workflowKey: key, graph: { ...GRAPH, edges: [] } });
+    expect(broken.status).toBe(422);
+    expect(JSON.stringify(broken.body)).toContain('WORKFLOW_INVALID');
+    expect(JSON.stringify(broken.body)).toContain('OUT_DEGREE');
+  });
+
   it("checks a tenant's own publish the way the platform's is checked", async () => {
     if (!E2E_DB_ENABLED) return;
     const ctx = await seedWorkflowMasterData(app);

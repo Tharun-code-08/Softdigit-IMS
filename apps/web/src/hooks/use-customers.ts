@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { fetchAllCursorPages } from '@/lib/fetch-cursor-pages';
+import { apiData } from '@/lib/api-data';
 
 export type Customer = {
   customFields?: Record<string, unknown> | null;
@@ -111,7 +112,7 @@ export function useCustomer(id: string, enabled = true) {
     queryKey: keys.detail(id),
     queryFn: async () => {
       const res = await api.get(`/customers/${id}`);
-      return (res.data.data ?? res.data) as Customer;
+      return apiData(res) as Customer;
     },
     enabled: enabled && !!id,
   });

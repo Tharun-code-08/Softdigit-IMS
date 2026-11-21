@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { AlertCircle, AlertTriangle, Clock, CheckCircle2, Wallet, Package, BarChart3, DollarSign, Lightbulb } from '@/components/ui/icons';
 import { api as apiClient } from './client';
+import { apiData } from '@/lib/api-data';
 
 export interface DeadStockItem {
   productId: string;
@@ -53,7 +54,7 @@ export const getDeadStockReport = async (filters: DeadStockFilters): Promise<Dea
   if (filters.limit) params.append('limit', String(filters.limit));
 
   const response = await apiClient.get(`/reports/dead-stock?${params.toString()}`);
-  return response.data?.data ?? response.data;
+  return apiData(response);
 };
 
 export const getSeverityIcon = (severity: 'CRITICAL' | 'HIGH' | 'MEDIUM') => {
@@ -145,7 +146,7 @@ export const getReorderIntelligence = async (filters: ReorderFilters): Promise<R
   if (filters.limit) params.append('limit', String(filters.limit));
 
   const response = await apiClient.get(`/reports/reorder-intelligence?${params.toString()}`);
-  return response.data?.data ?? response.data;
+  return apiData(response);
 };
 
 export const getUrgencyIcon = (urgency: 'HIGH' | 'MEDIUM' | 'LOW') => {
@@ -225,7 +226,7 @@ export const getCustomerAging = async (filters: CustomerAgingFilters): Promise<C
   if (filters.limit) params.append('limit', String(filters.limit));
 
   const response = await apiClient.get(`/reports/customer-aging?${params.toString()}`);
-  return response.data?.data ?? response.data;
+  return apiData(response);
 };
 
 export const getRiskIcon = (riskScore: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'GREEN') => {
@@ -311,7 +312,7 @@ export const getProductProfitability = async (filters: ProfitabilityFilters): Pr
   if (filters.limit) params.append('limit', String(filters.limit));
 
   const response = await apiClient.get(`/reports/product-profitability?${params.toString()}`);
-  return response.data?.data ?? response.data;
+  return apiData(response);
 };
 
 export const getProfitRankStars = (rank: number) => {
@@ -376,7 +377,7 @@ export const getActionCenter = async (filters: ActionCenterFilters): Promise<Act
   if (filters.shopId) params.append('shop_id', filters.shopId);
 
   const response = await apiClient.get(`/reports/action-center?${params.toString()}`);
-  return response.data?.data ?? response.data;
+  return apiData(response);
 };
 
 export const getPriorityIcon = (priority: 'CRITICAL' | 'HIGH' | 'MEDIUM') => {

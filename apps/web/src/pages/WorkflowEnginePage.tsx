@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { Activity, Bot, Brain, GitBranch, PlayCircle, ScrollText, ToggleLeft } from '@/components/ui/icons';
+import { Activity, Bot, Brain, GitBranch, ScrollText, ToggleLeft } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -9,7 +9,10 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { WorkflowCanvas } from '@/components/workflow/WorkflowCanvas';
+import { WorkflowDesigner } from '@/components/workflow/WorkflowDesigner';
+import { draftStorageKey, fromPublished } from '@/components/workflow/workflow-graph';
+import { useAuthStore } from '@/store/authStore';
+import { getApiErrorMessage } from '@/lib/api-error';
 import { AppLayout } from '@/components/AppLayout';
 import * as wf from '@/api/workflow-engine';
 
@@ -185,115 +188,94 @@ function AssistantTab() {
   );
 }
 
-const GRAPH_TEMPLATE = JSON.stringify(
-  {
-    key: 'invoice-dunning',
-    name: 'Custom dunning',
-    nodes: [
-      { key: 'entry', kind: 'ENTRY' },
-      { key: 'remind', kind: 'ACTION', action: { type: 'notify.customer', channel: 'AUTO', tone: 'reminder' } },
-      { key: 'wait', kind: 'WAIT', waitHours: 72 },
-      { key: 'gate', kind: 'CONDITION', condition: { type: 'invoice.paid' } },
-      { key: 'done', kind: 'TERMINAL', terminalReason: 'paid' },
-      { key: 'unresolved', kind: 'TERMINAL', terminalReason: 'unresolved' },
-    ],
-    edges: [
-      { from: 'entry', to: 'remind' },
-      { from: 'remind', to: 'wait' },
-      { from: 'wait', to: 'gate' },
-      { from: 'gate', to: 'done', when: true },
-      { from: 'gate', to: 'unresolved', when: false },
-    ],
-  },
-  null,
-  2,
-);
+const WORKFLOW_KEY = 'invoice-dunning';
 
+/**
+ * The payment-reminder plan: what it is for, the designer to change it, the
+ * versions published so far, and (folded away) the details developers need.
+ */
 function WorkflowTab() {
-  const published = useQuery({ queryKey: ['wf', 'graph'], queryFn: () => wf.getPublishedWorkflow('invoice-dunning') });
+  const queryClient = useQueryClient();
+  const companyId = useAuthStore((s) => s.user?.companyId);
+  const published = useQuery({ queryKey: ['wf', 'graph'], queryFn: () => wf.getPublishedWorkflow(WORKFLOW_KEY) });
   const catalog = useQuery({ queryKey: ['wf', 'catalog'], queryFn: wf.getWorkflowCatalog });
-  const versions = useQuery({ queryKey: ['wf', 'versions'], queryFn: () => wf.listWorkflowVersions('invoice-dunning') });
-  const sim = useMutation({ mutationFn: () => wf.simulate({ workflowKey: 'invoice-dunning' }) });
+  const versions = useQuery({ queryKey: ['wf', 'versions'], queryFn: () => wf.listWorkflowVersions(WORKFLOW_KEY) });
   const [debugEntity, setDebugEntity] = useState('');
   const debug = useQuery({ queryKey: ['wf', 'debug', debugEntity], queryFn: () => wf.debugWorkflow('invoice', debugEntity), enabled: false });
-  const [draft] = useState(GRAPH_TEMPLATE);
-  const nodes = Object.values(published.data?.workflow.nodes ?? {});
+  const live = useMemo(() => (published.data ? fromPublished(published.data) : null), [published.data]);
+  const ownVersions = versions.data?.versions ?? [];
+  const ownPlan = ownVersions.length > 0;
 
   return (
     <div className="space-y-6">
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle>invoice-dunning · v{published.data?.version ?? '—'}</CardTitle>
-          <Button size="sm" variant="outline" onClick={() => sim.mutate()}>
-            <PlayCircle className="w-4 h-4 mr-1" /> Simulate (never paid)
-          </Button>
+        <CardHeader className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <CardTitle>Payment reminders</CardTitle>
+            {published.data && <Badge variant="secondary">Live: version {published.data.version}{ownPlan ? '' : ' (standard plan)'}</Badge>}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            This plan decides what happens after you send an invoice: when the customer gets a reminder, how long to wait between reminders, and when your team steps in if it stays unpaid. A payment stops the reminders at the next check.
+          </p>
         </CardHeader>
         <CardContent>
-          <div className="grid md:grid-cols-2 gap-2">
-            {nodes.map((n) => (
-              <div key={n.key} className="border rounded p-2 text-sm flex justify-between">
-                <span><Badge variant="outline" className="mr-2">{n.kind}</Badge>{n.label ?? n.key}</span>
-                <span className="text-muted-foreground">
-                  {n.action?.tone ?? (n.waitHours ? `${n.waitHours}h` : n.escalateTo ?? n.terminalReason ?? '')}
-                </span>
-              </div>
-            ))}
-          </div>
+          {published.isLoading ? (
+            <div className="h-[440px] animate-pulse rounded-md bg-muted" aria-label="Loading the plan" />
+          ) : published.error ? (
+            <div className="space-y-2 text-sm">
+              <p className="text-destructive">{getApiErrorMessage(published.error, 'Could not load the reminder plan.')}</p>
+              <Button size="sm" variant="outline" onClick={() => published.refetch()}>Try again</Button>
+            </div>
+          ) : live && published.data ? (
+            <WorkflowDesigner
+              key={`${published.data.graphId}:${published.data.version}`}
+              live={live}
+              liveVersion={published.data.version}
+              nextVersion={versions.isSuccess ? (versions.data?.latestVersion ?? 0) + 1 : undefined}
+              catalog={catalog.data}
+              storageKey={draftStorageKey(companyId, WORKFLOW_KEY)}
+              onPublished={() => void queryClient.invalidateQueries({ queryKey: ['wf'] })}
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground">There is no reminder plan to change yet. Ask your administrator to set up the standard plan.</p>
+          )}
         </CardContent>
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>Design workflow (drag-and-drop)</CardTitle></CardHeader>
-        <CardContent>
-          <WorkflowCanvas initial={JSON.parse(draft) as wf.WorkflowGraphDef} />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader><CardTitle>Registered node contracts</CardTitle></CardHeader>
-        <CardContent className="grid md:grid-cols-3 gap-3 text-sm">
-          <div><div className="font-medium mb-1">Triggers</div>{(catalog.data?.triggers ?? []).map((t) => <div key={t.type} className="text-muted-foreground">{t.type} {t.executable ? '· active' : '· catalog only'}</div>)}</div>
-          <div><div className="font-medium mb-1">Actions</div>{(catalog.data?.actions ?? []).map((a) => <div key={a.type} className="text-muted-foreground">{a.type} {a.executable === false ? '· deferred' : ''}</div>)}</div>
-          <div><div className="font-medium mb-1">Conditions</div>{(catalog.data?.conditions ?? []).map((c) => <div key={c.type} className="text-muted-foreground">{c.type}</div>)}</div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader><CardTitle>Immutable versions</CardTitle></CardHeader>
+        <CardHeader><CardTitle>Published versions</CardTitle></CardHeader>
         <CardContent className="space-y-2">
-          {(versions.data?.versions ?? []).map((v) => <div key={v.id} className="flex justify-between border rounded p-2 text-sm"><span>v{v.version} · {v.status}</span><span className="text-muted-foreground">{v.publishedAt ? new Date(v.publishedAt).toLocaleString() : 'draft'}</span></div>)}
-          {versions.data?.versions.length === 0 && <div className="text-sm text-muted-foreground">No tenant-specific versions; the system default is active.</div>}
+          {ownVersions.map((v, i) => (
+            <div key={v.id} className="flex flex-wrap justify-between gap-2 rounded border p-2 text-sm">
+              <span className="flex items-center gap-2">Version {v.version}{i === 0 && <Badge variant="outline">Live</Badge>}</span>
+              <span className="text-muted-foreground">{v.publishedAt ? `Published ${new Date(v.publishedAt).toLocaleString()}` : 'Not published'}</span>
+            </div>
+          ))}
+          {versions.isSuccess && !ownPlan && (
+            <div className="text-sm text-muted-foreground">You haven&apos;t published a plan of your own yet, so the standard plan is in use. Your first change becomes your own version.</div>
+          )}
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader><CardTitle>Execution debugger (PII-safe)</CardTitle></CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex gap-2"><Input placeholder="Invoice/entity ID" value={debugEntity} onChange={(e) => setDebugEntity(e.target.value)} /><Button variant="outline" disabled={!debugEntity} onClick={() => debug.refetch()}>Trace run</Button></div>
-          {debug.data?.map((step) => <div key={step.id} className="border rounded p-2 text-sm"><div className="flex justify-between"><span><Badge variant="outline">{step.kind}</Badge> {step.nodeKey ?? 'workflow'}</span><span className="text-muted-foreground">{new Date(step.occurredAt).toLocaleString()}</span></div><div className="font-mono text-xs mt-1">{JSON.stringify(step.detail)}</div></div>)}
-          {debug.data?.length === 0 && <div className="text-sm text-muted-foreground">No execution steps found for this entity.</div>}
-        </CardContent>
-      </Card>
-
-      {sim.data && (
-        <Card>
-          <CardHeader><CardTitle>Simulated timeline (dry run — no messages sent)</CardTitle></CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader><TableRow><TableHead>Day</TableHead><TableHead>Step</TableHead><TableHead>Detail</TableHead></TableRow></TableHeader>
-              <TableBody>
-                {sim.data.filter((s) => s.kind !== 'WAIT').map((s, i) => (
-                  <TableRow key={i}>
-                    <TableCell>{s.day}</TableCell>
-                    <TableCell><Badge variant="outline">{s.kind}</Badge> {s.nodeKey}</TableCell>
-                    <TableCell className="text-muted-foreground">{s.detail}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      )}
+      <details className="group rounded-lg border">
+        <summary className="cursor-pointer select-none px-4 py-3 text-sm font-medium">Technical details (for developers)</summary>
+        <div className="space-y-6 border-t p-4">
+          <div>
+            <div className="mb-2 text-sm font-medium">Registered node contracts</div>
+            <div className="grid gap-3 text-sm md:grid-cols-3">
+              <div><div className="mb-1 font-medium">Triggers</div>{(catalog.data?.triggers ?? []).map((t) => <div key={t.type} className="text-muted-foreground">{t.type} {t.executable ? '· active' : '· catalog only'}</div>)}</div>
+              <div><div className="mb-1 font-medium">Actions</div>{(catalog.data?.actions ?? []).map((a) => <div key={a.type} className="text-muted-foreground">{a.type} {a.executable === false ? '· deferred' : ''}</div>)}</div>
+              <div><div className="mb-1 font-medium">Conditions</div>{(catalog.data?.conditions ?? []).map((c) => <div key={c.type} className="text-muted-foreground">{c.type}</div>)}</div>
+            </div>
+          </div>
+          <div className="space-y-3">
+            <div className="text-sm font-medium">Execution debugger (PII-safe)</div>
+            <div className="flex gap-2"><Input placeholder="Invoice/entity ID" value={debugEntity} onChange={(e) => setDebugEntity(e.target.value)} /><Button variant="outline" disabled={!debugEntity} onClick={() => debug.refetch()}>Trace run</Button></div>
+            {debug.data?.map((step) => <div key={step.id} className="rounded border p-2 text-sm"><div className="flex justify-between"><span><Badge variant="outline">{step.kind}</Badge> {step.nodeKey ?? 'workflow'}</span><span className="text-muted-foreground">{new Date(step.occurredAt).toLocaleString()}</span></div><div className="mt-1 font-mono text-xs">{JSON.stringify(step.detail)}</div></div>)}
+            {debug.data?.length === 0 && <div className="text-sm text-muted-foreground">No execution steps found for this entity.</div>}
+          </div>
+        </div>
+      </details>
     </div>
   );
 }
