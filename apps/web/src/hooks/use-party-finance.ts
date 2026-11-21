@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 
 /** A customer's or supplier's finance panel (apps plan S13): GET /finance/customers/:id or /finance/suppliers/:id. */
 
@@ -20,7 +21,7 @@ export type PartyFinance = {
   tdsSection: { id: string; code: string; name: string } | null;
 };
 
-const body = <T,>(res: { data: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const body = <T,>(res: { data: unknown }) => apiData<T>(res);
 
 export const partyFinanceKey = (kind: PartyKind, id: string) => ['finance', kind, id] as const;
 

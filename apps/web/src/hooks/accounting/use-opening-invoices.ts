@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
+import { apiData } from '@/lib/api-data';
 
 export type OpeningKind = 'INVOICE' | 'BILL';
 
@@ -48,7 +49,7 @@ export type OpeningDocument = {
   takenOn: string;
 };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 
 export function useOpeningDocuments(kind: OpeningKind) {
   const tenant = useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');

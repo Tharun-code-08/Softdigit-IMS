@@ -6,13 +6,14 @@ import { PageHeader } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { apiData } from '@/lib/api-data';
 
 /** Admin -> Background jobs (B1.5): the company's failed background work, and a retry. */
 
 export type JobFailureRow = { id: string; queue: string; queueLabel: string; jobName: string; jobId: string | null; errorName: string | null; errorMsg: string | null; attempts: number; failedAt: string };
 type JobHealth = { failures: JobFailureRow[]; lastWeek: { queue: string; queueLabel: string; failed: number }[]; limit: number };
 
-const body = <T,>(res: { data: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const body = <T,>(res: { data: unknown }) => apiData<T>(res);
 
 function when(iso: string) {
   const d = new Date(iso);

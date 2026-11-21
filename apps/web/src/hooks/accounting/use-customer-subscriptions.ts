@@ -4,6 +4,7 @@ import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import { formatAmount } from './use-journal-entries';
 import type { RecurringFrequency } from './use-recurring-journals';
+import { apiData } from '@/lib/api-data';
 
 /** Customer subscriptions (accounting roadmap 7.2): plans customers pay for every period, each period on one invoice. */
 export type CustomerSubscriptionStatus = 'ACTIVE' | 'PAUSED' | 'CANCELLED' | 'ENDED';
@@ -92,7 +93,7 @@ export type CustomerSubscriptionInput = {
 
 export type BillingRunSummary = { invoiced: number; total: string; failed: { subscriptionNumber: string; customer: string; period: string; reason: string }[]; more: number };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 const useTenant = () => useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
 const PLANS = '/accounting/billing-plans';
 const BASE = '/accounting/subscriptions';

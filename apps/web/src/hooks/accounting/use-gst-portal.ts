@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
+import { apiData } from '@/lib/api-data';
 
 export type EinvoiceStatus = 'PENDING' | 'GENERATED' | 'FAILED' | 'CANCELLED';
 export type EinvoiceDocumentType = 'INVOICE' | 'DEBIT_NOTE' | 'CREDIT_NOTE';
@@ -71,7 +72,7 @@ export type Einvoice = {
 export const canCancelIrn = (e: Pick<Einvoice, 'status' | 'ackDate'>, now = Date.now()) =>
   e.status === 'GENERATED' && Boolean(e.ackDate) && now - new Date(e.ackDate!).getTime() <= 24 * 60 * 60 * 1000;
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 
 function useTenant() {
   return useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');

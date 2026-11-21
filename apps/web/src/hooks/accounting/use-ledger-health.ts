@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys, type LedgerHealthRun } from './use-accounting-status';
+import { apiData } from '@/lib/api-data';
 
 /** The ledger health monitor (accounting roadmap 8.2a). */
 export type MissingVoucher = { documentType: string; documentId: string; number: string; date: string; amount: string };
@@ -15,7 +16,7 @@ export const DOCUMENT_LABEL: Record<string, string> = {
   GOODS_RECEIPT: 'Goods receipt',
 };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 const useTenant = () => useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
 
 /** Up to `take` runs, newest first. */

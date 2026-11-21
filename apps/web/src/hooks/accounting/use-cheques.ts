@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
+import { apiData } from '@/lib/api-data';
 
 export type ChequePoint = { x: number; y: number };
 /** Where each field goes, in millimetres from the cheque leaf's top-left corner. */
@@ -67,7 +68,7 @@ export type ChequeTemplateInput = Omit<ChequeTemplate, 'id' | 'bankAccount' | 'c
 
 export type PrintChequeInput = { source?: { type: 'SUPPLIER_PAYMENT' | 'PAYMENT_ENTRY'; id: string }; payee?: string; amount?: number; date?: string };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 const BASE = '/accounting/cheque-templates';
 
 function useTenant() {

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
+import { apiData } from '@/lib/api-data';
 
 export type Periodicity = 'MONTHLY' | 'QUARTERLY' | 'HALF_YEARLY' | 'YEARLY';
 export const PERIODICITY_LABELS: Record<Periodicity, string> = { YEARLY: 'Whole range', HALF_YEARLY: 'Half-yearly', QUARTERLY: 'Quarterly', MONTHLY: 'Monthly' };
@@ -46,7 +47,7 @@ export type CashFlow = {
 
 export type StatementFilters = { from: string; to: string; periodicity: Periodicity; shopId?: string };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 const blankToUndefined = (params: Record<string, string | undefined>) =>
   Object.fromEntries(Object.entries(params).map(([k, v]) => [k, v || undefined]));
 
