@@ -18,7 +18,7 @@ export type ComplianceSummary = {
 };
 type Amounts = { taxable: string; igst: string; cgst: string; sgst: string; cess: string };
 type Gstr1 = { period: { from: string; to: string }; summary: { section: string; documents: number; taxable: string; igst: string; cgst: string; sgst: string; cess: string }[] };
-type Gstr3b = { period: { from: string; to: string }; outward: { taxable: Amounts }; itc: { net: Amounts } };
+type Gstr3b = { period: { from: string; to: string }; outward: { taxable: Amounts; zeroRated?: Amounts }; itc: { net: Amounts } };
 
 const body = <T,>(res: { data: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
