@@ -25,6 +25,7 @@ import { signInDestination } from '@/lib/auth-navigation';
 import { onboardingPath } from '@/lib/onboarding-route';
 import { GoogleSignIn } from '@/components/auth/GoogleSignIn';
 import type { MfaChallenge } from '@/lib/google-onboarding';
+import { apiData } from '@/lib/api-data';
 
 type LoginPayload =
   | {
@@ -126,7 +127,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
 
     try {
       const res = await api.post('/auth/login', { email: email.trim(), password });
-      const payload = (res.data?.data ?? res.data) as LoginPayload;
+      const payload = apiData(res) as LoginPayload;
       if ('mfaRequired' in payload && payload.mfaRequired) {
         beginMfa(payload);
         return;

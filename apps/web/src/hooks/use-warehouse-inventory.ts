@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 
 export type WarehouseInventoryRow = {
   key: string;
@@ -22,7 +23,7 @@ export function useWarehouseInventory(shopId?: string) {
       const res = await api.get('/warehouse/inventory', {
         params: shopId ? { shop_id: shopId } : undefined,
       });
-      const payload = res.data?.data ?? res.data;
+      const payload = apiData(res);
       const rows = Array.isArray(payload) ? payload : (payload?.data ?? []);
       return rows as WarehouseInventoryRow[];
     },

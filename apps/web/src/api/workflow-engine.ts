@@ -1,4 +1,5 @@
 import { api as apiClient } from './client';
+import { apiData } from '@/lib/api-data';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 export interface DeliveryFunnel {
@@ -102,16 +103,8 @@ export interface WorkflowCatalog {
 }
 export interface WorkflowValidation { valid: boolean; errors: Array<{ code: string; message: string; nodeKey?: string }>; compiled: unknown }
 
-/**
- * The API wraps every body as { success, data, meta }. Read `data` from the
- * envelope even when it is null: falling back to the whole body, as `data ?? body`
- * did, handed callers the envelope for a null result (no workflow of the
- * company's own yet), and the Workflow tab crashed reading it.
- */
-const unwrap = <T>(res: { data?: unknown }): T => {
-  const body = res.data;
-  return (typeof body === 'object' && body !== null && 'success' in body && 'data' in body ? (body as { data: T }).data : body) as T;
-};
+/** A null result (no workflow of the company's own yet) reads as null; see apiData. */
+const unwrap = <T>(res: { data?: unknown }): T => apiData<T>(res);
 
 // ── Analytics (§12) ──────────────────────────────────────────────────────────
 export const getDeliveryFunnel = async () =>

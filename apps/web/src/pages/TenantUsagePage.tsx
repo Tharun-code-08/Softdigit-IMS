@@ -6,13 +6,14 @@ import { AppLayout } from '@/components/AppLayout';
 import { Card, CardContent } from '@/components/ui/card';
 import { UsageOperations } from '@/components/UsageOperations';
 import { UsageActivity } from '@/components/UsageActivity';
+import { apiData } from '@/lib/api-data';
 
 type Summary = { plan: string; truncated: boolean; policies: Record<string, { limit: number | null; mode: string; period: string }>; current?: { resource: string; committed: string; reserved: string; remaining: string | null; limit: number | null; warning: boolean; resetsAt: string | null }[]; budgets: { resource: string; periodStart: string; committed: string; reserved: string }[]; usage: { id: string; bucket: string; category: string; metric: string; quantity: string; events: number; durationMs: string }[] };
 export function TenantUsagePage() {
   const [days, setDays] = useState(30);
-  const query = useQuery({ queryKey: ['tenant-usage', days], queryFn: async () => { const response = await api.get('/tenant-usage', { params: { days } }); return (response.data?.data ?? response.data) as Summary; }, refetchInterval: 15000, retry: false });
+  const query = useQuery({ queryKey: ['tenant-usage', days], queryFn: async () => { const response = await api.get('/tenant-usage', { params: { days } }); return apiData(response) as Summary; }, refetchInterval: 15000, retry: false });
   const data = query.data;
-  const activity = <UsageActivity scopeKey="tenant" days={days} load={async (path, params) => { const response = await api.get(`/tenant-usage${path}`, { params }); return response.data?.data ?? response.data; }} />;
+  const activity = <UsageActivity scopeKey="tenant" days={days} load={async (path, params) => { const response = await api.get(`/tenant-usage${path}`, { params }); return apiData(response); }} />;
   const hourly = new Map<string, number>();
   for (const row of data?.usage ?? []) if (row.category === 'api' && row.metric === 'requests') hourly.set(row.bucket, (hourly.get(row.bucket) ?? 0) + Number(row.quantity));
   const trend = [...hourly].sort(([a], [b]) => a.localeCompare(b)).map(([hour, requests]) => ({ hour, requests }));

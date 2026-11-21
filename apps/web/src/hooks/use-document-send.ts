@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { DocumentPdfKind } from '@/lib/document-pdf';
+import { apiData } from '@/lib/api-data';
 
 const SEND_PATH_BY_KIND: Partial<Record<DocumentPdfKind, string>> = {
   'purchase-order': '/purchase-orders',
@@ -24,7 +25,7 @@ export function useSendDocumentEmail(kind: DocumentPdfKind) {
         throw new Error(`Send not supported for document kind: ${kind}`);
       }
       const res = await api.post(`${basePath}/${id}/send${resend ? '?resend=true' : ''}`);
-      return res.data.data ?? res.data;
+      return apiData(res);
     },
     onSuccess: (_data, { id }) => {
       qc.invalidateQueries({ queryKey: ['document-email-history', kind, id] });

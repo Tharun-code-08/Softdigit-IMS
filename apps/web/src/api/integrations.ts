@@ -1,4 +1,5 @@
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 
 /**
  * The Integration Hub API (#195): connections, vault secrets, syncs and the
@@ -178,7 +179,7 @@ export const integrationKeys = {
 /** A company bank account, as a settlement sync offers it for its clearing account. */
 export type SyncBankAccount = { id: string; bankName: string; accountNumber: string; isActive: boolean };
 
-const data = <T>(res: { data?: { data?: T } & T }) => (res.data?.data ?? res.data) as T;
+const data = <T>(res: { data?: { data?: T } & T }) => apiData(res) as T;
 const name = (n: string) => encodeURIComponent(n);
 
 export const integrationsApi = {

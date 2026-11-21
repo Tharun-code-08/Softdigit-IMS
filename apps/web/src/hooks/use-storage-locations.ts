@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
+import { apiData } from '@/lib/api-data';
 
 export type StorageLocation = {
   id: string;
@@ -44,7 +45,7 @@ export function useStorageLocations(shopId?: string) {
       const res = await api.get('/storage-locations', {
         params: shopId ? { shop_id: shopId } : undefined,
       });
-      return extractStorageLocationRows(res.data?.data ?? res.data);
+      return extractStorageLocationRows(apiData(res));
     },
   });
 }

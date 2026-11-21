@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { dashboardKeys } from '@/hooks/use-dashboard';
+import { apiData } from '@/lib/api-data';
 
 export type TaxPreference = 'TAXABLE' | 'NON_TAXABLE';
 
@@ -486,7 +487,7 @@ export function useProductDeletionImpact(id?: string) {
     queryKey: [...productKeys.detail(id ?? 'unknown'), 'deletion-impact'] as const,
     queryFn: async (): Promise<ProductDeletionImpact> => {
       const res = await api.get(`/products/${id}/deletion-impact`);
-      return (res.data?.data ?? res.data) as ProductDeletionImpact;
+      return apiData(res) as ProductDeletionImpact;
     },
     enabled: !!id,
     staleTime: 30_000,
@@ -562,7 +563,7 @@ export function useBulkProductImport() {
       validateOnly: boolean;
     }): Promise<BulkProductImportResult> => {
       const res = await api.post('/products/bulk-upsert', { rows, validateOnly });
-      return (res.data?.data ?? res.data) as BulkProductImportResult;
+      return apiData(res) as BulkProductImportResult;
     },
     onSuccess: async (result) => {
       if (!result.validateOnly) {
@@ -578,7 +579,7 @@ export function useBulkInventoryUpload() {
   return useMutation({
     mutationFn: async (rows: BulkInventoryRow[]): Promise<BulkInventoryResult> => {
       const res = await api.post('/products/bulk-inventory', { rows });
-      const data = (res.data?.data ?? res.data) as Partial<BulkInventoryResult>;
+      const data = apiData(res) as Partial<BulkInventoryResult>;
       return {
         updated: Number(data?.updated ?? 0),
         total: Number(data?.total ?? rows.length),

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
+import { apiData } from '@/lib/api-data';
 
 export type OnboardingStep = 'business' | 'configuration' | 'template' | 'data' | 'verification';
 export type TaskStatus = 'PENDING' | 'COMPLETED' | 'SKIPPED';
@@ -113,7 +114,7 @@ export type TemplatePreview = {
 
 export type VerificationCheck = { key: string; label: string; status: 'pass' | 'fail' | 'warn'; detail: string };
 
-const body = <T,>(res: { data: { data?: T } & T }) => (res.data?.data ?? res.data) as T;
+const body = <T,>(res: { data: { data?: T } & T }) => apiData(res) as T;
 const tenant = () => useAuthStore.getState().user?.companyId ?? 'anon';
 const keys = {
   state: () => ['onboarding', tenant(), 'state'] as const,

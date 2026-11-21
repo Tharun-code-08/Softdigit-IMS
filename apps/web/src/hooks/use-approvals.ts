@@ -1,6 +1,7 @@
 import { documentPath } from '@/lib/apps/document-links';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 
 /**
  * Pending Approvals feed backed by the `/approvals` API.
@@ -72,7 +73,7 @@ export function useApprovals(params?: { status?: ApprovalStatus; page?: number; 
     queryKey: keys.list(status, page, limit),
     queryFn: async (): Promise<ApprovalFeed> => {
       const res = await api.get('/approvals', { params: { status, page, limit } });
-      const body = (res.data?.data ?? res.data) as ApprovalFeed;
+      const body = apiData(res) as ApprovalFeed;
       return {
         data: Array.isArray(body?.data) ? body.data : [],
         total: body?.total ?? 0,

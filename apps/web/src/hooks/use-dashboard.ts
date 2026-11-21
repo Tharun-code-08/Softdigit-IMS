@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { EMPTY_DASHBOARD, type DashboardViewData } from '@/lib/dashboard-demo-data';
+import { apiData } from '@/lib/api-data';
 
 export type { DashboardViewData } from '@/lib/dashboard-demo-data';
 
@@ -76,7 +77,7 @@ export function useDashboard(shopId?: string) {
       const res = await api.get('/dashboard/summary', {
         params: shopId ? { shop_id: shopId } : undefined,
       });
-      const payload = res.data?.data ?? res.data;
+      const payload = apiData(res);
       return normalizeSummary(payload) ?? EMPTY_DASHBOARD;
     },
     staleTime: 15_000,
