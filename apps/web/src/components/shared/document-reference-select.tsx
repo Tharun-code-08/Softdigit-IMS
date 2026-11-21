@@ -45,9 +45,10 @@ export function DocumentReferenceSelect<T>({
       disabled={disabled}
     >
       <SelectTrigger id={id} aria-label={ariaLabel} aria-invalid={ariaInvalid || undefined}>
-        {/* The "none" sentinel is a real value, so Radix never shows the placeholder: show it ourselves. */}
+        {/* The "none" sentinel is a real value, so Radix never shows the placeholder: show it ourselves.
+            A chosen value missing from items (still loading, or filtered out) shows as before, not as "none". */}
         <SelectValue placeholder={placeholder}>
-          {selectedLabel ?? <span className="text-muted-foreground">{noneLabel ?? placeholder}</span>}
+          {selectedLabel ?? (value ? null : <span className="text-muted-foreground">{noneLabel ?? placeholder}</span>)}
         </SelectValue>
       </SelectTrigger>
       <SelectContent>

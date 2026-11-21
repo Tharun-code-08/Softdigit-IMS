@@ -56,7 +56,7 @@ describe('FinancialAnalysisPage', () => {
       to: '2026-11-16',
       columns: [
         { label: 'FY 2025-26', from: '2025-04-01', to: '2026-03-31' },
-        { label: 'FY 2026-27 (1 Apr 2026 – 16 Nov 2026)', from: '2026-04-01', to: '2026-11-16' },
+        { label: 'FY 2026-27 (2026-04-01 to 2026-11-16)', from: '2026-04-01', to: '2026-11-16' },
       ],
       ratios: [
         { key: 'CURRENT_RATIO', group: 'LIQUIDITY', label: 'Current ratio', unit: 'TIMES', formula: 'Current assets ÷ current liabilities', values: [{ value: '1.84' }, { value: '2.10' }] },
