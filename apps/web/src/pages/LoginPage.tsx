@@ -70,6 +70,13 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
   // Unknown until Google's config loads. Not configured on the server: sign-in goes straight to email and password.
   const [googleAvailable, setGoogleAvailable] = useState<boolean | null>(null);
   const googleUnavailable = googleAvailable === false;
+  // If Google's config is slow (or never answers), don't leave password users without a way in.
+  const [googleSlow, setGoogleSlow] = useState(false);
+  useEffect(() => {
+    if (googleAvailable !== null) return;
+    const timer = window.setTimeout(() => setGoogleSlow(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, [googleAvailable]);
   const signup = mode === 'signup';
   const params = new URLSearchParams(location.search);
   const preselect = {
@@ -178,7 +185,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
         <GoogleSignIn mode={mode} start={signup ? { purpose: 'signup', ...preselect } : { purpose: 'login' }} onMfa={beginMfa} destination={destination} onAvailability={(available) => { setGoogleAvailable(available); if (!available && !signup) setPasswordOpen(true); }} />
         {signup ? (
           <p className="text-center text-sm text-muted-foreground">Already have an account? <Link to="/login" className="font-medium text-primary hover:underline">Sign in</Link></p>
-        ) : googleAvailable === null && !passwordOpen ? null : !passwordOpen ? (
+        ) : googleAvailable === null && !googleSlow && !passwordOpen ? null : !passwordOpen ? (
           <>
             <button type="button" className="min-h-6 w-full text-center text-sm font-medium text-primary hover:underline" onClick={() => setPasswordOpen(true)}>Use email and password instead</button>
             <p className="text-center text-xs text-muted-foreground">New here? Your Google account gets you started. <Link to="/signup" className="underline">Create an account</Link></p>

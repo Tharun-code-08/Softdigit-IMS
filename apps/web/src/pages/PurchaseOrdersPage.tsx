@@ -91,6 +91,7 @@ import {
   useSendPurchaseOrder,
   poKeys,
   type PurchaseOrder,
+  type PurchaseOrderStatus,
 } from '@/hooks/use-purchase-orders';
 import { useProducts, type Product } from '@/hooks/use-products';
 import { useRfqs } from '@/hooks/use-rfqs';
@@ -390,6 +391,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
   // ---- list filters ----
   const [search, setSearch] = useState('');
   const [supplierSearch, setSupplierSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'' | PurchaseOrderStatus>('');
   const [lifecycleFilter, setLifecycleFilter] = useState<
     'ALL' | 'DRAFT' | 'CONFIRMED' | 'PARTIALLY_RECEIVED' | 'FULLY_RECEIVED' | 'CANCELLED'
   >('ALL');
@@ -419,6 +421,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     search: search || undefined,
     supplier: debouncedSupplier || undefined,
     lifecycle: lifecycleFilter === 'ALL' ? undefined : lifecycleFilter,
+    status: statusFilter || undefined,
     shopId: shopId || undefined,
   });
 
@@ -451,7 +454,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
 
   const filteredPoList = poList;
   const poFiltersActive = Boolean(
-    search.trim() || supplierSearch.trim() || lifecycleFilter !== 'ALL' || customFieldFilters.param,
+    search.trim() || supplierSearch.trim() || statusFilter || lifecycleFilter !== 'ALL' || customFieldFilters.param,
   );
 
 
@@ -2365,6 +2368,18 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             aria-label="Search by supplier"
             className="w-full sm:w-56"
           />
+
+          <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v === 'ALL' ? '' as typeof statusFilter : v as typeof statusFilter); setPage(1); }}>
+            <SelectTrigger className="w-full sm:w-44" aria-label="Status">
+              <SelectValue placeholder="All Statuses" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Statuses</SelectItem>
+              <SelectItem value="DRAFT">Draft</SelectItem>
+              <SelectItem value="CONFIRMED">Confirmed</SelectItem>
+              <SelectItem value="CANCELLED">Cancelled</SelectItem>
+            </SelectContent>
+          </Select>
 
           {!user?.shopId && (
             <Select

@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/shared/page-header';
 import { api } from '@/api/client';
 import { formatRegionalDate } from '@/lib/format-money';
+import { getRegionalFormat } from '@/lib/regional-format';
 import {
   Bar,
   BarChart,
@@ -65,7 +66,10 @@ const visibleColumns = (rows: Record<string, unknown>[]): string[] => {
 const cellLabel = (value: unknown, numeric: boolean): string => {
   if (value === null || value === undefined) return '';
   if (numeric) return currencyLabel(value);
-  if (typeof value === 'string' && ISO_DATE.test(value)) return formatRegionalDate(value);
+  if (typeof value === 'string' && ISO_DATE.test(value)) {
+    // A date-only value is a calendar day: format it in UTC so it can't shift a day west of UTC.
+    return value.length === 10 ? formatRegionalDate(value, { ...getRegionalFormat(), timeZone: 'UTC' }) : formatRegionalDate(value);
+  }
   return String(value);
 };
 
@@ -329,7 +333,7 @@ export function EnterpriseReportsPage() {
     {objectArrays.map((section) => {
       const columns = visibleColumns(section.rows);
       // Codes (HSN, product codes) look numeric but must not be grouped like amounts.
-      const numeric = new Set(columns.filter((key) => !/hsn|code|number|phone|gstin|pin/i.test(key) && numericColumn(section.rows, key)));
+      const numeric = new Set(columns.filter((key) => !/hsn|code|number|phone|gstin|pin|year|month|period|fy/i.test(key) && numericColumn(section.rows, key)));
       return (
       <Card key={section.name}>
         <CardHeader><CardTitle className="flex items-center gap-2"><BarChart3 className="h-5 w-5" aria-hidden="true" />{humanize(type)} — {humanize(section.name)}</CardTitle></CardHeader>

@@ -336,6 +336,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
                   type="button"
                   onClick={() => setProfileOpen((open) => !open)}
                   className="flex items-center gap-2 rounded-xl p-1.5 hover:bg-muted dark:hover:bg-slate-800"
+                  aria-label={user?.name ? `${user.name}, account menu` : 'Account menu'}
                   aria-expanded={profileOpen}
                 >
                   <div className="erp-avatar flex h-8 w-8 items-center justify-center rounded-full bg-accent text-sm text-primary">

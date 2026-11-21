@@ -92,7 +92,7 @@ export function AccountingWorkspacePage() {
       <PageHeader title="Accounting" description={data ? `Money owed to and by the company, as of ${formatDate(data.asOf)}` : 'Money owed to and by the company'} />
       {overview.isError ? <p role="alert" className="mb-4 text-sm text-destructive">{getApiErrorMessage(overview.error, 'Could not load the figures.')}</p> : null}
       {accountingOn && status && status.books !== 'ACTIVE' ? (
-        <Card className="mb-4 border-sky-300 bg-sky-50 dark:bg-sky-950/30" data-testid="books-not-active">
+        <Card className="mb-4 border-sky-300 bg-sky-50 dark:border-sky-500/30 dark:bg-sky-950/30" data-testid="books-not-active">
           <CardContent className="flex flex-wrap items-center gap-2 py-3 text-sm">
             <span>{status.books === 'NOT_SET_UP' ? 'The books are not set up yet, so there are no ledger figures.' : 'The books are being set up; ledger figures appear once they are active.'}</span>
             <Link to="/accounting/setup" className="inline-flex min-h-6 items-center font-medium text-primary underline-offset-4 hover:underline">Go to books setup</Link>
