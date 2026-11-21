@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
+import { apiData } from '@/lib/api-data';
 
 /** What closing a fiscal year would move to equity, what stops it now, and its closings so far (6.3). */
 export type YearClosing = {
@@ -27,7 +28,7 @@ export type YearClosing = {
   }[];
 };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 
 function useTenant() {
   return useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');

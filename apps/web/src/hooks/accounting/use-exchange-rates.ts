@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
+import { apiData } from '@/lib/api-data';
 
 export type Currency = { code: string; name: string; decimals: number };
 export type ExchangeRate = { id: string; currency: string; rateDate: string; rate: string; source: 'MANUAL' | 'IMPORT'; createdAt: string };
@@ -15,7 +16,7 @@ export type ExchangeRates = {
 };
 export type RateInput = { currency: string; rateDate: string; rate: number };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 
 function useTenant() {
   return useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');

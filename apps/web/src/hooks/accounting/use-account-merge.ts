@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
+import { apiData } from '@/lib/api-data';
 
 /** Account merge (accounting roadmap 8.2c). */
 export type MergeReferences = Record<
@@ -25,7 +26,7 @@ type AccountRef = { id: string; code: string; name: string };
 export type MergePreview = { source: AccountRef; target: AccountRef; mergeDate: string; balance: string; dimensions: number; references: MergeReferences; blockers: string[]; canMerge: boolean };
 export type MergeRecord = { id: string; source: { code: string; name: string }; target: { code: string; name: string }; mergeDate: string; moved: { balance: string; references: MergeReferences }; reason: string; at: string };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 const useTenant = () => useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
 
 export function useMergePreview(sourceAccountId: string | null, targetAccountId: string | null) {

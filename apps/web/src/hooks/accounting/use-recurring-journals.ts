@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import type { JournalEntryStatus, JournalEntryType, JournalLineInput, PartyType } from './use-journal-entries';
+import { apiData } from '@/lib/api-data';
 
 /** How often a recurring journal is made (accounting roadmap 6.6). */
 export type RecurringFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'HALF_YEARLY' | 'YEARLY';
@@ -74,7 +75,7 @@ export type RecurringJournalInput = {
 
 export type RecurringRunSummary = { made: number; posted: number; pendingApproval: number; drafts: number; failed: { name: string; date: string; reason: string }[] };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 const useTenant = () => useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
 const BASE = '/accounting/recurring-journals';
 

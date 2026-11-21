@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
+import { apiData } from '@/lib/api-data';
 
 type Money = string | number;
 
@@ -38,7 +39,7 @@ export type TdsCertificate = {
 
 export type TdsOverview = { sections: TdsSection[]; certificates: TdsCertificate[] };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 const tdsKey = (tenant: string) => [...accountingKeys.all, 'tds', tenant] as const;
 
 function useTenant() {

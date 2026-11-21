@@ -9,6 +9,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from './format-date';
+import { apiData } from '@/lib/api-data';
 
 /**
  * Accounting workspace (apps plan S6) at /accounting: money owed to and by the
@@ -25,7 +26,7 @@ export type FinanceOverview = {
   books: { cashAndBank: string; incomeMonthToDate: string; expenseMonthToDate: string; profitMonthToDate: string } | null;
 };
 
-const body = <T,>(res: { data: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const body = <T,>(res: { data: unknown }) => apiData<T>(res);
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 export const money = (v: string) => inr.format(Number(v));
 

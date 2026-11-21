@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
+import { apiData } from '@/lib/api-data';
 
 /** Invoice discounting (accounting roadmap 7.4): open invoices pledged to a financier for an advance, with recourse. */
 export type DiscountingStatus = 'DRAFT' | 'DISBURSED' | 'SETTLED' | 'CANCELLED';
@@ -69,7 +70,7 @@ export type InvoiceDiscountingInput = {
 };
 export type SettleInput = { settledDate: string; accountId: string; interest?: number; interestAccountId?: string };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 const useTenant = () => useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
 const BASE = '/accounting/invoice-discountings';
 

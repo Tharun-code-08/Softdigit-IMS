@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
+import { apiData } from '@/lib/api-data';
 
 export type StatementRun = { id: string; periodFrom: string; periodTo: string; sent: number; skipped: number; failed: number; createdAt: string };
 export type StatementRunDetail = StatementRun & {
@@ -54,7 +55,7 @@ export type LateFeeOutcome = {
   results: { invoiceId: string; invoiceNumber: string | null; status: 'CHARGED' | 'SKIPPED' | 'FAILED'; detail: string | null; debitNoteNumber?: string; fee?: string; total?: string }[];
 };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 const keys = {
   runs: (tenant: string) => [...accountingKeys.all, 'statement-runs', tenant] as const,
   run: (tenant: string, id: string) => [...accountingKeys.all, 'statement-runs', tenant, id] as const,

@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { apiData } from '@/lib/api-data';
 
 /** Admin -> Sessions and security (B1.2): who can sign in, with two-step status, and every live session. */
 
@@ -29,7 +30,7 @@ export type SessionPolicy = { idleTimeoutHours: number; maxSessionsPerUser: numb
 export type SoleOperator = { userId: string; name: string; journals: number; approvals: number } | null;
 type Overview = { users: SecurityUser[]; policy: SessionPolicy; soleOperator: SoleOperator };
 
-const body = <T,>(res: { data: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const body = <T,>(res: { data: unknown }) => apiData<T>(res);
 
 function when(iso: string | null): string {
   if (!iso) return 'Never';

@@ -6,6 +6,7 @@ import { useModuleUsable } from '@/hooks/use-module-config';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from '../accounting/format-date';
+import { apiData } from '@/lib/api-data';
 
 /**
  * Compliance home cards (apps plan S7): e-way bills in force or expiring, this
@@ -21,7 +22,7 @@ type Amounts = { taxable: string; igst: string; cgst: string; sgst: string; cess
 type Gstr1 = { period: { from: string; to: string }; summary: { section: string; documents: number; taxable: string; igst: string; cgst: string; sgst: string; cess: string }[] };
 type Gstr3b = { period: { from: string; to: string }; outward: { taxable: Amounts; zeroRated?: Amounts }; itc: { net: Amounts } };
 
-const body = <T,>(res: { data: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const body = <T,>(res: { data: unknown }) => apiData<T>(res);
 const headerLink = 'inline-flex min-h-6 items-center text-sm text-primary underline-offset-4 hover:underline';
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const money = (n: number) => inr.format(n);

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
+import { apiData } from '@/lib/api-data';
 
 export type AgingSide = 'RECEIVABLE' | 'PAYABLE';
 export type AgingBasis = 'DUE_DATE' | 'POSTING_DATE';
@@ -28,7 +29,7 @@ export type PartyLedger = {
   truncated: boolean;
 };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 const clean = (params: Record<string, string | boolean | undefined>) => Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '' && v !== undefined));
 
 function useTenant() {

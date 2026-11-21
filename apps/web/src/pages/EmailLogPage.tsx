@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { apiData } from '@/lib/api-data';
 
 /** Admin -> Email log (B1.5): document emails with their status and errors, notification mail, and a test send. */
 
@@ -45,7 +46,7 @@ const STATUS_VARIANT: Record<DocumentEmail['status'], 'success' | 'warning' | 'd
 };
 
 const selectClass = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm';
-const body = <T,>(res: { data: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const body = <T,>(res: { data: unknown }) => apiData<T>(res);
 
 function when(iso: string | null) {
   if (!iso) return '—';

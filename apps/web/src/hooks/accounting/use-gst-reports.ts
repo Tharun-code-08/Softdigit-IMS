@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
+import { apiData } from '@/lib/api-data';
 
 export type GstDocumentType = 'INVOICE' | 'DEBIT_NOTE' | 'CREDIT_NOTE' | 'BILL' | 'RETURN' | 'BILL_OF_ENTRY';
 
@@ -64,7 +65,7 @@ export type HsnSummary = {
 export type GstReportFilters = { from?: string; to?: string; registrationId?: string; shopId?: string };
 export type GstRegisterKind = 'sales' | 'purchases';
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+const unwrap = <T,>(res: { data?: unknown }) => apiData<T>(res);
 /** Only the filters that are set, so the server applies its defaults (this month to date) to the rest. */
 const params = (filters: object) => Object.fromEntries(Object.entries(filters).filter(([, v]) => Boolean(v)));
 const path = (kind: GstRegisterKind) => (kind === 'sales' ? 'sales-register' : 'purchase-register');
