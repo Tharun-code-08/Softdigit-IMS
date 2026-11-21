@@ -56,7 +56,7 @@ describe('FinancialAnalysisPage', () => {
       to: '2026-11-16',
       columns: [
         { label: 'FY 2025-26', from: '2025-04-01', to: '2026-03-31' },
-        { label: 'FY 2026-27 (2026-04-01 to 2026-11-16)', from: '2026-04-01', to: '2026-11-16' },
+        { label: 'FY 2026-27 (1 Apr 2026 – 16 Nov 2026)', from: '2026-04-01', to: '2026-11-16' },
       ],
       ratios: [
         { key: 'CURRENT_RATIO', group: 'LIQUIDITY', label: 'Current ratio', unit: 'TIMES', formula: 'Current assets ÷ current liabilities', values: [{ value: '1.84' }, { value: '2.10' }] },
@@ -109,7 +109,7 @@ describe('FinancialAnalysisPage', () => {
   it('shows the ratios for each fiscal year, by group, with the reason when one has no value', () => {
     render();
     const table = screen.getByTestId('ratios-table');
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Ratio', 'FY 2025-26', 'FY 2026-27 (2026-04-01 to 2026-11-16)']);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Ratio', 'FY 2025-26', 'FY 2026-27 (1 Apr 2026 – 16 Nov 2026)']);
     expect(table).toHaveTextContent('LiquidityCurrent ratioCurrent assets ÷ current liabilities1.842.10');
     expect(table).toHaveTextContent('Gross profit margin(Direct income − direct expenses) ÷ direct income38.50%40.00%');
     expect(table).toHaveTextContent('TurnoverInventory daysDays in the period ÷ inventory turnover61.20 days—No stock');

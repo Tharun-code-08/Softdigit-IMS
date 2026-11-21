@@ -97,8 +97,8 @@ export function ForgotPasswordPage() {
     }
   }
 
-  return <AuthLayout headline="A fresh start.\nA secure workspace." description="Get back to your business with the account recovery options already set up for your workspace.">
-    <div className="auth-form-heading"><span className="auth-eyebrow">ACCOUNT RECOVERY</span><h2>Forgot your password?</h2><p>We’ll help you get back into your workspace.</p></div>
+  return <AuthLayout headline={'A fresh start.\nA secure workspace.'} description="Get back to your business with the account recovery options already set up for your workspace.">
+    <div className="auth-form-heading"><span className="auth-eyebrow">ACCOUNT RECOVERY</span><h1>Forgot your password?</h1><p>We’ll help you get back into your workspace.</p></div>
     <Card className="auth-inner-card">
           <CardContent className="space-y-5">
             <div className="space-y-2">
@@ -117,35 +117,34 @@ export function ForgotPasswordPage() {
                 />
               </div>
               <p className="text-xs text-muted-foreground">
-                Enter the email address you use for your workspace.
+                Enter the email address you use for your workspace. We’ll email you a reset link, or a 6-digit code if you prefer to reset here.
               </p>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <Button
                 type="button"
-                variant="outline"
-                className="justify-start gap-2"
+                className="justify-center gap-2"
                 disabled={isRequesting || !email.trim()}
-                onClick={() => requestReset('otp')}
+                onClick={() => requestReset('magic_link')}
               >
-                <KeyRound className="h-4 w-4" />
-                {isRequesting && pendingMethod === 'otp' ? 'Sending code...' : 'Send code'}
+                <Link2 className="h-4 w-4" aria-hidden="true" />
+                {isRequesting && pendingMethod === 'magic_link' ? 'Sending link...' : 'Send reset link'}
               </Button>
               <Button
                 type="button"
                 variant="outline"
-                className="justify-start gap-2"
+                className="justify-center gap-2"
                 disabled={isRequesting || !email.trim()}
-                onClick={() => requestReset('magic_link')}
+                onClick={() => requestReset('otp')}
               >
-                <Link2 className="h-4 w-4" />
-                {isRequesting && pendingMethod === 'magic_link' ? 'Sending link...' : 'Send reset link'}
+                <KeyRound className="h-4 w-4" aria-hidden="true" />
+                {isRequesting && pendingMethod === 'otp' ? 'Sending code...' : 'Send code'}
               </Button>
             </div>
 
             {message ? (
-              <div className="rounded-md border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-300">
+              <div role="status" className="rounded-md border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-300">
                 {message}
               </div>
             ) : null}

@@ -2,6 +2,15 @@ import { useEffect, useState } from 'react';
 import { api } from '@/api/client';
 import { AppLayout } from '@/components/AppLayout';
 import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/shared/page-header';
+
+const fieldClass = 'h-9 rounded-md border border-input bg-background px-3 text-sm font-normal';
+const DOCUMENT_KINDS = [
+  { value: 'invoice', label: 'Invoice' },
+  { value: 'purchase-order', label: 'Purchase order' },
+  { value: 'goods-receipt', label: 'Goods receipt' },
+  { value: 'goods-issue', label: 'Goods issue' },
+];
 
 type Design = { header: string; footer: string; terms: string; density: 'comfortable' | 'compact' };
 type State = { draft: Design; active: number | null; versions: { version: number; createdAt: string }[] };
@@ -48,31 +57,33 @@ export function DocumentDesignerPage() {
     } catch { setMessage('Preview failed. Enter an accessible document ID of the selected type.'); }
     finally { setBusy(false); }
   };
-  return <AppLayout active="Settings"><section className="mx-auto max-w-3xl space-y-5 p-6">
-    <h1 className="text-2xl font-semibold">Document templates</h1>
-    <p>Personalize document text. GST details and document numbering remain controlled by the document.</p>
-    <label className="block">Document<select className="ml-3 rounded border bg-background p-2" value={kind} onChange={(e) => setKind(e.target.value)} disabled={busy}>
-      {['invoice', 'purchase-order', 'goods-receipt', 'goods-issue'].map((item) => <option key={item}>{item}</option>)}
-    </select></label>
-    <label className="block">Applies to<select className="ml-3 rounded border bg-background p-2" value={shopId} disabled={busy} onChange={(e) => setShopId(e.target.value)}>
-      <option value="">Whole organisation</option>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.shopName}</option>)}
-    </select></label>
-    <p role={state ? 'status' : 'alert'}>{message}</p>
+  return <AppLayout active="Settings"><section className="mx-auto max-w-3xl space-y-5">
+    <PageHeader title="Document templates" description="Personalize document text. GST details and document numbering remain controlled by the document." />
+    <div className="grid gap-3 sm:grid-cols-2">
+      <label className="grid gap-1 text-sm font-medium">Document<select className={fieldClass} value={kind} onChange={(e) => setKind(e.target.value)} disabled={busy}>
+        {DOCUMENT_KINDS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+      </select></label>
+      <label className="grid gap-1 text-sm font-medium">Applies to<select className={fieldClass} value={shopId} disabled={busy} onChange={(e) => setShopId(e.target.value)}>
+        <option value="">Whole organisation</option>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.shopName}</option>)}
+      </select></label>
+    </div>
+    <p role={state ? 'status' : 'alert'} className={`text-sm empty:sr-only ${state ? '' : 'text-destructive'}`}>{message}</p>
     {state ? <>
-      <p>Supported placeholders: {'{{companyName}}, {{documentNumber}}, {{documentDate}}'}. HTML is not accepted.</p>
-      {(['header', 'terms', 'footer'] as const).map((field) => <label className="block capitalize" key={field}>{field}
-        <textarea maxLength={2000} disabled={busy} className="mt-1 block w-full rounded border bg-background p-3" value={state.draft[field]} onChange={(e) => setState({ ...state, draft: { ...state.draft, [field]: e.target.value } })} />
+      <p className="text-sm text-muted-foreground">Supported placeholders: <code className="font-mono text-xs">{'{{companyName}}, {{documentNumber}}, {{documentDate}}'}</code>. HTML is not accepted.</p>
+      {(['header', 'terms', 'footer'] as const).map((field) => <label className="block text-sm font-medium capitalize" key={field}>{field}
+        <textarea maxLength={2000} rows={3} disabled={busy} className="mt-1 block w-full rounded-md border border-input bg-background p-3 text-sm font-normal normal-case" value={state.draft[field]} onChange={(e) => setState({ ...state, draft: { ...state.draft, [field]: e.target.value } })} />
       </label>)}
-      <label>Spacing<select className="ml-3 rounded border bg-background p-2" value={state.draft.density} onChange={(e) => setState({ ...state, draft: { ...state.draft, density: e.target.value as Design['density'] } })}>
+      <label className="grid gap-1 text-sm font-medium sm:w-60">Spacing<select className={fieldClass} value={state.draft.density} onChange={(e) => setState({ ...state, draft: { ...state.draft, density: e.target.value as Design['density'] } })}>
         <option value="comfortable">Comfortable</option><option value="compact">Compact</option>
       </select></label>
-      <div className="flex gap-3"><Button disabled={busy} onClick={() => void save('draft')}>Save draft</Button><Button disabled={busy} onClick={() => void save('publish')}>Publish saved draft</Button></div>
-      <div className="space-y-2 rounded border p-4"><h2 className="font-semibold">Test with an existing document</h2><p>Preview uses the current editor text and the document's real data. It does not publish or change the document's pinned template.</p>
-        <label>Document ID<input className="ml-3 rounded border bg-background p-2" value={documentId} onChange={(e) => setDocumentId(e.target.value)} /></label>
-        <Button disabled={busy || !documentId} onClick={() => void preview()}>Download preview</Button>
+      <div className="flex flex-wrap gap-3"><Button variant="outline" disabled={busy} onClick={() => void save('draft')}>Save draft</Button><Button disabled={busy} onClick={() => void save('publish')}>Publish saved draft</Button></div>
+      <div className="space-y-3 rounded-xl border bg-card p-4"><h2 className="text-base font-semibold">Test with an existing document</h2><p className="text-sm text-muted-foreground">Preview uses the current editor text and the document's real data. It does not publish or change the document's pinned template.</p>
+        <div className="flex flex-wrap items-end gap-2"><label className="grid min-w-0 flex-1 gap-1 text-sm font-medium">Document ID<input className={`${fieldClass} w-full font-mono`} value={documentId} onChange={(e) => setDocumentId(e.target.value)} /></label>
+        <Button variant="outline" disabled={busy || !documentId} onClick={() => void preview()}>Download preview</Button></div>
       </div>
       <h2 className="text-lg font-semibold">Published versions · Active: {state.active ?? 'Default'}</h2>
-      {state.versions.map((item) => <div className="flex items-center justify-between rounded border p-3" key={item.version}>v{item.version} · {new Date(item.createdAt).toLocaleString()}<Button variant="outline" disabled={busy || item.version === state.active} onClick={() => void save('rollback', item.version)}>Use this version</Button></div>)}
-    </> : !message && <p>Loading document templates…</p>}
+      {state.versions.map((item) => <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3 text-sm" key={item.version}>v{item.version} · {new Date(item.createdAt).toLocaleString()}<Button size="sm" variant="outline" disabled={busy || item.version === state.active} onClick={() => void save('rollback', item.version)}>Use this version</Button></div>)}
+      {!state.versions.length && <p className="text-sm text-muted-foreground">No published versions yet. New documents use the default template.</p>}
+    </> : !message && <p role="status" className="text-sm text-muted-foreground">Loading document templates…</p>}
   </section></AppLayout>;
 }

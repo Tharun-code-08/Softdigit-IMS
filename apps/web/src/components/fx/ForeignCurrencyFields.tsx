@@ -5,7 +5,7 @@ import { useModuleUsable } from '@/hooks/use-module-config';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 
-const selectClass = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm';
+const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';
 
 type Money = string | number;
 

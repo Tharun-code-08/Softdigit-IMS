@@ -50,9 +50,9 @@ describe('app shell navigation', () => {
     expect(screen.getByTestId('app-switcher')).toHaveAccessibleName('Accounting: switch app');
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });
     expect(within(nav).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Overview', 'Receivables', 'Payables']);
-    expect(within(nav).getByRole('button', { name: 'Customer bills' })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('link', { name: 'Customer bills' })).toHaveAttribute('aria-current', 'page');
     // Billing is in Accounting, not Inventory.
-    expect(within(nav).queryByRole('button', { name: 'Products' })).not.toBeInTheDocument();
+    expect(within(nav).queryByRole('link', { name: 'Products' })).not.toBeInTheDocument();
   });
 
   it('keeps a shared page in the app last shown in the tab, else the home app', () => {
@@ -68,7 +68,7 @@ describe('app shell navigation', () => {
   it('shows one icon per section when collapsed', () => {
     renderAt('/products', <Sidebar collapsed onCollapsedChange={vi.fn()} />);
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-    expect(within(nav).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Overview', 'Catalog', 'Stock', 'Selling', 'Parties', 'Reports']);
+    expect(within(nav).getAllByRole('link').map((b) => b.getAttribute('aria-label'))).toEqual(['Overview', 'Catalog', 'Stock', 'Selling', 'Parties', 'Reports']);
   });
 
   it('opens the launcher from the switcher, with one tile per app and the current one marked', () => {

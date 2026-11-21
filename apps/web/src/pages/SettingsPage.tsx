@@ -155,6 +155,9 @@ type InviteFormValues = z.infer<typeof inviteFormSchema>;
 
 // --- Profile Tab ---
 
+/** Read-only profile values: no fill and a dashed border, so they don't look like the editable Full name field. */
+const READ_ONLY_FIELD = 'cursor-default border-dashed bg-transparent text-muted-foreground shadow-none focus-visible:ring-0';
+
 function ProfileTab() {
   const nav = useNavigate();
   const user = useAuthStore((s) => s.user);
@@ -301,7 +304,7 @@ function ProfileTab() {
             <div>
               <div className="font-semibold">{user?.name}</div>
               <div className="text-sm text-muted-foreground">{user?.email}</div>
-              <label className="mt-2 inline-flex cursor-pointer items-center gap-1.5 text-xs text-primary hover:underline">
+              <label className="mt-1 inline-flex min-h-6 cursor-pointer items-center gap-1.5 py-1 text-xs text-primary hover:underline">
                 <input
                   type="file"
                   accept="image/*"
@@ -314,7 +317,7 @@ function ProfileTab() {
               </label>
                 <button
                 type="button"
-                  className="ml-3 mt-2 inline-flex items-center gap-1.5 text-xs text-primary hover:text-primary"
+                  className="ml-3 mt-1 inline-flex min-h-6 items-center gap-1.5 py-1 text-xs text-primary hover:underline"
                 onClick={() => setShowAnimalPicker((v) => !v)}
               >
                 {showAnimalPicker ? 'Hide styles' : 'Choose avatar style'}
@@ -341,7 +344,7 @@ function ProfileTab() {
                         }`}
                         title={`Use ${kind} avatar`}
                       >
-                        <span className={`flex h-8 w-8 items-center justify-center rounded-full bg-linear-to-br ${a.bgClass}`}>
+                        <span className={`flex h-8 w-8 items-center justify-center rounded-full bg-muted bg-linear-to-br ${a.bgClass}`}>
                           <span role="img" aria-label={`${kind} avatar`}>
                             {a.emoji}
                           </span>
@@ -372,23 +375,25 @@ function ProfileTab() {
               )}
             </div>
             <div className="space-y-2">
-              <Label>Email</Label>
-              <Input value={user?.email ?? ''} readOnly className="bg-muted" />
+              <Label htmlFor="profile-email">Email</Label>
+              <Input id="profile-email" value={user?.email ?? ''} readOnly className={READ_ONLY_FIELD} />
             </div>
             <div className="space-y-2">
-              <Label>Role</Label>
+              <Label htmlFor="profile-role">Role</Label>
               <Input
+                id="profile-role"
                 value={roleDisplayLabel(user?.role)}
                 readOnly
-                className="bg-muted capitalize"
+                className={`${READ_ONLY_FIELD} capitalize`}
               />
             </div>
             <div className="space-y-2">
-              <Label>Shop</Label>
+              <Label htmlFor="profile-shop">Shop</Label>
               <Input
+                id="profile-shop"
                 value={user?.shop?.shopName ?? 'No shop linked'}
                 readOnly
-                className="bg-muted"
+                className={READ_ONLY_FIELD}
               />
             </div>
             <Button
@@ -424,13 +429,14 @@ function ProfileTab() {
                 />
                 <button
                   type="button"
-                  className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                  className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                  aria-label={showCurrentPw ? 'Hide current password' : 'Show current password'}
                   onClick={() => setShowCurrentPw((v) => !v)}
                 >
                   {showCurrentPw ? (
-                    <EyeOff className="h-4 w-4" />
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
                   ) : (
-                    <Eye className="h-4 w-4" />
+                    <Eye className="h-4 w-4" aria-hidden="true" />
                   )}
                 </button>
               </div>
@@ -450,13 +456,14 @@ function ProfileTab() {
                 />
                 <button
                   type="button"
-                  className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                  className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                  aria-label={showNewPw ? 'Hide new password' : 'Show new password'}
                   onClick={() => setShowNewPw((v) => !v)}
                 >
                   {showNewPw ? (
-                    <EyeOff className="h-4 w-4" />
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
                   ) : (
-                    <Eye className="h-4 w-4" />
+                    <Eye className="h-4 w-4" aria-hidden="true" />
                   )}
                 </button>
               </div>
@@ -481,9 +488,8 @@ function ProfileTab() {
             </div>
             <Button
               type="submit"
-              variant="destructive"
               disabled={changePassword.isPending}
-              className="w-full"
+              className="w-full sm:w-auto"
             >
               {changePassword.isPending ? 'Changing...' : 'Change Password'}
             </Button>
@@ -881,17 +887,19 @@ function UsersTab() {
                       variant="ghost"
                       size="icon"
                       className="h-8 w-8"
+                      aria-label={`Edit ${u.name}`}
                       onClick={() => openEdit(u)}
                     >
-                      <Pencil className="h-3.5 w-3.5" />
+                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                     </Button>
                     <Button
                       variant="ghost"
                       size="icon"
                       className="h-8 w-8 text-destructive hover:text-destructive"
+                      aria-label={`Delete ${u.name}`}
                       onClick={() => setDeleteConfirm(u)}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </Button>
                   </div>
                 </TableCell>
@@ -1281,7 +1289,7 @@ function BrandingTab() {
         <CardContent className="space-y-6">
           {/* Logo Upload */}
           <div className="space-y-2">
-            <Label className="text-base font-semibold">Logo</Label>
+            <Label htmlFor="company-logo" className="text-base font-semibold">Logo</Label>
             <div className="flex items-end gap-4">
               <div className="flex h-20 w-20 items-center justify-center rounded-lg border-2 border-border bg-muted">
                 {companyLogoPreview || companyBranding.data?.profile?.logoUrl ? (
@@ -1296,6 +1304,7 @@ function BrandingTab() {
               </div>
               <div className="flex-1 space-y-2">
                 <Input
+                  id="company-logo"
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
                   onChange={(e) => setCompanyLogoFile(e.target.files?.[0] ?? null)}
@@ -1397,6 +1406,7 @@ function BrandingTab() {
                   />
                   <Input
                     type="text"
+                    aria-label="Primary color hex value"
                     value={companyForm.primaryColor}
                     onChange={(e) => setCompanyForm((p) => ({ ...p, primaryColor: e.target.value }))}
                     className="flex-1"
@@ -1415,6 +1425,7 @@ function BrandingTab() {
                   />
                   <Input
                     type="text"
+                    aria-label="Secondary color hex value"
                     value={companyForm.secondaryColor}
                     onChange={(e) => setCompanyForm((p) => ({ ...p, secondaryColor: e.target.value }))}
                     className="flex-1"
@@ -1433,6 +1444,7 @@ function BrandingTab() {
                   />
                   <Input
                     type="text"
+                    aria-label="Accent color hex value"
                     value={companyForm.accentColor}
                     onChange={(e) => setCompanyForm((p) => ({ ...p, accentColor: e.target.value }))}
                     className="flex-1"
@@ -1560,10 +1572,10 @@ function CategoriesTab() {
       <Card>
         <CardHeader><CardTitle className="text-base">Add Product Category</CardTitle></CardHeader>
         <CardContent className="grid gap-3 md:grid-cols-4">
-          <Input placeholder="Category name" value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} />
-          <Input placeholder="Code" value={form.code} onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))} />
-          <Input placeholder="SKU Prefix" value={form.skuPrefix} onChange={(e) => setForm((p) => ({ ...p, skuPrefix: e.target.value }))} />
-          <Input placeholder="Description" value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} />
+          <div className="space-y-1"><Label htmlFor="category-name">Category name</Label><Input id="category-name" value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} /></div>
+          <div className="space-y-1"><Label htmlFor="category-code">Code</Label><Input id="category-code" value={form.code} onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))} /></div>
+          <div className="space-y-1"><Label htmlFor="category-sku-prefix">SKU prefix</Label><Input id="category-sku-prefix" value={form.skuPrefix} onChange={(e) => setForm((p) => ({ ...p, skuPrefix: e.target.value }))} /></div>
+          <div className="space-y-1"><Label htmlFor="category-description">Description</Label><Input id="category-description" value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} /></div>
           <div className="md:col-span-4">
             <Button size="sm" onClick={onAdd}><Plus className="h-4 w-4 mr-1" />Add Category</Button>
           </div>
@@ -1583,8 +1595,8 @@ function CategoriesTab() {
                   <TableCell>{c.skuPrefix}</TableCell>
                   <TableCell>{c.description ?? '-'}</TableCell>
                   <TableCell className="text-right">
-                    <Button variant="ghost" size="icon" onClick={() => onDelete(c.code)}>
-                      <Trash2 className="h-4 w-4 text-destructive" />
+                    <Button variant="ghost" size="icon" aria-label={`Delete category ${c.name}`} onClick={() => onDelete(c.code)}>
+                      <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -1635,9 +1647,13 @@ export function SettingsPage() {
               title="Settings"
               description="Your profile, organisation, locations and workspace preferences."
             />
-            {isAdmin && <Link className="text-sm underline" to="/settings/usage">Organisation usage and quotas</Link>}
-            {isAdmin && <Link className="ml-4 text-sm underline" to="/settings/dashboard-builder">Dashboard builder</Link>}
-            {isAdmin && <Link className="ml-4 text-sm underline" to="/settings/document-templates">Document templates</Link>}
+            {isAdmin && (
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                <Link className="inline-flex min-h-6 items-center underline underline-offset-4" to="/settings/usage">Organisation usage and quotas</Link>
+                <Link className="inline-flex min-h-6 items-center underline underline-offset-4" to="/settings/dashboard-builder">Dashboard builder</Link>
+                <Link className="inline-flex min-h-6 items-center underline underline-offset-4" to="/settings/document-templates">Document templates</Link>
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -1653,7 +1669,7 @@ export function SettingsPage() {
           }}
           className="space-y-4"
         >
-          <TabsList className="h-auto w-full flex-wrap gap-1.5 rounded-2xl border border-border bg-card p-2">
+          <TabsList className="h-auto w-full justify-start gap-1.5 flex-wrap rounded-2xl border border-border bg-card p-2">
             {(isAdmin || user?.permissions?.includes('company:read')) && <TabsTrigger value="organisation" className="gap-1.5"><Building2 className="h-3.5 w-3.5" />Organisation</TabsTrigger>}
             {(isAdmin || user?.permissions?.includes('shop:read')) && <TabsTrigger value="locations" className="gap-1.5"><MapPin className="h-3.5 w-3.5" />Locations</TabsTrigger>}
             <TabsTrigger value="profile" className="gap-1.5">

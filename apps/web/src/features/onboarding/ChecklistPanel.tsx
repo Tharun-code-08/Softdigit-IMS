@@ -69,20 +69,20 @@ export function ChecklistPanel({ tasks, canManage }: { tasks: OnboardingTask[]; 
                   {blocked && <p className="text-xs text-muted-foreground">Waiting on: {task.blockedBy.map(label).join(', ')}</p>}
                 </div>
               </div>
-              <div className="flex shrink-0 flex-wrap gap-2 sm:justify-end">
+              <div className="flex shrink-0 flex-wrap gap-2 pl-8 sm:justify-end sm:pl-0">
                 {canManage && task.skippable && !done && !skipped && (
-                  <Button variant="ghost" size="sm" onClick={() => setSkipping(task)}>
+                  <Button variant="ghost" size="sm" onClick={() => setSkipping(task)} aria-label={`Skip ${task.label}`}>
                     Skip
                   </Button>
                 )}
                 {canManage && skipped && (
-                  <Button variant="ghost" size="sm" disabled={unskip.isPending} onClick={() => unskip.mutate(task.key)}>
+                  <Button variant="ghost" size="sm" disabled={unskip.isPending} onClick={() => unskip.mutate(task.key)} aria-label={`Undo skip: ${task.label}`}>
                     Undo skip
                   </Button>
                 )}
                 {task.key !== 'complete_onboarding' && (
                   <Button asChild variant={done ? 'outline' : 'default'} size="sm">
-                    <Link to={task.path}>
+                    <Link to={task.path} aria-label={`${done ? 'Review' : 'Open'} ${task.label}`}>
                       {done ? 'Review' : 'Open'} <ArrowRight />
                     </Link>
                   </Button>
@@ -101,7 +101,8 @@ export function ChecklistPanel({ tasks, canManage }: { tasks: OnboardingTask[]; 
           </DialogHeader>
           <div className="space-y-2">
             <Label htmlFor="skip-reason">Reason</Label>
-            <Textarea id="skip-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: we will enter suppliers by hand" maxLength={300} />
+            <Textarea id="skip-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: we will enter suppliers by hand" maxLength={300} aria-describedby="skip-reason-hint" />
+            <p id="skip-reason-hint" className="text-xs text-muted-foreground">At least 3 characters.</p>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setSkipping(null)}>

@@ -78,7 +78,7 @@ export function SecuritySetupPage() {
     <AuthLayout headline={'Your business.\nProtected.'} description="Owner and administrator accounts can change everything in the workspace, so they sign in with a second step.">
       <div className="auth-form-heading">
         <span className="auth-eyebrow">ONE-TIME SETUP</span>
-        <h2>Set up two-step verification</h2>
+        <h1>Set up two-step verification</h1>
         <p>Owners and administrators sign in with an authenticator app as well as Google or a password. This takes about a minute.</p>
       </div>
       {error && <div role="alert" className="my-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">{error}</div>}
@@ -108,10 +108,10 @@ export function SecuritySetupPage() {
             <Input id="authenticator-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} />
           </div>
           <Button className="w-full" type="submit" disabled={busy || code.length !== 6}>Turn on two-step verification</Button>
-          <button type="button" className="text-sm underline" disabled={busy} onClick={() => void start()}>Start again with a new code</button>
+          <button type="button" className="min-h-6 text-sm underline" disabled={busy} onClick={() => void start()}>Start again with a new code</button>
         </form>
       )}
-      <button type="button" className="mt-5 text-xs text-muted-foreground underline" onClick={() => void signOut()}>Sign out</button>
+      <button type="button" className="mt-5 min-h-6 text-xs text-muted-foreground underline" onClick={() => void signOut()}>Sign out</button>
     </AuthLayout>
   );
 }

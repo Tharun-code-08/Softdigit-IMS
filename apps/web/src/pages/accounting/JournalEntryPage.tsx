@@ -160,7 +160,7 @@ function JournalEntryForm({ entry, accounts }: { entry?: JournalEntry; accounts:
         </p>
       ) : null}
 
-      <fieldset disabled={!canPost || busy} className="space-y-5">
+      <fieldset disabled={!canPost || busy} className="min-w-0 space-y-5">
         <div className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-4">
           <label className="space-y-1 text-sm">
             <span className="text-xs font-medium text-muted-foreground">Type</span>

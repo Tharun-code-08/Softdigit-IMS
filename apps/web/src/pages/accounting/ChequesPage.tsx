@@ -28,6 +28,8 @@ import { useAuthStore } from '@/store/authStore';
 import { day, masked, money } from './banking-format';
 import { selectClass } from './StatementTable';
 
+/** A form field: full width on a phone, its own width from sm up. */
+const field = 'w-full space-y-1 text-sm sm:w-auto';
 const caption = 'block text-xs font-medium text-muted-foreground';
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const th = 'py-2 pr-3 font-medium';
@@ -241,11 +243,11 @@ function TemplateForm({ template, onDone }: { template: ChequeTemplate | null; o
           <Input aria-label="Layout signatory" className="w-56" maxLength={100} value={draft.signatoryText ?? ''} onChange={(e) => set('signatoryText', e.target.value)} placeholder="For Welsolved Retail Pvt Ltd" />
         </label>
         <label className="inline-flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={draft.acPayee} onChange={(e) => set('acPayee', e.target.checked)} />
+          <input type="checkbox" className="h-4 w-4 accent-primary" checked={draft.acPayee} onChange={(e) => set('acPayee', e.target.checked)} />
           Cross it A/C payee
         </label>
         <label className="inline-flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={draft.printAccountNumber} onChange={(e) => set('printAccountNumber', e.target.checked)} />
+          <input type="checkbox" className="h-4 w-4 accent-primary" checked={draft.printAccountNumber} onChange={(e) => set('printAccountNumber', e.target.checked)} />
           Print the account number
         </label>
       </div>
@@ -343,9 +345,9 @@ function PrintCheque({ templates }: { templates: ChequeTemplate[] }) {
         Print a cheque
       </h2>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="space-y-1 text-sm">
+        <label className={field}>
           <span className={caption}>Layout</span>
-          <select aria-label="Cheque layout" className={cn(selectClass, 'w-56')} value={template?.id ?? ''} onChange={(e) => setTemplateId(e.target.value)}>
+          <select aria-label="Cheque layout" className={cn(selectClass, 'sm:w-56')} value={template?.id ?? ''} onChange={(e) => setTemplateId(e.target.value)}>
             {templates.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
@@ -353,18 +355,18 @@ function PrintCheque({ templates }: { templates: ChequeTemplate[] }) {
             ))}
           </select>
         </label>
-        <label className="space-y-1 text-sm">
+        <label className={field}>
           <span className={caption}>For</span>
-          <select aria-label="Cheque for" className={cn(selectClass, 'w-56')} value={source} onChange={(e) => setSource(e.target.value as Source)}>
+          <select aria-label="Cheque for" className={cn(selectClass, 'sm:w-56')} value={source} onChange={(e) => setSource(e.target.value as Source)}>
             <option value="PAYMENT_ENTRY">A payment entry</option>
             <option value="SUPPLIER_PAYMENT">A supplier payment</option>
             <option value="OTHER">Someone else</option>
           </select>
         </label>
         {source === 'PAYMENT_ENTRY' ? (
-          <label className="space-y-1 text-sm">
+          <label className={field}>
             <span className={caption}>Payment entry</span>
-            <select aria-label="Payment entry" className={cn(selectClass, 'w-96')} value={entryId} onChange={(e) => setEntryId(e.target.value)}>
+            <select aria-label="Payment entry" className={cn(selectClass, 'sm:w-96')} value={entryId} onChange={(e) => setEntryId(e.target.value)}>
               <option value="">Choose a payment…</option>
               {entries.map((e) => (
                 <option key={e.id} value={e.id}>
@@ -375,9 +377,9 @@ function PrintCheque({ templates }: { templates: ChequeTemplate[] }) {
           </label>
         ) : null}
         {source === 'SUPPLIER_PAYMENT' ? (
-          <label className="space-y-1 text-sm">
+          <label className={field}>
             <span className={caption}>Supplier payment</span>
-            <select aria-label="Supplier payment" className={cn(selectClass, 'w-96')} value={paymentId} onChange={(e) => setPaymentId(e.target.value)}>
+            <select aria-label="Supplier payment" className={cn(selectClass, 'sm:w-96')} value={paymentId} onChange={(e) => setPaymentId(e.target.value)}>
               <option value="">Choose a payment…</option>
               {payments.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -389,18 +391,18 @@ function PrintCheque({ templates }: { templates: ChequeTemplate[] }) {
           </label>
         ) : null}
         {source === 'OTHER' ? (
-          <label className="space-y-1 text-sm">
+          <label className={field}>
             <span className={caption}>Amount</span>
-            <Input aria-label="Cheque amount" type="number" min={0} step="0.01" className="w-36" value={form.amount} onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))} />
+            <Input aria-label="Cheque amount" type="number" min={0} step="0.01" className="w-full sm:w-36" value={form.amount} onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))} />
           </label>
         ) : null}
-        <label className="space-y-1 text-sm">
+        <label className={field}>
           <span className={caption}>{source === 'OTHER' ? 'Payee' : 'Payee (optional, to change the name)'}</span>
-          <Input aria-label="Cheque payee" className="w-64" maxLength={150} value={form.payee} onChange={(e) => setForm((f) => ({ ...f, payee: e.target.value }))} />
+          <Input aria-label="Cheque payee" className="w-full sm:w-64" maxLength={150} value={form.payee} onChange={(e) => setForm((f) => ({ ...f, payee: e.target.value }))} />
         </label>
-        <label className="space-y-1 text-sm">
+        <label className={field}>
           <span className={caption}>{source === 'OTHER' ? 'Date' : 'Date (optional, for a post-dated cheque)'}</span>
-          <Input aria-label="Cheque date" type="date" className="w-44" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} />
+          <Input aria-label="Cheque date" type="date" className="w-full sm:w-44" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} />
         </label>
         <Button onClick={onPrint} disabled={!ready || printing}>
           {printing ? 'Printing…' : 'Print cheque'}

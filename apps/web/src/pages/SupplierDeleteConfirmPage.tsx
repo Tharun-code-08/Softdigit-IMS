@@ -18,7 +18,7 @@ export function SupplierDeleteConfirmPage() {
     token ? 'confirm' : 'error',
   );
   const [result, setResult] = useState<ConfirmResult | null>(null);
-  const [error, setError] = useState(token ? '' : 'Missing confirmation token.');
+  const [error, setError] = useState(token ? '' : 'This confirmation link is incomplete. Open the link from the email again, or ask for a new one.');
 
   // Deletion runs only on an explicit click: mail scanners and link previews
   // that open the page must not delete the supplier.
@@ -65,7 +65,7 @@ export function SupplierDeleteConfirmPage() {
           {state === 'loading' && (
             <>
               <div className="mx-auto mb-4 h-10 w-10 animate-pulse rounded-full bg-slate-200 dark:bg-slate-800" />
-              <p className="text-muted-foreground">Confirming deletion…</p>
+              <p role="status" className="text-muted-foreground">Confirming deletion…</p>
             </>
           )}
 
@@ -90,7 +90,7 @@ export function SupplierDeleteConfirmPage() {
             <>
               <XCircle className="mx-auto mb-4 h-14 w-14 text-destructive" />
               <h1 className="text-xl font-semibold text-foreground">Confirmation failed</h1>
-              <p className="mt-3 text-sm text-destructive">{error}</p>
+              <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{error}</p>
               <p className="mt-4 flex items-center justify-center gap-2 text-xs text-muted-foreground">
                 <ShieldAlert className="h-4 w-4" />
                 Request a new link from the Suppliers page.
@@ -100,7 +100,7 @@ export function SupplierDeleteConfirmPage() {
 
           <Link
             to="/login"
-            className="mt-8 inline-block text-sm font-medium text-primary hover:underline"
+            className="mt-8 inline-block py-1 text-sm font-medium text-primary hover:underline"
           >
             Go to SoftdigitIMS
           </Link>

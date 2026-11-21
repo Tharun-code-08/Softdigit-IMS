@@ -20,6 +20,7 @@ import { useCustomers } from '@/hooks/use-customers';
 import { useSuppliers } from '@/hooks/use-suppliers';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { formatMoney } from '@/lib/format-money';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day, masked, money } from './banking-format';
@@ -85,7 +86,7 @@ export function BankGuaranteesPage() {
             return (
               <div key={side} className="rounded-xl border border-border bg-card p-4">
                 <p className="text-sm font-medium">{side === 'given' ? 'Given' : 'Received'}</p>
-                <p className="text-2xl font-semibold tabular-nums">{money(s.activeAmount)}</p>
+                <p className="text-2xl font-semibold tabular-nums">{formatMoney(Number(s.activeAmount))}</p>
                 <p className="text-xs text-muted-foreground">
                   {plural(s.active, 'active guarantee')}
                   {s.expiring ? ` · ${s.expiring} expiring within 30 days` : ''}
@@ -122,8 +123,8 @@ export function BankGuaranteesPage() {
                 ))}
               </select>
             </label>
-            <label className="inline-flex items-center gap-2 pb-2 text-sm">
-              <input type="checkbox" checked={Boolean(filters.expiringWithinDays)} onChange={(e) => setFilters((f) => ({ ...f, expiringWithinDays: e.target.checked ? 30 : undefined }))} />
+            <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-sm">
+              <input type="checkbox" className="h-4 w-4 accent-primary" checked={Boolean(filters.expiringWithinDays)} onChange={(e) => setFilters((f) => ({ ...f, expiringWithinDays: e.target.checked ? 30 : undefined }))} />
               Expiring within 30 days
             </label>
           </div>

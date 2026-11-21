@@ -51,7 +51,7 @@ export function InviteAcceptPage() {
 
   useEffect(() => {
     if (!token) {
-      setError('Missing invitation token.');
+      setError('This invitation link is incomplete. Open the full link from your email, or ask your administrator to resend it.');
       setState('error');
       return;
     }
@@ -133,12 +133,12 @@ export function InviteAcceptPage() {
   const returnHere = `/login?returnTo=${encodeURIComponent(`/invite/accept?token=${token}`)}`;
   const sameEmail = Boolean(signedIn && preview && signedIn.email.trim().toLowerCase() === preview.email.trim().toLowerCase());
 
-  return <AuthLayout headline={'Good work starts\nwith good people.'} description="Join your team’s connected business workspace."><div className="auth-form-heading"><span className="auth-eyebrow">YOU'RE INVITED</span><h2>Join your workspace</h2><p>Complete your invitation to get started.</p></div>        <Card className="auth-inner-card">
+  return <AuthLayout headline={'Good work starts\nwith good people.'} description="Join your team’s connected business workspace."><div className="auth-form-heading"><span className="auth-eyebrow">YOU'RE INVITED</span><h1>Join your workspace</h1><p>Complete your invitation to get started.</p></div>        <Card className="auth-inner-card">
           <CardContent className="space-y-4">
-            {state === 'loading' && <p className="text-sm text-muted-foreground">Loading invitation…</p>}
+            {state === 'loading' && <p role="status" className="text-sm text-muted-foreground">Loading invitation…</p>}
             {state === 'error' && (
               <>
-                <p className="text-sm text-destructive">{error}</p>
+                <p role="alert" className="rounded-md border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-300">{error}</p>
                 <p className="text-xs text-muted-foreground">
                   Need a new link? Ask your administrator to resend your invitation.
                 </p>
@@ -194,7 +194,7 @@ export function InviteAcceptPage() {
                   destination={() => '/products'}
                 />
                 {!passwordOpen ? (
-                  <button type="button" className="w-full text-center text-sm font-medium text-primary hover:underline" onClick={() => setPasswordOpen(true)}>Set a password instead</button>
+                  <button type="button" className="min-h-6 w-full text-center text-sm font-medium text-primary hover:underline" onClick={() => setPasswordOpen(true)}>Set a password instead</button>
                 ) : (
               <form className="space-y-4" onSubmit={handleSubmit}>
                 <div className="flex items-center gap-3 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border" />or with a password<span className="h-px flex-1 bg-border" /></div>

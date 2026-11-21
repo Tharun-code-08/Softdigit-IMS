@@ -172,7 +172,7 @@ export function BusinessStep({ state, onSaved }: { state: OnboardingState; onSav
           <Input id={id('address.city')} value={profile.address.city} onChange={(e) => setIn('address', 'city', e.target.value)} {...aria('address.city')} />
         </Field>
         <Field id={id('address.postalCode')} label="Postal code" error={err('address.postalCode')}>
-          <Input id={id('address.postalCode')} value={profile.address.postalCode} onChange={(e) => setIn('address', 'postalCode', e.target.value)} {...aria('address.postalCode')} />
+          <Input id={id('address.postalCode')} inputMode="numeric" autoComplete="postal-code" value={profile.address.postalCode} onChange={(e) => setIn('address', 'postalCode', e.target.value)} {...aria('address.postalCode')} />
         </Field>
         <Field id="state" label="State" error={err('state')}>
           <Input id="state" value={profile.state} onChange={(e) => set('state', e.target.value)} {...aria('state')} />
@@ -185,7 +185,8 @@ export function BusinessStep({ state, onSaved }: { state: OnboardingState; onSav
         </Field>
         <Field id="timeZone" label="Time zone" error={err('timeZone')}>
           <select id="timeZone" className={selectClass} value={profile.timeZone} onChange={(e) => set('timeZone', e.target.value)}>
-            {zones.map((z) => (
+            {/* The browser may list a zone under another name (Asia/Calcutta for Asia/Kolkata): always show the saved one. */}
+            {(zones.includes(profile.timeZone) ? zones : [profile.timeZone, ...zones]).map((z) => (
               <option key={z}>{z}</option>
             ))}
           </select>

@@ -467,7 +467,7 @@ function Suggestions({ line, onReconciled }: { line: ReconLine; onReconciled: ()
                 {suggestions.map((s) => (
                   <tr key={s.id} className="border-b border-border/60 last:border-0">
                     <td className="py-1.5 pr-2">
-                      <input type="checkbox" aria-label={`Match ${postingName(s)} of ${money(s.amount)}`} checked={picked.includes(s.id)} onChange={() => toggle(s.id)} />
+                      <input type="checkbox" className="h-4 w-4 accent-primary" aria-label={`Match ${postingName(s)} of ${money(s.amount)}`} checked={picked.includes(s.id)} onChange={() => toggle(s.id)} />
                     </td>
                     <td className={cn(td, 'whitespace-nowrap')}>{day(s.postingDate)}</td>
                     <td className={td}>
@@ -629,7 +629,7 @@ function ClearByHand({ account }: { account: BankAccount }) {
                   <thead className="border-b border-border text-left text-xs text-muted-foreground">
                     <tr>
                       <th className="py-2 pr-2">
-                        <input type="checkbox" aria-label="Choose all" checked={allPicked} onChange={() => setPicked(allPicked ? [] : open.map((p) => p.id))} />
+                        <input type="checkbox" className="h-4 w-4 accent-primary" aria-label="Choose all" checked={allPicked} onChange={() => setPicked(allPicked ? [] : open.map((p) => p.id))} />
                       </th>
                       <th className={th}>Date</th>
                       <th className={th}>Posting</th>
@@ -641,7 +641,7 @@ function ClearByHand({ account }: { account: BankAccount }) {
                     {open.map((p) => (
                       <tr key={p.id} className="border-b border-border/60 last:border-0">
                         <td className="py-1.5 pr-2">
-                          <input type="checkbox" aria-label={`Clear ${postingName(p)} of ${money(p.amount)}`} checked={picked.includes(p.id)} onChange={() => toggle(p.id)} />
+                          <input type="checkbox" className="h-4 w-4 accent-primary" aria-label={`Clear ${postingName(p)} of ${money(p.amount)}`} checked={picked.includes(p.id)} onChange={() => toggle(p.id)} />
                         </td>
                         <td className={cn(td, 'whitespace-nowrap')}>{day(p.postingDate)}</td>
                         <td className={td}>

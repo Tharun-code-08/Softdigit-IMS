@@ -18,6 +18,9 @@ export type TaxIdentityItem = { key: 'gstin' | 'pan' | 'legal_name' | 'address';
 export type TaxIdentity = { applies: boolean; ready: boolean; items: TaxIdentityItem[]; gstins: string[]; einvoicingAvailable: boolean };
 
 const body = <T,>(res: { data: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
+/** A title mid-sentence: "Legal name" -> "legal name", but acronyms (GSTIN, PAN) stay as they are. */
+const inSentence = (title: string) => (/^[A-Z0-9]{2,}\b/.test(title) ? title : title.charAt(0).toLowerCase() + title.slice(1));
+const linkClass = 'inline-flex min-h-6 items-center text-sm font-medium text-primary underline-offset-4 hover:underline';
 
 /** Where each item is fixed: GST setup when accounting is on, otherwise the company and shop pages. */
 export function fixPath(key: TaxIdentityItem['key'], einvoicingAvailable: boolean): { to: string; label: string } {
@@ -38,11 +41,10 @@ export function ComplianceHomePage() {
       <PageHeader title="Compliance" description="GST, TDS, e-invoicing and e-way bills" />
       {identity.isError ? <p role="alert" className="mb-4 text-sm text-destructive">{getApiErrorMessage(identity.error, 'Could not load the tax identity.')}</p> : null}
       {data && data.applies && missing.length > 0 ? (
-        <Card className="mb-4 border-amber-300 bg-amber-50 dark:bg-amber-950/30" data-testid="tax-identity-warning">
-          <CardContent className="py-3 text-sm">
-            <strong>Tax identity incomplete.</strong> E-way bills or e-invoices may be rejected until you add: {missing.map((i) => i.title.toLowerCase()).join(', ')}.
-          </CardContent>
-        </Card>
+        // Not a Card: the card surface style would override the warning colours.
+        <div role="status" className="mb-4 rounded-xl border border-amber-300/60 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200" data-testid="tax-identity-warning">
+          <strong>Tax identity incomplete.</strong> E-way bills or e-invoices may be rejected until you add: {missing.map((i) => inSentence(i.title)).join(', ')}.
+        </div>
       ) : null}
       <ComplianceSummaryCards />
       <Card>
@@ -56,14 +58,15 @@ export function ComplianceHomePage() {
               {data.items.map((item) => {
                 const fix = fixPath(item.key, data.einvoicingAvailable);
                 return (
-                  <li key={item.key} className="flex items-start gap-3 py-3">
-                    {item.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden /> : <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden />}
-                    <div className="min-w-0 flex-1">
+                  <li key={item.key} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-3">
+                    {item.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden /> : <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />}
+                    {/* On a phone the fix link wraps under the text instead of squeezing it into a narrow column. */}
+                    <div className="min-w-0 flex-1 basis-48">
                       <div className="font-medium">{item.title}<span className="sr-only">{item.ok ? ': set' : ': missing'}</span></div>
                       <div className="break-words text-muted-foreground">{item.detail}</div>
                     </div>
                     {item.ok ? null : (
-                      <Link to={fix.to} className="shrink-0 text-sm font-medium text-primary underline-offset-4 hover:underline">
+                      <Link to={fix.to} className={`${linkClass} -mt-0.5 ml-7 shrink-0 sm:ml-0`}>
                         Fix in {fix.label}
                       </Link>
                     )}

@@ -215,7 +215,7 @@ export function SettingsMfaCard() {
             {statusQuery.isLoading ? (
               <Skeleton className="h-6 w-24" />
             ) : (
-              <Badge variant={statusEnabled ? 'success' : 'secondary'}>
+              <Badge className="self-start" variant={statusEnabled ? 'success' : 'secondary'}>
                 {statusEnabled ? 'Enabled' : 'Disabled'}
               </Badge>
             )}

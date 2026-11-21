@@ -15,7 +15,7 @@ import { useCustomers } from '@/hooks/use-customers';
 import { useInvoices } from '@/hooks/use-invoices';
 import { type Product, useProducts } from '@/hooks/use-products';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { emptyInvoiceLine, estimateInvoice, formatPaise, invoiceLinesProblem, type InvoiceLineDraft, toInvoiceItems } from '@/lib/invoice-lines';
+import { emptyInvoiceLine, invoiceLinesProblem, type InvoiceLineDraft, toInvoiceItems } from '@/lib/invoice-lines';
 import { Link } from 'react-router-dom';
 
 const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
@@ -84,21 +84,21 @@ export function CreditNotesPage() {
                   </TableRow>
                 ) : notes.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={columnCount}>No credit notes yet.</TableCell>
+                    <TableCell colSpan={columnCount} className="py-8 text-center text-muted-foreground">No credit notes yet. Customer returns add them here, or make one above for a price adjustment.</TableCell>
                   </TableRow>
                 ) : (
                   notes.map((note) => (
                     <TableRow key={note.id}>
-                      <TableCell><Link to={`/credit-notes/${note.id}`} className="font-medium hover:underline">{note.creditNumber}</Link></TableCell>
-                      <TableCell>{new Date(note.creditDate).toLocaleDateString()}</TableCell>
+                      <TableCell className="whitespace-nowrap"><Link to={`/credit-notes/${note.id}`} className="font-medium hover:underline">{note.creditNumber}</Link></TableCell>
+                      <TableCell className="whitespace-nowrap">{new Date(note.creditDate).toLocaleDateString()}</TableCell>
                       <TableCell>{note.customer?.customerName ?? '—'}</TableCell>
-                      <TableCell className="max-w-64 truncate">
+                      <TableCell className="max-w-64 truncate" title={note.return ? `Return ${note.return.returnNumber}` : note.reason ?? undefined}>
                         {note.return ? `Return ${note.return.returnNumber}` : note.reason ?? '—'}
                         {note.invoice ? <span className="ml-1 text-xs text-muted-foreground">({note.invoice.invoiceNumber})</span> : null}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{money(note.amount)}</TableCell>
                       <TableCell className="text-right tabular-nums">{money(note.appliedAmt)}</TableCell>
-                      <TableCell>
+                      <TableCell className="whitespace-nowrap">
                         <StatusBadge status={note.status} />
                       </TableCell>
                       {hasEinvoices ? <TableCell>{note.einvoice ? <EinvoiceBadge status={note.einvoice.status} irn={note.einvoice.irn} /> : '—'}</TableCell> : null}
@@ -138,7 +138,6 @@ function NewCreditNote() {
   const productsQuery = useProducts({ shopId: customerShopId || undefined, isActive: true, limit: 500, page: 1 });
   const products = extractProducts(productsQuery.data);
   const customerInvoices = invoices.filter((inv) => inv.customerId === customerId && inv.status !== 'VOID' && inv.status !== 'DRAFT');
-  const estimate = estimateInvoice(lines);
   const problem = !customerId ? 'Choose the customer' : reason.trim().length < 3 ? 'Say why the customer is credited' : invoiceLinesProblem(lines);
 
   const save = () =>
@@ -160,7 +159,7 @@ function NewCreditNote() {
       <CardHeader>
         <CardTitle>New credit note (no goods returned)</CardTitle>
       </CardHeader>
-      <CardContent className="grid gap-4 md:grid-cols-2" data-testid="new-credit-note">
+      <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-2" data-testid="new-credit-note">
         <div className="space-y-2">
           <Label htmlFor="cn-customer">Customer</Label>
           <select
@@ -197,10 +196,7 @@ function NewCreditNote() {
         </div>
         <div className="space-y-2 md:col-span-2">
           <Label>What is credited</Label>
-          <InvoiceLinesEditor lines={lines} onChange={setLines} products={products} />
-          <p className="text-sm tabular-nums text-muted-foreground" data-testid="cn-estimate">
-            Credit (estimate) {formatPaise(estimate.total)}
-          </p>
+          <InvoiceLinesEditor lines={lines} onChange={setLines} products={products} documentNoun="credit note" totalLabel="Credit (estimate)" />
         </div>
         <div className="flex flex-wrap items-center gap-3 md:col-span-2">
           <Button onClick={save} disabled={Boolean(problem) || create.isPending}>

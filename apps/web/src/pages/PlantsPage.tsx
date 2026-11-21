@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -72,9 +72,9 @@ function normalizePlantCode(value: string): string {
 
 function validatePlantCode(value: string): string | null {
   const code = normalizePlantCode(value);
-  if (!code) return 'Plant code is required';
+  if (!code) return 'Location code is required';
   if (!PLANT_CODE_PATTERN.test(code)) {
-    return 'Plant code must be 3–20 characters using letters, numbers, hyphens, or underscores only (e.g. HQ-002)';
+    return 'Location code must be 3–20 characters using letters, numbers, hyphens, or underscores only (e.g. HQ-002)';
   }
   return null;
 }
@@ -147,12 +147,15 @@ function PlantFormFields({
   existingStorageCodes,
   firstFieldRef,
 }: PlantFormFieldsProps) {
+  const id = useId();
   return (
     <div className="space-y-5">
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">
-          <Label>Plant Code *</Label>
+          <Label htmlFor={`${id}-code`}>Location Code *</Label>
           <Input
+            id={`${id}-code`}
+            aria-describedby={`${id}-code-help`}
             ref={firstFieldRef}
             value={form.shopNumber}
             placeholder="HQ-002"
@@ -164,46 +167,48 @@ function PlantFormFields({
               }))
             }
           />
-          <p className="text-xs text-muted-foreground">
+          <p id={`${id}-code-help`} className="text-xs text-muted-foreground">
             Letters, numbers, hyphens, and underscores only. Spaces are removed automatically.
           </p>
         </div>
         <div className="space-y-2">
-          <Label>Plant Name *</Label>
+          <Label htmlFor={`${id}-name`}>Location Name *</Label>
           <Input
+            id={`${id}-name`}
             value={form.shopName}
             onChange={(e) => setForm((p) => ({ ...p, shopName: e.target.value }))}
           />
         </div>
         <div className="space-y-2">
-          <Label>Tax ID</Label>
-          <Input value={form.taxId} onChange={(e) => setForm((p) => ({ ...p, taxId: e.target.value }))} />
+          <Label htmlFor={`${id}-tax`}>Tax ID</Label>
+          <Input id={`${id}-tax`} value={form.taxId} onChange={(e) => setForm((p) => ({ ...p, taxId: e.target.value }))} />
         </div>
         <div className="space-y-2">
-          <Label>Contact Person *</Label>
+          <Label htmlFor={`${id}-contact`}>Contact Person *</Label>
           <Input
+            id={`${id}-contact`}
             value={form.contactPerson}
             onChange={(e) => setForm((p) => ({ ...p, contactPerson: e.target.value }))}
           />
         </div>
         <div className="space-y-2">
-          <Label>Phone *</Label>
-          <Input value={form.mobile} onChange={(e) => setForm((p) => ({ ...p, mobile: e.target.value }))} />
+          <Label htmlFor={`${id}-phone`}>Phone *</Label>
+          <Input id={`${id}-phone`} type="tel" autoComplete="tel" value={form.mobile} onChange={(e) => setForm((p) => ({ ...p, mobile: e.target.value }))} />
         </div>
         <div className="space-y-2">
-          <Label>Email *</Label>
-          <Input value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} />
+          <Label htmlFor={`${id}-email`}>Email *</Label>
+          <Input id={`${id}-email`} type="email" autoComplete="email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} />
         </div>
         <div className="space-y-2 md:col-span-2">
-          <Label>Address *</Label>
-          <Input value={form.address} onChange={(e) => setForm((p) => ({ ...p, address: e.target.value }))} />
+          <Label htmlFor={`${id}-address`}>Address *</Label>
+          <Input id={`${id}-address`} value={form.address} onChange={(e) => setForm((p) => ({ ...p, address: e.target.value }))} />
         </div>
       </div>
 
       {showStorageLocations && (
         <div className="space-y-3 border-t border-border pt-4">
-          <div className="flex items-center justify-between">
-            <Label>Storage Locations (optional)</Label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-medium leading-none">Storage Locations (optional)</p>
             <Button
               type="button"
               variant="outline"
@@ -213,8 +218,14 @@ function PlantFormFields({
               }
             >
               <Plus className="mr-1 h-3.5 w-3.5" />
-              Add Location
+              Add storage area
             </Button>
+          </div>
+          <div className="hidden gap-3 text-xs font-medium text-muted-foreground lg:grid lg:grid-cols-4" aria-hidden>
+            <span>Storage code</span>
+            <span>New code</span>
+            <span>Name</span>
+            <span>Description</span>
           </div>
           {storageLocations.map((location, index) => {
             const normalizedCode = location.code.trim().toUpperCase();
@@ -223,8 +234,8 @@ function PlantFormFields({
               !normalizedCode || !matchesExisting ? CREATE_NEW_STORAGE_CODE : normalizedCode;
 
             return (
-            <div key={index} className="grid gap-3 lg:grid-cols-3">
-              <div className="space-y-2">
+            <div key={index} className="grid gap-3 lg:grid-cols-4">
+              <div>
                 <Select
                   value={selectValue}
                   onValueChange={(value) => {
@@ -241,7 +252,7 @@ function PlantFormFields({
                     );
                   }}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger aria-label={`Storage code, location ${index + 1}`}>
                     <SelectValue placeholder="Storage code" />
                   </SelectTrigger>
                   <SelectContent>
@@ -253,8 +264,10 @@ function PlantFormFields({
                     <SelectItem value={CREATE_NEW_STORAGE_CODE}>Create new…</SelectItem>
                   </SelectContent>
                 </Select>
-                {selectValue === CREATE_NEW_STORAGE_CODE && (
+              </div>
+              {selectValue === CREATE_NEW_STORAGE_CODE ? (
                   <Input
+                    aria-label={`New storage code, location ${index + 1}`}
                     placeholder="New code"
                     value={location.code}
                     onChange={(e) =>
@@ -265,9 +278,11 @@ function PlantFormFields({
                       )
                     }
                   />
-                )}
-              </div>
+              ) : (
+                <div className="hidden lg:block" aria-hidden />
+              )}
               <Input
+                aria-label={`Storage name, location ${index + 1}`}
                 placeholder="Name"
                 value={location.name}
                 onChange={(e) =>
@@ -278,6 +293,7 @@ function PlantFormFields({
               />
               <div className="flex gap-2">
                 <Input
+                  aria-label={`Storage description, location ${index + 1}`}
                   placeholder="Description"
                   value={location.description}
                   onChange={(e) =>
@@ -324,7 +340,7 @@ function PlantCard({ plant, locations, onEdit, onDelete }: PlantCardProps) {
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-primary">
-              <Warehouse className="h-5 w-5" />
+              <Warehouse className="h-5 w-5" aria-hidden />
             </div>
             <div className="min-w-0">
               <p className="truncate font-semibold text-foreground">{plant.shopName}</p>
@@ -377,7 +393,7 @@ function PlantCard({ plant, locations, onEdit, onDelete }: PlantCardProps) {
             variant="ghost"
             size="icon"
             className="h-8 w-8 text-muted-foreground"
-            aria-label="Edit location"
+            aria-label={`Edit ${plant.shopName}`}
             onClick={onEdit}
           >
             <Pencil className="h-4 w-4" />
@@ -386,8 +402,8 @@ function PlantCard({ plant, locations, onEdit, onDelete }: PlantCardProps) {
             type="button"
             variant="ghost"
             size="icon"
-            className="h-8 w-8 text-red-600 dark:text-red-400 hover:bg-red-50 hover:text-red-700"
-            aria-label="Delete location"
+            className="h-8 w-8 text-red-600 dark:text-red-400 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-500/10 dark:hover:text-red-300"
+            aria-label={`Delete ${plant.shopName}`}
             onClick={onDelete}
           >
             <Trash2 className="h-4 w-4" />
@@ -489,7 +505,7 @@ export function PlantsListView() {
     }
     const shopNumber = normalizePlantCode(form.shopNumber);
     if (!form.shopName.trim()) {
-      toast.error('Plant name is required');
+      toast.error('Location name is required');
       return;
     }
     if (!form.contactPerson.trim() || !form.mobile.trim() || !form.email.trim() || !form.address.trim()) {
@@ -506,7 +522,7 @@ export function PlantsListView() {
         // null clears the GSTIN; undefined would leave the old one in place.
         taxId: form.taxId.trim() || null,
       });
-      toast.success('Plant updated successfully');
+      toast.success('Location updated successfully');
       setSheetOpen(false);
       resetForm();
     } catch (err: unknown) {
@@ -520,16 +536,17 @@ export function PlantsListView() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Locations"
-        showBreadcrumbs={false}
-        description="Manage storage locations and facilities"
-      >
-        <Button onClick={() => navigate('/plants/new')}>
+      {/* Rendered inside Settings, which owns the page h1 — this is a section heading. */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold text-foreground sm:text-xl">Locations</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">Manage storage locations and facilities</p>
+        </div>
+        <Button className="w-full sm:w-auto" onClick={() => navigate('/plants/new')}>
           <Plus className="mr-2 h-4 w-4" />
           Add Location
         </Button>
-      </PageHeader>
+      </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
         <KpiCard
@@ -561,7 +578,7 @@ export function PlantsListView() {
       ) : plants.length === 0 ? (
         <Card className="border-dashed border-border">
           <CardContent className="flex flex-col items-center justify-center py-16 text-center">
-            <Warehouse className="mb-3 h-12 w-12 text-slate-300" />
+            <Warehouse className="mb-3 h-12 w-12 text-muted-foreground/50" aria-hidden />
             <p className="font-medium text-foreground">No plants yet</p>
             <p className="mt-1 text-sm text-muted-foreground">Add your first plant and storage locations.</p>
             <Button className="mt-4" onClick={() => navigate('/plants/new')}>
@@ -593,9 +610,9 @@ export function PlantsListView() {
       >
         <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
           <SheetHeader>
-            <SheetTitle>Edit Plant</SheetTitle>
+            <SheetTitle>Edit Location</SheetTitle>
             <SheetDescription>
-              Update details for {editingPlant?.shopName ?? 'this plant'}
+              Update details for {editingPlant?.shopName ?? 'this location'}
             </SheetDescription>
           </SheetHeader>
           <div className="mt-6 space-y-4">
@@ -622,7 +639,7 @@ export function PlantsListView() {
               <Button
                 type="button"
                 variant="outline"
-                className="w-full text-amber-700 dark:text-amber-300 hover:bg-amber-50"
+                className="w-full text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/10"
                 onClick={() => {
                   setSheetOpen(false);
                   setDeactivateTarget(editingPlant);
@@ -729,12 +746,12 @@ function PlantsCreateView() {
     const duplicate = plants.find((p) => p.shopNumber.toUpperCase() === shopNumber);
     if (duplicate) {
       toast.error(
-        `Plant code "${shopNumber}" is already used by "${duplicate.shopName}". Choose a different code or edit the existing plant.`,
+        `Location code "${shopNumber}" is already used by "${duplicate.shopName}". Choose a different code or edit the existing location.`,
       );
       return;
     }
     if (!form.shopName.trim()) {
-      toast.error('Plant name is required');
+      toast.error('Location name is required');
       return;
     }
     if (!form.contactPerson.trim() || !form.mobile.trim() || !form.email.trim() || !form.address.trim()) {
@@ -782,7 +799,7 @@ function PlantsCreateView() {
         });
       }
 
-      toast.success('Plant created successfully');
+      toast.success('Location created successfully');
       navigate('/plants');
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, 'Failed to create plant'));
@@ -800,7 +817,7 @@ function PlantsCreateView() {
       </PageHeader>
       <Card>
         <CardHeader>
-          <CardTitle>Plant details</CardTitle>
+          <CardTitle>Location details</CardTitle>
         </CardHeader>
         <CardContent className="space-y-5">
           <PlantFormFields

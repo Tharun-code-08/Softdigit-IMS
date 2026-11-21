@@ -32,12 +32,15 @@ import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { selectClass } from './StatementTable';
 
+/** A form field: full width on a phone, its own width from sm up. */
+const field = 'w-full space-y-1 text-sm sm:w-auto';
 const caption = 'block text-xs font-medium text-muted-foreground';
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const th = 'py-2 pr-3 font-medium';
 const td = 'py-1.5 pr-3';
 const SUPPLY_LABEL: Record<string, string> = { ANY: 'Any', INTRA_STATE: 'In-state', INTER_STATE: 'Out-of-state' };
 const PARTY_LABEL: Record<string, string> = { ANY: 'Any', REGISTERED: 'Registered (GSTIN)', UNREGISTERED: 'Unregistered' };
+const REGISTRATION_TYPE_LABEL: Record<string, string> = { REGULAR: 'Regular', COMPOSITION: 'Composition', SEZ: 'SEZ' };
 const fail = (fallback: string) => (e: unknown) => toast.error(getApiErrorMessage(e, fallback));
 const pct = (v: string) => `${Number(v)}%`;
 
@@ -134,7 +137,7 @@ function Registrations({ data, canEdit }: { data: GstOverview; canEdit: boolean 
                   </td>
                   <td className={td}>{r.stateCode}</td>
                   <td className={td}>{r.legalName ?? '—'}</td>
-                  <td className={td}>{r.registrationType}</td>
+                  <td className={td}>{REGISTRATION_TYPE_LABEL[r.registrationType] ?? r.registrationType}</td>
                   <td className={td}>{r.shops.map((s) => s.name).join(', ') || '—'}</td>
                   <td className="py-1.5 text-right">
                     {canEdit && !r.isDefault && r.isActive ? (
@@ -153,17 +156,17 @@ function Registrations({ data, canEdit }: { data: GstOverview; canEdit: boolean 
       )}
       {canEdit ? (
         <div className="flex flex-wrap items-end gap-3" data-testid="add-registration">
-          <label className="space-y-1 text-sm">
+          <label className={field}>
             <span className={caption}>GSTIN</span>
-            <Input aria-label="New GSTIN" className="w-48 font-mono uppercase" maxLength={15} value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} />
+            <Input aria-label="New GSTIN" className="w-full font-mono uppercase sm:w-48" maxLength={15} value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} />
           </label>
-          <label className="space-y-1 text-sm">
+          <label className={field}>
             <span className={caption}>Legal name</span>
-            <Input aria-label="Legal name" className="w-56" maxLength={200} value={legalName} onChange={(e) => setLegalName(e.target.value)} />
+            <Input aria-label="Legal name" className="w-full sm:w-56" maxLength={200} value={legalName} onChange={(e) => setLegalName(e.target.value)} />
           </label>
-          <label className="space-y-1 text-sm">
+          <label className={field}>
             <span className={caption}>Type</span>
-            <select aria-label="Registration type" className={cn(selectClass, 'w-40')} value={type} onChange={(e) => setType(e.target.value)}>
+            <select aria-label="Registration type" className={cn(selectClass, 'sm:w-40')} value={type} onChange={(e) => setType(e.target.value)}>
               <option value="REGULAR">Regular</option>
               <option value="COMPOSITION">Composition</option>
               <option value="SEZ">SEZ</option>
@@ -185,7 +188,7 @@ function Registrations({ data, canEdit }: { data: GstOverview; canEdit: boolean 
                 {canEdit ? (
                   <select
                     aria-label={`GSTIN for ${s.shopName}`}
-                    className={cn(selectClass, 'w-64')}
+                    className={cn(selectClass, 'sm:w-64')}
                     value={s.gstRegistrationId ?? ''}
                     onChange={(e) => setShop.mutate({ shopId: s.id, gstRegistrationId: e.target.value || null }, { onSuccess: () => toast.success(`${s.shopName} updated`), onError: fail('Could not change the shop') })}
                   >

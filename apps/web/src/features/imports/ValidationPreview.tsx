@@ -46,7 +46,7 @@ export function ValidationPreview({ job }: { job: ImportDetail }) {
         <Stat label="Total records" value={c.total} />
         <Stat label="Valid" value={c.valid} tone="text-green-700 dark:text-green-400" />
         <Stat label="Invalid" value={c.invalid} tone={c.invalid ? 'text-destructive' : undefined} />
-        <Stat label="Duplicates" value={c.duplicate} tone={c.duplicate ? 'text-amber-700' : undefined} />
+        <Stat label="Duplicates" value={c.duplicate} tone={c.duplicate ? 'text-amber-700 dark:text-amber-300' : undefined} />
         <Stat label="Warnings" value={c.warnings} />
         <Stat label="To be created" value={c.toCreate} />
         <Stat label="To be updated" value={c.toUpdate} />
@@ -83,7 +83,7 @@ export function ValidationPreview({ job }: { job: ImportDetail }) {
           <p className="text-sm text-muted-foreground">No issues{severity ? ' of this severity' : ''}.</p>
         ) : (
           <>
-            <div className="overflow-x-auto rounded-lg border">
+            <div className="relative overflow-x-auto rounded-lg border">
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-left">
                   <tr>
@@ -143,7 +143,7 @@ export function ValidationPreview({ job }: { job: ImportDetail }) {
           <p className="text-sm text-muted-foreground">No rows to show.</p>
         ) : (
           <>
-            <div className="overflow-x-auto rounded-lg border">
+            <div className="relative overflow-x-auto rounded-lg border">
               <table className="w-full text-xs">
                 <thead className="bg-muted/50 text-left">
                   <tr>

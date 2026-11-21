@@ -381,21 +381,21 @@ function Editor({ template, accounts, onDone }: { template: StatementTemplate | 
             {row.kind !== 'HEADING' ? (
               <div className="flex flex-wrap items-center gap-4 text-xs">
                 {row.kind === 'ACCOUNTS' ? (
-                  <label className="flex items-center gap-1">
-                    <input type="checkbox" checked={row.creditPositive} onChange={(e) => setRow(i, { creditPositive: e.target.checked })} />
+                  <label className="flex min-h-6 cursor-pointer items-center gap-1.5">
+                    <input type="checkbox" className="h-4 w-4 accent-primary" checked={row.creditPositive} onChange={(e) => setRow(i, { creditPositive: e.target.checked })} />
                     Credits positive (income, liabilities, equity)
                   </label>
                 ) : null}
-                <label className="flex items-center gap-1">
-                  <input type="checkbox" checked={row.isPercent} onChange={(e) => setRow(i, { isPercent: e.target.checked })} />
+                <label className="flex min-h-6 cursor-pointer items-center gap-1.5">
+                  <input type="checkbox" className="h-4 w-4 accent-primary" checked={row.isPercent} onChange={(e) => setRow(i, { isPercent: e.target.checked })} />
                   Percentage
                 </label>
-                <label className="flex items-center gap-1">
-                  <input type="checkbox" checked={row.bold} onChange={(e) => setRow(i, { bold: e.target.checked })} />
+                <label className="flex min-h-6 cursor-pointer items-center gap-1.5">
+                  <input type="checkbox" className="h-4 w-4 accent-primary" checked={row.bold} onChange={(e) => setRow(i, { bold: e.target.checked })} />
                   Bold
                 </label>
-                <label className="flex items-center gap-1">
-                  <input type="checkbox" checked={row.hidden} onChange={(e) => setRow(i, { hidden: e.target.checked })} />
+                <label className="flex min-h-6 cursor-pointer items-center gap-1.5">
+                  <input type="checkbox" className="h-4 w-4 accent-primary" checked={row.hidden} onChange={(e) => setRow(i, { hidden: e.target.checked })} />
                   Hidden (for formulas)
                 </label>
                 <label className="flex items-center gap-1">

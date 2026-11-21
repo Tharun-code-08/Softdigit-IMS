@@ -17,7 +17,7 @@ export function ApplicationLauncher() {
   const navigate = useNavigate();
   const { app: current, apps } = useActiveApp();
   return <>
-    <button className="erp-launcher-trigger" type="button" aria-label="Open application launcher" onClick={() => setOpen(true)}><LayoutDashboard size={19} /></button>
+    <button className="erp-launcher-trigger" type="button" aria-label="Open application launcher" onClick={() => setOpen(true)} aria-haspopup="dialog"><LayoutDashboard size={19} aria-hidden="true" /></button>
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="erp-launcher-dialog sm:max-w-3xl">
       <div><DialogTitle>Your applications</DialogTitle><DialogDescription>Choose an app to work in.</DialogDescription></div>
       <div className="erp-launcher-list" data-testid="app-launcher">{apps.map(app => {
@@ -25,7 +25,7 @@ export function ApplicationLauncher() {
         const isCurrent = app.id === current?.id;
         return <button key={app.id} type="button" className={cn(isCurrent && 'launcher-current')} aria-current={isCurrent ? 'true' : undefined}
           onClick={() => { setOpen(false); navigate(app.homePath); }}>
-          <span className="erp-app-icon"><Icon size={23} /></span><span><strong>{app.title}</strong><small>{app.description}</small></span>
+          <span className="erp-app-icon" aria-hidden="true"><Icon size={23} /></span><span><strong>{app.title}</strong><small>{app.description}</small></span>
         </button>;
       })}</div>
     </DialogContent></Dialog>

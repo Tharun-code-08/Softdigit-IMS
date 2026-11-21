@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Ban, CheckCircle2, Loader2, Save } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
+import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { CustomFieldsSection } from '@/components/shared/custom-fields-section';
@@ -295,30 +296,18 @@ export function GoodsIssueCreatePage() {
   return (
     <AppLayout>
       <div className="space-y-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <p className="text-sm text-muted-foreground">
-              <Link to="/goods-issues" className="hover:text-primary">
-                Goods Issues
-              </Link>
-              <span className="mx-1.5 text-slate-300">/</span>
-              <span className="text-foreground">Create New</span>
-            </p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-foreground">
-              Create Goods Issue
-            </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Issue stock for production, maintenance, or sales orders. Saving a draft does not
-              reduce warehouse stock; posting will reduce stock.
-            </p>
-          </div>
+        <PageHeader
+          title="Create Goods Issue"
+          description="Issue stock for production, maintenance, or sales orders. Saving a draft does not reduce warehouse stock; posting will reduce stock."
+          className="mb-0"
+        >
           <Button variant="outline" asChild className="w-full sm:w-auto">
             <Link to="/goods-issues">
-              <ArrowLeft className="h-4 w-4" />
+              <ArrowLeft className="h-4 w-4" aria-hidden />
               Back to Goods Issues
             </Link>
           </Button>
-        </div>
+        </PageHeader>
 
         <Card className="border-border/90 shadow-xs">
           <CardHeader className="pb-2">
@@ -326,9 +315,9 @@ export function GoodsIssueCreatePage() {
           </CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label>Issue Type</Label>
+              <Label htmlFor="gi-issue-type">Issue Type</Label>
               <Select value={issueType} onValueChange={(v) => setIssueType(v as IssueType)}>
-                <SelectTrigger>
+                <SelectTrigger id="gi-issue-type">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -343,8 +332,9 @@ export function GoodsIssueCreatePage() {
 
             {issueType === 'Others' ? (
               <div className="space-y-2 sm:col-span-2">
-                <Label>Other Reason *</Label>
+                <Label htmlFor="gi-other-reason">Other Reason *</Label>
                 <Input
+                  id="gi-other-reason"
                   value={otherReason}
                   onChange={(e) => setOtherReason(e.target.value)}
                   placeholder="Describe why this issue is being raised"
@@ -354,9 +344,9 @@ export function GoodsIssueCreatePage() {
 
             {showSoTable ? (
               <div className="space-y-2">
-                <Label>Sales Order</Label>
+                <Label htmlFor="gi-sales-order">Sales Order</Label>
                 <Select value={salesOrderId} onValueChange={setSalesOrderId}>
-                  <SelectTrigger>
+                  <SelectTrigger id="gi-sales-order" aria-describedby="gi-sales-order-help">
                     <SelectValue placeholder="Select sales order" />
                   </SelectTrigger>
                   <SelectContent>
@@ -368,15 +358,16 @@ export function GoodsIssueCreatePage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground">Auto-fills items and plant from SO</p>
+                <p id="gi-sales-order-help" className="text-xs text-muted-foreground">Auto-fills items and plant from SO</p>
               </div>
             ) : (
               <div className="space-y-2 sm:col-span-1" />
             )}
 
             <div className="space-y-2 sm:col-span-2">
-              <Label>Notes</Label>
+              <Label htmlFor="gi-notes">Notes</Label>
               <Textarea
+                id="gi-notes"
                 rows={3}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
@@ -392,13 +383,13 @@ export function GoodsIssueCreatePage() {
           </CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label>Plant (Issue From)</Label>
+              <Label htmlFor="gi-plant">Plant (Issue From) *</Label>
               <Select
                 value={shopId}
                 onValueChange={setShopId}
                 disabled={!!lockedShopId}
               >
-                <SelectTrigger>
+                <SelectTrigger id="gi-plant">
                   <SelectValue placeholder="Select plant" />
                 </SelectTrigger>
                 <SelectContent>
@@ -411,13 +402,13 @@ export function GoodsIssueCreatePage() {
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Storage Location</Label>
+              <Label htmlFor="gi-storage-location">Storage Location</Label>
               <Select
                 value={storageLocationId}
                 onValueChange={setStorageLocationId}
                 disabled={!shopId}
               >
-                <SelectTrigger>
+                <SelectTrigger id="gi-storage-location">
                   <SelectValue placeholder={shopId ? 'Select location (optional)' : 'Select a plant first'} />
                 </SelectTrigger>
                 <SelectContent>
@@ -439,12 +430,12 @@ export function GoodsIssueCreatePage() {
         </Card>
 
         <Card className="border-border/90 shadow-xs">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-2">
             <CardTitle className="text-base">Items</CardTitle>
             {!showSoTable && (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                 <Select value={manualProductId} onValueChange={setManualProductId}>
-                  <SelectTrigger className="w-[220px]">
+                  <SelectTrigger aria-label="Product to add" className="w-full sm:w-[220px]">
                     <SelectValue placeholder="Add product" />
                   </SelectTrigger>
                   <SelectContent>
@@ -466,10 +457,14 @@ export function GoodsIssueCreatePage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Product</TableHead>
-                  {showSoTable && <TableHead className="w-24">SO Qty</TableHead>}
+                  {showSoTable && <TableHead className="w-24 text-right">SO Qty</TableHead>}
                   <TableHead className="w-36">Batch</TableHead>
                   <TableHead className="w-28">Issue Qty</TableHead>
-                  {!showSoTable && <TableHead className="w-16" />}
+                  {!showSoTable && (
+                    <TableHead className="w-16">
+                      <span className="sr-only">Actions</span>
+                    </TableHead>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -502,7 +497,7 @@ export function GoodsIssueCreatePage() {
                                 });
                               }}
                             >
-                              <SelectTrigger>
+                              <SelectTrigger aria-label={`Product, line ${index + 1}`} className="min-w-[200px]">
                                 <SelectValue placeholder="Select product" />
                               </SelectTrigger>
                               <SelectContent>
@@ -518,10 +513,11 @@ export function GoodsIssueCreatePage() {
                           )}
                       </TableCell>
                       {showSoTable && (
-                        <TableCell className="tabular-nums text-muted-foreground">{line.soQty}</TableCell>
+                        <TableCell className="text-right tabular-nums text-muted-foreground">{line.soQty}</TableCell>
                       )}
                       <TableCell>
                         <Input
+                          aria-label={`Batch, line ${index + 1}`}
                           value={line.batch}
                           onChange={(e) => updateLine(index, { batch: e.target.value })}
                           placeholder="Optional"
@@ -534,13 +530,15 @@ export function GoodsIssueCreatePage() {
                             type="number"
                             min={0}
                             step="any"
+                            inputMode="decimal"
+                            aria-label={`Issue quantity, line ${index + 1}`}
                             value={line.issueQty}
                             onChange={(e) => updateLine(index, { issueQty: e.target.value })}
                             className={cn(
-                              'h-9 pr-8',
+                              'h-9 min-w-20 pr-8 text-right tabular-nums',
                               Number(line.issueQty) >
                                 (stockByProductId.get(line.productId) ?? 0) &&
-                                'border-red-400 focus-visible:ring-red-200',
+                                'border-destructive focus-visible:ring-destructive/30',
                             )}
                           />
                           {Number(line.issueQty) >
@@ -569,6 +567,7 @@ export function GoodsIssueCreatePage() {
                             variant="ghost"
                             size="sm"
                             className="text-destructive"
+                            aria-label={`Remove line ${index + 1}`}
                             onClick={() => removeLine(index)}
                           >
                             Remove
@@ -585,7 +584,9 @@ export function GoodsIssueCreatePage() {
 
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm text-muted-foreground">
-            Save as draft to review later, or create and post to issue stock immediately.
+            {!isSubmitting && !canSubmit
+              ? 'Choose a plant and add at least one item to save this goods issue.'
+              : 'Save as draft to review later, or create and post to issue stock immediately.'}
           </p>
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button

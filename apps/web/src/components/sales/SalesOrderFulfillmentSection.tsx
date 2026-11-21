@@ -57,8 +57,9 @@ export function SalesOrderFulfillmentSection({
         ) : customer && hasMasterAddress ? (
           <p className="whitespace-pre-line text-xs text-muted-foreground">{masterPreview}</p>
         ) : null}
-        <Label>Customer Delivery Address</Label>
+        <Label htmlFor="so-delivery-address" className="block pt-2">Customer Delivery Address</Label>
         <textarea
+          id="so-delivery-address"
           className={`flex min-h-[72px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${inputClassName ?? ''}`}
           value={deliveryAddress}
           readOnly={useMasterAddress && hasMasterAddress}
@@ -66,8 +67,9 @@ export function SalesOrderFulfillmentSection({
         />
       </div>
       <div className="space-y-2">
-        <Label>Notes</Label>
+        <Label htmlFor="so-notes">Notes</Label>
         <Input
+          id="so-notes"
           className={inputClassName}
           value={notes}
           onChange={(e) => onNotesChange(e.target.value)}

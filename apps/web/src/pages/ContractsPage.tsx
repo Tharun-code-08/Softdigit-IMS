@@ -228,12 +228,12 @@ export function ContractsPage({ createOnly = false }: { createOnly?: boolean }) 
       <CardContent className="grid gap-4 md:grid-cols-2">
         {!user?.shopId && (
           <div className="space-y-2 md:col-span-2">
-            <Label>Plant *</Label>
+            <Label htmlFor="contract-plant">Plant *</Label>
             <Select
               value={form.shopId || resolvedShopId}
               onValueChange={(value) => setForm((p) => ({ ...p, shopId: value }))}
             >
-              <SelectTrigger>
+              <SelectTrigger id="contract-plant">
                 <SelectValue placeholder="Select plant" />
               </SelectTrigger>
               <SelectContent>
@@ -247,12 +247,12 @@ export function ContractsPage({ createOnly = false }: { createOnly?: boolean }) 
           </div>
         )}
         <div className="space-y-2">
-          <Label>Supplier *</Label>
+          <Label htmlFor="contract-supplier">Supplier *</Label>
           <Select
             value={form.supplierId}
             onValueChange={(value) => setForm((p) => ({ ...p, supplierId: value }))}
           >
-            <SelectTrigger>
+            <SelectTrigger id="contract-supplier">
               <SelectValue placeholder="Select supplier" />
             </SelectTrigger>
             <SelectContent>
@@ -265,31 +265,37 @@ export function ContractsPage({ createOnly = false }: { createOnly?: boolean }) 
           </Select>
         </div>
         <div className="space-y-2">
-          <Label>Title *</Label>
+          <Label htmlFor="contract-title">Title *</Label>
           <Input
+            id="contract-title"
+            required
             value={form.title}
             onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
           />
         </div>
         <div className="space-y-2">
-          <Label>Start Date</Label>
+          <Label htmlFor="contract-start">Start Date</Label>
           <Input
+            id="contract-start"
             type="date"
             value={form.startDate}
             onChange={(e) => setForm((p) => ({ ...p, startDate: e.target.value }))}
           />
         </div>
         <div className="space-y-2">
-          <Label>End Date</Label>
+          <Label htmlFor="contract-end">End Date</Label>
           <Input
+            id="contract-end"
             type="date"
             value={form.endDate}
             onChange={(e) => setForm((p) => ({ ...p, endDate: e.target.value }))}
           />
         </div>
         <div className="space-y-2">
-          <Label>Quantity *</Label>
+          <Label htmlFor="contract-quantity">Quantity *</Label>
           <Input
+            id="contract-quantity"
+            required
             type="number"
             min="0.0001"
             step="any"
@@ -298,8 +304,10 @@ export function ContractsPage({ createOnly = false }: { createOnly?: boolean }) 
           />
         </div>
         <div className="space-y-2">
-          <Label>Unit Price *</Label>
+          <Label htmlFor="contract-unit-price">Unit Price *</Label>
           <Input
+            id="contract-unit-price"
+            required
             type="number"
             min="0"
             step="any"
@@ -357,7 +365,9 @@ export function ContractsPage({ createOnly = false }: { createOnly?: boolean }) 
               <TableBody>
                 {contracts.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5}>No contracts found.</TableCell>
+                    <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
+                      No contracts yet. Use Create Contract to agree prices with a supplier.
+                    </TableCell>
                   </TableRow>
                 ) : (
                   contracts.map((c) => {
@@ -429,12 +439,12 @@ export function ContractsPage({ createOnly = false }: { createOnly?: boolean }) 
           <div className="mt-6 grid gap-4">
             {!user?.shopId && (
               <div className="space-y-2">
-                <Label>Plant</Label>
+                <Label htmlFor="contract-edit-plant">Plant</Label>
                 <Select
                   value={editForm.shopId || editShopId}
                   onValueChange={(value) => setEditForm((p) => ({ ...p, shopId: value }))}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="contract-edit-plant">
                     <SelectValue placeholder="Select plant" />
                   </SelectTrigger>
                   <SelectContent>
@@ -448,12 +458,12 @@ export function ContractsPage({ createOnly = false }: { createOnly?: boolean }) 
               </div>
             )}
             <div className="space-y-2">
-              <Label>Supplier *</Label>
+              <Label htmlFor="contract-edit-supplier">Supplier *</Label>
               <Select
                 value={editForm.supplierId}
                 onValueChange={(value) => setEditForm((p) => ({ ...p, supplierId: value }))}
               >
-                <SelectTrigger>
+                <SelectTrigger id="contract-edit-supplier">
                   <SelectValue placeholder="Select supplier" />
                 </SelectTrigger>
                 <SelectContent>
@@ -466,34 +476,40 @@ export function ContractsPage({ createOnly = false }: { createOnly?: boolean }) 
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Title *</Label>
+              <Label htmlFor="contract-edit-title">Title *</Label>
               <Input
+                id="contract-edit-title"
+                required
                 value={editForm.title}
                 onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))}
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label>Start Date</Label>
+                <Label htmlFor="contract-edit-start">Start Date</Label>
                 <Input
+                  id="contract-edit-start"
                   type="date"
                   value={editForm.startDate}
                   onChange={(e) => setEditForm((p) => ({ ...p, startDate: e.target.value }))}
                 />
               </div>
               <div className="space-y-2">
-                <Label>End Date</Label>
+                <Label htmlFor="contract-edit-end">End Date</Label>
                 <Input
+                  id="contract-edit-end"
                   type="date"
                   value={editForm.endDate}
                   onChange={(e) => setEditForm((p) => ({ ...p, endDate: e.target.value }))}
                 />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label>Quantity *</Label>
+                <Label htmlFor="contract-edit-quantity">Quantity *</Label>
                 <Input
+                  id="contract-edit-quantity"
+                  required
                   type="number"
                   min="0.0001"
                   step="any"
@@ -502,8 +518,10 @@ export function ContractsPage({ createOnly = false }: { createOnly?: boolean }) 
                 />
               </div>
               <div className="space-y-2">
-                <Label>Unit Price *</Label>
+                <Label htmlFor="contract-edit-unit-price">Unit Price *</Label>
                 <Input
+                  id="contract-edit-unit-price"
+                  required
                   type="number"
                   min="0"
                   step="any"

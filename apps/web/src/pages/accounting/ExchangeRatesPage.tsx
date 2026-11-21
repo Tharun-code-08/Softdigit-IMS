@@ -80,7 +80,7 @@ export function ExchangeRatesPage() {
           {canSettle ? <StaleSettings staleRateDays={data.staleRateDays} allowStaleRates={data.allowStaleRates} /> : null}
           {canEnter ? <EnterRates baseCurrency={data.baseCurrency} asOf={data.asOf} /> : null}
           <section className={section} aria-labelledby="rate-history-heading">
-            <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <h2 id="rate-history-heading" className="font-semibold">
                 Rates entered
               </h2>
@@ -248,7 +248,7 @@ function History({ rows, baseCurrency, canDelete }: { rows: { id: string; curren
               <td className={cn(td, 'text-xs text-muted-foreground')}>{r.source === 'IMPORT' ? 'Pasted' : 'By hand'}</td>
               <td className="py-1.5 text-right">
                 {canDelete ? (
-                  <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => onDelete(r)}>
+                  <Button aria-label={`Delete ${r.currency} rate of ${day(r.rateDate)}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => onDelete(r)}>
                     Delete
                   </Button>
                 ) : null}

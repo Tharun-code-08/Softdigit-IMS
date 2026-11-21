@@ -31,6 +31,8 @@ import { useAuthStore } from '@/store/authStore';
 import { day, masked, money } from './banking-format';
 import { selectClass } from './StatementTable';
 
+/** A form field: full width on a phone, its own width from sm up. */
+const field = 'w-full space-y-1 text-sm sm:w-auto';
 const caption = 'block text-xs font-medium text-muted-foreground';
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const th = 'py-2 pr-3 font-medium';
@@ -195,29 +197,29 @@ function AddBankAccount({ accounts }: { accounts: BankAccount[] }) {
         Add a bank account
       </h2>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="space-y-1 text-sm">
+        <label className={field}>
           <span className={caption}>Bank</span>
-          <Input aria-label="Bank name" className="w-44" maxLength={100} value={form.bankName} onChange={set('bankName')} placeholder="HDFC Bank" />
+          <Input aria-label="Bank name" className="w-full sm:w-44" maxLength={100} value={form.bankName} onChange={set('bankName')} placeholder="HDFC Bank" />
         </label>
-        <label className="space-y-1 text-sm">
+        <label className={field}>
           <span className={caption}>Account number</span>
-          <Input aria-label="Account number" className="w-48 font-mono" maxLength={30} value={form.accountNumber} onChange={set('accountNumber')} />
+          <Input aria-label="Account number" className="w-full font-mono sm:w-48" maxLength={30} value={form.accountNumber} onChange={set('accountNumber')} />
         </label>
-        <label className="space-y-1 text-sm">
+        <label className={field}>
           <span className={caption}>IFSC</span>
-          <Input aria-label="IFSC" className="w-36 font-mono uppercase" maxLength={11} value={form.ifsc} onChange={set('ifsc')} />
+          <Input aria-label="IFSC" className="w-full font-mono uppercase sm:w-36" maxLength={11} value={form.ifsc} onChange={set('ifsc')} />
         </label>
-        <label className="space-y-1 text-sm">
+        <label className={field}>
           <span className={caption}>Branch</span>
-          <Input aria-label="Branch" className="w-36" maxLength={100} value={form.branch} onChange={set('branch')} />
+          <Input aria-label="Branch" className="w-full sm:w-36" maxLength={100} value={form.branch} onChange={set('branch')} />
         </label>
-        <label className="space-y-1 text-sm">
+        <label className={field}>
           <span className={caption}>Account holder</span>
-          <Input aria-label="Account holder" className="w-48" maxLength={150} value={form.accountHolder} onChange={set('accountHolder')} />
+          <Input aria-label="Account holder" className="w-full sm:w-48" maxLength={150} value={form.accountHolder} onChange={set('accountHolder')} />
         </label>
-        <label className="space-y-1 text-sm">
+        <label className={field}>
           <span className={caption}>Type</span>
-          <select aria-label="Account type" className={cn(selectClass, 'w-36')} value={form.kind} onChange={set('kind')}>
+          <select aria-label="Account type" className={cn(selectClass, 'sm:w-36')} value={form.kind} onChange={set('kind')}>
             {BANK_ACCOUNT_KINDS.map((k) => (
               <option key={k.value} value={k.value}>
                 {k.label}
@@ -225,9 +227,9 @@ function AddBankAccount({ accounts }: { accounts: BankAccount[] }) {
             ))}
           </select>
         </label>
-        <label className="space-y-1 text-sm">
+        <label className={field}>
           <span className={caption}>Ledger</span>
-          <select aria-label="Ledger" className={cn(selectClass, 'w-64')} value={form.glAccountId} onChange={set('glAccountId')}>
+          <select aria-label="Ledger" className={cn(selectClass, 'sm:w-72')} value={form.glAccountId} onChange={set('glAccountId')}>
             <option value="">A new ledger under Bank Accounts</option>
             {free.map((l) => (
               <option key={l.id} value={l.id}>

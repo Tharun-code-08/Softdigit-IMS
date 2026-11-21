@@ -32,6 +32,24 @@ const paths: Record<string, string> = {
   edit: 'M4 16L16 4l4 4L8 20H4z M13 7l4 4',
   lock: 'M5 10h14v11H5z M8 10V6a4 4 0 0 1 8 0v4 M12 14v3',
   eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12 M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
+  eyeOff: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12 M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M3 3l18 18',
+  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4',
+  moon: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z',
+  monitor: 'M3 4h18v12H3z M8 20h8 M12 16v4',
+  minus: 'M5 12h14',
+  more: 'M5 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2 M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2 M19 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2',
+  upload: 'M12 15V3 M7 8l5-5 5 5 M4 16v5h16v-5',
+  logout: 'M9 21H4V3h5 M16 17l5-5-5-5 M21 12H9',
+  copy: 'M9 9h11v11H9z M5 15H4V4h11v1',
+  printer: 'M6 9V3h12v6 M6 18H4v-7h16v7h-2 M6 14h12v7H6z',
+  phone: 'M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z',
+  smartphone: 'M7 2h10v20H7z M11 18h2',
+  pin: 'M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z M12 6.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5',
+  circle: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18',
+  play: 'M7 4l13 8-13 8z',
+  star: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z',
+  square: 'M4 4h16v16H4z',
+  checkSquare: 'M4 4h16v16H4z M8 12l3 3 5-6',
 };
 function makeIcon(name: string, glyph = 'file', rotation = 0) {
   const Icon = forwardRef<SVGSVGElement, IconProps>(({ size = 20, strokeWidth = 1.7, absoluteStrokeWidth: _absolute, ...props }, ref) => (
@@ -42,25 +60,25 @@ function makeIcon(name: string, glyph = 'file', rotation = 0) {
   Icon.displayName = name;
   return Icon;
 }
-export const LayoutDashboard=makeIcon('Dashboard','grid'), Shapes=makeIcon('Shapes','grid'), Square=makeIcon('Square','grid'), QrCode=makeIcon('QrCode','grid');
+export const LayoutDashboard=makeIcon('Dashboard','grid'), Shapes=makeIcon('Shapes','grid'), Square=makeIcon('Square','square'), QrCode=makeIcon('QrCode','grid');
 export const Lightbulb=makeIcon('Idea','idea');
 export const Package=makeIcon('Package','box'), Boxes=makeIcon('Boxes','box'), PackageOpen=makeIcon('Open package','box'), PackageCheck=makeIcon('Checked package','box'), PackagePlus=makeIcon('Add package','box'), PackageSearch=makeIcon('Find package','box'), Warehouse=makeIcon('Warehouse','building');
 export const BarChart3=makeIcon('Analytics','chart'), Activity=makeIcon('Activity','chart'), TrendingUp=makeIcon('Trend up','chart'), TrendingDown=makeIcon('Trend down','chart');
 export const Users=makeIcon('Users','people'), User=makeIcon('User','people'), UserCircle=makeIcon('UserCircle','people'), UserCog=makeIcon('UserCog','people'), Handshake=makeIcon('Partners','people');
-export const Building2=makeIcon('Company','building'), Factory=makeIcon('Plant','building'), Store=makeIcon('Store','building'), Monitor=makeIcon('Monitor','grid');
-export const ArrowRight=makeIcon('Right','arrow'), ArrowLeft=makeIcon('Left','arrow',180), ArrowUpRight=makeIcon('Open','arrow',-45), ArrowUpFromLine=makeIcon('Outbound','arrow',-90), ArrowDownToLine=makeIcon('Inbound','download'), ArrowDown=makeIcon('Down','arrow',90), ArrowRightFromLine=makeIcon('Exit','arrow'), ArrowLeftRight=makeIcon('Transfer','arrow'), ArrowRightLeft=makeIcon('Movement','arrow'), ExternalLink=makeIcon('External','arrow',-45), LogOut=makeIcon('Sign out','arrow');
-export const Check=makeIcon('Check','check'), CheckCircle2=makeIcon('Complete','check'), CheckSquare=makeIcon('Checked','check'), BadgeCheck=makeIcon('Verified','check'), ShieldCheck=makeIcon('Secure','check');
+export const Building2=makeIcon('Company','building'), Factory=makeIcon('Plant','building'), Store=makeIcon('Store','building'), Monitor=makeIcon('Monitor','monitor');
+export const ArrowRight=makeIcon('Right','arrow'), ArrowLeft=makeIcon('Left','arrow',180), ArrowUpRight=makeIcon('Open','arrow',-45), ArrowUpFromLine=makeIcon('Outbound','arrow',-90), ArrowDownToLine=makeIcon('Inbound','download'), ArrowDown=makeIcon('Down','arrow',90), ArrowRightFromLine=makeIcon('Exit','arrow'), ArrowLeftRight=makeIcon('Transfer','arrow'), ArrowRightLeft=makeIcon('Movement','arrow'), ExternalLink=makeIcon('External','arrow',-45), LogOut=makeIcon('Sign out','logout');
+export const Check=makeIcon('Check','check'), CheckCircle2=makeIcon('Complete','check'), CheckSquare=makeIcon('Checked','checkSquare'), BadgeCheck=makeIcon('Verified','check'), ShieldCheck=makeIcon('Secure','check');
 export const Clock=makeIcon('Clock','clock'), Clock3=makeIcon('Time','clock'), CalendarClock=makeIcon('Calendar','calendar'), Calendar=makeIcon('Calendar','calendar');
 export const Search=makeIcon('Search','search'), Compass=makeIcon('Navigate','search'), Bell=makeIcon('Notifications','bell'), Settings=makeIcon('Settings','settings'), SlidersHorizontal=makeIcon('Filters','settings'), ListFilter=makeIcon('Filter','menu');
 export const AlertTriangle=makeIcon('Warning','warning'), AlertCircle=makeIcon('Alert','warning'), ShieldAlert=makeIcon('Security alert','warning'), HelpCircle=makeIcon('Help','help');
 export const Mail=makeIcon('Mail','mail'), MessageCircle=makeIcon('Message','mail'), MessageSquare=makeIcon('Comment','mail'), Send=makeIcon('Send','arrow',-45);
-export const Plus=makeIcon('Add','plus'), Minus=makeIcon('Remove','menu'), X=makeIcon('Close','close'), XCircle=makeIcon('Cancel','close'), Ban=makeIcon('Blocked','close');
+export const Plus=makeIcon('Add','plus'), Minus=makeIcon('Remove','minus'), X=makeIcon('Close','close'), XCircle=makeIcon('Cancel','close'), Ban=makeIcon('Blocked','close');
 export const ChevronRight=makeIcon('Expand','chevron'), ChevronLeft=makeIcon('Back','chevron',180), ChevronDown=makeIcon('Down','chevron',90), ChevronUp=makeIcon('Up','chevron',-90), ChevronsLeft=makeIcon('Collapse','chevron',180), ChevronsRight=makeIcon('Expand','chevron');
 export const DollarSign=makeIcon('Value','money'), IndianRupee=makeIcon('Amount','money'), Banknote=makeIcon('Payment','money'), HandCoins=makeIcon('Supplier payment','money'), Wallet=makeIcon('Wallet','money'), CreditCard=makeIcon('Billing','money');
-export const Menu=makeIcon('Menu','menu'), RefreshCw=makeIcon('Refresh','refresh'), Repeat2=makeIcon('Repeat','refresh'), Loader2=makeIcon('Loading','refresh'), Trash2=makeIcon('Delete','trash'), Download=makeIcon('Download','download'), Upload=makeIcon('Upload','download',180), HardDriveDownload=makeIcon('Backup','download'), Cloud=makeIcon('Cloud','download');
-export const Edit=makeIcon('Edit','edit'), Pencil=makeIcon('Pencil','edit'), Paintbrush=makeIcon('Appearance','edit'), Lock=makeIcon('Lock','lock'), LockKeyhole=makeIcon('Lock','lock'), KeyRound=makeIcon('Key','lock'), Shield=makeIcon('Shield','lock'), Eye=makeIcon('Show','eye'), EyeOff=makeIcon('Hide','eye');
-export const FileText=makeIcon('Document'), FileCheck=makeIcon('Approved document'), FileCheck2=makeIcon('Verified document'), FileDown=makeIcon('Export'), FileSpreadsheet=makeIcon('Spreadsheet'), FileSignature=makeIcon('Contract'), FileSearch=makeIcon('Find document'), ScrollText=makeIcon('Quote'), ClipboardList=makeIcon('Orders'), ClipboardCheck=makeIcon('Approved order'), Receipt=makeIcon('Receipt'), ReceiptText=makeIcon('Invoice'), Copy=makeIcon('Copy'), Save=makeIcon('Save'), Printer=makeIcon('Print');
+export const Menu=makeIcon('Menu','menu'), RefreshCw=makeIcon('Refresh','refresh'), Repeat2=makeIcon('Repeat','refresh'), Loader2=makeIcon('Loading','refresh'), Trash2=makeIcon('Delete','trash'), Download=makeIcon('Download','download'), Upload=makeIcon('Upload','upload'), HardDriveDownload=makeIcon('Backup','download'), Cloud=makeIcon('Cloud','download');
+export const Edit=makeIcon('Edit','edit'), Pencil=makeIcon('Pencil','edit'), Paintbrush=makeIcon('Appearance','edit'), Lock=makeIcon('Lock','lock'), LockKeyhole=makeIcon('Lock','lock'), KeyRound=makeIcon('Key','lock'), Shield=makeIcon('Shield','lock'), Eye=makeIcon('Show','eye'), EyeOff=makeIcon('Hide','eyeOff');
+export const FileText=makeIcon('Document'), FileCheck=makeIcon('Approved document'), FileCheck2=makeIcon('Verified document'), FileDown=makeIcon('Export'), FileSpreadsheet=makeIcon('Spreadsheet'), FileSignature=makeIcon('Contract'), FileSearch=makeIcon('Find document'), ScrollText=makeIcon('Quote'), ClipboardList=makeIcon('Orders'), ClipboardCheck=makeIcon('Approved order'), Receipt=makeIcon('Receipt'), ReceiptText=makeIcon('Invoice'), Copy=makeIcon('Copy','copy'), Save=makeIcon('Save'), Printer=makeIcon('Print','printer');
 export const ShoppingCart=makeIcon('Sales','cart'), Truck=makeIcon('Delivery','cart'), Route=makeIcon('Route','arrow'), GitBranch=makeIcon('Workflow','arrow'), Link2=makeIcon('Link','arrow'), CornerDownLeft=makeIcon('Return','arrow',180);
 export const Barcode=makeIcon('Barcode','grid'), ScanBarcode=makeIcon('Scan barcode','grid'), ScanLine=makeIcon('Scan','grid'), ImageIcon=makeIcon('Image','grid'), ImagePlus=makeIcon('Add image','grid'), Maximize2=makeIcon('Fullscreen','grid'), Minimize2=makeIcon('Exit fullscreen','grid'), DatabaseBackup=makeIcon('Database','building');
-export const Star=makeIcon('Star','check'), Award=makeIcon('Award','check'), Trophy=makeIcon('Achievement','check'), Crown=makeIcon('Plan','check'), Sparkles=makeIcon('Assistant','menu'), Zap=makeIcon('Action','chart'), Bot=makeIcon('Assistant','grid'), Brain=makeIcon('Intelligence','chart');
-export const Circle=makeIcon('Circle','clock'), Cookie=makeIcon('Cookies','settings'), Command=makeIcon('Command','grid'), Keyboard=makeIcon('Keyboard','grid'), Moon=makeIcon('Dark mode','clock'), Sun=makeIcon('Light mode','clock'), Smartphone=makeIcon('Mobile','file'), Phone=makeIcon('Phone','file'), MapPin=makeIcon('Location','building'), MoreHorizontal=makeIcon('More','menu'), Paperclip=makeIcon('Attachment','file'), Pin=makeIcon('Pin','lock'), PinOff=makeIcon('Unpin','lock'), Play=makeIcon('Play','chevron'), PlayCircle=makeIcon('Run','chevron'), ToggleLeft=makeIcon('Toggle','settings');
+export const Star=makeIcon('Star','star'), Award=makeIcon('Award','star'), Trophy=makeIcon('Achievement','check'), Crown=makeIcon('Plan','check'), Sparkles=makeIcon('Assistant','menu'), Zap=makeIcon('Action','chart'), Bot=makeIcon('Assistant','grid'), Brain=makeIcon('Intelligence','chart');
+export const Circle=makeIcon('Circle','circle'), Cookie=makeIcon('Cookies','settings'), Command=makeIcon('Command','grid'), Keyboard=makeIcon('Keyboard','grid'), Moon=makeIcon('Dark mode','moon'), Sun=makeIcon('Light mode','sun'), Smartphone=makeIcon('Mobile','smartphone'), Phone=makeIcon('Phone','phone'), MapPin=makeIcon('Location','pin'), MoreHorizontal=makeIcon('More','more'), Paperclip=makeIcon('Attachment','file'), Pin=makeIcon('Pin','lock'), PinOff=makeIcon('Unpin','lock'), Play=makeIcon('Play','play'), PlayCircle=makeIcon('Run','play'), ToggleLeft=makeIcon('Toggle','settings');

@@ -127,11 +127,11 @@ describe('FixedAssetsPage', () => {
     expect(van).toHaveTextContent('Written-down value 34.36% a year, 6 years');
     // Only the asset in use counts in the totals; a draft offers what a draft allows.
     expect(screen.getByTestId('assets-table')).toHaveTextContent('In use60,000.001,092.1558,907.85');
-    fireEvent.click(within(van).getByRole('button', { name: 'Put into use' }));
+    fireEvent.click(within(van).getByRole('button', { name: /^Put into use/ }));
     expect(mutates.activate).toHaveBeenCalledWith('fa-2', expect.anything());
-    expect(within(laptop).queryByRole('button', { name: 'Put into use' })).not.toBeInTheDocument();
+    expect(within(laptop).queryByRole('button', { name: /^Put into use/ })).not.toBeInTheDocument();
 
-    fireEvent.click(within(laptop).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(laptop).getByRole('button', { name: /^Cancel/ }));
     fireEvent.change(within(laptop).getByLabelText('Why cancel'), { target: { value: 'Entered twice' } });
     fireEvent.click(within(laptop).getByRole('button', { name: 'Cancel asset' }));
     expect(mutates.cancel).toHaveBeenCalledWith({ id: 'fa-1', reason: 'Entered twice' }, expect.anything());
@@ -229,7 +229,7 @@ describe('FixedAssetsPage', () => {
     render();
     expect(screen.queryByRole('button', { name: 'New asset' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New category' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Put into use' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Put into use/ })).not.toBeInTheDocument();
   });
 
   it('sells an asset into a cash or bank account, or scraps it, and shows what a disposal came to', () => {
@@ -240,9 +240,9 @@ describe('FixedAssetsPage', () => {
     render();
     const [laptop, van] = within(screen.getByTestId('assets-table')).getAllByRole('row').slice(1);
     expect(screen.getByTestId('disposal-FA-00003')).toHaveTextContent('Sold on 12 Nov 2026 for 2,50,000.00: a loss of 30,000.00 (Traded in)');
-    expect(within(van).queryByRole('button', { name: 'Dispose' })).not.toBeInTheDocument();
+    expect(within(van).queryByRole('button', { name: /^Dispose/ })).not.toBeInTheDocument();
 
-    fireEvent.click(within(laptop).getByRole('button', { name: 'Dispose' }));
+    fireEvent.click(within(laptop).getByRole('button', { name: /^Dispose/ }));
     const form = screen.getByTestId('dispose-form');
     expect(form).toHaveTextContent('Dispose of FA-00001 Laptop (book value 58,907.85)');
     const sell = within(form).getByRole('button', { name: 'Sell asset' });

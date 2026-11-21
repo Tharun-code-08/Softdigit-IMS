@@ -235,23 +235,23 @@ function AssetRow({ asset: a, canPost, showing, onShow, onEdit }: { asset: Fixed
           </Button>
           {canPost && a.status === 'DRAFT' ? (
             <>
-              <Button size="sm" variant="ghost" onClick={onEdit}>
+              <Button aria-label={`Edit ${a.assetNumber}`} size="sm" variant="ghost" onClick={onEdit}>
                 Edit
               </Button>
-              <Button size="sm" disabled={activate.isPending} onClick={() => activate.mutate(a.id, { onSuccess: () => toast.success(`${a.assetNumber} is in use: its depreciation is scheduled`), onError: failed('Could not put the asset into use') })}>
+              <Button aria-label={`Put into use: ${a.assetNumber}`} size="sm" disabled={activate.isPending} onClick={() => activate.mutate(a.id, { onSuccess: () => toast.success(`${a.assetNumber} is in use: its depreciation is scheduled`), onError: failed('Could not put the asset into use') })}>
                 Put into use
               </Button>
-              <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(a.id, { onSuccess: () => toast.success('Draft deleted'), onError: failed('Could not delete the draft') })}>
+              <Button aria-label={`Delete ${a.assetNumber}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(a.id, { onSuccess: () => toast.success('Draft deleted'), onError: failed('Could not delete the draft') })}>
                 Delete
               </Button>
             </>
           ) : null}
           {canPost && inUse && !cancelling && !disposing ? (
             <>
-              <Button size="sm" variant="ghost" onClick={() => setDisposing(true)}>
+              <Button aria-label={`Dispose ${a.assetNumber}`} size="sm" variant="ghost" onClick={() => setDisposing(true)}>
                 Dispose
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setCancelling(true)}>
+              <Button aria-label={`Cancel ${a.assetNumber}`} size="sm" variant="ghost" onClick={() => setCancelling(true)}>
                 Cancel
               </Button>
             </>
@@ -693,7 +693,7 @@ function CategoriesSection({ categories, canConfigure }: { categories: AssetCate
             >
               Add the usual categories
             </Button>
-            <Button size="sm" onClick={() => setEditing('new')}>
+            <Button size="sm" variant="outline" onClick={() => setEditing('new')}>
               New category
             </Button>
           </div>
@@ -736,7 +736,7 @@ function CategoriesSection({ categories, canConfigure }: { categories: AssetCate
                   <td className={cn(td, 'text-right tabular-nums')}>{c.assets}</td>
                   <td className={cn(td, 'text-right')}>
                     {canConfigure ? (
-                      <Button size="sm" variant="ghost" onClick={() => setEditing(c)}>
+                      <Button aria-label={`Edit ${c.name}`} size="sm" variant="ghost" onClick={() => setEditing(c)}>
                         Edit
                       </Button>
                     ) : null}

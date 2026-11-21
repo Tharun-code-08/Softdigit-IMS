@@ -119,14 +119,14 @@ export function SecuritySessionsPage() {
         <p role="alert" className="text-sm text-destructive">{getApiErrorMessage(overview.error, 'Could not load sessions.')}</p>
       ) : null}
       {missingMfa.length > 0 ? (
-        <Card className="mb-4 border-amber-300 bg-amber-50 dark:bg-amber-950/30" data-testid="mfa-missing">
+        <Card className="mb-4 border-amber-300 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-950/30" data-testid="mfa-missing">
           <CardContent className="py-3 text-sm">
             <strong>Two-step verification missing.</strong> {missingMfa.map((u) => u.name).join(', ')} must set up an authenticator app; they are asked to at their next sign-in.
           </CardContent>
         </Card>
       ) : null}
       {sole ? (
-        <Card className="mb-4 border-amber-300 bg-amber-50 dark:bg-amber-950/30" data-testid="separation-of-duties">
+        <Card className="mb-4 border-amber-300 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-950/30" data-testid="separation-of-duties">
           <CardContent className="py-3 text-sm">
             <strong>One person does all the posting and approving.</strong> In the last 90 days {sole.name} posted every journal entry ({sole.journals}) and decided every approval ({sole.approvals}). Ask someone else to approve, so no entry is checked only by the person who made it.
           </CardContent>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronsLeft, ChevronUp, ChevronDown, Settings, HelpCircle, Lock } from '@/components/ui/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
@@ -58,6 +58,16 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
     onMobileOpenChange?.(false);
   }
 
+  /** Navigation entries are real links (new tab, copy link); a plain click still closes menus. */
+  function linkClick(path: string) {
+    return (event: React.MouseEvent<HTMLAnchorElement>) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      trackNavOpen(path);
+      setProfileOpen(false);
+      onMobileOpenChange?.(false);
+    };
+  }
+
   async function logout() {
     if (signingOut) return;
     setSigningOut(true);
@@ -75,7 +85,7 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
       <div className="simple-sidebar-brand">
         <BrandLogo size={30} iconOnly />
         {expanded && <span className="text-sm font-semibold">SoftdigitIMS</span>}
-        {expanded && <button type="button" className="ml-auto rounded p-1 text-muted-foreground hover:bg-accent" onClick={() => isMobile ? onMobileOpenChange?.(false) : onCollapsedChange(true)} aria-label={isMobile ? 'Close navigation' : 'Collapse sidebar'}><ChevronsLeft size={16} /></button>}
+        {expanded && <button type="button" className="ml-auto rounded p-1 text-muted-foreground hover:bg-accent" onClick={() => isMobile ? onMobileOpenChange?.(false) : onCollapsedChange(true)} aria-label={isMobile ? 'Close navigation' : 'Collapse sidebar'}><ChevronsLeft size={16} aria-hidden="true" /></button>}
       </div>
       {app && AppIcon && (
         <button type="button" className={cn('app-switcher', !expanded && 'icon-only')} onClick={() => { onMobileOpenChange?.(false); openLauncher(true); }}
@@ -90,28 +100,28 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
           const sectionActive = section.links.some(link => link.id === activeLink?.id);
           if (!expanded) {
             const first = section.links.find(link => !link.locked) ?? section.links[0];
-            return <button key={section.id} type="button" onClick={() => open(first.path)} onMouseEnter={() => preloadRoute(first.path)}
+            return <Link key={section.id} to={first.path} onClick={linkClick(first.path)} onMouseEnter={() => preloadRoute(first.path)} onFocus={() => preloadRoute(first.path)}
               className={cn('simple-nav-link icon-only', sectionActive && 'active')} aria-label={section.title} title={section.title} aria-current={sectionActive ? 'true' : undefined}>
-              <SectionIcon size={20} />
-            </button>;
+              <SectionIcon size={20} aria-hidden="true" />
+            </Link>;
           }
           return <div key={section.id} className="app-nav-section" role="group" aria-label={section.title}>
             <p className="app-nav-heading"><SectionIcon size={15} aria-hidden="true" />{section.title}</p>
             {section.links.map(link => {
               const active = link.id === activeLink?.id;
-              return <button key={link.id} type="button" onClick={() => open(link.path)} onMouseEnter={() => preloadRoute(link.path)}
+              return <Link key={link.id} to={link.path} onClick={linkClick(link.path)} onMouseEnter={() => preloadRoute(link.path)} onFocus={() => preloadRoute(link.path)}
                 className={cn('app-nav-link', active && 'active', link.locked && 'locked')} aria-current={active ? 'page' : undefined}
                 title={link.locked ? 'Not in your plan' : link.hint}>
-                <span className="truncate">{link.label}</span>
+                <span className="min-w-0 line-clamp-2 text-left">{link.label}</span>
                 {link.locked && <Lock size={12} aria-label="Not in your plan" />}
-              </button>;
+              </Link>;
             })}
           </div>;
         })}
       </nav>
       <div className="simple-sidebar-footer">
-        <button type="button" className={cn('simple-footer-link', location.pathname === '/help' && 'active')} onClick={() => open('/help')} title="Help"><HelpCircle size={18} />{expanded && <span>Help</span>}</button>
-        <button type="button" className={cn('simple-footer-link', location.pathname === '/settings' && 'active')} onClick={() => open('/settings')} title="Settings"><Settings size={18} />{expanded && <span>Settings</span>}</button>
+        <Link to="/help" className={cn('simple-footer-link', location.pathname === '/help' && !activeLink && 'active')} onClick={linkClick('/help')} title="Help" aria-label={expanded ? undefined : 'Help'} aria-current={location.pathname === '/help' && !activeLink ? 'page' : undefined}><HelpCircle size={18} aria-hidden="true" />{expanded && <span>Help</span>}</Link>
+        <Link to="/settings" className={cn('simple-footer-link', location.pathname === '/settings' && !activeLink && 'active')} onClick={linkClick('/settings')} title="Settings" aria-label={expanded ? undefined : 'Settings'} aria-current={location.pathname === '/settings' && !activeLink ? 'page' : undefined}><Settings size={18} aria-hidden="true" />{expanded && <span>Settings</span>}</Link>
       </div>
       <div className="simple-sidebar-account relative" ref={profileRef}>
         <button type="button" className="simple-account-button" aria-label="Open account menu" aria-expanded={profileOpen} disabled={signingOut} onClick={() => setProfileOpen(open => !open)}>

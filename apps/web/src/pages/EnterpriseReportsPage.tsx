@@ -3,7 +3,9 @@ import { BarChart3, Download, FileDown, FileSpreadsheet, TrendingUp } from '@/co
 import { AppLayout } from '@/components/AppLayout';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageHeader } from '@/components/shared/page-header';
 import { api } from '@/api/client';
+import { formatRegionalDate } from '@/lib/format-money';
 import {
   Bar,
   BarChart,
@@ -30,8 +32,41 @@ const currencyLabel = (value: unknown): string => {
   if (value === undefined || value === null) return '';
   return Number.isFinite(Number(value)) ? Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 }) : String(value);
 };
+/** "consolidated-dashboard" / "net_sales" → "Consolidated dashboard" / "Net sales". */
+const humanize = (value: string): string => {
+  const words = value.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]+/g, ' ').trim().toLowerCase();
+  return words ? words[0].toUpperCase() + words.slice(1) : value;
+};
+const fieldClass = 'h-9 rounded-md border border-input bg-background px-3 text-sm font-normal';
 const round = (value: number): number => Math.round(value * 100) / 100;
 type ChartPoint = { name: string; net: number; returns?: number };
+
+/** A column is numeric when every non-empty value is a number or a numeric string (money comes as decimal strings). */
+const numericColumn = (rows: Record<string, unknown>[], key: string): boolean => {
+  let seen = false;
+  for (const row of rows) {
+    const value = row[key];
+    if (value === null || value === undefined || value === '') continue;
+    if (typeof value === 'number' || (typeof value === 'string' && Number.isFinite(Number(value)))) { seen = true; continue; }
+    return false;
+  }
+  return seen;
+};
+
+/** Internal identifiers (shop_id, customerId) stay out of the table; drill-down still reads row.shop_id. */
+const isIdColumn = (key: string): boolean => /(^|_)id$|[a-z]Id$/.test(key);
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?$/;
+const visibleColumns = (rows: Record<string, unknown>[]): string[] => {
+  const keys = Object.keys(rows[0] ?? {});
+  const shown = keys.filter((key) => !isIdColumn(key));
+  return shown.length ? shown : keys;
+};
+const cellLabel = (value: unknown, numeric: boolean): string => {
+  if (value === null || value === undefined) return '';
+  if (numeric) return currencyLabel(value);
+  if (typeof value === 'string' && ISO_DATE.test(value)) return formatRegionalDate(value);
+  return String(value);
+};
 
 export function EnterpriseReportsPage() {
   const [type, setType] = useState<ReportType>('consolidated-dashboard');
@@ -201,50 +236,47 @@ export function EnterpriseReportsPage() {
     return cards;
   }, [type, data]);
 
-  return <AppLayout active="Enterprise reports"><div className="space-y-6 p-6">
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    <div className="flex flex-wrap gap-3">
-      <label className="grid gap-1 text-sm">Stores (select multiple)
-        <select multiple className="min-w-48 rounded-md border bg-background p-2" value={selectedStores} onChange={(event) => { setSelectedStores(Array.from(event.target.selectedOptions, (option) => option.value)); setPage(1); }}>
-          {stores.map((store) => <option key={store.id} value={store.id}>{store.shopName}</option>)}
-        </select>
-      </label>
-      <p className="text-sm text-muted-foreground">{selectedStores.length ? `${selectedStores.length} selected stores` : 'All authorized stores'}</p>
-    </div>
-    {PAGINATED.includes(type) && <div className="flex items-center gap-3">
-      <Button variant="outline" disabled={page === 1 || loading} onClick={() => setPage((value) => value - 1)}>Previous</Button>
-      <span>Page {page}{pagination ? ` of about ${Math.max(1, Math.ceil(pagination.totalCount / PAGE_SIZE))}` : ''}</span>
-      <Button variant="outline" disabled={loading || !hasMore} onClick={() => setPage((value) => value + 1)}>Next</Button>
-    </div>}
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h1 className="text-2xl font-semibold">Enterprise reports</h1><p className="text-muted-foreground">One governed view across sales, stock, purchasing and stores.</p></div>
-      <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => void download('csv')}><Download className="mr-2 h-4 w-4" />CSV</Button>
-        <Button variant="outline" onClick={() => void download('excel')}><FileSpreadsheet className="mr-2 h-4 w-4" />Excel</Button>
-        <Button variant="outline" onClick={() => void download('pdf')}><FileDown className="mr-2 h-4 w-4" />PDF</Button>
-      </div>
-    </div>
+  return <AppLayout active="Enterprise reports"><div className="space-y-6">
+    <PageHeader title="Enterprise reports" description="One governed view across sales, stock, purchasing and stores.">
+      <Button variant="outline" onClick={() => void download('csv')}><Download className="mr-2 h-4 w-4" aria-hidden="true" />CSV</Button>
+      <Button variant="outline" onClick={() => void download('excel')}><FileSpreadsheet className="mr-2 h-4 w-4" aria-hidden="true" />Excel</Button>
+      <Button variant="outline" onClick={() => void download('pdf')}><FileDown className="mr-2 h-4 w-4" aria-hidden="true" />PDF</Button>
+    </PageHeader>
+    {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</p>}
     <Card>
       <CardContent className="flex flex-wrap items-end gap-3 p-4">
-        <label className="grid gap-1 text-sm">Report
-          <select className="h-10 rounded-md border bg-background px-3" value={type} onChange={(e) => { setType(e.target.value as ReportType); setPage(1); }}>
-            {types.map((item) => <option key={item} value={item}>{item[0].toUpperCase() + item.slice(1)}</option>)}
+        <label className="grid w-full gap-1 text-sm font-medium sm:w-auto">Report
+          <select className={fieldClass} value={type} onChange={(e) => { setType(e.target.value as ReportType); setPage(1); }}>
+            {types.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}
           </select>
         </label>
-        <label className="grid gap-1 text-sm">From<input className="h-10 rounded-md border bg-background px-3" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="grid gap-1 text-sm">To<input className="h-10 rounded-md border bg-background px-3" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <label className="grid gap-1 text-sm font-medium">From<input className={fieldClass} type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="grid gap-1 text-sm font-medium">To<input className={fieldClass} type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <div className="grid w-full gap-1 text-sm font-medium sm:w-auto">
+          <label htmlFor="enterprise-stores">Stores</label>
+          <select id="enterprise-stores" multiple size={Math.min(4, Math.max(2, stores.length))} className="min-w-48 rounded-md border border-input bg-background p-1 text-sm font-normal" value={selectedStores} onChange={(event) => { setSelectedStores(Array.from(event.target.selectedOptions, (option) => option.value)); setPage(1); }} aria-describedby="enterprise-stores-hint">
+            {stores.map((store) => <option key={store.id} value={store.id}>{store.shopName}</option>)}
+          </select>
+          {/* "N selected stores" is asserted by e2e/enterprise-reports-ret12.spec.ts. */}
+          <span id="enterprise-stores-hint" className="text-xs font-normal text-muted-foreground">{selectedStores.length ? `${selectedStores.length} selected stores · Ctrl/Cmd-click to change` : 'All authorized stores · Ctrl/Cmd-click to pick several'}</span>
+        </div>
         <Button onClick={load} disabled={loading}>{loading ? 'Loading…' : 'Run report'}</Button>
       </CardContent>
     </Card>
+    {PAGINATED.includes(type) && <div className="flex flex-wrap items-center gap-3 text-sm">
+      <Button variant="outline" size="sm" disabled={page === 1 || loading} onClick={() => setPage((value) => value - 1)}>Previous</Button>
+      <span>Page {page}{pagination ? ` of about ${Math.max(1, Math.ceil(pagination.totalCount / PAGE_SIZE))}` : ''}</span>
+      <Button variant="outline" size="sm" disabled={loading || !hasMore} onClick={() => setPage((value) => value + 1)}>Next</Button>
+    </div>}
     {kpiCards.length > 0 && (
       <Card>
-        <CardHeader><CardTitle className="flex items-center gap-2"><TrendingUp className="h-5 w-5" />Consolidated KPIs</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="flex items-center gap-2"><TrendingUp className="h-5 w-5" aria-hidden="true" />Consolidated KPIs</CardTitle></CardHeader>
         <CardContent>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {kpiCards.map((card) => (
               <div className="rounded-lg border p-3" key={card.label}>
                 <div className="text-xs text-muted-foreground">{card.label}</div>
-                <div className="text-xl font-semibold">{card.value}</div>
+                <div className="text-xl font-semibold tabular-nums">{card.value}</div>
               </div>
             ))}
           </div>
@@ -253,10 +285,10 @@ export function EnterpriseReportsPage() {
     )}
     {(chartData.length > 0 || (type === 'consolidated-dashboard' && !loading && summary.length === 0 && objectArrays.length === 0)) && chartData.length > 0 && (
       <Card>
-        <CardHeader><CardTitle className="flex items-center gap-2"><BarChart3 className="h-5 w-5" />Charts</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="flex items-center gap-2"><BarChart3 className="h-5 w-5" aria-hidden="true" />Charts</CardTitle></CardHeader>
         <CardContent>
           <div className="h-64">
-            {type === 'daily-sales' || (type === 'consolidated-dashboard' && chartData.some((point) => /^\d{2}-\d{2}/.test(point.name))) ? (
+            {chartData.length > 1 && (type === 'daily-sales' || (type === 'consolidated-dashboard' && chartData.some((point) => /^\d{2}-\d{2}/.test(point.name)))) ? (
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={chartData}>
                   <CartesianGrid strokeDasharray="3 3" />
@@ -287,25 +319,29 @@ export function EnterpriseReportsPage() {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {summary.map(([key, value]) => (
           <div className="rounded-lg border p-3" key={key}>
-            <div className="text-xs text-muted-foreground">{key}</div>
-            <div className="text-xl font-semibold">{String(value)}</div>
+            <div className="text-xs text-muted-foreground">{humanize(key)}</div>
+            <div className="text-xl font-semibold tabular-nums">{String(value)}</div>
           </div>
         ))}
       </div>
     )}
-    {objectArrays.map((section) => (
+    {objectArrays.map((section) => {
+      const columns = visibleColumns(section.rows);
+      // Codes (HSN, product codes) look numeric but must not be grouped like amounts.
+      const numeric = new Set(columns.filter((key) => !/hsn|code|number|phone|gstin|pin/i.test(key) && numericColumn(section.rows, key)));
+      return (
       <Card key={section.name}>
-        <CardHeader><CardTitle className="flex items-center gap-2"><BarChart3 className="h-5 w-5" />{type[0].toUpperCase() + type.slice(1)} — {section.name}</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="flex items-center gap-2"><BarChart3 className="h-5 w-5" aria-hidden="true" />{humanize(type)} — {humanize(section.name)}</CardTitle></CardHeader>
         <CardContent>
           <div className="overflow-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr>{Object.keys(section.rows[0]).map((key) => <th className="border-b px-3 py-2 text-left" key={key}>{key}</th>)}</tr>
+                <tr>{columns.map((key) => <th className={`border-b px-3 py-2 ${numeric.has(key) ? 'text-right' : 'text-left'}`} key={key}>{humanize(key)}</th>)}</tr>
               </thead>
               <tbody>
                 {section.rows.map((row, index) => (
                   <tr key={index} className={row.shop_id ? 'cursor-pointer hover:bg-muted' : undefined} onClick={row.shop_id ? () => drillDown(row.shop_id) : undefined}>
-                    {Object.keys(section.rows[0]).map((key) => <td className="border-b px-3 py-2" key={key}>{typeof row[key] === 'number' ? currencyLabel(row[key]) : String(row[key] ?? '')}</td>)}
+                    {columns.map((key) => <td className={`border-b px-3 py-2 ${numeric.has(key) ? 'text-right tabular-nums' : ''}`} key={key}>{cellLabel(row[key], numeric.has(key))}</td>)}
                   </tr>
                 ))}
               </tbody>
@@ -316,8 +352,9 @@ export function EnterpriseReportsPage() {
           )}
         </CardContent>
       </Card>
-    ))}
-    {objectArrays.length === 0 && !loading && <p className="text-muted-foreground">No records match this range.</p>}
+      );
+    })}
+    {objectArrays.length === 0 && !loading && !error && <p className="text-sm text-muted-foreground">No records match this range. Widen the dates or pick other stores.</p>}
   </div></AppLayout>;
 }
 

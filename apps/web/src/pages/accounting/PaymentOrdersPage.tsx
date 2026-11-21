@@ -58,7 +58,7 @@ export function PaymentOrdersPage() {
               <tbody>
                 {orders.map((o) => (
                   <tr key={o.id} className="border-b border-border/60 last:border-0">
-                    <td className="py-1.5 pr-3 font-mono text-xs">{o.orderNumber}</td>
+                    <td className="whitespace-nowrap py-1.5 pr-3 font-mono text-xs">{o.orderNumber}</td>
                     <td className="py-1.5 pr-3">{formatDate(o.postingDate)}</td>
                     <td className="py-1.5 pr-3">{o.method}</td>
                     <td className="py-1.5 pr-3 text-right tabular-nums">{o.suppliers}</td>
@@ -150,7 +150,7 @@ function NewOrder({ onCreated }: { onCreated: (id: string) => void }) {
                     </td>
                     <td className="py-1.5 pr-3">{b.supplierName}</td>
                     <td className="py-1.5 pr-3">
-                      <span className="font-mono text-xs">{b.billNumber}</span>
+                      <span className="whitespace-nowrap font-mono text-xs">{b.billNumber}</span>
                       {b.supplierInvoiceNumber ? <span className="ml-1 text-muted-foreground">({b.supplierInvoiceNumber})</span> : null}
                       {b.inDraftOrder ? <span className="ml-1 text-xs text-amber-700 dark:text-amber-300">in draft {b.inDraftOrder}</span> : null}
                     </td>
@@ -254,7 +254,7 @@ function OrderDetail({ id, canPay }: { id: string; canPay: boolean }) {
               {s.bills.map((b) => (
                 <li key={b.lineId} className="flex justify-between gap-2">
                   <span>
-                    <span className="font-mono text-xs">{b.billNumber}</span>
+                    <span className="whitespace-nowrap font-mono text-xs">{b.billNumber}</span>
                     {b.supplierInvoiceNumber ? <span className="ml-1 text-muted-foreground">({b.supplierInvoiceNumber})</span> : null}
                   </span>
                   <span className="tabular-nums">{formatAmount(b.amount)}</span>

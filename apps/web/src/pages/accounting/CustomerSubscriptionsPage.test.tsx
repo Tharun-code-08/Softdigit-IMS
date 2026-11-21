@@ -108,14 +108,14 @@ describe('CustomerSubscriptionsPage', () => {
     const [first, paused, fresh] = within(screen.getByTestId('subscriptions-table')).getAllByRole('row').slice(1);
     expect(first).toHaveTextContent('CSUB-00001Kaveri Mills · Main Shop2 × MaintenanceHelp deskEvery month, in advance, from 16 Oct 2026');
     expect(first).toHaveTextContent('1,32,000.0016 Dec 2026for 16 Dec 2026 to 15 Jan 2027INV-0004216 Nov 2026 to 15 Dec 2026Running');
-    expect(within(first).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    expect(within(first).getByRole('button', { name: /^Pause/ })).toBeInTheDocument();
     // It has been through billing, so it can be cancelled but not deleted.
-    expect(within(first).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    expect(within(first).queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument();
     expect(paused).toHaveTextContent('Every month, in arrears, from 16 Oct 2026 to 31 Mar 2027');
     expect(paused).toHaveTextContent('FailedAccount 4101 Sales is frozenPaused');
-    fireEvent.click(within(paused).getByRole('button', { name: 'Resume' }));
+    fireEvent.click(within(paused).getByRole('button', { name: /^Resume/ }));
     expect(mutates.action).toHaveBeenCalledWith({ id: 's-2', action: 'resume' }, expect.anything());
-    fireEvent.click(within(fresh).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(fresh).getByRole('button', { name: /^Delete/ }));
     expect(mutates.remove).toHaveBeenCalledWith('s-3', expect.anything());
     fireEvent.click(screen.getByRole('button', { name: 'Bill what is due' }));
     expect(mutates.bill).toHaveBeenCalled();
@@ -124,7 +124,7 @@ describe('CustomerSubscriptionsPage', () => {
   it('cancels a subscription only after asking, with the reason', () => {
     render();
     const first = within(screen.getByTestId('subscriptions-table')).getAllByRole('row')[1];
-    fireEvent.click(within(first).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(first).getByRole('button', { name: /^Cancel/ }));
     expect(mutates.action).not.toHaveBeenCalled();
     const form = within(first).getByTestId('cancel-form');
     fireEvent.change(within(form).getByLabelText('Why it is cancelled'), { target: { value: 'Contract ended' } });
@@ -187,7 +187,7 @@ describe('CustomerSubscriptionsPage', () => {
     books.status = 'SETTING_UP';
     detail = { ...subscription({ spreadRevenue: true }), periods: [subscription({}).lastPeriod!] };
     render();
-    fireEvent.click(within(within(screen.getByTestId('subscriptions-table')).getAllByRole('row')[1]).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(within(within(screen.getByTestId('subscriptions-table')).getAllByRole('row')[1]).getByRole('button', { name: /^Edit/ }));
     const editor = screen.getByTestId('subscription-editor');
     expect(within(editor).getByLabelText('Customer')).toBeDisabled();
     expect(within(editor).getByLabelText('First day')).toBeDisabled();
@@ -227,11 +227,11 @@ describe('CustomerSubscriptionsPage', () => {
     expect(desk).toHaveTextContent("Support desk250.00 a monthThe code's rate—");
     expect(yearly).toHaveTextContent('Annual licence24,000.00 a year');
     expect(old).toHaveTextContent('Legacy care (inactive)');
-    expect(within(amc).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
-    fireEvent.click(within(yearly).getByRole('button', { name: 'Delete' }));
+    expect(within(amc).queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument();
+    fireEvent.click(within(yearly).getByRole('button', { name: /^Delete/ }));
     expect(mutates.removePlan).toHaveBeenCalledWith('p-year', expect.anything());
 
-    fireEvent.click(within(amc).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(within(amc).getByRole('button', { name: /^Edit/ }));
     expect(within(screen.getByTestId('plan-editor')).getByLabelText('Plan period')).toBeDisabled();
 
     fireEvent.click(screen.getByRole('button', { name: 'New plan' }));
@@ -260,7 +260,7 @@ describe('CustomerSubscriptionsPage', () => {
     expect(screen.queryByRole('button', { name: 'New subscription' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Bill what is due' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New plan' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Pause/ })).not.toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'History' })).toHaveLength(3);
   });
 });

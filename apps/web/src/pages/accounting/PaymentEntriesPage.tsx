@@ -98,12 +98,12 @@ export function PaymentEntriesPage() {
             <tbody>
               {shown.map((entry) => (
                 <tr key={entry.id} className="border-b border-border/60 last:border-0">
-                  <td className="px-4 py-2">
-                    <Link to={`/accounting/payment-entries/${entry.id}`} className="font-mono text-xs hover:underline">
+                  <td className="whitespace-nowrap px-4 py-2">
+                    <Link to={`/accounting/payment-entries/${entry.id}`} className="font-mono text-xs text-primary hover:underline">
                       {entry.entryNumber}
                     </Link>
                   </td>
-                  <td className="px-4 py-2">{formatDate(entry.postingDate)}</td>
+                  <td className="whitespace-nowrap px-4 py-2">{formatDate(entry.postingDate)}</td>
                   <td className="px-4 py-2">
                     <span className="mr-1 text-xs text-muted-foreground">{entry.paymentType === 'RECEIVE' ? 'From' : 'To'}</span>
                     {entry.partyName}

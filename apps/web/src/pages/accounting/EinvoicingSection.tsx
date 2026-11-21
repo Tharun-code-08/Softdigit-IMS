@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { EinvoiceBadge } from '@/components/invoices/EinvoiceBadge';
 import { Button } from '@/components/ui/button';
@@ -56,7 +57,13 @@ export function EinvoicingSection({ canEdit }: { canEdit: boolean }) {
       {isLoading || !data ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : data.registrations.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Add a GSTIN above first.</p>
+        <p className="text-sm text-muted-foreground">
+          No GSTINs yet. Add one under{' '}
+          <Link to="/accounting/gst" className="font-medium text-primary underline-offset-4 hover:underline">
+            GST setup
+          </Link>{' '}
+          first.
+        </p>
       ) : (
         <>
           {data.providers.length === 0 ? (
@@ -243,6 +250,7 @@ function PortalCard({ registration: r, providers, canEdit }: { registration: Por
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
+            className="h-4 w-4 accent-primary"
             aria-label={`E-invoicing for ${r.gstin}`}
             checked={r.einvoiceEnabled}
             disabled={toggle.isPending || (!r.einvoiceEnabled && r.missing.length > 0)}
@@ -255,6 +263,7 @@ function PortalCard({ registration: r, providers, canEdit }: { registration: Por
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
+            className="h-4 w-4 accent-primary"
             aria-label={`E-way bills for ${r.gstin}`}
             checked={r.ewaybillEnabled}
             disabled={toggleEwaybills.isPending || (!r.ewaybillEnabled && r.ewaybillMissing.length > 0)}

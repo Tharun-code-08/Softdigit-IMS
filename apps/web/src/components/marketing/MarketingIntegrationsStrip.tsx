@@ -14,10 +14,10 @@ type MarketingIntegrationsStripProps = {
   className?: string;
 };
 
-function IntegrationTile({ item }: { item: MarketingIntegration }) {
+function IntegrationTile({ item, className }: { item: MarketingIntegration; className?: string }) {
   const Icon = ICONS[item.id] ?? FileText;
   return (
-    <div className="inline-flex shrink-0 items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs dark:border-border dark:bg-card">
+    <div className={cn('inline-flex shrink-0 items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs dark:border-border dark:bg-card', className)}>
       <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-muted text-primary">
         <Icon className="h-5 w-5" aria-hidden />
       </div>
@@ -44,9 +44,10 @@ export function MarketingIntegrationsStrip({ integrations, className }: Marketin
           ))}
         </div>
       </div>
-      <div className="marketing-marquee-static hidden flex-wrap justify-center gap-4">
+      {/* Reduced motion: equal-width tiles (1 / 2 / 4 per row) so they line up with the cards below. */}
+      <div className="marketing-marquee-static hidden flex-wrap gap-4">
         {row.map((item) => (
-          <IntegrationTile key={item.id} item={item} />
+          <IntegrationTile key={item.id} item={item} className="w-full sm:w-[calc(50%-0.5rem)] lg:w-[calc(25%-0.75rem)]" />
         ))}
       </div>
     </div>

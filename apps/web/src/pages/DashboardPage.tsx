@@ -57,6 +57,7 @@ import { useShops } from '@/hooks/use-shops';
 import { useAuthStore } from '@/store/authStore';
 import { AppLayout } from '@/components/AppLayout';
 import { isAdminUser, productListShopId } from '@/lib/shop-scope';
+import { formatRegionalDate } from '@/lib/format-money';
 import {
   Select,
   SelectContent,
@@ -75,6 +76,9 @@ const CHART_THEME = {
 } as const;
 
 const COLORS = ['#153b70', '#2459a6', '#4c83d5', '#92b4dd', '#3e9677', '#d6a23a'];
+
+/** Legend text in the page's foreground colour; the series colour stays on the swatch (light series fail contrast as text). */
+const legendLabel = (value: string) => <span className="text-foreground">{value}</span>;
 
 function formatAmount(value: number): string {
   return new Intl.NumberFormat('en-IN', {
@@ -147,6 +151,12 @@ export function DashboardPage() {
   };
 
   const dashboard = data as DashboardViewData | undefined;
+  // With "All plants" the same product appears once per plant, so the plant is shown to tell the rows apart.
+  const showPlant = !dashboardShopId && shopList.length > 1;
+  const plantName = (shopId?: string) => shopList.find((s) => s.id === shopId)?.shopName ?? '—';
+  // Top products carry a plant only once the API returns shopId per row; until then the column stays hidden there.
+  const topProducts = (dashboard?.topProducts ?? []) as Array<DashboardViewData['topProducts'][number] & { shopId?: string }>;
+  const showTopPlant = showPlant && topProducts.some((p) => p.shopId);
 
   const lowStockReportPath = useMemo(() => {
     const params = new URLSearchParams({ tab: 'low-stock' });
@@ -232,7 +242,7 @@ export function DashboardPage() {
           )}
           {isAdmin && shopList.length > 0 && (
             <Select value={shopFilter} onValueChange={setShopFilter}>
-              <SelectTrigger className="h-9 w-full sm:w-[200px]">
+              <SelectTrigger className="h-9 w-full sm:w-[200px]" aria-label="Plant">
                 <SelectValue placeholder="Plant" />
               </SelectTrigger>
               <SelectContent>
@@ -261,7 +271,8 @@ export function DashboardPage() {
 
         {!isError && <>
         {/* KPI strip */}
-        {widgetVisible('kpis') && <div className="metric-strip">
+        {/* Two columns until the content area is wide enough for four (tablet widths otherwise squeeze the figures). */}
+        {widgetVisible('kpis') && <div className="metric-strip grid-cols-2! xl:grid-cols-4! max-xl:[&>*:nth-child(2n)]:border-r-0! max-xl:[&>*:nth-child(n+3)]:border-t! max-xl:[&>*:nth-child(n+3)]:border-t-border!">
           {isLoading
             ? Array.from({ length: 4 }).map((_, i) => <DashboardKpiCardSkeleton key={i} />)
             : kpiCards.map((card) => <DashboardKpiCard {...card} key={card.key} />)}
@@ -307,7 +318,7 @@ export function DashboardPage() {
                         color: chart.tooltipFg,
                       }}
                     />
-                    <Legend wrapperStyle={{ color: chart.legend }} />
+                    <Legend wrapperStyle={{ color: chart.legend }} formatter={legendLabel} />
                     <Bar
                       dataKey="receipts"
                       name="Receipts"
@@ -372,7 +383,7 @@ export function DashboardPage() {
                         color: chart.tooltipFg,
                       }}
                     />
-                    <Legend wrapperStyle={{ color: chart.legend }} />
+                    <Legend wrapperStyle={{ color: chart.legend }} formatter={legendLabel} />
                   </PieChart>
                 </ResponsiveContainer>
               )}
@@ -381,8 +392,8 @@ export function DashboardPage() {
         </div>
 
         {widgetVisible('attention') && <DashboardInsightsPanel dashboard={dashboard} shopId={dashboardShopId} isLoading={isLoading} />}
-        {/* Recent activity */}
-        <div className="grid gap-4 lg:grid-cols-2">
+        {/* Recent activity: stacked until the main column can fit both tables without clipping the status badges. */}
+        <div className="grid gap-4 2xl:grid-cols-2">
           {widgetVisible('receipts') && <Card interactive className="surface-1">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-semibold text-foreground">
@@ -414,17 +425,17 @@ export function DashboardPage() {
                         className="motion-fade-up"
                         style={{ animationDelay: `${Math.min(index, 4) * 50}ms` }}
                       >
-                        <TableCell className="font-medium">
+                        <TableCell className="whitespace-nowrap font-medium">
                           {gr.grNumber}
                         </TableCell>
-                        <TableCell>
-                          {new Date(gr.grDate).toLocaleDateString()}
+                        <TableCell className="whitespace-nowrap">
+                          {formatRegionalDate(gr.grDate)}
                         </TableCell>
-                        <TableCell>{gr.supplier}</TableCell>
-                        <TableCell className="text-right">
-                          ₹{gr.totalValue?.toLocaleString()}
+                        <TableCell className="max-w-[220px] truncate" title={gr.supplier}>{gr.supplier}</TableCell>
+                        <TableCell className="whitespace-nowrap text-right tabular-nums">
+                          {formatAmount(gr.totalValue ?? 0)}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="whitespace-nowrap">
                           <StatusBadge status={gr.status} />
                         </TableCell>
                       </TableRow>
@@ -463,14 +474,14 @@ export function DashboardPage() {
                         className="motion-fade-up"
                         style={{ animationDelay: `${Math.min(index, 4) * 50}ms` }}
                       >
-                        <TableCell className="font-medium">
+                        <TableCell className="whitespace-nowrap font-medium">
                           {gi.giNumber}
                         </TableCell>
-                        <TableCell>
-                          {new Date(gi.giDate).toLocaleDateString()}
+                        <TableCell className="whitespace-nowrap">
+                          {formatRegionalDate(gi.giDate)}
                         </TableCell>
                         <TableCell>{gi.issueReason}</TableCell>
-                        <TableCell>
+                        <TableCell className="whitespace-nowrap">
                           <StatusBadge status={gi.status} />
                         </TableCell>
                       </TableRow>
@@ -518,6 +529,7 @@ export function DashboardPage() {
                     <TableHead className="w-10">#</TableHead>
                     <TableHead>Product Code</TableHead>
                     <TableHead>Description</TableHead>
+                    {showTopPlant && <TableHead>Plant</TableHead>}
                     <TableHead>Category</TableHead>
                     <TableHead className="text-right">Stock</TableHead>
                     <TableHead className="text-right">Unit Cost</TableHead>
@@ -525,9 +537,9 @@ export function DashboardPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {dashboard.topProducts.map((p, index) => (
+                  {topProducts.map((p, index) => (
                     <TableRow
-                      key={p.id}
+                      key={`${p.id}-${p.shopId ?? index}`}
                       className="cursor-pointer hover:bg-muted/50"
                       onClick={() => navigate('/products')}
                     >
@@ -536,6 +548,7 @@ export function DashboardPage() {
                       </TableCell>
                       <TableCell className="font-medium">{p.productCode}</TableCell>
                       <TableCell className="max-w-[200px] truncate">{p.description}</TableCell>
+                      {showTopPlant && <TableCell className="whitespace-nowrap">{plantName(p.shopId)}</TableCell>}
                       <TableCell>
                         <Badge variant="secondary" className="font-normal">
                           {p.category}
@@ -580,6 +593,7 @@ export function DashboardPage() {
                   <TableRow>
                     <TableHead>Product Code</TableHead>
                     <TableHead>Description</TableHead>
+                    {showPlant && <TableHead>Plant</TableHead>}
                     <TableHead>Category</TableHead>
                     <TableHead className="text-right">Current Stock</TableHead>
                     <TableHead className="text-right">Min Level</TableHead>
@@ -603,6 +617,7 @@ export function DashboardPage() {
                           {p.productCode}
                         </TableCell>
                         <TableCell>{p.description}</TableCell>
+                        {showPlant && <TableCell className="whitespace-nowrap">{plantName(p.shopId)}</TableCell>}
                         <TableCell>
                           <Badge variant="secondary" className="font-normal">
                             {p.category}
@@ -640,9 +655,9 @@ export function DashboardPage() {
             <h2>Needs your attention</h2>
             {isLoading ? <Skeleton className="mt-4 h-16 w-full" /> : isError ? <p>Attention summary is unavailable. Retry loading the dashboard.</p> : <>
               <div className="context-actions">
-                {usable(lowStockReportPath) && <button onClick={() => navigate(lowStockReportPath)}><AlertTriangle /><span>{dashboard?.lowStockCount ?? 0} low-stock items</span></button>}
-                {usable('/purchase-orders') && <button onClick={() => navigate('/purchase-orders')}><ClipboardList /><span>{dashboard?.kpiContext?.pendingPurchaseOrders ?? 0} purchase orders awaiting receipt</span></button>}
-                {usable('/sales') && <button onClick={() => navigate('/sales')}><ArrowRight /><span>{dashboard?.kpiContext?.pendingSalesOrders ?? 0} sales orders to fulfil</span></button>}
+                {usable(lowStockReportPath) && <button onClick={() => navigate(lowStockReportPath)}><AlertTriangle /><span>{dashboard?.lowStockCount ?? 0} low-stock {(dashboard?.lowStockCount ?? 0) === 1 ? 'item' : 'items'}</span></button>}
+                {usable('/purchase-orders') && <button onClick={() => navigate('/purchase-orders')}><ClipboardList /><span>{dashboard?.kpiContext?.pendingPurchaseOrders ?? 0} purchase {(dashboard?.kpiContext?.pendingPurchaseOrders ?? 0) === 1 ? 'order' : 'orders'} awaiting receipt</span></button>}
+                {usable('/sales') && <button onClick={() => navigate('/sales')}><ArrowRight /><span>{dashboard?.kpiContext?.pendingSalesOrders ?? 0} sales {(dashboard?.kpiContext?.pendingSalesOrders ?? 0) === 1 ? 'order' : 'orders'} to fulfil</span></button>}
               </div>
               <p>Based on the selected plant and your current access.</p>
             </>}

@@ -88,13 +88,15 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { formatRegionalDate } from '@/lib/format-money';
+import { getRegionalFormat } from '@/lib/regional-format';
 import { AppLayout } from '@/components/AppLayout';
 import { localDateString } from '@/lib/local-date';
 import { useAllPurchaseOrders, usePurchaseOrder, type PurchaseOrder } from '@/hooks/use-purchase-orders';
 import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { useShops } from '@/hooks/use-shops';
 import { isShopOnlyUser } from '@/lib/shop-scope';
-import { BarcodeInput, BarcodeNotFoundDialog, P2PFlowTimeline, type P2PStep } from '@/components/shared';
+import { BarcodeInput, BarcodeNotFoundDialog, P2PFlowTimeline, PageHeader, type P2PStep } from '@/components/shared';
 import { lookupBarcode, type BarcodeProduct } from '@/hooks/use-barcodes';
 import { playScanError, playScanSuccess } from '@/lib/scan-feedback';
 import { csvDate, csvMoney, exportModuleCsv } from '@/lib/module-csv';
@@ -143,12 +145,17 @@ function todayISO() {
   return localDateString();
 }
 
+function formatGrValue(value: string | number | null | undefined) {
+  const { locale, currency } = getRegionalFormat();
+  return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value ?? 0));
+}
+
 function formatDateOnly(value: string | null | undefined) {
   if (!value) return '-';
   const datePart = String(value).split('T')[0];
-  const [y, m, d] = datePart.split('-');
-  if (!y || !m || !d) return '-';
-  return `${d}/${m}/${y}`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return '-';
+  // A calendar date: format it in UTC so no time zone shifts the day.
+  return formatRegionalDate(`${datePart}T00:00:00Z`, { locale: getRegionalFormat().locale, timeZone: 'UTC', dateStyle: 'medium' });
 }
 
 function resolveGrLineProduct(
@@ -711,13 +718,11 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
     <AppLayout active="Goods Receipts">
       <div className={cn('space-y-5', createOnly && 'create-page-shell p-4 sm:p-6')}>
         {/* Page Header */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">{createOnly ? 'Create Goods Receipt' : 'Goods Receipts'}</h1>
-            <p className="text-sm text-muted-foreground">
-              {createOnly ? 'Fill in details to create a new goods receipt' : 'Record incoming stock from suppliers'}
-            </p>
-          </div>
+        <PageHeader
+          className="mb-0"
+          title={createOnly ? 'Create Goods Receipt' : 'Goods Receipts'}
+          description={createOnly ? 'Fill in details to create a new goods receipt' : 'Record incoming stock from suppliers'}
+        >
           {createOnly ? (
             <Button variant="outline" onClick={() => navigate('/goods-receipts')} className="w-full sm:w-auto">
               Back
@@ -734,15 +739,16 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
               </Button>
             </div>
           )}
-        </div>
+        </PageHeader>
 
         {!createOnly && (
           <>
         {/* Toolbar */}
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <div className="relative w-full min-w-0 flex-1 sm:min-w-[220px] sm:max-w-sm">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input
+              aria-label="Search goods receipts"
               placeholder="Search by GR number or supplier..."
               value={search}
               onChange={(e) => handleSearchChange(e.target.value)}
@@ -750,14 +756,16 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
             />
             {search && (
               <button
+                type="button"
+                aria-label="Clear search"
                 onClick={() => {
                   setSearch('');
                   setDebouncedSearch('');
                   setPage(1);
                 }}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:text-foreground"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-3.5 w-3.5" aria-hidden />
               </button>
             )}
           </div>
@@ -769,7 +777,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
               setPage(1);
             }}
           >
-            <SelectTrigger className="w-full sm:w-44">
+            <SelectTrigger aria-label="Filter by status" className="w-full sm:w-44">
               <SelectValue placeholder="Status" />
             </SelectTrigger>
             <SelectContent>
@@ -848,11 +856,15 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                       className="cursor-pointer"
                       onClick={() => setViewingGR(gr)}
                     >
-                      <TableCell className="font-mono text-xs font-medium">
+                      <TableCell className="whitespace-nowrap font-mono text-xs font-medium">
                         {gr.grNumber}
                       </TableCell>
-                      <TableCell className="text-sm">
-                        {resolveGrPoNumber(gr.purchaseOrderId, gr.receiptSource)}
+                      <TableCell className="whitespace-nowrap text-sm">
+                        {gr.receiptSource === 'OUTSIDE' ? (
+                          <span className="text-muted-foreground">Without PO</span>
+                        ) : (
+                          resolveGrPoNumber(gr.purchaseOrderId, gr.receiptSource)
+                        )}
                       </TableCell>
                       <TableCell className="text-sm">
                         {formatReceiptTypeLabel(gr.receiptType)}
@@ -860,17 +872,17 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                       <TableCell className="text-sm">
                         {gr.receiptSource === 'OUTSIDE' ? formatInwardShiftLabel(gr.inwardShift) : '—'}
                       </TableCell>
-                      <TableCell className="text-sm">
+                      <TableCell className="whitespace-nowrap text-sm">
                         {formatDateOnly(gr.grDate)}
                       </TableCell>
-                      <TableCell className="font-medium max-w-[180px] truncate">
+                      <TableCell className="font-medium max-w-[260px] truncate" title={gr.supplierName ?? undefined}>
                         {gr.supplierName}
                       </TableCell>
                       <TableCell className="text-center">
                         <Badge variant="secondary">{(gr.items ?? []).length}</Badge>
                       </TableCell>
-                      <TableCell className="text-right tabular-nums font-medium">
-                        {Number(gr.totalValue ?? 0).toFixed(2)}
+                      <TableCell className="whitespace-nowrap text-right tabular-nums font-medium">
+                        {formatGrValue(gr.totalValue)}
                       </TableCell>
                       <TableCell>
                         <StatusBadge status={gr.status} />
@@ -887,6 +899,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                             className="h-8 w-8"
                             onClick={() => setViewingGR(gr)}
                             title="View details"
+                            aria-label={`View ${gr.grNumber}`}
                           >
                             <Eye className="h-3.5 w-3.5" />
                           </Button>
@@ -898,15 +911,17 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                                 className="h-8 w-8"
                                 onClick={() => openEdit(gr)}
                                 title="Edit"
+                                aria-label={`Edit ${gr.grNumber}`}
                               >
                                 <Pencil className="h-3.5 w-3.5" />
                               </Button>
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                className="h-8 w-8 text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 hover:bg-emerald-50"
+                                className="h-8 w-8 text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-300"
                                 onClick={() => setPostTarget(gr)}
                                 title="Post"
+                                aria-label={`Post ${gr.grNumber}`}
                               >
                                 <Send className="h-3.5 w-3.5" />
                               </Button>
@@ -916,6 +931,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                                 className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
                                 onClick={() => setDeleteTarget(gr)}
                                 title="Delete"
+                                aria-label={`Delete ${gr.grNumber}`}
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </Button>
@@ -999,7 +1015,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
           </DialogHeader>
 
           {viewingGR && (
-      <div className="space-y-4">
+      <div className="min-w-0 space-y-4">
         {poFlow ? <P2PFlowTimeline title={`PO-linked GR flow (${poQuery.data?.poNumber ?? ''})`} steps={poFlow} /> : null}
               <div className="surface-2 grid gap-4 rounded-lg border p-4 text-sm sm:grid-cols-2">
                 <div>
@@ -1014,7 +1030,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                 </div>
                 <div>
                   <span className="text-muted-foreground">PO Number</span>
-                  <p className="font-medium">{resolveGrPoNumber(viewingGR.purchaseOrderId, viewingGR.receiptSource)}</p>
+                  <p className="font-medium">{viewingGR.receiptSource === 'OUTSIDE' ? 'Without PO' : resolveGrPoNumber(viewingGR.purchaseOrderId, viewingGR.receiptSource)}</p>
                 </div>
                 <div>
                   <span className="text-muted-foreground">Receipt Type</span>
@@ -1035,7 +1051,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                 <div>
                   <span className="text-muted-foreground">Total Value</span>
                   <p className="font-medium tabular-nums">
-                    {Number(viewingGR.totalValue ?? 0).toFixed(2)}
+                    {formatGrValue(viewingGR.totalValue)}
                   </p>
                 </div>
                 <div className="col-span-full">
@@ -1073,7 +1089,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                         <TableCell>
                           <div>
                             <p className="font-medium">{product.description}</p>
-                            <p className="text-xs text-muted-foreground font-mono">
+                            <p className="whitespace-nowrap text-xs text-muted-foreground font-mono">
                               {product.productCode}
                             </p>
                           </div>
@@ -1101,7 +1117,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                 />
               ) : null}
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
                 {/* Apps plan S14: a posted receipt is billed from here. */}
                 {viewingGR.status === 'POSTED' && billsOn && viewingBills?.length === 1 ? (
                   <Button variant="outline" onClick={() => { setViewingGR(null); navigate(`/supplier-bills/${viewingBills![0].id}`); }}>
@@ -1310,9 +1326,6 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                   />
                 </div>
               ) : null}
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="supplierRef">Supplier Ref</Label>
                 <Input
@@ -1321,7 +1334,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                   placeholder="Invoice/PO reference"
                 />
               </div>
-              <div className="space-y-2">
+              <div className={cn('space-y-2', watchedReceiptSource === 'OUTSIDE' ? 'sm:col-span-2' : 'sm:col-span-3')}>
                 <Label htmlFor="remarks">Remarks</Label>
                 <Textarea
                   id="remarks"
@@ -1337,7 +1350,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
             {/* Items table */}
             <div className="space-y-3">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <Label className="text-base">Line Items *</Label>
+                <p className="text-base font-medium leading-none">Line Items *</p>
                 <BarcodeInput
                   onScan={handleBarcodeScan}
                   allowRepeatScans
@@ -1375,7 +1388,9 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                       <TableHead className="font-semibold w-[120px]">Batch</TableHead>
                       <TableHead className="font-semibold w-[120px]">Serial</TableHead>
                       <TableHead className="font-semibold text-right w-[90px]">Value</TableHead>
-                      <TableHead className="w-[40px]" />
+                      <TableHead className="w-[40px]">
+                        <span className="sr-only">Actions</span>
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -1391,8 +1406,9 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                                 onValueChange={(v) => onProductSelect(index, v)}
                               >
                                 <SelectTrigger
+                                  aria-label={`Product, line ${index + 1}`}
                                   className={cn(
-                                    'h-8 text-xs',
+                                    'h-8 min-w-[180px] text-xs',
                                     form.formState.errors.items?.[index]?.productId &&
                                       'border-destructive',
                                   )}
@@ -1402,7 +1418,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                                 <SelectContent>
                                   {productList.map((p) => (
                                     <SelectItem key={p.id} value={p.id}>
-                                      <span className="font-mono text-[10px] mr-1.5">
+                                      <span className="font-mono text-[11px] mr-1.5">
                                         {p.productCode}
                                       </span>
                                       {p.description}
@@ -1417,8 +1433,10 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                           <Input
                             type="number"
                             min="1"
+                            inputMode="decimal"
+                            aria-label={`Received quantity, line ${index + 1}`}
                             className={cn(
-                              'h-8 text-xs text-right',
+                              'h-8 min-w-20 text-xs text-right tabular-nums',
                               form.formState.errors.items?.[index]?.quantity &&
                                 'border-destructive',
                             )}
@@ -1427,7 +1445,8 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                         </TableCell>
                         <TableCell className="p-1.5">
                           <Input
-                            className="h-8 text-xs bg-muted/50"
+                            aria-label={`Unit, line ${index + 1}`}
+                            className="h-8 min-w-14 text-xs bg-muted/50"
                             readOnly
                             {...form.register(`items.${index}.uom`)}
                           />
@@ -1435,8 +1454,9 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                         <TableCell className="p-1.5">
                           <Input
                             type="date"
+                            aria-label={`Expiry date, line ${index + 1}`}
                             className={cn(
-                              'h-8 text-xs',
+                              'h-8 min-w-[130px] text-xs',
                               form.formState.errors.items?.[index]?.expiryDate && 'border-destructive',
                             )}
                             {...form.register(`items.${index}.expiryDate`)}
@@ -1449,8 +1469,9 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                             render={({ field: f }) => (
                               <Select value={f.value} onValueChange={f.onChange}>
                                 <SelectTrigger
+                                  aria-label={`Storage location, line ${index + 1}`}
                                   className={cn(
-                                    'h-8 text-xs',
+                                    'h-8 min-w-[130px] text-xs',
                                     form.formState.errors.items?.[index]?.storageLocationId &&
                                       'border-destructive',
                                   )}
@@ -1472,19 +1493,21 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                         </TableCell>
                         <TableCell className="p-1.5">
                           <Input
-                            className="h-8 text-xs"
+                            aria-label={`Batch number, line ${index + 1}`}
+                            className="h-8 min-w-24 text-xs"
                             placeholder="Batch no."
                             {...form.register(`items.${index}.batchNumber`)}
                           />
                         </TableCell>
                         <TableCell className="p-1.5">
                           <Input
-                            className="h-8 text-xs"
+                            aria-label={`Serial number, line ${index + 1}`}
+                            className="h-8 min-w-24 text-xs"
                             placeholder="Serial no."
                             {...form.register(`items.${index}.serialNumber`)}
                           />
                         </TableCell>
-                        <TableCell className="p-1.5 text-right tabular-nums text-sm font-medium">
+                        <TableCell className="whitespace-nowrap p-1.5 text-right tabular-nums text-sm font-medium">
                           {lineValues[index]?.toFixed(2) ?? '0.00'}
                         </TableCell>
                         <TableCell className="p-1.5">
@@ -1494,9 +1517,10 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                               variant="ghost"
                               size="icon"
                               className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                              aria-label={`Remove line ${index + 1}`}
                               onClick={() => remove(index)}
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden />
                             </Button>
                           )}
                         </TableCell>

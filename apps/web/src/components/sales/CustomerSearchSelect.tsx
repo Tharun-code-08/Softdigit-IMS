@@ -11,6 +11,8 @@ type Props = {
   placeholder?: string;
   className?: string;
   disabled?: boolean;
+  /** Id for the search input, so a visible <Label htmlFor> names it. */
+  id?: string;
 };
 
 export function CustomerSearchSelect({
@@ -19,6 +21,7 @@ export function CustomerSearchSelect({
   placeholder = 'Search customer by name or code…',
   className,
   disabled,
+  id,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -58,6 +61,9 @@ export function CustomerSearchSelect({
     <div ref={containerRef} className={cn('relative', className)}>
       <div className="relative">
         <Input
+          id={id}
+          aria-label={id ? undefined : placeholder}
+          aria-autocomplete="list"
           className="h-9 pr-8"
           value={query}
           disabled={disabled}

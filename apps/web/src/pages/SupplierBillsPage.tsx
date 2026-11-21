@@ -15,6 +15,17 @@ import { useAuthStore } from '@/store/authStore';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { displayDocumentNumber } from '@/lib/document-display';
 import { foreignPrefix } from '@/lib/fx-display';
+import { formatRegionalDate } from '@/lib/format-money';
+import { getRegionalFormat } from '@/lib/regional-format';
+
+/** Base-currency amounts carry the currency symbol; foreign ones keep their currency code prefix. */
+function formatAmount(value: string | number | null | undefined, doc?: { currency?: string | null; fxRateUsed?: string | number | null }): string {
+  const amount = Number(value ?? 0);
+  const prefix = doc ? foreignPrefix(doc) : '';
+  const { locale, currency } = getRegionalFormat();
+  if (prefix) return `${prefix}${amount.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
+}
 
 export function SupplierBillsPage() {
   const user = useAuthStore((s) => s.user);
@@ -96,13 +107,15 @@ export function SupplierBillsPage() {
               <TableBody>
                 {bills.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={10}>No supplier bills found.</TableCell>
+                    <TableCell colSpan={10} className="py-8 text-center text-muted-foreground">
+                      No supplier bills yet. Create one above from a posted goods receipt, or for services and expenses.
+                    </TableCell>
                   </TableRow>
                 ) : (
                   bills.map((bill) => (
                     <TableRow key={bill.id}>
-                      <TableCell><Link to={`/supplier-bills/${bill.id}`} className="font-medium hover:underline">{bill.billNumber}</Link></TableCell>
-                      <TableCell>{new Date(bill.billDate).toLocaleDateString()}</TableCell>
+                      <TableCell><Link to={`/supplier-bills/${bill.id}`} className="font-medium text-primary hover:underline">{bill.billNumber}</Link></TableCell>
+                      <TableCell className="whitespace-nowrap">{formatRegionalDate(bill.billDate)}</TableCell>
                       <TableCell>{bill.supplier?.supplierName ?? '—'}</TableCell>
                       <TableCell>{bill.supplierInvoiceNumber ?? '—'}</TableCell>
                       <TableCell>
@@ -113,16 +126,14 @@ export function SupplierBillsPage() {
                       <TableCell>
                         <StatusBadge status={bill.status} />
                       </TableCell>
-                      <TableCell className="text-right">
-                        {foreignPrefix(bill)}
-                        {Number(bill.totalValue ?? 0).toFixed(2)}
+                      <TableCell className="text-right tabular-nums">
+                        {formatAmount(bill.totalValue, bill)}
                       </TableCell>
-                      <TableCell className="text-right">
-                        {Number(bill.tdsAmount ?? 0) > 0 ? Number(bill.tdsAmount).toFixed(2) : '—'}
+                      <TableCell className="text-right tabular-nums">
+                        {Number(bill.tdsAmount ?? 0) > 0 ? formatAmount(bill.tdsAmount, bill) : '—'}
                       </TableCell>
-                      <TableCell className="text-right">
-                        {foreignPrefix(bill)}
-                        {Number(bill.paidValue ?? 0).toFixed(2)}
+                      <TableCell className="text-right tabular-nums">
+                        {formatAmount(bill.paidValue, bill)}
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center justify-end gap-2">

@@ -198,10 +198,10 @@ function DiscountingCard({ row: r, canChange, onEdit }: { row: InvoiceDiscountin
               <Button size="sm" onClick={onDisburse} disabled={disburse.isPending}>
                 {disburse.isPending ? 'Posting…' : 'Advance received'}
               </Button>
-              <Button size="sm" variant="ghost" onClick={onEdit}>
+              <Button aria-label={`Edit ${r.discountingNumber}`} size="sm" variant="ghost" onClick={onEdit}>
                 Edit
               </Button>
-              <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(r.id, { onSuccess: () => toast.success(`${r.discountingNumber} deleted`), onError: failed('Could not delete it') })}>
+              <Button aria-label={`Delete ${r.discountingNumber}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(r.id, { onSuccess: () => toast.success(`${r.discountingNumber} deleted`), onError: failed('Could not delete it') })}>
                 Delete
               </Button>
             </>
@@ -211,7 +211,7 @@ function DiscountingCard({ row: r, canChange, onEdit }: { row: InvoiceDiscountin
               <Button size="sm" onClick={() => setActing('settle')}>
                 Repaid
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setActing('cancel')}>
+              <Button aria-label={`Cancel ${r.discountingNumber}`} size="sm" variant="ghost" onClick={() => setActing('cancel')}>
                 Cancel
               </Button>
             </>

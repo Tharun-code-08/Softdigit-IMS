@@ -311,16 +311,17 @@ export function SenderEmailPreferencesPanel() {
                           <Button
                             size="icon"
                             variant="ghost"
+                            aria-label={`Edit sender ${sender.email}`}
                             onClick={() => {
                               setEditSender(sender);
                               setEditName(sender.displayName);
                               setEditOpen(true);
                             }}
                           >
-                            <Pencil className="h-4 w-4" />
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
                           </Button>
-                          <Button size="icon" variant="ghost" onClick={() => removeSender(sender)}>
-                            <Trash2 className="h-4 w-4" />
+                          <Button size="icon" variant="ghost" aria-label={`Remove sender ${sender.email}`} onClick={() => removeSender(sender)}>
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
                           </Button>
                         </div>
                       </div>
@@ -379,8 +380,8 @@ export function SenderEmailPreferencesPanel() {
                                 Set primary
                               </Button>
                             ) : null}
-                            <Button size="icon" variant="ghost" onClick={() => removeSender(sender)}>
-                              <Trash2 className="h-4 w-4" />
+                            <Button size="icon" variant="ghost" aria-label={`Remove sender ${sender.email}`} onClick={() => removeSender(sender)}>
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
                             </Button>
                           </div>
                         </td>
@@ -452,8 +453,8 @@ export function SenderEmailPreferencesPanel() {
               <Label>Host name</Label>
               <div className="flex gap-2">
                 <Input value={dnsHost} readOnly />
-                <Button type="button" variant="outline" size="icon" onClick={() => copyText(dnsHost, 'Host name')}>
-                  <Copy className="h-4 w-4" />
+                <Button type="button" variant="outline" size="icon" aria-label="Copy host name" onClick={() => copyText(dnsHost, 'Host name')}>
+                  <Copy className="h-4 w-4" aria-hidden="true" />
                 </Button>
               </div>
             </div>
@@ -461,8 +462,8 @@ export function SenderEmailPreferencesPanel() {
               <Label>Value</Label>
               <div className="flex gap-2">
                 <Input value={dnsValue} readOnly />
-                <Button type="button" variant="outline" size="icon" onClick={() => copyText(dnsValue, 'Value')}>
-                  <Copy className="h-4 w-4" />
+                <Button type="button" variant="outline" size="icon" aria-label="Copy record value" onClick={() => copyText(dnsValue, 'Value')}>
+                  <Copy className="h-4 w-4" aria-hidden="true" />
                 </Button>
               </div>
             </div>

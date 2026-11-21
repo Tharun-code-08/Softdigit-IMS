@@ -656,14 +656,15 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
         <h3 className="text-sm font-semibold text-foreground">Order Details</h3>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
-            <Label>Customer *</Label>
+            <Label htmlFor="so-customer">Customer *</Label>
             <CustomerSearchSelect
+              id="so-customer"
               value={form.customerId}
               onValueChange={handleCustomerChange}
             />
           </div>
           <div className="space-y-2">
-            <Label>Sales Quotation Ref</Label>
+            <Label htmlFor="so-quotation">Sales Quotation Ref</Label>
             <Select
               value={form.quotationId || 'none'}
               onValueChange={(v) => {
@@ -674,7 +675,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
                 applyQuotation(v);
               }}
             >
-              <SelectTrigger className="h-9">
+              <SelectTrigger id="so-quotation" className="h-9">
                 <SelectValue placeholder="Optional" />
               </SelectTrigger>
               <SelectContent>
@@ -689,8 +690,9 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
           </div>
           {!fields.isHidden('expectedDate') && (
             <div className="space-y-2">
-              <Label>{fieldLabel('Delivery Date', fields.isRequired('expectedDate'))}</Label>
+              <Label htmlFor="so-delivery-date">{fieldLabel('Delivery Date', fields.isRequired('expectedDate'))}</Label>
               <Input
+                id="so-delivery-date"
                 required={fields.isRequired('expectedDate')}
                 type="date"
                 className="h-9"
@@ -701,12 +703,12 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
           )}
           {!fields.isHidden('remarks') && (
             <div className="space-y-2">
-              <Label>Payment Terms</Label>
+              <Label htmlFor="so-payment-terms">Payment Terms</Label>
               <Select
                 value={form.paymentTerms}
                 onValueChange={(v) => setForm((p) => ({ ...p, paymentTerms: v }))}
               >
-                <SelectTrigger className="h-9">
+                <SelectTrigger id="so-payment-terms" className="h-9">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -734,7 +736,9 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
         />
       )}
 
-      <PlaceOfSupplySelect id="so-place-of-supply-quick" value={placeOfSupply} automatic={!form.placeOfSupply} supplyType={gstSupplyType} onChange={handlePlaceOfSupplyChange} />
+      <section className="rounded-xl border border-border p-4">
+        <PlaceOfSupplySelect id="so-place-of-supply-quick" value={placeOfSupply} automatic={!form.placeOfSupply} supplyType={gstSupplyType} onChange={handlePlaceOfSupplyChange} />
+      </section>
 
       <SalesOrderLineItemsEditor
         items={form.items}
@@ -755,7 +759,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
       <div className="flex flex-col gap-2 pt-1">
 <CustomFieldsSection form={customFieldForm} />
         <Button
-          className="w-full"
+          className="w-full sm:w-auto sm:self-start"
           disabled={createOrder.isPending || updateOrder.isPending}
           onClick={onSave}
         >
@@ -770,23 +774,24 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
       key: 'soNumber',
       label: 'SO Number',
       locked: true,
+      cellClassName: 'whitespace-nowrap',
       cell: (so) => (
-        <button type="button" onClick={() => openView(so)} className="font-semibold text-primary hover:underline">
+        <button type="button" onClick={() => openView(so)} className="inline-flex min-h-6 items-center font-semibold text-primary hover:underline">
           {so.soNumber}
         </button>
       ),
     },
     { key: 'customer', label: 'Customer', cell: (so) => so.customer?.customerName ?? '—' },
-    { key: 'plant', label: 'Plant', cellClassName: 'text-sm text-muted-foreground', cell: (so) => so.shop?.shopName ?? '—' },
+    { key: 'plant', label: 'Plant', cellClassName: 'text-muted-foreground', cell: (so) => so.shop?.shopName ?? '—' },
     {
       key: 'amount',
       label: 'Amount',
       headClassName: 'text-right',
-      cellClassName: 'text-right tabular-nums text-foreground',
+      cellClassName: 'whitespace-nowrap text-right tabular-nums text-foreground',
       cell: (so) => formatAmount(so.totalValue),
     },
-    { key: 'status', label: 'Status', cell: (so) => <StatusPill status={so.status} /> },
-    { key: 'orderDate', label: 'Date', cellClassName: 'text-sm text-muted-foreground', cell: (so) => formatOrderDate(so.orderDate) },
+    { key: 'status', label: 'Status', cellClassName: 'whitespace-nowrap', cell: (so) => <StatusPill status={so.status} /> },
+    { key: 'orderDate', label: 'Date', cellClassName: 'whitespace-nowrap text-muted-foreground', cell: (so) => formatOrderDate(so.orderDate) },
     {
       key: 'actions',
       label: 'Actions',
@@ -806,7 +811,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
               <Button
                 size="icon"
                 variant="ghost"
-                className="h-8 w-8 text-red-600 dark:text-red-400 hover:bg-red-50"
+                className="h-8 w-8 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10"
                 aria-label="Delete"
                 onClick={() => setDeleteTarget(so)}
               >
@@ -904,7 +909,8 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
                 </TabsList>
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <SearchInput
-                    placeholder="Search by SO number or customer…"
+                    placeholder="Search orders…"
+                    ariaLabel="Search by SO number or customer"
                     value={search}
                     onChange={setSearch}
                     isSearching={isSearchPending}
@@ -920,11 +926,11 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
                   <ColumnPicker columns={columns} tableLabel="sales order" />
                   <CustomFieldFilters fields={customFieldFilters.fields} values={customFieldFilters.values} onChange={customFieldFilters.change} />
                   <Select value={customerFilter} onValueChange={setCustomerFilter}>
-                    <SelectTrigger className="h-9 w-full sm:w-[180px]">
+                    <SelectTrigger className="h-9 w-full sm:w-[180px]" aria-label="Filter by customer">
                       <SelectValue placeholder="Customer" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="all">All</SelectItem>
+                      <SelectItem value="all">All customers</SelectItem>
                       {customers.map((c) => (
                         <SelectItem key={c.id} value={c.id}>
                           {c.customerName}
@@ -1010,14 +1016,15 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
               <h3 className="text-sm font-semibold text-foreground">Order Details</h3>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
-                  <Label>Customer *</Label>
+                  <Label htmlFor="so-edit-customer">Customer *</Label>
                   <CustomerSearchSelect
+                    id="so-edit-customer"
                     value={form.customerId}
                     onValueChange={handleCustomerChange}
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label>Sales Quotation Ref</Label>
+                  <Label htmlFor="so-edit-quotation">Sales Quotation Ref</Label>
                   <Select
                     value={form.quotationId || 'none'}
                     onValueChange={(v) => {
@@ -1028,7 +1035,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
                       applyQuotation(v);
                     }}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="so-edit-quotation">
                       <SelectValue placeholder="Optional" />
                     </SelectTrigger>
                     <SelectContent>
@@ -1043,8 +1050,9 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
                 </div>
                 {!fields.isHidden('expectedDate') && (
                   <div className="space-y-2">
-                    <Label>{fieldLabel('Delivery Date', fields.isRequired('expectedDate'))}</Label>
+                    <Label htmlFor="so-edit-delivery-date">{fieldLabel('Delivery Date', fields.isRequired('expectedDate'))}</Label>
                     <Input
+                      id="so-edit-delivery-date"
                       required={fields.isRequired('expectedDate')}
                       type="date"
                       value={form.expectedDate}
@@ -1054,12 +1062,12 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
                 )}
                 {!fields.isHidden('remarks') && (
                   <div className="space-y-2">
-                    <Label>Payment Terms</Label>
+                    <Label htmlFor="so-edit-payment-terms">Payment Terms</Label>
                     <Select
                       value={form.paymentTerms}
                       onValueChange={(v) => setForm((p) => ({ ...p, paymentTerms: v }))}
                     >
-                      <SelectTrigger>
+                      <SelectTrigger id="so-edit-payment-terms">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -1103,11 +1111,11 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
               formatAmount={formatAmount}
             />
 
+            <CustomFieldsSection form={customFieldForm} />
             <div className="flex gap-2">
               <Button variant="outline" className="flex-1" onClick={closeCreateSheet}>
                 Cancel
               </Button>
-<CustomFieldsSection form={customFieldForm} />
               <Button
                 className="flex-1"
                 disabled={createOrder.isPending || updateOrder.isPending}

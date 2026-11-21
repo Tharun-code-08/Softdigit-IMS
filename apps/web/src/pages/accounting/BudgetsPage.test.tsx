@@ -98,14 +98,14 @@ describe('BudgetsPage', () => {
     const table = screen.getByTestId('budgets-table');
     const [active, draft] = within(table).getAllByRole('row').slice(1);
     expect(active).toHaveTextContent('S1 MG Road21,32,000.00EvenlyStop the postingWarn, and postActive');
-    expect(within(active).getByRole('button', { name: 'Revise' })).toBeInTheDocument();
-    expect(within(active).queryByRole('button', { name: 'Activate' })).not.toBeInTheDocument();
+    expect(within(active).getByRole('button', { name: /^Revise/ })).toBeInTheDocument();
+    expect(within(active).queryByRole('button', { name: /^Activate/ })).not.toBeInTheDocument();
     expect(draft).toHaveTextContent('MAIN Acme15,000.00Festive');
-    fireEvent.click(within(draft).getByRole('button', { name: 'Activate' }));
+    fireEvent.click(within(draft).getByRole('button', { name: /^Activate/ }));
     expect(mutates.activate).toHaveBeenCalledWith('b-2', expect.anything());
 
     // Cancelling asks why, inline.
-    fireEvent.click(within(active).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(active).getByRole('button', { name: /^Cancel/ }));
     const cancel = within(active).getByRole('button', { name: 'Cancel budget' });
     expect(cancel).toBeDisabled();
     fireEvent.change(within(active).getByLabelText('Why cancel'), { target: { value: 'Plan changed' } });
@@ -168,7 +168,7 @@ describe('BudgetsPage', () => {
     const row = within(screen.getByTestId('budgets-table')).getAllByRole('row')[1];
     fireEvent.click(within(row).getByRole('button', { name: 'Months' }));
     expect(screen.getByTestId('budget-months')).toHaveTextContent('5202 Office Rent10,000.00');
-    fireEvent.click(within(row).getByRole('button', { name: 'Revise' }));
+    fireEvent.click(within(row).getByRole('button', { name: /^Revise/ }));
     const editor = screen.getByTestId('budget-editor');
     expect(within(editor).getByLabelText('Budget fiscal year')).toBeDisabled();
     expect(within(editor).getByLabelText('Budget cost center')).toBeDisabled();
@@ -197,6 +197,6 @@ describe('BudgetsPage', () => {
     render();
     expect(screen.queryByRole('button', { name: 'New budget' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New distribution' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Activate' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Activate/ })).not.toBeInTheDocument();
   });
 });

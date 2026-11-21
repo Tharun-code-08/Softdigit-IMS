@@ -23,14 +23,16 @@ function useFilterPanelPosition(
       const spaceBelow = window.innerHeight - rect.bottom;
       const openUpward = spaceBelow < panelMaxHeight && rect.top > panelMaxHeight;
 
+      const panelMaxWidth = Math.min(320, window.innerWidth - 16);
       setStyle({
         position: 'fixed',
-        left: Math.min(rect.left, window.innerWidth - 260),
+        // Keep the whole panel on screen, even at its widest.
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - panelMaxWidth - 8)),
         top: openUpward ? rect.top - 8 : rect.bottom + 8,
         transform: openUpward ? 'translateY(-100%)' : undefined,
         zIndex: 9999,
-        minWidth: Math.max(rect.width, 220),
-        maxWidth: Math.min(320, window.innerWidth - 16),
+        minWidth: Math.min(Math.max(rect.width, 220), panelMaxWidth),
+        maxWidth: panelMaxWidth,
       });
     };
 

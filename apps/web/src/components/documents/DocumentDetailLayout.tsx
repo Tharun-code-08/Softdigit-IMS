@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '@/components/shared/page-header';
 import { useModuleUsable } from '@/hooks/use-module-config';
@@ -53,31 +53,53 @@ export function DocumentDetailLayout(props: Props) {
     else p.set('tab', next);
     setParams(p, { replace: true });
   };
+  const baseId = useId();
+  const tabRefs = useRef<Partial<Record<DocumentTab, HTMLButtonElement | null>>>({});
+  // Arrow keys, Home and End move between tabs (WAI-ARIA tabs pattern).
+  const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const index = tabs.indexOf(tab);
+    const nextIndex =
+      event.key === 'ArrowRight' ? (index + 1) % tabs.length
+      : event.key === 'ArrowLeft' ? (index - 1 + tabs.length) % tabs.length
+      : event.key === 'Home' ? 0
+      : event.key === 'End' ? tabs.length - 1
+      : -1;
+    if (nextIndex < 0) return;
+    event.preventDefault();
+    const next = tabs[nextIndex];
+    choose(next);
+    tabRefs.current[next]?.focus();
+  };
 
   return (
     <div className="space-y-4">
-      <Link to={props.back.to} className="text-sm text-muted-foreground hover:underline">← {props.back.label}</Link>
+      <Link to={props.back.to} className="inline-flex min-h-6 items-center gap-1 text-sm text-muted-foreground hover:text-foreground hover:underline"><span aria-hidden="true">←</span> {props.back.label}</Link>
       <PageHeader title={props.title} description={props.description}>
         {props.actions}
       </PageHeader>
       {props.badges ? <div className="-mt-2 flex flex-wrap items-center gap-2">{props.badges}</div> : null}
       {tabs.length > 1 ? (
-        <div role="tablist" aria-label="Document" className="flex gap-1 border-b">
+        <div role="tablist" aria-label="Document" className="flex gap-1 overflow-x-auto border-b border-border">
           {tabs.map((t) => (
             <button
               key={t}
+              ref={(el) => { tabRefs.current[t] = el; }}
               type="button"
               role="tab"
+              id={`${baseId}-tab-${t}`}
               aria-selected={tab === t}
+              aria-controls={`${baseId}-panel`}
+              tabIndex={tab === t ? 0 : -1}
               onClick={() => choose(t)}
-              className={cn('-mb-px border-b-2 px-3 py-2 text-sm font-medium', tab === t ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}
+              onKeyDown={onTabKeyDown}
+              className={cn('-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40', tab === t ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}
             >
               {LABELS[t]}
             </button>
           ))}
         </div>
       ) : null}
-      <div role="tabpanel" aria-label={LABELS[tab]}>
+      <div role={tabs.length > 1 ? 'tabpanel' : undefined} id={`${baseId}-panel`} aria-labelledby={tabs.length > 1 ? `${baseId}-tab-${tab}` : undefined}>
         {tab === 'details' ? props.details : null}
         {tab === 'ledger' && props.ledger ? <DocumentLedgerTab sourceType={props.ledger.sourceType} sourceId={props.ledger.sourceId} /> : null}
         {tab === 'payments' ? props.payments : null}

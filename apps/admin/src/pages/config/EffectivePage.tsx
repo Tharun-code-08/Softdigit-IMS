@@ -70,7 +70,7 @@ export function EffectivePage() {
       </div>
 
       {data && (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
               <tr>
@@ -109,5 +109,5 @@ export function EffectivePage() {
 
 function Layer({ layer }: { layer: ConfigLayer | undefined }) {
   if (!layer) return null;
-  return <span className={clsx('ml-1 rounded px-1 py-0.5 font-sans text-[10px]', layerTone[layer])}>{layer}</span>;
+  return <span className={clsx('ml-1 rounded px-1 py-0.5 font-sans text-[11px]', layerTone[layer])}>{layer}</span>;
 }

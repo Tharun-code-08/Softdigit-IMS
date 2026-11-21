@@ -141,6 +141,7 @@ function ResponseRow({
             className="rounded p-1 text-muted-foreground hover:bg-muted"
             onClick={onToggle}
             aria-expanded={expanded}
+            aria-label={`${expanded ? 'Hide' : 'Show'} quoted lines from ${quote.supplier?.supplierName ?? 'this supplier'}`}
           >
             {expanded ? (
               <ChevronDown className="h-4 w-4" />
@@ -155,7 +156,7 @@ function ResponseRow({
             <p className="text-xs text-muted-foreground">{quote.supplier.email}</p>
           )}
         </TableCell>
-        <TableCell className="font-medium tabular-nums">{formatInr(total)}</TableCell>
+        <TableCell className="text-right font-medium tabular-nums">{formatInr(total)}</TableCell>
         <TableCell className="text-sm text-muted-foreground">
           {leadDays != null ? `${leadDays} days` : '—'}
         </TableCell>
@@ -186,9 +187,9 @@ function ResponseRow({
               <TableHeader>
                 <TableRow>
                   <TableHead className="text-xs uppercase">Item</TableHead>
-                  <TableHead className="text-xs uppercase">Qty</TableHead>
-                  <TableHead className="text-xs uppercase">Unit price</TableHead>
-                  <TableHead className="text-xs uppercase">Line total</TableHead>
+                  <TableHead className="text-right text-xs uppercase">Qty</TableHead>
+                  <TableHead className="text-right text-xs uppercase">Unit price</TableHead>
+                  <TableHead className="text-right text-xs uppercase">Line total</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -202,9 +203,9 @@ function ResponseRow({
                         </span>
                       )}
                     </TableCell>
-                    <TableCell>{Number(line.quantity)}</TableCell>
-                    <TableCell>{formatInr(Number(line.unitPrice))}</TableCell>
-                    <TableCell>{formatInr(Number(line.lineValue))}</TableCell>
+                    <TableCell className="text-right tabular-nums">{Number(line.quantity)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatInr(Number(line.unitPrice))}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatInr(Number(line.lineValue))}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -465,7 +466,7 @@ export function RfqDetailPage() {
             {quotations.length > 0 && (
               <Button
                 size="sm"
-                className="bg-emerald-600 hover:bg-emerald-700"
+                className="bg-emerald-700 text-white hover:bg-emerald-800"
                 disabled={acceptQuote.isPending}
                 onClick={() => {
                   if (allocationPlans.length === 0) {
@@ -623,7 +624,7 @@ export function RfqDetailPage() {
               <TableHeader>
                 <TableRow className="bg-muted/80">
                   <TableHead className="text-xs uppercase">Product</TableHead>
-                  <TableHead className="text-xs uppercase">Qty</TableHead>
+                  <TableHead className="text-right text-xs uppercase">Qty</TableHead>
                   <TableHead className="text-xs uppercase">Unit</TableHead>
                   <TableHead className="text-xs uppercase">Specifications</TableHead>
                 </TableRow>
@@ -635,11 +636,11 @@ export function RfqDetailPage() {
                       <p className="font-medium">
                         {item.product?.productCode ?? item.description ?? '—'}
                       </p>
-                      {item.product?.productCode && item.description && (
-                        <p className="text-xs text-muted-foreground">{item.description}</p>
+                      {item.product?.productCode && (item.description || item.product.description) && (
+                        <p className="text-xs text-muted-foreground">{item.description || item.product.description}</p>
                       )}
                     </TableCell>
-                    <TableCell>{Number(item.quantity)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{Number(item.quantity)}</TableCell>
                     <TableCell>{item.uom}</TableCell>
                     <TableCell className="text-muted-foreground">{item.specifications ?? '—'}</TableCell>
                   </TableRow>
@@ -680,9 +681,9 @@ export function RfqDetailPage() {
               <Table>
                 <TableHeader>
                   <TableRow className="bg-muted/80">
-                    <TableHead className="w-10" />
+                    <TableHead className="w-10"><span className="sr-only">Quoted lines</span></TableHead>
                     <TableHead className="text-xs uppercase">Supplier</TableHead>
-                    <TableHead className="text-xs uppercase">Total price</TableHead>
+                    <TableHead className="text-right text-xs uppercase">Total price</TableHead>
                     <TableHead className="text-xs uppercase">Lead time</TableHead>
                     <TableHead className="text-xs uppercase">Status</TableHead>
                     <TableHead className="text-xs uppercase">Notes</TableHead>
@@ -752,7 +753,7 @@ export function RfqDetailPage() {
       ) : null}
 
       <Dialog open={poDialogOpen} onOpenChange={setPoDialogOpen}>
-        <DialogContent className="sm:max-w-2xl">
+        <DialogContent className="grid-cols-[minmax(0,1fr)] sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Create Purchase Order(s)</DialogTitle>
             <DialogDescription>

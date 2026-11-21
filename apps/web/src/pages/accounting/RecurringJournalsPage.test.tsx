@@ -89,12 +89,12 @@ describe('RecurringJournalsPage', () => {
     const [rent, cleaning] = within(screen.getByTestId('recurring-table')).getAllByRole('row').slice(1);
     expect(rent).toHaveTextContent('Shop rentPosted automaticallyEvery month, on the last day');
     expect(rent).toHaveTextContent('25,000.0031 Dec 2026Posted on 30 Nov 2026Running');
-    expect(within(rent).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    expect(within(rent).getByRole('button', { name: /^Pause/ })).toBeInTheDocument();
     // Something was made, so it can be ended but not deleted.
-    expect(within(rent).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    expect(within(rent).queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument();
     expect(cleaning).toHaveTextContent('Every week');
     expect(cleaning).toHaveTextContent('Failed on 16 Nov 2026Over budget: 5202 Office Rent at Main Shop');
-    fireEvent.click(within(cleaning).getByRole('button', { name: 'Resume' }));
+    fireEvent.click(within(cleaning).getByRole('button', { name: /^Resume/ }));
     expect(mutates.action).toHaveBeenCalledWith({ id: 'r-2', action: 'resume' }, expect.anything());
     fireEvent.click(screen.getByRole('button', { name: 'Run what is due' }));
     expect(mutates.run).toHaveBeenCalled();
@@ -172,7 +172,7 @@ describe('RecurringJournalsPage', () => {
     perms.post = false;
     render();
     expect(screen.queryByRole('button', { name: 'New recurring journal' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Pause/ })).not.toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'History' })).toHaveLength(2);
   });
 });

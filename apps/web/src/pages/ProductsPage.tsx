@@ -128,10 +128,14 @@ function PlantNumericInput({
   value,
   onChange,
   min = 0,
+  id,
+  invalid,
 }: {
   value: number;
   onChange: (next: number) => void;
   min?: number;
+  id?: string;
+  invalid?: boolean;
 }) {
   const [text, setText] = useState(String(value ?? 0));
 
@@ -141,8 +145,11 @@ function PlantNumericInput({
 
   return (
     <Input
+      id={id}
       type="number"
       min={min}
+      inputMode="decimal"
+      aria-invalid={invalid || undefined}
       value={text}
       onChange={(e) => {
         const next = e.target.value;
@@ -544,13 +551,13 @@ function PlantAssignmentRow({
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         <div className="space-y-1">
-          <Label className="text-xs">Plant *</Label>
+          <Label htmlFor={`plant-${index}-shop`} className="text-xs">Plant *</Label>
           <Controller
             control={control}
             name={`plants.${index}.shopId`}
             render={({ field }) => (
               <Select value={field.value || ''} onValueChange={field.onChange}>
-                <SelectTrigger>
+                <SelectTrigger id={`plant-${index}-shop`}>
                   <SelectValue placeholder="Select plant" />
                 </SelectTrigger>
                 <SelectContent>
@@ -569,7 +576,7 @@ function PlantAssignmentRow({
         </div>
 
         <div className="space-y-1">
-          <Label className="text-xs">Storage Location</Label>
+          <Label htmlFor={`plant-${index}-location`} className="text-xs">Storage Location</Label>
           <Controller
             control={control}
             name={`plants.${index}.storageLocationId`}
@@ -579,7 +586,7 @@ function PlantAssignmentRow({
                 onValueChange={field.onChange}
                 disabled={!watchedShopId || isLoadingLocations || activeLocations.length === 0}
               >
-                <SelectTrigger>
+                <SelectTrigger id={`plant-${index}-location`}>
                   <SelectValue
                     placeholder={
                       !watchedShopId
@@ -605,70 +612,93 @@ function PlantAssignmentRow({
         </div>
 
         <div className="space-y-1">
-          <Label className="text-xs">Stock</Label>
+          <Label htmlFor={`plant-${index}-stock`} className="text-xs">Stock</Label>
           <Controller
             control={control}
             name={`plants.${index}.openingStock`}
             render={({ field }) => (
               <PlantNumericInput
+                id={`plant-${index}-stock`}
+                invalid={!!errors?.openingStock?.message}
                 value={field.value ?? 0}
                 onChange={field.onChange}
               />
             )}
           />
+          {errors?.openingStock?.message && (
+            <p className="text-xs text-destructive">{errors.openingStock.message}</p>
+          )}
         </div>
 
         <div className="space-y-1">
-          <Label className="text-xs">Batch No.</Label>
+          <Label htmlFor={`plant-${index}-batch`} className="text-xs">Batch No.</Label>
           <Controller
             control={control}
             name={`plants.${index}.batchNumber`}
             render={({ field }) => (
               <Input
+                id={`plant-${index}-batch`}
+                aria-invalid={!!errors?.batchNumber?.message || undefined}
                 value={field.value ?? ''}
                 onChange={field.onChange}
                 placeholder="Required if stock > 0"
               />
             )}
           />
+          {errors?.batchNumber?.message && (
+            <p className="text-xs text-destructive">{errors.batchNumber.message}</p>
+          )}
         </div>
 
         <div className="space-y-1">
-          <Label className="text-xs">Expiry Date</Label>
+          <Label htmlFor={`plant-${index}-expiry`} className="text-xs">Expiry Date</Label>
           <Controller
             control={control}
             name={`plants.${index}.expiryDate`}
             render={({ field }) => (
               <Input
+                id={`plant-${index}-expiry`}
                 type="date"
+                aria-invalid={!!errors?.expiryDate?.message || undefined}
                 value={field.value ?? ''}
                 onChange={field.onChange}
               />
             )}
           />
+          {errors?.expiryDate?.message && (
+            <p className="text-xs text-destructive">{errors.expiryDate.message}</p>
+          )}
         </div>
 
         <div className="space-y-1">
-          <Label className="text-xs">Min Stock</Label>
+          <Label htmlFor={`plant-${index}-min`} className="text-xs">Min Stock</Label>
           <Controller
             control={control}
             name={`plants.${index}.minStockLevel`}
             render={({ field }) => (
               <PlantNumericInput
+                id={`plant-${index}-min`}
+                invalid={!!errors?.minStockLevel?.message}
                 value={field.value ?? 0}
                 onChange={field.onChange}
               />
             )}
           />
+          {errors?.minStockLevel?.message && (
+            <p className="text-xs text-destructive">{errors.minStockLevel.message}</p>
+          )}
         </div>
 
         <div className="space-y-1">
-          <Label className="text-xs">Max Stock</Label>
+          <Label htmlFor={`plant-${index}-max`} className="text-xs">Max Stock</Label>
           <Controller
             control={control}
             name={`plants.${index}.maxStockLevel`}
             render={({ field }) => (
               <Input
+                id={`plant-${index}-max`}
+                inputMode="decimal"
+                aria-invalid={!!errors?.maxStockLevel?.message || undefined}
                 type="number"
                 min="0"
                 value={field.value ?? ''}
@@ -1591,7 +1621,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                 field.onChange(v);
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger id="category">
                 <SelectValue placeholder="Select category" />
               </SelectTrigger>
               <SelectContent>
@@ -1621,12 +1651,12 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         {editingProduct ? (
           <Input id="productCode" {...form.register('productCode')} disabled />
         ) : (
-          <div className="grid grid-cols-[110px_1fr] gap-2">
-            <Input value={currentPrefix} disabled />
+          <div className="grid grid-cols-[80px_1fr] gap-2 sm:grid-cols-[110px_1fr]">
+            <Input value={currentPrefix} disabled aria-label="SKU prefix (from category)" />
             <Input
               id="productCode"
               inputMode="numeric"
-              placeholder="Leave blank to auto-generate"
+              placeholder="Auto-generated if blank"
               value={skuNumber}
               onChange={(e) => setSkuNumber(e.target.value.replace(/\D/g, ''))}
             />
@@ -1756,7 +1786,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           name="uom"
           render={({ field }) => (
             <Select value={field.value} onValueChange={field.onChange}>
-              <SelectTrigger>
+              <SelectTrigger id="uom">
                 <SelectValue placeholder="Select unit" />
               </SelectTrigger>
               <SelectContent>
@@ -1895,7 +1925,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
 
   {/* 4. Plant & Storage Location Assignment */}
   <section className="space-y-4 rounded-xl border border-border bg-card p-4">
-    <div className="flex items-center justify-between">
+    <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-sm font-semibold text-foreground">
         Plant & Storage Location Assignment
       </h3>
@@ -1980,10 +2010,12 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
             className="grid gap-2 rounded-lg border border-border bg-muted/50 p-3 sm:grid-cols-[1fr_2fr_auto]"
           >
             <Input
+              aria-label={`Specification ${index + 1} label`}
               placeholder="Label (e.g. Material)"
               {...form.register(`specifications.${index}.label`)}
             />
             <Input
+              aria-label={`Specification ${index + 1} value`}
               placeholder="Value (e.g. Stainless Steel)"
               {...form.register(`specifications.${index}.value`)}
             />
@@ -1993,7 +2025,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
               size="icon"
               className="text-destructive hover:text-destructive"
               onClick={() => specsArray.remove(index)}
-              aria-label="Remove spec"
+              aria-label={`Remove specification ${index + 1}`}
             >
               <Trash2 className="h-4 w-4" />
             </Button>
@@ -2042,8 +2074,9 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
             </DialogHeader>
             <div className="grid gap-3 py-2">
               <div className="space-y-1">
-                <Label className="text-xs">Category Name *</Label>
+                <Label htmlFor="quick-category-name" className="text-xs">Category Name *</Label>
                 <Input
+                  id="quick-category-name"
                   className="h-9"
                   value={quickCategory.name}
                   onChange={(e) => setQuickCategory((p) => ({ ...p, name: e.target.value }))}
@@ -2051,8 +2084,9 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs">Description (optional)</Label>
+                <Label htmlFor="quick-category-description" className="text-xs">Description (optional)</Label>
                 <Input
+                  id="quick-category-description"
                   className="h-9"
                   value={quickCategory.description}
                   onChange={(e) =>
@@ -2062,8 +2096,9 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs">Default HSN Code (optional)</Label>
+                <Label htmlFor="quick-category-hsn" className="text-xs">Default HSN Code (optional)</Label>
                 <Input
+                  id="quick-category-hsn"
                   className="h-9 font-mono"
                   inputMode="numeric"
                   maxLength={8}
@@ -2138,7 +2173,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         <button
           type="button"
           onClick={() => setViewingProduct(product)}
-          className="font-mono text-sm font-medium text-primary hover:text-primary hover:underline"
+          className="inline-flex min-h-6 items-center whitespace-nowrap font-mono text-sm font-medium text-primary hover:text-primary hover:underline"
         >
           {product.productCode}
         </button>
@@ -2149,7 +2184,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
       key: 'category',
       label: 'Category',
       cell: (p) => (
-        <Badge variant="secondary" className="font-normal">
+        <Badge variant="secondary" className="whitespace-nowrap font-normal">
           {p.category}
         </Badge>
       ),
@@ -2159,14 +2194,14 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
       key: 'sellingPrice',
       label: 'Selling Price',
       headClassName: 'text-right',
-      cellClassName: 'text-right text-sm tabular-nums text-foreground',
+      cellClassName: 'whitespace-nowrap text-right text-sm tabular-nums text-foreground',
       cell: (p) => formatAmount(p.sellingPrice),
     },
     {
       key: 'purchasePrice',
       label: 'Cost Price',
       headClassName: 'text-right',
-      cellClassName: 'text-right text-sm tabular-nums text-foreground',
+      cellClassName: 'whitespace-nowrap text-right text-sm tabular-nums text-foreground',
       cell: (p) => formatAmount(p.purchasePrice),
     },
     {
@@ -2193,7 +2228,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           <Button
             variant="ghost"
             size="icon"
-            className="h-8 w-8 text-red-600 dark:text-red-400 hover:bg-red-50 hover:text-red-700"
+            className="h-8 w-8 text-red-600 dark:text-red-400 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-500/10 dark:hover:text-red-300"
             aria-label="Delete product"
             onClick={() => setDeleteTarget(product)}
           >
@@ -2386,11 +2421,11 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                     setPage(1);
                   }}
                 >
-                  <SelectTrigger className="h-9 w-full sm:w-[180px]">
+                  <SelectTrigger aria-label="Filter by category" className="h-9 w-full sm:w-[180px]">
                     <SelectValue placeholder="Category" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All</SelectItem>
+                    <SelectItem value="all">All categories</SelectItem>
                     {categoryConfig.map((c) => (
                       <SelectItem key={c.code} value={c.name}>
                         {c.name}
@@ -2405,7 +2440,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                     setPage(1);
                   }}
                 >
-                  <SelectTrigger className="h-9 w-full sm:w-[140px]">
+                  <SelectTrigger aria-label="Filter by status" className="h-9 w-full sm:w-[140px]">
                     <SelectValue placeholder="Status" />
                   </SelectTrigger>
                   <SelectContent>
@@ -2422,7 +2457,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                       setPage(1);
                     }}
                   >
-                    <SelectTrigger className="h-9 w-full sm:w-[180px]">
+                    <SelectTrigger aria-label="Filter by plant" className="h-9 w-full sm:w-[180px]">
                       <SelectValue placeholder="Plant" />
                     </SelectTrigger>
                     <SelectContent>
@@ -2531,7 +2566,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                   <span className="font-medium">{Math.min(meta.page * meta.limit, meta.total)}</span> of{' '}
                   <span className="font-medium">{meta.total}</span>
                 </p>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     variant="outline"
                     size="sm"
@@ -2651,7 +2686,16 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                   )}
                 </dd>
               </div>
-              <div className="flex gap-2 pt-2">
+            </dl>
+          )}
+          {viewingProduct && (
+            <div className="mt-6 empty:hidden">
+              <CustomFieldValuesList fields={customFields} values={viewingProduct.customFields} />
+            </div>
+          )}
+          {viewingProduct && (
+            <div className="mt-6 border-t border-border pt-4">
+              <div className="flex gap-2">
                 <Button
                   variant="outline"
                   className="flex-1"
@@ -2687,11 +2731,6 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                   </Button>
                 )}
               </div>
-            </dl>
-          )}
-          {viewingProduct && (
-            <div className="mt-6">
-              <CustomFieldValuesList fields={customFields} values={viewingProduct.customFields} />
             </div>
           )}
         </SheetContent>

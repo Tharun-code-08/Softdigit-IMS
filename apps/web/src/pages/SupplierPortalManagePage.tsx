@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ExternalLink, Copy, Send, Link2 } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
@@ -62,12 +63,12 @@ export function SupplierPortalManagePage() {
               </p>
 
               <div className="space-y-2">
-                <Label className="text-xs">Pre-select RFQ (optional)</Label>
+                <Label htmlFor="portal-rfq" className="text-xs">Pre-select RFQ (optional)</Label>
                 <Select
                   value={linkRfqId || '_none'}
                   onValueChange={(v) => setLinkRfqId(v === '_none' ? '' : v)}
                 >
-                  <SelectTrigger className="h-9 text-sm">
+                  <SelectTrigger id="portal-rfq" className="h-9 text-sm">
                     <SelectValue placeholder="General portal link" />
                   </SelectTrigger>
                   <SelectContent>
@@ -82,7 +83,7 @@ export function SupplierPortalManagePage() {
               </div>
 
               <div className="flex gap-2">
-                <Input readOnly value={portalUrl} className="h-9 font-mono text-xs" />
+                <Input readOnly aria-label="Portal link" value={portalUrl} className="h-9 font-mono text-xs" />
                 <Button type="button" variant="outline" size="sm" onClick={copyLink}>
                   <Copy className="mr-1 h-4 w-4" />
                   Copy
@@ -109,10 +110,10 @@ export function SupplierPortalManagePage() {
                   Open portal (new tab)
                 </Button>
                 <Button type="button" variant="outline" asChild>
-                  <a href="/rfqs">
+                  <Link to="/rfqs">
                     <Send className="mr-2 h-4 w-4" />
                     Manage RFQs
-                  </a>
+                  </Link>
                 </Button>
               </div>
             </CardContent>

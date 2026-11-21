@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeftRight, Plus, Send } from '@/components/ui/icons';
 import { toast } from 'sonner';
+import { formatRegionalDate } from '@/lib/format-money';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -155,9 +156,9 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
             <CardContent className="space-y-4">
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
-                  <Label>From plant</Label>
+                  <Label htmlFor="transfer-from-plant">From plant</Label>
                   <Select value={fromShopId} onValueChange={setFromShopId}>
-                    <SelectTrigger>
+                    <SelectTrigger id="transfer-from-plant">
                       <SelectValue placeholder="Select plant" />
                     </SelectTrigger>
                     <SelectContent>
@@ -170,9 +171,9 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label>To plant</Label>
+                  <Label htmlFor="transfer-to-plant">To plant</Label>
                   <Select value={toShopId} onValueChange={setToShopId}>
-                    <SelectTrigger>
+                    <SelectTrigger id="transfer-to-plant">
                       <SelectValue placeholder="Select plant" />
                     </SelectTrigger>
                     <SelectContent>
@@ -191,14 +192,14 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                   </Button>
                 </div>
                 <div className="space-y-2">
-                  <Label>From storage (optional)</Label>
+                  <Label htmlFor="transfer-from-storage">From storage (optional)</Label>
                   <Select
                     value={fromStorageLocationId || '__none__'}
                     onValueChange={(v) =>
                       setFromStorageLocationId(v === '__none__' ? '' : v)
                     }
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="transfer-from-storage">
                       <SelectValue placeholder="Any / default" />
                     </SelectTrigger>
                     <SelectContent>
@@ -214,12 +215,12 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label>To storage (optional)</Label>
+                  <Label htmlFor="transfer-to-storage">To storage (optional)</Label>
                   <Select
                     value={toStorageLocationId || '__none__'}
                     onValueChange={(v) => setToStorageLocationId(v === '__none__' ? '' : v)}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="transfer-to-storage">
                       <SelectValue placeholder="Any / default" />
                     </SelectTrigger>
                     <SelectContent>
@@ -235,22 +236,23 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label>Transfer date</Label>
+                  <Label htmlFor="transfer-date">Transfer date</Label>
                   <Input
+                    id="transfer-date"
                     type="date"
                     value={transferDate}
                     onChange={(e) => setTransferDate(e.target.value)}
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label>Notes</Label>
-                  <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
+                  <Label htmlFor="transfer-notes">Notes</Label>
+                  <Input id="transfer-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
                 </div>
               </div>
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <Label>Lines</Label>
+                  <p className="text-sm font-medium leading-none">Lines</p>
                   <Button
                     type="button"
                     size="sm"
@@ -283,7 +285,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                               value={line.productId}
                               onValueChange={(v) => onProductSelect(index, v)}
                             >
-                              <SelectTrigger>
+                              <SelectTrigger aria-label={`Product, line ${index + 1}`} className="min-w-[200px]">
                                 <SelectValue placeholder="Product" />
                               </SelectTrigger>
                               <SelectContent>
@@ -299,7 +301,9 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                             <Input
                               type="number"
                               min="0.0001"
-                              className="text-right"
+                              inputMode="decimal"
+                              aria-label={`Quantity, line ${index + 1}`}
+                              className="min-w-20 text-right tabular-nums"
                               value={line.quantity}
                               onChange={(e) =>
                                 updateLine(index, { quantity: Number(e.target.value) })
@@ -308,6 +312,8 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                           </TableCell>
                           <TableCell>
                             <Input
+                              aria-label={`Unit, line ${index + 1}`}
+                              className="min-w-16"
                               value={line.uom}
                               onChange={(e) => updateLine(index, { uom: e.target.value })}
                             />
@@ -351,26 +357,30 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                   <TableHead>Date</TableHead>
                   <TableHead>From</TableHead>
                   <TableHead>To</TableHead>
-                  <TableHead>Lines</TableHead>
+                  <TableHead className="text-right">Lines</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead />
+                  <TableHead>
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {transfers.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7}>No stock transfers found.</TableCell>
+                    <TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">
+                      No stock transfers yet. Use New transfer to move stock between plants.
+                    </TableCell>
                   </TableRow>
                 ) : (
                   transfers.map((transfer) => (
                     <TableRow key={transfer.id}>
-                      <TableCell>{transfer.transferNumber}</TableCell>
-                      <TableCell>
-                        {new Date(transfer.transferDate).toLocaleDateString()}
+                      <TableCell className="whitespace-nowrap font-medium">{transfer.transferNumber}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {formatRegionalDate(transfer.transferDate)}
                       </TableCell>
                       <TableCell>{transfer.fromShop?.shopName ?? transfer.fromShopId}</TableCell>
                       <TableCell>{transfer.toShop?.shopName ?? transfer.toShopId}</TableCell>
-                      <TableCell>{transfer.itemCount ?? '-'}</TableCell>
+                      <TableCell className="text-right tabular-nums">{transfer.itemCount ?? '-'}</TableCell>
                       <TableCell>
                         <StatusBadge status={transfer.status} />
                       </TableCell>

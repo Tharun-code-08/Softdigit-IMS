@@ -292,10 +292,11 @@ export function GoodsIssuePage() {
       <Card className="mb-4 border-border/90 p-4 shadow-xs">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="space-y-1.5 sm:col-span-2">
-            <Label className="text-xs text-muted-foreground">Search</Label>
+            <Label htmlFor="gi-search" className="text-xs text-muted-foreground">Search</Label>
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
               <Input
+                id="gi-search"
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -308,8 +309,7 @@ export function GoodsIssuePage() {
           </div>
           {isAdmin && shops.length > 0 ? (
             <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Plant</Label>
-              <CustomFieldFilters fields={customFieldFilters.fields} values={customFieldFilters.values} onChange={customFieldFilters.change} />
+              <Label htmlFor="gi-plant-filter" className="text-xs text-muted-foreground">Plant</Label>
               <Select
                 value={plantFilter}
                 onValueChange={(value) => {
@@ -317,7 +317,7 @@ export function GoodsIssuePage() {
                   setPage(1);
                 }}
               >
-                <SelectTrigger>
+                <SelectTrigger id="gi-plant-filter">
                   <SelectValue placeholder="All plants" />
                 </SelectTrigger>
                 <SelectContent>
@@ -332,7 +332,7 @@ export function GoodsIssuePage() {
             </div>
           ) : null}
           <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">Status</Label>
+            <Label htmlFor="gi-status-filter" className="text-xs text-muted-foreground">Status</Label>
             <Select
               value={statusFilter}
               onValueChange={(v) => {
@@ -340,7 +340,7 @@ export function GoodsIssuePage() {
                 setPage(1);
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger id="gi-status-filter">
                 <SelectValue placeholder="All" />
               </SelectTrigger>
               <SelectContent>
@@ -351,7 +351,7 @@ export function GoodsIssuePage() {
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">Issue Type</Label>
+            <Label htmlFor="gi-type-filter" className="text-xs text-muted-foreground">Issue Type</Label>
             <Select
               value={typeFilter}
               onValueChange={(v) => {
@@ -359,7 +359,7 @@ export function GoodsIssuePage() {
                 setPage(1);
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger id="gi-type-filter">
                 <SelectValue placeholder="All" />
               </SelectTrigger>
               <SelectContent>
@@ -372,6 +372,9 @@ export function GoodsIssuePage() {
               </SelectContent>
             </Select>
           </div>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
+          <CustomFieldFilters fields={customFieldFilters.fields} values={customFieldFilters.values} onChange={customFieldFilters.change} />
         </div>
       </Card>
 
@@ -388,7 +391,7 @@ export function GoodsIssuePage() {
           </div>
         ) : pageRows.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-center">
-            <PackageOpen className="mb-3 h-12 w-12 text-slate-300" />
+            <PackageOpen className="mb-3 h-12 w-12 text-muted-foreground/50" aria-hidden />
             {allRows.length === 0 ? (
               <>
                 <p className="text-sm font-medium text-muted-foreground">No goods issues yet</p>
@@ -452,7 +455,7 @@ export function GoodsIssuePage() {
                         <button
                           type="button"
                           onClick={() => setDetailId(gi.id)}
-                          className="font-medium text-primary hover:underline"
+                          className="inline-flex min-h-6 items-center whitespace-nowrap font-medium text-primary hover:underline"
                         >
                           {gi.giNumber}
                         </button>
@@ -475,7 +478,7 @@ export function GoodsIssuePage() {
                           {giItemCount(gi)}
                         </span>
                       </TableCell>
-                      <TableCell className="text-muted-foreground">{formatGiDate(gi.giDate)}</TableCell>
+                      <TableCell className="whitespace-nowrap text-muted-foreground">{formatGiDate(gi.giDate)}</TableCell>
                       <CustomFieldCells fields={customFieldFilters.fields} values={gi.customFields} />
                       <TableCell className="text-right">
                         <Button
@@ -495,7 +498,7 @@ export function GoodsIssuePage() {
               </Table>
             </div>
             {totalPages > 1 && (
-              <div className="flex items-center justify-between border-t border-border px-4 py-3 text-sm text-muted-foreground">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-sm text-muted-foreground">
                 <span>
                   Page {page} of {totalPages}
                 </span>
@@ -545,7 +548,7 @@ export function GoodsIssuePage() {
               <Skeleton className="h-4 w-2/3" />
             </div>
           ) : detailGI ? (
-            <div className="space-y-4">
+            <div className="min-w-0 space-y-4">
               <DocumentDetailActions kind="goods-issue" id={detailGI.id} canSend={false} />
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
@@ -594,7 +597,7 @@ export function GoodsIssuePage() {
                   {detailGI.items.map((item) => (
                     <TableRow key={item.id}>
                       <TableCell>
-                        <span className="font-medium">{item.product?.productCode}</span>
+                        <span className="whitespace-nowrap font-medium">{item.product?.productCode}</span>
                         <span className="ml-2 text-muted-foreground">{item.product?.description}</span>
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{item.quantity}</TableCell>
@@ -606,7 +609,6 @@ export function GoodsIssuePage() {
               {detailGI.status === 'DRAFT' && (
                 <div className="flex flex-wrap gap-2 border-t border-border pt-4">
                   <Button
-                    variant="outline"
                     onClick={() => setConfirmState({ type: 'post', id: detailGI.id })}
                   >
                     Post issue

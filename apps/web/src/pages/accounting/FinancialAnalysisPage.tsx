@@ -22,6 +22,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { localDateString } from '@/lib/local-date';
 import { day } from './banking-format';
+import { formatDate } from './format-date';
 import { journalSelectClass } from './JournalLinesEditor';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
@@ -129,7 +130,7 @@ function RatiosTab({ range }: { range: Range }) {
               <th className={th}>Ratio</th>
               {data.columns.map((c) => (
                 <th key={c.from} className={cn(th, 'text-right')}>
-                  {c.label}
+                  {c.label.replace(/\((\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})\)/, (_, a: string, b: string) => `(${formatDate(a)} – ${formatDate(b)})`)}
                 </th>
               ))}
             </tr>

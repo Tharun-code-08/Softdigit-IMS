@@ -38,7 +38,7 @@ export function PartyLedgerPage() {
         </label>
         <label className="space-y-1 text-sm">
           <span className="block text-xs font-medium text-muted-foreground">{partyType === 'CUSTOMER' ? 'Customer' : 'Supplier'}</span>
-          <select aria-label="Party" className={cn(selectClass, 'w-64')} value={partyId} onChange={(e) => setParams(e.target.value ? { partyType, partyId: e.target.value } : { partyType }, { replace: true })}>
+          <select aria-label={partyType === 'CUSTOMER' ? 'Customer' : 'Supplier'} className={cn(selectClass, 'w-64')} value={partyId} onChange={(e) => setParams(e.target.value ? { partyType, partyId: e.target.value } : { partyType }, { replace: true })}>
             <option value="">Choose…</option>
             {parties.map((p) => (
               <option key={p.id} value={p.id}>

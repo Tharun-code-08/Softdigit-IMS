@@ -1,3 +1,4 @@
+import { paymentMethodLabel } from '@/components/payments/PaymentMethodField';
 import { Link, useParams } from 'react-router-dom';
 import { AppLayout } from '@/components/AppLayout';
 import { DocumentDetailLayout } from '@/components/documents/DocumentDetailLayout';
@@ -22,7 +23,7 @@ export function PaymentDetailPage() {
         <DocumentDetailLayout
           title={p.receiptNumber}
           description={`Receipt from ${customer?.customerName ?? 'a customer'}`}
-          badges={p.reversedAt ? <Badge variant="destructive">Reversed</Badge> : <Badge variant="outline">received</Badge>}
+          badges={p.reversedAt ? <Badge variant="destructive">Reversed</Badge> : <Badge variant="outline">Received</Badge>}
           actions={<DocumentDetailActions kind="payment" id={p.id} showHistory={false} canSend={!p.reversedAt} />}
           back={{ to: '/payments', label: 'Payments' }}
           emails={{ kind: 'payment', id: p.id }}
@@ -30,7 +31,7 @@ export function PaymentDetailPage() {
           details={
             <Card>
               <CardContent className="pt-6">
-                <dl className="grid gap-4 sm:grid-cols-4">
+                <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                   <Field label="Customer">
                     {customer ? <Link to={`/customers?record=${customer.id}&app=accounting`} className="hover:underline">{customer.customerName}</Link> : '—'}
                   </Field>
@@ -39,7 +40,7 @@ export function PaymentDetailPage() {
                   </Field>
                   <Field label="Date">{day(p.receiptDate)}</Field>
                   <Field label="Amount"><span data-testid="payment-amount" className="font-semibold">{p.currency && p.currency !== 'INR' ? `${p.currency} ` : ''}{money(p.amount)}</span></Field>
-                  <Field label="Method">{p.method ?? '—'}</Field>
+                  <Field label="Method">{paymentMethodLabel(p.method)}</Field>
                   <Field label="Reference">{p.reference || '—'}</Field>
                   {p.shop ? <Field label="Shop">{p.shop.shopName}</Field> : null}
                   {p.reversedAt ? <Field label="Reversed on">{day(p.reversedAt)}</Field> : null}

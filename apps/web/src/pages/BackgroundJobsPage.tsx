@@ -40,11 +40,11 @@ export function BackgroundJobsPage() {
       {health.isError ? <p role="alert" className="mb-4 text-sm text-destructive">{getApiErrorMessage(health.error, 'Could not load background jobs.')}</p> : null}
       {health.data ? (
         lastWeek.length === 0 ? (
-          <Card className="mb-4 border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30" data-testid="jobs-healthy">
+          <Card className="mb-4 border-emerald-300 bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-950/30" data-testid="jobs-healthy">
             <CardContent className="py-3 text-sm"><strong>All clear.</strong> No background job failed in the last 7 days.</CardContent>
           </Card>
         ) : (
-          <Card className="mb-4 border-amber-300 bg-amber-50 dark:bg-amber-950/30" data-testid="jobs-failing">
+          <Card className="mb-4 border-amber-300 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-950/30" data-testid="jobs-failing">
             <CardContent className="py-3 text-sm">
               <strong>Failed in the last 7 days:</strong> {lastWeek.map((g) => `${g.queueLabel} ${g.failed}`).join(', ')}.
             </CardContent>

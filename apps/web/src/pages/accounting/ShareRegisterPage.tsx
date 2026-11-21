@@ -273,7 +273,7 @@ function LedgerRow({ entry: e, canChange, reversing, onReverse }: { entry: Share
       </td>
       <td className={cn(td, 'text-right')}>
         {canChange && !undone && !e.reverses && !reversing ? (
-          <Button size="sm" variant="ghost" onClick={() => onReverse(true)}>
+          <Button aria-label={`Reverse entry ${e.entryNumber}`} size="sm" variant="ghost" onClick={() => onReverse(true)}>
             Reverse
           </Button>
         ) : null}
@@ -582,11 +582,11 @@ function ShareholdersSection({ holders, canChange }: { holders: Shareholder[]; c
                   <td className={cn(td, 'text-right')}>
                     {canChange ? (
                       <div className="flex justify-end gap-1">
-                        <Button size="sm" variant="ghost" onClick={() => setEditing(h.id)}>
+                        <Button aria-label={`Edit ${h.name}`} size="sm" variant="ghost" onClick={() => setEditing(h.id)}>
                           Edit
                         </Button>
                         {!h.inRegister ? (
-                          <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(h.id, { onSuccess: () => toast.success(`${h.name} deleted`), onError: failed('Could not delete the shareholder') })}>
+                          <Button aria-label={`Delete ${h.name}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(h.id, { onSuccess: () => toast.success(`${h.name} deleted`), onError: failed('Could not delete the shareholder') })}>
                             Delete
                           </Button>
                         ) : null}
@@ -743,11 +743,11 @@ function ClassesSection({ types, canChange }: { types: ShareType[]; canChange: b
                   <td className={cn(td, 'text-right')}>
                     {canChange ? (
                       <div className="flex justify-end gap-1">
-                        <Button size="sm" variant="ghost" onClick={() => setEditing(t.id)}>
+                        <Button aria-label={`Edit ${t.name}`} size="sm" variant="ghost" onClick={() => setEditing(t.id)}>
                           Edit
                         </Button>
                         {!t.inUse ? (
-                          <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(t.id, { onSuccess: () => toast.success(`${t.name} deleted`), onError: failed('Could not delete the class') })}>
+                          <Button aria-label={`Delete ${t.name}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(t.id, { onSuccess: () => toast.success(`${t.name} deleted`), onError: failed('Could not delete the class') })}>
                             Delete
                           </Button>
                         ) : null}

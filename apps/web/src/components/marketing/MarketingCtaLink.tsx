@@ -23,7 +23,7 @@ export function MarketingCtaLink({ cta, variant = 'primary', className, location
     'inline-flex items-center justify-center rounded-full px-5 py-2.5 text-sm font-semibold focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
     // Primary uses the premium gradient-glow treatment; secondary/ghost keep the
     // lightweight marketing hover.
-    variant === 'primary' && 'mk-cta-glow',
+    variant === 'primary' && 'mk-cta-glow text-primary-foreground',
     variant === 'secondary' &&
       'motion-marketing-cta border border-slate-200 bg-white/80 text-slate-900 backdrop-blur-sm hover:bg-white hover:border-slate-300 dark:border-border dark:bg-card/80 dark:text-foreground',
     variant === 'ghost' && 'motion-marketing-cta text-primary hover:text-primary hover:underline',

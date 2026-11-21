@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { useEffect, useId, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { GstinCheck, gstStateNameOf } from '@/components/gst/GstinCheck';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -216,13 +216,13 @@ function supplierInitials(name: string): string {
 function StarRating({ value }: { value: number }) {
   const rounded = Math.min(5, Math.max(0, Math.round(value)));
   return (
-    <div className="flex items-center gap-0.5" aria-label={`${rounded} out of 5 stars`}>
+    <div className="flex items-center gap-0.5" role="img" aria-label={`${rounded} out of 5 stars`}>
       {[1, 2, 3, 4, 5].map((i) => (
         <Star
           key={i}
           className={cn(
             'h-4 w-4',
-            i <= rounded ? 'fill-amber-400 text-amber-400' : 'text-slate-300',
+            i <= rounded ? 'fill-amber-400 text-amber-400' : 'text-slate-300 dark:text-slate-600',
           )}
         />
       ))}
@@ -299,6 +299,9 @@ function SupplierFormFields({
   codeHint?: string;
 }) {
   const postalLookup = usePostalCodeLookup(form.postalCode);
+  // The form renders in the create page and the edit sheet, so ids are unique per instance.
+  const uid = useId();
+  const fid = (name: string) => `${uid}-${name}`;
   // TDS sections (accounting): none for a company without it, so the picker stays hidden.
   const tdsSections = (useTdsOverview({ quiet: true }).data?.sections ?? []).filter((s) => s.isActive || s.id === form.tdsSectionId);
 
@@ -313,12 +316,12 @@ function SupplierFormFields({
         <h3 className="text-sm font-semibold">Company information</h3>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
-            <Label>Company</Label>
+            <Label htmlFor={fid('company')}>Company</Label>
             <Select
               value={form.companyId || '__none__'}
               onValueChange={(v) => setForm((p) => ({ ...p, companyId: v === '__none__' ? '' : v }))}
             >
-              <SelectTrigger>
+              <SelectTrigger id={fid('company')}>
                 <SelectValue placeholder="Optional" />
               </SelectTrigger>
               <SelectContent>
@@ -332,27 +335,30 @@ function SupplierFormFields({
             </Select>
           </div>
           <div className="space-y-2">
-            <Label>Supplier name *</Label>
+            <Label htmlFor={fid('name')}>Supplier name *</Label>
             <Input
+              id={fid('name')}
+              required
               value={form.supplierName}
               onChange={(e) => setForm((p) => ({ ...p, supplierName: e.target.value }))}
             />
           </div>
           <div className="space-y-2">
-            <Label>Supplier code</Label>
+            <Label htmlFor={fid('code')}>Supplier code</Label>
             <Input
+              id={fid('code')}
               value={form.supplierCode}
               onChange={(e) => setForm((p) => ({ ...p, supplierCode: e.target.value }))}
               placeholder={codeHint ?? 'Auto-generated if empty'}
             />
           </div>
           <div className="space-y-2">
-            <Label>Rating</Label>
+            <Label htmlFor={fid('rating')}>Rating</Label>
             <Select
               value={String(form.rating)}
               onValueChange={(v) => setForm((p) => ({ ...p, rating: Number(v) }))}
             >
-              <SelectTrigger>
+              <SelectTrigger id={fid('rating')}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -365,8 +371,8 @@ function SupplierFormFields({
             </Select>
           </div>
           <div className="space-y-2">
-            <Label>GSTIN</Label>
-            <Input value={form.taxId} onChange={(e) => setForm((p) => ({ ...p, taxId: e.target.value }))} />
+            <Label htmlFor={fid('gstin')}>GSTIN</Label>
+            <Input id={fid('gstin')} value={form.taxId} onChange={(e) => setForm((p) => ({ ...p, taxId: e.target.value }))} />
             <GstinCheck
               gstin={form.taxId}
               onUse={(d) =>
@@ -383,8 +389,9 @@ function SupplierFormFields({
             />
           </div>
           <div className="space-y-2">
-            <Label>PAN</Label>
+            <Label htmlFor={fid('pan')}>PAN</Label>
             <Input
+              id={fid('pan')}
               value={form.vatNumber}
               onChange={(e) => setForm((p) => ({ ...p, vatNumber: e.target.value }))}
             />
@@ -392,25 +399,29 @@ function SupplierFormFields({
           {tdsSections.length ? (
             <div className="space-y-2">
               <Label htmlFor="supplier-tds-section">TDS section</Label>
-              <select
-                id="supplier-tds-section"
-                className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-                value={form.tdsSectionId}
-                onChange={(e) => setForm((p) => ({ ...p, tdsSectionId: e.target.value }))}
+              <Select
+                value={form.tdsSectionId || '__none__'}
+                onValueChange={(v) => setForm((p) => ({ ...p, tdsSectionId: v === '__none__' ? '' : v }))}
               >
-                <option value="">None: no TDS on their bills</option>
-                {tdsSections.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.code} {s.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger id="supplier-tds-section">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">None: no TDS on their bills</SelectItem>
+                  {tdsSections.map((s) => (
+                    <SelectItem key={s.id} value={s.id}>
+                      {s.code} {s.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <p className="text-xs text-muted-foreground">TDS is worked out on each of their bills (rates and thresholds in Accounting, TDS).</p>
             </div>
           ) : null}
           <div className="space-y-2 md:col-span-2">
-            <Label>Supply categories (comma separated)</Label>
+            <Label htmlFor={fid('categories')}>Supply categories (comma separated)</Label>
             <Input
+              id={fid('categories')}
               value={form.categories}
               onChange={(e) => setForm((p) => ({ ...p, categories: e.target.value }))}
             />
@@ -422,23 +433,27 @@ function SupplierFormFields({
         <h3 className="text-sm font-semibold">Contact details</h3>
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-2">
-            <Label>Contact person *</Label>
+            <Label htmlFor={fid('contact')}>Contact person *</Label>
             <Input
+              id={fid('contact')}
+              required
               value={form.contactPerson}
               onChange={(e) => setForm((p) => ({ ...p, contactPerson: e.target.value }))}
             />
           </div>
           <div className="space-y-2">
-            <Label>Email *</Label>
+            <Label htmlFor={fid('email')}>Email *</Label>
             <Input
+              id={fid('email')}
+              required
               type="email"
               value={form.email}
               onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
             />
           </div>
           <div className="space-y-2">
-            <Label>Phone *</Label>
-            <Input value={form.phone} onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))} />
+            <Label htmlFor={fid('phone')}>Phone *</Label>
+            <Input id={fid('phone')} required type="tel" value={form.phone} onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))} />
           </div>
         </div>
       </div>
@@ -447,20 +462,21 @@ function SupplierFormFields({
         <h3 className="text-sm font-semibold">Address</h3>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2 md:col-span-2">
-            <Label>Street address</Label>
-            <Input value={form.street} onChange={(e) => setForm((p) => ({ ...p, street: e.target.value }))} />
+            <Label htmlFor={fid('street')}>Street address</Label>
+            <Input id={fid('street')} value={form.street} onChange={(e) => setForm((p) => ({ ...p, street: e.target.value }))} />
           </div>
           <div className="space-y-2">
-            <Label>City</Label>
-            <Input value={form.city} onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))} />
+            <Label htmlFor={fid('city')}>City</Label>
+            <Input id={fid('city')} value={form.city} onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="supplier-state">State / province</Label>
             <GstStateInput id="supplier-state" value={form.state} taxId={form.taxId} onChange={(state) => setForm((p) => ({ ...p, state }))} />
           </div>
           <div className="space-y-2">
-            <Label>ZIP / postal code</Label>
+            <Label htmlFor={fid('postal')}>ZIP / postal code</Label>
             <Input
+              id={fid('postal')}
               value={form.postalCode}
               inputMode="numeric"
               maxLength={6}
@@ -479,8 +495,8 @@ function SupplierFormFields({
             </p>
           </div>
           <div className="space-y-2">
-            <Label>Country</Label>
-            <Input value={form.country} onChange={(e) => setForm((p) => ({ ...p, country: e.target.value }))} />
+            <Label htmlFor={fid('country')}>Country</Label>
+            <Input id={fid('country')} value={form.country} onChange={(e) => setForm((p) => ({ ...p, country: e.target.value }))} />
           </div>
         </div>
       </div>
@@ -489,33 +505,36 @@ function SupplierFormFields({
         <h3 className="text-sm font-semibold">Payment & banking</h3>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
-            <Label>Payment terms</Label>
+            <Label htmlFor={fid('terms')}>Payment terms</Label>
             <Input
+              id={fid('terms')}
               value={form.paymentTerms}
               onChange={(e) => setForm((p) => ({ ...p, paymentTerms: e.target.value }))}
             />
           </div>
           <div className="space-y-2">
-            <Label>Bank name</Label>
-            <Input value={form.bankName} onChange={(e) => setForm((p) => ({ ...p, bankName: e.target.value }))} />
+            <Label htmlFor={fid('bank')}>Bank name</Label>
+            <Input id={fid('bank')} value={form.bankName} onChange={(e) => setForm((p) => ({ ...p, bankName: e.target.value }))} />
           </div>
           <div className="space-y-2">
-            <Label>Account number</Label>
+            <Label htmlFor={fid('account')}>Account number</Label>
             <Input
+              id={fid('account')}
               value={form.accountNumber}
               onChange={(e) => setForm((p) => ({ ...p, accountNumber: e.target.value }))}
             />
           </div>
           <div className="space-y-2">
-            <Label>Routing / SWIFT</Label>
+            <Label htmlFor={fid('routing')}>Routing / SWIFT</Label>
             <Input
+              id={fid('routing')}
               value={form.routingNumber}
               onChange={(e) => setForm((p) => ({ ...p, routingNumber: e.target.value }))}
             />
           </div>
           <div className="space-y-2">
-            <Label>IBAN</Label>
-            <Input value={form.iban} onChange={(e) => setForm((p) => ({ ...p, iban: e.target.value }))} />
+            <Label htmlFor={fid('iban')}>IBAN</Label>
+            <Input id={fid('iban')} value={form.iban} onChange={(e) => setForm((p) => ({ ...p, iban: e.target.value }))} />
           </div>
         </div>
       </div>
@@ -784,12 +803,12 @@ function SuppliersListView() {
               />
               <CustomFieldFilters fields={customFieldFilters.fields} values={customFieldFilters.values} onChange={customFieldFilters.change} />
               <div className="flex items-center gap-2 sm:w-44">
-                <Label className="shrink-0 text-xs text-muted-foreground">Status</Label>
+                <Label htmlFor="supplier-status-filter" className="shrink-0 text-xs text-muted-foreground">Status</Label>
                 <Select
                   value={statusFilter}
                   onValueChange={(v) => setStatusFilter(v as StatusFilter)}
                 >
-                  <SelectTrigger className="h-9">
+                  <SelectTrigger id="supplier-status-filter" className="h-9">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -801,7 +820,7 @@ function SuppliersListView() {
               </div>
             </div>
 
-            <div className="overflow-x-auto rounded-lg border">
+            <div className="relative overflow-x-auto rounded-lg border">
               {isLoading ? (
                 <div className="p-4">
                   <LoadingSkeleton rows={8} cols={10} />
@@ -864,7 +883,7 @@ function SuppliersListView() {
                 <TableBody>
                   {filteredSuppliers.map((s) => (
                       <TableRow key={s.id} className="hover:bg-muted/50">
-                        <TableCell>
+                        <TableCell className="min-w-[12rem]">
                           <div className="flex items-center gap-3">
                             <div
                               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-primary"
@@ -876,7 +895,7 @@ function SuppliersListView() {
                           </div>
                         </TableCell>
                         <TableCell>
-                          <span className="inline-flex rounded-md bg-muted px-2 py-0.5 font-mono text-xs font-medium text-foreground">
+                          <span className="inline-flex whitespace-nowrap rounded-md bg-muted px-2 py-0.5 font-mono text-xs font-medium text-foreground">
                             {s.supplierCode || '—'}
                           </span>
                         </TableCell>
@@ -885,7 +904,7 @@ function SuppliersListView() {
                           {s.email ? (
                             <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
                               <Mail className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                              <span className="max-w-[180px] truncate">{s.email}</span>
+                              <span className="max-w-[150px] truncate" title={s.email}>{s.email}</span>
                             </span>
                           ) : (
                             '—'
@@ -893,7 +912,7 @@ function SuppliersListView() {
                         </TableCell>
                         <TableCell>
                           {s.phone ? (
-                            <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+                            <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm text-muted-foreground">
                               <Phone className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                               {s.phone}
                             </span>
@@ -930,6 +949,7 @@ function SuppliersListView() {
                               size="icon"
                               className="h-8 w-8"
                               title="View"
+                              aria-label={`View ${s.supplierName}`}
                               onClick={() => openView(s)}
                             >
                               <Eye className="h-4 w-4" />
@@ -939,6 +959,7 @@ function SuppliersListView() {
                               size="icon"
                               className="h-8 w-8"
                               title="Edit"
+                              aria-label={`Edit ${s.supplierName}`}
                               onClick={() => openEdit(s)}
                             >
                               <Pencil className="h-4 w-4" />
@@ -946,8 +967,9 @@ function SuppliersListView() {
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8 text-red-600 dark:text-red-400 hover:bg-red-50 hover:text-red-700"
-                              title="Deactivate"
+                              className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                              title="Delete"
+                              aria-label={`Delete ${s.supplierName}`}
                               onClick={() => setDeleteTarget(s)}
                             >
                               <Trash2 className="h-4 w-4" />
@@ -1000,7 +1022,7 @@ function SuppliersListView() {
           {viewSupplier && (
             <div className="mt-6 space-y-4 text-sm">
               <div className="flex items-center gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-sm font-bold text-primary">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-sm font-bold text-primary" aria-hidden>
                   {supplierInitials(viewSupplier.supplierName)}
                 </div>
                 <div>

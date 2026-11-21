@@ -142,6 +142,17 @@
 }
 
 /*
+  An sr-only label (position:absolute, no offsets) keeps its static position,
+  which can sit far right inside a wide table. When its containing block is
+  outside the table's scroll box it escapes the clip and widens the whole page,
+  so phones render zoomed out. Pin non-focusable ones to their containing
+  block's corner; focusable ones (skip links, peer inputs) are left alone.
+*/
+@layer utilities {
+  .sr-only:not(input, select, textarea, button, a) { left: 0; top: 0; }
+}
+
+/*
   Recharts draws with light-theme defaults (white tooltip, light grey hover
   cursor, #666 tick labels). Map them onto the theme in dark mode so every
   chart follows it without per-chart props.

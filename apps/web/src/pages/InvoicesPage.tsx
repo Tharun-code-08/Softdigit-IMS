@@ -42,12 +42,14 @@ import { defaultPlaceOfSupply, supplyTypeForPlace } from '@/lib/gst-states';
 import { fieldLabel, missingFieldsMessage, visibleCsvColumns } from '@/lib/module-field-ui';
 
 const FIELD_LABELS: Record<string, string> = { dueDate: 'Due Date', remarks: 'Remarks' };
+const amount = (v: string | number | null | undefined) => Number(v ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const INVOICE_COLUMNS: TableColumn<Invoice>[] = [
   {
     key: 'invoiceNumber',
     label: 'Invoice',
     locked: true,
+    cellClassName: 'whitespace-nowrap',
     cell: (inv) => (
       <>
         <Link to={`/invoices/${inv.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{inv.invoiceNumber}</Link>
@@ -55,12 +57,12 @@ const INVOICE_COLUMNS: TableColumn<Invoice>[] = [
       </>
     ),
   },
-  { key: 'invoiceDate', label: 'Date', cell: (inv) => new Date(inv.invoiceDate).toLocaleDateString() },
+  { key: 'invoiceDate', label: 'Date', cellClassName: 'whitespace-nowrap', cell: (inv) => new Date(inv.invoiceDate).toLocaleDateString() },
   { key: 'customer', label: 'Customer', cell: (inv) => inv.customer?.customerName ?? '-' },
-  { key: 'status', label: 'Status', cell: (inv) => <StatusBadge status={inv.status} /> },
+  { key: 'status', label: 'Status', cellClassName: 'whitespace-nowrap', cell: (inv) => <StatusBadge status={inv.status} /> },
   { key: 'einvoice', label: 'E-invoice', cell: (inv) => (inv.einvoice ? <EinvoiceBadge status={inv.einvoice.status} irn={inv.einvoice.irn} /> : '—') },
-  { key: 'total', label: 'Total', cell: (inv) => `${foreignPrefix(inv)}${Number(inv.totalValue ?? 0).toFixed(2)}` },
-  { key: 'paid', label: 'Paid', cell: (inv) => `${foreignPrefix(inv)}${Number(inv.paidValue ?? 0).toFixed(2)}` },
+  { key: 'total', label: 'Total', headClassName: 'text-right', cellClassName: 'whitespace-nowrap text-right tabular-nums', cell: (inv) => `${foreignPrefix(inv)}${amount(inv.totalValue)}` },
+  { key: 'paid', label: 'Paid', headClassName: 'text-right', cellClassName: 'whitespace-nowrap text-right tabular-nums', cell: (inv) => `${foreignPrefix(inv)}${amount(inv.paidValue)}` },
   { key: 'actions', label: 'Actions', locked: true, headClassName: 'text-right', cell: (inv) => <DocumentRowActions kind="invoice" id={inv.id} /> },
 ];
 
@@ -92,7 +94,7 @@ function extractProducts(raw: unknown): Product[] {
 export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
   const navigate = useNavigate();
   const customFieldFilters = useCustomFieldFilters('invoices');
-  const { data: invoices = [] } = useInvoices(customFieldFilters.param);
+  const { data: invoices = [], isLoading: invoicesLoading } = useInvoices(customFieldFilters.param);
   const { data: customers = [] } = useCustomers();
   const { data: salesOrders = [] } = useSalesOrders();
   const createInvoice = useCreateInvoice();
@@ -214,7 +216,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
       <CardHeader>
         <CardTitle>Invoice Details</CardTitle>
       </CardHeader>
-      <CardContent className="grid gap-4 md:grid-cols-2">
+      <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div className="flex flex-wrap gap-2 md:col-span-2" role="group" aria-label="Document">
           {(['INVOICE', 'DEBIT_NOTE'] as const).map((kind) => (
             <Button
@@ -230,8 +232,9 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
           ))}
         </div>
         <div className="space-y-2">
-          <Label>Customer</Label>
+          <Label htmlFor="invoice-customer">Customer</Label>
           <DocumentReferenceSelect
+            id="invoice-customer"
             items={customers}
             value={form.customerId}
             onValueChange={(customerId) =>
@@ -265,8 +268,9 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
           </div>
         ) : (
         <div className="space-y-2">
-          <Label>Sales Order (optional)</Label>
+          <Label htmlFor="invoice-sales-order">Sales order (optional)</Label>
           <DocumentReferenceSelect
+            id="invoice-sales-order"
             items={salesOrders}
             value={form.salesOrderId}
             onValueChange={(salesOrderId) => {
@@ -282,12 +286,14 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
         </div>
         )}
         <div className="space-y-2 md:col-span-2">
-          <Label>Lines</Label>
           {linkedOrder && !debitNote ? (
+            <>
+            <h3 className="text-sm font-medium leading-none">Lines</h3>
             <p className="rounded-md border border-border bg-muted/30 p-3 text-sm" data-testid="invoice-from-order">
               The invoice takes the sales order&apos;s lines, GST and total
               {linkedOrder.totalValue != null ? ` (${Number(linkedOrder.totalValue).toLocaleString('en-IN', { minimumFractionDigits: 2 })})` : ''}.
             </p>
+            </>
           ) : (
             <>
               {ownLines && !debitNote ? (
@@ -303,6 +309,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
                   onChange={(code) => setForm((p) => ({ ...p, placeOfSupply: code }))}
                 />
               ) : null}
+              <h3 className="pt-2 text-sm font-medium leading-none">Lines</h3>
               <InvoiceLinesEditor
                 lines={form.lines}
                 onChange={(next) => setForm((p) => ({ ...p, lines: typeof next === 'function' ? next(p.lines) : next }))}
@@ -411,10 +418,12 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
         </PageHeader>
 
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
             <CardTitle>Invoices</CardTitle>
-            <ColumnPicker columns={columns} tableLabel="invoice" />
-            <CustomFieldFilters fields={customFieldFilters.fields} values={customFieldFilters.values} onChange={customFieldFilters.change} />
+            <div className="flex flex-wrap items-center gap-2">
+              <ColumnPicker columns={columns} tableLabel="invoice" />
+              <CustomFieldFilters fields={customFieldFilters.fields} values={customFieldFilters.values} onChange={customFieldFilters.change} />
+            </div>
           </CardHeader>
           <CardContent>
             <Table>
@@ -424,7 +433,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {invoices.length === 0 ? <TableRow><TableCell colSpan={columns.visible.length}>No invoices found.</TableCell></TableRow> : invoices.map((inv) => (
+                {invoices.length === 0 ? <TableRow><TableCell colSpan={columns.visible.length} className="py-8 text-center text-muted-foreground">{invoicesLoading ? 'Loading invoices…' : customFieldFilters.param ? 'No invoices match these filters.' : 'No invoices yet. Use Create Invoice to bill a customer, from a sales order or with its own lines.'}</TableCell></TableRow> : invoices.map((inv) => (
                   <TableRow key={inv.id}>
                     {columns.visible.map((c) => <TableCell key={c.key} className={c.cellClassName}>{c.cell(inv)}</TableCell>)}
                   </TableRow>

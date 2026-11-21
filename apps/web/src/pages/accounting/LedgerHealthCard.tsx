@@ -54,7 +54,7 @@ export function LedgerHealthCard({ canRun }: { canRun: boolean }) {
               <span
                 aria-hidden
                 className={cn(
-                  'mr-2 inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold',
+                  'mr-2 inline-flex h-4 w-4 items-center justify-center rounded-full text-[11px] font-bold',
                   check.ok ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300',
                 )}
               >

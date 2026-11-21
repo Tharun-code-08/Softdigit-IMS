@@ -99,12 +99,12 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
   },
   {
     path: '/plants/new',
-    buildItems: (ctx) => [homeItem(ctx), settingsItem(), { label: 'Shops', href: '/plants' }, { label: 'New Shop' }],
-    subtitle: () => 'Create a new shop and assign storage locations.',
+    buildItems: (ctx) => [homeItem(ctx), settingsItem(), { label: 'Locations', href: '/plants' }, { label: 'New Location' }],
+    subtitle: () => 'Create a new location and assign storage areas.',
   },
   {
     path: '/plants',
-    buildItems: (ctx) => [homeItem(ctx), settingsItem(), { label: 'Shops' }],
+    buildItems: (ctx) => [homeItem(ctx), settingsItem(), { label: 'Locations' }],
     subtitle: () => 'Maintain plant and shop locations for inventory.',
   },
   {

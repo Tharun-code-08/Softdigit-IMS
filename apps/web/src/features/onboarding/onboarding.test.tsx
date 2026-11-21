@@ -91,7 +91,7 @@ describe('ChecklistPanel', () => {
     vi.mocked(api.post).mockResolvedValue({ data: { data: {} } });
     const user = userEvent.setup();
     wrap(<ChecklistPanel canManage tasks={[task({})]} />);
-    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    await user.click(screen.getByRole('button', { name: 'Skip Import products' }));
     const confirm = screen.getByRole('button', { name: 'Skip task' });
     expect(confirm).toBeDisabled();
     await user.type(screen.getByLabelText('Reason'), 'We will enter them by hand');
@@ -101,7 +101,7 @@ describe('ChecklistPanel', () => {
 
   it('hides skip controls from people who cannot manage onboarding', () => {
     wrap(<ChecklistPanel canManage={false} tasks={[task({})]} />);
-    expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Skip/ })).not.toBeInTheDocument();
   });
 });
 

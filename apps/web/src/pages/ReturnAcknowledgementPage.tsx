@@ -113,20 +113,22 @@ export function ReturnAcknowledgementPage() {
 
       <main className="mx-auto max-w-4xl px-4 py-8 pb-16">
         {!token ? (
-          <div className="rounded-2xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-6 text-amber-900 dark:text-amber-300">
-            Invalid link. Please open the acknowledgement link from your return notice email.
+          <div role="alert" className="rounded-2xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-6 text-amber-900 dark:text-amber-300">
+            <h1 className="text-base font-semibold">Invalid link</h1>
+            <p className="mt-1 text-sm">Please open the acknowledgement link from your return notice email.</p>
           </div>
         ) : null}
 
         {token && loading ? (
-          <div className="rounded-2xl border border-border bg-card p-8 text-center text-muted-foreground shadow-xs">
+          <div role="status" className="rounded-2xl border border-border bg-card p-8 text-center text-muted-foreground shadow-xs">
             Loading return notice...
           </div>
         ) : null}
 
         {token && !loading && !order ? (
-          <div className="rounded-2xl border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 p-6 text-red-800 dark:text-red-300">
-            This return acknowledgement link is invalid or has expired.
+          <div role="alert" className="rounded-2xl border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 p-6 text-red-800 dark:text-red-300">
+            <h1 className="text-base font-semibold">Link unavailable</h1>
+            <p className="mt-1 text-sm">This return acknowledgement link is invalid or has expired. Ask the sender to email you a new one.</p>
           </div>
         ) : null}
 
@@ -188,8 +190,8 @@ export function ReturnAcknowledgementPage() {
                         <span className="font-medium text-foreground">{item.productCode}</span>
                         <span className="block text-xs text-muted-foreground">{item.description}</span>
                       </TableCell>
-                      <TableCell className="text-right">{item.grnQuantity}</TableCell>
-                      <TableCell className="text-right">{item.returnQuantity}</TableCell>
+                      <TableCell className="text-right tabular-nums">{item.grnQuantity}</TableCell>
+                      <TableCell className="text-right tabular-nums">{item.returnQuantity}</TableCell>
                       <TableCell>{item.reason}</TableCell>
                       <TableCell>
                         <div className="flex flex-wrap gap-2">
@@ -228,7 +230,7 @@ export function ReturnAcknowledgementPage() {
                   onClick={acknowledge}
                 >
                   <CheckCircle2 className="mr-2 h-4 w-4" />
-                  {acting ? 'Acknowledging...' : 'Acknowledge And Process Return'}
+                  {acting ? 'Acknowledging...' : 'Acknowledge and process return'}
                 </Button>
               ) : (
                 <div className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-2 text-sm text-emerald-900 dark:text-emerald-300">

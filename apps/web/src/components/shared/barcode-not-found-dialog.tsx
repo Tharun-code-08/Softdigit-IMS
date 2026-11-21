@@ -294,7 +294,7 @@ export function BarcodeNotFoundDialog({
                             selectedId === p.id ? 'bg-primary/5 ring-1 ring-primary' : ''
                           )}
                         >
-                          <span className="font-mono text-[10px] text-muted-foreground font-semibold">{p.productCode}</span>
+                          <span className="font-mono text-[11px] text-muted-foreground font-semibold">{p.productCode}</span>
                           <span className="truncate text-foreground">{p.description}</span>
                         </button>
                       ))

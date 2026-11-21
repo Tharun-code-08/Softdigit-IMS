@@ -11,10 +11,14 @@ import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { WorkflowCanvas } from '@/components/workflow/WorkflowCanvas';
 import { AppLayout } from '@/components/AppLayout';
+import { PageHeader } from '@/components/shared/page-header';
 import * as wf from '@/api/workflow-engine';
 
 const money = (n: number) => `₹${(n ?? 0).toLocaleString('en-IN')}`;
 const pct = (n: number) => `${n ?? 0}%`;
+/** "DELIVERED" / "IN_APP" → "Delivered" / "In-app". */
+const ENUM_LABELS: Record<string, string> = { IN_APP: 'In-app', WHATSAPP: 'WhatsApp', SMS: 'SMS' };
+const enumLabel = (value: string) => ENUM_LABELS[value] ?? value.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
@@ -51,15 +55,19 @@ function OverviewTab() {
       <Card>
         <CardHeader><CardTitle>Delivery funnel</CardTitle></CardHeader>
         <CardContent style={{ height: 260 }}>
+          {funnelData.length === 0 ? (
+            <div className="flex h-full items-center justify-center text-sm text-muted-foreground">{funnel.isLoading ? 'Loading delivery funnel…' : funnel.isError ? 'The delivery funnel could not be loaded. Try again shortly.' : 'No deliveries yet. The funnel fills in once reminders start sending.'}</div>
+          ) : (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={funnelData}>
               <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="state" fontSize={12} />
+              <XAxis dataKey="state" fontSize={12} tickFormatter={enumLabel} />
               <YAxis allowDecimals={false} fontSize={12} />
-              <Tooltip />
-              <Bar dataKey="count" fill="#6366f1" radius={[4, 4, 0, 0]} />
+              <Tooltip labelFormatter={(label) => enumLabel(String(label))} />
+              <Bar dataKey="count" name="Messages" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
+          )}
         </CardContent>
       </Card>
 
@@ -69,7 +77,7 @@ function OverviewTab() {
           <CardContent className="space-y-2">
             {(channels.data ?? []).map((c) => (
               <div key={c.channel} className="flex justify-between text-sm">
-                <span>{c.channel}</span><span className="font-medium">{c.count}</span>
+                <span>{enumLabel(c.channel)}</span><span className="font-medium tabular-nums">{c.count}</span>
               </div>
             ))}
             {channels.data?.length === 0 && <div className="text-sm text-muted-foreground">No deliveries yet.</div>}
@@ -107,11 +115,11 @@ function PredictiveTab() {
         <CardHeader><CardTitle>Score an invoice</CardTitle></CardHeader>
         <CardContent className="space-y-3">
           <div className="flex gap-2">
-            <Input placeholder="Invoice ID" value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} />
+            <Input aria-label="Invoice ID" placeholder="Invoice ID" value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} />
             <Button onClick={() => score.refetch()} disabled={!invoiceId}>Score</Button>
           </div>
           {score.data && (
-            <div className="grid grid-cols-3 gap-4 pt-2">
+            <div className="grid gap-4 pt-2 sm:grid-cols-3">
               <Stat label="Payment likelihood" value={pct(Math.round(score.data.paymentLikelihood * 100))} />
               <Stat label="Churn risk" value={pct(Math.round(score.data.churnRisk * 100))} />
               <Stat label="Next best action" value={score.data.nextBestAction.action} hint={score.data.nextBestAction.rationale} />
@@ -143,8 +151,8 @@ function AssistantTab() {
       <Card>
         <CardHeader><CardTitle>Propose a draft</CardTitle></CardHeader>
         <CardContent className="flex gap-2">
-          <Input placeholder="Invoice ID" value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} />
-          <select className="border rounded px-2 text-sm" value={tone} onChange={(e) => setTone(e.target.value)}>
+          <Input aria-label="Invoice ID" placeholder="Invoice ID" value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} />
+          <select aria-label="Tone" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={tone} onChange={(e) => setTone(e.target.value)}>
             {['friendly', 'reminder', 'firm', 'final', 'escalation'].map((t) => <option key={t}>{t}</option>)}
           </select>
           <Button onClick={() => draft.mutate()} disabled={!invoiceId || draft.isPending}>Propose</Button>
@@ -269,7 +277,7 @@ function WorkflowTab() {
       <Card>
         <CardHeader><CardTitle>Execution debugger (PII-safe)</CardTitle></CardHeader>
         <CardContent className="space-y-3">
-          <div className="flex gap-2"><Input placeholder="Invoice/entity ID" value={debugEntity} onChange={(e) => setDebugEntity(e.target.value)} /><Button variant="outline" disabled={!debugEntity} onClick={() => debug.refetch()}>Trace run</Button></div>
+          <div className="flex gap-2"><Input aria-label="Invoice or entity ID" placeholder="Invoice/entity ID" value={debugEntity} onChange={(e) => setDebugEntity(e.target.value)} /><Button variant="outline" disabled={!debugEntity} onClick={() => debug.refetch()}>Trace run</Button></div>
           {debug.data?.map((step) => <div key={step.id} className="border rounded p-2 text-sm"><div className="flex justify-between"><span><Badge variant="outline">{step.kind}</Badge> {step.nodeKey ?? 'workflow'}</span><span className="text-muted-foreground">{new Date(step.occurredAt).toLocaleString()}</span></div><div className="font-mono text-xs mt-1">{JSON.stringify(step.detail)}</div></div>)}
           {debug.data?.length === 0 && <div className="text-sm text-muted-foreground">No execution steps found for this entity.</div>}
         </CardContent>
@@ -344,38 +352,38 @@ function PoliciesTab() {
         <CardHeader><CardTitle>New policy (visual rule builder)</CardTitle></CardHeader>
         <CardContent className="space-y-3">
           <div className="flex gap-2">
-            <Input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-            <select className="border rounded px-2 text-sm" value={scope} onChange={(e) => setScope(e.target.value)}>
+            <Input aria-label="Policy name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+            <select aria-label="Scope" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={scope} onChange={(e) => setScope(e.target.value)}>
               {(vocabulary.data?.scopes ?? []).map((s) => <option key={s.scope}>{s.scope}</option>)}
             </select>
-            <Input className="w-24" type="number" placeholder="Priority" value={priority} onChange={(e) => setPriority(e.target.value)} />
+            <Input className="w-24" type="number" aria-label="Priority" placeholder="Priority" value={priority} onChange={(e) => setPriority(e.target.value)} />
           </div>
           <div className="grid md:grid-cols-2 gap-3">
             <div className="space-y-2 rounded border p-3">
               <div className="text-sm font-medium">When</div>
-              <select className="border rounded px-2 text-sm w-full" value={group} onChange={(e) => setGroup(e.target.value as 'all' | 'any' | 'not')}>
+              <select className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" aria-label="Condition grouping" value={group} onChange={(e) => setGroup(e.target.value as 'all' | 'any' | 'not')}>
                 <option value="all">ALL of these conditions</option><option value="any">ANY of these conditions</option><option value="not">NOT this condition</option>
               </select>
-              <select className="border rounded px-2 text-sm w-full" value={fact} onChange={(e) => setFact(e.target.value)}>
+              <select className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" aria-label="Condition fact" value={fact} onChange={(e) => setFact(e.target.value)}>
                 {(selectedScope?.facts ?? []).map((f) => <option key={f.name} value={f.name}>{f.name} — {f.description}</option>)}
               </select>
-              <select className="border rounded px-2 text-sm w-full" value={op} onChange={(e) => setOp(e.target.value)}>
+              <select className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" aria-label="Comparator" value={op} onChange={(e) => setOp(e.target.value)}>
                 {(vocabulary.data?.comparators ?? []).map((c) => <option key={c}>{c}</option>)}
               </select>
               {selectedFact?.type === 'enum' ? (
-                <select className="border rounded px-2 text-sm w-full" value={value} onChange={(e) => setValue(e.target.value)}>{(selectedFact.values ?? []).map((v) => <option key={v}>{v}</option>)}</select>
-              ) : <Input type="number" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Value" />}
+                <select aria-label="Condition value" className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" value={value} onChange={(e) => setValue(e.target.value)}>{(selectedFact.values ?? []).map((v) => <option key={v}>{v}</option>)}</select>
+              ) : <Input type="number" aria-label="Condition value" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Value" />}
             </div>
             <div className="space-y-2 rounded border p-3">
               <div className="text-sm font-medium">Then</div>
-              <select className="border rounded px-2 text-sm w-full" value={actionName} onChange={(e) => setActionName(e.target.value)}>
+              <select className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" aria-label="Action" value={actionName} onChange={(e) => setActionName(e.target.value)}>
                 {(vocabulary.data?.actions ?? []).map((a) => <option key={a.name} value={a.name}>{a.name} — {a.description}</option>)}
               </select>
               {selectedAction?.type === 'enum' ? (
-                <select className="border rounded px-2 text-sm w-full" value={actionValue} onChange={(e) => setActionValue(e.target.value)}>{(selectedAction.values ?? []).map((v) => <option key={v}>{v}</option>)}</select>
+                <select aria-label="Action value" className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" value={actionValue} onChange={(e) => setActionValue(e.target.value)}>{(selectedAction.values ?? []).map((v) => <option key={v}>{v}</option>)}</select>
               ) : selectedAction?.type === 'boolean' ? (
-                <select className="border rounded px-2 text-sm w-full" value={actionValue} onChange={(e) => setActionValue(e.target.value)}><option value="true">true</option><option value="false">false</option></select>
-              ) : <Input type="number" value={actionValue} onChange={(e) => setActionValue(e.target.value)} placeholder="Value" />}
+                <select aria-label="Action value" className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" value={actionValue} onChange={(e) => setActionValue(e.target.value)}><option value="true">true</option><option value="false">false</option></select>
+              ) : <Input type="number" aria-label="Action value" value={actionValue} onChange={(e) => setActionValue(e.target.value)} placeholder="Value" />}
             </div>
           </div>
           <Button onClick={() => create.mutate()} disabled={!name || create.isPending}>Create policy</Button>
@@ -387,7 +395,7 @@ function PoliciesTab() {
         <CardHeader><CardTitle>Conflict check</CardTitle></CardHeader>
         <CardContent className="space-y-2">
           <p className="text-sm text-muted-foreground">{conflicts.data?.precedence}</p>
-          {conflicts.data?.conflicts.map((c) => <div key={c.ruleIds.join('-')} className="rounded border border-amber-300 bg-amber-50 p-2 text-sm">{c.explanation} <span className="font-mono">{c.ruleIds.join(', ')}</span></div>)}
+          {conflicts.data?.conflicts.map((c) => <div key={c.ruleIds.join('-')} className="rounded border border-amber-300 bg-amber-50 p-2 text-sm dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">{c.explanation} <span className="font-mono">{c.ruleIds.join(', ')}</span></div>)}
           {conflicts.data?.conflicts.length === 0 && <p className="text-sm text-muted-foreground">No conflicting rules detected.</p>}
         </CardContent>
       </Card>
@@ -395,7 +403,7 @@ function PoliciesTab() {
       <Card>
         <CardHeader><CardTitle>Rule simulation</CardTitle></CardHeader>
         <CardContent className="space-y-3">
-          <div className="flex gap-2 items-center"><span className="text-sm">{scope} amount</span><Input className="w-40" type="number" value={simAmount} onChange={(e) => setSimAmount(e.target.value)} /><Button variant="outline" onClick={() => simulation.mutate()}>Simulate</Button></div>
+          <div className="flex flex-wrap gap-2 items-center"><label htmlFor="wf-sim-amount" className="text-sm">{scope} amount</label><Input id="wf-sim-amount" className="w-40" type="number" value={simAmount} onChange={(e) => setSimAmount(e.target.value)} /><Button variant="outline" onClick={() => simulation.mutate()}>Simulate</Button></div>
           {simulation.data && <div className="rounded border p-3 text-sm"><div>Matched rules: {simulation.data.decision.matched.length || 'none'}</div><div className="font-mono text-xs mt-1">{JSON.stringify(simulation.data.decision.action)}</div></div>}
         </CardContent>
       </Card>
@@ -472,13 +480,10 @@ function FeaturesTab() {
 export function WorkflowEnginePage() {
   return (
     <AppLayout active="Automation">
-    <div className="p-6 space-y-6 max-w-6xl mx-auto">
-      <div>
-        <h1 className="text-2xl font-semibold">Workflow &amp; Automation Engine</h1>
-        <p className="text-sm text-muted-foreground">Dunning analytics, predictions, AI proposals, and workflow control.</p>
-      </div>
+    <div className="space-y-6 max-w-6xl mx-auto">
+      <PageHeader title="Workflow & Automation Engine" description="Dunning analytics, predictions, AI proposals, and workflow control." />
       <Tabs defaultValue="overview">
-        <TabsList>
+        <TabsList className="max-w-full">
           <TabsTrigger value="overview"><Activity className="w-4 h-4 mr-1" />Overview</TabsTrigger>
           <TabsTrigger value="predictive"><Brain className="w-4 h-4 mr-1" />Predictive</TabsTrigger>
           <TabsTrigger value="assistant"><Bot className="w-4 h-4 mr-1" />Assistant</TabsTrigger>

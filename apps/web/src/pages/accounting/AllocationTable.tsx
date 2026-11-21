@@ -44,7 +44,7 @@ export function AllocationTable({
             const over = Number(value) > Number(doc.open);
             return (
               <tr key={doc.documentId} className="border-b border-border/60 last:border-0">
-                <td className="px-3 py-1.5 font-mono text-xs">{doc.documentNumber}</td>
+                <td className="whitespace-nowrap px-3 py-1.5 font-mono text-xs">{doc.documentNumber}</td>
                 <td className="px-3 py-1.5">{formatDate(doc.date)}</td>
                 <td className={cn('px-3 py-1.5', overdue(doc.dueDate) && 'font-medium text-destructive')}>{doc.dueDate ? formatDate(doc.dueDate) : '—'}</td>
                 <td className={cell}>{formatAmount(doc.total)}</td>

@@ -7,3 +7,20 @@
 body {
   @apply bg-slate-50 text-slate-900 antialiased;
 }
+
+/*
+  Several operational pages (usage, noisy tenants, alert policy) render plain
+  tables, buttons and inputs. Give unclassed elements a consistent baseline;
+  anything with its own utility classes keeps them (base layer < utilities).
+*/
+@layer base {
+  table { border-collapse: collapse; }
+  caption { padding: 0.75rem 0 0.5rem; text-align: left; font-size: 0.875rem; font-weight: 600; color: var(--color-slate-700); }
+  th:not([class]) { padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--color-slate-200); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--color-slate-600); white-space: nowrap; }
+  td:not([class]) { padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--color-slate-100); vertical-align: top; }
+  button:not([class]) { border: 1px solid var(--color-slate-300); border-radius: 0.375rem; padding: 0.375rem 0.75rem; font-size: 0.875rem; background: white; }
+  button:not([class]):hover:not(:disabled) { background: var(--color-slate-100); }
+  button:disabled { cursor: not-allowed; opacity: 0.5; }
+  input:not([class]):not([type='checkbox']):not([type='radio']), select:not([class]) { border: 1px solid var(--color-slate-300); border-radius: 0.375rem; padding: 0.375rem 0.5rem; background: white; }
+  :focus-visible { outline: 2px solid var(--color-slate-900); outline-offset: 2px; }
+}

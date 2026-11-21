@@ -12,6 +12,7 @@ import {
 } from '@/lib/google-onboarding';
 import { isDesktopApp, openExternal, publicAppOrigin } from '@/platform/desktop';
 import { useAuthStore } from '@/store/authStore';
+import { SUPPORT_CONTACT } from '@/lib/help-content';
 
 type Props = {
   mode: 'signin' | 'signup';
@@ -21,6 +22,8 @@ type Props = {
   onMfa: (challenge: MfaChallenge) => void;
   /** Where to go after a normal sign-in (the page's own rule, e.g. returnTo). */
   destination: (role: string | undefined) => string;
+  /** Called once Google's availability is known: false when it is not configured on the server. */
+  onAvailability?: (available: boolean) => void;
 };
 
 /**
@@ -28,7 +31,7 @@ type Props = {
  * to the redirect flow when Google's script cannot load. On the desktop app (no browser
  * cookies for Google), new accounts are created on the web instead.
  */
-export function GoogleSignIn({ mode, start, onMfa, destination }: Props) {
+export function GoogleSignIn({ mode, start, onMfa, destination, onAvailability }: Props) {
   const button = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -63,14 +66,15 @@ export function GoogleSignIn({ mode, start, onMfa, destination }: Props) {
   }
 
   useEffect(() => {
-    if (desktop) return;
+    if (desktop) { onAvailability?.(true); return; }
     let cleanup: (() => void) | undefined;
     let cancelled = false;
     void (async () => {
       try {
         const config = await getGoogleConfigOnce();
         if (cancelled) return;
-        if (!config.available) return setStatus('unavailable');
+        if (!config.available) { onAvailability?.(false); return setStatus('unavailable'); }
+        onAvailability?.(true);
         if (!config.oneTap || !button.current) return setStatus('redirect');
         setStatus('gis');
         cleanup = await mountGoogleSignIn({
@@ -78,7 +82,8 @@ export function GoogleSignIn({ mode, start, onMfa, destination }: Props) {
           context: mode, onCredential: (credential) => void run(() => signInWithCredential(credential, args)),
         });
       } catch {
-        if (!cancelled) setStatus((current) => (current === 'unavailable' ? current : 'redirect'));
+        // Google is configured (an unconfigured server returns early above): the redirect flow works.
+        if (!cancelled) { onAvailability?.(true); setStatus((current) => (current === 'unavailable' ? current : 'redirect')); }
       }
     })();
     return () => { cancelled = true; cleanup?.(); };
@@ -114,7 +119,12 @@ export function GoogleSignIn({ mode, start, onMfa, destination }: Props) {
         Continue with Google
       </Button>
     )}
-    {status === 'unavailable' && <p className="text-sm text-muted-foreground">Google sign-in is not available right now. Use your email and password below.</p>}
+    {status === 'unavailable' && (mode === 'signup'
+      ? <div role="status" className="space-y-1 rounded-xl border border-border bg-muted p-4 text-sm">
+          <p className="font-medium text-foreground">Online sign-up is not open right now.</p>
+          <p className="text-muted-foreground">To get an account, email us at <a href={`mailto:${SUPPORT_CONTACT.email}`} className="font-medium text-primary hover:underline">{SUPPORT_CONTACT.email}</a> and we will set you up.</p>
+        </div>
+      : <p className="text-sm text-muted-foreground">Google sign-in is not available right now. Use your email and password instead.</p>)}
     {busy && status === 'gis' && <p role="status" className="text-center text-xs text-muted-foreground">Signing you in…</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
   </div>;

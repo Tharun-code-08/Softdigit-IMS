@@ -11,14 +11,15 @@ export function LoadingSkeleton({ rows = 5, columns, cols: colsProp }: LoadingSk
   const cols = colsProp ?? columns ?? 5;
 
   return (
-    <div className="w-full space-y-2" aria-busy="true" aria-label="Loading content">
-      <div className="flex gap-4 border-b pb-3">
+    <div className="w-full space-y-2" role="status" aria-busy="true" aria-label="Loading content">
+      <span className="sr-only">Loading…</span>
+      <div className="flex gap-4 border-b border-border pb-3" aria-hidden="true">
         {Array.from({ length: cols }).map((_, c) => (
           <Skeleton key={c} className="h-4 flex-1" />
         ))}
       </div>
       {Array.from({ length: rows }).map((_, r) => (
-        <div key={r} className="flex gap-4 py-2">
+        <div key={r} className="flex gap-4 py-2" aria-hidden="true">
           {Array.from({ length: cols }).map((_, c) => (
             <Skeleton key={c} className="h-4 flex-1" />
           ))}

@@ -1,4 +1,5 @@
 import { type ChangeEvent, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
@@ -245,14 +246,14 @@ function PaymentRequests({ canSend }: { canSend: boolean }) {
                 <tr key={r.id} className="border-b border-border/60 last:border-0">
                   <td className="py-1.5 pr-3">{new Date(r.sentAt).toLocaleDateString()}</td>
                   <td className="py-1.5 pr-3">
-                    <span className="font-mono text-xs">{r.invoiceNumber}</span> <span className="text-muted-foreground">{r.customerName}</span>
+                    <span className="whitespace-nowrap font-mono text-xs">{r.invoiceNumber}</span> <span className="text-muted-foreground">{r.customerName}</span>
                   </td>
                   <td className="py-1.5 pr-3">{r.recipient}</td>
                   <td className="py-1.5 pr-3 text-right tabular-nums">{formatAmount(r.amount)}</td>
                   <td className={cn('py-1.5 pr-3', STATUS_CLASS[r.status])}>{r.status === 'OPEN' ? 'Waiting' : r.status === 'PAID' ? 'Paid' : 'Cancelled'}</td>
                   <td className="py-1.5 text-right">
                     {canSend && r.status === 'OPEN' ? (
-                      <Button size="sm" variant="ghost" disabled={cancel.isPending} onClick={() => onCancel(r)}>
+                      <Button aria-label={`Cancel request for ${r.invoiceNumber}`} size="sm" variant="ghost" disabled={cancel.isPending} onClick={() => onCancel(r)}>
                         Cancel
                       </Button>
                     ) : null}
@@ -277,7 +278,10 @@ const lateFeeSummary = (s: LateFeePreview['settings']) => {
 
 /** Late fees: overdue invoices and their fee today; charging one makes a debit note against the invoice. */
 function LateFees({ canSend, canEditSettings }: { canSend: boolean; canEditSettings: boolean }) {
-  const { data: preview } = useLateFeePreview();
+  const { data: preview, isError: previewFailed, error: previewError } = useLateFeePreview();
+  // 400/409: the books are not set up yet, an expected state rather than a failure.
+  const previewStatus = (previewError as { response?: { status?: number } } | null)?.response?.status;
+  const booksNotReady = previewFailed && (previewStatus === 400 || previewStatus === 409);
   const { data: charges = [] } = useLateFees();
   const charge = useChargeLateFees();
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -315,7 +319,18 @@ function LateFees({ canSend, canEditSettings }: { canSend: boolean; canEditSetti
         )
       ) : null}
 
-      {preview?.rows.length ? (
+      {booksNotReady ? (
+        <p className="text-sm text-muted-foreground" data-testid="late-fees-unavailable">
+          Late fees are set and charged once the books are set up.{' '}
+          <Link to="/accounting/setup" className="font-medium text-primary hover:underline">
+            Go to books setup
+          </Link>
+        </p>
+      ) : previewFailed ? (
+        <p role="alert" className="text-sm text-destructive">
+          {getApiErrorMessage(previewError, 'Could not load the overdue invoices.')}
+        </p>
+      ) : preview?.rows.length ? (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[44rem] text-sm" data-testid="late-fee-preview">
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
@@ -345,7 +360,7 @@ function LateFees({ canSend, canEditSettings }: { canSend: boolean; canEditSetti
                   <td className="py-1.5 pr-2">
                     {canSend && r.eligible ? <input type="checkbox" aria-label={`Charge ${r.invoiceNumber}`} checked={picked.has(r.invoiceId)} onChange={() => toggle(r.invoiceId)} /> : null}
                   </td>
-                  <td className="py-1.5 pr-3 font-mono text-xs">{r.invoiceNumber}</td>
+                  <td className="whitespace-nowrap py-1.5 pr-3 font-mono text-xs">{r.invoiceNumber}</td>
                   <td className="py-1.5 pr-3">{r.customerName}</td>
                   <td className="py-1.5 pr-3">{r.dueDate ? formatDate(r.dueDate) : '—'}</td>
                   <td className="py-1.5 pr-3 text-right tabular-nums">{r.daysOverdue}</td>
@@ -395,7 +410,7 @@ function LateFees({ canSend, canEditSettings }: { canSend: boolean; canEditSetti
                 <tr key={c.id} className="border-b border-border/60 last:border-0">
                   <td className="py-1.5 pr-3">{formatDate(c.chargedOn)}</td>
                   <td className="py-1.5 pr-3">
-                    <span className="font-mono text-xs">{c.invoiceNumber}</span> <span className="text-muted-foreground">{c.customerName}</span>
+                    <span className="whitespace-nowrap font-mono text-xs">{c.invoiceNumber}</span> <span className="text-muted-foreground">{c.customerName}</span>
                   </td>
                   <td className="py-1.5 pr-3 font-mono text-xs">
                     {c.debitNoteNumber}

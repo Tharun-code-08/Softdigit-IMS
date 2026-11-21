@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
@@ -62,7 +63,15 @@ export function LedgerHealthPage() {
     return (
       <div className="space-y-6">
         <PageHeader title="Ledger health" description="Whether the books agree with stock, invoices and bills" />
-        <p className="text-sm text-muted-foreground">The health check runs once the books are active.</p>
+        <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+          <p>The health check runs once the books are active.</p>
+          <p className="mt-1">
+            <Link to="/accounting/setup" className="font-medium text-primary underline-offset-4 hover:underline">
+              {status.books === 'NOT_SET_UP' ? 'Set up the books' : 'Finish setting up the books'}
+            </Link>{' '}
+            to start the nightly check.
+          </p>
+        </div>
       </div>
     );
   }

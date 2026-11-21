@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
@@ -179,6 +179,8 @@ export function useBudgetVariance(query: VarianceQuery) {
   return useQuery({
     queryKey: keys.variance(tenant, query),
     queryFn: async () => unwrap<BudgetVariance>(await api.get('/accounting/budgets/variance', { params: varianceParams(query) })),
+    // Keep the last report (and its month list) while the next one loads, so the filters stay usable.
+    placeholderData: keepPreviousData,
   });
 }
 

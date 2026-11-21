@@ -23,7 +23,7 @@ type Statement = {
   entries: StatementEntry[];
 };
 
-const selectClass = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm';
+const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-3 text-sm';
 
 function shortDate(iso: string): string {
   const d = new Date(iso);
@@ -82,6 +82,7 @@ export function StatementsPage() {
 
   return (
     <AppLayout active="Reports">
+      <div className="space-y-6">
       <PageHeader title="Account statements" description="A customer's or supplier's documents in a period, with opening, running and closing balances">
         {accountingOn && kind === 'customer' && partyId ? (
           <Button variant="outline" asChild>
@@ -160,7 +161,7 @@ export function StatementsPage() {
                     {data.entries.map((entry) => (
                       <tr className="border-b border-border/60 last:border-0" key={`${entry.type}-${entry.sourceId}`}>
                         <td className="whitespace-nowrap p-2">{shortDate(entry.date)}</td>
-                        <td className="p-2">{entry.reference ?? '—'}</td>
+                        <td className="whitespace-nowrap p-2">{entry.reference ?? '—'}</td>
                         <td className="p-2">{entry.description ?? ''}</td>
                         <td className="p-2 text-right tabular-nums">{formatAmount(entry.debit, true)}</td>
                         <td className="p-2 text-right tabular-nums">{formatAmount(entry.credit, true)}</td>
@@ -176,6 +177,7 @@ export function StatementsPage() {
           </CardContent>
         </Card>
       ) : null}
+      </div>
     </AppLayout>
   );
 }

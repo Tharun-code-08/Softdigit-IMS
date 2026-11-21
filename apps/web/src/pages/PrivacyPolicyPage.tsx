@@ -142,7 +142,7 @@ export function PrivacyPolicyPage() {
             </p>
           </Section>
 
-          <div className="mt-10 border-t border-slate-200 pt-6 text-xs text-slate-400 dark:border-border">
+          <div className="mt-10 border-t border-slate-200 pt-6 text-xs text-muted-foreground dark:border-border">
             <p>
               See also:{' '}
               <Link to="/terms" className="text-primary underline">

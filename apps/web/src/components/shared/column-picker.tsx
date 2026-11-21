@@ -9,7 +9,7 @@ export function ColumnPicker<Row>({ columns, tableLabel }: { columns: TableColum
     <Popover>
       <PopoverTrigger asChild>
         <Button variant="outline" size="sm" aria-label={`Choose ${tableLabel} columns`}>
-          <SlidersHorizontal className="mr-2 h-4 w-4" />
+          <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
           Columns
         </Button>
       </PopoverTrigger>
@@ -36,7 +36,7 @@ export function ColumnPicker<Row>({ columns, tableLabel }: { columns: TableColum
                 disabled={index === 0 || columns.saving}
                 onClick={() => columns.move(column.key, -1)}
               >
-                <ChevronUp className="h-3.5 w-3.5" />
+                <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
               </Button>
               <Button
                 type="button"
@@ -47,7 +47,7 @@ export function ColumnPicker<Row>({ columns, tableLabel }: { columns: TableColum
                 disabled={index === columns.all.length - 1 || columns.saving}
                 onClick={() => columns.move(column.key, 1)}
               >
-                <ChevronDown className="h-3.5 w-3.5" />
+                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
               </Button>
             </li>
           ))}

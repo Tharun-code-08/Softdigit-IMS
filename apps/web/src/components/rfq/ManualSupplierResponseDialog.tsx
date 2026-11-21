@@ -141,7 +141,7 @@ export function ManualSupplierResponseDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90vh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Add supplier response</DialogTitle>
           <DialogDescription>
@@ -175,7 +175,9 @@ export function ManualSupplierResponseDialog({
                         type="number"
                         min="0"
                         step="0.01"
-                        className="h-8 text-right text-xs"
+                        inputMode="decimal"
+                        aria-label={`Unit price for ${line.label}`}
+                        className="h-8 min-w-24 text-right text-xs"
                         value={line.unitPrice}
                         onChange={(e) =>
                           setLines((prev) =>

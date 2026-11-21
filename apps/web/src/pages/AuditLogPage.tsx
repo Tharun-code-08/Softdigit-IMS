@@ -51,15 +51,28 @@ export function auditParams(f: AuditFilters): Record<string, string> {
   return p;
 }
 
+/** Request metadata recorded alongside a change; it is not part of what changed. */
+const NOISE_KEYS = new Set(['requestId', 'ipAddress', 'userAgent', 'timestamp']);
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
 /** "price: 10 → 12; status: DRAFT → POSTED" for the fields that changed. */
 export function changeSummary(oldValues?: Record<string, unknown> | null, newValues?: Record<string, unknown> | null): string {
-  const show = (v: unknown) => (v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+  const show = (v: unknown) => (v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : typeof v === 'string' && ISO_TIMESTAMP.test(v) ? when(v) : String(v));
   const keys = Array.from(new Set([...Object.keys(oldValues ?? {}), ...Object.keys(newValues ?? {})]));
   const parts = keys
+    .filter((k) => !NOISE_KEYS.has(k))
+    // A field that was never set and is still empty ("error: —") says nothing.
+    .filter((k) => !(oldValues && k in oldValues ? false : newValues?.[k] === null || newValues?.[k] === undefined))
     .filter((k) => JSON.stringify(oldValues?.[k]) !== JSON.stringify(newValues?.[k]))
     .map((k) => (oldValues && k in oldValues ? `${k}: ${show(oldValues[k])} → ${show(newValues?.[k])}` : `${k}: ${show(newValues?.[k])}`));
   const text = parts.join('; ');
   return text.length > 240 ? `${text.slice(0, 237)}…` : text;
+}
+
+/** "GOODS_RECEIPT" → "Goods receipt", matching how the Action column reads. */
+function humanizeEnum(value: string) {
+  const words = value.replace(/_/g, ' ').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function when(iso: string) {
@@ -187,7 +200,7 @@ export function AuditLogPage() {
                     <td className="px-3 py-2">{r.user?.name ?? r.user?.email ?? 'System'}</td>
                     <td className="whitespace-nowrap px-3 py-2">{r.action.replace(/_/g, ' ').toLowerCase()}</td>
                     <td className="px-3 py-2">
-                      <div>{r.entityType ?? '—'}</div>
+                      <div>{r.entityType ? humanizeEnum(r.entityType) : '—'}</div>
                       {r.entityId ? <div className="font-mono text-xs text-muted-foreground">{r.entityId}</div> : null}
                     </td>
                     <td className="px-3 py-2 text-xs">

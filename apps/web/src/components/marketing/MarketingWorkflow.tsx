@@ -36,7 +36,7 @@ export function MarketingWorkflow() {
                     <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary transition group-hover:bg-primary group-hover:text-white">
                       <Icon className="h-5 w-5" aria-hidden />
                     </span>
-                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">{step.step}</span>
+                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{step.step}</span>
                   </div>
                   <h3 className="mt-3 text-base font-semibold text-slate-900 dark:text-foreground">{step.title}</h3>
                   <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">{step.body}</p>

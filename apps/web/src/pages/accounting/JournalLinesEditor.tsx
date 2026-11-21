@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Button } from '@/components/ui/button';
+import { X } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import type { GlAccount } from '@/hooks/accounting/use-accounting-status';
 import { accountNeedsShop, accountParty, formatAmount, type JournalEntryType, type JournalLineInput, lineTotals, type PartyType } from '@/hooks/accounting/use-journal-entries';
@@ -101,7 +102,7 @@ export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineD
   const setLine = (key: number, patch: Partial<LineDraft>) => onChange(lines.map((line) => (line.key === key ? { ...line, ...patch } : line)));
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-card">
+    <div className="relative overflow-x-auto rounded-xl border border-border bg-card">
       <table className="w-full min-w-[56rem] text-sm">
         <thead className="border-b border-border text-left text-xs text-muted-foreground">
           <tr>
@@ -124,7 +125,9 @@ export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineD
             const parties = party === 'CUSTOMER' ? (customers ?? []).map((c) => ({ id: c.id, name: c.customerName })) : (suppliers ?? []).map((s) => ({ id: s.id, name: s.supplierName }));
             return (
               <tr key={line.key} className="border-b border-border/60 align-top last:border-0">
-                <td className="px-3 py-2 pt-4 text-xs text-muted-foreground">{index + 1}</td>
+                <td className="px-3 py-2 text-xs text-muted-foreground">
+                  <span className="flex h-9 items-center">{index + 1}</span>
+                </td>
                 <td className="px-3 py-2">
                   <select aria-label={`Line ${index + 1} account`} className={journalSelectClass} value={line.accountId} onChange={(e) => setLine(line.key, { accountId: e.target.value, partyId: '' })}>
                     <option value="">Choose an account…</option>
@@ -170,7 +173,7 @@ export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineD
                       ))}
                     </select>
                   ) : (
-                    <span className="block pt-2 text-xs text-muted-foreground">—</span>
+                    <span className="flex h-9 items-center text-xs text-muted-foreground">—</span>
                   )}
                 </td>
                 <td className="px-3 py-2">
@@ -195,12 +198,13 @@ export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineD
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
+                    size="icon"
+                    className="h-9 w-9 text-muted-foreground hover:text-destructive"
                     aria-label={`Remove line ${index + 1}`}
                     disabled={lines.length <= 2}
                     onClick={() => onChange(lines.filter((l) => l.key !== line.key))}
                   >
-                    ×
+                    <X className="h-4 w-4" aria-hidden="true" />
                   </Button>
                 </td>
               </tr>

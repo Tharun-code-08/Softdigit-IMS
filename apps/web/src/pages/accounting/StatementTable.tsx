@@ -86,11 +86,11 @@ export function StatementTable({
   const last = columns[columns.length - 1];
   return (
     <div className="overflow-x-auto rounded-xl border border-border bg-card" data-testid={testId}>
-      {/* Fixed layout so the sections of one statement line up column for column. */}
-      <table className={cn('w-full table-fixed text-sm', columns.length > 3 ? 'min-w-[48rem]' : 'min-w-[28rem]')}>
+      {/* Fixed layout so the sections of one statement line up column for column; a single amount column needs no minimum width, so it stays in view on a phone. */}
+      <table className={cn('w-full table-fixed text-sm', columns.length > 3 ? 'min-w-[48rem]' : columns.length > 1 ? 'min-w-[28rem]' : '')}>
         <thead className="border-b border-border text-xs text-muted-foreground">
           <tr>
-            <th className={cn('px-3 py-2 text-left font-medium', columns.length > 3 ? 'w-64' : 'w-[40%]')}>{title}</th>
+            <th className={cn('px-3 py-2 text-left font-medium', columns.length > 3 ? 'w-64' : columns.length > 1 ? 'w-[40%]' : 'w-[60%] sm:w-[40%]')}>{title}</th>
             {columns.map((c) => (
               <th key={c.from} className="px-3 py-2 text-right font-medium">
                 {columns.length === 1 ? 'Amount' : c.label}
@@ -165,4 +165,20 @@ export function StatementState({ isError, isLoading, what }: { isError: boolean;
     );
   if (isLoading) return <div className="h-64 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label={`Loading ${what}`} />;
   return null;
+}
+
+/** A report answers 409 until the books are set up: an expected state, not a failure. */
+export const booksNotSetUp = (error: unknown) => (error as { response?: { status?: number } } | null)?.response?.status === 409;
+
+/** What a report shows before the books are set up: why it is empty and where to go next. */
+export function BooksNotSetUp() {
+  return (
+    <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground" data-testid="books-not-set-up">
+      The books are not set up yet, so there is nothing to report.{' '}
+      <Link to="/accounting/setup" className="font-medium text-primary underline-offset-4 hover:underline">
+        Set up the books
+      </Link>{' '}
+      to start.
+    </p>
+  );
 }

@@ -53,7 +53,7 @@ export function OrganisationIdBadge({ className }: OrganisationIdBadgeProps) {
         className,
       )}
     >
-      <span className="text-[9px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+      <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
         Workspace
       </span>
       <span

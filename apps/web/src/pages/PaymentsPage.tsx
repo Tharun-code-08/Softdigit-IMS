@@ -3,9 +3,9 @@ import { ReceiptRateField } from '@/components/fx/ForeignCurrencyFields';
 import { Link, useNavigate } from 'react-router-dom';
 import { Download } from '@/components/ui/icons';
 import { toast } from 'sonner';
-import { PaymentEntryBanner, PaymentMethodField } from '@/components/payments/PaymentMethodField';
+import { PaymentEntryBanner, PaymentMethodField, paymentMethodLabel } from '@/components/payments/PaymentMethodField';
 import { AppLayout } from '@/components/AppLayout';
-import { DocumentReferenceSelect, PageHeader, P2PFlowTimeline } from '@/components/shared';
+import { DocumentReferenceSelect, PageHeader } from '@/components/shared';
 import { DocumentRowActions } from '@/components/shared/DocumentRowActions';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -19,6 +19,8 @@ import { hasAnyPermission } from '@/lib/permissions';
 import { csvDate, csvMoney, exportModuleCsv } from '@/lib/module-csv';
 import { formatInvoiceOption } from '@/lib/document-display';
 import { getApiErrorMessage } from '@/lib/api-error';
+
+const amount = (v: string | number | null | undefined) => Number(v ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
   const navigate = useNavigate();
@@ -105,35 +107,24 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
       <div className={createOnly ? 'create-page-shell space-y-6 p-4 sm:p-6' : 'space-y-6'}>
         <PageHeader title={createOnly ? 'Record Payment' : 'Payments'} description={createOnly ? 'Create a new payment receipt' : 'Record inbound payments against issued invoices.'}>
           {createOnly ? (
-            <Button variant="outline" onClick={() => navigate('/payments')} className="w-full sm:w-auto">Back</Button>
+            <Button variant="outline" size="sm" onClick={() => navigate('/payments')}>Back</Button>
           ) : (
             <>
-              <Button variant="outline" onClick={handleExportPayments} className="w-full sm:w-auto">
+              <Button variant="outline" onClick={handleExportPayments}>
                 <Download className="mr-2 h-4 w-4" />
                 Export CSV
               </Button>
-              <Button className="premium-button border-0 text-primary-foreground" onClick={() => navigate('/payments/new')} disabled={!canCreatePayment}>Add Payment</Button>
+              <Button variant="outline" onClick={() => navigate('/payments/new')} disabled={!canCreatePayment}>Add Payment</Button>
             </>
           )}
         </PageHeader>
         <PaymentEntryBanner />
-        {!createOnly && <P2PFlowTimeline
-          title="P2P flow"
-          steps={[
-            { key: 'po', label: 'PO confirmed', state: 'done' },
-            { key: 'gr', label: 'Partial/Full GR', state: 'done' },
-            { key: 'return', label: 'Goods return', state: 'done' },
-            { key: 'invoice', label: 'Invoice generated', state: 'active' },
-            { key: 'payment', label: 'Payment tracking', state: 'active', helper: 'Track open balances and partial settlements' },
-          ]}
-        />}
-
         {!createOnly && <Card className="surface-1 border-white/10">
           <CardHeader><CardTitle>Receivables Aging</CardTitle></CardHeader>
           <CardContent className="grid gap-3 md:grid-cols-3">
-            <div className="surface-2 rounded-lg border p-3"><p className="text-xs text-muted-foreground">Current</p><p className="text-lg font-semibold text-foreground">{aging.current.toFixed(2)}</p></div>
-            <div className="surface-2 rounded-lg border p-3"><p className="text-xs text-muted-foreground">1-30 days overdue</p><p className="text-lg font-semibold text-foreground">{aging.overdue30.toFixed(2)}</p></div>
-            <div className="surface-2 rounded-lg border p-3"><p className="text-xs text-muted-foreground">{'>'}30 days overdue</p><p className="text-lg font-semibold text-foreground">{aging.overdueMore.toFixed(2)}</p></div>
+            <div className="surface-2 rounded-lg border p-3"><p className="text-xs text-muted-foreground">Current</p><p className="text-lg font-semibold tabular-nums text-foreground">{amount(aging.current)}</p></div>
+            <div className="surface-2 rounded-lg border p-3"><p className="text-xs text-muted-foreground">1-30 days overdue</p><p className="text-lg font-semibold tabular-nums text-foreground">{amount(aging.overdue30)}</p></div>
+            <div className="surface-2 rounded-lg border p-3"><p className="text-xs text-muted-foreground">{'>'}30 days overdue</p><p className="text-lg font-semibold tabular-nums text-foreground">{amount(aging.overdueMore)}</p></div>
           </CardContent>
         </Card>}
 
@@ -141,8 +132,9 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
           <CardHeader><CardTitle>Record Payment</CardTitle></CardHeader>
           <CardContent className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
-              <Label>Invoice</Label>
+              <Label htmlFor="payment-invoice">Invoice</Label>
               <DocumentReferenceSelect
+                id="payment-invoice"
                 items={invoices}
                 value={form.invoiceId}
                 onValueChange={(invoiceId) => updateForm({ invoiceId })}
@@ -151,13 +143,13 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
                 placeholder="Select invoice"
               />
             </div>
-            <div className="space-y-2"><Label>Amount</Label><Input type="number" min="0.01" max={openBalance || undefined} value={form.amount} onChange={(e) => updateForm({ amount: e.target.value })} /></div>
+            <div className="space-y-2"><Label htmlFor="payment-amount">Amount</Label><Input id="payment-amount" type="number" inputMode="decimal" min="0.01" max={openBalance || undefined} value={form.amount} onChange={(e) => updateForm({ amount: e.target.value })} /></div>
             <PaymentMethodField side="payments" value={form.method} onChange={(method) => setForm((p) => ({ ...p, method }))} placeholder="Bank Transfer / Cash / UPI" />
             <ReceiptRateField invoiceCurrency={selectedInvoice?.currency} invoiceRate={selectedInvoice?.fxRateUsed} rate={form.exchangeRate} onChange={(exchangeRate) => setForm((p) => ({ ...p, exchangeRate }))} />
-            <div className="space-y-2"><Label>Reference</Label><Input value={form.reference} onChange={(e) => setForm((p) => ({ ...p, reference: e.target.value }))} /></div>
-            <div className="space-y-2 md:col-span-2"><Label>Remarks</Label><Input value={form.remarks} onChange={(e) => setForm((p) => ({ ...p, remarks: e.target.value }))} /></div>
+            <div className="space-y-2"><Label htmlFor="payment-reference">Reference</Label><Input id="payment-reference" value={form.reference} onChange={(e) => setForm((p) => ({ ...p, reference: e.target.value }))} /></div>
+            <div className="space-y-2 md:col-span-2"><Label htmlFor="payment-remarks">Remarks</Label><Input id="payment-remarks" value={form.remarks} onChange={(e) => setForm((p) => ({ ...p, remarks: e.target.value }))} /></div>
             <div className="surface-2 space-y-1 rounded-md border px-3 py-2 text-sm md:col-span-2">
-              <p>Total: {totalValue.toFixed(2)} | Paid: {paidValue.toFixed(2)} | Open: <span className="font-semibold">{openBalance.toFixed(2)}</span></p>
+              <p className="tabular-nums">Total: {amount(totalValue)} | Paid: {amount(paidValue)} | Open: <span className="font-semibold">{amount(openBalance)}</span></p>
               {selectedInvoice?.dueDate ? <p className="text-xs text-muted-foreground">Due: {new Date(selectedInvoice.dueDate).toLocaleDateString()}</p> : null}
             </div>
             <div className="md:col-span-2">
@@ -172,15 +164,15 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
           <CardHeader><CardTitle>Payments</CardTitle></CardHeader>
           <CardContent>
             <Table>
-              <TableHeader><TableRow><TableHead>Receipt</TableHead><TableHead>Date</TableHead><TableHead>Invoice</TableHead><TableHead>Amount</TableHead><TableHead>Method</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Receipt</TableHead><TableHead>Date</TableHead><TableHead>Invoice</TableHead><TableHead className="text-right">Amount</TableHead><TableHead>Method</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
               <TableBody>
-                {payments.length === 0 ? <TableRow><TableCell colSpan={6}>No payments found.</TableCell></TableRow> : payments.map((p) => (
+                {payments.length === 0 ? <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">No payments yet. Record one above against an issued invoice.</TableCell></TableRow> : payments.map((p) => (
                   <TableRow key={p.id}>
-                    <TableCell><Link to={`/payments/${p.id}`} className="font-medium hover:underline">{p.receiptNumber}</Link></TableCell>
-                    <TableCell>{new Date(p.receiptDate).toLocaleDateString()}</TableCell>
-                    <TableCell>{p.invoice?.invoiceNumber ?? '-'}</TableCell>
-                    <TableCell>{Number(p.amount ?? 0).toFixed(2)}</TableCell>
-                    <TableCell>{p.method ?? '-'}</TableCell>
+                    <TableCell className="whitespace-nowrap"><Link to={`/payments/${p.id}`} className="font-medium hover:underline">{p.receiptNumber}</Link></TableCell>
+                    <TableCell className="whitespace-nowrap">{new Date(p.receiptDate).toLocaleDateString()}</TableCell>
+                    <TableCell className="whitespace-nowrap">{p.invoice?.invoiceNumber ?? '-'}</TableCell>
+                    <TableCell className="whitespace-nowrap text-right tabular-nums">{amount(p.amount)}</TableCell>
+                    <TableCell className="whitespace-nowrap">{paymentMethodLabel(p.method)}</TableCell>
                     <TableCell><DocumentRowActions kind="payment" id={p.id} /></TableCell>
                   </TableRow>
                 ))}

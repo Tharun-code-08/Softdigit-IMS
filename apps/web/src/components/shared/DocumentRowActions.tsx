@@ -46,8 +46,8 @@ export function DocumentRowActions({
 
   return (
     <div className="flex justify-end gap-1">
-      <Button variant="ghost" size="icon" className="h-8 w-8" onClick={onDownload} title="Download PDF">
-        <Download className="h-4 w-4" />
+      <Button variant="ghost" size="icon" className="h-8 w-8" onClick={onDownload} title="Download PDF" aria-label="Download PDF">
+        <Download className="h-4 w-4" aria-hidden="true" />
       </Button>
       {canSend && (
         <Button
@@ -57,8 +57,9 @@ export function DocumentRowActions({
           onClick={onSend}
           disabled={sendMut.isPending}
           title={resend ? 'Resend email' : 'Send email'}
+          aria-label={resend ? 'Resend email' : 'Send email'}
         >
-          <Mail className="h-4 w-4" />
+          <Mail className="h-4 w-4" aria-hidden="true" />
         </Button>
       )}
     </div>

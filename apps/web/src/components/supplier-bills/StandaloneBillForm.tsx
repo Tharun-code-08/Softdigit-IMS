@@ -147,7 +147,7 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
 
       <div className="space-y-2">
         <Label>Lines</Label>
-        <div className="overflow-x-auto rounded-md border border-border">
+        <div className="relative overflow-x-auto rounded-md border border-border">
           <table className="w-full min-w-[56rem] text-sm">
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>

@@ -14,6 +14,7 @@ const render = () =>
 const asked: VarianceQuery[] = [];
 const download = vi.fn();
 let report: BudgetVariance;
+let failure: unknown = null;
 
 const labels = ['Apr 2026', 'May 2026', 'Jun 2026', 'Jul 2026', 'Aug 2026', 'Sep 2026', 'Oct 2026', 'Nov 2026', 'Dec 2026', 'Jan 2027', 'Feb 2027', 'Mar 2027'];
 const months = labels.map((label, i) => ({ start: `${i < 9 ? 2026 : 2027}-${String(((3 + i) % 12) + 1).padStart(2, '0')}-01`, label }));
@@ -29,6 +30,7 @@ vi.mock('@/hooks/accounting/use-budgets', async (importOriginal) => {
     ...real,
     useBudgetVariance: (query: VarianceQuery) => {
       asked.push(query);
+      if (failure) return { data: undefined, isLoading: false, isError: true, error: failure };
       return { data: report, isLoading: false, isError: false, error: null };
     },
     useCostCenters: () => ({ data: [{ id: 'cc-1', code: 'S1', name: 'MG Road', parentId: 'cc-main', isGroup: false, shopId: 's-1', isActive: true }] }),
@@ -43,6 +45,7 @@ describe('BudgetVariancePage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     asked.length = 0;
+    failure = null;
     report = {
       fiscalYear: { id: 'fy-1', label: '2026-27', startDate: '2026-04-01', endDate: '2027-03-31' },
       through: { month: '2026-11', label: 'Nov 2026' },
@@ -92,5 +95,19 @@ describe('BudgetVariancePage', () => {
     report = { ...report, budgets: [] };
     render();
     expect(screen.getByText(/No active budget for 2026-27/)).toBeInTheDocument();
+  });
+
+  it('points to books setup, not an error, before the books are set up', () => {
+    failure = { response: { status: 409, data: { error: { message: 'Set up the books first' } } } };
+    render();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('books-not-set-up')).toHaveTextContent('The books are not set up yet');
+    expect(screen.getByRole('link', { name: 'Set up the books' })).toHaveAttribute('href', '/accounting/setup');
+  });
+
+  it('shows any other failure as an error', () => {
+    failure = { response: { status: 500, data: { error: { message: 'Something broke' } } } };
+    render();
+    expect(screen.getByRole('alert')).toHaveTextContent('Something broke');
   });
 });

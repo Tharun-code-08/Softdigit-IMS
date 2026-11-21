@@ -119,8 +119,9 @@ export function ReceiptBillForm({ shopId, onCreated, initialGrId = '' }: { shopI
   return (
     <div className="grid gap-4 md:grid-cols-2" data-testid="receipt-bill-form">
       <div className="space-y-2 md:col-span-2">
-        <Label>Posted GR</Label>
+        <Label htmlFor="receipt-bill-gr">Posted GR</Label>
         <DocumentReferenceSelect
+          id="receipt-bill-gr"
           items={postedGrs}
           value={grId}
           onValueChange={(next) => {
@@ -165,7 +166,7 @@ export function ReceiptBillForm({ shopId, onCreated, initialGrId = '' }: { shopI
           </label>
 
           {grLines.length ? (
-            <div className="overflow-x-auto rounded-md border border-border">
+            <div className="relative overflow-x-auto rounded-md border border-border">
               <table className="w-full min-w-[48rem] text-sm" data-testid="gr-bill-prices">
                 <thead className="border-b border-border text-left text-xs text-muted-foreground">
                   <tr>

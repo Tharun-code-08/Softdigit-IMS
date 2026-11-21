@@ -43,7 +43,6 @@ export function PaymentTermsPage() {
       <PageHeader title="Payment terms" description="When invoices and bills fall due: in one go or in instalments">
         {canConfigure ? (
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => setEditing('new')}>New terms</Button>
             <Button
               variant="outline"
               disabled={addDefaults.isPending}
@@ -56,6 +55,7 @@ export function PaymentTermsPage() {
             >
               Add starting terms
             </Button>
+            <Button onClick={() => setEditing('new')}>New terms</Button>
           </div>
         ) : null}
       </PageHeader>
@@ -95,7 +95,7 @@ export function PaymentTermsPage() {
                     <td className="px-4 py-2">{describeTerms(t.items)}</td>
                     <td className="px-4 py-2 text-right">
                       {canConfigure ? (
-                        <Button size="sm" variant="ghost" onClick={() => setEditing(t)}>
+                        <Button aria-label={`Edit ${t.name}`} size="sm" variant="ghost" onClick={() => setEditing(t)}>
                           Edit
                         </Button>
                       ) : null}
@@ -182,7 +182,7 @@ function TermsEditor({ terms, onDone }: { terms: PaymentTerms | null; onDone: ()
               <Input aria-label={`Line ${i + 1} label`} className="w-40" value={line.description} maxLength={100} onChange={(e) => set(i, { description: e.target.value })} />
             </label>
             {lines.length > 1 ? (
-              <Button size="sm" variant="ghost" onClick={() => setLines((cur) => cur.filter((_, j) => j !== i))}>
+              <Button aria-label={`Remove instalment ${i + 1}`} size="sm" variant="ghost" onClick={() => setLines((cur) => cur.filter((_, j) => j !== i))}>
                 Remove
               </Button>
             ) : null}
@@ -344,7 +344,7 @@ function PartyDefaults({ terms, canEdit }: { terms: PaymentTerms[]; canEdit: boo
                 <td className="py-1.5 pr-3">{a.template.name}</td>
                 <td className="py-1.5 text-right">
                   {canEdit ? (
-                    <Button size="sm" variant="ghost" disabled={assign.isPending} onClick={() => save({ partyType: a.partyType, partyId: a.partyId, paymentTermsTemplateId: null })}>
+                    <Button aria-label={`Remove terms of ${a.partyName}`} size="sm" variant="ghost" disabled={assign.isPending} onClick={() => save({ partyType: a.partyType, partyId: a.partyId, paymentTermsTemplateId: null })}>
                       Remove
                     </Button>
                   ) : null}

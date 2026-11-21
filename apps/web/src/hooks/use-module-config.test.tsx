@@ -117,7 +117,7 @@ describe('custom module labels', () => {
     expect(list.result.current.items.at(-1)?.label).toBe('Branches');
     const create = renderHook(() => useBreadcrumbs(), { wrapper: at('/plants/new') });
     expect(create.result.current.items.map((i) => i.label)).toContain('Branches');
-    expect(create.result.current.items.at(-1)?.label).toBe('New Shop');
+    expect(create.result.current.items.at(-1)?.label).toBe('New Location');
   });
 });
 

@@ -44,7 +44,7 @@ export function TurnstileField({
       if (!containerRef.current || !window.turnstile) return;
       widgetIdRef.current = window.turnstile.render(containerRef.current, {
         sitekey: siteKey,
-        theme: 'light',
+        theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
         callback: (token: string) => {
           if (!cancelled) onToken(token);
         },

@@ -22,9 +22,9 @@ test.describe('mobile sidebar', () => {
       await expect(sidebar.getByRole('group', { name: section, exact: true })).toBeVisible();
     }
     // Billing documents live in Accounting.
-    await expect(sidebar.getByRole('button', { name: 'Customer bills', exact: true })).toHaveCount(0);
+    await expect(sidebar.getByRole('link', { name: 'Customer bills', exact: true })).toHaveCount(0);
 
-    await sidebar.getByRole('group', { name: 'Buying', exact: true }).getByRole('button', { name: 'Purchase orders', exact: true }).click();
+    await sidebar.getByRole('group', { name: 'Buying', exact: true }).getByRole('link', { name: 'Purchase orders', exact: true }).click();
     await expect(page).toHaveURL(/\/purchase-orders/);
     await expect(sidebar).toHaveAttribute('aria-hidden', 'true');
     await expect(page.getByRole('heading', { level: 1, name: 'Purchase Orders', exact: true })).toBeVisible();
@@ -48,7 +48,7 @@ test.describe('mobile sidebar', () => {
 
     const metrics = await nav.evaluate((el) => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }));
     expect(metrics.scrollHeight).toBeGreaterThanOrEqual(metrics.clientHeight);
-    const last = nav.getByRole('button', { name: 'Enterprise reports', exact: true });
+    const last = nav.getByRole('link', { name: 'Enterprise reports', exact: true });
     await last.scrollIntoViewIfNeeded();
     await last.click();
     await expect(page).toHaveURL(/\/reports\/enterprise$/);

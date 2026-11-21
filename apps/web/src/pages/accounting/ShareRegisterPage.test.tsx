@@ -136,9 +136,9 @@ describe('ShareRegisterPage', () => {
     expect(buyback).toHaveTextContent('Buy-back of 1,000 Equity shares from Ravi KumarBoard resolution 14');
     expect(undo).toHaveTextContent('Reversal of entry 3: 1,500 Equity shares back to Asha Raman from Meena Holdings Pvt LtdTransfer deed rejected');
     // A reversed entry, and the entry that reversed it, cannot be reversed again.
-    expect(within(transfer).queryByRole('button', { name: 'Reverse' })).not.toBeInTheDocument();
-    expect(within(undo).queryByRole('button', { name: 'Reverse' })).not.toBeInTheDocument();
-    fireEvent.click(within(buyback).getByRole('button', { name: 'Reverse' }));
+    expect(within(transfer).queryByRole('button', { name: /^Reverse/ })).not.toBeInTheDocument();
+    expect(within(undo).queryByRole('button', { name: /^Reverse/ })).not.toBeInTheDocument();
+    fireEvent.click(within(buyback).getByRole('button', { name: /^Reverse/ }));
     const form = within(buyback).getByTestId('reverse-form');
     const confirm = within(form).getByRole('button', { name: 'Reverse entry 4' });
     expect(confirm).toBeDisabled();
@@ -234,9 +234,9 @@ describe('ShareRegisterPage', () => {
     const [asha, , meena, spare] = within(screen.getByTestId('shareholders-table')).getAllByRole('row').slice(1);
     expect(asha).toHaveTextContent('F-0001Asha RamanIndividualABCPR1234Kasha@example.com6,000 Equity shares');
     expect(meena).toHaveTextContent('M-7Meena Holdings Pvt LtdCompany');
-    expect(within(asha).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    expect(within(asha).queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument();
     expect(spare).toHaveTextContent('Never a member (inactive)');
-    fireEvent.click(within(spare).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(spare).getByRole('button', { name: /^Delete/ }));
     expect(mutates.removeHolder).toHaveBeenCalledWith('h-spare', expect.anything());
 
     fireEvent.click(screen.getByRole('button', { name: 'New shareholder' }));
@@ -255,11 +255,11 @@ describe('ShareRegisterPage', () => {
     const [eq, pref] = within(screen.getByTestId('classes-table')).getAllByRole('row').slice(1);
     expect(eq).toHaveTextContent('Equity sharesEquity10.0010,0009,0001,00090,000.00');
     expect(pref).toHaveTextContent('Preference sharesPreference100.00No limit0—0.00');
-    expect(within(eq).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
-    fireEvent.click(within(pref).getByRole('button', { name: 'Delete' }));
+    expect(within(eq).queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument();
+    fireEvent.click(within(pref).getByRole('button', { name: /^Delete/ }));
     expect(mutates.removeType).toHaveBeenCalledWith('t-pref', expect.anything());
 
-    fireEvent.click(within(eq).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(within(eq).getByRole('button', { name: /^Edit/ }));
     const editor = screen.getByTestId('class-editor');
     expect(within(editor).getByLabelText('Face value')).toBeDisabled();
     fireEvent.change(within(editor).getByLabelText('Authorised shares'), { target: { value: '8000' } });
@@ -280,7 +280,7 @@ describe('ShareRegisterPage', () => {
     perms['accounting:report'] = false;
     render();
     expect(screen.queryByRole('button', { name: 'New entry' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Reverse' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Reverse/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New shareholder' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New class' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Download CSV' })).not.toBeInTheDocument();

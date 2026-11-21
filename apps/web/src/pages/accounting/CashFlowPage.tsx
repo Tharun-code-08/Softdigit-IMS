@@ -27,7 +27,7 @@ export function CashFlowPage() {
             </p>
           ) : null}
           <div className="overflow-x-auto rounded-xl border border-border bg-card" data-testid="cash-flow">
-            <table className="w-full min-w-[28rem] text-sm">
+            <table className="w-full min-w-[20rem] text-sm">
               {cf.sections.map((section) => (
                 <tbody key={section.key} className="border-b border-border">
                   <tr>

@@ -8,7 +8,7 @@ function FooterLink({ link }: { link: MarketingFooterLink }) {
   // On the marketing apex, auth paths (/login) live on the app subdomain.
   const href = resolveAuthHref(link.href);
   const isInternal = href.startsWith('/') && !href.startsWith('//');
-  const className = 'text-sm text-slate-600 transition hover:text-slate-900 dark:text-slate-400';
+  const className = 'text-sm text-slate-600 transition hover:text-slate-900 dark:text-slate-400 dark:hover:text-foreground';
 
   if (isInternal) {
     return (
@@ -30,8 +30,10 @@ export function MarketingFooter() {
   const { tagline, navColumns, privacyUrl, termsUrl, socialLinks } = MARKETING_FOOTER;
 
   const companyLinks = [...(navColumns.find((c) => c.heading === 'Company')?.links ?? [])];
-  if (privacyUrl) companyLinks.push({ label: 'Privacy Policy', href: privacyUrl });
-  if (termsUrl) companyLinks.push({ label: 'Terms of Use', href: termsUrl });
+  // The Company column may already list the legal pages: add each only once.
+  const listed = (href: string) => companyLinks.some((link) => link.href === href);
+  if (privacyUrl && !listed(privacyUrl)) companyLinks.push({ label: 'Privacy Policy', href: privacyUrl });
+  if (termsUrl && !listed(termsUrl)) companyLinks.push({ label: 'Terms of Use', href: termsUrl });
 
   const columns = navColumns.map((col) =>
     col.heading === 'Company' ? { ...col, links: companyLinks } : col,
@@ -83,7 +85,7 @@ export function MarketingFooter() {
                     href={socialLinks.linkedin}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-border dark:text-slate-400"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-border dark:text-slate-400 dark:hover:bg-muted dark:hover:text-foreground"
                     aria-label="LinkedIn"
                   >
                     <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
@@ -96,7 +98,7 @@ export function MarketingFooter() {
                     href={socialLinks.twitter}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-border dark:text-slate-400"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-border dark:text-slate-400 dark:hover:bg-muted dark:hover:text-foreground"
                     aria-label="Twitter"
                   >
                     <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
@@ -113,7 +115,7 @@ export function MarketingFooter() {
           <p>{BRAND.copyright(new Date().getFullYear())}</p>
           <button
             type="button"
-            className="text-left font-medium text-primary hover:underline sm:text-right"
+            className="min-h-6 self-start text-left font-medium text-primary hover:underline sm:self-auto sm:text-right"
             onClick={() => openPreferences(true)}
           >
             Cookie Preferences

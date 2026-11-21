@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
+import { PageHeader } from '@/components/shared/page-header';
 import { cn } from '@/lib/cn';
 import {
   useNotificationConfig,
@@ -18,6 +18,11 @@ import {
 
 const severityOptions: NotificationSeverity[] = ['URGENT', 'WARNING', 'ACTION', 'INFO'];
 const channelOptions: NotificationChannel[] = ['Email', 'SMS', 'In-app', 'WhatsApp'];
+
+/** "URGENT" → "Urgent"; the stored value stays the enum. */
+function severityLabel(severity: NotificationSeverity) {
+  return severity.charAt(0) + severity.slice(1).toLowerCase();
+}
 
 function severityDotClass(severity: NotificationSeverity) {
   if (severity === 'URGENT') return 'bg-red-500';
@@ -101,33 +106,24 @@ export function NotificationsPage() {
   return (
     <AppLayout active="Notifications">
       <div className="space-y-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">Notifications</h1>
-            <p className="text-sm text-muted-foreground">Configure alert rules and channels by module.</p>
-          </div>
+        <PageHeader title="Notifications" description="Configure alert rules and channels by module.">
           <Button onClick={onSave} disabled={!config || updateMutation.isPending}>
-            {updateMutation.isPending ? 'Saving...' : 'Save Settings'}
+            {updateMutation.isPending ? 'Saving…' : 'Save settings'}
           </Button>
-        </div>
+        </PageHeader>
 
-        <div className="flex flex-wrap gap-4 rounded-xl border bg-card p-3 text-sm">
+        <div role="group" className="flex flex-wrap gap-4 rounded-xl border bg-card p-3 text-sm" aria-label="Severity key">
           {severityOptions.map((severity) => (
             <div key={severity} className="flex items-center gap-2">
-              <span className={cn('h-2.5 w-2.5 rounded-full', severityDotClass(severity))} />
-              <span>{severity}</span>
+              <span aria-hidden="true" className={cn('h-2.5 w-2.5 rounded-full', severityDotClass(severity))} />
+              <span>{severityLabel(severity)}</span>
             </div>
           ))}
         </div>
 
-        <Card className="p-4">
-          <p className="text-sm font-semibold">Channel rollout plan</p>
-          <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
-            <li>Email first: SMTP or SendGrid can be enabled immediately for production alerts.</li>
-            <li>WhatsApp requires provider onboarding (Twilio/WATI) and Meta template approval before go-live.</li>
-            <li>Use in-app as default fallback for every rule.</li>
-          </ul>
-        </Card>
+        <p className="text-xs text-muted-foreground">
+          WhatsApp messages need provider and template approval before they can be sent; in-app notifications are always used as a fallback.
+        </p>
 
         {configQuery.isLoading ? (
           <Card className="p-4 text-sm text-muted-foreground">Loading notification settings...</Card>
@@ -141,16 +137,17 @@ export function NotificationsPage() {
                 <button
                   type="button"
                   className="flex w-full items-center justify-between border-b px-4 py-3 text-left"
+                  aria-expanded={open}
                   onClick={() => toggleGroup(group.id)}
                 >
                   <div className="flex items-center gap-2">
-                    <Bell className="h-4 w-4 text-muted-foreground" />
+                    <Bell className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                     <div>
                       <p className="font-semibold">{group.title}</p>
                       <p className="text-xs text-muted-foreground">{group.moduleTags.join(' · ')}</p>
                     </div>
                   </div>
-                  {open ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                  {open ? <ChevronUp className="h-4 w-4" aria-hidden="true" /> : <ChevronDown className="h-4 w-4" aria-hidden="true" />}
                 </button>
 
                 {open && (
@@ -158,50 +155,55 @@ export function NotificationsPage() {
                     {group.rules.map((rule, rIdx) => (
                       <div key={rule.id} className="space-y-2 rounded-lg border p-3">
                         <div className="flex items-center gap-2">
-                          <span className={cn('h-2.5 w-2.5 rounded-full', severityDotClass(rule.severity))} />
+                          <span aria-hidden="true" className={cn('h-2.5 w-2.5 shrink-0 rounded-full', severityDotClass(rule.severity))} />
                           <Input
+                            aria-label="Rule name"
                             value={rule.title}
                             onChange={(e) => updateRuleField(gIdx, rIdx, 'title', e.target.value)}
                           />
                         </div>
                         <div className="grid gap-3 md:grid-cols-2">
                           <div className="space-y-1">
-                            <Label>Notifies</Label>
+                            <Label htmlFor={`notify-${rule.id}`}>Notifies</Label>
                             <Input
+                              id={`notify-${rule.id}`}
                               value={rule.notifyTo}
                               onChange={(e) => updateRuleField(gIdx, rIdx, 'notifyTo', e.target.value)}
                             />
                           </div>
                           <div className="space-y-1">
-                            <Label>Severity</Label>
-                            <div className="flex flex-wrap gap-2">
+                            <Label id={`severity-${rule.id}`}>Severity</Label>
+                            <div className="flex flex-wrap gap-2" role="group" aria-labelledby={`severity-${rule.id}`}>
                               {severityOptions.map((severity) => (
                                 <Button
                                   key={severity}
                                   type="button"
                                   variant={rule.severity === severity ? 'default' : 'outline'}
                                   size="sm"
+                                  aria-pressed={rule.severity === severity}
                                   onClick={() => updateRuleField(gIdx, rIdx, 'severity', severity)}
                                 >
-                                  {severity}
+                                  {severityLabel(severity)}
                                 </Button>
                               ))}
                             </div>
                           </div>
                         </div>
                         <div className="space-y-1">
-                          <Label>Channels</Label>
-                          <div className="flex flex-wrap gap-2">
+                          <Label id={`channels-${rule.id}`}>Channels</Label>
+                          <div className="flex flex-wrap gap-2" role="group" aria-labelledby={`channels-${rule.id}`}>
                             {channelOptions.map((channel) => (
-                              <Badge
+                              <Button
                                 key={channel}
+                                type="button"
+                                size="sm"
                                 variant={rule.channels.includes(channel) ? 'default' : 'outline'}
-                                className="cursor-pointer"
+                                aria-pressed={rule.channels.includes(channel)}
                                 onClick={() => toggleRuleChannel(gIdx, rIdx, channel)}
                               >
                                 {channel}
                                 {channel === 'WhatsApp' ? ' (approval needed)' : ''}
-                              </Badge>
+                              </Button>
                             ))}
                           </div>
                         </div>
@@ -213,14 +215,6 @@ export function NotificationsPage() {
             );
           })
         )}
-
-        <Card className="p-4">
-          <p className="text-sm font-semibold">Delivery observability</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Add provider webhook events to store message delivery, failure reason, and retry attempts per notification rule.
-            This gives ops a single view to troubleshoot missed alerts.
-          </p>
-        </Card>
       </div>
     </AppLayout>
   );

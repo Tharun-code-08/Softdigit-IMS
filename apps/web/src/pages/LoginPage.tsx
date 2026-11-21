@@ -66,6 +66,9 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
   const [isOpening, setIsOpening] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  // Unknown until Google's config loads. Not configured on the server: sign-in goes straight to email and password.
+  const [googleAvailable, setGoogleAvailable] = useState<boolean | null>(null);
+  const googleUnavailable = googleAvailable === false;
   const signup = mode === 'signup';
   const params = new URLSearchParams(location.search);
   const preselect = {
@@ -164,22 +167,22 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
   return <AuthLayout>
     <div className="auth-form-heading">
       <span className="auth-eyebrow">{step === 'mfa' ? 'ONE MORE STEP' : signup ? 'GET STARTED' : 'WELCOME BACK'}</span>
-      <h2>{step === 'mfa' ? 'Verify your sign-in' : signup ? 'Create your workspace' : 'Sign in to your workspace'}</h2>
-      <p>{step === 'mfa' ? (useBackupCode ? 'Use one of your single-use backup codes.' : 'Enter the code from your authenticator app.') : signup ? 'Continue with Google. No forms: you choose a plan right after.' : 'Continue with Google, or use your email and password.'}</p>
+      <h1>{step === 'mfa' ? 'Verify your sign-in' : signup ? 'Create your workspace' : 'Sign in to your workspace'}</h1>
+      <p>{step === 'mfa' ? (useBackupCode ? 'Use one of your single-use backup codes.' : 'Enter the code from your authenticator app.') : signup ? (googleUnavailable ? 'New accounts are set up with our help for now.' : 'Continue with Google. No forms: you choose a plan right after.') : googleUnavailable ? 'Sign in with your email and password.' : 'Continue with Google, or use your email and password.'}</p>
     </div>
     {sessionExpired && <p className="auth-notice" role="status">Your session has expired. Sign in again to continue where you left off.</p>}
     {step === 'mfa' && <AuthStepIndicator steps={steps} current={step} />}
     {step === 'credentials' && (
       <div className="mb-5 space-y-3">
-        <GoogleSignIn mode={mode} start={signup ? { purpose: 'signup', ...preselect } : { purpose: 'login' }} onMfa={beginMfa} destination={destination} />
+        <GoogleSignIn mode={mode} start={signup ? { purpose: 'signup', ...preselect } : { purpose: 'login' }} onMfa={beginMfa} destination={destination} onAvailability={(available) => { setGoogleAvailable(available); if (!available && !signup) setPasswordOpen(true); }} />
         {signup ? (
           <p className="text-center text-sm text-muted-foreground">Already have an account? <Link to="/login" className="font-medium text-primary hover:underline">Sign in</Link></p>
-        ) : !passwordOpen ? (
+        ) : googleAvailable === null && !passwordOpen ? null : !passwordOpen ? (
           <>
-            <button type="button" className="w-full text-center text-sm font-medium text-primary hover:underline" onClick={() => setPasswordOpen(true)}>Use email and password instead</button>
+            <button type="button" className="min-h-6 w-full text-center text-sm font-medium text-primary hover:underline" onClick={() => setPasswordOpen(true)}>Use email and password instead</button>
             <p className="text-center text-xs text-muted-foreground">New here? Your Google account gets you started. <Link to="/signup" className="underline">Create an account</Link></p>
           </>
-        ) : (
+        ) : googleUnavailable ? null : (
           <div className="flex items-center gap-3 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border" />or with email<span className="h-px flex-1 bg-border" /></div>
         )}
       </div>
@@ -274,6 +277,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
                           id="backup-code"
                           value={backupCode}
                           onChange={(event) => setBackupCode(event.target.value.toUpperCase())}
+                          autoComplete="one-time-code"
                           placeholder="ABCD-EFGH"
                           className="h-12 rounded-xl bg-card pl-10 uppercase tracking-[0.18em]"
                         />
@@ -305,7 +309,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
                 <div className="flex items-center justify-between text-sm">
                   <button
                     type="button"
-                    className="font-medium text-primary hover:underline"
+                    className="min-h-6 font-medium text-primary hover:underline"
                     onClick={() => {
                       setUseBackupCode((current) => !current);
                       setErr('');
@@ -316,7 +320,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
                   </button>
                   <button
                     type="button"
-                    className="text-muted-foreground hover:text-foreground"
+                    className="min-h-6 text-muted-foreground hover:text-foreground"
                     onClick={() => {
                       setStep('credentials');
                       setErr('');

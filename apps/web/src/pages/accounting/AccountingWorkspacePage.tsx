@@ -44,7 +44,7 @@ function OverdueList({ title, items, empty, to }: { title: string; items: Overdu
     <Card>
       <CardHeader className="flex flex-row items-center justify-between pb-2">
         <CardTitle className="text-base">{title}</CardTitle>
-        <Link to={to} className="text-sm text-primary underline-offset-4 hover:underline">View all</Link>
+        <Link to={to} className="inline-flex min-h-6 items-center text-sm text-primary underline-offset-4 hover:underline">View all</Link>
       </CardHeader>
       <CardContent className="p-0">
         {items.length === 0 ? (
@@ -95,7 +95,7 @@ export function AccountingWorkspacePage() {
         <Card className="mb-4 border-sky-300 bg-sky-50 dark:bg-sky-950/30" data-testid="books-not-active">
           <CardContent className="flex flex-wrap items-center gap-2 py-3 text-sm">
             <span>{status.books === 'NOT_SET_UP' ? 'The books are not set up yet, so there are no ledger figures.' : 'The books are being set up; ledger figures appear once they are active.'}</span>
-            <Link to="/accounting/setup" className="font-medium text-primary underline-offset-4 hover:underline">Go to books setup</Link>
+            <Link to="/accounting/setup" className="inline-flex min-h-6 items-center font-medium text-primary underline-offset-4 hover:underline">Go to books setup</Link>
           </CardContent>
         </Card>
       ) : null}
