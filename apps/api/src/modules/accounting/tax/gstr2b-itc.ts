@@ -40,7 +40,9 @@ export type ItcDocument = {
   /** "MM/102 (29AAFCM4321P1Z2)", for notes. */
   label: string;
   documentType: Gstr2bDocumentType;
-  /** From b2ba or cdnra. */
+  /** A bill of entry from the 2B's import section (slice 9.4b): its credit is 4(A)(1), not 4(A)(5). */
+  kind?: 'IMPORT';
+  /** From b2ba or cdnra, or a bill of entry customs amended. */
   amended: boolean;
   reverseCharge: boolean;
   itcAvailable: boolean;
@@ -57,7 +59,7 @@ export type ItcDocument = {
   booksReverseCharge: boolean | null;
   /** The linked bill (or return) was booked in an earlier month whose GSTR-3B took its credit from the books. */
   takenFromBooks: boolean;
-  /** The linked bill's tax on lines credit may not be taken on. */
+  /** The linked bill's (or bill of entry's) tax on lines credit may not be taken on. */
   blocked: Tax | null;
 };
 
@@ -66,6 +68,10 @@ export type ItcFromGstr2b = {
   others: Tax;
   /** The part of 4(B)(1) from matched bills' blocked credit (reverse charge bills' is added from the books). */
   blocked: Tax;
+  /** 4(A)(1): imports of goods, as the 2B's import section shows them (slice 9.4b). */
+  importGoods: Tax;
+  /** The part of 4(B)(1) from the blocked credit of the bills of entry matched to it. */
+  importBlocked: Tax;
   /** 4(B)(2). */
   reversed: Tax;
   /** 4(D)(2): credit the portal says is not available. */
@@ -90,6 +96,8 @@ function cappedAt(blocked: Tax, up: Tax): Tax {
 export function itcFromGstr2b(documents: ItcDocument[]): ItcFromGstr2b {
   let others = noTax();
   let blocked = noTax();
+  let importGoods = noTax();
+  let importBlocked = noTax();
   let ineligible = noTax();
   const breakdown = { creditNotes: noTax(), notInBooks: noTax(), aboveBooks: noTax(), amendmentsDown: noTax() };
   const amendedInFull: string[] = [];
@@ -127,7 +135,10 @@ export function itcFromGstr2b(documents: ItcDocument[]): ItcFromGstr2b {
       others = add(others, down);
       continue;
     }
-    others = add(others, up);
+    // A bill of entry's credit is imports of goods, 4(A)(1); everything after is as for an invoice.
+    const imported = doc.kind === 'IMPORT';
+    if (imported) importGoods = add(importGoods, up);
+    else others = add(others, up);
     breakdown.amendmentsDown = add(breakdown.amendmentsDown, down);
     // An amendment of a document whose credit was taken in an earlier month changes what was taken then; the
     // original's bill is matched there, so the amendment itself is not, and is not "not in the books". Its blocked
@@ -144,7 +155,10 @@ export function itcFromGstr2b(documents: ItcDocument[]): ItcFromGstr2b {
       breakdown.aboveBooks = add(breakdown.aboveBooks, above);
     }
     // Blocked credit, never more than the document brings to 4(A).
-    if (doc.blocked) blocked = add(blocked, cappedAt(doc.blocked, up));
+    if (doc.blocked) {
+      if (imported) importBlocked = add(importBlocked, cappedAt(doc.blocked, up));
+      else blocked = add(blocked, cappedAt(doc.blocked, up));
+    }
   }
 
   const notes: string[] = [];
@@ -165,5 +179,5 @@ export function itcFromGstr2b(documents: ItcDocument[]): ItcFromGstr2b {
     notes.push(`${reverseChargeInBooksOnly.length} bill${reverseChargeInBooksOnly.length === 1 ? ' is' : 's are'} under reverse charge in the books but not in GSTR-2B; ${reverseChargeInBooksOnly.length === 1 ? 'its' : 'their'} credit stays in 4(A)(3) from the books. Correct the bill, or ask the supplier to amend: ${named(reverseChargeInBooksOnly)}`);
   }
   const reversed = [breakdown.creditNotes, breakdown.notInBooks, breakdown.aboveBooks, breakdown.amendmentsDown].reduce(add, noTax());
-  return { others, blocked, reversed, ineligible, breakdown, notes };
+  return { others, blocked, importGoods, importBlocked, reversed, ineligible, breakdown, notes };
 }

@@ -49,8 +49,12 @@ export type Gstr3b = {
   reverseChargeCash: Gstr3bAmounts;
 };
 
-/** Table 4 as the GSTIN's GSTR-2B for the month gives it (slice 9.2), in place of the books' other purchases. */
-export type Gstr3bItcFromGstr2b = { others: Tax; blocked: Tax; reversed: Tax; ineligible: Tax };
+/**
+ * Table 4 as the GSTIN's GSTR-2B for the month gives it (slice 9.2), in place of the books' other purchases. With its
+ * import section read (slice 9.4b), `importGoods` is 4(A)(1) as the 2B shows it (IMPG and IMPGSEZ) in place of the
+ * books' bills of entry, and `importBlocked` the blocked credit of the bills of entry matched to it.
+ */
+export type Gstr3bItcFromGstr2b = { others: Tax; blocked: Tax; reversed: Tax; ineligible: Tax; importGoods?: Tax; importBlocked?: Tax };
 
 /**
  * A bill from a supplier with no tax id at all (an import, a foreign supplier): no GSTR-2B holds it, so in 2B mode its
@@ -64,13 +68,14 @@ export const fromSupplierWithoutTaxId = (doc: RegisterDocument) => doc.documentT
  * Outward taxable supplies are the taxed sales lines; 0% sales lines are nil-rated (3.1(c)); purchases under reverse
  * charge are 3.1(d), and their tax is credit (4(A)(3)), or 4(A)(2) for an import of services (a bill from a supplier
  * outside India, slice 9.4). Bills of entry are imports of goods: their IGST and cess are credit (4(A)(1)), never 3.1(d)
- * or table 5, and stay from the books with a GSTR-2B too (9.4b reads its import section). Other purchases' tax is credit
- * (4(A)(5)); tax on lines credit may not be taken on is reversed (4(B)(1)). Exports and supplies to SEZs are zero-rated
- * (3.1(b)); non-GST supplies and ISD credit are not kept and stay at zero.
+ * or table 5. Other purchases' tax is credit (4(A)(5)); tax on lines credit may not be taken on is reversed (4(B)(1)).
+ * Exports and supplies to SEZs are zero-rated (3.1(b)); non-GST supplies and ISD credit are not kept and stay at zero.
+ * With a GSTR-2B whose import section was read (slice 9.4b), 4(A)(1) and the bills of entry's blocked credit come from
+ * it instead.
  *
  * With `fromGstr2b` (the month's GSTR-2B uploaded and reconciled), 4(A)(5), 4(B)(2) and 4(D)(2) come from it, and
  * 4(B)(1) is the reverse charge bills' blocked credit plus that of the bills matched to the 2B. Credit on bills from
- * suppliers with no GSTIN (imports), which no 2B holds, stays from the books in 4(A)(5), with its blocked credit.
+ * suppliers with no GSTIN, which no 2B holds, stays from the books in 4(A)(5), with its blocked credit.
  */
 export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocument[], fromGstr2b?: Gstr3bItcFromGstr2b): Gstr3b {
   const taxableOut = zero();
@@ -141,9 +146,13 @@ export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocume
   }
   const asAmounts = (t: Tax): Amounts => ({ taxable: ZERO, ...t });
   const others = zero();
+  // Imports of goods as the 2B shows them (9.4b), else as the books' bills of entry do.
+  const importsFrom2b = Boolean(fromGstr2b?.importGoods);
+  const importGoodsShown = importsFrom2b ? asAmounts(fromGstr2b!.importGoods!) : importGoods;
+  const importBlockedShown = importsFrom2b ? asAmounts(fromGstr2b!.importBlocked ?? { igst: ZERO, cgst: ZERO, sgst: ZERO, cess: ZERO }) : importBlocked;
   const blocked = zero();
   addTo(blocked, rcmBlocked, 1, false);
-  addTo(blocked, importBlocked, 1, false);
+  addTo(blocked, importBlockedShown, 1, false);
   if (fromGstr2b) {
     addTo(others, asAmounts(fromGstr2b.others), 1, false);
     addTo(others, unregisteredItc, 1, false);
@@ -155,7 +164,7 @@ export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocume
   }
   const reversedOthers = fromGstr2b ? asAmounts(fromGstr2b.reversed) : zero();
   const available = zero();
-  addTo(available, importGoods, 1, false);
+  addTo(available, importGoodsShown, 1, false);
   addTo(available, importServices, 1, false);
   addTo(available, rcmItc, 1, false);
   addTo(available, others, 1, false);
@@ -167,7 +176,7 @@ export function buildGstr3b(sales: RegisterDocument[], purchases: RegisterDocume
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([placeOfSupply, a]) => ({ placeOfSupply, taxable: money(a.taxable), igst: money(a.igst) })),
     itc: {
-      importGoods: fixed(importGoods),
+      importGoods: fixed(importGoodsShown),
       importServices: fixed(importServices),
       reverseCharge: fixed(rcmItc),
       isd: none,

@@ -146,4 +146,35 @@ describe('GSTR-3B table 4 from GSTR-2B (slice 9.2)', () => {
     const r = buildGstr3b([], [imported, mistyped], { others: t(100), blocked: t(0), reversed: t(0), ineligible: t(0) });
     expect(r.itc.others).toMatchObject({ igst: '9000.00', cgst: '100.00' });
   });
+
+  describe('imports of goods from the 2B\'s import section (slice 9.4b)', () => {
+    const entry = (over: Partial<ItcDocument>) => doc({ label: 'bill of entry 4567890 (INMAA1)', documentType: 'BILL_OF_ENTRY', kind: 'IMPORT', tax: t(0, 0, 13875), books: t(0, 0, 13875), ...over });
+
+    it('takes a bill of entry\'s IGST and cess in 4(A)(1), never 4(A)(5), and reverses what the books lack in 4(B)(2)', () => {
+      const r = itcFromGstr2b([
+        entry({ label: 'matched', blocked: t(0, 0, 144) }),
+        entry({ label: 'mismatch', status: 'MISMATCH', tax: t(0, 0, 14000, 40), books: t(0, 0, 13875, 40) }),
+        entry({ label: 'missing', status: 'MISSING_IN_BOOKS', tax: t(0, 0, 9000), books: null }),
+        doc({ label: 'invoice', tax: t(900) }),
+      ]);
+      expect(fixed(r.importGoods)).toEqual(fixed(t(0, 0, 36875, 40)));
+      expect(fixed(r.others)).toEqual(fixed(t(900)));
+      // The matched one's blocked credit is the imports' own part of 4(B)(1).
+      expect(fixed(r.importBlocked)).toEqual(fixed(t(0, 0, 144)));
+      expect(fixed(r.blocked)).toEqual(fixed(t(0)));
+      expect(fixed(r.breakdown.notInBooks)).toEqual(fixed(t(0, 0, 9000)));
+      expect(fixed(r.breakdown.aboveBooks)).toEqual(fixed(t(0, 0, 125)));
+    });
+
+    it('counts an amended bill of entry by its change once the original\'s credit was taken, and skips one whose month was filed from the books', () => {
+      const r = itcFromGstr2b([
+        entry({ label: 'amended up', amended: true, tax: t(0, 0, 15000), original: t(0, 0, 13875), originalTaken: true, books: t(0, 0, 15000) }),
+        entry({ label: 'amended down', amended: true, tax: t(0, 0, 1000), original: t(0, 0, 1200), originalTaken: true }),
+        entry({ takenFromBooks: true }),
+      ]);
+      expect(fixed(r.importGoods)).toEqual(fixed(t(0, 0, 1125)));
+      expect(fixed(r.breakdown.amendmentsDown)).toEqual(fixed(t(0, 0, 200)));
+      expect(r.notes.join(' ')).toContain('bill of entry 4567890 (INMAA1)');
+    });
+  });
 });

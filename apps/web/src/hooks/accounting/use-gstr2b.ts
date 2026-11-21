@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 
-/** GSTR-2B reconciliation (accounting roadmap 2, slice 9.1). */
+/** GSTR-2B reconciliation (accounting roadmap 2, slice 9.1), with the import section's bills of entry (9.4b). */
 
 export type Gstr2bStatus = 'MATCHED' | 'MISMATCH' | 'SUGGESTED' | 'MISSING_IN_BOOKS';
-export type Gstr2bDocumentType = 'INVOICE' | 'DEBIT_NOTE' | 'CREDIT_NOTE';
+export type Gstr2bDocumentType = 'INVOICE' | 'DEBIT_NOTE' | 'CREDIT_NOTE' | 'BILL_OF_ENTRY';
 export type DifferenceField = 'date' | 'taxable' | 'igst' | 'cgst' | 'sgst' | 'cess' | 'reverseCharge';
 export type Difference = { field: DifferenceField; portal: string; books: string };
 
@@ -24,13 +25,15 @@ export type Gstr2bImport = {
 
 export type BookDocument = {
   id: string;
-  kind: 'BILL' | 'RETURN';
+  kind: 'BILL' | 'RETURN' | 'BILL_OF_ENTRY';
   number: string;
   supplierNumber: string | null;
   date: string;
   supplierId: string | null;
   supplierName: string;
   supplierGstin: string | null;
+  /** A bill of entry's port of import. */
+  portCode?: string | null;
   reverseCharge: boolean;
   taxable: string;
   igst: string;
@@ -43,10 +46,14 @@ export type Gstr2bDocument = {
   id: string;
   section: string;
   documentType: Gstr2bDocumentType;
-  supplierGstin: string;
+  /** A bill of entry has one only for goods from an SEZ unit. */
+  supplierGstin: string | null;
   supplierName: string | null;
   number: string;
   originalNumber: string | null;
+  /** A bill of entry's port, and whether customs amended it. */
+  portCode?: string | null;
+  amended?: boolean;
   date: string;
   placeOfSupply: string | null;
   reverseCharge: boolean;
@@ -82,8 +89,6 @@ export type Gstr2bReconciliation = {
 export type Gstr2bCandidate = BookDocument & { differences: Difference[] };
 export type Gstr2bUploadResult = { id: string; gstin: string; period: string; documents: number; matched: number; keptByHand: number; skipped: Record<string, number>; replaced: boolean };
 
-const unwrap = <T,>(res: { data?: unknown }) => ((res.data as { data?: T })?.data ?? res.data) as T;
-
 function useKeys() {
   const tenant = useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
   return { all: [...accountingKeys.all, 'gstr2b', tenant] as const };
@@ -91,14 +96,14 @@ function useKeys() {
 
 export function useGstr2bImports() {
   const { all } = useKeys();
-  return useQuery({ queryKey: [...all, 'imports'], queryFn: async () => unwrap<Gstr2bImport[]>(await api.get('/accounting/gstr2b')) });
+  return useQuery({ queryKey: [...all, 'imports'], queryFn: async () => apiData<Gstr2bImport[]>(await api.get('/accounting/gstr2b')) });
 }
 
 export function useGstr2bReconciliation(id: string | null) {
   const { all } = useKeys();
   return useQuery({
     queryKey: [...all, 'reconciliation', id],
-    queryFn: async () => unwrap<Gstr2bReconciliation>(await api.get(`/accounting/gstr2b/${id}`)),
+    queryFn: async () => apiData<Gstr2bReconciliation>(await api.get(`/accounting/gstr2b/${id}`)),
     enabled: Boolean(id),
   });
 }
@@ -107,7 +112,7 @@ export function useGstr2bCandidates(id: string, documentId: string | null) {
   const { all } = useKeys();
   return useQuery({
     queryKey: [...all, 'candidates', id, documentId],
-    queryFn: async () => unwrap<Gstr2bCandidate[]>(await api.get(`/accounting/gstr2b/${id}/candidates`, { params: { documentId } })),
+    queryFn: async () => apiData<Gstr2bCandidate[]>(await api.get(`/accounting/gstr2b/${id}/candidates`, { params: { documentId } })),
     enabled: Boolean(documentId),
   });
 }
@@ -124,20 +129,25 @@ export const useUploadGstr2b = () =>
     const form = new FormData();
     for (const file of files) form.append('files', file);
     if (replace) form.append('replace', 'true');
-    return unwrap<Gstr2bUploadResult>(await api.post('/accounting/gstr2b', form));
+    return apiData<Gstr2bUploadResult>(await api.post('/accounting/gstr2b', form));
   });
 
-export const useRematchGstr2b = () => useGstr2bMutation(async (id: string) => unwrap<{ matched: number; droppedVoided: number }>(await api.post(`/accounting/gstr2b/${id}/rematch`)));
-export const useRemoveGstr2b = () => useGstr2bMutation(async (id: string) => unwrap<{ id: string }>(await api.delete(`/accounting/gstr2b/${id}`)));
+export const useRematchGstr2b = () => useGstr2bMutation(async (id: string) => apiData<{ matched: number; droppedVoided: number }>(await api.post(`/accounting/gstr2b/${id}/rematch`)));
+export const useRemoveGstr2b = () => useGstr2bMutation(async (id: string) => apiData<{ id: string }>(await api.delete(`/accounting/gstr2b/${id}`)));
 
 export const useLinkGstr2b = () =>
   useGstr2bMutation(async ({ id, documentId, book }: { id: string; documentId: string; book: Pick<BookDocument, 'id' | 'kind'> }) =>
-    unwrap<{ status: Gstr2bStatus }>(await api.post(`/accounting/gstr2b/${id}/documents/${documentId}/link`, book.kind === 'BILL' ? { supplierBillId: book.id } : { supplierReturnId: book.id })),
+    apiData<{ status: Gstr2bStatus }>(
+      await api.post(
+        `/accounting/gstr2b/${id}/documents/${documentId}/link`,
+        book.kind === 'BILL' ? { supplierBillId: book.id } : book.kind === 'BILL_OF_ENTRY' ? { billOfEntryId: book.id } : { supplierReturnId: book.id },
+      ),
+    ),
   );
-export const useUnlinkGstr2b = () => useGstr2bMutation(async ({ id, documentId }: { id: string; documentId: string }) => unwrap<{ id: string }>(await api.post(`/accounting/gstr2b/${id}/documents/${documentId}/unlink`)));
+export const useUnlinkGstr2b = () => useGstr2bMutation(async ({ id, documentId }: { id: string; documentId: string }) => apiData<{ id: string }>(await api.post(`/accounting/gstr2b/${id}/documents/${documentId}/unlink`)));
 export const useAcceptGstr2b = () =>
-  useGstr2bMutation(async ({ id, documentId, note }: { id: string; documentId: string; note: string }) => unwrap<{ id: string }>(await api.post(`/accounting/gstr2b/${id}/documents/${documentId}/accept`, { note })));
-export const useUnacceptGstr2b = () => useGstr2bMutation(async ({ id, documentId }: { id: string; documentId: string }) => unwrap<{ id: string }>(await api.post(`/accounting/gstr2b/${id}/documents/${documentId}/unaccept`)));
+  useGstr2bMutation(async ({ id, documentId, note }: { id: string; documentId: string; note: string }) => apiData<{ id: string }>(await api.post(`/accounting/gstr2b/${id}/documents/${documentId}/accept`, { note })));
+export const useUnacceptGstr2b = () => useGstr2bMutation(async ({ id, documentId }: { id: string; documentId: string }) => apiData<{ id: string }>(await api.post(`/accounting/gstr2b/${id}/documents/${documentId}/unaccept`)));
 
 /** Downloads the reconciliation as CSV. */
 export async function downloadGstr2bCsv(id: string) {

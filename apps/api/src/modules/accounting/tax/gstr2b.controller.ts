@@ -35,6 +35,7 @@ export class Gstr2bUploadDto {
 export class Gstr2bLinkDto {
   @ApiPropertyOptional({ description: 'The bill an invoice or debit note was booked as' }) @IsOptional() @IsUUID() supplierBillId?: string;
   @ApiPropertyOptional({ description: 'The supplier return a credit note was booked as' }) @IsOptional() @IsUUID() supplierReturnId?: string;
+  @ApiPropertyOptional({ description: 'The bill of entry a bill of entry from the import section was recorded as (slice 9.4b)' }) @IsOptional() @IsUUID() billOfEntryId?: string;
 }
 
 export class Gstr2bAcceptDto {

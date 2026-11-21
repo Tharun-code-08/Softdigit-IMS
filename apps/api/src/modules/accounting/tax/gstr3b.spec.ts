@@ -121,4 +121,19 @@ describe('GSTR-3B', () => {
       { ty: 'ISRC', iamt: 500, camt: 0, samt: 0, csamt: 0 },
     ]);
   });
+
+  it('takes 4(A)(1) and the bills of entry\'s blocked credit from the GSTR-2B when its import section was read (slice 9.4b)', () => {
+    const tax = (igst: number, cess = 0) => ({ igst: D(igst), cgst: D(0), sgst: D(0), cess: D(cess) });
+    const nothing = tax(0);
+    const books = [doc({ documentType: 'BILL_OF_ENTRY', imported: true, interState: true, lines: [inter(277500), inter(1200, 12, { itcEligible: false })] })];
+    // The books' bills of entry would give 14,019 (144 blocked); the 2B shows 13,875 and 40 of cess, 100 blocked on the matched one.
+    const r = buildGstr3b([], books, { others: nothing, blocked: nothing, reversed: nothing, ineligible: nothing, importGoods: tax(13875, 40), importBlocked: tax(100) });
+    expect(r.itc.importGoods).toMatchObject({ igst: '13875.00', cess: '40.00' });
+    expect(r.itc.reversedRules).toMatchObject({ igst: '100.00' });
+    expect(r.itc.available).toMatchObject({ igst: '13875.00', cess: '40.00' });
+    // A 2B uploaded before its import section was read leaves 4(A)(1) to the books.
+    const before = buildGstr3b([], books, { others: nothing, blocked: nothing, reversed: nothing, ineligible: nothing });
+    expect(before.itc.importGoods).toMatchObject({ igst: '14019.00' });
+    expect(before.itc.reversedRules).toMatchObject({ igst: '144.00' });
+  });
 });

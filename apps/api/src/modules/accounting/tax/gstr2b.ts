@@ -20,17 +20,21 @@ const SAME_NUMBER_MAX_DAYS = 366;
 /** Without the same number, a bill this close in date with the same amounts is suggested. */
 const SUGGEST_MAX_DAYS = 3;
 
-export type Gstr2bDocumentType = 'INVOICE' | 'DEBIT_NOTE' | 'CREDIT_NOTE';
-/** The sections reconciled here; the others (ISD, imports) are counted and left for a later slice. */
+export type Gstr2bDocumentType = 'INVOICE' | 'DEBIT_NOTE' | 'CREDIT_NOTE' | 'BILL_OF_ENTRY';
+/** The supplier sections reconciled here, matched to bills and supplier returns. */
 export const RECONCILED_SECTIONS = ['b2b', 'b2ba', 'cdnr', 'cdnra'] as const;
-export type Gstr2bSection = (typeof RECONCILED_SECTIONS)[number];
+/** The import sections (slice 9.4b), matched to bills of entry: goods from abroad (impg) and from SEZ units (impgsez). */
+export const IMPORT_SECTIONS = ['impg', 'impgsez'] as const;
+/** The other sections (ISD, e-commerce) are counted and left for a later slice. */
+export type Gstr2bSection = (typeof RECONCILED_SECTIONS)[number] | (typeof IMPORT_SECTIONS)[number];
 
 export type Amounts = { taxable: Prisma.Decimal; igst: Prisma.Decimal; cgst: Prisma.Decimal; sgst: Prisma.Decimal; cess: Prisma.Decimal };
 
 export type ParsedDocument = Amounts & {
   section: Gstr2bSection;
   documentType: Gstr2bDocumentType;
-  supplierGstin: string;
+  /** The supplier's GSTIN; a bill of entry has one only when it is for goods from an SEZ unit. */
+  supplierGstin: string | null;
   supplierName: string | null;
   number: string;
   numberKey: string;
@@ -44,6 +48,9 @@ export type ParsedDocument = Amounts & {
   supplierFiledOn: string | null;
   supplierPeriod: string | null;
   value: Prisma.Decimal;
+  /** A bill of entry: its port of import, and whether customs amended it (the number, date and port stay). */
+  portCode?: string | null;
+  amended?: boolean;
 };
 
 export type Parsed2b = {
@@ -70,8 +77,8 @@ export function numberKey(number: string | null | undefined): string {
   return (number ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
-/** The digits of a number without leading zeros ("INV/0042" and "42" both give "42"), for suggestions. */
-function digitsKey(number: string | null | undefined): string {
+/** The digits of a number without leading zeros ("INV/0042" and "42" both give "42"): suggestions, and bills of entry. */
+export function digitsKey(number: string | null | undefined): string {
   return (number ?? '').replace(/\D/g, '').replace(/^0+/, '');
 }
 
@@ -120,7 +127,8 @@ function countDocuments(entries: unknown[]): number {
 /**
  * Reads the GSTR-2B JSON the GST portal gives (one file, or the several files a large 2B comes in, which must all be
  * for the same GSTIN and month): supplier invoices (b2b), credit and debit notes (cdnr), and their amendments (b2ba,
- * cdnra). ISD and import documents are counted, not read.
+ * cdnra); and bills of entry (slice 9.4b) for goods from abroad (impg, a flat list) and from SEZ units (impgsez, by
+ * unit). ISD and e-commerce documents are counted, not read.
  *
  * Files are read one at a time (a file's text is asked for only when it is reached), and reading stops at the first
  * document past `maxDocuments`, so an upload far larger than can be reconciled never fills memory with documents.
@@ -159,6 +167,53 @@ export function parseGstr2b(files: { name: string; content: string | (() => stri
 
     const docdata = isObject(data.docdata) ? data.docdata : {};
     for (const [section, entries] of Object.entries(docdata)) {
+      if ((IMPORT_SECTIONS as readonly string[]).includes(section)) {
+        // Bills of entry: impg lists them; impgsez lists SEZ units (ctin, trdnm), each with its bills of entry (boe).
+        const fromSez = section === 'impgsez';
+        const groups: Json[] = fromSez ? list(entries).filter(isObject) : [{ boe: list(entries) }];
+        for (const group of groups) {
+          const supplierGstin = fromSez ? (text(group.ctin)?.toUpperCase() ?? null) : null;
+          if (fromSez && !supplierGstin) throw new Gstr2bFileError(`${file.name}: an SEZ unit in impgsez has no GSTIN (ctin)`);
+          for (const doc of list(group.boe).filter(isObject)) {
+            const number = text(doc.boenum);
+            const portCode = text(doc.portcode)?.toUpperCase() ?? null;
+            const where = `${file.name}, ${section} bill of entry ${number ?? '(no number)'}`;
+            if (!number) throw new Gstr2bFileError(`${where}: the bill of entry has no number`);
+            if (!portCode) throw new Gstr2bFileError(`${where}: the bill of entry has no port code`);
+            const date = portalDate(doc.boedt, where);
+            if (!date) throw new Gstr2bFileError(`${where}: the bill of entry has no date`);
+            const key = `${section}|BILL_OF_ENTRY|${portCode}|${digitsKey(number)}|${date}`;
+            if (seen.has(key)) continue;
+            if (documents.length >= maxDocuments) {
+              throw new Gstr2bTooLargeError(`This GSTR-2B has more than ${maxDocuments.toLocaleString('en-IN')} documents; up to ${maxDocuments.toLocaleString('en-IN')} can be reconciled at once`);
+            }
+            seen.add(key);
+            const amounts = documentAmounts(doc, where);
+            documents.push({
+              section: section as Gstr2bSection,
+              documentType: 'BILL_OF_ENTRY',
+              supplierGstin,
+              supplierName: fromSez ? text(group.trdnm) : null,
+              number,
+              numberKey: digitsKey(number),
+              originalNumber: null,
+              date,
+              placeOfSupply: null,
+              reverseCharge: false,
+              // Credit on imports is always available (IGST paid at customs).
+              itcAvailable: true,
+              itcReason: null,
+              supplierFiledOn: null,
+              supplierPeriod: null,
+              ...amounts,
+              value: amounts.taxable.add(amounts.igst).add(amounts.cess),
+              portCode,
+              amended: text(doc.isamd)?.toUpperCase() === 'Y',
+            });
+          }
+        }
+        continue;
+      }
       if (!(RECONCILED_SECTIONS as readonly string[]).includes(section)) {
         const n = countDocuments(list(entries));
         if (n) skipped[section] = (skipped[section] ?? 0) + n;
@@ -210,10 +265,10 @@ export function parseGstr2b(files: { name: string; content: string | (() => stri
 
 // ------------------------------------------------------------------------------------------------- matching
 
-/** A bill or supplier return as matching sees it. */
+/** A bill, supplier return or bill of entry (slice 9.4b) as matching sees it. */
 export type BookDocument = Amounts & {
   id: string;
-  kind: 'BILL' | 'RETURN';
+  kind: 'BILL' | 'RETURN' | 'BILL_OF_ENTRY';
   /** Our own number (BILL-00012, SR-00003). */
   number: string;
   /** The supplier's number: the bill's supplier invoice number, or the supplier's credit note on a return. */
@@ -228,6 +283,8 @@ export type BookDocument = Amounts & {
   reverseCharge: boolean;
   /** Matched to a document in another month's 2B: that month (YYYY-MM). */
   matchedIn: string | null;
+  /** A bill of entry's port of import: what it is told apart by, as a bill is by its supplier's GSTIN. */
+  portCode?: string | null;
 };
 
 /** A 2B document as matching sees it, with its stored link and acceptance. */
@@ -235,6 +292,8 @@ export type PortalDocument = Omit<ParsedDocument, 'section' | 'value' | 'itcReas
   id: string;
   supplierBillId: string | null;
   supplierReturnId: string | null;
+  /** A bill of entry's link (slice 9.4b). */
+  billOfEntryId?: string | null;
   accepted: boolean;
   /** Someone unlinked it from its match: it is not offered a bill again until they link one by hand. */
   unlinked?: boolean;
@@ -244,8 +303,39 @@ export type DifferenceField = 'date' | 'taxable' | 'igst' | 'cgst' | 'sgst' | 'c
 export type Difference = { field: DifferenceField; portal: string; books: string };
 export type MatchStatus = 'MATCHED' | 'MISMATCH' | 'SUGGESTED' | 'MISSING_IN_BOOKS';
 
-/** Which kind of book document a 2B document is booked as: invoices and debit notes as bills, credit notes as returns. */
-export const bookKindFor = (type: Gstr2bDocumentType): BookDocument['kind'] => (type === 'CREDIT_NOTE' ? 'RETURN' : 'BILL');
+/**
+ * Which kind of book document a 2B document is booked as: invoices and debit notes as bills, credit notes as returns,
+ * bills of entry as bills of entry.
+ */
+export const bookKindFor = (type: Gstr2bDocumentType): BookDocument['kind'] => (type === 'CREDIT_NOTE' ? 'RETURN' : type === 'BILL_OF_ENTRY' ? 'BILL_OF_ENTRY' : 'BILL');
+
+/** The book document a 2B document is linked to, of whichever kind. */
+export const linkOf = (p: Pick<PortalDocument, 'supplierBillId' | 'supplierReturnId' | 'billOfEntryId'>): string | null => p.supplierBillId ?? p.supplierReturnId ?? p.billOfEntryId ?? null;
+
+/** Whether an upload's import section was read (slice 9.4b): a 2B uploaded before only counted it, under skipped. */
+export const importsRead = (skipped: Prisma.JsonValue | undefined): boolean => {
+  const counted = typeof skipped === 'object' && skipped !== null && !Array.isArray(skipped) ? skipped : {};
+  return !IMPORT_SECTIONS.some((section) => section in counted);
+};
+
+/**
+ * Whether a book document's credit was taken from the books in an earlier month's GSTR-3B, so a 2B that shows it now
+ * does not take it again: booked before `month`, in a month with no GSTR-2B uploaded; for a bill of entry, also in one
+ * whose 2B's import section was not read (uploaded before slice 9.4b), as that month's 4(A)(1) was from the books.
+ */
+export function creditTakenFromBooks(book: Pick<BookDocument, 'kind' | 'date' | 'bookedOn'>, month: string, months2b: ReadonlySet<string>, monthsImportsRead: ReadonlySet<string>): boolean {
+  const booked = (book.bookedOn ?? book.date).slice(0, 7);
+  if (booked >= month) return false;
+  return book.kind === 'BILL_OF_ENTRY' ? !monthsImportsRead.has(booked) : !months2b.has(booked);
+}
+
+/** The same party: a bill's supplier GSTIN, or a bill of entry's port. */
+const sameParty = (portal: PortalDocument, book: BookDocument) =>
+  book.kind === 'BILL_OF_ENTRY' ? (book.portCode ?? null) === (portal.portCode ?? null) : book.supplierGstin === portal.supplierGstin;
+
+/** The same number: a bill's case and punctuation ignored, within a year; a bill of entry's digits, on the same day. */
+const sameNumber = (portal: PortalDocument, book: BookDocument) =>
+  book.kind === 'BILL_OF_ENTRY' ? digitsKey(book.supplierNumber) === portal.numberKey && book.date === portal.date : numberKey(book.supplierNumber) === portal.numberKey && days(book.date, portal.date) <= SAME_NUMBER_MAX_DAYS;
 
 const days = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
 const totalTax = (a: Amounts) => a.igst.add(a.cgst).add(a.sgst).add(a.cess);
@@ -262,22 +352,23 @@ export function compareDocuments(portal: Amounts & { date: string; reverseCharge
   return out;
 }
 
-/** Whether a book document could be booked as this 2B document at all: same supplier GSTIN and kind, still free. */
+/** Whether a book document could be booked as this 2B document at all: same party and kind, still free. */
 const candidate = (portal: PortalDocument, book: BookDocument, taken: Set<string>) =>
-  !taken.has(book.id) && !book.matchedIn && book.kind === bookKindFor(portal.documentType) && book.supplierGstin === portal.supplierGstin;
+  !taken.has(book.id) && !book.matchedIn && book.kind === bookKindFor(portal.documentType) && sameParty(portal, book);
 
 /**
  * Automatic matching: each 2B document not yet linked goes to the free bill (or return) of the same supplier GSTIN
  * with the same number, case and punctuation ignored; the nearest in date when several, and none more than a year
- * apart (numbers start again each year). One book document per 2B document. Returns 2B document id → book id.
+ * apart (numbers start again each year). A bill of entry goes to the books' bill of entry of the same port, number and
+ * date. One book document per 2B document. Returns 2B document id → book id.
  */
 export function autoMatch(portal: PortalDocument[], books: BookDocument[]): Map<string, string> {
-  const taken = new Set<string>([...portal.map((p) => p.supplierBillId ?? p.supplierReturnId).filter((id): id is string => Boolean(id))]);
+  const taken = new Set<string>([...portal.map(linkOf).filter((id): id is string => Boolean(id))]);
   const out = new Map<string, string>();
-  const open = portal.filter((p) => !p.supplierBillId && !p.supplierReturnId && p.numberKey).sort((a, b) => a.date.localeCompare(b.date) || a.numberKey.localeCompare(b.numberKey));
+  const open = portal.filter((p) => !linkOf(p) && p.numberKey).sort((a, b) => a.date.localeCompare(b.date) || a.numberKey.localeCompare(b.numberKey));
   for (const p of open) {
     const best = books
-      .filter((b) => candidate(p, b, taken) && numberKey(b.supplierNumber) === p.numberKey && days(b.date, p.date) <= SAME_NUMBER_MAX_DAYS)
+      .filter((b) => candidate(p, b, taken) && sameNumber(p, b))
       .sort((a, b) => days(a.date, p.date) - days(b.date, p.date))[0];
     if (best) {
       out.set(p.id, best.id);
@@ -293,10 +384,10 @@ export function autoMatch(portal: PortalDocument[], books: BookDocument[]): Map<
  * Someone confirms them; they are never linked on their own. Returns 2B document id → book id.
  */
 export function suggestMatches(portal: PortalDocument[], books: BookDocument[]): Map<string, string> {
-  const taken = new Set<string>([...portal.map((p) => p.supplierBillId ?? p.supplierReturnId).filter((id): id is string => Boolean(id))]);
+  const taken = new Set<string>([...portal.map(linkOf).filter((id): id is string => Boolean(id))]);
   const out = new Map<string, string>();
   // A document someone unlinked is not suggested back to the bill they took it off (nor another): they link it by hand.
-  const open = portal.filter((p) => !p.supplierBillId && !p.supplierReturnId && !p.unlinked).sort((a, b) => a.date.localeCompare(b.date) || a.numberKey.localeCompare(b.numberKey));
+  const open = portal.filter((p) => !linkOf(p) && !p.unlinked).sort((a, b) => a.date.localeCompare(b.date) || a.numberKey.localeCompare(b.numberKey));
   for (const p of open) {
     const digits = digitsKey(p.number);
     const scored = books
@@ -331,12 +422,12 @@ export type ReconciledRow = {
 export function reconcile(portal: PortalDocument[], books: BookDocument[], voided: Map<string, string> = new Map()): { rows: ReconciledRow[]; suggestions: Map<string, string> } {
   const byId = new Map(books.map((b) => [b.id, b]));
   const linked = portal.map((p) => {
-    const linkId = p.supplierBillId ?? p.supplierReturnId;
-    return linkId && !byId.has(linkId) ? { ...p, supplierBillId: null, supplierReturnId: null } : p;
+    const linkId = linkOf(p);
+    return linkId && !byId.has(linkId) ? { ...p, supplierBillId: null, supplierReturnId: null, billOfEntryId: null } : p;
   });
   const suggestions = suggestMatches(linked, books);
   const rows = portal.map((p): ReconciledRow => {
-    const linkId = p.supplierBillId ?? p.supplierReturnId;
+    const linkId = linkOf(p);
     const book = linkId ? byId.get(linkId) : undefined;
     if (book) {
       const differences = compareDocuments(p, book);
@@ -348,9 +439,7 @@ export function reconcile(portal: PortalDocument[], books: BookDocument[], voide
     if (suggested) {
       return { id: p.id, status: 'SUGGESTED', accepted: false, bookId: suggested, differences: compareDocuments(p, byId.get(suggested)!), note: voidedNote };
     }
-    const elsewhere = p.numberKey
-      ? books.find((b) => b.matchedIn && b.kind === bookKindFor(p.documentType) && b.supplierGstin === p.supplierGstin && numberKey(b.supplierNumber) === p.numberKey)
-      : undefined;
+    const elsewhere = p.numberKey ? books.find((b) => b.matchedIn && b.kind === bookKindFor(p.documentType) && sameParty(p, b) && sameNumber(p, b)) : undefined;
     return {
       id: p.id,
       status: 'MISSING_IN_BOOKS',

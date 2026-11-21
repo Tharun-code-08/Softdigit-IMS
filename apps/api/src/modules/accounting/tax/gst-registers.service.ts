@@ -145,15 +145,22 @@ export class GstRegistersService {
         itcNotes.push(`${fromGstr2b.heldBackBills} bill${fromGstr2b.heldBackBills === 1 ? '' : 's'} with ${money(fromGstr2b.heldBack)} of credit ${fromGstr2b.heldBackBills === 1 ? 'is' : 'are'} not in any GSTR-2B yet; the credit is taken in the month the 2B shows ${fromGstr2b.heldBackBills === 1 ? 'it' : 'them'}`);
       }
       itcNotes.push('Credit reversed in an earlier month under 4(B)(2) and now received is not added back here (4(D)(1)); add it by hand');
-      // Bills from suppliers with no GSTIN (imports) are in no GSTR-2B: their credit stays from the books.
+      // Bills from suppliers with no GSTIN are in no GSTR-2B: their credit stays from the books. Imported goods' credit
+      // is on bills of entry, matched to the 2B's import section (9.4b).
       const unregistered = purchases.docs.filter((d) => fromSupplierWithoutTaxId(d) && d.lines.some((l) => l.rate.gt(0) && (l.igst.gt(0) || l.cgst.gt(0) || l.sgst.gt(0) || l.cess.gt(0)))).length;
       if (unregistered) {
-        itcNotes.push(`Credit on ${unregistered} bill${unregistered === 1 ? '' : 's'} from suppliers with no GSTIN (imports) is taken from the books: GSTR-2B's import documents are not reconciled here yet`);
+        itcNotes.push(`Credit on ${unregistered} bill${unregistered === 1 ? '' : 's'} from suppliers with no GSTIN is taken from the books, as no GSTR-2B shows ${unregistered === 1 ? 'it' : 'them'}: record the supplier's GSTIN, or for imported goods a bill of entry`);
       }
-      // Bills of entry (slice 9.4): 4(A)(1) from the books until GSTR-2B's import section is read (9.4b).
-      const billsOfEntry = purchases.docs.filter((d) => d.documentType === 'BILL_OF_ENTRY').length;
-      if (billsOfEntry) {
-        itcNotes.push(`4(A)(1) is the IGST and cess on ${billsOfEntry} bill${billsOfEntry === 1 ? '' : 's'} of entry in the books: GSTR-2B's import section is not reconciled here yet`);
+      // Bills of entry: 4(A)(1) as the 2B's import section shows it (9.4b), the books' not in it yet held back; a 2B
+      // uploaded before that section was read leaves 4(A)(1) to the books.
+      if (!fromGstr2b.importsRead) {
+        const billsOfEntry = purchases.docs.filter((d) => d.documentType === 'BILL_OF_ENTRY').length;
+        if (billsOfEntry) {
+          itcNotes.push(`4(A)(1) is the IGST and cess on ${billsOfEntry} bill${billsOfEntry === 1 ? '' : 's'} of entry in the books: this GSTR-2B was uploaded before its import section was read here. Upload it again to take 4(A)(1) as it shows it`);
+        }
+      } else if (fromGstr2b.heldBackBillsOfEntry) {
+        const n = fromGstr2b.heldBackBillsOfEntry;
+        itcNotes.push(`${n} bill${n === 1 ? '' : 's'} of entry with ${money(fromGstr2b.heldBackImports)} of credit ${n === 1 ? 'is' : 'are'} not in any GSTR-2B yet; the credit is taken in the month the 2B shows ${n === 1 ? 'it' : 'them'}`);
       }
     } else if (query.itc === 'books') {
       itcNotes.push('Input tax credit is from the books, as asked');
