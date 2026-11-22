@@ -46,6 +46,10 @@ const NOT_FOR_DUTY = new Set<GlAccountType>([
   GlAccountType.TEMPORARY,
 ]);
 
+/** A bill of entry with the same port and number this close in date is the same one. */
+const DUPLICATE_WITHIN_DAYS = 365;
+const addDays = (d: Date, days: number) => new Date(d.getTime() + days * 86_400_000);
+
 const detailInclude = {
   lines: { orderBy: { lineNo: 'asc' } },
   shop: { select: { id: true, shopName: true } },
@@ -118,7 +122,11 @@ export class BillsOfEntryService {
         currency: true,
         fxRateUsed: true,
         supplier: { select: { id: true, supplierName: true } },
-        items: { orderBy: { lineNo: 'asc' }, select: { description: true, hsnCode: true, quantity: true, uom: true, taxableValue: true, product: { select: { hsnCode: true, gstRate: true } } } },
+        totalIgst: true,
+        totalCgst: true,
+        totalSgst: true,
+        totalCess: true,
+        items: { orderBy: { lineNo: 'asc' }, select: { description: true, hsnCode: true, quantity: true, uom: true, taxableValue: true, product: { select: { hsnCode: true, gstRate: true, description: true, productCode: true } } } },
         billsOfEntry: { where: { status: BillOfEntryStatus.POSTED }, select: { id: true, number: true, date: true } },
       },
     });
@@ -136,7 +144,8 @@ export class BillsOfEntryService {
         const hsnCode = item.hsnCode ?? item.product?.hsnCode ?? null;
         const tax = itemTaxFor(rates, { hsnCode, productRate: item.product?.gstRate ?? null });
         return {
-          description: item.description,
+          // A goods-receipt bill's lines keep no description of their own: the product's is used.
+          description: item.description?.trim() || item.product?.description?.trim() || item.product?.productCode || 'Imported goods',
           hsnCode,
           quantity: item.quantity.toString(),
           uom: item.uom,
@@ -165,7 +174,7 @@ export class BillsOfEntryService {
       if (input.supplierBillId) {
         const bill = await tx.supplierBillHeader.findFirst({
           where: { id: input.supplierBillId, shop: { companyId } },
-          select: { id: true, billNumber: true, shopId: true, supplierId: true, status: true, isImport: true, reverseCharge: true },
+          select: { id: true, billNumber: true, shopId: true, supplierId: true, status: true, isImport: true, reverseCharge: true, totalIgst: true, totalCgst: true, totalSgst: true, totalCess: true },
         });
         if (!bill) throw new NotFoundException('Supplier bill not found');
         assertShopScope(user, bill.shopId);
@@ -178,10 +187,21 @@ export class BillsOfEntryService {
         if (!supplier) throw new NotFoundException('Supplier not found');
       }
 
-      // One posted bill of entry per port, number and date: two recording the same one at once are taken in turn.
+      // One posted bill of entry per port and number within a year either side of its date (customs numbers do not repeat
+      // at a port that soon): the same one with a mistyped date would take its credit twice. Two recording it at once are
+      // taken in turn.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`bill-of-entry:${companyId}:${header.portCode}:${header.number}`}, 0))`;
-      const duplicate = await tx.billOfEntry.findFirst({ where: { companyId, portCode: header.portCode, number: header.number, date, status: BillOfEntryStatus.POSTED }, select: { id: true } });
-      if (duplicate) throw new ConflictException(`Bill of entry ${header.number} of ${iso(date)} at ${header.portCode} is already recorded`);
+      const duplicate = await tx.billOfEntry.findFirst({
+        where: { companyId, portCode: header.portCode, number: header.number, status: BillOfEntryStatus.POSTED, date: { gte: addDays(date, -DUPLICATE_WITHIN_DAYS), lte: addDays(date, DUPLICATE_WITHIN_DAYS) } },
+        select: { id: true, date: true },
+      });
+      if (duplicate) {
+        throw new ConflictException(
+          iso(duplicate.date) === iso(date)
+            ? `Bill of entry ${header.number} of ${iso(date)} at ${header.portCode} is already recorded`
+            : `Bill of entry ${header.number} at ${header.portCode} is already recorded, dated ${iso(duplicate.date)}. If that date is wrong, void it and record it again`,
+        );
+      }
 
       const books = await tx.accountingSettings.findUnique({ where: { companyId }, select: { status: true } });
       const active = books?.status === AccountingBooksStatus.ACTIVE;
@@ -259,17 +279,34 @@ export class BillsOfEntryService {
     return this.get(user, companyId, id);
   }
 
-  /** An import bill a bill of entry can clear: an import of goods, not void. */
-  private assertImportBill(bill: { billNumber: string; status: SupplierBillStatus; isImport: boolean; reverseCharge: boolean }) {
+  /**
+   * An import bill a bill of entry can clear: an import of goods, not void, and carrying no GST itself. A bill in a
+   * foreign currency could carry IGST before slice 9.4 (and became an import then): its credit is taken from the bill, so
+   * a bill of entry on it would take the same credit again.
+   */
+  private assertImportBill(bill: {
+    billNumber: string;
+    status: SupplierBillStatus;
+    isImport: boolean;
+    reverseCharge: boolean;
+    totalIgst: Prisma.Decimal;
+    totalCgst: Prisma.Decimal;
+    totalSgst: Prisma.Decimal;
+    totalCess: Prisma.Decimal;
+  }) {
     if (bill.status === SupplierBillStatus.VOID) throw new BadRequestException(`Supplier bill ${bill.billNumber} is void`);
     if (!bill.isImport) throw new BadRequestException(`Supplier bill ${bill.billNumber} is not an import: a bill of entry clears goods bought from a supplier outside India`);
     if (bill.reverseCharge) throw new BadRequestException(`Supplier bill ${bill.billNumber} is an import of services (reverse charge): a bill of entry is for goods`);
+    const gst = bill.totalIgst.add(bill.totalCgst).add(bill.totalSgst).add(bill.totalCess);
+    if (gst.gt(0)) {
+      throw new BadRequestException(`Supplier bill ${bill.billNumber} carries GST of ${gst.toFixed(2)}, which is taken as credit from the bill: a bill of entry on it would take the credit again`);
+    }
   }
 
   /**
    * The accounts the voucher posts to: the duty to the account given, else Customs Duty (an expense or asset account,
    * for duty capitalised with an asset); customs paid from the account given, else owed in Customs Duty Payable (a
-   * liability without parties, or a bank or cash account).
+   * plain liability account, or a bank or cash account).
    */
   private async accounts(tx: Tx, companyId: string, input: Pick<BillOfEntryInput, 'dutyAccountId' | 'payableAccountId'>) {
     const select = { id: true, name: true, rootType: true, accountType: true, isGroup: true, isActive: true, isFrozen: true } as const;
@@ -285,8 +322,10 @@ export class BillsOfEntryService {
       throw new BadRequestException(`Charge the duty to an expense or asset account, not ${duty.name}`);
     }
     const paidFrom = payable.accountType === GlAccountType.BANK || payable.accountType === GlAccountType.CASH;
-    const owedIn = payable.rootType === GlRootType.LIABILITY && payable.accountType !== GlAccountType.PAYABLE && payable.accountType !== GlAccountType.RECEIVABLE;
-    if (!paidFrom && !owedIn) throw new BadRequestException(`Customs is paid from a bank or cash account or owed in a liability account without parties, not ${payable.name}`);
+    // Owed in a liability account of no special kind, as Customs Duty Payable is: not a party (payable), tax, stock received
+    // not billed or temporary account.
+    const owedIn = payable.rootType === GlRootType.LIABILITY && payable.accountType === null;
+    if (!paidFrom && !owedIn) throw new BadRequestException(`Customs is paid from a bank or cash account or owed in a plain liability account (one with no account type), not ${payable.name}`);
     return { dutyAccountId: duty.id, payableAccountId: payable.id };
   }
 }

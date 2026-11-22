@@ -51,7 +51,10 @@ export type ItcDocument = {
   tax: Tax;
   /** An amendment's original, from an earlier GSTR-2B uploaded here; null when that 2B is not here. */
   original: Tax | null;
-  /** The original's credit was taken in its month: it was matched to a live bill, with credit available, not under reverse charge. */
+  /**
+   * The original's credit was taken in its month, with credit available and not under reverse charge: it was matched
+   * there (even if its bill or bill of entry was voided since), or it is itself an amendment of one whose credit was.
+   */
   originalTaken?: boolean;
   /** The linked bill's tax, when linked. */
   books: Tax | null;

@@ -127,6 +127,17 @@ export function storedLine(line: {
   };
 }
 
+/**
+ * An import of goods' lines as the GST registers keep them (slice 9.4): those without GST are left out, because the
+ * goods are on the import's bill of entry with the IGST paid at customs, and counting them on the bill too would count
+ * them twice (in the purchase register's totals and the inward HSN summary). Lines with GST stay: a bill in a foreign
+ * currency could carry IGST before 9.4, and its credit was taken from the bill.
+ */
+export function importOfGoodsLines(lines: RegisterLine[], importOfGoods: boolean): RegisterLine[] {
+  if (!importOfGoods) return lines;
+  return lines.filter((l) => l.rate.gt(0) || l.igst.gt(0) || l.cgst.gt(0) || l.sgst.gt(0) || l.cess.gt(0));
+}
+
 /** A document with no lines of its own, as one line from its header totals (no HSN). */
 export function headerLine(header: { taxable: Prisma.Decimal.Value; cgst: Prisma.Decimal.Value; sgst: Prisma.Decimal.Value; igst: Prisma.Decimal.Value; cess: Prisma.Decimal.Value }): RegisterLine {
   const taxable = D(header.taxable);

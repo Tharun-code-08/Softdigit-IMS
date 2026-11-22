@@ -1,4 +1,4 @@
-import { gstinCheckChar, isValidGstin } from './gstin';
+import { gstinCheckChar, isValidGstin, looksLikeGstin } from './gstin';
 
 describe('GSTIN validation', () => {
   it('accepts GSTINs with a correct check character', () => {
@@ -20,5 +20,16 @@ describe('GSTIN validation', () => {
 
   it('computes the check character from the first 14', () => {
     expect(gstinCheckChar('27AAPFU0939F1Z')).toBe('V');
+  });
+
+  it('reads a tax id as an Indian GSTIN by its state code and PAN, mistyped at the end or not', () => {
+    expect(looksLikeGstin('27AAPFU0939F1ZV')).toBe(true);
+    expect(looksLikeGstin('27AAPFU0939F1ZA')).toBe(true); // wrong check character: still a GSTIN, mistyped
+    expect(looksLikeGstin(' 27aapfu 0939f1z ')).toBe(true); // short, spaced, lower case
+    // Foreign tax ids that start with two digits are not.
+    expect(looksLikeGstin('201912345K')).toBe(false); // a Singapore UEN
+    expect(looksLikeGstin('12-3456789')).toBe(false); // a US EIN
+    expect(looksLikeGstin('DE123456789')).toBe(false);
+    expect(looksLikeGstin(null)).toBe(false);
   });
 });

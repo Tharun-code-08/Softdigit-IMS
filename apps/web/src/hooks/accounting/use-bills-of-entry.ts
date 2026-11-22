@@ -60,7 +60,7 @@ export type BillOfEntryDraft = {
   supplierBill: { id: string; billNumber: string; supplierInvoiceNumber: string | null; billDate: string; currency: string | null };
   supplier: { id: string; supplierName: string };
   billsOfEntry: { id: string; number: string; date: string }[];
-  lines: { description: string; hsnCode: string | null; quantity: string; uom: string; assessableValue: string; customsDuty: string; gstRate: string }[];
+  lines: { description: string | null; hsnCode: string | null; quantity: string; uom: string; assessableValue: string; customsDuty: string; gstRate: string }[];
 };
 
 export type BillOfEntryLineInput = {
@@ -130,8 +130,11 @@ export function useBillOfEntryDraft(billId: string | null | undefined) {
 
 function useBoeMutation<I, O>(fn: (input: I) => Promise<O>) {
   const qc = useQueryClient();
-  // The books, GST returns and supplier bills all show bills of entry.
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
+  // The books, GST returns and supplier bills all show bills of entry: an import bill's page lists those recorded on it.
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: accountingKeys.all }), qc.invalidateQueries({ queryKey: ['supplier-bills'] })]),
+  });
 }
 
 export const useCreateBillOfEntry = () => useBoeMutation(async (input: CreateBillOfEntryInput) => apiData<BillOfEntryDetail>(await api.post('/accounting/bills-of-entry', input)));

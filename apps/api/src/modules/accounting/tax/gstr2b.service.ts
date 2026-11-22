@@ -88,7 +88,7 @@ export class Gstr2bService {
       select: { id: true, gstin: true, period: true, generatedOn: true, documentCount: true, fileNames: true, createdAt: true, updatedAt: true },
     });
     const linked = imports.length
-      ? await this.prisma.gstr2bDocument.groupBy({ by: ['importId'], where: { companyId, importId: { in: imports.map((i) => i.id) }, OR: [{ supplierBillId: { not: null } }, { supplierReturnId: { not: null } }] }, _count: { _all: true } })
+      ? await this.prisma.gstr2bDocument.groupBy({ by: ['importId'], where: { companyId, importId: { in: imports.map((i) => i.id) }, OR: [{ supplierBillId: { not: null } }, { supplierReturnId: { not: null } }, { billOfEntryId: { not: null } }] }, _count: { _all: true } })
       : [];
     const linkedBy = new Map(linked.map((l) => [l.importId, l._count._all]));
     return imports.map((i) => ({
@@ -142,11 +142,12 @@ export class Gstr2bService {
             throw new ConflictException({ code: 'GSTR2B_EXISTS', message: `The GSTR-2B for ${monthName(parsed.period)} (${parsed.gstin}) is already uploaded` });
           }
           // What people did, kept for the same documents in the new upload: links made by hand, unlinks, and an
-          // acceptance with the link it was given for, as long as the document still says the same.
-          const kept = new Map<string, { said: string; link: Partial<StoredDocument>; accepted: Partial<StoredDocument> | null }>();
+          // acceptance with the link it was given for, as long as the document still says the same; and that a document
+          // was matched (its month's credit was taken), even when its link is not carried.
+          const kept = new Map<string, { said: string; link: Partial<StoredDocument>; accepted: Partial<StoredDocument> | null; wasMatched: boolean; byHand: boolean }>();
           if (existing) {
             const old = await tx.gstr2bDocument.findMany({
-              where: { importId: existing.id, OR: [{ matchedBy: { in: ['MANUAL', UNLINKED] } }, { acceptedAt: { not: null } }] },
+              where: { importId: existing.id, OR: [{ matchedBy: { in: ['MANUAL', UNLINKED] } }, { acceptedAt: { not: null } }, { wasMatched: true }] },
               include: { supplierBill: { select: { status: true } }, supplierReturn: { select: { status: true } }, billOfEntry: { select: { status: true } } },
             });
             for (const d of old) {
@@ -162,6 +163,9 @@ export class Gstr2bService {
                 said: said({ ...d, taxable: d.taxableValue }),
                 link: byHand ? link : {},
                 accepted: d.acceptedAt && (byHand || live) ? { ...link, acceptedNote: d.acceptedNote, acceptedById: d.acceptedById, acceptedAt: d.acceptedAt } : null,
+                wasMatched: d.wasMatched,
+                // What people did (a link or unlink by hand, an acceptance), as the upload reports it.
+                byHand: byHand || d.acceptedAt !== null,
               });
             }
             await tx.gstr2bDocument.deleteMany({ where: { importId: existing.id } });
@@ -169,7 +173,8 @@ export class Gstr2bService {
           const carried = (d: (typeof parsed.documents)[number]): Partial<StoredDocument> => {
             const k = kept.get(keyOf(d.section, d.documentType, partyOf(d), d.numberKey, d.date));
             if (!k) return {};
-            return k.accepted && k.said === said(d) ? k.accepted : k.link;
+            const done = k.accepted && k.said === said(d) ? k.accepted : k.link;
+            return k.wasMatched ? { ...done, wasMatched: true } : done;
           };
           const header = {
             generatedOn: parsed.generatedOn ? new Date(`${parsed.generatedOn}T00:00:00.000Z`) : null,
@@ -214,12 +219,13 @@ export class Gstr2bService {
           for (let i = 0; i < rows.length; i += 1000) await tx.gstr2bDocument.createMany({ data: rows.slice(i, i + 1000) });
 
           const matched = await this.matchOpen(tx, companyId, importId, parsed.gstin, period, user.id);
+          const keptByHand = [...kept.values()].filter((k) => k.byHand).length;
           await this.audit.logTenant(
             user,
-            { action: existing ? AuditAction.UPDATE : AuditAction.CREATE, entityType: 'GSTR2B_IMPORT', entityId: importId, newValues: { gstin: parsed.gstin, period: parsed.period, documents: rows.length, matched, keptByHand: kept.size, files: header.fileNames } },
+            { action: existing ? AuditAction.UPDATE : AuditAction.CREATE, entityType: 'GSTR2B_IMPORT', entityId: importId, newValues: { gstin: parsed.gstin, period: parsed.period, documents: rows.length, matched, keptByHand, files: header.fileNames } },
             tx,
           );
-          return { id: importId, gstin: parsed.gstin, period: parsed.period, documents: rows.length, matched, keptByHand: kept.size, skipped: parsed.skipped, replaced: Boolean(existing) };
+          return { id: importId, gstin: parsed.gstin, period: parsed.period, documents: rows.length, matched, keptByHand, skipped: parsed.skipped, replaced: Boolean(existing) };
         },
         { timeout: 120_000, maxWait: 10_000 },
       );
@@ -462,6 +468,7 @@ export class Gstr2bService {
           matchedBy: 'MANUAL',
           matchedById: user.id,
           matchedAt: new Date(),
+          wasMatched: true,
           acceptedNote: null,
           acceptedById: null,
           acceptedAt: null,
@@ -483,7 +490,7 @@ export class Gstr2bService {
   async unlink(user: RequestUser, companyId: string, id: string, documentId: string) {
     const doc = await this.document(companyId, id, documentId);
     if (!linkOf(doc)) throw new BadRequestException('It is not linked to anything');
-    await this.prisma.gstr2bDocument.update({ where: { id: doc.id }, data: { supplierBillId: null, supplierReturnId: null, billOfEntryId: null, matchedBy: UNLINKED, matchedById: user.id, matchedAt: new Date(), ...NO_ACCEPTANCE } });
+    await this.prisma.gstr2bDocument.update({ where: { id: doc.id }, data: { supplierBillId: null, supplierReturnId: null, billOfEntryId: null, matchedBy: UNLINKED, matchedById: user.id, matchedAt: new Date(), wasMatched: false, ...NO_ACCEPTANCE } });
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'GSTR2B_DOCUMENT', entityId: doc.id, newValues: { unlinked: true, document: `${partyOf(doc)} ${doc.number}` } });
     return { id: doc.id };
   }
@@ -588,34 +595,46 @@ export class Gstr2bService {
             reverseCharge: true,
             portCode: true,
             documentDate: true,
-            supplierBill: { select: { status: true } },
-            supplierReturn: { select: { status: true } },
-            billOfEntry: { select: { status: true } },
+            originalNumber: true,
+            amended: true,
+            wasMatched: true,
+            import: { select: { period: true } },
           },
         })
       : [];
-    const originalRow = (d: StoredDocument) => {
+    type OriginalRow = (typeof originals)[number];
+    type Amends = Pick<StoredDocument, 'documentType' | 'supplierGstin' | 'originalNumber' | 'amended' | 'portCode' | 'numberKey' | 'documentDate'>;
+    // The latest earlier document (before the month given) an amendment amends: for a bill of entry, the one with its
+    // port, number and date; for an invoice or note, the original number's from the same supplier.
+    const originalAmong = (d: Amends, before?: Date): OriginalRow | undefined => {
+      const earlier = (x: OriginalRow) => !before || x.import.period < before;
       if (d.documentType === 'BILL_OF_ENTRY') {
         return d.amended
-          ? originals.find((x) => x.documentType === d.documentType && x.portCode === d.portCode && x.numberKey === d.numberKey && x.documentDate.getTime() === d.documentDate.getTime())
+          ? originals.find((x) => earlier(x) && x.documentType === d.documentType && x.portCode === d.portCode && x.numberKey === d.numberKey && x.documentDate.getTime() === d.documentDate.getTime())
           : undefined;
       }
-      return d.originalNumber ? originals.find((x) => x.supplierGstin === d.supplierGstin && x.documentType === d.documentType && x.numberKey === numberKey(d.originalNumber)) : undefined;
+      return d.originalNumber ? originals.find((x) => earlier(x) && x.supplierGstin === d.supplierGstin && x.documentType === d.documentType && x.numberKey === numberKey(d.originalNumber)) : undefined;
     };
+    const originalRow = (d: StoredDocument) => originalAmong(d);
     const originalOf = (d: StoredDocument): Tax | null => {
       const o = originalRow(d);
       return o ? { igst: o.igst, cgst: o.cgst, sgst: o.sgst, cess: o.cess } : null;
     };
-    // The original's credit was taken in its month only when it was matched to a live bill (or return), available and
-    // not under reverse charge: otherwise the amendment stands on its own.
+    // Whether an earlier document's credit was taken in its month (with credit available, not under reverse charge):
+    // it was matched there, even if its bill or bill of entry was voided since (a bill of entry is amended by voiding it
+    // and recording it again); or it is itself an amendment of one whose credit was, so its change was taken then. A
+    // second amendment of a bill of entry amends the first, which its book bill of entry is not matched to.
+    const takenIn = (o: OriginalRow, depth = 0): boolean => {
+      if (!o.itcAvailable || o.reverseCharge) return false;
+      if (o.wasMatched) return true;
+      if (depth >= AMENDMENT_MONTHS) return false;
+      const before = originalAmong(o, o.import.period);
+      return before ? takenIn(before, depth + 1) : false;
+    };
+    // The original's credit was taken: the amendment counts its change. Otherwise it stands on its own.
     const originalTaken = (d: StoredDocument): boolean => {
       const o = originalRow(d);
-      if (!o || !o.itcAvailable || o.reverseCharge) return false;
-      return (
-        (o.supplierBill !== null && isLiveBill(o.supplierBill.status)) ||
-        (o.supplierReturn !== null && LIVE_RETURN.includes(o.supplierReturn.status as (typeof LIVE_RETURN)[number])) ||
-        (o.billOfEntry !== null && o.billOfEntry.status === BillOfEntryStatus.POSTED)
-      );
+      return o ? takenIn(o) : false;
     };
 
     const items: ItcDocument[] = documents.map((d) => {
@@ -819,6 +838,7 @@ export class Gstr2bService {
           matchedBy: 'AUTO',
           matchedById: userId,
           matchedAt: now,
+          wasMatched: true,
           ...NO_ACCEPTANCE,
         },
       });

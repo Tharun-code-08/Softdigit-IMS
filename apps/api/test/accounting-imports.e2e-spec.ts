@@ -5,10 +5,10 @@ import { gstinCheckChar } from '../src/common/utils/gstin';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { accountBalance, activateBooks } from './helpers/accounting-books';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { authed, todayDateString, uniqueCode, unwrap } from './helpers/e2e-http';
+import { authed, grLineItem, todayDateString, uniqueCode, unwrap } from './helpers/e2e-http';
 import { seedWorkflowMasterData } from './helpers/workflow-fixture';
 
-type Bill = { id: string; billNumber: string; isImport: boolean; reverseCharge: boolean; totalIgst: string; totalValue: string };
+type Bill = { id: string; billNumber: string; isImport: boolean; reverseCharge: boolean; totalIgst: string; totalValue: string; tdsAmount: string; tdsSectionId: string | null };
 type Amounts = { taxable: string; igst: string; cgst: string; sgst: string; cess: string };
 type Gstr3b = { outward: { reverseCharge: Amounts }; itc: { importGoods: Amounts; importServices: Amounts; reverseCharge: Amounts; reversedRules: Amounts; available: Amounts }; inwardExempt: { interState: string; intraState: string } };
 type BillOfEntry = { id: string; number: string; portCode: string; supplierBillId: string | null; customsDuty: string; igst: string; totalAmount: string; status: string; vouchers: { sourceEvent: string }[] };
@@ -50,11 +50,16 @@ describe('Imports (e2e)', () => {
     const ctx = await seedWorkflowMasterData(app);
     const api = authed(app, ctx.token);
     const today = todayDateString();
+    // Before the books start: a bill in rupees with GST, made an import afterwards, as the slice 9.4 migration made every
+    // foreign-currency bill (some of which carried IGST then).
+    await asSystem(() => prisma.shop.update({ where: { id: ctx.shopId }, data: { taxId: gstin('29AAACW1234K1Z') } }));
+    const local = await asSystem(() => prisma.supplier.create({ data: { companyId: ctx.companyId, supplierCode: uniqueCode('SUP'), supplierName: `Mysore Mills ${uniqueCode('')}`, taxId: gstin('29AAFCM4321P1Z') } }));
+    const legacy = ok<Bill>(await api.post('/api/v1/supplier-bills').send({ supplierId: local.id, shopId: ctx.shopId, billDate: today, items: [{ description: 'Loom parts', hsnCode: '84485900', quantity: 10, unitCost: 1000, gstRate: 18 }] }));
+    await asSystem(() => prisma.supplierBillHeader.update({ where: { id: legacy.id }, data: { isImport: true } }));
     const { accounts } = await activateBooks(app, ctx);
     // A chart seeded from the India template has the customs accounts.
     expect(accounts.customs_duty).toBeDefined();
     expect(accounts.customs_duty_payable).toBeDefined();
-    await asSystem(() => prisma.shop.update({ where: { id: ctx.shopId }, data: { taxId: gstin('29AAACW1234K1Z') } }));
     const supplier = await asSystem(() =>
       prisma.supplier.create({ data: { companyId: ctx.companyId, supplierCode: uniqueCode('IMP'), supplierName: `Shenzhen Spindles ${uniqueCode('')}`, country: 'China' } }),
     );
@@ -78,7 +83,7 @@ describe('Imports (e2e)', () => {
       supplierBillId: goods.id,
       lines: [
         // Basic customs duty 10% and the 10% surcharge on it; IGST 5% on 2,77,500.
-        { description: 'Spindles', hsnCode: '84483310', assessableValue: 250000, customsDuty: 27500, gstRate: 5 },
+        { description: 'Spindles', hsnCode: '84483310', quantity: 100, assessableValue: 250000, customsDuty: 27500, gstRate: 5 },
         { description: 'Staff uniforms', hsnCode: '62052000', assessableValue: 1000, customsDuty: 200, gstRate: 12, itcEligible: false },
       ],
     };
@@ -87,6 +92,11 @@ describe('Imports (e2e)', () => {
     const boe = ok<BillOfEntry>(await api.post('/api/v1/accounting/bills-of-entry').send(boeBody));
     expect(boe).toMatchObject({ number: '4567890', portCode: 'INMAA1', supplierBillId: goods.id, customsDuty: '27700', igst: '14019', totalAmount: '41719', status: 'POSTED', vouchers: [{ sourceEvent: 'POST' }] });
     refused(await api.post('/api/v1/accounting/bills-of-entry').send(boeBody), 409, 'is already recorded');
+    // The same port and number with a mistyped date is the same bill of entry, not another.
+    const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    refused(await api.post('/api/v1/accounting/bills-of-entry').send({ ...boeBody, date: yesterday }), 409, `is already recorded, dated ${today}`);
+    // Customs is owed in a plain liability account, not a tax account.
+    refused(await api.post('/api/v1/accounting/bills-of-entry').send({ ...boeBody, number: '4567892', payableAccountId: accounts.output_igst }), 400, 'plain liability account');
     const listed = ok<{ id: string; number: string; supplierBill: { billNumber: string } | null }[]>(await api.get('/api/v1/accounting/bills-of-entry').query({ status: 'POSTED' }));
     expect(listed).toEqual([expect.objectContaining({ id: boe.id, number: '4567890', supplierBill: expect.objectContaining({ billNumber: goods.billNumber }) })]);
     // Dr Input IGST for the credit, Dr Customs Duty for the duty and the blocked IGST, Cr Customs Duty Payable for all of it.
@@ -94,9 +104,15 @@ describe('Imports (e2e)', () => {
     expect(await accountBalance(app, ctx.companyId, accounts.customs_duty)).toBe('27844.00');
     expect(await accountBalance(app, ctx.companyId, accounts.customs_duty_payable)).toBe('-41719.00');
 
-    // Services from abroad under reverse charge: an import of services.
-    const design = ok<Bill>(await bill({ reverseCharge: true, items: [{ description: 'Design services', accountId: accounts.legal_professional, quantity: 1, unitCost: 50000, gstRate: 18 }] }));
-    expect(design).toMatchObject({ isImport: true, reverseCharge: true, totalIgst: '9000' });
+    // Services from abroad under reverse charge, in rupees: an import of services. No TDS, though the supplier has a
+    // section: payments to suppliers abroad are under section 195, not covered yet.
+    const { sections } = ok<{ sections: { id: string; code: string }[] }>(await api.get('/api/v1/accounting/tds'));
+    const professionals = sections.find((x) => x.code === '194J(b)')!;
+    ok(await api.patch(`/api/v1/suppliers/${supplier.id}`).send({ tdsSectionId: professionals.id }));
+    const designItems = [{ description: 'Design services', accountId: accounts.legal_professional, quantity: 1, unitCost: 50000, gstRate: 18 }];
+    refused(await bill({ reverseCharge: true, tdsSectionId: professionals.id, items: designItems }), 400, 'TDS is not deducted on an import');
+    const design = ok<Bill>(await bill({ reverseCharge: true, items: designItems }));
+    expect(design).toMatchObject({ isImport: true, reverseCharge: true, totalIgst: '9000', tdsSectionId: null, tdsAmount: '0' });
     // A bill of entry is for goods.
     refused(await api.post('/api/v1/accounting/bills-of-entry').send({ ...boeBody, number: '4567891', supplierBillId: design.id }), 400, 'is an import of services');
 
@@ -108,13 +124,19 @@ describe('Imports (e2e)', () => {
     expect(g3.itc.reversedRules).toMatchObject({ igst: '144.00' });
     expect(g3.inwardExempt).toEqual({ interState: '0.00', intraState: '0.00' });
     const register = ok<{ rows: { documentType: string; number: string; reference: string | null; interState: boolean }[] }>(await api.get('/api/v1/accounting/gst-reports/purchase-register'));
-    // Imports are inter-state, the goods bill too though it carries no GST.
+    // Imports are inter-state. The goods bill, with no GST, is left to its bill of entry, which carries the goods.
     expect(register.rows).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ documentType: 'BILL_OF_ENTRY', number: '4567890', reference: 'INMAA1', interState: true }),
-        expect.objectContaining({ documentType: 'BILL', number: goods.billNumber, interState: true }),
+        expect.objectContaining({ documentType: 'BILL', number: design.billNumber, interState: true }),
       ]),
     );
+    expect(register.rows.map((r) => r.number)).not.toContain(goods.billNumber);
+    // So the 100 spindles count once in the inward HSN summary: at 5%, on the bill of entry.
+    const hsn = ok<{ rows: { hsn: string; rate: string; quantity: string }[] }>(await api.get('/api/v1/accounting/gst-reports/hsn-summary').query({ side: 'inward' }));
+    expect(hsn.rows.filter((r) => r.hsn === '84483310').map((r) => [r.rate, r.quantity])).toEqual([['5', '100']]);
+    // A bill with GST keeps its lines, import or not: its credit was taken from the bill.
+    expect(hsn.rows.filter((r) => r.hsn === '84485900').map((r) => [r.rate, r.quantity])).toEqual([['18', '10']]);
 
     // Voided: the voucher is reversed and the credit leaves GSTR-3B.
     refused(await api.post(`/api/v1/accounting/bills-of-entry/${boe.id}/void`).send({ reason: ' ' }), 400, 'Say why the bill of entry is voided');
@@ -125,6 +147,10 @@ describe('Imports (e2e)', () => {
     expect(after.itc.importGoods).toMatchObject({ igst: '0.00' });
     // A void one does not stop the same bill of entry being recorded again.
     ok<BillOfEntry>(await api.post('/api/v1/accounting/bills-of-entry').send({ ...boeBody, portCode: 'INMAA1' }));
+
+    // A bill carrying GST takes its credit itself (a foreign-currency bill could, before slice 9.4, and became an import):
+    // a bill of entry on it would take the credit again.
+    refused(await api.post('/api/v1/accounting/bills-of-entry').send({ ...boeBody, number: '4567893', supplierBillId: legacy.id }), 400, 'carries GST of 1800.00');
   });
 
   /**
@@ -200,6 +226,8 @@ describe('Imports (e2e)', () => {
     expect(ok<{ id: string }[]>(await api.get(`${base}/candidates`).query({ documentId: row(r, '04567890').id })).map((c) => c.id)).toEqual([chennai.id]);
     expect(ok<{ status: string }>(await api.post(`${base}/documents/${row(r, '04567890').id}/link`).send({ billOfEntryId: chennai.id })).status).toBe('MATCHED');
     expect(row(await read(), '04567890')).toMatchObject({ status: 'MATCHED', matchedBy: 'MANUAL' });
+    // The list counts matched bills of entry as linked: 3 of the 4 documents.
+    expect(ok<{ id: string; documentCount: number; linkedCount: number }[]>(await api.get('/api/v1/accounting/gstr2b')).find((i) => i.id === uploaded.id)).toMatchObject({ documentCount: 4, linkedCount: 3 });
 
     // GSTR-3B for the month: 4(A)(1) as the 2B shows it, 13,875 + 19,944 + 3,600 + 1,800; Mumbai's blocked 144 in
     // 4(B)(1); the 3,600 the books lack in 4(B)(2); Delhi held back.
@@ -227,5 +255,90 @@ describe('Imports (e2e)', () => {
     ok(await api.post(`/api/v1/accounting/bills-of-entry/${mumbai.id}/void`).send({ reason: 'Recorded twice' }));
     expect(row(await read(), '5550001')).toMatchObject({ status: 'MISSING_IN_BOOKS', note: 'It was matched to bill of entry 5550001, which has since been voided' });
     expect(ok<{ droppedVoided: number }>(await api.post(`${base}/rematch`)).droppedVoided).toBe(1);
+  });
+
+  /** Review of 9.4: a bill of entry drafted from a goods-receipt import bill, from a supplier whose tax id is not a GSTIN. */
+  it('drafts a bill of entry from a goods-receipt import bill, from a supplier whose tax id is not a GSTIN', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const today = todayDateString();
+    await activateBooks(app, ctx);
+    await asSystem(() => prisma.shop.update({ where: { id: ctx.shopId }, data: { taxId: gstin('29AAACW1234K1Z') } }));
+    // A Singapore supplier: its UEN starts with digits but is no Indian GSTIN.
+    const supplier = await asSystem(() =>
+      prisma.supplier.create({ data: { companyId: ctx.companyId, supplierCode: uniqueCode('IMP'), supplierName: `Lion City Looms ${uniqueCode('')}`, taxId: '201912345K', country: 'Singapore' } }),
+    );
+    const product = ok<{ id: string }>(
+      await api.post('/api/v1/products').send({ productCode: uniqueCode('P'), description: 'Ring spindles', uom: 'NOS', category: 'e2e', hsnCode: '84483310', purchasePrice: 2520, sellingPrice: 4000, gstRate: 18, plants: [{ shopId: ctx.shopId, openingStock: 0, minStockLevel: 0 }] }),
+    );
+    const gr = ok<{ id: string; items: { id: string }[] }>(
+      await api.post('/api/v1/goods-receipts').send({ grDate: today, shopId: ctx.shopId, supplierName: supplier.supplierName, items: [grLineItem({ productId: product.id, storageLocationId: ctx.storageLocationId, quantity: 100, purchaseRate: 2520 })] }),
+    );
+    ok(await api.post(`/api/v1/goods-receipts/${gr.id}/post`));
+    // Billed in dollars: an import, and its goods carry no GST though the product has an 18% rate.
+    const bill = ok<Bill>(await api.post(`/api/v1/supplier-bills/from-gr/${gr.id}`).send({ supplierId: supplier.id, billDate: today, currency: 'USD', exchangeRate: 84 }));
+    expect(bill).toMatchObject({ isImport: true, totalIgst: '0' });
+    // A receipt bill's lines keep no description of their own: the draft takes the product's.
+    const draft = ok<{ lines: { description: string; hsnCode: string | null; quantity: string }[] }>(await api.get(`/api/v1/accounting/bills-of-entry/from-bill/${bill.id}`));
+    expect(draft.lines).toEqual([expect.objectContaining({ description: 'Ring spindles', hsnCode: '84483310', quantity: '100' })]);
+  });
+
+  /**
+   * Review of 9.4b: an amendment in a later 2B counts only its change from an original whose credit was taken, even
+   * after the bill of entry it was matched to was voided and recorded again (how a customs amendment is applied: bills
+   * of entry cannot be edited); and a second amendment counts its change from the first.
+   */
+  it("takes only an amendment's change after the bill of entry is recorded again, and after a second amendment", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const today = todayDateString();
+    const [y, m, d] = today.split('-');
+    const portalDate = `${d}-${m}-${y}`;
+    await activateBooks(app, ctx);
+    const ownGstin = gstin('29AAACW1234K1Z');
+    await asSystem(() => prisma.shop.update({ where: { id: ctx.shopId }, data: { taxId: ownGstin } }));
+    const month = (back: number) => {
+      const first = new Date(Date.UTC(Number(y), Number(m) - 1 - back, 1));
+      const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0));
+      return { rtnprd: `${String(first.getUTCMonth() + 1).padStart(2, '0')}${first.getUTCFullYear()}`, from: first.toISOString().slice(0, 10), to: last.toISOString().slice(0, 10) };
+    };
+    const record = async (number: string, portCode: string, assessableValue: number, customsDuty: number) =>
+      ok<BillOfEntry>(await api.post('/api/v1/accounting/bills-of-entry').send({ shopId: ctx.shopId, number, date: today, portCode, lines: [{ description: 'Machine parts', hsnCode: '84483310', assessableValue, customsDuty, gstRate: 5 }] }));
+    const boe = (portcode: string, boenum: string, txval: number, igst: number, isamd = 'N') => ({ refdt: portalDate, portcode, boenum, boedt: portalDate, isamd, txval, igst, cess: 0 });
+    const upload = async (back: number, impg: object[], replace = false) => {
+      const file = Buffer.from(JSON.stringify({ data: { gstin: ownGstin, rtnprd: month(back).rtnprd, gendt: portalDate, docdata: { impg } } }));
+      const req = api.post('/api/v1/accounting/gstr2b');
+      return ok<{ matched: number }>(await (replace ? req.field('replace', 'true') : req).attach('files', file, 'gstr2b.json'));
+    };
+    const gstr3b = async (back: number) =>
+      ok<{ itcSource: string; itc: { importGoods: Amounts }; itcReversedBreakdown: { amendmentsDown: Amounts; notInBooks: Amounts } }>(
+        await api.get('/api/v1/accounting/gst-reports/gstr3b').query({ from: month(back).from, to: month(back).to }),
+      );
+
+    // IGST 5%: 13,875 at Chennai (on 2,77,500), 19,800 at Mumbai (on 3,96,000).
+    const chennai = await record('4567890', 'INMAA1', 250000, 27500);
+    await record('5550001', 'INBOM1', 360000, 36000);
+    // Two months back, both are in the 2B and matched.
+    const original = [boe('INMAA1', '4567890', 277500, 13875), boe('INBOM1', '5550001', 396000, 19800)];
+    expect((await upload(2, original)).matched).toBe(2);
+    // Customs amend the Chennai one. It is voided, and that month's 2B uploaded again before the new one is recorded, so
+    // its document is left with no bill of entry; then it is recorded again with the new duty (IGST 15,000).
+    ok(await api.post(`/api/v1/accounting/bills-of-entry/${chennai.id}/void`).send({ reason: 'Amended by customs' }));
+    expect((await upload(2, original, true)).matched).toBe(1);
+    await record('4567890', 'INMAA1', 250000, 50000);
+    // Last month both are amended. Chennai's new bill of entry matches its amendment; Mumbai's is matched two months back.
+    expect((await upload(1, [boe('INMAA1', '4567890', 300000, 15000, 'Y'), boe('INBOM1', '5550001', 432000, 21600, 'Y')])).matched).toBe(1);
+    // Last month's 4(A)(1) is only the changes, 15,000 - 13,875 and 21,600 - 19,800: the originals' credit was taken.
+    const last = await gstr3b(1);
+    expect(last.itcSource).toBe('GSTR2B');
+    expect(last.itc.importGoods).toMatchObject({ igst: '2925.00' });
+    // This month Mumbai is amended again, down to 18,000: the drop from last month's amendment is reversed, and nothing
+    // is added.
+    await upload(0, [boe('INBOM1', '5550001', 360000, 18000, 'Y')]);
+    const now = await gstr3b(0);
+    expect(now.itc.importGoods).toMatchObject({ igst: '0.00' });
+    expect(now.itcReversedBreakdown).toMatchObject({ amendmentsDown: { igst: '3600.00' }, notInBooks: { igst: '0.00' } });
   });
 });

@@ -402,6 +402,26 @@ describe('imports (slice 9.4)', () => {
     expect(supplierAbroad({ taxId: null, country: 'IN' })).toBe(false);
     expect(supplierAbroad({ taxId: null, country: null })).toBe(false);
     expect(supplierAbroad({ taxId: '29AAAAA0000A1Z5', country: 'Singapore' })).toBe(false);
+    // A foreign tax id that starts with digits is not a GSTIN.
+    expect(supplierAbroad({ taxId: '201912345K', country: 'Singapore' })).toBe(true);
+    expect(supplierIsRegistered('201912345K')).toBe(false);
+    expect(supplierIsRegistered('12-3456789')).toBe(false);
+    expect(supplierIsRegistered('29aaaaa0000a1z')).toBe(true);
+  });
+
+  it("charges imported goods no GST unless a rate is given, whatever the supplier's tax id says", async () => {
+    const hsn = [{ code: '8448', itemTaxTemplate: { name: 'GST 18%', gstRate: D(18), cessRate: D(0), cessPerUnit: D(0) } }];
+    // A supplier whose tax id reads as a GSTIN, so its HSN code's rate would apply to an Indian bill.
+    const tx = () => fakeTx('29AAAAA0000A1Z5', '29BBBBB1111B1Z5', hsn);
+    const line = { description: 'Spindles', accountId: 'rent', hsnCode: '8448', quantity: 10, unitCost: 100 };
+    const goods = await buildBillLines(tx(), { shopId: 's', supplierId: 'v', items: [line], requireAccounts: true, imported: true });
+    expect(goods.rows.map((r) => [r.gstRate.toString(), r.igstAmount.toFixed(2)])).toEqual([['0', '0.00']]);
+    expect(() => assertNoGstOnImportedGoods(goods.rows, { isImport: true, reverseCharge: false })).not.toThrow();
+    // Under reverse charge (an import of services) the rate applies, as it does to a bill that is not an import.
+    const services = await buildBillLines(tx(), { shopId: 's', supplierId: 'v', items: [line], requireAccounts: true, imported: true, reverseCharge: true });
+    expect(services.rows[0].igstAmount.toFixed(2)).toBe('180.00');
+    const domestic = await buildBillLines(tx(), { shopId: 's', supplierId: 'v', items: [line], requireAccounts: true });
+    expect(domestic.rows[0].gstRate.toString()).toBe('18');
   });
 
   it('makes a bill an import as asked, else when it is in a foreign currency or from a supplier abroad', () => {

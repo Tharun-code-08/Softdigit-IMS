@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { GlAccountType, GlPartyType, GlRootType, GstSupplyType, Prisma } from '@prisma/client';
 import { GST_COMPONENTS, type GstComponent } from '../../common/utils/gst-engine';
-import { gstStateCodeFromTaxId } from '../../common/utils/gst-supply-type';
+import { looksLikeGstin } from '../../common/utils/gstin';
 import { roundMoney } from '../../common/utils/money';
 import { partyGstStateCode, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
@@ -73,9 +73,12 @@ export function billTotals(rows: Pick<BillLineRow, 'taxableValue' | 'cgstAmount'
   };
 }
 
-/** A supplier is GST-registered when its tax id is a GSTIN (it starts with a state code). */
+/**
+ * A supplier is GST-registered when its tax id reads as a GSTIN: a state code and a PAN. A foreign tax id starting with
+ * digits (a UEN, an EIN) is not one.
+ */
 export function supplierIsRegistered(taxId: string | null | undefined): boolean {
-  return gstStateCodeFromTaxId(taxId) !== null;
+  return looksLikeGstin(taxId);
 }
 
 /** How India may be written as a supplier's country (any case, dots dropped). */
@@ -118,7 +121,7 @@ export function assertNoGstOnImportedGoods(
  * A bill line's GST rate and cess. A rate given on the line always applies (with the line's own cess).
  * Otherwise the line takes its item's rate (its HSN code's, else the product's own) when the supplier is
  * GST-registered or the bill is under reverse charge. A supplier without a GSTIN cannot charge GST, so
- * its lines carry none unless one is given.
+ * its lines carry none unless one is given; nor do imported goods (slice 9.4: their IGST is paid at customs).
  */
 export function billLineTax(
   hsnRates: HsnRates,
@@ -130,10 +133,12 @@ export function billLineTax(
     productRate?: Prisma.Decimal.Value | null;
     supplierRegistered: boolean;
     reverseCharge: boolean;
+    /** An import of goods (not under reverse charge): no GST unless given, whatever the supplier's tax id says. */
+    imported?: boolean;
   },
 ): ItemTax {
   const given = input.lineRate !== undefined && input.lineRate !== null;
-  if (!given && !input.supplierRegistered && !input.reverseCharge) {
+  if (!given && (!input.supplierRegistered || input.imported) && !input.reverseCharge) {
     return { gstRate: ZERO, cessRate: ZERO, cessPerUnit: ZERO, source: 'NONE', hsnCode: input.hsnCode?.trim() || null, rateName: null };
   }
   return itemTaxFor(hsnRates, {
@@ -233,7 +238,7 @@ export async function buildBillLines(
       throw new BadRequestException(`${at}: give the GST rate with the cess`);
     }
     const hsnCode = item.hsnCode?.trim() || null;
-    const tax = billLineTax(hsnRates, { lineRate: item.gstRate, lineCessRate: item.cessRate, lineCessPerUnit: item.cessPerUnit, hsnCode, supplierRegistered, reverseCharge });
+    const tax = billLineTax(hsnRates, { lineRate: item.gstRate, lineCessRate: item.cessRate, lineCessPerUnit: item.cessPerUnit, hsnCode, supplierRegistered, reverseCharge, imported: args.imported });
     const gst = forLine(at, () => productGstRateToLinePercents(Number(tax.gstRate), supplyType));
     const computed = forLine(at, () =>
       computeSalesOrderLineTotals(
@@ -373,6 +378,7 @@ export async function buildReceiptBillLines(
       productRate: item.product?.gstRate,
       supplierRegistered,
       reverseCharge,
+      imported: args.imported,
     });
     const amounts = taxOnValue(at, taxable, item.quantity, tax, supplyType);
     return {
