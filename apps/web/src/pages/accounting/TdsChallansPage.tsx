@@ -13,6 +13,9 @@ import { useTdsOverview } from '@/hooks/accounting/use-tds';
 import {
   assessmentYearOf,
   fiscalYearOf,
+  fiscalYearOfAssessmentYear,
+  isAssessmentYear,
+  QUARTER_LABEL,
   useAllocateTdsChallan,
   useCreateTdsChallan,
   useDeallocateTdsChallan,
@@ -97,9 +100,11 @@ function ChallanForm({ onDone, onCancel }: { onDone: (id: string) => void; onCan
   const { data: accounts = [] } = useGlAccounts();
   const { data: setup } = useTdsOverview({ quiet: true });
   const create = useCreateTdsChallan();
-  const [head, setHead] = useState({ shopId: user?.shopId ?? '', sectionId: '', minorHead: '200', assessmentYear: '', bsrCode: '', challanSerial: '', depositDate: today(), tds: '', surcharge: '', cess: '', interest: '', fee: '', other: '', bankAccountId: '', expenseAccountId: '', remarks: '' });
+  const [head, setHead] = useState({ shopId: user?.shopId ?? '', sectionId: '', minorHead: '200', assessmentYear: '', bsrCode: '', challanSerial: '', depositDate: today(), tds: '', surcharge: '', cess: '', interest: '', fee: '', other: '', bankAccountId: '', expenseAccountId: '', remarks: '', quarter: '' });
   const [chosen, setChosen] = useState<Set<string>>(new Set());
-  const unpaid = useUnpaidTdsDeductions(head.sectionId || null, head.depositDate || undefined);
+  const assessmentYear = head.assessmentYear || (head.depositDate ? defaultAssessmentYear(head.depositDate) : '');
+  // A challan pays one financial year's TDS (its assessment year's): only that year's deductions are offered.
+  const unpaid = useUnpaidTdsDeductions(head.sectionId || null, head.depositDate || undefined, isAssessmentYear(assessmentYear) ? assessmentYear : undefined);
   const set = (patch: Partial<typeof head>) => setHead((h) => ({ ...h, ...patch }));
 
   const banks = useMemo(() => accounts.filter(bankAccount), [accounts]);
@@ -113,8 +118,10 @@ function ChallanForm({ onDone, onCancel }: { onDone: (id: string) => void; onCan
   // The TDS defaults to the deductions ticked, until it is given.
   const tds = head.tds === '' ? pickedTds : n(head.tds);
   const charges = n(head.interest) + n(head.fee) + n(head.other);
-  const total = tds + n(head.surcharge) + n(head.cess) + charges;
-  const assessmentYear = head.assessmentYear || (head.depositDate ? defaultAssessmentYear(head.depositDate) : '');
+  const tax = tds + n(head.surcharge) + n(head.cess);
+  const total = tax + charges;
+  // Interest or a late fee alone: no deduction places it in a quarter's return, so it says which.
+  const chargesOnly = !(tax > 0) && charges > 0;
   const toggle = (id: string) =>
     setChosen((cur) => {
       const next = new Set(cur);
@@ -133,15 +140,19 @@ function ChallanForm({ onDone, onCancel }: { onDone: (id: string) => void; onCan
           ? 'Give the challan serial number (5 digits)'
           : !head.depositDate
             ? 'Give the date it was paid'
-            : !(tds + n(head.surcharge) + n(head.cess) > 0)
-              ? 'Give the TDS it paid, or tick the deductions it paid'
-              : pickedTds > tds + n(head.surcharge) + n(head.cess) + 0.001
-                ? `The deductions ticked come to ${formatAmount(pickedTds)}, more than the TDS on the challan`
-                : usesAccounts && !head.bankAccountId
-                  ? 'Choose the bank or cash account it was paid from'
-                  : usesAccounts && charges > 0 && !expenseId
-                    ? 'Choose the account interest, fee and other are charged to'
-                    : null;
+            : !isAssessmentYear(assessmentYear)
+              ? 'Give the assessment year, e.g. 2027-28'
+              : !(total > 0)
+                ? 'Give what it paid: the TDS (or tick the deductions it paid), interest or a fee'
+                : pickedTds > tax + 0.001
+                  ? `The deductions ticked come to ${formatAmount(pickedTds)}, more than the TDS on the challan`
+                  : chargesOnly && !head.quarter
+                    ? 'Choose the quarter whose return the interest or fee is for'
+                    : usesAccounts && !head.bankAccountId
+                      ? 'Choose the bank or cash account it was paid from'
+                      : usesAccounts && charges > 0 && !expenseId
+                        ? 'Choose the account interest, fee and other are charged to'
+                        : null;
 
   const save = () =>
     create.mutate(
@@ -161,6 +172,7 @@ function ChallanForm({ onDone, onCancel }: { onDone: (id: string) => void; onCan
         ...(n(head.other) ? { other: n(head.other) } : {}),
         ...(usesAccounts ? { bankAccountId: head.bankAccountId, ...(charges > 0 ? { expenseAccountId: expenseId } : {}) } : {}),
         ...(head.remarks.trim() ? { remarks: head.remarks.trim() } : {}),
+        ...(chargesOnly ? { quarter: Number(head.quarter) } : {}),
         supplierBillIds: picked.filter((d) => d.documentType === 'BILL').map((d) => d.documentId),
         paymentEntryIds: picked.filter((d) => d.documentType === 'ADVANCE').map((d) => d.documentId),
       },
@@ -234,7 +246,16 @@ function ChallanForm({ onDone, onCancel }: { onDone: (id: string) => void; onCan
         </div>
         <div className="space-y-1">
           <Label htmlFor="challan-ay">Assessment year</Label>
-          <Input id="challan-ay" placeholder="2027-28" maxLength={7} value={assessmentYear} onChange={(e) => set({ assessmentYear: e.target.value })} />
+          <Input
+            id="challan-ay"
+            placeholder="2027-28"
+            maxLength={7}
+            value={assessmentYear}
+            onChange={(e) => {
+              set({ assessmentYear: e.target.value });
+              setChosen(new Set());
+            }}
+          />
         </div>
         <div className="space-y-1">
           <Label htmlFor="challan-minor-head">Minor head</Label>
@@ -289,6 +310,21 @@ function ChallanForm({ onDone, onCancel }: { onDone: (id: string) => void; onCan
           </select>
         </div>
       ) : null}
+      {chargesOnly ? (
+        <div className="space-y-1 sm:w-80">
+          <Label htmlFor="challan-quarter">For the return of</Label>
+          <select id="challan-quarter" className={selectClass} value={head.quarter} onChange={(e) => set({ quarter: e.target.value })}>
+            <option value="">Choose…</option>
+            {[1, 2, 3, 4].map((q) => (
+              <option key={q} value={String(q)}>
+                {QUARTER_LABEL[q]}
+                {isAssessmentYear(assessmentYear) ? ` ${fiscalYearOfAssessmentYear(assessmentYear)}` : ''}
+              </option>
+            ))}
+          </select>
+          <p className="text-xs text-muted-foreground">It pays no TDS, so no deduction places it: say which quarter&apos;s Form 26Q it goes in.</p>
+        </div>
+      ) : null}
       <div className="space-y-1">
         <Label htmlFor="challan-remarks">Remarks</Label>
         <Input id="challan-remarks" value={head.remarks} onChange={(e) => set({ remarks: e.target.value })} />
@@ -321,7 +357,7 @@ function ChallanSheet({ id, canAct, onClose }: { id: string | null; canAct: bool
   const [reason, setReason] = useState('');
   const [adding, setAdding] = useState(false);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
-  const unpaid = useUnpaidTdsDeductions(adding && challan ? challan.sectionId : null, challan?.depositDate);
+  const unpaid = useUnpaidTdsDeductions(adding && challan ? challan.sectionId : null, challan?.depositDate, challan?.assessmentYear);
   const toggle = (docId: string) =>
     setChosen((cur) => {
       const next = new Set(cur);
@@ -346,6 +382,11 @@ function ChallanSheet({ id, canAct, onClose }: { id: string | null; canAct: bool
               <span>{challan.section.name}</span>
             </div>
             {!posted && challan.voidReason ? <p className="rounded-md bg-destructive/10 p-2 text-destructive">Voided: {challan.voidReason}</p> : null}
+            {challan.quarter ? (
+              <p className="text-muted-foreground">
+                For the return of {QUARTER_LABEL[challan.quarter]} {fiscalYearOfAssessmentYear(challan.assessmentYear)}
+              </p>
+            ) : null}
             <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {(
                 [

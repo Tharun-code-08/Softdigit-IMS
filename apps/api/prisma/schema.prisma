@@ -9151,6 +9151,9 @@ model TdsChallan {
   bankAccountId    String?          @map("bank_account_id") @db.Uuid
   payableAccountId String?          @map("payable_account_id") @db.Uuid
   expenseAccountId String?          @map("expense_account_id") @db.Uuid
+  /// The quarter (1 to 4) of its assessment year's financial year whose Form 26Q it is for, while it is matched to no
+  /// deduction: given when it pays no TDS (interest or a late fee alone).
+  quarter          Int?             @db.SmallInt
   status           TdsChallanStatus @default(POSTED)
   voidReason       String?          @map("void_reason")
   voidedAt         DateTime?        @map("voided_at") @db.Timestamptz(6)

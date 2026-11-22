@@ -30,6 +30,12 @@ export class CreateTdsChallanDto {
   @ApiPropertyOptional({ description: 'The bank or cash account it was paid from (needed once the books are active)' }) @IsOptional() @IsUUID() bankAccountId?: string;
   @ApiPropertyOptional({ description: 'Where interest, fee and other are charged (default Interest and Fees on Taxes)' }) @IsOptional() @IsUUID() expenseAccountId?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) remarks?: string;
+  @ApiPropertyOptional({ minimum: 1, maximum: 4, description: "The quarter of its assessment year's financial year whose return it is for: needed when it pays no TDS (interest or a late fee alone)" })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(4)
+  quarter?: number;
   @ApiPropertyOptional({ type: [String], description: "Bills whose TDS it paid" }) @IsOptional() @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) supplierBillIds?: string[];
   @ApiPropertyOptional({ type: [String], description: "Advances whose TDS it paid" }) @IsOptional() @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) paymentEntryIds?: string[];
 }
@@ -54,6 +60,10 @@ export class TdsChallanListQueryDto {
 export class UnpaidDeductionsQueryDto {
   @ApiProperty() @IsUUID() sectionId!: string;
   @ApiPropertyOptional({ description: 'Deducted up to this day (the challan date)' }) @IsOptional() @IsDateString() to?: string;
+  @ApiPropertyOptional({ example: '2027-28', description: "Deducted in this assessment year's financial year (the challan's)" })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}$/, { message: 'The assessment year is written 2027-28' })
+  assessmentYear?: string;
 }
 
 export class Form26qQueryDto {
@@ -71,6 +81,10 @@ export class Form16aDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(300) remarks?: string;
 }
 
+/**
+ * TDS challans, Form 26Q and Form 16A. They are the company's (TDS is paid and filed under its TAN), so reading and
+ * matching cover every shop; recording and voiding a challan check the user's shops, as they post to that shop's books.
+ */
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
@@ -82,7 +96,7 @@ export class TdsChallansController {
   @Get('challans')
   @ApiOperation({ summary: 'TDS challans, newest first, with how much of each is matched to deductions' })
   list(@CurrentUser() user: RequestUser, @Query() query: TdsChallanListQueryDto) {
-    return this.challans.list(user, requireCompanyId(user), query);
+    return this.challans.list(requireCompanyId(user), query);
   }
 
   @RequirePermission('accounting:read')
@@ -95,7 +109,7 @@ export class TdsChallansController {
   @RequirePermission('accounting:read')
   @Get('challans/:id')
   get(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
-    return this.challans.get(user, requireCompanyId(user), id);
+    return this.challans.get(requireCompanyId(user), id);
   }
 
   @RequirePermission('accounting:tax')

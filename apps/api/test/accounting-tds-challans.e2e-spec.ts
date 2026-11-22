@@ -1,12 +1,15 @@
 import type { INestApplication } from '@nestjs/common';
+import { RoleName } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
 import type { Response } from 'supertest';
+import { rolePermissionsKey } from '../src/common/auth/role-permissions';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { gstinCheckChar } from '../src/common/utils/gstin';
-import { fiscalYearOf, quarterOf } from '../src/modules/accounting/tax/tds-challans';
+import { assessmentYearOf, fiscalYearOf, fiscalYearOfAssessmentYear, quarterOf } from '../src/modules/accounting/tax/tds-challans';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { accountBalance, activateBooks } from './helpers/accounting-books';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { authed, todayDateString, uniqueCode, unwrap } from './helpers/e2e-http';
+import { authed, login, todayDateString, uniqueCode, unwrap } from './helpers/e2e-http';
 import { seedWorkflowMasterData } from './helpers/workflow-fixture';
 
 type Bill = { id: string; billNumber: string; tdsAmount: string; tdsSectionId: string | null };
@@ -68,24 +71,30 @@ describe('TDS challans and Form 26Q (e2e)', () => {
     const api = authed(app, ctx.token);
     const today = todayDateString();
     const [y, m] = today.split('-').map(Number);
-    // The 10th of the month before last: TDS deducted then was due on the 7th of last month, so a challan today is late.
+    // The 10th and 15th of the month before last: TDS deducted then was due on the 7th of last month (30 April for March),
+    // so a challan today is late. Both in one financial year, as a challan pays one year's TDS, whatever the month.
     const early = new Date(Date.UTC(y, m - 3, 10)).toISOString().slice(0, 10);
+    const alsoEarly = new Date(Date.UTC(y, m - 3, 15)).toISOString().slice(0, 10);
     const sections = { contractors: '', professionals: '' };
     const contractor = { id: '' };
     let late: Bill = { id: '', billNumber: '', tdsAmount: '', tdsSectionId: null };
+    let current: Bill = { id: '', billNumber: '', tdsAmount: '', tdsSectionId: null };
     const bill = async (supplierId: string, billDate: string, unitCost: number, accountId?: string) =>
       ok<Bill>(await api.post('/api/v1/supplier-bills').send({ supplierId, shopId: ctx.shopId, billDate, supplierInvoiceNumber: uniqueCode('INV'), items: [{ description: 'Works contract', ...(accountId ? { accountId } : {}), quantity: 10, unitCost }] }));
 
     const { accounts } = await activateBooks(app, ctx, {
-      beforeActivate: async () => {
+      beforeActivate: async (chart) => {
         const { sections: list } = ok<{ sections: { id: string; code: string }[] }>(await api.get('/api/v1/accounting/tds'));
         sections.contractors = list.find((s) => s.code === '194C')!.id;
         sections.professionals = list.find((s) => s.code === '194J(b)')!.id;
-        // A contractor company (its PAN from its GSTIN: 2% under 194C), billed before the books start.
+        // A contractor company (its PAN from its GSTIN: 2% under 194C), billed twice before the books start: the
+        // second takes the year past 1,00,000, so 2% of 1,45,000 less the 2,100 deducted.
         await asSystem(() => prisma.supplier.update({ where: { id: ctx.supplierId }, data: { taxId: gstin('29AABCT1332L1Z'), tdsSectionId: sections.contractors } }));
         contractor.id = ctx.supplierId;
         late = await bill(contractor.id, early, 10500);
         expect(late.tdsAmount).toBe('2100');
+        current = await bill(contractor.id, alsoEarly, 4000, chart.misc_expenses);
+        expect(current.tdsAmount).toBe('800');
       },
     });
     const bank = await asSystem(() => prisma.glAccount.findFirst({ where: { companyId: ctx.companyId, code: '1121' }, select: { id: true } }));
@@ -95,10 +104,7 @@ describe('TDS challans and Form 26Q (e2e)', () => {
     ok(await api.patch('/api/v1/accounting/settings').send({ tan: 'blra12345b' }));
     expect(ok<{ tan: string | null }>(await api.get('/api/v1/accounting/status')).tan).toBe('BLRA12345B');
 
-    // Today: another contractor bill (the year so far is past 1,00,000: 2% of 1,45,000 less the 2,100 deducted), and a
-    // professional's fees under 194J(b) (10%).
-    const current = await bill(contractor.id, today, 4000, accounts.misc_expenses);
-    expect(current.tdsAmount).toBe('800');
+    // Today: a professional's fees under 194J(b) (10%).
     const consultant = await asSystem(() => prisma.supplier.create({ data: { companyId: ctx.companyId, supplierCode: uniqueCode('SUP'), supplierName: `Ravi Consulting ${uniqueCode('')}`, taxId: gstin('29AAFCR5432K1Z'), tdsSectionId: sections.professionals } }));
     const fees = await bill(consultant.id, today, 6000, accounts.legal_professional);
     expect(fees.tdsAmount).toBe('6000');
@@ -117,17 +123,17 @@ describe('TDS challans and Form 26Q (e2e)', () => {
     refused(await api.post('/api/v1/accounting/tds/challans').send({ ...challan, supplierBillIds: [fees.id] }), 400, "has no TDS under this challan's section");
     refused(await api.post('/api/v1/accounting/tds/challans').send({ ...challan, tds: 2000, supplierBillIds: [late.id, current.id] }), 400, 'more than the 2000.00 of TDS the challan paid');
 
-    // Paid today: both deductions. The late one carries interest of 1.5% a month for three months: 95.
+    // Paid today: both deductions, late, with interest of 1.5% a month for three months on each: 95 (94.50) and 36.
     const paid = ok<Challan>(await api.post('/api/v1/accounting/tds/challans').send({ ...challan, supplierBillIds: [late.id, current.id] }));
-    expect(paid).toMatchObject({ status: 'POSTED', total: '2900', allocated: '2900.00', unallocated: '0.00', interestDue: '95.00', vouchers: [{ sourceEvent: 'POST' }] });
+    expect(paid).toMatchObject({ status: 'POSTED', total: '2900', allocated: '2900.00', unallocated: '0.00', interestDue: '131.00', vouchers: [{ sourceEvent: 'POST' }] });
     expect(paid.allocations.map((a) => [a.documentId, a.tds, a.late])).toEqual([
       [late.id, '2100.00', true],
-      [current.id, '800.00', false],
+      [current.id, '800.00', true],
     ]);
-    // Dr TDS Payable, Cr the bank. TDS Payable held today's deductions (800 and the professional's 6,000; the late bill
-    // was before the books started): 6,800 credit, less the 2,900 paid.
+    // Dr TDS Payable, Cr the bank. TDS Payable held today's deduction (the professional's 6,000; the contractor's bills
+    // were before the books started): 6,000 credit, less the 2,900 paid.
     expect(await accountBalance(app, ctx.companyId, bank!.id)).toBe('-2900.00');
-    expect(await accountBalance(app, ctx.companyId, accounts.tds_payable)).toBe('-3900.00');
+    expect(await accountBalance(app, ctx.companyId, accounts.tds_payable)).toBe('-3100.00');
     refused(await api.post('/api/v1/accounting/tds/challans').send(challan), 409, 'is already recorded');
     expect(ok<Deduction[]>(await api.get('/api/v1/accounting/tds/challans/deductions').query({ sectionId: sections.contractors }))).toEqual([]);
 
@@ -180,5 +186,117 @@ describe('TDS challans and Form 26Q (e2e)', () => {
     );
     expect(fees194j).toMatchObject({ allocated: '8000.00', unallocated: '0.00' });
     refused(await api.post(`/api/v1/accounting/payment-entries/${retainer.id}/cancel`).send({ reason: 'Paid twice' }), 409, 'take it off the challan first');
+  });
+
+  it('matches deductions one at a time, keeps a challan to one assessment year, takes interest or a fee alone, and leaves challans to the whole company', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const today = todayDateString();
+    const fy = fiscalYearOf(today);
+    const ay = assessmentYearOf(fy);
+    const nextAy = assessmentYearOf(ay);
+    let section = '';
+    const { accounts } = await activateBooks(app, ctx, {
+      beforeActivate: async () => {
+        const { sections: list } = ok<{ sections: { id: string; code: string }[] }>(await api.get('/api/v1/accounting/tds'));
+        section = list.find((s) => s.code === '194C')!.id;
+        await asSystem(() => prisma.supplier.update({ where: { id: ctx.supplierId }, data: { taxId: gstin('29AABCT1332L1Z'), tdsSectionId: section } }));
+      },
+    });
+    const bank = await asSystem(() => prisma.glAccount.findFirst({ where: { companyId: ctx.companyId, code: '1121' }, select: { id: true } }));
+    const bill = async (unitCost: number) =>
+      ok<Bill>(await api.post('/api/v1/supplier-bills').send({ supplierId: ctx.supplierId, shopId: ctx.shopId, billDate: today, supplierInvoiceNumber: uniqueCode('INV'), items: [{ description: 'Works contract', accountId: accounts.misc_expenses, quantity: 10, unitCost }] }));
+    // 2% each, the year past 1,00,000 from the first: 2,100, then 2,000 and 800 more.
+    const a = await bill(10500);
+    const b = await bill(10000);
+    const c = await bill(4000);
+    expect([a.tdsAmount, b.tdsAmount, c.tdsAmount]).toEqual(['2100', '2000', '800']);
+    const head = { shopId: ctx.shopId, sectionId: section, assessmentYear: ay, bsrCode: '0510032', depositDate: today, bankAccountId: bank!.id };
+    const record = async (more: Record<string, unknown>) => ok<Challan>(await api.post('/api/v1/accounting/tds/challans').send({ ...head, ...more }));
+    const detail = async (id: string) => ok<Challan>(await api.get(`/api/v1/accounting/tds/challans/${id}`));
+    const unpaid = async (query: Record<string, string> = {}) => ok<Deduction[]>(await api.get('/api/v1/accounting/tds/challans/deductions').query({ sectionId: section, ...query })).map((d) => d.documentId);
+
+    // Two matches on one challan at once: the second waits for the first and sees its TDS taken. 2,100 and 2,000 do not
+    // both fit in 2,900.
+    const x = await record({ challanSerial: '00201', tds: 2900 });
+    const both = await Promise.all([a, b].map((d) => api.post(`/api/v1/accounting/tds/challans/${x.id}/allocations`).send({ supplierBillIds: [d.id] })));
+    expect(both.map((r) => r.status).sort()).toEqual([200, 400]);
+    expect(JSON.stringify(both.find((r) => r.status === 400)!.body)).toContain('of TDS the challan paid');
+    const onX = await detail(x.id);
+    expect(onX.allocations).toHaveLength(1);
+    const free = onX.allocations[0].documentId === a.id ? b : a;
+
+    // A match racing a void: taken off with the rest, or refused; never left on a void challan.
+    const y = await record({ challanSerial: '00202', tds: Number(free.tdsAmount) });
+    const [matched, voided] = await Promise.all([
+      api.post(`/api/v1/accounting/tds/challans/${y.id}/allocations`).send({ supplierBillIds: [free.id] }),
+      api.post(`/api/v1/accounting/tds/challans/${y.id}/void`).send({ reason: 'Recorded twice' }),
+    ]);
+    expect(voided.status).toBe(200);
+    expect([200, 400]).toContain(matched.status);
+    expect(await detail(y.id)).toMatchObject({ status: 'VOID', allocations: [] });
+    expect(await unpaid()).toEqual(expect.arrayContaining([free.id, c.id]));
+
+    // A bill voided while it is being matched: the void sees the match and is refused, or the match sees the bill void.
+    const z = await record({ challanSerial: '00203', tds: 800 });
+    const [onZ, billVoid] = await Promise.all([
+      api.post(`/api/v1/accounting/tds/challans/${z.id}/allocations`).send({ supplierBillIds: [c.id] }),
+      api.post(`/api/v1/supplier-bills/${c.id}/void`).send({ reason: 'Entered twice' }),
+    ]);
+    const cNow = await asSystem(() => prisma.supplierBillHeader.findUniqueOrThrow({ where: { id: c.id }, select: { status: true } }));
+    const zNow = await detail(z.id);
+    if (onZ.status === 200) {
+      expect([billVoid.status, cNow.status === 'VOID', zNow.allocations.map((al) => al.documentId)]).toEqual([409, false, [c.id]]);
+    } else {
+      expect([onZ.status, billVoid.status < 300, cNow.status, zNow.allocations]).toEqual([400, true, 'VOID', []]);
+    }
+
+    // A challan pays one assessment year's TDS: this year's deductions are not next year's, and are not offered for it.
+    const w = await record({ assessmentYear: nextAy, challanSerial: '00204', tds: 2000 });
+    refused(await api.post(`/api/v1/accounting/tds/challans/${w.id}/allocations`).send({ supplierBillIds: [free.id] }), 400, `was deducted in ${fy}, whose TDS is paid under assessment year ${ay}, not this challan's ${nextAy}`);
+    expect(await unpaid({ assessmentYear: nextAy })).toEqual([]);
+    expect(await unpaid({ assessmentYear: ay })).toContain(free.id);
+
+    // Interest or a late fee alone pays no TDS: it says which quarter's return it is for, and Form 26Q lists it there.
+    const quarter = quarterOf(today);
+    const other = quarter === 1 ? 2 : 1;
+    refused(await api.post('/api/v1/accounting/tds/challans').send({ ...head, challanSerial: '00205', tds: 0, fee: 1200 }), 400, `Say which quarter's return of ${fy} the interest or fee is for`);
+    const fee = await record({ challanSerial: '00205', tds: 0, fee: 1200, quarter: other });
+    expect(fee).toMatchObject({ total: '1200', allocated: '0.00', unallocated: '0.00', vouchers: [{ sourceEvent: 'POST' }] });
+    // Dr Interest and Fees on Taxes, Cr the bank: nothing cleared from TDS Payable.
+    expect(await accountBalance(app, ctx.companyId, accounts.tax_interest_fees)).toBe('1200.00');
+    const listed = async (fiscalYear: string, q: number) => ok<Form26q>(await api.get('/api/v1/accounting/tds/26q').query({ fiscalYear, quarter: q })).challans.map((ch) => ch.id);
+    expect(await listed(fy, other)).toContain(fee.id);
+    expect(await listed(fy, quarter)).not.toContain(fee.id);
+    // Matched to nothing, a challan is listed by its date in its own assessment year's quarters, not this year's.
+    expect(await listed(fy, quarter)).not.toContain(w.id);
+    expect(await listed(fiscalYearOfAssessmentYear(nextAy), 1)).toContain(w.id);
+    // One paying this quarter's deduction is listed with it.
+    expect(await listed(fy, quarter)).toContain(x.id);
+
+    // Challans are the company's: a clerk of another shop, given the tax permissions, reads and matches them, but cannot
+    // void one posted in this shop's books, nor record one there.
+    const otherShop = await asSystem(() =>
+      prisma.shop.create({ data: { companyId: ctx.companyId, shopNumber: uniqueCode('S2').slice(0, 20), shopName: 'Second shop', address: 'n/a', contactPerson: 'n/a', mobile: '0000000000', email: `second-${Date.now()}@e2e.local` } }),
+    );
+    const password = 'E2eUser@123';
+    const clerkEmail = `tds-clerk-${Date.now()}@e2e.local`;
+    await asSystem(async () => {
+      // A shop-scoped role (SALES), given the tax permissions in this company.
+      const role = await prisma.role.findFirstOrThrow({ where: { name: RoleName.SALES } });
+      const permissions = [...(Array.isArray(role.permissions) ? (role.permissions as string[]) : []), 'accounting:read', 'accounting:tax', 'accounting:report'];
+      await prisma.systemSetting.upsert({ where: { key: rolePermissionsKey(ctx.companyId) }, create: { key: rolePermissionsKey(ctx.companyId), value: { SALES: permissions } }, update: { value: { SALES: permissions } } });
+      await prisma.user.create({ data: { name: 'Second shop clerk', email: clerkEmail, passwordHash: await bcrypt.hash(password, 4), roleId: role.id, shopId: otherShop.id, isActive: true } });
+    });
+    const clerk = authed(app, (await login(app, clerkEmail, password)).accessToken);
+    expect(ok<Challan[]>(await clerk.get('/api/v1/accounting/tds/challans')).map((ch) => ch.id)).toContain(x.id);
+    expect((await detail(x.id)).allocations).toHaveLength(1);
+    const takenOff = ok<Challan>(await clerk.delete(`/api/v1/accounting/tds/challans/${x.id}/allocations/${onX.allocations[0].id}`));
+    expect(takenOff.allocations).toEqual([]);
+    expect(ok<Challan>(await clerk.post(`/api/v1/accounting/tds/challans/${x.id}/allocations`).send({ supplierBillIds: [onX.allocations[0].documentId] })).allocations).toHaveLength(1);
+    expect(ok<Challan>(await clerk.get(`/api/v1/accounting/tds/challans/${x.id}`)).id).toBe(x.id);
+    refused(await clerk.post(`/api/v1/accounting/tds/challans/${x.id}/void`).send({ reason: 'Not ours' }), 403, 'Shop scope mismatch');
+    refused(await clerk.post('/api/v1/accounting/tds/challans').send({ ...head, challanSerial: '00206', tds: 100 }), 403, 'Shop scope mismatch');
   });
 });

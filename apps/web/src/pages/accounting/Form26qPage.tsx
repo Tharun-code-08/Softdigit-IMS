@@ -91,6 +91,8 @@ function Form16aRecord({ row, fiscalYear, quarter, onDone }: { row: Form16aRow; 
 export function Form26qPage() {
   const user = useAuthStore((s) => s.user);
   const canAct = hasPermission(user, 'accounting:tax');
+  // The TAN is one of the books' settings, which those who may close the books change.
+  const canSetTan = hasPermission(user, 'accounting:close');
   const [fiscalYear, setFiscalYear] = useState(fiscalYearOf(today()));
   const [quarter, setQuarter] = useState<number>(quarterOf(today()));
   const [editing, setEditing] = useState<string | null>(null);
@@ -146,7 +148,13 @@ export function Form26qPage() {
                 {formatDate(data.period.from)} to {formatDate(data.period.to)} · AY {data.assessmentYear}. Form 26Q is due by {formatDate(data.dueDate)}; Form 16A by {formatDate(data.form16aDueDate)}.
               </p>
             </div>
-            {canAct ? <TanEditor key={data.deductor.tan ?? 'none'} tan={data.deductor.tan} /> : null}
+            {canSetTan ? (
+              <TanEditor key={data.deductor.tan ?? 'none'} tan={data.deductor.tan} />
+            ) : !data.deductor.tan ? (
+              <p className="text-sm text-muted-foreground" data-testid="form26q-tan-hint">
+                The TAN is set by someone who manages the books&apos; settings.
+              </p>
+            ) : null}
           </section>
 
           {data.warnings.length ? (

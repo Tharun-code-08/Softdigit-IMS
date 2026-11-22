@@ -11,12 +11,17 @@ const voidMutate = vi.fn();
 const deallocateMutate = vi.fn();
 const allocateMutate = vi.fn();
 const state: { list: TdsChallan[]; detail?: TdsChallanDetail; unpaid: TdsDeduction[] } = { list: [], unpaid: [] };
+// What the deductions to pay were last asked for: the section, up to the challan's date, in its assessment year.
+const unpaidAsked: { sectionId: string | null; to?: string; assessmentYear?: string }[] = [];
 
 vi.mock('@/hooks/accounting/use-tds-challans', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/accounting/use-tds-challans')>()),
   useTdsChallans: () => ({ data: state.list, isLoading: false, error: null }),
   useTdsChallan: (id: string | null) => ({ data: id ? state.detail : undefined, isLoading: false, error: null }),
-  useUnpaidTdsDeductions: (sectionId: string | null) => ({ data: sectionId ? state.unpaid : undefined, isLoading: false }),
+  useUnpaidTdsDeductions: (sectionId: string | null, to?: string, assessmentYear?: string) => {
+    unpaidAsked.push({ sectionId, to, assessmentYear });
+    return { data: sectionId ? state.unpaid : undefined, isLoading: false };
+  },
   useCreateTdsChallan: () => ({ mutate: createMutate, isPending: false }),
   useVoidTdsChallan: () => ({ mutate: voidMutate, isPending: false }),
   useAllocateTdsChallan: () => ({ mutate: allocateMutate, isPending: false }),
@@ -64,6 +69,7 @@ describe('TDS challans', () => {
     createMutate.mockReset();
     voidMutate.mockReset();
     deallocateMutate.mockReset();
+    unpaidAsked.length = 0;
     state.list = [];
     state.detail = undefined;
     state.unpaid = [deduction({ documentId: 'bill-1', documentNumber: 'SBILL-00007', tds: '2100.00' }), deduction({ documentId: 'adv-1', documentNumber: 'PAY-00003', documentType: 'ADVANCE', tds: '800.00' })];
@@ -112,6 +118,64 @@ describe('TDS challans', () => {
         expenseAccountId: 'acc-interest',
         supplierBillIds: ['bill-1'],
         paymentEntryIds: ['adv-1'],
+      },
+      expect.anything(),
+    );
+  });
+
+  it("offers only the deductions of the challan's assessment year, up to its date", () => {
+    page();
+    fireEvent.click(screen.getByRole('button', { name: 'Record a challan' }));
+    fireEvent.change(screen.getByLabelText('Nature of payment'), { target: { value: 'sec-194c' } });
+    fireEvent.change(screen.getByLabelText('BSR code'), { target: { value: '0510032' } });
+    fireEvent.change(screen.getByLabelText('Challan serial number'), { target: { value: '00123' } });
+    fireEvent.change(screen.getByLabelText('Date paid'), { target: { value: '2026-12-05' } });
+    // The assessment year defaults to that of last month's TDS.
+    expect(unpaidAsked.at(-1)).toEqual({ sectionId: 'sec-194c', to: '2026-12-05', assessmentYear: '2027-28' });
+    fireEvent.click(screen.getByLabelText('Paid SBILL-00007'));
+    // Another year: other deductions, and those ticked are let go.
+    fireEvent.change(screen.getByLabelText('Assessment year'), { target: { value: '2026-27' } });
+    expect(unpaidAsked.at(-1)).toEqual({ sectionId: 'sec-194c', to: '2026-12-05', assessmentYear: '2026-27' });
+    expect(screen.getByLabelText('Paid SBILL-00007')).not.toBeChecked();
+    // Half typed, it asks for no year rather than a wrong one, and says what is missing.
+    fireEvent.change(screen.getByLabelText('Assessment year'), { target: { value: '2026-2' } });
+    expect(unpaidAsked.at(-1)?.assessmentYear).toBeUndefined();
+    expect(screen.getByTestId('challan-form')).toHaveTextContent('Give the assessment year, e.g. 2027-28');
+  });
+
+  it('records a challan of interest alone, for the quarter whose return it says', () => {
+    page();
+    fireEvent.click(screen.getByRole('button', { name: 'Record a challan' }));
+    const form = screen.getByTestId('challan-form');
+    fireEvent.change(screen.getByLabelText('Nature of payment'), { target: { value: 'sec-194c' } });
+    fireEvent.change(screen.getByLabelText('BSR code'), { target: { value: '0510032' } });
+    fireEvent.change(screen.getByLabelText('Challan serial number'), { target: { value: '00131' } });
+    fireEvent.change(screen.getByLabelText('Date paid'), { target: { value: '2026-12-05' } });
+    fireEvent.change(screen.getByLabelText('Paid from'), { target: { value: 'acc-bank' } });
+    expect(form).toHaveTextContent('Give what it paid: the TDS (or tick the deductions it paid), interest or a fee');
+    // Interest for TDS paid late, on a challan of its own: no TDS, so it says which quarter it is for.
+    fireEvent.change(screen.getByLabelText('Interest'), { target: { value: '450' } });
+    expect(form).toHaveTextContent('Choose the quarter whose return the interest or fee is for');
+    expect(screen.getByRole('button', { name: 'Record and post' })).toBeDisabled();
+    expect(within(screen.getByLabelText('For the return of')).getByRole('option', { name: 'Q2 · July to September 2026-27' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('For the return of'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Record and post' }));
+    expect(createMutate).toHaveBeenCalledWith(
+      {
+        shopId: 's-1',
+        sectionId: 'sec-194c',
+        minorHead: '200',
+        assessmentYear: '2027-28',
+        bsrCode: '0510032',
+        challanSerial: '00131',
+        depositDate: '2026-12-05',
+        tds: 0,
+        interest: 450,
+        bankAccountId: 'acc-bank',
+        expenseAccountId: 'acc-interest',
+        quarter: 2,
+        supplierBillIds: [],
+        paymentEntryIds: [],
       },
       expect.anything(),
     );

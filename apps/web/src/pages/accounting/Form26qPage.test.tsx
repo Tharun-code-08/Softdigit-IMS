@@ -26,7 +26,9 @@ vi.mock('@/hooks/accounting/use-accounting-status', async (importOriginal) => ({
 }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1', shopId: 's-1' } }) }));
-vi.mock('@/lib/permissions', () => ({ hasPermission: () => true }));
+// Every permission but those denied by a test.
+const denied = new Set<string>();
+vi.mock('@/lib/permissions', () => ({ hasPermission: (_user: unknown, permission: string) => !denied.has(permission) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const page = () =>
@@ -40,6 +42,7 @@ describe('Form 26Q', () => {
   beforeEach(() => {
     recordMutate.mockReset();
     settingsMutate.mockReset();
+    denied.clear();
     report = {
       fiscalYear: '2026-27',
       quarter: 3,
@@ -91,6 +94,15 @@ describe('Form 26Q', () => {
     fireEvent.change(screen.getByLabelText('TAN'), { target: { value: 'blra12345b' } });
     fireEvent.click(save);
     expect(settingsMutate).toHaveBeenCalledWith({ tan: 'BLRA12345B' }, expect.anything());
+  });
+
+  it("leaves the TAN to those who manage the books' settings", () => {
+    // The TAN is one of the books' settings (accounting:close); recording Form 16A is tax work (accounting:tax).
+    denied.add('accounting:close');
+    page();
+    expect(screen.queryByRole('button', { name: 'Save TAN' })).toBeNull();
+    expect(screen.getByTestId('form26q-tan-hint')).toHaveTextContent("The TAN is set by someone who manages the books' settings");
+    expect(within(screen.getByTestId('form16a-list')).getByRole('button', { name: 'Record' })).toBeInTheDocument();
   });
 
   it('records the Form 16A issued to a supplier for the quarter', () => {
