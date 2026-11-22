@@ -1,7 +1,13 @@
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { EnterpriseReportsPage, filterReportRows, sortReportRows } from './EnterpriseReportsPage';
+
+vi.mock('@/components/shared/page-header', () => ({ PageHeader: ({ title, children }: { title: string; children?: React.ReactNode }) => <header><h1>{title}</h1>{children}</header> }));
+
+const page = () => <QueryClientProvider client={new QueryClient()}><MemoryRouter><EnterpriseReportsPage /></MemoryRouter></QueryClientProvider>;
 
 const apiGet = vi.fn();
 vi.mock('@/api/client', () => ({ api: { get: (...args: unknown[]) => apiGet(...args) } }));
@@ -33,12 +39,12 @@ const bodyRows = (table: HTMLElement) => within(table).getAllByRole('row').slice
 
 describe('EnterpriseReportsPage', () => {
   it('offers CSV, Excel and PDF only to users holding report:export', async () => {
-    const { unmount } = render(<EnterpriseReportsPage />);
+    const { unmount } = render(page());
     expect(await screen.findByRole('button', { name: 'CSV' })).toBeInTheDocument();
     unmount();
 
     permissions = ['report:view'];
-    render(<EnterpriseReportsPage />);
+    render(page());
     await screen.findAllByRole('table');
     expect(screen.queryByRole('button', { name: 'CSV' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Excel' })).not.toBeInTheDocument();
@@ -46,7 +52,7 @@ describe('EnterpriseReportsPage', () => {
   });
 
   it('searches and sorts the detail table', async () => {
-    render(<EnterpriseReportsPage />);
+    render(page());
     const [table] = await screen.findAllByRole('table');
 
     fireEvent.change(screen.getByPlaceholderText('Filter rows'), { target: { value: 'asha' } });
@@ -54,14 +60,15 @@ describe('EnterpriseReportsPage', () => {
     expect(within(table).getByText('Asha Traders')).toBeInTheDocument();
 
     fireEvent.change(screen.getByPlaceholderText('Filter rows'), { target: { value: '' } });
-    fireEvent.click(within(table).getByRole('button', { name: 'outstanding' }));
-    expect(bodyRows(table).map((row) => within(row).getAllByRole('cell')[1].textContent)).toEqual(['Zen Mart', 'Ravi Stores', 'Asha Traders']);
-    fireEvent.click(within(table).getByRole('button', { name: /outstanding/ }));
+    const customers = () => bodyRows(table).map((row) => ['Zen Mart', 'Ravi Stores', 'Asha Traders'].find((name) => row.textContent?.includes(name)));
+    fireEvent.click(within(table).getByRole('button', { name: 'Outstanding' }));
+    expect(customers()).toEqual(['Zen Mart', 'Ravi Stores', 'Asha Traders']);
+    fireEvent.click(within(table).getByRole('button', { name: /Outstanding/ }));
     expect(bodyRows(table)[0]).toHaveTextContent('Asha Traders');
   });
 
   it('explains a 403 on export instead of a generic failure', async () => {
-    render(<EnterpriseReportsPage />);
+    render(page());
     await screen.findAllByRole('table');
     apiGet.mockImplementation((url: string) =>
       url === '/reports/enterprise/export' ? Promise.reject({ response: { status: 403 } }) : Promise.resolve({ data: { data: [] } }),

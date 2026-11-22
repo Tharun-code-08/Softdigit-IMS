@@ -41,7 +41,12 @@ vi.mock('@/hooks/use-custom-fields', () => ({
 }));
 vi.mock('@/components/shared/custom-fields-section', () => ({ CustomFieldCells: () => null, CustomFieldHeads: () => null, CustomFieldsSection: () => null, CustomFieldValuesList: () => null }));
 vi.mock('@/components/shared/custom-field-filters', () => ({ CustomFieldFilters: () => null }));
-vi.mock('@/components/shared', () => ({ BarcodeInput: () => null, BarcodeNotFoundDialog: () => null, P2PFlowTimeline: () => null }));
+vi.mock('@/components/shared', () => ({
+  BarcodeInput: () => null,
+  BarcodeNotFoundDialog: () => null,
+  P2PFlowTimeline: () => null,
+  PageHeader: ({ title, description, children }: { title: string; description?: string; children?: React.ReactNode }) => <header><h1>{title}</h1>{description && <p>{description}</p>}{children}</header>,
+}));
 vi.mock('@/components/documents/LinkedDocuments', () => ({ LinkedDocuments: () => null }));
 vi.mock('@/hooks/use-barcodes', () => ({ lookupBarcode: vi.fn() }));
 vi.mock('@/hooks/use-module-config', () => ({ useModuleUsable: () => () => true }));

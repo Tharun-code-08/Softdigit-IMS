@@ -572,7 +572,6 @@ function PlantAssignmentRow({
                 value={field.value ?? ''}
                 onChange={field.onChange}
                 placeholder={isSaved ? 'Optional' : 'Required if stock > 0'}
-                aria-invalid={!!errors?.batchNumber?.message}
               />
             )}
           />
@@ -593,7 +592,6 @@ function PlantAssignmentRow({
                 aria-invalid={!!errors?.expiryDate?.message || undefined}
                 value={field.value ?? ''}
                 onChange={field.onChange}
-                aria-invalid={!!errors?.expiryDate?.message}
               />
             )}
           />

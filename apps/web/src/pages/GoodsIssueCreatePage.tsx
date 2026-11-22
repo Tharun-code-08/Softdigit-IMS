@@ -553,7 +553,6 @@ export function GoodsIssueCreatePage() {
                           value={line.batch}
                           onChange={(e) => updateLine(index, { batch: e.target.value })}
                           placeholder="Optional"
-                          aria-label="Batch"
                           title="Recorded in the issue remarks"
                           className="h-9"
                         />
