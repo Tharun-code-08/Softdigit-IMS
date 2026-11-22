@@ -34,7 +34,12 @@ export type CreateStockTransferPayload = {
   transferDate: string;
   notes?: string;
   items: StockTransferLine[];
+  /** Same key on a retry replays the first create instead of making a second transfer. */
+  idempotencyKey?: string;
 };
+
+/** A transfer to post; the key (sent as X-Idempotency-Key) makes a retried post return the posted transfer. */
+export type PostStockTransferInput = string | { id: string; idempotencyKey?: string };
 
 const keys = {
   all: ['stock-transfers'] as const,
@@ -66,8 +71,13 @@ export function useCreateStockTransfer() {
 export function usePostStockTransfer() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
-      const res = await api.post(`/stock-transfers/${id}/post`);
+    mutationFn: async (input: PostStockTransferInput) => {
+      const { id, idempotencyKey } = typeof input === 'string' ? { id: input, idempotencyKey: undefined } : input;
+      const res = await api.post(
+        `/stock-transfers/${id}/post`,
+        undefined,
+        idempotencyKey ? { headers: { 'x-idempotency-key': idempotencyKey } } : undefined,
+      );
       return res.data.data as StockTransfer;
     },
     onSuccess: () => {

@@ -6,8 +6,8 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
-  IsDateString,
   IsEnum,
+  IsNotEmpty,
   IsOptional,
   IsString,
   Matches,
@@ -18,6 +18,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { normalizeSpaces } from '../../../common/utils/normalize';
+import { IsExpiryDate, normalizeUom, trimToUndefined } from '../product-normalize';
 
 export class BulkProductUpsertRowDto {
   @ApiPropertyOptional({ example: 'SKU-001', description: 'Existing SKU to update. Leave blank to create a new product.' })
@@ -64,9 +65,10 @@ export class BulkProductUpsertRowDto {
   @MaxLength(120)
   category!: string;
 
-  @ApiProperty({ example: 'pcs' })
-  @Transform(({ value }) => (typeof value === 'string' ? normalizeSpaces(value) : value))
+  @ApiProperty({ example: 'pcs', description: 'Unit of measure; stored in lower case (PCS -> pcs).' })
+  @Transform(({ value }) => normalizeUom(value))
   @IsString()
+  @IsNotEmpty()
   @MaxLength(40)
   uom!: string;
 
@@ -142,8 +144,10 @@ export class BulkProductUpsertRowDto {
   batchNumber?: string;
 
   @ApiPropertyOptional({ description: 'Expiry date YYYY-MM-DD (required when openingStock > 0).' })
-  @ValidateIf((row) => Number(row.openingStock) > 0)
-  @IsDateString()
+  @Transform(({ value }) => trimToUndefined(value))
+  @ValidateIf((row) => Number(row.openingStock) > 0 || row.expiryDate != null)
+  @IsNotEmpty({ message: 'Expiry date is required when opening stock is greater than 0' })
+  @IsExpiryDate()
   expiryDate?: string;
 
   @ApiProperty()

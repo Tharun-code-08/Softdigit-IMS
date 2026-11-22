@@ -4,7 +4,41 @@ export type DashboardViewData = {
   lowStockCount: number;
   lowStockCriticalCount: number;
   lowStockWarningCount: number;
+  /** Product-location assignments with no stock on hand. */
+  outOfStockCount: number;
+  /** Accounting currency the period totals are expressed in. */
+  baseCurrency: string;
+  /** Sales (billed invoices), returns (credit notes) and purchases (confirmed POs) for the selected period. */
+  period: {
+    from: string;
+    to: string;
+    salesTotal: number;
+    salesCount: number;
+    salesReturns: number;
+    purchasesTotal: number;
+    purchasesCount: number;
+  };
   recentTransactions: number;
+  recentStockMovements: Array<{
+    id: string;
+    date: string;
+    type: string;
+    reference: string;
+    productCode: string;
+    description: string;
+    shopName: string;
+    inQty: number;
+    outQty: number;
+  }>;
+  recentSales: Array<{
+    id: string;
+    invoiceNumber: string;
+    invoiceDate: string;
+    customer: string;
+    totalValue: number;
+    currency: string;
+    status: string;
+  }>;
   monthlyMovement: { month: string; receipts: number; issues: number }[];
   categoryBreakdown: { category: string; count: number }[];
   recentGoodsReceipts: Array<{
@@ -55,7 +89,12 @@ export const EMPTY_DASHBOARD: DashboardViewData = {
   lowStockCount: 0,
   lowStockCriticalCount: 0,
   lowStockWarningCount: 0,
+  outOfStockCount: 0,
+  baseCurrency: 'INR',
+  period: { from: '', to: '', salesTotal: 0, salesCount: 0, salesReturns: 0, purchasesTotal: 0, purchasesCount: 0 },
   recentTransactions: 0,
+  recentStockMovements: [],
+  recentSales: [],
   kpiContext: {
     productsAddedThisMonth: 0,
     stockValueAvgPerProduct: 0,

@@ -1,0 +1,295 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { GoodsReceiptPage } from './GoodsReceiptPage';
+
+// Query hooks return the same data object on every render, as TanStack Query does.
+const mocks = vi.hoisted(() => ({
+
+  po: undefined as unknown,
+  poList: [] as unknown[],
+  products: { items: [{ id: 'p1', productCode: 'OIL-01', description: 'Coconut Oil 1L', uom: 'unit', purchasePrice: 520, isActive: true }] },
+  locations: [{ id: 'loc1', name: 'Main store', code: 'MAIN', isActive: true }],
+  shops: [{ id: 's1', shopNumber: 'SH-001', shopName: 'HQ Store' }],
+  receiptPage: { items: [] as unknown[], meta: { total: 0, page: 1, limit: 10, totalPages: 1 } },
+  create: vi.fn(),
+  update: vi.fn(),
+  post: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+}));
+
+vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+vi.mock('@/hooks/use-goods-receipts', () => ({
+  useGoodsReceipts: () => ({ data: mocks.receiptPage, isLoading: false, isError: false }),
+  useGoodsReceipt: () => ({ data: undefined, isError: false }),
+  useCreateGoodsReceipt: () => ({ mutateAsync: mocks.create, isPending: false }),
+  useUpdateGoodsReceipt: () => ({ mutateAsync: mocks.update, isPending: false }),
+  usePostGoodsReceipt: () => ({ mutateAsync: mocks.post, isPending: false }),
+  useDeleteGoodsReceipt: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+vi.mock('@/hooks/use-products', () => ({ useProducts: () => ({ data: mocks.products }) }));
+vi.mock('@/hooks/use-purchase-orders', () => ({
+  useAllPurchaseOrders: () => ({ data: mocks.poList }),
+  usePurchaseOrder: (id: string) => ({ data: id ? mocks.po : undefined }),
+}));
+vi.mock('@/hooks/use-storage-locations', () => ({ useStorageLocations: () => ({ data: mocks.locations }) }));
+vi.mock('@/hooks/use-shops', () => ({ useShops: () => ({ data: mocks.shops }) }));
+vi.mock('@/hooks/use-custom-fields', () => ({
+  useCustomFieldFilters: () => ({ fields: [], values: {}, change: vi.fn(), param: undefined }),
+  useCustomFieldForm: () => ({ reset: vi.fn(), validate: () => true, payload: () => ({}), showApiErrors: () => false }),
+}));
+vi.mock('@/components/shared/custom-fields-section', () => ({ CustomFieldCells: () => null, CustomFieldHeads: () => null, CustomFieldsSection: () => null, CustomFieldValuesList: () => null }));
+vi.mock('@/components/shared/custom-field-filters', () => ({ CustomFieldFilters: () => null }));
+vi.mock('@/components/shared', () => ({
+  BarcodeInput: () => null,
+  BarcodeNotFoundDialog: () => null,
+  P2PFlowTimeline: () => null,
+  PageHeader: ({ title, description, children }: { title: string; description?: string; children?: React.ReactNode }) => <header><h1>{title}</h1>{description && <p>{description}</p>}{children}</header>,
+}));
+vi.mock('@/components/documents/LinkedDocuments', () => ({ LinkedDocuments: () => null }));
+vi.mock('@/hooks/use-barcodes', () => ({ lookupBarcode: vi.fn() }));
+vi.mock('@/hooks/use-module-config', () => ({ useModuleUsable: () => () => true }));
+vi.mock('@/store/authStore', () => ({
+  useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u1', name: 'Owner', role: 'OWNER', permissions: [], shopId: null } }),
+}));
+vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
+
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
+}
+
+function renderAt(url: string) {
+  return render(
+    <MemoryRouter initialEntries={[url]}>
+      <Routes>
+        <Route path="/goods-receipts" element={<><GoodsReceiptPage /><Where /></>} />
+        <Route path="/goods-receipts/new" element={<><GoodsReceiptPage createOnly /><Where /></>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+const draft = {
+  id: 'gr1', grNumber: 'GR-0001', grDate: '2026-11-20T00:00:00.000Z', supplierName: 'Acme Foods', status: 'DRAFT', shopId: 's1',
+  purchaseOrderId: null, receiptType: 'FULL', receiptSource: 'OUTSIDE', inwardShift: null, supplierRef: 'INV-9', remarks: null, totalValue: 1040,
+  items: [{ id: 'i1', productId: 'p1', quantity: 2, uom: 'unit', purchaseRate: 520, lineValue: 1040, batchNumber: 'B1', serialNumber: null, expiryDate: '2027-01-01T00:00:00.000Z', storageLocationId: 'loc1', product: { productCode: 'OIL-01', description: 'Coconut Oil 1L' } }],
+};
+
+describe('Receive stock: list buttons', () => {
+  beforeEach(() => { vi.clearAllMocks(); setReceipts([]); mocks.po = undefined; mocks.poList = []; });
+
+  it('the empty-state button opens /goods-receipts/new', () => {
+    renderAt('/goods-receipts');
+    fireEvent.click(screen.getByTestId('gr-empty-new-receipt'));
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/goods-receipts\/new$/);
+    expect(screen.getByTestId('goods-receipt-editor')).toBeInTheDocument();
+  });
+
+  it('the top button opens the same /goods-receipts/new editor', () => {
+    renderAt('/goods-receipts');
+    fireEvent.click(screen.getByTestId('gr-top-new-receipt'));
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/goods-receipts\/new$/);
+    expect(screen.getByRole('heading', { name: 'New goods receipt' })).toBeInTheDocument();
+  });
+
+  it('does not open a side panel from the empty state', () => {
+    renderAt('/goods-receipts');
+    fireEvent.click(screen.getByTestId('gr-empty-new-receipt'));
+    expect(screen.getByTestId('goods-receipt-editor').className).not.toMatch(/max-w-(sm|md|lg|xl|2xl)\b/);
+  });
+});
+
+describe('Receive stock: full-screen editor', () => {
+  beforeEach(() => { vi.clearAllMocks(); setReceipts([]); mocks.po = undefined; mocks.poList = []; });
+
+  it('fills the whole viewport with its own scrolling body', () => {
+    renderAt('/goods-receipts/new');
+    const editor = screen.getByTestId('goods-receipt-editor');
+    expect(editor.className).toMatch(/\binset-0\b/);
+    expect(editor.className).toMatch(/\bw-full\b/);
+    expect(editor.className).toMatch(/h-\[100dvh\]/);
+    expect(editor.className).toMatch(/\bmax-w-none\b/);
+    expect(editor.className).not.toMatch(/sm:max-w-sm\b/);
+    expect(screen.getByTestId('goods-receipt-editor-body').className).toMatch(/overflow-y-auto/);
+  });
+
+  it('keeps every header and line field', () => {
+    renderAt('/goods-receipts/new');
+    const editor = within(screen.getByTestId('goods-receipt-editor'));
+    for (const label of ['Receiving plant *', 'Purchase Order', 'Supplier Name *', 'GR Date *', 'Receipt Type *', 'Supplier reference', 'Remarks']) {
+      expect(editor.getByText(label)).toBeInTheDocument();
+    }
+    for (const column of ['Product', 'Received quantity', 'UOM', 'Expiry date', 'Storage location', 'Batch number', 'Serial number', 'Purchase rate', 'Total value']) {
+      expect(editor.getByRole('columnheader', { name: column })).toBeInTheDocument();
+    }
+    expect(editor.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(editor.getByRole('button', { name: 'Save as Draft' })).toBeInTheDocument();
+    expect(editor.getByRole('button', { name: 'Save & Post' })).toBeInTheDocument();
+    expect(editor.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+  });
+
+  it('Cancel on an untouched form goes back to the receipt list', () => {
+    renderAt('/goods-receipts/new');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/goods-receipts$/);
+  });
+
+  it('asks before discarding typed changes', async () => {
+    renderAt('/goods-receipts/new');
+    fireEvent.change(screen.getByLabelText('Supplier Name *'), { target: { value: 'Acme Foods' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(await screen.findByText('Discard changes?')).toBeInTheDocument();
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/goods-receipts\/new$/);
+  });
+
+  it('opens a draft for editing in the same full-screen editor', () => {
+    setReceipts([draft]);
+    renderAt('/goods-receipts');
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    const editor = screen.getByTestId('goods-receipt-editor');
+    expect(editor.className).toMatch(/\binset-0\b/);
+    expect(within(editor).getByRole('heading', { name: 'Edit goods receipt GR-0001' })).toBeInTheDocument();
+    expect(within(editor).getByLabelText('Supplier Name *')).toHaveValue('Acme Foods');
+    expect(within(editor).getByLabelText('Purchase rate, line 1')).toHaveValue(520);
+  });
+
+  it('starts from the purchase order when opened with ?fromPo=', async () => {
+    mocks.po = {
+      id: 'po1', poNumber: 'PO-0007', supplier: 'Acme Foods', shopId: 's1', status: 'CONFIRMED', lifecycleStatus: 'CONFIRMED',
+      items: [{ productId: 'p1', orderQty: 5, rate: 500 }], receiptProgress: [{ productId: 'p1', remainingQty: 3 }],
+    };
+    mocks.poList = [mocks.po];
+    renderAt('/goods-receipts/new?fromPo=po1');
+    await waitFor(() => expect(screen.getByLabelText('Supplier Name *')).toHaveValue('Acme Foods'));
+    expect(screen.getByLabelText('Purchase rate, line 1')).toHaveValue(500);
+  });
+
+  const confirmedPo = () => ({
+    id: 'po9', poNumber: 'PO-0009', supplier: 'Acme Foods', shopId: 's1', status: 'CONFIRMED', lifecycleStatus: 'CONFIRMED',
+    items: [{ productId: 'p1', orderQty: 12, rate: 495 }], receiptProgress: [{ productId: 'p1', remainingQty: 12 }],
+  });
+  const editor = () => within(screen.getByTestId('goods-receipt-editor'));
+  const comboTexts = () => editor().getAllByRole('combobox').map((c) => c.textContent?.trim());
+  const lineInputs = () => [...screen.getByTestId('goods-receipt-editor').querySelectorAll('tbody tr')][0].querySelectorAll('input');
+
+  it('fills every detail of an accepted PO: plant, PO, supplier, product, quantity, unit, rate and storage area', async () => {
+    mocks.po = confirmedPo();
+    mocks.poList = [mocks.po];
+    renderAt('/goods-receipts/new?fromPo=po9');
+    await waitFor(() => expect(screen.getByLabelText('Supplier Name *')).toHaveValue('Acme Foods'));
+    await waitFor(() => expect(comboTexts()).toContain('Main store'));
+    expect(comboTexts()).toEqual(expect.arrayContaining(['SH-001 — HQ Store', 'PO-0009 - Acme Foods', 'OIL-01Coconut Oil 1L', 'Main store']));
+    const [quantity, uom] = lineInputs();
+    expect(quantity).toHaveValue(12);
+    expect(uom).toHaveValue('unit');
+    expect(screen.getByLabelText('Purchase rate, line 1')).toHaveValue(495);
+    expect(screen.getByLabelText('Remarks')).toHaveValue('Auto-created from PO PO-0009');
+  });
+
+  it("fills a PO from another plant even though the receipt's PO list holds a different plant", async () => {
+    mocks.po = { ...confirmedPo(), shopId: 's1' };
+    mocks.poList = [];
+    renderAt('/goods-receipts/new?fromPo=po9');
+    await waitFor(() => expect(comboTexts()).toContain('PO-0009 - Acme Foods'));
+    expect(screen.getByLabelText('Purchase rate, line 1')).toHaveValue(495);
+  });
+
+  it('keeps what the user typed when the PO list refreshes in the background', async () => {
+    mocks.po = confirmedPo();
+    mocks.poList = [mocks.po];
+    renderAt('/goods-receipts/new?fromPo=po9');
+    await waitFor(() => expect(comboTexts()).toContain('Main store'));
+    fireEvent.change(screen.getByPlaceholderText('Batch no.'), { target: { value: 'B-777' } });
+    fireEvent.change(screen.getByLabelText('Purchase rate, line 1'), { target: { value: '0' } });
+    mocks.poList = [{ ...confirmedPo() }]; // a refetch returns new objects
+    fireEvent.change(screen.getByLabelText('Supplier reference'), { target: { value: 'INV-55' } });
+    await waitFor(() => expect(screen.getByLabelText('Supplier reference')).toHaveValue('INV-55'));
+    expect(screen.getByPlaceholderText('Batch no.')).toHaveValue('B-777');
+    expect(screen.getByLabelText('Purchase rate, line 1')).toHaveValue(0);
+    expect(comboTexts()).toContain('Main store');
+  });
+
+  it('saves the PO lines with their rate and storage area', async () => {
+    mocks.po = confirmedPo();
+    mocks.poList = [mocks.po];
+    mocks.create.mockResolvedValueOnce({ ...draft, id: 'gr9', grNumber: 'GR-0009' });
+    renderAt('/goods-receipts/new?fromPo=po9');
+    await waitFor(() => expect(comboTexts()).toContain('Main store'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save as Draft' })); });
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({
+      shopId: 's1', purchaseOrderId: 'po9', supplierName: 'Acme Foods', receiptSource: 'PURCHASE_ORDER',
+      items: [expect.objectContaining({ productId: 'p1', quantity: 12, uom: 'unit', purchaseRate: 495, storageLocationId: 'loc1' })],
+    }));
+  });
+});
+
+describe('Receive stock: validation and saving', () => {
+  beforeEach(() => { vi.clearAllMocks(); setReceipts([]); mocks.po = undefined; mocks.poList = []; });
+
+  it('blocks saving without a supplier or product and calls no API', async () => {
+    renderAt('/goods-receipts/new');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save as Draft' })); });
+    expect(await screen.findByText('Supplier name is required')).toBeInTheDocument();
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it('shows the API error and no success message when saving fails', async () => {
+    setReceipts([draft]);
+    mocks.update.mockRejectedValueOnce({ response: { data: { message: 'Storage location is not in this plant' } } });
+    renderAt('/goods-receipts');
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Update Draft' })); });
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
+    expect(mocks.toastError).toHaveBeenCalled();
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it('Save & Post saves the draft and then posts it once', async () => {
+    setReceipts([draft]);
+    mocks.update.mockResolvedValueOnce(draft);
+    mocks.post.mockResolvedValueOnce({ ...draft, status: 'POSTED' });
+    renderAt('/goods-receipts');
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save & Post' })); });
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledWith({ id: 'gr1', idempotencyKey: expect.any(String) }));
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ id: 'gr1', shopId: 's1', items: [expect.objectContaining({ productId: 'p1', purchaseRate: 520, storageLocationId: 'loc1' })] }));
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('Goods receipt posted — warehouse stock updated');
+  });
+
+  it('a double click on Save & Post saves and posts only once', async () => {
+    setReceipts([draft]);
+    let release: (value: unknown) => void = () => {};
+    mocks.update.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+    mocks.post.mockResolvedValueOnce({ ...draft, status: 'POSTED' });
+    renderAt('/goods-receipts');
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    const button = screen.getByRole('button', { name: 'Save & Post' });
+    await act(async () => { fireEvent.click(button); fireEvent.click(button); });
+    await act(async () => { release(draft); });
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the same post key when a failed post is retried', async () => {
+    setReceipts([draft]);
+    mocks.update.mockResolvedValue(draft);
+    mocks.post.mockRejectedValueOnce({ response: { data: { message: 'Network timeout' } } }).mockResolvedValueOnce({ ...draft, status: 'POSTED' });
+    renderAt('/goods-receipts');
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save & Post' })); });
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save & Post' })); });
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(2));
+    expect(mocks.post.mock.calls[1][0].idempotencyKey).toBe(mocks.post.mock.calls[0][0].idempotencyKey);
+  });
+});
+
+function setReceipts(items: unknown[]) {
+  mocks.receiptPage = { items, meta: { total: items.length, page: 1, limit: 10, totalPages: 1 } };
+}

@@ -56,4 +56,9 @@ export class CreateGoodsIssueDto {
   @ValidateNested({ each: true })
   @Type(() => Line)
   items!: Line[];
+
+  @ApiPropertyOptional({ description: 'Client-supplied idempotency key (same contract as GR/stock transfer create; the X-Idempotency-Key header also works)' })
+  @IsOptional()
+  @IsString()
+  idempotencyKey?: string;
 }

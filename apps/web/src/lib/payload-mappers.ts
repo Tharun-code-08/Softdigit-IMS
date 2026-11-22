@@ -3,6 +3,7 @@ import type { Shop } from '@/hooks/use-shops';
 import { encodePoFormRemarks, type PoLogisticsForm } from '@/lib/po-form-document';
 import type { CreateProductPayload, TaxPreference, UpdateProductPayload } from '@/hooks/use-products';
 import type { CreateUserPayload, UpdateUserPayload } from '@/hooks/use-users';
+import { normalizeUom } from '@/components/products/uom';
 
 function devAssert(condition: unknown, message: string): asserts condition {
   if (import.meta.env.DEV && !condition) {
@@ -69,6 +70,8 @@ export function mapPoFormToCreatePayload(args: {
 }
 
 export type ProductFormPlant = {
+  /** Id of the saved assignment being edited; absent for a plant added in this form. */
+  id?: string;
   shopId: string;
   storageLocationId?: string;
   openingStock: number;
@@ -89,6 +92,7 @@ export type ProductFormValues = {
   productCode: string;
   description: string;
   category: string;
+  /** Undefined when the field is hidden by config: the stored value is then left alone. */
   hsnCode?: string;
   materialGroup?: string;
   drawingReference?: string;
@@ -102,6 +106,20 @@ export type ProductFormValues = {
   plants: ProductFormPlant[];
   specifications: ProductFormSpecification[];
 };
+
+/** Trimmed text; a blank value is omitted on create and sent as null (clear it) on update. */
+function optionalText(value: string | undefined, mode: 'create' | 'update'): string | null | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  if (trimmed) return trimmed;
+  return mode === 'update' ? null : undefined;
+}
+
+/** The YYYY-MM-DD day of an expiry value (a date input value or a stored ISO timestamp). */
+function expiryDay(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed.slice(0, 10) : undefined;
+}
 
 export function mapProductFormToPayload(args: {
   values: ProductFormValues;
@@ -122,47 +140,46 @@ export function mapProductFormToPayload(args: {
   devAssert(Boolean(finalProductCode), 'Product code is required');
   devAssert(values.plants.length > 0, 'Product requires at least one plant assignment');
 
-  const base: CreateProductPayload = {
+  const plants = values.plants.map((plant) => {
+    devAssert(Boolean(plant.shopId), 'Plant assignment requires a shop');
+    return {
+      // Existing assignments go back with their id: the API then keeps their
+      // opening stock and does not ask for batch/expiry again.
+      ...(mode === 'update' && plant.id ? { id: plant.id } : {}),
+      shopId: plant.shopId,
+      storageLocationId: plant.storageLocationId?.trim() ? plant.storageLocationId : undefined,
+      openingStock: Number(plant.openingStock ?? 0),
+      batchNumber: plant.batchNumber?.trim() ? plant.batchNumber.trim() : undefined,
+      expiryDate: expiryDay(plant.expiryDate),
+      minStockLevel: Number(plant.minStockLevel ?? 0),
+      maxStockLevel: plant.maxStockLevel == null ? undefined : Number(plant.maxStockLevel),
+      reorderQty: plant.reorderQty == null ? undefined : Number(plant.reorderQty),
+      isActive: plant.isActive ?? true,
+    };
+  });
+
+  const payload = {
     productCode: finalProductCode,
     description: values.description,
-    uom: values.uom,
+    uom: normalizeUom(values.uom),
     category: values.category,
-    hsnCode: values.hsnCode?.trim() ? values.hsnCode.trim() : undefined,
-    materialGroup: values.materialGroup?.trim() ? values.materialGroup.trim() : undefined,
-    drawingReference: values.drawingReference?.trim() ? values.drawingReference.trim() : undefined,
-    brand: values.brand?.trim() ? values.brand.trim() : undefined,
+    hsnCode: optionalText(values.hsnCode, mode),
+    materialGroup: optionalText(values.materialGroup, mode),
+    drawingReference: optionalText(values.drawingReference, mode),
+    brand: optionalText(values.brand, mode),
     taxPreference: values.taxPreference ?? 'TAXABLE',
     gstRate: values.gstRate ?? 0,
     purchasePrice: values.purchasePrice,
     sellingPrice: values.sellingPrice,
     isActive: values.isActive,
-    plants: values.plants.map((plant) => {
-      devAssert(Boolean(plant.shopId), 'Plant assignment requires a shop');
-      return {
-        shopId: plant.shopId,
-        storageLocationId: plant.storageLocationId?.trim() ? plant.storageLocationId : undefined,
-        openingStock: Number(plant.openingStock ?? 0),
-        batchNumber: plant.batchNumber?.trim() ? plant.batchNumber.trim() : undefined,
-        expiryDate: plant.expiryDate?.trim() ? plant.expiryDate.trim() : undefined,
-        minStockLevel: Number(plant.minStockLevel ?? 0),
-        maxStockLevel:
-          plant.maxStockLevel == null || plant.maxStockLevel === undefined
-            ? undefined
-            : Number(plant.maxStockLevel),
-        reorderQty:
-          plant.reorderQty == null || plant.reorderQty === undefined
-            ? undefined
-            : Number(plant.reorderQty),
-        isActive: plant.isActive ?? true,
-      };
-    }),
+    plants,
     specifications: values.specifications
       .filter((spec) => spec.label.trim() && spec.value.trim())
       .map((spec) => ({ label: spec.label.trim(), value: spec.value.trim() })),
   };
 
-  if (mode === 'create') return base;
-  return base as UpdateProductPayload;
+  if (mode === 'create') return payload as CreateProductPayload;
+  return payload as UpdateProductPayload;
 }
 
 type UserFormValues = {

@@ -26,6 +26,10 @@ import {
   Plus,
   ClipboardList,
   BarChart3,
+  Ban,
+  ShoppingCart,
+  Truck,
+  ReceiptText,
 } from '@/components/ui/icons';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -52,6 +56,14 @@ import {
 } from '@/components/dashboard/DashboardKpiCard';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { DashboardInsightsPanel } from '@/components/dashboard/DashboardInsightsPanel';
+import { DashboardQuickActions } from '@/components/dashboard/DashboardQuickActions';
+import {
+  DASHBOARD_PERIODS,
+  DASHBOARD_PERIOD_LABELS,
+  dashboardPeriodRange,
+  periodKpiLabel,
+  type DashboardPeriodKey,
+} from '@/components/dashboard/dashboard-period';
 import { computePeriodTrend } from '@/lib/kpi-trend';
 import { useShops } from '@/hooks/use-shops';
 import { useAuthStore } from '@/store/authStore';
@@ -88,8 +100,29 @@ function formatAmount(value: number): string {
   }).format(value);
 }
 
-function formatInr(value: number): string {
-  return `₹${value.toLocaleString('en-IN')}`;
+/** Money in the tenant's accounting currency (the API converts period totals into it). */
+function moneyFormatter(currency: string): (value: number) => string {
+  let format: Intl.NumberFormat;
+  try {
+    format = new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: 2 });
+  } catch {
+    format = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
+  }
+  return (value: number) => format.format(value);
+}
+
+const MOVEMENT_LABELS: Record<string, string> = {
+  OPENING: 'Opening',
+  GOODS_RECEIPT: 'Received',
+  GOODS_ISSUE: 'Issued',
+  DAMAGE: 'Damaged',
+  ADJUSTMENT: 'Adjusted',
+  STOCK_TRANSFER_OUT: 'Transfer out',
+  STOCK_TRANSFER_IN: 'Transfer in',
+};
+
+function formatQty(value: number): string {
+  return value.toLocaleString('en-IN', { maximumFractionDigits: 3 });
 }
 
 function TableSkeleton({ rows = 5 }: { rows?: number }) {
@@ -122,8 +155,10 @@ export function DashboardPage() {
   const isAdmin = isAdminUser(user);
   const { data: shopList = [] } = useShops();
   const [shopFilter, setShopFilter] = useState<string>('all');
+  const [periodKey, setPeriodKey] = useState<DashboardPeriodKey>('today');
+  const period = useMemo(() => dashboardPeriodRange(periodKey), [periodKey]);
   const dashboardShopId = productListShopId(user, shopFilter);
-  const { data, isLoading, isError, error, refetch } = useDashboard(dashboardShopId);
+  const { data, isLoading, isError, error, refetch, isFetching } = useDashboard(dashboardShopId, period);
   const dashboardLayout = useDashboardLayout();
   const widgetVisible = (id: string) => dashboardLayout.isLoading || dashboardLayout.widgets.length === 0 || dashboardLayout.widgets.some((widget) => widget.id === id);
   const chart = CHART_THEME;
@@ -164,8 +199,16 @@ export function DashboardPage() {
     return `/reports?${params.toString()}`;
   }, [dashboardShopId]);
 
-  const kpiCards = useMemo(() => {
+  const money = useMemo(
+    () => moneyFormatter(dashboard?.baseCurrency ?? EMPTY_DASHBOARD.baseCurrency),
+    [dashboard?.baseCurrency],
+  );
+
+  // Two strips of four, the stock position and the period's activity, so the
+  // existing four-column tile layout is kept.
+  const { stockCards, activityCards } = useMemo(() => {
     const ctx = dashboard?.kpiContext ?? EMPTY_DASHBOARD.kpiContext;
+    const periodData = dashboard?.period ?? EMPTY_DASHBOARD.period;
     const added = ctx.productsAddedThisMonth;
     const productsContext =
       added > 0 ? `+${added.toLocaleString('en-IN')} this month` : 'No new products this month';
@@ -173,8 +216,15 @@ export function DashboardPage() {
       dashboard?.recentTransactions ?? 0,
       ctx.transactionsPriorPeriod,
     );
+    const salesLabel = periodKpiLabel(periodKey, 'sales');
+    const purchasesLabel = periodKpiLabel(periodKey, 'purchases');
+    const salesContext = `${periodData.salesCount.toLocaleString('en-IN')} invoice${periodData.salesCount === 1 ? '' : 's'}${
+      periodData.salesReturns > 0 ? ` · ${money(periodData.salesReturns)} returned` : ''
+    }`;
+    const outOfStock = dashboard?.outOfStockCount ?? 0;
 
-    return [
+    // Only tiles whose module this user can actually use.
+    const stock = [
       {
         key: 'products',
         label: 'Total Products',
@@ -188,15 +238,15 @@ export function DashboardPage() {
       },
       {
         key: 'stock-value',
-        label: 'Total Stock Value',
+        label: 'Inventory Value',
         numericValue: dashboard?.totalStockValue ?? 0,
-        format: formatInr,
-        context: `Avg product value ${formatInr(ctx.stockValueAvgPerProduct)}`,
+        format: money,
+        context: `Avg product value ${money(ctx.stockValueAvgPerProduct)}`,
         icon: DollarSign,
         accent: 'emerald' as const,
         tooltip:
           'Calculated using current quantity × unit cost across all inventory items.',
-        ariaLabel: `Total Stock Value: ${formatInr(dashboard?.totalStockValue ?? 0)}. View products.`,
+        ariaLabel: `Inventory Value: ${money(dashboard?.totalStockValue ?? 0)}. View products.`,
         path: '/products',
         onClick: () => navigate('/products'),
       },
@@ -207,9 +257,62 @@ export function DashboardPage() {
         context: `Critical: ${dashboard?.lowStockCriticalCount ?? 0} · Warning: ${dashboard?.lowStockWarningCount ?? 0}`,
         icon: AlertTriangle,
         accent: 'amber' as const,
+        tooltip: 'Products at or below their minimum stock level, including those with none left.',
         ariaLabel: `Low Stock Alerts: ${dashboard?.lowStockCount ?? 0} items. View low stock report.`,
         path: lowStockReportPath,
         onClick: () => navigate(lowStockReportPath),
+      },
+      {
+        key: 'out-of-stock',
+        label: 'Out of Stock',
+        numericValue: outOfStock,
+        context: outOfStock > 0 ? 'Nothing left on hand at the location' : 'Every product has stock on hand',
+        icon: Ban,
+        accent: 'rose' as const,
+        tooltip: 'Product locations with zero (or negative) stock on hand.',
+        ariaLabel: `Out of Stock: ${outOfStock} items. View low stock report.`,
+        path: lowStockReportPath,
+        onClick: () => navigate(lowStockReportPath),
+      },
+    ].filter((card) => usable(card.path));
+
+    const activity = [
+      {
+        key: 'sales',
+        label: salesLabel,
+        numericValue: periodData.salesTotal,
+        format: money,
+        context: salesContext,
+        icon: ShoppingCart,
+        accent: 'indigo' as const,
+        tooltip: 'Billed invoice value (tax included) for the period; returns are credit notes issued in the period.',
+        ariaLabel: `${salesLabel}: ${money(periodData.salesTotal)} from ${periodData.salesCount} invoices. View invoices.`,
+        path: '/invoices',
+        onClick: () => navigate('/invoices'),
+      },
+      {
+        key: 'purchases',
+        label: purchasesLabel,
+        numericValue: periodData.purchasesTotal,
+        format: money,
+        context: `${periodData.purchasesCount.toLocaleString('en-IN')} purchase order${periodData.purchasesCount === 1 ? '' : 's'} confirmed`,
+        icon: Truck,
+        accent: 'sky' as const,
+        tooltip: 'Value of confirmed purchase orders dated in the period.',
+        ariaLabel: `${purchasesLabel}: ${money(periodData.purchasesTotal)} from ${periodData.purchasesCount} purchase orders. View purchase orders.`,
+        path: '/purchase-orders',
+        onClick: () => navigate('/purchase-orders'),
+      },
+      {
+        key: 'pending-pos',
+        label: 'Pending Purchase Orders',
+        numericValue: ctx.pendingPurchaseOrders,
+        context: 'Confirmed, not yet fully received',
+        icon: ClipboardList,
+        accent: 'amber' as const,
+        ariaLabel: `Pending Purchase Orders: ${ctx.pendingPurchaseOrders}. View purchase orders.`,
+        path: '/purchase-orders',
+        onClick: () => navigate('/purchase-orders'),
       },
       {
         key: 'transactions',
@@ -223,9 +326,10 @@ export function DashboardPage() {
         path: '/reports?tab=stock-ledger',
         onClick: () => navigate('/reports?tab=stock-ledger'),
       },
-      // Only widgets whose module this user can actually use.
     ].filter((card) => usable(card.path));
-  }, [dashboard, lowStockReportPath, navigate, usable]);
+
+    return { stockCards: stock, activityCards: activity };
+  }, [dashboard, lowStockReportPath, money, navigate, periodKey, usable]);
 
   return (
     <AppLayout active="Dashboard">
@@ -240,6 +344,18 @@ export function DashboardPage() {
           {usable('/products') && (
             <Button onClick={() => navigate('/products/new')}><Plus className="h-4 w-4" /> Add product</Button>
           )}
+          <Select value={periodKey} onValueChange={(value) => setPeriodKey(value as DashboardPeriodKey)}>
+            <SelectTrigger className="h-9 w-full sm:w-[160px]" aria-label="Sales and purchases period">
+              <SelectValue placeholder="Period" />
+            </SelectTrigger>
+            <SelectContent>
+              {DASHBOARD_PERIODS.map((key) => (
+                <SelectItem key={key} value={key}>
+                  {DASHBOARD_PERIOD_LABELS[key]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           {isAdmin && shopList.length > 0 && (
             <Select value={shopFilter} onValueChange={setShopFilter}>
               <SelectTrigger className="h-9 w-full sm:w-[200px]" aria-label="Plant">
@@ -260,23 +376,34 @@ export function DashboardPage() {
         <OnboardingBanner />
 
         {isError && (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+          <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
             Could not load dashboard data.
             {error instanceof Error && error.message ? ` ${error.message}` : ''}
-            <Button variant="link" className="ml-2 h-auto p-0 text-destructive" onClick={() => refetch()}>
-              Retry
+            <Button
+              variant="link"
+              className="ml-2 h-auto p-0 text-destructive"
+              disabled={isFetching}
+              onClick={() => refetch()}
+            >
+              {isFetching ? 'Retrying…' : 'Retry'}
             </Button>
           </div>
         )}
 
         {!isError && <>
-        {/* KPI strip */}
-        {/* Two columns until the content area is wide enough for four (tablet widths otherwise squeeze the figures). */}
-        {widgetVisible('kpis') && <div className="metric-strip grid-cols-2! xl:grid-cols-4! max-xl:[&>*:nth-child(2n)]:border-r-0! max-xl:[&>*:nth-child(n+3)]:border-t! max-xl:[&>*:nth-child(n+3)]:border-t-border!">
-          {isLoading
-            ? Array.from({ length: 4 }).map((_, i) => <DashboardKpiCardSkeleton key={i} />)
-            : kpiCards.map((card) => <DashboardKpiCard {...card} key={card.key} />)}
-        </div>}
+        {/* KPI strips: stock position, then the selected period's activity. Two columns until the content area is wide enough for four. */}
+        {widgetVisible('kpis') && <>
+          <div className="metric-strip grid-cols-2! xl:grid-cols-4! max-xl:[&>*:nth-child(2n)]:border-r-0! max-xl:[&>*:nth-child(n+3)]:border-t! max-xl:[&>*:nth-child(n+3)]:border-t-border!" aria-label="Stock position">
+            {isLoading
+              ? Array.from({ length: 4 }).map((_, i) => <DashboardKpiCardSkeleton key={i} />)
+              : stockCards.map((card) => <DashboardKpiCard {...card} key={card.key} />)}
+          </div>
+          <div className="metric-strip grid-cols-2! xl:grid-cols-4! max-xl:[&>*:nth-child(2n)]:border-r-0! max-xl:[&>*:nth-child(n+3)]:border-t! max-xl:[&>*:nth-child(n+3)]:border-t-border!" aria-label={`Activity · ${DASHBOARD_PERIOD_LABELS[periodKey]}`}>
+            {isLoading
+              ? Array.from({ length: 4 }).map((_, i) => <DashboardKpiCardSkeleton key={i} />)
+              : activityCards.map((card) => <DashboardKpiCard {...card} key={card.key} />)}
+          </div>
+        </>}
 
         <div className="dashboard-workspace"><div className="dashboard-main">
 
@@ -493,6 +620,116 @@ export function DashboardPage() {
           </Card>}
         </div>
 
+        {/* Recent sales and stock movements, from invoices and the stock ledger */}
+        <div className="grid gap-4 lg:grid-cols-2">
+          {widgetVisible('kpis') && usable('/invoices') && <Card interactive className="surface-1">
+            <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0 pb-2">
+              <CardTitle className="text-sm font-semibold text-foreground">Recent Sales</CardTitle>
+              <Button variant="outline" size="sm" className="shrink-0" onClick={() => navigate('/invoices')}>
+                View invoices
+              </Button>
+            </CardHeader>
+            <CardContent>
+              {isLoading ? (
+                <TableSkeleton />
+              ) : !dashboard?.recentSales?.length ? (
+                <div className="chart-empty">
+                  <ReceiptText />
+                  <strong>No sales yet</strong>
+                  <span>Billed invoices for the selected plant will appear here.</span>
+                  {usable('/pos') && (
+                    <Button variant="outline" size="sm" onClick={() => navigate('/pos')}>Create sale</Button>
+                  )}
+                </div>
+              ) : (
+                <Table aria-label="Recent sales">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Invoice</TableHead>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Customer</TableHead>
+                      <TableHead className="text-right">Amount</TableHead>
+                      <TableHead>Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {dashboard.recentSales.map((sale) => (
+                      <TableRow
+                        key={sale.id}
+                        className="cursor-pointer hover:bg-muted/50"
+                        onClick={() => navigate(`/invoices/${sale.id}`)}
+                      >
+                        <TableCell className="font-medium">{sale.invoiceNumber}</TableCell>
+                        <TableCell>{new Date(sale.invoiceDate).toLocaleDateString()}</TableCell>
+                        <TableCell className="max-w-[160px] truncate">{sale.customer}</TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {moneyFormatter(sale.currency)(sale.totalValue)}
+                        </TableCell>
+                        <TableCell>
+                          <StatusBadge status={sale.status} />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>}
+
+          {widgetVisible('movement') && <Card interactive className="surface-1">
+            <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0 pb-2">
+              <CardTitle className="text-sm font-semibold text-foreground">Recent Stock Movements</CardTitle>
+              {usable('/reports') && (
+                <Button variant="outline" size="sm" className="shrink-0" onClick={() => navigate('/reports?tab=stock-ledger')}>
+                  Open stock ledger
+                </Button>
+              )}
+            </CardHeader>
+            <CardContent>
+              {isLoading ? (
+                <TableSkeleton />
+              ) : !dashboard?.recentStockMovements?.length ? (
+                <div className="chart-empty">
+                  <ArrowRightLeft />
+                  <strong>No stock movements yet</strong>
+                  <span>Receipts, issues, transfers and adjustments will appear here.</span>
+                </div>
+              ) : (
+                <Table aria-label="Recent stock movements">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Movement</TableHead>
+                      <TableHead>Product</TableHead>
+                      <TableHead className="text-right">In</TableHead>
+                      <TableHead className="text-right">Out</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {dashboard.recentStockMovements.map((move) => (
+                      <TableRow key={move.id}>
+                        <TableCell>{new Date(move.date).toLocaleDateString()}</TableCell>
+                        <TableCell>
+                          <span className="font-medium">{MOVEMENT_LABELS[move.type] ?? move.type}</span>
+                          <span className="block text-xs text-muted-foreground">{move.reference}</span>
+                        </TableCell>
+                        <TableCell className="max-w-[180px]">
+                          <span className="block truncate font-medium">{move.productCode}</span>
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {move.description}{move.shopName ? ` · ${move.shopName}` : ''}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">{move.inQty ? formatQty(move.inQty) : '—'}</TableCell>
+                        <TableCell className="text-right tabular-nums">{move.outQty ? formatQty(move.outQty) : '—'}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>}
+        </div>
+
         {/* Top products by stock value */}
         {widgetVisible('top-products') && <Card className="surface-1">
           <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0 pb-2">
@@ -644,18 +881,14 @@ export function DashboardPage() {
         <aside className="dashboard-context" aria-label="Workspace shortcuts">
           <section className="context-panel">
             <h2>Keep things moving</h2><p>Your most-used inventory actions, a click away.</p>
-            <div className="context-actions">
-              {usable('/goods-receipts') && <button onClick={() => navigate('/goods-receipts/new')}><Package />Record goods receipt</button>}
-              {usable('/purchase-orders') && <button onClick={() => navigate('/purchase-orders/new')}><ClipboardList />Create purchase order</button>}
-              {usable('/goods-issues') && <button onClick={() => navigate('/goods-issues/new')}><ArrowRightLeft />Record goods issue</button>}
-              {usable('/reports') && <button onClick={() => navigate('/reports?tab=stock-ledger')}><BarChart3 />Open stock ledger</button>}
-            </div>
+            <DashboardQuickActions usable={usable} onNavigate={navigate} />
           </section>
           <section className="context-panel">
             <h2>Needs your attention</h2>
             {isLoading ? <Skeleton className="mt-4 h-16 w-full" /> : isError ? <p>Attention summary is unavailable. Retry loading the dashboard.</p> : <>
               <div className="context-actions">
                 {usable(lowStockReportPath) && <button onClick={() => navigate(lowStockReportPath)}><AlertTriangle /><span>{dashboard?.lowStockCount ?? 0} low-stock {(dashboard?.lowStockCount ?? 0) === 1 ? 'item' : 'items'}</span></button>}
+                {usable(lowStockReportPath) && (dashboard?.outOfStockCount ?? 0) > 0 && <button onClick={() => navigate(lowStockReportPath)}><Ban /><span>{dashboard?.outOfStockCount ?? 0} out-of-stock {(dashboard?.outOfStockCount ?? 0) === 1 ? 'item' : 'items'}</span></button>}
                 {usable('/purchase-orders') && <button onClick={() => navigate('/purchase-orders')}><ClipboardList /><span>{dashboard?.kpiContext?.pendingPurchaseOrders ?? 0} purchase {(dashboard?.kpiContext?.pendingPurchaseOrders ?? 0) === 1 ? 'order' : 'orders'} awaiting receipt</span></button>}
                 {usable('/sales') && <button onClick={() => navigate('/sales')}><ArrowRight /><span>{dashboard?.kpiContext?.pendingSalesOrders ?? 0} sales {(dashboard?.kpiContext?.pendingSalesOrders ?? 0) === 1 ? 'order' : 'orders'} to fulfil</span></button>}
               </div>

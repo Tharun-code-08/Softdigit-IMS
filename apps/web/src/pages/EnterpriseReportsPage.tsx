@@ -7,6 +7,9 @@ import { PageHeader } from '@/components/shared/page-header';
 import { api } from '@/api/client';
 import { formatRegionalDate } from '@/lib/format-money';
 import { getRegionalFormat } from '@/lib/regional-format';
+import { Input } from '@/components/ui/input';
+import { useAuthStore } from '@/store/authStore';
+import { hasPermission } from '@/lib/permissions';
 import {
   Bar,
   BarChart,
@@ -42,6 +45,31 @@ const humanize = (value: string): string => {
 const fieldClass = 'h-9 rounded-md border border-input bg-background px-3 text-sm font-normal';
 const round = (value: number): number => Math.round(value * 100) / 100;
 type ChartPoint = { name: string; net: number; returns?: number };
+type SortState = { section: string; key: string; dir: 'asc' | 'desc' } | null;
+
+const asNumber = (value: unknown): number | null => {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
+  return null;
+};
+
+/** Rows whose any cell contains the search text (case-insensitive). */
+export function filterReportRows(rows: Record<string, unknown>[], search: string): Record<string, unknown>[] {
+  const query = search.trim().toLowerCase();
+  if (!query) return rows;
+  return rows.filter((row) => Object.values(row).some((value) => String(value ?? '').toLowerCase().includes(query)));
+}
+
+/** Rows sorted by one column: numerically when both cells are numbers, else as text. */
+export function sortReportRows(rows: Record<string, unknown>[], key: string, dir: 'asc' | 'desc'): Record<string, unknown>[] {
+  const factor = dir === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const left = asNumber(a[key]);
+    const right = asNumber(b[key]);
+    if (left !== null && right !== null) return (left - right) * factor;
+    return String(a[key] ?? '').localeCompare(String(b[key] ?? ''), undefined, { numeric: true }) * factor;
+  });
+}
 
 /** A column is numeric when every non-empty value is a number or a numeric string (money comes as decimal strings). */
 const numericColumn = (rows: Record<string, unknown>[], key: string): boolean => {
@@ -80,6 +108,9 @@ export function EnterpriseReportsPage() {
   const [stores, setStores] = useState<{ id: string; shopName: string }[]>([]);
   const [selectedStores, setSelectedStores] = useState<string[]>([]);
   const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<SortState>(null);
+  const canExport = useAuthStore((s) => hasPermission(s.user, 'report:export'));
   useEffect(() => {
     void api.get('/shops').then((response) => {
       const value = apiData(response);
@@ -163,7 +194,18 @@ export function EnterpriseReportsPage() {
       link.download = `${type}.${format === 'excel' ? 'xls' : format}`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch { setError('Could not export this report. Please retry.'); }
+    } catch (exportError) {
+      const status = (exportError as { response?: { status?: number } })?.response?.status;
+      setError(status === 403 ? 'You do not have permission to export this report.' : 'Could not export this report. Please retry.');
+    }
+  };
+
+  const toggleSort = (section: string, key: string) => {
+    setSort((current) =>
+      current && current.section === section && current.key === key
+        ? { section, key, dir: current.dir === 'asc' ? 'desc' : 'asc' }
+        : { section, key, dir: 'asc' },
+    );
   };
 
   const chartData = useMemo<ChartPoint[]>(() => {
@@ -243,15 +285,17 @@ export function EnterpriseReportsPage() {
 
   return <AppLayout active="Enterprise reports"><div className="space-y-6">
     <PageHeader title="Enterprise reports" description="One governed view across sales, stock, purchasing and stores.">
-      <Button variant="outline" onClick={() => void download('csv')}><Download className="mr-2 h-4 w-4" aria-hidden="true" />CSV</Button>
-      <Button variant="outline" onClick={() => void download('excel')}><FileSpreadsheet className="mr-2 h-4 w-4" aria-hidden="true" />Excel</Button>
-      <Button variant="outline" onClick={() => void download('pdf')}><FileDown className="mr-2 h-4 w-4" aria-hidden="true" />PDF</Button>
+      {canExport && <>
+        <Button variant="outline" onClick={() => void download('csv')}><Download className="mr-2 h-4 w-4" aria-hidden="true" />CSV</Button>
+        <Button variant="outline" onClick={() => void download('excel')}><FileSpreadsheet className="mr-2 h-4 w-4" aria-hidden="true" />Excel</Button>
+        <Button variant="outline" onClick={() => void download('pdf')}><FileDown className="mr-2 h-4 w-4" aria-hidden="true" />PDF</Button>
+      </>}
     </PageHeader>
     {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</p>}
     <Card>
       <CardContent className="flex flex-wrap items-end gap-3 p-4">
         <label className="grid w-full gap-1 text-sm font-medium sm:w-auto">Report
-          <select className={fieldClass} value={type} onChange={(e) => { setType(e.target.value as ReportType); setPage(1); }}>
+          <select className={fieldClass} value={type} onChange={(e) => { setType(e.target.value as ReportType); setPage(1); setSort(null); }}>
             {types.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}
           </select>
         </label>
@@ -266,6 +310,10 @@ export function EnterpriseReportsPage() {
           <span id="enterprise-stores-hint" className="text-xs font-normal text-muted-foreground">{selectedStores.length ? `${selectedStores.length} selected stores · Ctrl/Cmd-click to change` : 'All authorized stores · Ctrl/Cmd-click to pick several'}</span>
         </div>
         <Button onClick={load} disabled={loading}>{loading ? 'Loading…' : 'Run report'}</Button>
+        <label className="grid gap-1 text-sm">Search
+          <Input className="h-10 w-56" type="search" placeholder="Filter rows" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </label>
+        {PAGINATED.includes(type) && <p className="text-xs text-muted-foreground">Search and sorting apply to the rows on this page; exports include every page.</p>}
       </CardContent>
     </Card>
     {PAGINATED.includes(type) && <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -334,17 +382,31 @@ export function EnterpriseReportsPage() {
       const columns = visibleColumns(section.rows);
       // Codes (HSN, product codes) look numeric but must not be grouped like amounts.
       const numeric = new Set(columns.filter((key) => !/hsn|code|number|phone|gstin|pin|year|month|period|fy/i.test(key) && numericColumn(section.rows, key)));
+      const filtered = filterReportRows(section.rows, search);
+      const sorted = sort?.section === section.name ? sortReportRows(filtered, sort.key, sort.dir) : filtered;
       return (
       <Card key={section.name}>
         <CardHeader><CardTitle className="flex items-center gap-2"><BarChart3 className="h-5 w-5" aria-hidden="true" />{humanize(type)} — {humanize(section.name)}</CardTitle></CardHeader>
         <CardContent>
           <div className="overflow-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm" aria-label={`${type} ${section.name}`}>
               <thead>
-                <tr>{columns.map((key) => <th className={`border-b px-3 py-2 ${numeric.has(key) ? 'text-right' : 'text-left'}`} key={key}>{humanize(key)}</th>)}</tr>
+                <tr>{columns.map((key) => {
+                  const active = sort?.section === section.name && sort.key === key;
+                  return (
+                    <th className={`border-b px-3 py-2 ${numeric.has(key) ? 'text-right' : 'text-left'}`} key={key} aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                      <button type="button" className="font-medium hover:underline" onClick={() => toggleSort(section.name, key)}>
+                        {humanize(key)}{active ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}
+                      </button>
+                    </th>
+                  );
+                })}</tr>
               </thead>
               <tbody>
-                {section.rows.map((row, index) => (
+                {sorted.length === 0 && (
+                  <tr><td className="px-3 py-4 text-muted-foreground" colSpan={columns.length}>No rows match this search.</td></tr>
+                )}
+                {sorted.map((row, index) => (
                   <tr key={index} className={row.shop_id ? 'cursor-pointer hover:bg-muted' : undefined} onClick={row.shop_id ? () => drillDown(row.shop_id) : undefined}>
                     {columns.map((key) => <td className={`border-b px-3 py-2 ${numeric.has(key) ? 'text-right tabular-nums' : ''}`} key={key}>{cellLabel(row[key], numeric.has(key))}</td>)}
                   </tr>

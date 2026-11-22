@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { dashboardKeys } from '@/hooks/use-dashboard';
 import { apiData } from '@/lib/api-data';
+import { normalizeUom } from '@/components/products/uom';
 
 export type TaxPreference = 'TAXABLE' | 'NON_TAXABLE';
 
@@ -84,7 +85,22 @@ export type ProductFilters = {
   shopId?: string;
   /** List all company products (not restricted to a single plant assignment). */
   companyCatalog?: boolean;
+  /** Server-side ordering; omitted means newest first. */
+  sortBy?: ProductSortField;
+  sortDir?: 'asc' | 'desc';
 };
+
+/** Columns the products list API can order by (ListProductsDto.sort_by). */
+export type ProductSortField =
+  | 'productCode'
+  | 'description'
+  | 'category'
+  | 'uom'
+  | 'sellingPrice'
+  | 'purchasePrice'
+  | 'isActive'
+  | 'createdAt'
+  | 'updatedAt';
 
 /** Payload shape accepted by `POST /products`. Mirrors `CreateProductDto`. */
 export type CreateProductPayload = {
@@ -102,6 +118,8 @@ export type CreateProductPayload = {
   sellingPrice: number;
   isActive?: boolean;
   plants: Array<{
+    /** Existing assignment being edited (update only). */
+    id?: string;
     shopId: string;
     storageLocationId?: string;
     openingStock: number;
@@ -115,7 +133,15 @@ export type CreateProductPayload = {
   specifications?: Array<{ label: string; value: string }>;
 };
 
-export type UpdateProductPayload = Partial<CreateProductPayload>;
+type ClearableProductText = 'hsnCode' | 'materialGroup' | 'drawingReference' | 'brand';
+
+/**
+ * Payload accepted by `PATCH /products/:id`. Omitted keys keep their stored
+ * value; `null` clears one of the optional text fields.
+ */
+export type UpdateProductPayload = Partial<Omit<CreateProductPayload, ClearableProductText>> & {
+  [K in ClearableProductText]?: string | null;
+} & { customFields?: Record<string, unknown> };
 
 export type ProductListMeta = {
   total: number;
@@ -199,7 +225,8 @@ export function normalizeProduct(payload: unknown): Product {
     id: String(product.id ?? ''),
     productCode: String(product.productCode ?? ''),
     description: String(product.description ?? ''),
-    uom: String(product.uom ?? ''),
+    // Canonical spelling, so legacy PCS/KG match the form's unit options.
+    uom: normalizeUom(product.uom),
     category: String(product.category ?? ''),
     hsnCode: (product.hsnCode as string | null | undefined) ?? null,
     materialGroup: (product.materialGroup as string | null | undefined) ?? null,
@@ -287,6 +314,10 @@ function productListParams(filters: ProductFilters) {
   if (filters.shopId) params.set('shop_id', filters.shopId);
   if (filters.companyCatalog) params.set('company_catalog', 'true');
   if (filters.customFieldFilter) params.set('cf', filters.customFieldFilter);
+  if (filters.sortBy) {
+    params.set('sort_by', filters.sortBy);
+    params.set('sort_dir', filters.sortDir ?? 'asc');
+  }
   return params;
 }
 
@@ -415,6 +446,19 @@ export function useCreateProduct() {
   });
 }
 
+/**
+ * After a product write: refetch the lists and the product's detail that are on
+ * screen, and wait for them, so the caller closes its form only once the table
+ * and detail show the saved values. Others refetch when next shown.
+ */
+async function refreshProductQueries(qc: ReturnType<typeof useQueryClient>, id: string) {
+  void qc.invalidateQueries({ queryKey: dashboardKeys.all });
+  await Promise.all([
+    qc.invalidateQueries({ queryKey: productKeys.lists(), refetchType: 'active' }),
+    qc.invalidateQueries({ queryKey: productKeys.detail(id), refetchType: 'active' }),
+  ]);
+}
+
 export function useUpdateProduct() {
   const qc = useQueryClient();
   return useMutation({
@@ -422,11 +466,8 @@ export function useUpdateProduct() {
       const res = await api.patch(`/products/${id}`, payload);
       return normalizeProduct(res.data.data);
     },
-    onSuccess: (_product, variables) => {
-      qc.invalidateQueries({ queryKey: productKeys.lists() });
-      qc.invalidateQueries({ queryKey: productKeys.detail(variables.id) });
-      qc.invalidateQueries({ queryKey: dashboardKeys.all });
-    },
+    // Awaited: mutateAsync resolves (and isPending stays true) until the refetch is done.
+    onSuccess: (_product, variables) => refreshProductQueries(qc, variables.id),
   });
 }
 
@@ -437,11 +478,7 @@ export function useToggleProductStatus(id: string) {
       const res = await api.patch(`/products/${id}`, { isActive });
       return normalizeProduct(res.data.data);
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: productKeys.lists() });
-      qc.invalidateQueries({ queryKey: productKeys.detail(id) });
-      qc.invalidateQueries({ queryKey: dashboardKeys.all });
-    },
+    onSuccess: () => refreshProductQueries(qc, id),
   });
 }
 
@@ -452,10 +489,11 @@ export function useDeleteProduct() {
       await api.delete(`/products/${id}`);
       return id;
     },
-    onSuccess: (id) => {
-      qc.invalidateQueries({ queryKey: productKeys.lists() });
-      qc.invalidateQueries({ queryKey: productKeys.detail(id) });
-      qc.invalidateQueries({ queryKey: dashboardKeys.all });
+    onSuccess: async (id) => {
+      // The product is gone: drop its detail instead of refetching it into a 404.
+      qc.removeQueries({ queryKey: productKeys.detail(id), exact: true });
+      void qc.invalidateQueries({ queryKey: dashboardKeys.all });
+      await qc.invalidateQueries({ queryKey: productKeys.lists(), refetchType: 'active' });
     },
   });
 }

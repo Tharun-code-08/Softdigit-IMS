@@ -1,5 +1,5 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm, useFieldArray, Controller } from 'react-hook-form';
 import { formResolver } from '@/lib/form-resolver';
 import { CustomFieldFilters } from '@/components/shared/custom-field-filters';
@@ -101,6 +101,7 @@ import { lookupBarcode, type BarcodeProduct } from '@/hooks/use-barcodes';
 import { playScanError, playScanSuccess } from '@/lib/scan-feedback';
 import { csvDate, csvMoney, exportModuleCsv } from '@/lib/module-csv';
 import { displayDocumentNumber } from '@/lib/document-display';
+import { requestKeyFor, type RequestKey } from '@/lib/request-key';
 
 const PAGE_SIZE = 10;
 
@@ -221,12 +222,12 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
   const [receivingPlantId, setReceivingPlantId] = useState('');
   const [submitMode, setSubmitMode] = useState<'draft' | 'post' | null>(null);
   const navigate = useNavigate();
-  const location = useLocation();
   const [searchParams] = useSearchParams();
   const fromPoId = searchParams.get('fromPo') ?? '';
   const poQuery = usePurchaseOrder(fromPoId);
+  // POs of the plant being received into: an owner's home plant is not always the PO's plant.
   const poListQuery = useAllPurchaseOrders({
-    shopId: shopId || undefined,
+    shopId: (shopLocked ? shopId : receivingPlantId || shopId) || undefined,
   });
 
   const [page, setPage] = useState(1);
@@ -317,7 +318,11 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
     name: 'items',
   });
 
-  const availablePoList = useMemo(() => poListQuery.data ?? [], [poListQuery.data]);
+  const availablePoList = useMemo(() => {
+    const list = poListQuery.data ?? [];
+    const linked = poQuery.data;
+    return linked && !list.some((po) => po.id === linked.id) ? [linked, ...list] : list;
+  }, [poListQuery.data, poQuery.data]);
 
   const eligiblePoList = useMemo(
     () =>
@@ -362,44 +367,52 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
   const lineValues = watchedItems.map((item) => (item?.quantity || 0) * (item?.purchaseRate || 0));
   const totalValue = lineValues.reduce((sum, v) => sum + v, 0);
 
-  const openCreate = () => {
-    setEditingGR(null);
-    customFieldForm.reset();
+  // "Receive" on a purchase order opens /goods-receipts/new?fromPo=…: start from that PO, once.
+  const prefilledPoRef = useRef<string | null>(null);
+  // The PO whose lines are on the form: its lines are copied once, so a background refetch
+  // of the PO list never wipes the storage areas, batches and quantities typed since.
+  const appliedPoRef = useRef<string | null>(null);
+  const userShopId = user?.shopId ?? '';
+  useEffect(() => {
     const po = poQuery.data;
-    setReceivingPlantId(po?.shopId ?? user?.shopId ?? '');
+    if (!createOnly || !po || prefilledPoRef.current === po.id) return;
+    prefilledPoRef.current = po.id;
+    appliedPoRef.current = po.id;
+    customFieldForm.reset();
+    setReceivingPlantId(po.shopId ?? userShopId);
     form.reset({
-      supplierName: po?.supplier ?? '',
+      supplierName: po.supplier ?? '',
       grDate: todayISO(),
       receiptType: 'FULL',
       receiptSource: 'PURCHASE_ORDER',
       inwardShift: '',
       supplierRef: '',
-      remarks: po ? `Auto-created from PO ${po.poNumber}` : '',
-      purchaseOrderId: po?.id,
-      items:
-        po?.receiptProgress?.length
-          ? po.receiptProgress
-              .filter((line) => Number(line.remainingQty) > 0)
-              .map((line) => ({
-                productId: line.productId,
-                quantity: Number(line.remainingQty),
-                uom: '',
-                purchaseRate: poRateFor(po, line.productId),
-                batchNumber: '',
-                serialNumber: '',
-                expiryDate: todayISO(),
-                storageLocationId: defaultStorageLocationId,
-              }))
-          : [{ ...emptyItem, storageLocationId: defaultStorageLocationId }],
+      remarks: `Auto-created from PO ${po.poNumber}`,
+      purchaseOrderId: po.id,
+      items: poSuggestedItems(po).length ? poSuggestedItems(po) : [{ ...emptyItem }],
     });
-    setSheetOpen(true);
-  };
+  }, [createOnly, poQuery.data, customFieldForm, form, userShopId]);
+
+  // Every line needs a storage area of the receiving plant: lines without one, or with one from
+  // another plant (after the plant changed), get the plant's first active area.
+  const plantLocationIds = useMemo(() => new Set(storageLocations.map((loc) => loc.id)), [storageLocations]);
+  const linesNeedingStorage = watchedItems
+    .map((item, index) => (!item?.storageLocationId || !plantLocationIds.has(item.storageLocationId) ? index : -1))
+    .filter((index) => index >= 0)
+    .join(',');
+  useEffect(() => {
+    if (!defaultStorageLocationId || !linesNeedingStorage) return;
+    for (const index of linesNeedingStorage.split(',').map(Number)) {
+      form.setValue(`items.${index}.storageLocationId`, defaultStorageLocationId);
+    }
+  }, [defaultStorageLocationId, linesNeedingStorage, form]);
 
   useEffect(() => {
     if (editingGR) return;
-    if (!watchedPurchaseOrderId) return;
+    if (!watchedPurchaseOrderId || appliedPoRef.current === watchedPurchaseOrderId) return;
     const selectedPo = eligiblePoList.find((po) => po.id === watchedPurchaseOrderId);
     if (!selectedPo) return;
+    appliedPoRef.current = selectedPo.id;
 
     form.setValue('supplierName', selectedPo.supplier, { shouldDirty: true });
     if (selectedPo.shopId) {
@@ -412,6 +425,10 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
     }
   }, [editingGR, eligiblePoList, form, watchedPurchaseOrderId]);
 
+  const linesNeedingCatalog = watchedItems
+    .map((item, index) => (item?.productId && !item.uom ? `${index}:${item.productId}` : ''))
+    .filter(Boolean)
+    .join(',');
   useEffect(() => {
     const currentItems = form.getValues('items') ?? [];
     currentItems.forEach((item, index) => {
@@ -419,14 +436,15 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
       const product = productMap.get(item.productId);
       if (!product) return;
 
-      if (!item.uom) {
-        form.setValue(`items.${index}.uom`, product.uom, { shouldDirty: true });
-      }
+      // Only lines that have just got a product (from a PO or a scan) and no unit yet;
+      // a rate the user typed, even 0, is left alone.
+      if (item.uom) return;
+      form.setValue(`items.${index}.uom`, product.uom, { shouldDirty: true });
       if (!item.purchaseRate || item.purchaseRate <= 0) {
         form.setValue(`items.${index}.purchaseRate`, product.purchasePrice, { shouldDirty: true });
       }
     });
-  }, [fields.length, form, productMap, watchedPurchaseOrderId]);
+  }, [linesNeedingCatalog, form, productMap]);
 
   const poFlow: P2PStep[] | null = poQuery.data
     ? [
@@ -593,7 +611,23 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
     }
   };
 
+  // Idempotency: a retried create reuses its key while the payload is unchanged, and each
+  // receipt keeps one post key until it posts, so a double click or a timeout retry can
+  // never create or post twice. submittingRef blocks a second submit before React re-renders.
+  const createKeyRef = useRef<RequestKey | null>(null);
+  const postKeysRef = useRef(new Map<string, string>());
+  const submittingRef = useRef(false);
+  const postReceipt = async (id: string) => {
+    const idempotencyKey = postKeysRef.current.get(id) ?? requestKeyFor(null, id).key;
+    postKeysRef.current.set(id, idempotencyKey);
+    const posted = await postGR.mutateAsync({ id, idempotencyKey });
+    postKeysRef.current.delete(id);
+    return posted;
+  };
+
   const onSubmit = async (values: GRFormValues, postAfter = false) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     try {
       const resolvedShopId =
         receivingPlantId || user?.shopId || selectedPo?.shopId || poQuery.data?.shopId || '';
@@ -636,7 +670,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
           ...customFieldForm.payload(),
         });
       } else {
-        const created = await createGR.mutateAsync({
+        const createPayload = {
           shopId: resolvedShopId,
           grDate: values.grDate,
           purchaseOrderId:
@@ -651,7 +685,10 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
           remarks: values.remarks,
           items: payloadItems,
           ...customFieldForm.payload(),
-        });
+        };
+        createKeyRef.current = requestKeyFor(createKeyRef.current, createPayload);
+        const created = await createGR.mutateAsync({ ...createPayload, idempotencyKey: createKeyRef.current.key });
+        createKeyRef.current = null;
         receiptId = created.id;
         // From here on this form edits the saved draft: if posting fails, a
         // retry posts this draft instead of creating a duplicate receipt.
@@ -660,7 +697,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
 
       if (postAfter && receiptId) {
         try {
-          await postGR.mutateAsync(receiptId);
+          await postReceipt(receiptId);
         } catch (postErr: unknown) {
           toast.error(
             getApiErrorMessage(postErr, 'Posting failed') +
@@ -685,6 +722,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
       if (customFieldForm.showApiErrors(err)) return;
       toast.error(getApiErrorMessage(err, 'Failed to save goods receipt'));
     } finally {
+      submittingRef.current = false;
       setSubmitMode(null);
     }
   };
@@ -692,7 +730,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
   const handlePost = async () => {
     if (!postTarget) return;
     try {
-      await postGR.mutateAsync(postTarget.id);
+      await postReceipt(postTarget.id);
       toast.success(`${postTarget.grNumber} posted successfully and warehouse stock was updated`);
     } catch (error) {
       toast.error(getApiErrorMessage(error, 'Failed to post goods receipt'));
@@ -714,6 +752,26 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
   const isMutating =
     submitMode !== null || createGR.isPending || updateGR.isPending || postGR.isPending;
 
+  const closeEditor = () => {
+    form.reset();
+    if (createOnly) {
+      navigate('/goods-receipts');
+    } else {
+      setSheetOpen(false);
+      setEditingGR(null);
+    }
+  };
+
+  // Read during render so react-hook-form tracks it (formState is a subscription proxy).
+  const editorDirty = form.formState.isDirty;
+
+  /** Cancel, the close button and Escape all come here: unsaved changes are confirmed first. */
+  const requestCloseEditor = () => {
+    if (isMutating) return;
+    if (editorDirty) setCancelConfirmOpen(true);
+    else closeEditor();
+  };
+
   return (
     <AppLayout active="Goods Receipts">
       <div className={cn('space-y-5', createOnly && 'create-page-shell p-4 sm:p-6')}>
@@ -733,7 +791,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                 <Download className="h-4 w-4" />
                 Export CSV
               </Button>
-              <Button onClick={() => navigate('/goods-receipts/new')} className="premium-button w-full border-0 text-primary-foreground sm:w-auto">
+              <Button onClick={() => navigate('/goods-receipts/new')} className="premium-button w-full border-0 text-primary-foreground sm:w-auto" data-testid="gr-top-new-receipt">
                 <Plus className="h-4 w-4" />
                 New Receipt
               </Button>
@@ -825,7 +883,12 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                   : 'Get started by creating your first receipt'}
               </p>
               {!debouncedSearch && statusFilter === 'all' && (
-                <Button size="sm" className="premium-button mt-4 border-0 text-primary-foreground" onClick={openCreate}>
+                <Button
+                  size="sm"
+                  className="premium-button mt-4 border-0 text-primary-foreground"
+                  onClick={() => navigate('/goods-receipts/new')}
+                  data-testid="gr-empty-new-receipt"
+                >
                   <Plus className="h-4 w-4" />
                   New Receipt
                 </Button>
@@ -1169,49 +1232,48 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
         </DialogContent>
       </Dialog>
 
-      {/* GR Form Sheet */}
+      {/* Receipt editor: a full-screen workspace for both new receipts (/goods-receipts/new) and draft edits. */}
       <Sheet
         open={createOnly ? true : sheetOpen}
         onOpenChange={(open) => {
-          if (!createOnly) {
-            setSheetOpen(open);
-            return;
-          }
-          if (!open && location.pathname === '/goods-receipts/new') {
-            navigate('/goods-receipts');
-          }
+          if (!open) requestCloseEditor();
+          else if (!createOnly) setSheetOpen(true);
         }}
       >
         <SheetContent
           side="right"
-          className={cn(
-            'w-full overflow-y-auto',
-            createOnly ? 'border-l-0 sm:w-full sm:max-w-none' : 'border-l sm:max-w-2xl',
-          )}
+          data-testid="goods-receipt-editor"
+          onEscapeKeyDown={(event) => { if (isMutating) event.preventDefault(); }}
+          className="inset-0 flex h-[100dvh] w-full max-w-none flex-col gap-0 overflow-hidden rounded-none border-0 bg-background p-0 sm:w-full sm:max-w-none data-[state=open]:animate-none! data-[state=closed]:animate-none!"
         >
-          <SheetHeader>
-            <SheetTitle>
-              {editingGR ? 'Edit Goods Receipt' : 'New Goods Receipt'}
-            </SheetTitle>
-            <SheetDescription>
-              {editingGR
-                ? `Editing ${editingGR.grNumber}`
-                : 'Fill in the details to record incoming stock'}
-            </SheetDescription>
-          </SheetHeader>
+          <div className="border-b border-border bg-card px-4 py-4 pr-14 sm:px-8">
+            <SheetHeader className="mx-auto w-full max-w-7xl space-y-1 text-left">
+              <SheetTitle className="text-xl">
+                {editingGR ? `Edit goods receipt ${editingGR.grNumber}` : 'New goods receipt'}
+              </SheetTitle>
+              <SheetDescription>
+                {editingGR
+                  ? 'Change the draft, then save it again or post it to update stock.'
+                  : 'Record the items that arrived. Save as a draft, or save and post to add them to stock.'}
+              </SheetDescription>
+            </SheetHeader>
+          </div>
 
           <form
             onSubmit={form.handleSubmit((values) => onSubmit(values, false))}
-            className="mt-6 space-y-5"
+            className="flex min-h-0 flex-1 flex-col"
+            noValidate
           >
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8" data-testid="goods-receipt-editor-body">
+            <div className="mx-auto w-full max-w-7xl space-y-6">
             <p className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-300">
               Draft receipts do not update warehouse stock. Use <strong>Save &amp; Post</strong> to
               increase on-hand quantity at the receiving plant.
             </p>
             {/* Header fields */}
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {!shopLocked && (
-                <div className="space-y-2 sm:col-span-3">
+                <div className="space-y-2">
                   <Label htmlFor="receivingPlant">Receiving plant *</Label>
                   <Select
                     value={grShopId}
@@ -1327,7 +1389,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                 </div>
               ) : null}
               <div className="space-y-2">
-                <Label htmlFor="supplierRef">Supplier Ref</Label>
+                <Label htmlFor="supplierRef">Supplier reference</Label>
                 <Input
                   id="supplierRef"
                   {...form.register('supplierRef')}
@@ -1376,18 +1438,19 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                 </p>
               )}
 
-              <div className="rounded-lg border">
-                <Table>
+              <div className="overflow-x-auto rounded-lg border">
+                <Table className="min-w-[1080px]">
                   <TableHeader>
                     <TableRow className="bg-muted/50 hover:bg-muted/50">
-                      <TableHead className="font-semibold w-[210px]">Product</TableHead>
-                      <TableHead className="font-semibold text-right w-[100px]">Received Quantity</TableHead>
-                      <TableHead className="font-semibold w-[70px]">UOM</TableHead>
-                      <TableHead className="font-semibold w-[120px]">Expiry</TableHead>
-                      <TableHead className="font-semibold w-[150px]">Storage</TableHead>
-                      <TableHead className="font-semibold w-[120px]">Batch</TableHead>
-                      <TableHead className="font-semibold w-[120px]">Serial</TableHead>
-                      <TableHead className="font-semibold text-right w-[90px]">Value</TableHead>
+                      <TableHead className="font-semibold w-[240px]">Product</TableHead>
+                      <TableHead className="font-semibold text-right w-[110px]">Received quantity</TableHead>
+                      <TableHead className="font-semibold w-[80px]">UOM</TableHead>
+                      <TableHead className="font-semibold w-[140px]">Expiry date</TableHead>
+                      <TableHead className="font-semibold w-[160px]">Storage location</TableHead>
+                      <TableHead className="font-semibold w-[130px]">Batch number</TableHead>
+                      <TableHead className="font-semibold w-[130px]">Serial number</TableHead>
+                      <TableHead className="font-semibold text-right w-[120px]">Purchase rate</TableHead>
+                      <TableHead className="font-semibold text-right w-[110px]">Total value</TableHead>
                       <TableHead className="w-[40px]">
                         <span className="sr-only">Actions</span>
                       </TableHead>
@@ -1507,6 +1570,19 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                             {...form.register(`items.${index}.serialNumber`)}
                           />
                         </TableCell>
+                        <TableCell className="p-1.5">
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            aria-label={`Purchase rate, line ${index + 1}`}
+                            className={cn(
+                              'h-8 text-xs text-right',
+                              form.formState.errors.items?.[index]?.purchaseRate && 'border-destructive',
+                            )}
+                            {...form.register(`items.${index}.purchaseRate`)}
+                          />
+                        </TableCell>
                         <TableCell className="whitespace-nowrap p-1.5 text-right tabular-nums text-sm font-medium">
                           {lineValues[index]?.toFixed(2) ?? '0.00'}
                         </TableCell>
@@ -1530,55 +1606,33 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                 </Table>
               </div>
 
-              {/* Total */}
-              <div className="flex justify-start sm:justify-end">
-                <div className="rounded-lg border bg-muted/50 px-5 py-3 text-right">
-                  <span className="text-sm text-muted-foreground mr-4">
-                    Total Value
-                  </span>
-                  <span className="text-lg font-bold tabular-nums">
-                    {totalValue.toFixed(2)}
-                  </span>
-                </div>
-              </div>
             </div>
 
-            {/* Actions */}
-            <div className="flex flex-col gap-3 pt-2 sm:flex-row">
-              <Button
-                type="button"
-                variant="outline"
-                className="flex-1"
-                onClick={() => {
-                  if (form.formState.isDirty) {
-                    setCancelConfirmOpen(true);
-                  } else {
-                    form.reset();
-                    if (createOnly) {
-                      navigate('/goods-receipts');
-                    } else {
-                      setSheetOpen(false);
-                      setEditingGR(null);
-                    }
-                  }
-                }}
-                disabled={isMutating}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" variant="outline" className="flex-1" disabled={isMutating}>
-                {submitMode === 'draft' && <Loader2 className="h-4 w-4 animate-spin" />}
-                {editingGR ? 'Update Draft' : 'Save as Draft'}
-              </Button>
-              <Button
-                type="button"
-                className="flex-1"
-                disabled={isMutating}
-                onClick={() => void form.handleSubmit((values) => onSubmit(values, true))()}
-              >
-                {submitMode === 'post' && <Loader2 className="h-4 w-4 animate-spin" />}
-                Save &amp; Post
-              </Button>
+            </div>
+            </div>
+
+            {/* Actions stay visible at the bottom of the workspace while the body scrolls. */}
+            <div className="border-t border-border bg-card px-4 py-3 sm:px-8">
+              <div className="mx-auto flex w-full max-w-7xl flex-col gap-3 sm:flex-row sm:items-center">
+                <p className="text-sm text-muted-foreground sm:mr-auto">
+                  Total value <span className="ml-1 font-semibold tabular-nums text-foreground">{totalValue.toFixed(2)}</span>
+                </p>
+                <Button type="button" variant="outline" onClick={requestCloseEditor} disabled={isMutating}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="outline" disabled={isMutating}>
+                  {submitMode === 'draft' && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {editingGR ? 'Update Draft' : 'Save as Draft'}
+                </Button>
+                <Button
+                  type="button"
+                  disabled={isMutating}
+                  onClick={() => void form.handleSubmit((values) => onSubmit(values, true))()}
+                >
+                  {submitMode === 'post' && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Save &amp; Post
+                </Button>
+              </div>
             </div>
           </form>
         </SheetContent>
@@ -1659,14 +1713,8 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               onClick={() => {
-                form.reset();
                 setCancelConfirmOpen(false);
-                if (createOnly) {
-                  navigate('/goods-receipts');
-                } else {
-                  setSheetOpen(false);
-                  setEditingGR(null);
-                }
+                closeEditor();
               }}
             >
               Yes, discard

@@ -4,11 +4,13 @@ import { fileURLToPath, URL } from 'node:url';
 import { defineConfig, type ProxyOptions } from 'vite';
 
 const webHost = '127.0.0.1';
-const webPort = 5200;
+// WEB_PORT / API_DEV_TARGET let a second checkout run beside another on the default ports.
+const webPort = Number(process.env.WEB_PORT ?? 5200);
+const apiTarget = process.env.API_DEV_TARGET?.trim() || 'http://127.0.0.1:3000';
 
 const apiProxy: Record<string, ProxyOptions> = {
   '/api': {
-    target: 'http://127.0.0.1:3000',
+    target: apiTarget,
     changeOrigin: true,
     configure(proxy) {
       proxy.on('error', (err, _req, res) => {
@@ -21,7 +23,7 @@ const apiProxy: Record<string, ProxyOptions> = {
               error: {
                 code: 'API_UPSTREAM_UNAVAILABLE',
                 message:
-                  'Cannot reach the API on port 3000. Open retail-ims/README.md and follow “One-command setup” (Docker Desktop → Postgres & Redis → migrate & seed → npm run dev).',
+                  `Cannot reach the API at ${apiTarget}. Open retail-ims/README.md and follow “One-command setup” (Docker Desktop → Postgres & Redis → migrate & seed → npm run dev).`,
                 details:
                   'npm run docker:deps (from retail-ims) · then: cd apps/api && npx prisma migrate deploy && npx prisma db seed · then: npm run dev from retail-ims',
               },
@@ -35,7 +37,7 @@ const apiProxy: Record<string, ProxyOptions> = {
   },
   // Uploaded assets (avatars, product images) are served by the API.
   '/uploads': {
-    target: 'http://127.0.0.1:3000',
+    target: apiTarget,
     changeOrigin: true,
   },
 };

@@ -12,9 +12,32 @@ const flatten = (value: unknown): string | number | boolean => {
 
 type Section = { name: string; rows: Record<string, unknown>[] };
 
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date);
+
+/**
+ * The report payload as the exporters read it. Some reports return a bare
+ * array (inventory, shop summary) or nest their sections one level down
+ * (store comparison returns `{ rows: { rows, valuation } }`); both used to
+ * export as "No data" although the page showed rows.
+ */
+export function normalizeExportPayload(data: unknown): Record<string, unknown> {
+  if (Array.isArray(data)) return { rows: data };
+  if (!isPlainObject(data)) return {};
+  if (isPlainObject(data.rows)) {
+    const { rows: nested, ...rest } = data;
+    return { ...rest, ...nested };
+  }
+  return data;
+}
+
 const collectSections = (data: Record<string, unknown>): Section[] => {
   const sections: Section[] = [];
-  for (const key of ['rows', 'items', 'valuation', 'currencyTotals', 'stores', 'inventoryValuation', 'trend', 'topProducts']) {
+  for (const key of [
+    'rows', 'items', 'valuation', 'currencyTotals', 'stores', 'inventoryValuation', 'trend', 'topProducts',
+    // Consolidated dashboard sections shown on the page.
+    'customerOutstanding', 'supplierOutstanding', 'cashSummary', 'returnsByStore', 'inventoryByCategory',
+  ]) {
     const value = data[key];
     if (Array.isArray(value) && value.length > 0 && value.every((item) => item && typeof item === 'object' && !Array.isArray(item))) {
       sections.push({ name: key, rows: value as Record<string, unknown>[] });
@@ -34,6 +57,9 @@ const collectSections = (data: Record<string, unknown>): Section[] => {
       for (const [key, value] of Object.entries(data)) {
         if (Array.isArray(value) && value.length > 0 && value.every((item) => item && typeof item === 'object' && !Array.isArray(item))) {
           sections.push({ name: key, rows: value as Record<string, unknown>[] });
+        } else if (isPlainObject(value) && Object.keys(value).length > 0 && Object.values(value).every((v) => !isPlainObject(v) && !Array.isArray(v))) {
+          // A totals record (GST outward / B2B / B2C / credit notes / net) is one row of its own.
+          sections.push({ name: key, rows: [value] });
         }
       }
     }

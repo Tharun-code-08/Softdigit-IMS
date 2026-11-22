@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { CostingMethod, DocumentStatus, Prisma, RoleName, TransactionType } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { DocumentAlreadyPostedException } from '../../common/exceptions/domain.exceptions';
@@ -631,5 +631,160 @@ describe('GoodsReceiptsService.post', () => {
         poNumber: 'PO-9',
       },
     });
+  });
+});
+
+describe('GoodsReceiptsService hardening: drafts, idempotency, tenancy, races', () => {
+  const draftDto = {
+    shopId: 's1',
+    grDate: '2026-04-01',
+    supplierName: 'ACME',
+    items: [{ productId: 'p1', quantity: 2, uom: 'PCS', purchaseRate: 10, storageLocationId: 'loc-1' }],
+  };
+
+  function createTx(overrides: Record<string, any> = {}): any {
+    return buildTx({
+      shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1', costingMethod: 'AVERAGE' }) },
+      product: { findMany: jest.fn(async ({ where }: any) => where.id.in.map((id: string) => ({ id }))) },
+      idempotencyKey: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) },
+      goodsReceiptHeader: {
+        findUnique: jest.fn(),
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: 'gr-1', grNumber: 'GR-202605-00001', supplierName: 'ACME', status: DocumentStatus.DRAFT, shopId: 's1', items: [] }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn(),
+      },
+      ...overrides,
+    });
+  }
+
+  /** No supplier bills, payments or returns hang off the receipt. */
+  function noDownstream(prisma: any) {
+    prisma.supplierBillHeader = { count: jest.fn().mockResolvedValue(0) };
+    prisma.supplierPayment = { count: jest.fn().mockResolvedValue(0) };
+    prisma.supplierReturn = { count: jest.fn().mockResolvedValue(0) };
+    return prisma;
+  }
+
+  function serviceFor(prisma: any, stock = stockFactory(), emails = emailNotificationsFactory()) {
+    return new GoodsReceiptsService(
+      prisma,
+      stock,
+      numbersFactory(),
+      auditFactory(),
+      costingFactory(),
+      emails,
+      documentPdfFactory(),
+      documentEmailFactory(),
+      notificationsFactory(),
+      outboxFactory(),
+      { post: jest.fn().mockResolvedValue(null) } as never,
+    );
+  }
+
+  it('Save as draft writes no stock ledger rows', async () => {
+    const tx = createTx();
+    const stock = stockFactory();
+    const service = serviceFor(makePrisma(tx), stock);
+
+    const created = await service.create(adminUser, draftDto as any);
+
+    expect(created.status).toBe(DocumentStatus.DRAFT);
+    expect(stock.postMovementOnce).not.toHaveBeenCalled();
+  });
+
+  it('replays a create with the same idempotency key: same receipt back, nothing created', async () => {
+    const first = createTx();
+    await serviceFor(makePrisma(first)).create(adminUser, { ...draftDto, idempotencyKey: 'gr-key-1' } as any);
+    const stored = first.idempotencyKey.upsert.mock.calls[0][0].create.result;
+    expect(stored).toEqual({ grId: 'gr-1', fingerprint: expect.any(String) });
+
+    const retry = createTx();
+    retry.idempotencyKey.findUnique.mockResolvedValue({ result: stored, expiresAt: null });
+    retry.goodsReceiptHeader.findUnique.mockResolvedValue({ id: 'gr-1', shopId: 's1', status: DocumentStatus.DRAFT, items: [] });
+
+    await expect(serviceFor(makePrisma(retry)).create(adminUser, { ...draftDto, idempotencyKey: 'gr-key-1' } as any)).resolves.toMatchObject({ id: 'gr-1' });
+    expect(retry.goodsReceiptHeader.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a receipt line whose product belongs to another company', async () => {
+    const tx = createTx({ product: { findMany: jest.fn().mockResolvedValue([]) } });
+    const service = serviceFor(makePrisma(tx));
+
+    await expect(service.create(adminUser, draftDto as any)).rejects.toThrow('One or more products do not belong to this organisation');
+    expect(tx.product.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ['p1'] }, companyId: 'co-1' } }));
+    expect(tx.goodsReceiptHeader.create).not.toHaveBeenCalled();
+  });
+
+  it('another company or a shop-restricted user cannot create a receipt for a plant they do not hold (403)', async () => {
+    const otherCompany: RequestUser = { ...adminUser, id: 'user-b', companyId: 'co-2', tenantShopIds: ['s9'] };
+    const shopUser: RequestUser = { ...adminUser, id: 'user-shop', role: RoleName.SHOP_USER, shopId: 's2', tenantShopIds: ['s1', 's2'] };
+    const prisma = makePrisma(createTx());
+    const service = serviceFor(prisma);
+
+    await expect(service.create(otherCompany, draftDto as any)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.create(shopUser, draftDto as any)).rejects.toBeInstanceOf(ForbiddenException);
+    prisma.goodsReceiptHeader.findUnique.mockResolvedValue({ id: 'gr-1', shopId: 's1', status: DocumentStatus.DRAFT });
+    await expect(service.get(otherCompany, 'gr-1')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.post(shopUser, 'gr-1')).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('an edit that loses the race to a post re-reads the status inside the transaction and is refused', async () => {
+    const tx = createTx();
+    tx.goodsReceiptHeader.findUnique.mockResolvedValue({ status: DocumentStatus.POSTED });
+    const prisma = noDownstream(makePrisma(tx));
+    const service = serviceFor(prisma);
+    jest.spyOn(service, 'get').mockResolvedValue({ id: 'gr-1', shopId: 's1', status: DocumentStatus.DRAFT, grDate: new Date('2026-04-01'), items: [], receiptSource: 'OUTSIDE' } as never);
+
+    await expect(service.update(adminUser, 'gr-1', { supplierName: 'Changed' } as any)).rejects.toThrow('not allowed in status POSTED');
+    expect(tx.goodsReceiptItem.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('a post retried with the same key returns the receipt without posting or alerting again', async () => {
+    const tx = createTx();
+    const prisma = makePrisma(tx);
+    prisma.idempotencyKey = {
+      findUnique: jest.fn().mockResolvedValue({ result: { documentId: 'gr-1' }, expiresAt: null }),
+    };
+    prisma.goodsReceiptHeader.findUnique.mockResolvedValue({ id: 'gr-1', shopId: 's1', status: DocumentStatus.POSTED, items: [] });
+    const stock = stockFactory();
+    const emails = emailNotificationsFactory();
+    const service = serviceFor(prisma, stock, emails);
+
+    await expect(service.post(adminUser, 'gr-1', 'post-key')).resolves.toMatchObject({ id: 'gr-1', status: DocumentStatus.POSTED });
+    expect(prisma.idempotencyKey.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { key: 'company:co-1:goods-receipt:post:gr-1:post-key' } }));
+    expect(stock.postMovementOnce).not.toHaveBeenCalled();
+    expect(emails.sendInternalAlert).not.toHaveBeenCalled();
+    // Without the key (or with another) the duplicate is still a conflict.
+    prisma.idempotencyKey.findUnique.mockResolvedValue(null);
+    await expect(service.post(adminUser, 'gr-1', 'other-key')).rejects.toBeInstanceOf(DocumentAlreadyPostedException);
+  });
+
+  it('a successful post stores its idempotency key inside the posting transaction', async () => {
+    const items = [
+      { id: 'l1', productId: 'p1', quantity: new Prisma.Decimal(1), purchaseRate: new Prisma.Decimal(10), lineValue: new Prisma.Decimal(10), storageLocationId: 'loc-1', expiryDate: new Date('2027-12-31') },
+    ];
+    const tx = createTx();
+    tx.goodsReceiptHeader.findUnique.mockResolvedValue({ id: 'gr-1', shopId: 's1', grNumber: 'GR-1', grDate: new Date('2026-04-01'), status: DocumentStatus.DRAFT, purchaseOrderId: null, items });
+    tx.goodsReceiptHeader.findUniqueOrThrow.mockResolvedValue({ id: 'gr-1', grNumber: 'GR-1', supplierName: 'ACME', shopId: 's1', status: DocumentStatus.POSTED, items, shop: { id: 's1', shopName: 'Main' } });
+    const prisma = makePrisma(tx);
+    prisma.goodsReceiptHeader.findUnique.mockResolvedValue({ id: 'gr-1', shopId: 's1', grDate: new Date('2026-04-01'), status: DocumentStatus.DRAFT, items });
+    const service = serviceFor(prisma);
+
+    await service.post(adminUser, 'gr-1', 'post-key');
+
+    expect(tx.idempotencyKey.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { key: 'company:co-1:goods-receipt:post:gr-1:post-key' }, create: expect.objectContaining({ result: { documentId: 'gr-1' } }) }),
+    );
+  });
+
+  it('deleting is conditional on the status read, so a concurrently posted receipt is not deleted', async () => {
+    const prisma = noDownstream(makePrisma(createTx()));
+    prisma.goodsReceiptHeader.deleteMany = jest.fn().mockResolvedValue({ count: 0 });
+    const service = serviceFor(prisma);
+    jest.spyOn(service, 'get').mockResolvedValue({ id: 'gr-1', shopId: 's1', status: DocumentStatus.DRAFT } as never);
+
+    await expect(service.remove(adminUser, 'gr-1')).rejects.toThrow('Goods receipt changed while deleting');
+    expect(prisma.goodsReceiptHeader.deleteMany).toHaveBeenCalledWith({ where: { id: 'gr-1', status: DocumentStatus.DRAFT } });
   });
 });

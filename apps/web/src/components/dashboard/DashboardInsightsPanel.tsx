@@ -12,6 +12,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useFastMovingReport } from '@/hooks/use-reports';
+import { useModuleUsable } from '@/hooks/use-module-config';
 import type { DashboardViewData } from '@/lib/dashboard-demo-data';
 import { EMPTY_DASHBOARD } from '@/lib/dashboard-demo-data';
 import { cn } from '@/lib/cn';
@@ -80,6 +81,7 @@ export function DashboardInsightsPanel({
   isLoading = false,
 }: DashboardInsightsPanelProps) {
   const navigate = useNavigate();
+  const usable = useModuleUsable();
   const ctx = dashboard?.kpiContext ?? EMPTY_DASHBOARD.kpiContext;
 
   const fastMovingRange = useMemo(() => {
@@ -129,24 +131,29 @@ export function DashboardInsightsPanel({
           </>
         ) : (
           <>
-            <InsightTile
-              label="Pending Purchase Orders"
-              value={ctx.pendingPurchaseOrders}
-              hint="Confirmed POs awaiting receipt"
-              icon={ClipboardList}
-              iconClassName="text-blue-600 dark:text-blue-400"
-              iconWrapClassName="bg-blue-500/15 border border-blue-400/20"
-              onClick={() => navigate('/purchase-orders')}
-            />
-            <InsightTile
-              label="Pending Sales Orders"
-              value={ctx.pendingSalesOrders}
-              hint="Confirmed orders not yet fulfilled"
-              icon={ShoppingCart}
-              iconClassName="text-primary"
-              iconWrapClassName="bg-accent border border-border"
-              onClick={() => navigate('/sales')}
-            />
+            {/* Only tiles whose module the user can open, like the KPI strip. */}
+            {usable('/purchase-orders') && (
+              <InsightTile
+                label="Pending Purchase Orders"
+                value={ctx.pendingPurchaseOrders}
+                hint="Confirmed POs not yet fully received"
+                icon={ClipboardList}
+                iconClassName="text-blue-600 dark:text-blue-400"
+                iconWrapClassName="bg-blue-500/15 border border-blue-400/20"
+                onClick={() => navigate('/purchase-orders')}
+              />
+            )}
+            {usable('/sales') && (
+              <InsightTile
+                label="Pending Sales Orders"
+                value={ctx.pendingSalesOrders}
+                hint="Confirmed orders not yet fulfilled"
+                icon={ShoppingCart}
+                iconClassName="text-primary"
+                iconWrapClassName="bg-accent border border-border"
+                onClick={() => navigate('/sales')}
+              />
+            )}
             <Card className="surface-1 lg:col-span-1">
               <CardHeader className="pb-2">
                 <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">

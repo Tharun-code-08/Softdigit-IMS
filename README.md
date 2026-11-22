@@ -217,6 +217,20 @@ In a non-production environment, `npm run db:seed` creates an owner account,
 Set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` to choose your own. Seeding with
 `NODE_ENV=production` refuses to run without `SEED_ADMIN_PASSWORD`.
 
+**Demo data.** With the API running, `npm run db:seed:demo --workspace=api` adds three plants,
+twelve products (including `OIL-01`, `SUGAR-1`, `CLN-01` and `TEA-001`), suppliers, customers,
+purchase orders, goods receipts and issues, a stock transfer, counter sales, a credit invoice
+with a payment, returns, and manager and staff users. Every record is created through the API,
+so stock moves through the same ledger and validation as the app. It is additive: records that
+already exist are skipped and nothing is changed or deleted. Set `API_URL` when the API is not
+on port 3000. Three plants need a plan that allows them (`CI=true npm run db:seed` puts the
+local company on PRO), and the owner must have finished two-step setup (or run the API with
+`MFA_REQUIRED_ROLES=` empty, as the e2e suite does, for local testing only).
+
+**A second checkout side by side.** `WEB_PORT` and `API_DEV_TARGET` move the web dev server and
+its API proxy, for example `WEB_PORT=5173 API_DEV_TARGET=http://127.0.0.1:3100 npx vite` with
+the API started as `PORT=3100`. The port must be listed in the API's `WEB_ORIGIN`.
+
 > **Windows:** `npm run setup:new-machine` runs a PowerShell script that automates steps 2–4.
 
 ### Mobile and desktop

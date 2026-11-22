@@ -78,3 +78,50 @@ describe('EnterpriseReportingService', () => {
     expect(reports.invoiceProductSales).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ group_by: 'category', page: 1, limit: undefined }));
   });
 });
+
+describe('EnterpriseReportingService export', () => {
+  const owner = { companyId: 'company-1', role: 'OWNER', tenantShopIds: ['shop-1', 'shop-2'] } as any;
+  const gst = { summary: jest.fn() } as any;
+
+  it('exports every page of a paged report, not just the first', async () => {
+    const page = (n: number, size: number) => Array.from({ length: size }, (_, i) => ({ day: `2026-11-${n}`, i }));
+    const reports = { dailySales: jest.fn() } as any;
+    reports.dailySales
+      .mockResolvedValueOnce(page(1, 500))
+      .mockResolvedValueOnce(page(2, 500))
+      .mockResolvedValueOnce(page(3, 120));
+    const result = await new EnterpriseReportingService(reports, gst).runForExport(owner, { type: 'daily-sales', date_from: '2026-11-01' });
+    expect((result.data as any).rows).toHaveLength(1120);
+    expect(result.truncated).toBe(false);
+    expect(reports.dailySales).toHaveBeenCalledTimes(3);
+    expect(reports.dailySales).toHaveBeenLastCalledWith(owner, expect.objectContaining({ page: 3, limit: 500, date_from: '2026-11-01' }));
+  });
+
+  it('pages by the reported total when a report clamps its page size', async () => {
+    const reports = { purchaseOrderSummary: jest.fn() } as any;
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ poNumber: `PO-${i}` }));
+    reports.purchaseOrderSummary
+      .mockResolvedValueOnce({ kpis: { totalCount: 450 }, rows: rows(200), pagination: { page: 1, limit: 200, totalCount: 450 } })
+      .mockResolvedValueOnce({ kpis: { totalCount: 450 }, rows: rows(200), pagination: { page: 2, limit: 200, totalCount: 450 } })
+      .mockResolvedValueOnce({ kpis: { totalCount: 450 }, rows: rows(50), pagination: { page: 3, limit: 200, totalCount: 450 } });
+    const result = await new EnterpriseReportingService(reports, gst).runForExport(owner, { type: 'purchasing' });
+    expect((result.data as any).rows).toHaveLength(450);
+    expect((result.data as any).kpis).toEqual({ totalCount: 450 });
+    expect((result.data as any).pagination).toBeUndefined();
+  });
+
+  it('re-authorizes the store selection on every export page', async () => {
+    const reports = { dailySales: jest.fn() } as any;
+    await expect(
+      new EnterpriseReportingService(reports, gst).runForExport(owner, { type: 'daily-sales', shop_ids: 'foreign-store' }),
+    ).rejects.toThrow('authorized scope');
+    expect(reports.dailySales).not.toHaveBeenCalled();
+  });
+
+  it('passes unpaged reports straight through', async () => {
+    const reports = { lowStock: jest.fn().mockResolvedValue([{ product_code: 'A' }]) } as any;
+    const result = await new EnterpriseReportingService(reports, gst).runForExport(owner, { type: 'low-stock' });
+    expect(result).toEqual({ type: 'low-stock', data: { rows: [{ product_code: 'A' }] }, truncated: false });
+    expect(reports.lowStock).toHaveBeenCalledTimes(1);
+  });
+});

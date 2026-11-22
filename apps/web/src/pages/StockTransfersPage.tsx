@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeftRight, Plus, Send } from '@/components/ui/icons';
 import { toast } from 'sonner';
@@ -28,6 +28,7 @@ import { useProducts, type Product } from '@/hooks/use-products';
 import { useShops } from '@/hooks/use-shops';
 import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { requestKeyFor, type RequestKey } from '@/lib/request-key';
 import { localDateString } from '@/lib/local-date';
 
 function todayISO() {
@@ -62,6 +63,10 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
   const [lines, setLines] = useState<StockTransferLine[]>([
     { productId: '', quantity: 1, uom: '' },
   ]);
+  // Retrying the same create or post (after a timeout) replays it on the server
+  // instead of creating a second transfer or failing with "already posted".
+  const createKeyRef = useRef<RequestKey | null>(null);
+  const postKeysRef = useRef(new Map<string, string>());
 
   const { data: fromLocations = [] } = useStorageLocations(fromShopId || undefined);
   const { data: toLocations = [] } = useStorageLocations(toShopId || undefined);
@@ -109,16 +114,23 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
       toast.error('Add at least one line');
       return;
     }
+    if (!transferDate || transferDate > todayISO()) {
+      toast.error('Transfer date cannot be in the future');
+      return;
+    }
+    const payload = {
+      fromShopId,
+      toShopId,
+      fromStorageLocationId: fromStorageLocationId || undefined,
+      toStorageLocationId: toStorageLocationId || undefined,
+      transferDate,
+      notes: notes || undefined,
+      items: validLines,
+    };
+    createKeyRef.current = requestKeyFor(createKeyRef.current, payload);
     try {
-      await createTransfer.mutateAsync({
-        fromShopId,
-        toShopId,
-        fromStorageLocationId: fromStorageLocationId || undefined,
-        toStorageLocationId: toStorageLocationId || undefined,
-        transferDate,
-        notes: notes || undefined,
-        items: validLines,
-      });
+      await createTransfer.mutateAsync({ ...payload, idempotencyKey: createKeyRef.current.key });
+      createKeyRef.current = null;
       toast.success('Stock transfer created');
       navigate('/stock-transfers');
     } catch (error) {
@@ -127,8 +139,11 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
   };
 
   const onPost = async (id: string) => {
+    const idempotencyKey = postKeysRef.current.get(id) ?? requestKeyFor(null, id).key;
+    postKeysRef.current.set(id, idempotencyKey);
     try {
-      await postTransfer.mutateAsync(id);
+      await postTransfer.mutateAsync({ id, idempotencyKey });
+      postKeysRef.current.delete(id);
       toast.success('Transfer posted');
       refetch();
     } catch (error) {
@@ -241,6 +256,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                     id="transfer-date"
                     type="date"
                     value={transferDate}
+                    max={todayISO()}
                     onChange={(e) => setTransferDate(e.target.value)}
                   />
                 </div>

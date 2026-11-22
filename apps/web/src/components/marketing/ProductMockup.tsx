@@ -1,4 +1,5 @@
 import { cn } from '@/lib/cn';
+import { FONT_SANS } from '@/lib/typography';
 
 /**
  * Self-contained, brand-styled product "screenshots" rendered as crisp inline
@@ -40,7 +41,7 @@ function WindowChrome({ label }: { label: string }) {
       <circle cx="50" cy="24" r="6" fill="#f59e0b" opacity="0.85" />
       <circle cx="72" cy="24" r="6" fill="#10b981" opacity="0.85" />
       <rect x="430" y="13" width="340" height="22" rx="11" fill={PALETTE.canvas} stroke={PALETTE.line} strokeWidth="1.5" />
-      <text x="600" y="29" textAnchor="middle" fontFamily="ui-sans-serif, system-ui" fontSize="12" fill={PALETTE.faint}>
+      <text x="600" y="29" textAnchor="middle" fontFamily={FONT_SANS} fontSize="12" fill={PALETTE.faint}>
         {label}
       </text>
     </g>
@@ -78,7 +79,7 @@ function TopBar({ title }: { title: string }) {
     <g>
       <rect x="210" y="48" width="990" height="64" fill="#ffffff" />
       <line x1="210" y1="112" x2="1200" y2="112" stroke={PALETTE.line} strokeWidth="2" />
-      <text x="240" y="88" fontFamily="ui-sans-serif, system-ui" fontSize="20" fontWeight="700" fill={PALETTE.ink}>
+      <text x="240" y="88" fontFamily={FONT_SANS} fontSize="20" fontWeight="700" fill={PALETTE.ink}>
         {title}
       </text>
       <rect x="930" y="64" width="150" height="32" rx="16" fill={PALETTE.canvas} stroke={PALETTE.line} strokeWidth="1.5" />
@@ -119,14 +120,14 @@ function Kpi({ x, y, label, value, accent, trend }: { x: number; y: number; labe
       <rect x="0" y="0" width="222" height="118" rx="16" fill="#ffffff" stroke={PALETTE.line} strokeWidth="1.5" />
       <rect x="18" y="18" width="34" height="34" rx="10" fill={accent} opacity="0.14" />
       <rect x="27" y="27" width="16" height="16" rx="5" fill={accent} />
-      <text x="18" y="78" fontFamily="ui-sans-serif, system-ui" fontSize="26" fontWeight="700" fill={PALETTE.ink}>
+      <text x="18" y="78" fontFamily={FONT_SANS} fontSize="26" fontWeight="700" fill={PALETTE.ink}>
         {value}
       </text>
-      <text x="18" y="100" fontFamily="ui-sans-serif, system-ui" fontSize="12.5" fill={PALETTE.sub}>
+      <text x="18" y="100" fontFamily={FONT_SANS} fontSize="12.5" fill={PALETTE.sub}>
         {label}
       </text>
       <rect x="150" y="22" width="54" height="22" rx="11" fill={PALETTE.emerald} opacity="0.12" />
-      <text x="177" y="37" textAnchor="middle" fontFamily="ui-sans-serif, system-ui" fontSize="11" fontWeight="700" fill="#059669">
+      <text x="177" y="37" textAnchor="middle" fontFamily={FONT_SANS} fontSize="11" fontWeight="700" fill="#059669">
         {trend}
       </text>
     </g>
@@ -146,7 +147,7 @@ function DashboardScene({ title }: { title: string }) {
       {/* Bar chart card */}
       <g transform="translate(240 290)">
         <rect x="0" y="0" width="588" height="436" rx="18" fill="#ffffff" stroke={PALETTE.line} strokeWidth="1.5" />
-        <text x="28" y="44" fontFamily="ui-sans-serif, system-ui" fontSize="16" fontWeight="700" fill={PALETTE.ink}>
+        <text x="28" y="44" fontFamily={FONT_SANS} fontSize="16" fontWeight="700" fill={PALETTE.ink}>
           Procurement to payment
         </text>
         <rect x="28" y="58" width="180" height="10" rx="5" fill={PALETTE.line} />
@@ -162,7 +163,7 @@ function DashboardScene({ title }: { title: string }) {
       {/* Donut + legend card */}
       <g transform="translate(852 290)">
         <rect x="0" y="0" width="324" height="436" rx="18" fill="#ffffff" stroke={PALETTE.line} strokeWidth="1.5" />
-        <text x="28" y="44" fontFamily="ui-sans-serif, system-ui" fontSize="16" fontWeight="700" fill={PALETTE.ink}>
+        <text x="28" y="44" fontFamily={FONT_SANS} fontSize="16" fontWeight="700" fill={PALETTE.ink}>
           Stock by category
         </text>
         <g transform="translate(162 196)">
@@ -170,10 +171,10 @@ function DashboardScene({ title }: { title: string }) {
           <circle r="92" fill="none" stroke={PALETTE.indigoDeep} strokeWidth="34" strokeDasharray="246 578" strokeLinecap="round" transform="rotate(-90)" />
           <circle r="92" fill="none" stroke={PALETTE.sky} strokeWidth="34" strokeDasharray="150 578" strokeLinecap="round" transform="rotate(60)" />
           <circle r="92" fill="none" stroke={PALETTE.emerald} strokeWidth="34" strokeDasharray="96 578" strokeLinecap="round" transform="rotate(155)" />
-          <text y="-2" textAnchor="middle" fontFamily="ui-sans-serif, system-ui" fontSize="28" fontWeight="700" fill={PALETTE.ink}>
+          <text y="-2" textAnchor="middle" fontFamily={FONT_SANS} fontSize="28" fontWeight="700" fill={PALETTE.ink}>
             8.4k
           </text>
-          <text y="22" textAnchor="middle" fontFamily="ui-sans-serif, system-ui" fontSize="12" fill={PALETTE.sub}>
+          <text y="22" textAnchor="middle" fontFamily={FONT_SANS} fontSize="12" fill={PALETTE.sub}>
             SKUs
           </text>
         </g>
@@ -185,7 +186,7 @@ function DashboardScene({ title }: { title: string }) {
           <g key={i} transform={`translate(40 ${340 + i * 30})`}>
             <rect width="14" height="14" rx="4" fill={l.c} />
             <rect x="24" y="2" width="120" height="10" rx="5" fill={PALETTE.line} />
-            <text x="200" y="12" textAnchor="end" fontFamily="ui-sans-serif, system-ui" fontSize="12" fontWeight="600" fill={PALETTE.sub}>
+            <text x="200" y="12" textAnchor="end" fontFamily={FONT_SANS} fontSize="12" fontWeight="600" fill={PALETTE.sub}>
               {i === 0 ? '42%' : i === 1 ? '33%' : '25%'}
             </text>
           </g>
@@ -227,7 +228,7 @@ function TableScene({ title }: { title: string }) {
           key={h}
           x={272 + i * 190}
           y="228"
-          fontFamily="ui-sans-serif, system-ui"
+          fontFamily={FONT_SANS}
           fontSize="12.5"
           fontWeight="700"
           fill={PALETTE.sub}
@@ -248,7 +249,7 @@ function TableScene({ title }: { title: string }) {
             <rect x="842" y={y + 26} width="86" height="11" rx="5" fill="#334155" />
             <rect x="1032" y={y + 18} width="104" height="26" rx="13" fill={s.c} opacity="0.14" />
             <circle cx="1050" cy={y + 31} r="4" fill={s.c} />
-            <text x="1064" y={y + 35} fontFamily="ui-sans-serif, system-ui" fontSize="11.5" fontWeight="700" fill={s.c}>
+            <text x="1064" y={y + 35} fontFamily={FONT_SANS} fontSize="11.5" fontWeight="700" fill={s.c}>
               {s.t}
             </text>
           </g>
@@ -271,11 +272,11 @@ function InvoiceScene({ title }: { title: string }) {
       <rect x="352" y="176" width="34" height="34" rx="9" fill="#ffffff" opacity="0.25" />
       <rect x="398" y="182" width="150" height="13" rx="6" fill="#ffffff" opacity="0.95" />
       <rect x="398" y="204" width="96" height="9" rx="4" fill="#ffffff" opacity="0.6" />
-      <text x="1058" y="190" textAnchor="end" fontFamily="ui-sans-serif, system-ui" fontSize="18" fontWeight="700" fill="#ffffff">
+      <text x="1058" y="190" textAnchor="end" fontFamily={FONT_SANS} fontSize="18" fontWeight="700" fill="#ffffff">
         TAX INVOICE
       </text>
       <rect x="978" y="202" width="80" height="20" rx="10" fill="#ffffff" opacity="0.22" />
-      <text x="1018" y="216" textAnchor="middle" fontFamily="ui-sans-serif, system-ui" fontSize="10.5" fontWeight="700" fill="#ffffff">
+      <text x="1018" y="216" textAnchor="middle" fontFamily={FONT_SANS} fontSize="10.5" fontWeight="700" fill="#ffffff">
         GST READY
       </text>
 
@@ -295,7 +296,7 @@ function InvoiceScene({ title }: { title: string }) {
           x={[372, 590, 690, 770, 860, 1040][i]}
           y="378"
           textAnchor={i >= 2 ? 'end' : 'start'}
-          fontFamily="ui-sans-serif, system-ui"
+          fontFamily={FONT_SANS}
           fontSize="11.5"
           fontWeight="700"
           fill={PALETTE.sub}
@@ -320,10 +321,10 @@ function InvoiceScene({ title }: { title: string }) {
 
       {/* totals */}
       <rect x="788" y="628" width="270" height="54" rx="12" fill={PALETTE.indigo} opacity="0.1" />
-      <text x="812" y="652" fontFamily="ui-sans-serif, system-ui" fontSize="12.5" fontWeight="600" fill={PALETTE.sub}>
+      <text x="812" y="652" fontFamily={FONT_SANS} fontSize="12.5" fontWeight="600" fill={PALETTE.sub}>
         Grand total (incl. GST)
       </text>
-      <text x="1036" y="666" textAnchor="end" fontFamily="ui-sans-serif, system-ui" fontSize="22" fontWeight="700" fill={PALETTE.indigoDeep}>
+      <text x="1036" y="666" textAnchor="end" fontFamily={FONT_SANS} fontSize="22" fontWeight="700" fill={PALETTE.indigoDeep}>
         ₹1,84,260
       </text>
       <text x="0" y="0" opacity="0">{title}</text>
@@ -355,10 +356,10 @@ function MobileScene({ title }: { title: string }) {
           <rect width="190" height="118" rx="18" fill="#ffffff" stroke={PALETTE.line} strokeWidth="1.5" />
           <rect x="18" y="18" width="32" height="32" rx="9" fill={k.c} opacity="0.16" />
           <rect x="26" y="26" width="16" height="16" rx="5" fill={k.c} />
-          <text x="18" y="84" fontFamily="ui-sans-serif, system-ui" fontSize="24" fontWeight="700" fill={PALETTE.ink}>
+          <text x="18" y="84" fontFamily={FONT_SANS} fontSize="24" fontWeight="700" fill={PALETTE.ink}>
             {k.v}
           </text>
-          <text x="18" y="104" fontFamily="ui-sans-serif, system-ui" fontSize="11.5" fill={PALETTE.sub}>
+          <text x="18" y="104" fontFamily={FONT_SANS} fontSize="11.5" fill={PALETTE.sub}>
             {k.t}
           </text>
         </g>

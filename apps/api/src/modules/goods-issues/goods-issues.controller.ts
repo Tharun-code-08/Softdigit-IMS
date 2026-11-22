@@ -51,7 +51,8 @@ export class GoodsIssuesController {
     @Body() dto: CreateGoodsIssueDto,
     @Headers('x-idempotency-key') idempotencyKey?: string,
   ) {
-    return this.service.create(user, dto, idempotencyKey);
+    const { idempotencyKey: bodyKey, ...params } = dto;
+    return this.service.create(user, params, bodyKey ?? idempotencyKey);
   }
 
   @SkipEnvelope()
@@ -77,8 +78,12 @@ export class GoodsIssuesController {
 
   @RequirePermission('goods_issue:create')
   @Post(':id/post')
-  post(@CurrentUser() user: RequestUser, @Param('id') id: string) {
-    return this.service.post(user, id);
+  post(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Headers('x-idempotency-key') idempotencyKey?: string,
+  ) {
+    return this.service.post(user, id, idempotencyKey);
   }
 
   @RequirePermission('goods_issue:create')

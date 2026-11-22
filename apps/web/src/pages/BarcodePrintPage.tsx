@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import { FONT_MONO, FONT_SANS } from '@/lib/typography';
 import {
   Search,
   Printer,
@@ -372,7 +373,7 @@ export function BarcodePrintPage() {
         );
       }
       if (options.showSku && !options.showBarcode) {
-        parts.push(`<div style="font-size:${size.font - 1.5}px;margin-bottom:1mm;font-family:monospace;">${escapeHtml(product.productCode)}</div>`);
+        parts.push(`<div style="font-size:${size.font - 1.5}px;margin-bottom:1mm;font-family:${FONT_MONO};">${escapeHtml(product.productCode)}</div>`);
       }
       if (options.showPrice) {
         parts.push(
@@ -401,7 +402,7 @@ export function BarcodePrintPage() {
       margin: ${marginTopBottom}mm ${marginLeftRight}mm; 
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: -apple-system, Roboto, Helvetica, Arial, sans-serif; background: #fff; }
+    body { font-family: ${FONT_SANS}; background: #fff; }
     .sheet { 
       display: flex; 
       flex-wrap: wrap; 

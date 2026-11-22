@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { FONT_SANS } from '@/lib/typography';
 import { Link } from 'react-router-dom';
 import { BrandLogoMark } from '@/components/BrandLogo';
 import { ArrowLeft, ShieldCheck } from '@/components/ui/icons';
@@ -23,7 +24,7 @@ export function AuthLayout({ children, headline = 'Your business.\nConnected.', 
             <g className="auth-illus-line" fill="none" stroke="#b0c1d3" strokeWidth="1.5"><path d="M144 70h70v100h122 M144 170h70 M288 70h48" /></g>
             <g className="auth-illus-node" fill="#fff" stroke="#dbe4ed"><rect x="24" y="40" width="120" height="60" rx="7" /><rect x="24" y="140" width="120" height="60" rx="7" /><rect x="336" y="40" width="120" height="60" rx="7" /><rect x="336" y="140" width="120" height="60" rx="7" /></g>
             <rect x="164" y="86" width="152" height="68" rx="9" fill="#173f73" />
-            <g fontFamily="Manrope, sans-serif" textAnchor="middle" fontSize="12" fontWeight="600"><g className="auth-illus-label" fill="#263a4f"><text x="84" y="76">Purchasing</text><text x="84" y="176">Suppliers</text><text x="396" y="76">Sales</text><text x="396" y="176">Reports</text></g><text x="240" y="115" fill="#fff">Inventory</text><text x="240" y="135" fill="#c6d7e9" fontSize="10" fontWeight="400">Everything in its place</text></g>
+            <g fontFamily={FONT_SANS} textAnchor="middle" fontSize="12" fontWeight="600"><g className="auth-illus-label" fill="#263a4f"><text x="84" y="76">Purchasing</text><text x="84" y="176">Suppliers</text><text x="396" y="76">Sales</text><text x="396" y="176">Reports</text></g><text x="240" y="115" fill="#fff">Inventory</text><text x="240" y="135" fill="#c6d7e9" fontSize="10" fontWeight="400">Everything in its place</text></g>
             <g fill="#4c83d5"><circle cx="164" cy="120" r="3" /><circle cx="316" cy="120" r="3" /></g>
           </svg>
           <div className="auth-illustration-footer"><ShieldCheck size={15} aria-hidden="true" /><span>Connected records. Clear decisions.</span></div>

@@ -28,6 +28,15 @@ export const ENTERPRISE_REPORT_TYPES = [
 ] as const;
 export type EnterpriseReportType = (typeof ENTERPRISE_REPORT_TYPES)[number];
 
+/** Reports that page their rows server-side (each honours page/limit). */
+const PAGED_REPORT_TYPES = new Set<EnterpriseReportType>([
+  'daily-sales', 'sales-returns', 'purchase-returns', 'product-sales', 'category-sales', 'product-performance',
+  'customer-outstanding', 'supplier-outstanding', 'cash-closing', 'sales', 'purchasing', 'customers',
+]);
+/** Rows fetched per page for an export, and the most one export file holds. */
+const EXPORT_PAGE_SIZE = 500;
+export const EXPORT_MAX_ROWS = 20_000;
+
 @Injectable()
 export class EnterpriseReportingService {
   constructor(
@@ -100,5 +109,41 @@ export class EnterpriseReportingService {
         return { type, data: await this.reports.shopSummary(user, common) };
     }
     throw new BadRequestException(`Unsupported enterprise report: ${filters.type}`);
+  }
+
+  /**
+   * The whole report for an export file, not just its first page: paged reports
+   * are read page by page (each page authorized like any request) up to
+   * EXPORT_MAX_ROWS, and `truncated` says when the cap cut it short.
+   */
+  async runForExport(
+    user: RequestUser,
+    filters: { type: string; shop_id?: string; shop_ids?: string; date_from?: string; date_to?: string },
+  ) {
+    const type = filters.type as EnterpriseReportType;
+    if (!PAGED_REPORT_TYPES.has(type)) return { ...(await this.run(user, filters)), truncated: false };
+
+    const first = await this.run(user, { ...filters, page: 1, limit: EXPORT_PAGE_SIZE });
+    const data = (first.data ?? {}) as Record<string, unknown>;
+    const key = Array.isArray(data.rows) ? 'rows' : Array.isArray(data.items) ? 'items' : null;
+    if (!key) return { ...first, truncated: false };
+
+    const rows = [...(data[key] as unknown[])];
+    const pagination = data.pagination as { limit?: number; totalCount?: number } | undefined;
+    // Some reports clamp the page size (200); page by what they actually returned.
+    const pageSize = Number(pagination?.limit) || EXPORT_PAGE_SIZE;
+    const total = Number.isFinite(Number(pagination?.totalCount)) ? Number(pagination?.totalCount) : undefined;
+    let lastPage = rows.length;
+    let page = 1;
+    while (lastPage > 0 && rows.length < EXPORT_MAX_ROWS && (total !== undefined ? rows.length < total : lastPage >= pageSize)) {
+      page += 1;
+      const next = (await this.run(user, { ...filters, page, limit: EXPORT_PAGE_SIZE })).data as Record<string, unknown>;
+      const more = Array.isArray(next?.[key]) ? (next[key] as unknown[]) : [];
+      rows.push(...more);
+      lastPage = more.length;
+    }
+    const truncated = rows.length > EXPORT_MAX_ROWS || (total !== undefined && total > EXPORT_MAX_ROWS);
+    const { pagination: _pagination, ...rest } = data;
+    return { ...first, data: { ...rest, [key]: rows.slice(0, EXPORT_MAX_ROWS) }, truncated };
   }
 }

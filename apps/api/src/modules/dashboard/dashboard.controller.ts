@@ -38,8 +38,13 @@ export class DashboardController {
 
   @RequirePermission('report:view')
   @Get('summary')
-  summary(@CurrentUser() user: RequestUser, @Query('shop_id') shopId?: string) {
-    return this.dashboard.summary(user, shopId);
+  summary(
+    @CurrentUser() user: RequestUser,
+    @Query('shop_id') shopId?: string,
+    @Query('date_from') dateFrom?: string,
+    @Query('date_to') dateTo?: string,
+  ) {
+    return this.dashboard.summary(user, shopId, { date_from: dateFrom, date_to: dateTo });
   }
 
   // Month 1: Executive Dashboard - 4 cards, 30 seconds

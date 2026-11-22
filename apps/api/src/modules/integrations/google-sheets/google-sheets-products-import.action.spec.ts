@@ -113,7 +113,7 @@ describe('SheetsProductsImportAction', () => {
     expect(t.products.create).toHaveBeenCalledTimes(2);
     const [user, dto] = t.products.create.mock.calls[0];
     expect(user).toMatchObject({ id: USER, companyId: COMPANY, permissions: expect.arrayContaining(['product:write']) });
-    expect({ ...dto }).toEqual({ productCode: 'PEN-01', description: 'Blue pen', category: 'Stationery', uom: 'PCS', purchasePrice: 8, sellingPrice: 10, gstRate: 18, plants: [expect.objectContaining({ shopId: SHOP })] });
+    expect({ ...dto }).toEqual({ productCode: 'PEN-01', description: 'Blue pen', category: 'Stationery', uom: 'pcs', purchasePrice: 8, sellingPrice: 10, gstRate: 18, plants: [expect.objectContaining({ shopId: SHOP })] });
     expect((dto.plants as { openingStock: number }[])[0].openingStock).toBe(0);
     expect(t.status()).toEqual(['Import status', 'Created 2026-11-17', '', 'Created 2026-11-17']);
     expect(t.leases).toEqual([]);

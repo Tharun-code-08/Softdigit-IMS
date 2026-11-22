@@ -39,4 +39,26 @@ describe('StatementsService', () => {
     expect(result.entries.map((e) => e.type)).toEqual(['OPENING_BALANCE', 'OPENING_BALANCE_REVERSAL']);
     expect(result.closingBalance).toBe(500);
   });
+
+  it('leaves draft invoices, credit notes and supplier bills out, as the outstanding report does', async () => {
+    const prisma: any = {
+      customer: { findUnique: jest.fn().mockResolvedValue({ id: 'c1', shopId: 'shop1', customerCode: 'C1', customerName: 'Customer' }) },
+      supplier: { findUnique: jest.fn().mockResolvedValue({ id: 's1', supplierName: 'Supplier', supplierCode: 'S1', companyId: 'company1' }) },
+      invoiceHeader: { aggregate: jest.fn().mockResolvedValue({ _sum: { totalValue: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
+      paymentReceipt: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
+      paymentEntry: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }), findMany: jest.fn().mockResolvedValue([]) },
+      creditNote: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
+      supplierBillHeader: { aggregate: jest.fn().mockResolvedValue({ _sum: { totalValue: 0, tdsAmount: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
+      supplierPayment: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
+      supplierReturn: { aggregate: jest.fn().mockResolvedValue({ _sum: { totalValue: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
+      openingBalanceLine: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const service = new StatementsService(prisma);
+    await service.customer(user, 'c1', { from: '2026-11-01', to: '2026-11-30' });
+    await service.supplier(user, 's1', { from: '2026-11-01', to: '2026-11-30' });
+    const posted = { notIn: ['VOID', 'DRAFT'] };
+    for (const call of [...prisma.invoiceHeader.aggregate.mock.calls, ...prisma.invoiceHeader.findMany.mock.calls]) expect(call[0].where.status).toEqual(posted);
+    for (const call of [...prisma.creditNote.aggregate.mock.calls, ...prisma.creditNote.findMany.mock.calls]) expect(call[0].where.status).toEqual(posted);
+    for (const call of [...prisma.supplierBillHeader.aggregate.mock.calls, ...prisma.supplierBillHeader.findMany.mock.calls]) expect(call[0].where.status).toEqual(posted);
+  });
 });
