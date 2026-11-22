@@ -58,6 +58,8 @@ import { GstLutsService } from './tax/gst-luts.service';
 import { BillsOfEntryController } from './imports/bills-of-entry.controller';
 import { BillsOfEntryService } from './imports/bills-of-entry.service';
 import { Gstr2bService } from './tax/gstr2b.service';
+import { TdsChallansController } from './tax/tds-challans.controller';
+import { TdsChallansService } from './tax/tds-challans.service';
 import { TdsController } from './tax/tds.controller';
 import { TdsService } from './tax/tds.service';
 import { TaxMastersService } from './tax/tax-masters.service';
@@ -154,6 +156,7 @@ import { YearEndService } from './periods/year-end.service';
     PaymentOrdersController,
     TaxController,
     TdsController,
+    TdsChallansController,
     GstRegistersController,
     Gstr2bController,
     GstLutsController,
@@ -192,6 +195,7 @@ import { YearEndService } from './periods/year-end.service';
     TaxMastersService,
     TaxResolverService,
     TdsService,
+    TdsChallansService,
     GstRegistersService,
     Gstr2bService,
     GstLutsService,

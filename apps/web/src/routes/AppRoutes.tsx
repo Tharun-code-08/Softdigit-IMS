@@ -71,6 +71,8 @@ const Gstr2bPage = lazyPage(() => import('@/pages/accounting/Gstr2bPage'), 'Gstr
 const BillsOfEntryPage = lazyPage(() => import('@/pages/accounting/BillsOfEntryPage'), 'BillsOfEntryPage');
 const TdsSetupPage = lazyPage(() => import('@/pages/accounting/TdsSetupPage'), 'TdsSetupPage');
 const TdsReportPage = lazyPage(() => import('@/pages/accounting/TdsReportPage'), 'TdsReportPage');
+const TdsChallansPage = lazyPage(() => import('@/pages/accounting/TdsChallansPage'), 'TdsChallansPage');
+const Form26qPage = lazyPage(() => import('@/pages/accounting/Form26qPage'), 'Form26qPage');
 const BankAccountsPage = lazyPage(() => import('@/pages/accounting/BankAccountsPage'), 'BankAccountsPage');
 const BankReconciliationPage = lazyPage(() => import('@/pages/accounting/BankReconciliationPage'), 'BankReconciliationPage');
 const BankRulesPage = lazyPage(() => import('@/pages/accounting/BankRulesPage'), 'BankRulesPage');
@@ -677,6 +679,8 @@ export function AppRoutes() {
           <Route path="/accounting/gst/bills-of-entry" element={<AccountingPage subscription={subscription}><BillsOfEntryPage /></AccountingPage>} />
           <Route path="/accounting/tds" element={<AccountingPage subscription={subscription}><TdsSetupPage /></AccountingPage>} />
           <Route path="/accounting/tds/report" element={<AccountingPage subscription={subscription}><TdsReportPage /></AccountingPage>} />
+          <Route path="/accounting/tds/challans" element={<AccountingPage subscription={subscription}><TdsChallansPage /></AccountingPage>} />
+          <Route path="/accounting/tds/26q" element={<AccountingPage subscription={subscription}><Form26qPage /></AccountingPage>} />
           <Route path="/accounting/reports/party-balances" element={<AccountingPage subscription={subscription}><PartyBalancesPage /></AccountingPage>} />
           <Route path="/accounting/reports/party-ledger" element={<AccountingPage subscription={subscription}><PartyLedgerPage /></AccountingPage>} />
           <Route path="/accounting/modes-of-payment" element={<AccountingPage subscription={subscription}><ModesOfPaymentPage /></AccountingPage>} />

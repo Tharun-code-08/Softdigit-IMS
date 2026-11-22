@@ -16,8 +16,9 @@ export type ActiveBooks = {
  * Turns a fixture company's books on: accounting module enabled, books set up
  * from the India template, a PAN and a bank account, then activated (books
  * start today). For specs that need documents to post to the ledger.
+ * `beforeActivate` runs once the books are set up, before they are activated.
  */
-export async function activateBooks(app: INestApplication, ctx: WorkflowContext): Promise<ActiveBooks> {
+export async function activateBooks(app: INestApplication, ctx: WorkflowContext, options: { beforeActivate?: (accounts: Record<string, string>) => Promise<void> } = {}): Promise<ActiveBooks> {
   const api = authed(app, ctx.token);
   await app.get(ConfigDraftService).create({ companyId: ctx.companyId, moduleKey: 'accounting', enabled: true, actorId: ctx.user.id });
   const active = await TenantContext.runWithSystemAccess(() =>
@@ -29,6 +30,8 @@ export async function activateBooks(app: INestApplication, ctx: WorkflowContext)
   const list = unwrap<{ id: string; templateKey: string | null }[]>((await api.get('/api/v1/accounting/accounts').expect(200)).body);
   const accounts = Object.fromEntries(list.filter((a) => a.templateKey).map((a) => [a.templateKey!, a.id]));
   await api.post('/api/v1/accounting/accounts').send({ parentId: accounts.bank_accounts, code: '1121', name: 'Bank', accountType: 'BANK' }).expect(201);
+  // Documents dated before the books start (they post nothing), entered while the books are set up.
+  if (options.beforeActivate) await options.beforeActivate(accounts);
   const activated = unwrap<{ booksStartDate: string }>((await api.post('/api/v1/accounting/activate').send({}).expect(201)).body);
   return { accounts, booksStartDate: activated.booksStartDate };
 }

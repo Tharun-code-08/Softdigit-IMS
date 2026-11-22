@@ -509,6 +509,16 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'TDS deducted under each section and supplier, and what is still to pay over.',
   },
   {
+    path: '/accounting/tds/challans',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'TDS', href: '/accounting/tds' }, { label: 'TDS challans' }],
+    subtitle: () => 'TDS paid to the government, and the deductions each challan paid.',
+  },
+  {
+    path: '/accounting/tds/26q',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'TDS', href: '/accounting/tds' }, { label: 'Form 26Q' }],
+    subtitle: () => "The quarter's TDS return data, and the Form 16A certificates issued.",
+  },
+  {
     path: '/accounting/reports/aging',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Aging' }],
     subtitle: () => 'Open invoices and bills by how overdue they are.',

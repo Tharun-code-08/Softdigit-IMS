@@ -29,7 +29,7 @@ import { DocumentNumberService } from '../../stock/document-number.service';
 import { assertBooksActive, assertCanApprove } from '../core/books-guards';
 import { toLedgerHttpError } from '../ledger/ledger-posting.service';
 import { DocumentVoucherService } from '../posting/document-voucher.service';
-import { advanceTds, assertAdvanceTdsUnused } from '../tax/tds.service';
+import { advanceTds, assertAdvanceTdsUnused, assertTdsNotOnChallan } from '../tax/tds.service';
 import type { CreatePaymentEntryDto, ListPaymentEntriesDto, PaymentAllocationDto } from './payment-entry.dto';
 import { type AllocationRequest, checkAllocations, entryLines, partyTypeFor, settlementStatus } from './payment-entry-rules';
 
@@ -301,6 +301,7 @@ export class PaymentEntryService {
       if (entry.status !== PaymentEntryStatus.SUBMITTED) throw new ConflictException('Only a posted payment entry can be cancelled');
       if (!(await this.unallocated(tx, entry)).eq(entry.amount)) throw new ConflictException('Unreconcile its allocations first');
       await assertAdvanceTdsUnused(tx, entry);
+      await assertTdsNotOnChallan(tx, { paymentEntryId: entry.id }, `payment ${entry.entryNumber}`);
       const why = reason.trim();
       const tdsSection = entry.tdsSectionId && entry.tdsAmount.gt(0) ? await tx.tdsSection.findUnique({ where: { id: entry.tdsSectionId }, select: { accountId: true } }) : null;
       await this.vouchers.reverseOrMirror(tx, {

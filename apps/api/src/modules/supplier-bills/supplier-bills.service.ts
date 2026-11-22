@@ -27,7 +27,7 @@ import { BudgetControlService } from '../accounting/budgets/budget-control.servi
 import { baseCurrencyForShop, normalizeCurrencyCode } from '../../common/utils/base-currency';
 import { rateFor } from '../accounting/fx/rate-for';
 import { documentTaxTemplate, templateAccounts } from '../accounting/tax/document-tax';
-import { billTds, type BillTds } from '../accounting/tax/tds.service';
+import { assertTdsNotOnChallan, billTds, type BillTds } from '../accounting/tax/tds.service';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { supplierBillIssuedDefaults } from '../email-notifications/email-notifications.outbound';
 import type { SupplierBillIssuedEmailContent } from '../../common/mail/transactional-email.templates';
@@ -720,6 +720,8 @@ export class SupplierBillsService {
 
     assertSupplierBillAction(bill.status, SupplierBillAction.VOID);
     await assertSupplierBillMutationAllowed(this.prisma, { billId: id, action: 'void' });
+    // Its TDS paid with a challan (slice 9.5): the challan would pay TDS never deducted.
+    await assertTdsNotOnChallan(this.prisma, { supplierBillId: id }, `bill ${bill.billNumber}`);
     assertSupplierBillTransition(bill.status, SupplierBillStatus.VOID);
 
     const reason = dto.reason?.trim() || null;

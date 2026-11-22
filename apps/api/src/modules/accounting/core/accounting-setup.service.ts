@@ -74,6 +74,7 @@ export class AccountingSetupService {
         data[relation] = value === null ? { disconnect: true } : { connect: { id: value } };
       }
       if (dto.pan !== undefined) data.pan = dto.pan === null ? null : dto.pan.trim().toUpperCase();
+      if (dto.tan !== undefined) data.tan = dto.tan === null ? null : dto.tan.trim().toUpperCase();
       const updated = await tx.accountingSettings.update({ where: { companyId }, data });
       const audited = (s: typeof before) => ({
         journalApprovalThreshold: s.journalApprovalThreshold?.toString() ?? null,
@@ -83,6 +84,7 @@ export class AccountingSetupService {
         overBillingPercent: s.overBillingPercent.toString(),
         lateFee: [s.lateFeeFixed.toString(), s.lateFeeAnnualPercent.toString(), s.lateFeeGraceDays, s.lateFeeGstRate.toString()].join(' / '),
         pan: s.pan,
+        tan: s.tan,
       });
       await this.audit.logTenant(
         user,

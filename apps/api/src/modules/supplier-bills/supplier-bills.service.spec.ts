@@ -93,6 +93,8 @@ describe('SupplierBillsService.voidBill', () => {
     const prisma = {
       $transaction: jest.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
       supplierPayment: { count: jest.fn().mockResolvedValue(0) },
+      // No TDS challan paid this bill's TDS (slice 9.5).
+      tdsChallanAllocation: { findFirst: jest.fn().mockResolvedValue(null) },
       supplierBillHeader: {
         findUnique: jest.fn(),
       },

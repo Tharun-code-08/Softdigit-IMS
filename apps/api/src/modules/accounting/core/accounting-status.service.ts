@@ -35,6 +35,8 @@ export type AccountingStatus = {
   /** The first day the books cover, once they are active. */
   booksStartDate: string | null;
   pan: string | null;
+  /** The company's TAN, for TDS challans and Form 26Q (slice 9.5). */
+  tan: string | null;
   counts: { accounts: number; fiscalYears: number; costCenters: number };
 };
 
@@ -80,6 +82,7 @@ export class AccountingStatusService {
       },
       booksStartDate: settings?.booksStartDate ? settings.booksStartDate.toISOString().slice(0, 10) : null,
       pan: settings?.pan ?? null,
+      tan: settings?.tan ?? null,
       counts: { accounts, fiscalYears, costCenters },
     };
   }

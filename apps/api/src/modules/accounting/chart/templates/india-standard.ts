@@ -190,6 +190,8 @@ export const INDIA_STANDARD_CHART: ChartTemplate = {
           { code: '5221', name: 'Gain/Loss on Asset Disposal', key: 'asset_disposal_gain_loss', type: T.EXPENSE_ACCOUNT },
           { code: '5222', name: 'Bad Debts', key: 'bad_debts', type: T.EXPENSE_ACCOUNT },
           { code: '5223', name: 'Miscellaneous Expenses', key: 'misc_expenses', type: T.EXPENSE_ACCOUNT },
+          // Interest on TDS paid late (section 201(1A)) and the late filing fee (234E), paid on a TDS challan (slice 9.5).
+          { code: '5224', name: 'Interest and Fees on Taxes', key: 'tax_interest_fees', type: T.EXPENSE_ACCOUNT },
         ] },
       ],
     },

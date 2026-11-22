@@ -41,6 +41,7 @@ describe('AccountingStatusService', () => {
       lateFee: { fixed: '0.00', annualPercent: '0.00', graceDays: 0, gstRate: '18.00' },
       booksStartDate: null,
       pan: null,
+      tan: null,
       counts: { accounts: 0, fiscalYears: 0, costCenters: 0 },
     });
   });

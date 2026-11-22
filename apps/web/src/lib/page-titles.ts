@@ -127,6 +127,8 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/accounting/gst/bills-of-entry': { page: 'Bills of Entry', module: 'Accounting' },
   '/accounting/tds': { page: 'TDS', module: 'Accounting' },
   '/accounting/tds/report': { page: 'TDS Computation', module: 'Accounting' },
+  '/accounting/tds/challans': { page: 'TDS Challans', module: 'Accounting' },
+  '/accounting/tds/26q': { page: 'Form 26Q', module: 'Accounting' },
   '/accounting/reports/party-balances': { page: 'Party Balances', module: 'Accounting' },
   '/accounting/reports/party-ledger': { page: 'Party Ledger', module: 'Accounting' },
   '/accounting/modes-of-payment': { page: 'Modes of Payment', module: 'Accounting' },

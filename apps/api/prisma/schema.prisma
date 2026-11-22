@@ -597,6 +597,9 @@ model Company {
   gstLuts                     GstLut[]
   billsOfEntry                BillOfEntry[]
   billOfEntryLines            BillOfEntryLine[]
+  tdsChallans                 TdsChallan[]
+  tdsChallanAllocations       TdsChallanAllocation[]
+  tdsForm16a                  TdsForm16a[]
 }
 
 model TenantUsageSnapshot {
@@ -948,6 +951,7 @@ model Shop {
   creditNotes           CreditNote[]
   supplierBills         SupplierBillHeader[]
   billsOfEntry          BillOfEntry[]
+  tdsChallans           TdsChallan[]
   supplierPayments      SupplierPayment[]
   stockTransfersFrom    StockTransferHeader[]     @relation("StockTransferFromShop")
   stockTransfersTo      StockTransferHeader[]     @relation("StockTransferToShop")
@@ -1870,6 +1874,7 @@ model Supplier {
   supplierReturns     SupplierReturn[]
   supplierBills       SupplierBillHeader[]
   billsOfEntry        BillOfEntry[]
+  tdsForm16a          TdsForm16a[]
   productBarcodes     ProductBarcode[]
   legacyContacts      SupplierContact[]
   legacyBankAccounts  SupplierBankAccount[]
@@ -3624,6 +3629,8 @@ model SupplierBillHeader {
   paymentOrderLines PaymentOrderLine[]
   debitReturns      SupplierReturn[]
   billsOfEntry      BillOfEntry[]
+  /// The TDS challan its TDS was paid with (slice 9.5).
+  tdsChallanAllocation TdsChallanAllocation?
 
   taxTemplate    TaxTemplate?               @relation(fields: [taxTemplateId], references: [id], onDelete: SetNull)
   tdsSection     TdsSection?                @relation(fields: [tdsSectionId], references: [id], onDelete: SetNull)
@@ -6025,6 +6032,8 @@ model AccountingSettings {
   fiscalYearStartMonth     Int                   @default(4) @map("fiscal_year_start_month")
   /// The company's Permanent Account Number (AAAAA9999A); required before activation.
   pan                      String?
+  /// The company's Tax Deduction Account Number (AAAA99999A), under which it deducts TDS and files Form 26Q (slice 9.5).
+  tan                      String?
   /// First day the books cover; set when they are activated.
   booksStartDate           DateTime?             @map("books_start_date") @db.Date
   activatedAt              DateTime?             @map("activated_at") @db.Timestamptz(6)
@@ -6211,6 +6220,9 @@ model GlAccount {
   supplierBillItems SupplierBillItem[]
   billOfEntryDutyAccounts    BillOfEntry[]      @relation("BillOfEntryDutyAccount")
   billOfEntryPayableAccounts BillOfEntry[]      @relation("BillOfEntryPayableAccount")
+  tdsChallanBankAccounts     TdsChallan[]       @relation("TdsChallanBankAccount")
+  tdsChallanPayableAccounts  TdsChallan[]       @relation("TdsChallanPayableAccount")
+  tdsChallanExpenseAccounts  TdsChallan[]       @relation("TdsChallanExpenseAccount")
   taxTemplateItems  TaxTemplateItem[]
   tdsSections       TdsSection[]
   bankMatchingRules BankMatchingRule[]
@@ -6799,6 +6811,8 @@ model PaymentEntry {
   tdsSection        TdsSection?                @relation(fields: [tdsSectionId], references: [id], onDelete: SetNull)
   tdsCertificate    LowerDeductionCertificate? @relation(fields: [tdsCertificateId], references: [id], onDelete: SetNull)
   allocations       PaymentEntryAllocation[]
+  /// The TDS challan the TDS on this advance was paid with (slice 9.5).
+  tdsChallanAllocation TdsChallanAllocation?
   paymentOrderLines PaymentOrderLine[]
 
   @@unique([companyId, entryNumber])
@@ -9037,6 +9051,7 @@ model TdsSection {
   bills          SupplierBillHeader[]
   certificates   LowerDeductionCertificate[]
   paymentEntries PaymentEntry[]
+  challans       TdsChallan[]
 
   @@unique([companyId, code])
   @@map("tds_sections")
@@ -9099,4 +9114,105 @@ model CompanyMembership {
   @@unique([userId, companyId])
   @@index([companyId, status])
   @@map("company_memberships")
+}
+
+enum TdsChallanStatus {
+  POSTED
+  VOID
+}
+
+/// A challan TDS was paid to the government with (ITNS 281, slice 9.5): its BSR code, serial number and date of deposit
+/// (together the challan identification number), the nature of payment (a TDS section) and what was paid. Posted when
+/// recorded: Dr TDS Payable for the tax, Dr an expense account for interest, fee and other, Cr the account it was paid
+/// from. Voided, never changed.
+model TdsChallan {
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId        String           @map("company_id") @db.Uuid
+  /// The shop whose books the payment is posted in.
+  shopId           String           @map("shop_id") @db.Uuid
+  /// The nature of payment: the section the TDS was deducted under.
+  sectionId        String           @map("section_id") @db.Uuid
+  /// 200: TDS payable by the taxpayer; 400: on regular assessment (a demand).
+  minorHead        String           @default("200") @map("minor_head")
+  /// The assessment year of the deductions it pays (2027-28 for TDS of the 2026-27 financial year).
+  assessmentYear   String           @map("assessment_year")
+  bsrCode          String           @map("bsr_code")
+  challanSerial    String           @map("challan_serial")
+  depositDate      DateTime         @map("deposit_date") @db.Date
+  tds              Decimal          @db.Decimal(14, 2)
+  surcharge        Decimal          @default(0) @db.Decimal(14, 2)
+  cess             Decimal          @default(0) @db.Decimal(14, 2)
+  interest         Decimal          @default(0) @db.Decimal(14, 2)
+  /// The late filing fee (section 234E).
+  fee              Decimal          @default(0) @db.Decimal(14, 2)
+  other            Decimal          @default(0) @db.Decimal(14, 2)
+  total            Decimal          @db.Decimal(14, 2)
+  /// Where it was paid from (a bank or cash account), what it cleared, and where interest, fee and other were charged.
+  bankAccountId    String?          @map("bank_account_id") @db.Uuid
+  payableAccountId String?          @map("payable_account_id") @db.Uuid
+  expenseAccountId String?          @map("expense_account_id") @db.Uuid
+  status           TdsChallanStatus @default(POSTED)
+  voidReason       String?          @map("void_reason")
+  voidedAt         DateTime?        @map("voided_at") @db.Timestamptz(6)
+  remarks          String?
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById      String?          @map("created_by") @db.Uuid
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedById      String?          @map("updated_by") @db.Uuid
+
+  company        Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop           Shop                   @relation(fields: [shopId], references: [id])
+  section        TdsSection             @relation(fields: [sectionId], references: [id])
+  bankAccount    GlAccount?             @relation("TdsChallanBankAccount", fields: [bankAccountId], references: [id])
+  payableAccount GlAccount?             @relation("TdsChallanPayableAccount", fields: [payableAccountId], references: [id])
+  expenseAccount GlAccount?             @relation("TdsChallanExpenseAccount", fields: [expenseAccountId], references: [id])
+  allocations    TdsChallanAllocation[]
+
+  @@index([companyId, depositDate])
+  @@map("tds_challans")
+}
+
+/// A deduction a challan paid: a supplier bill's TDS or an advance's, whole, and each to one challan.
+model TdsChallanAllocation {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId      String   @map("company_id") @db.Uuid
+  challanId      String   @map("challan_id") @db.Uuid
+  supplierBillId String?  @unique @map("supplier_bill_id") @db.Uuid
+  paymentEntryId String?  @unique @map("payment_entry_id") @db.Uuid
+  amount         Decimal  @db.Decimal(14, 2)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById    String?  @map("created_by") @db.Uuid
+
+  company      Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  challan      TdsChallan          @relation(fields: [challanId], references: [id], onDelete: Cascade)
+  supplierBill SupplierBillHeader? @relation(fields: [supplierBillId], references: [id], onDelete: Restrict)
+  paymentEntry PaymentEntry?       @relation(fields: [paymentEntryId], references: [id], onDelete: Restrict)
+
+  @@index([challanId])
+  @@map("tds_challan_allocations")
+}
+
+/// Form 16A, the quarterly TDS certificate (downloaded from TRACES), as issued to a supplier (slice 9.5).
+model TdsForm16a {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId         String    @map("company_id") @db.Uuid
+  supplierId        String    @map("supplier_id") @db.Uuid
+  /// The financial year, e.g. 2026-27.
+  fiscalYear        String    @map("fiscal_year")
+  /// 1 (April to June) to 4 (January to March).
+  quarter           Int       @db.SmallInt
+  certificateNumber String    @map("certificate_number")
+  issuedOn          DateTime  @map("issued_on") @db.Date
+  sentOn            DateTime? @map("sent_on") @db.Date
+  remarks           String?
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById       String?   @map("created_by") @db.Uuid
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedById       String?   @map("updated_by") @db.Uuid
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, supplierId, fiscalYear, quarter])
+  @@map("tds_form16a")
 }
