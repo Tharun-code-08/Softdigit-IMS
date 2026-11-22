@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AccountingBooksStatus, AuditAction, GlAccountType, GlRootType, PaymentEntryStatus, PaymentEntryType, Prisma, SupplierBillStatus, TdsChallanStatus } from '@prisma/client';
 import type { RequestUser } from '../../../common/types/request-user';
-import { assertShopScope } from '../../../common/utils/shop-scope';
+import { assertShopScope, shopListWhere } from '../../../common/utils/shop-scope';
 import { shopToday } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
@@ -103,10 +103,11 @@ export class TdsChallansService {
     private readonly tds: TdsService,
   ) {}
 
-  async list(companyId: string, query: TdsChallanListQuery) {
+  async list(user: RequestUser, companyId: string, query: TdsChallanListQuery) {
     const rows = await this.prisma.tdsChallan.findMany({
       where: {
         companyId,
+        shop: shopListWhere(user),
         ...(query.sectionId ? { sectionId: query.sectionId } : {}),
         ...(query.status ? { status: query.status } : {}),
         ...(query.from || query.to ? { depositDate: { ...(query.from ? { gte: day(query.from) } : {}), ...(query.to ? { lte: day(query.to) } : {}) } } : {}),
@@ -121,9 +122,10 @@ export class TdsChallansService {
     });
   }
 
-  async get(companyId: string, id: string) {
+  async get(user: RequestUser, companyId: string, id: string) {
     const challan = await this.prisma.tdsChallan.findFirst({ where: { id, companyId }, include: challanInclude });
     if (!challan) throw new NotFoundException('TDS challan not found');
+    assertShopScope(user, challan.shopId);
     const vouchers = await this.prisma.glVoucher.findMany({
       where: { companyId, sourceType: TDS_CHALLAN_SOURCE, sourceId: id },
       select: { id: true, reference: true, sourceEvent: true, postingDate: true },
@@ -298,7 +300,7 @@ export class TdsChallansService {
       }
       return created.id;
     });
-    const challan = await this.get(companyId, id);
+    const challan = await this.get(user, companyId, id);
     await this.audit.logTenant(user, {
       action: AuditAction.CREATE,
       entityType: 'TDS_CHALLAN',
@@ -335,7 +337,7 @@ export class TdsChallansService {
       await tx.tdsChallanAllocation.deleteMany({ where: { challanId: id } });
     });
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'TDS_CHALLAN', entityId: id, newValues: { status: TdsChallanStatus.VOID, reason: why } });
-    return this.get(companyId, id);
+    return this.get(user, companyId, id);
   }
 
   /** Adds deductions to a posted challan (they do not touch the ledger). */
@@ -343,21 +345,26 @@ export class TdsChallansService {
     await this.prisma.$transaction(async (tx) => {
       const challan = await tx.tdsChallan.findFirst({ where: { id, companyId } });
       if (!challan) throw new NotFoundException('TDS challan not found');
+      assertShopScope(user, challan.shopId);
       if (challan.status !== TdsChallanStatus.POSTED) throw new BadRequestException('Only a posted challan pays deductions');
       await this.allocateIn(tx, companyId, challan, { supplierBillIds: documents.supplierBillIds ?? [], paymentEntryIds: documents.paymentEntryIds ?? [] }, user.id);
     });
-    const challan = await this.get(companyId, id);
+    const challan = await this.get(user, companyId, id);
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'TDS_CHALLAN', entityId: id, newValues: { deductions: challan.allocations.length, allocated: challan.allocated } });
     return challan;
   }
 
   /** Takes a deduction off a challan, so its bill can be voided or it can go on another challan. */
   async deallocate(user: RequestUser, companyId: string, id: string, allocationId: string) {
-    const allocation = await this.prisma.tdsChallanAllocation.findFirst({ where: { id: allocationId, challanId: id, companyId }, select: { id: true, amount: true, supplierBillId: true, paymentEntryId: true } });
+    const allocation = await this.prisma.tdsChallanAllocation.findFirst({
+      where: { id: allocationId, challanId: id, companyId },
+      select: { id: true, amount: true, supplierBillId: true, paymentEntryId: true, challan: { select: { shopId: true } } },
+    });
     if (!allocation) throw new NotFoundException('That deduction is not on this challan');
+    assertShopScope(user, allocation.challan.shopId);
     await this.prisma.tdsChallanAllocation.delete({ where: { id: allocation.id } });
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'TDS_CHALLAN', entityId: id, newValues: { removed: allocation.supplierBillId ?? allocation.paymentEntryId, amount: allocation.amount.toFixed(2) } });
-    return this.get(companyId, id);
+    return this.get(user, companyId, id);
   }
 
   /**

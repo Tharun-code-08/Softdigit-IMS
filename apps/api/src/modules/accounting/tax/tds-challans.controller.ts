@@ -82,7 +82,7 @@ export class TdsChallansController {
   @Get('challans')
   @ApiOperation({ summary: 'TDS challans, newest first, with how much of each is matched to deductions' })
   list(@CurrentUser() user: RequestUser, @Query() query: TdsChallanListQueryDto) {
-    return this.challans.list(requireCompanyId(user), query);
+    return this.challans.list(user, requireCompanyId(user), query);
   }
 
   @RequirePermission('accounting:read')
@@ -95,7 +95,7 @@ export class TdsChallansController {
   @RequirePermission('accounting:read')
   @Get('challans/:id')
   get(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
-    return this.challans.get(requireCompanyId(user), id);
+    return this.challans.get(user, requireCompanyId(user), id);
   }
 
   @RequirePermission('accounting:tax')
