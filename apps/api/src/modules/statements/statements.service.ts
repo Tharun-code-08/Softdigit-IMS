@@ -1,8 +1,16 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { CreditNoteStatus, PaymentEntryStatus, PaymentEntryType, ReturnStatus, SupplierBillStatus } from '@prisma/client';
+import { CreditNoteStatus, InvoiceStatus, PaymentEntryStatus, PaymentEntryType, ReturnStatus, SupplierBillStatus } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
+
+/**
+ * Posted documents only, as the outstanding reports, GST registers and ledger count them:
+ * a draft invoice, credit note or supplier bill has not been issued, so it is not yet owed.
+ */
+const billed = { notIn: [InvoiceStatus.VOID, InvoiceStatus.DRAFT] };
+const issuedCredits = { notIn: [CreditNoteStatus.VOID, CreditNoteStatus.DRAFT] };
+const billedBills = { notIn: [SupplierBillStatus.VOID, SupplierBillStatus.DRAFT] };
 
 type StatementRow = { date: Date; type: string; reference: string; description: string; debit: number; credit: number; sourceId: string };
 function range(from?: string, to?: string) { const start = from ? new Date(from) : new Date('1970-01-01'); start.setUTCHours(0, 0, 0, 0); const end = to ? new Date(to) : new Date('2999-12-31'); end.setUTCHours(23, 59, 59, 999); return { start, end }; }
@@ -54,12 +62,12 @@ export class StatementsService {
     const ownReceipts = { invoice: { customerId }, shopId, paymentEntryId: null };
     const entries = { paymentType: PaymentEntryType.RECEIVE, partyId: customerId, shopId, status: PaymentEntryStatus.SUBMITTED };
     const [beforeInvoices, beforePayments, beforeCredits, invoices, payments, credits, beforeEntries, entryRows] = await Promise.all([
-      this.prisma.invoiceHeader.aggregate({ where: { customerId, shopId, invoiceDate: { lt: start }, status: { not: 'VOID' } }, _sum: { totalValue: true } }),
+      this.prisma.invoiceHeader.aggregate({ where: { customerId, shopId, invoiceDate: { lt: start }, status: billed }, _sum: { totalValue: true } }),
       this.prisma.paymentReceipt.aggregate({ where: { ...ownReceipts, receiptDate: { lt: start } }, _sum: { amount: true } }),
-      this.prisma.creditNote.aggregate({ where: { customerId, shopId, creditDate: { lt: start }, status: { not: CreditNoteStatus.VOID } }, _sum: { amount: true } }),
-      this.prisma.invoiceHeader.findMany({ where: { customerId, shopId, invoiceDate: { gte: start, lte: end }, status: { not: 'VOID' } }, select: { id: true, invoiceNumber: true, invoiceDate: true, totalValue: true } }),
+      this.prisma.creditNote.aggregate({ where: { customerId, shopId, creditDate: { lt: start }, status: issuedCredits }, _sum: { amount: true } }),
+      this.prisma.invoiceHeader.findMany({ where: { customerId, shopId, invoiceDate: { gte: start, lte: end }, status: billed }, select: { id: true, invoiceNumber: true, invoiceDate: true, totalValue: true } }),
       this.prisma.paymentReceipt.findMany({ where: { ...ownReceipts, receiptDate: { gte: start, lte: end } }, select: { id: true, receiptNumber: true, receiptDate: true, amount: true, method: true } }),
-      this.prisma.creditNote.findMany({ where: { customerId, shopId, creditDate: { gte: start, lte: end }, status: { not: CreditNoteStatus.VOID } }, select: { id: true, creditNumber: true, creditDate: true, amount: true } }),
+      this.prisma.creditNote.findMany({ where: { customerId, shopId, creditDate: { gte: start, lte: end }, status: issuedCredits }, select: { id: true, creditNumber: true, creditDate: true, amount: true } }),
       this.prisma.paymentEntry.aggregate({ where: { ...entries, postingDate: { lt: start } }, _sum: { amount: true } }),
       this.prisma.paymentEntry.findMany({ where: { ...entries, postingDate: { gte: start, lte: end } }, select: { id: true, entryNumber: true, postingDate: true, amount: true, method: true } }),
     ]);
@@ -87,10 +95,10 @@ export class StatementsService {
     const ownPayments = { supplierBill: { supplierId }, shopId, reversedAt: null, paymentEntryId: null };
     const supplierEntries = { paymentType: PaymentEntryType.PAY, partyId: supplierId, shopId, status: PaymentEntryStatus.SUBMITTED };
     const [beforeBills, beforePayments, beforeReturns, bills, payments, returns, beforeEntries, entryRows] = await Promise.all([
-      this.prisma.supplierBillHeader.aggregate({ where: { supplierId, shopId, billDate: { lt: start }, status: { not: SupplierBillStatus.VOID } }, _sum: { totalValue: true, tdsAmount: true } }),
+      this.prisma.supplierBillHeader.aggregate({ where: { supplierId, shopId, billDate: { lt: start }, status: billedBills }, _sum: { totalValue: true, tdsAmount: true } }),
       this.prisma.supplierPayment.aggregate({ where: { ...ownPayments, paymentDate: { lt: start } }, _sum: { amount: true } }),
       this.prisma.supplierReturn.aggregate({ where: { supplierId, shopId, returnDate: { lt: start }, status: returned }, _sum: { totalValue: true } }),
-      this.prisma.supplierBillHeader.findMany({ where: { supplierId, shopId, billDate: { gte: start, lte: end }, status: { not: SupplierBillStatus.VOID } }, select: { id: true, billNumber: true, billDate: true, totalValue: true, tdsAmount: true } }),
+      this.prisma.supplierBillHeader.findMany({ where: { supplierId, shopId, billDate: { gte: start, lte: end }, status: billedBills }, select: { id: true, billNumber: true, billDate: true, totalValue: true, tdsAmount: true } }),
       this.prisma.supplierPayment.findMany({ where: { ...ownPayments, paymentDate: { gte: start, lte: end } }, select: { id: true, paymentNumber: true, paymentDate: true, amount: true, method: true } }),
       this.prisma.supplierReturn.findMany({ where: { supplierId, shopId, returnDate: { gte: start, lte: end }, status: returned }, select: { id: true, returnNumber: true, returnDate: true, totalValue: true } }),
       this.prisma.paymentEntry.aggregate({ where: { ...supplierEntries, postingDate: { lt: start } }, _sum: { amount: true } }),

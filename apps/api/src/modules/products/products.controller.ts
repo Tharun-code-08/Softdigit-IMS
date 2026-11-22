@@ -57,6 +57,8 @@ export class ProductsController {
       page: query.page,
       limit: query.limit,
       company_catalog: query.company_catalog,
+      sort_by: query.sort_by,
+      sort_dir: query.sort_dir,
     });
   }
 

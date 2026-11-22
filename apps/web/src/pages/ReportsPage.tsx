@@ -44,6 +44,13 @@ import {
   TabsTrigger,
 } from '@/components/ui/tabs';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { ColumnFilter } from '@/components/shared/column-filter';
 import { StatusBadge } from '@/components/shared/status-badge';
 import {
@@ -69,6 +76,7 @@ import { useProductCategories } from '@/hooks/use-product-categories';
 import { useProducts } from '@/hooks/use-products';
 import { useAuthStore } from '@/store/authStore';
 import { isOrgAdminUser } from '@/lib/roles';
+import { hasPermission } from '@/lib/permissions';
 import { AppLayout } from '@/components/AppLayout';
 import { exportReportCsv } from '@/lib/report-csv-export';
 import type { CsvColumn } from '@/lib/csv';
@@ -181,12 +189,53 @@ function ReportExportButton({
   onExport: () => void;
   disabled?: boolean;
 }) {
+  // Downloading a report needs report:export (enforced by the API for server exports).
+  const canExport = useAuthStore((s) => hasPermission(s.user, 'report:export'));
+  if (!canExport) return null;
   return (
     <Button variant="outline" size="sm" onClick={onExport} disabled={disabled} className="shrink-0">
       <Download className="mr-1.5 h-4 w-4" />
       Export CSV
     </Button>
   );
+}
+
+/** Server-side paging for reports that return { pagination: { page, limit, totalCount } }. */
+function ReportPager({
+  pagination,
+  onPage,
+  disabled,
+}: {
+  pagination?: { page?: number; limit?: number; totalCount?: number };
+  onPage: (page: number) => void;
+  disabled?: boolean;
+}) {
+  const page = Number(pagination?.page ?? 1);
+  const limit = Number(pagination?.limit ?? 50) || 50;
+  const totalCount = Number(pagination?.totalCount ?? 0);
+  const pages = Math.max(1, Math.ceil(totalCount / limit));
+  if (pages <= 1 && page <= 1) return null;
+  return (
+    <div className="flex items-center justify-end gap-2 pt-3 text-sm" aria-label="Report pages">
+      <span className="text-muted-foreground">
+        Page {page} of {pages} · {totalCount.toLocaleString('en-IN')} rows
+      </span>
+      <Button variant="outline" size="sm" disabled={disabled || page <= 1} onClick={() => onPage(page - 1)}>
+        Previous
+      </Button>
+      <Button variant="outline" size="sm" disabled={disabled || page >= pages} onClick={() => onPage(page + 1)}>
+        Next
+      </Button>
+    </div>
+  );
+}
+
+/** Page number that falls back to 1 whenever the filters change (no effect needed). */
+function usePageForFilters(filters: ReportFilters) {
+  const key = JSON.stringify(filters);
+  const [state, setState] = useState({ key, page: 1 });
+  const page = state.key === key ? state.page : 1;
+  return [page, (next: number) => setState({ key, page: next })] as const;
 }
 
 type TabShellProps = {
@@ -366,7 +415,8 @@ function ExecutiveSummaryTab({ filters }: Pick<TabShellProps, 'filters'>) {
 const PO_STATUS_COLORS = ['#94a3b8', '#22c55e', '#ef4444'];
 
 function PurchaseOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | 'onChange'>) {
-  const { data, isLoading } = usePoSummary(filters);
+  const [page, setPage] = usePageForFilters(filters);
+  const { data, isLoading } = usePoSummary({ ...filters, page });
   const rows = useMemo(
     () =>
       (Array.isArray(data?.rows) ? data.rows : []) as Array<{
@@ -533,6 +583,7 @@ function PurchaseOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' 
           </TableBody>
         </Table>
       )}
+      <ReportPager pagination={data?.pagination} onPage={setPage} disabled={isLoading} />
     </div>
   );
 }
@@ -540,7 +591,8 @@ function PurchaseOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' 
 const SALES_STATUS_COLORS = ['#94a3b8', '#22c55e', '#6366f1', '#0ea5e9', '#ef4444'];
 
 function SalesOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | 'onChange'>) {
-  const { data, isLoading } = useSalesSummary(filters);
+  const [page, setPage] = usePageForFilters(filters);
+  const { data, isLoading } = useSalesSummary({ ...filters, page });
   const rows = useMemo(
     () =>
       (Array.isArray(data?.rows) ? data.rows : []) as Array<{
@@ -701,6 +753,7 @@ function SalesOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | '
           </TableBody>
         </Table>
       )}
+      <ReportPager pagination={data?.pagination} onPage={setPage} disabled={isLoading} />
     </div>
   );
 }
@@ -1573,6 +1626,22 @@ export function ReportsPage() {
     [setSearchParams],
   );
 
+  // One store filter for every tab (several tabs had none of their own). The API
+  // re-checks the store against the user's scope and answers 403 for any other.
+  const handleStoreChange = useCallback(
+    (value: string) => {
+      const shopId = value === ALL ? undefined : value;
+      updateFilters({ shopId });
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        if (shopId) next.set('shopId', shopId);
+        else next.delete('shopId');
+        return next;
+      });
+    },
+    [setSearchParams, updateFilters],
+  );
+
   const reportFilterPayload = useMemo(() => {
     const prune = (payload: Record<string, unknown>) =>
       Object.fromEntries(
@@ -1752,6 +1821,25 @@ export function ReportsPage() {
           onPresetChange={handlePresetChange}
           onCustomChange={handleCustomChange}
         />
+
+        {isAdmin && shops.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-muted-foreground">Store</span>
+            <Select value={filters.shopId ?? ALL} onValueChange={handleStoreChange}>
+              <SelectTrigger className="h-9 w-full sm:w-[220px]" aria-label="Store filter for all reports">
+                <SelectValue placeholder="All stores" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All stores</SelectItem>
+                {shops.map((shop) => (
+                  <SelectItem key={shop.id} value={shop.id}>
+                    {shop.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
 
         <ReportsBreadcrumb items={['Reports', REPORT_LABELS[activeTab]]} />
 

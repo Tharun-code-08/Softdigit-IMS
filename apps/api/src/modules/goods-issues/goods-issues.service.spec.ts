@@ -1,5 +1,7 @@
+import { ForbiddenException } from '@nestjs/common';
 import { DocumentStatus, Prisma, RoleName, TransactionType } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
+import { DocumentAlreadyPostedException, InsufficientStockException } from '../../common/exceptions/domain.exceptions';
 import { GoodsIssuesService } from './goods-issues.service';
 import { fakeStockValuation } from '../stock/stock-valuation.fake-spec';
 
@@ -21,7 +23,12 @@ function buildTx(overrides: Record<string, unknown> = {}) {
       findUniqueOrThrow: jest.fn(),
       create: jest.fn(),
     },
-    product: { findUnique: jest.fn() },
+    product: {
+      findUnique: jest.fn(),
+      // Products on the document belong to the plant's company unless a test says otherwise.
+      findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id }))),
+    },
+    shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }) },
     stockSummary: {
       findUnique: jest.fn().mockResolvedValue({ currentStock: new Prisma.Decimal(10) }),
     },
@@ -55,7 +62,7 @@ function makeService(tx: ReturnType<typeof buildTx>) {
   } as any;
   const valuation = fakeStockValuation(stock, costing, 'FIFO') as any;
   const service = new GoodsIssuesService(prisma, stock, numbers, audit, inventoryLots, notifications, valuation, { post: jest.fn().mockResolvedValue(null) } as never);
-  return { service, prisma, tx, stock, audit, inventoryLots, notifications, costing };
+  return { service, prisma, tx, stock, audit, inventoryLots, notifications, costing, valuation };
 }
 
 describe('GoodsIssuesService', () => {
@@ -231,5 +238,359 @@ describe('GoodsIssuesService', () => {
     );
     expect(inventoryLots.consumeFifo).toHaveBeenCalledTimes(1);
     expect(audit.logTenant).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * A small stateful stand-in for the database, enough to exercise the posting
+ * protocol under concurrency: one goods issue header whose conditional status
+ * update behaves like Postgres's (the first claim wins, later ones match zero
+ * rows), a stock ledger with a unique idempotency key, and the idempotency_keys
+ * table. Each transaction keeps an undo log, so a transaction that throws
+ * leaves nothing behind, as a rolled-back database transaction would. The
+ * header update takes a row lock held until the transaction ends: a second
+ * transaction updating the row waits for it and then re-checks its WHERE, as
+ * Postgres does under READ COMMITTED.
+ */
+function statefulGoodsIssue(options: { available?: number } = {}) {
+  const state = {
+    status: DocumentStatus.DRAFT as DocumentStatus,
+    ledger: [] as Array<{ idempotencyKey: string; productId: string; outQty: Prisma.Decimal }>,
+    idempotency: new Map<string, unknown>(),
+  };
+  const header = {
+    id: 'gi-1',
+    giNumber: 'GI-202605-00001',
+    giDate: new Date('2026-05-26T00:00:00.000Z'),
+    shopId: 'shop-1',
+    issueType: 'Production',
+    issueReason: 'Production',
+    remarks: null,
+    postedAt: null,
+  };
+  const items = [
+    { id: 'line-1', productId: 'prod-1', quantity: new Prisma.Decimal(2), uom: 'pcs', product: { productCode: 'SKU-1', description: 'Widget' } },
+  ];
+  const document = () => ({ ...header, status: state.status, items, shop: { id: 'shop-1', shopName: 'Main Plant', companyId: 'co-1' } });
+
+  let rowLock: { owner: number; released: Promise<void>; release: () => void } | null = null;
+  let nextTransactionId = 0;
+
+  const idempotencyKey = {
+    findUnique: jest.fn(async ({ where }: { where: { key: string } }) =>
+      state.idempotency.has(where.key) ? { result: state.idempotency.get(where.key), expiresAt: null } : null,
+    ),
+  };
+
+  function makeTx(undo: Array<() => void>, transactionId: number) {
+    return {
+      goodsIssueHeader: {
+        updateMany: jest.fn(async ({ where, data }: { where: { status?: DocumentStatus }; data: { status?: DocumentStatus } }) => {
+          while (rowLock && rowLock.owner !== transactionId) await rowLock.released;
+          if (where.status && state.status !== where.status) return { count: 0 };
+          if (!rowLock) {
+            let release!: () => void;
+            const released = new Promise<void>((resolve) => {
+              release = resolve;
+            });
+            rowLock = { owner: transactionId, released, release };
+          }
+          if (data.status) {
+            const previous = state.status;
+            state.status = data.status;
+            undo.push(() => {
+              state.status = previous;
+            });
+          }
+          return { count: 1 };
+        }),
+        findUnique: jest.fn(async () => document()),
+        findUniqueOrThrow: jest.fn(async () => document()),
+      },
+      product: { findUnique: jest.fn().mockResolvedValue({ productCode: 'SKU-1' }) },
+      stockSummary: { findUnique: jest.fn().mockResolvedValue({ currentStock: new Prisma.Decimal(options.available ?? 10) }) },
+      idempotencyKey: {
+        ...idempotencyKey,
+        upsert: jest.fn(async ({ where, create }: { where: { key: string }; create: { result: unknown } }) => {
+          state.idempotency.set(where.key, create.result);
+          undo.push(() => state.idempotency.delete(where.key));
+          return {};
+        }),
+      },
+      /** What the ledger insert does: the unique idempotency key rejects a second row. */
+      insertLedger(row: { idempotencyKey: string; productId: string; outQty: Prisma.Decimal }) {
+        if (state.ledger.some((existing) => existing.idempotencyKey === row.idempotencyKey)) {
+          throw new Error('unique violation on stock_ledger.idempotency_key');
+        }
+        state.ledger.push(row);
+        undo.push(() => {
+          state.ledger = state.ledger.filter((existing) => existing !== row);
+        });
+        return { id: `ledger-${state.ledger.length}`, value: new Prisma.Decimal(0) };
+      },
+    };
+  }
+
+  const prisma = {
+    goodsIssueHeader: { findUnique: jest.fn(async () => document()) },
+    idempotencyKey,
+    productPlant: { findUnique: jest.fn().mockResolvedValue(null) },
+    stockSummary: { findUnique: jest.fn().mockResolvedValue(null) },
+    $transaction: jest.fn(async (work: (tx: ReturnType<typeof makeTx>) => Promise<unknown>) => {
+      const transactionId = ++nextTransactionId;
+      const undo: Array<() => void> = [];
+      try {
+        return await work(makeTx(undo, transactionId));
+      } catch (error) {
+        undo.reverse().forEach((revert) => revert());
+        throw error;
+      } finally {
+        // Commit or rollback releases the row lock.
+        if (rowLock?.owner === transactionId) {
+          const held = rowLock;
+          rowLock = null;
+          held.release();
+        }
+      }
+    }),
+  } as any;
+
+  const stock = { resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(options.available ?? 10)) } as any;
+  const valuation = {
+    costingMethodFor: jest.fn().mockResolvedValue('AVERAGE'),
+    postOutflow: jest.fn(
+      async (tx: ReturnType<typeof makeTx>, input: { idempotencyKey: string; productId: string; qty: Prisma.Decimal }) => {
+        const movement = tx.insertLedger({ idempotencyKey: input.idempotencyKey, productId: input.productId, outQty: new Prisma.Decimal(input.qty) });
+        return { movement, totalCost: new Prisma.Decimal(0), unitCost: new Prisma.Decimal(0), replayed: false };
+      },
+    ),
+  } as any;
+  const audit = { log: jest.fn(), logTenant: jest.fn(), logPlatform: jest.fn() } as any;
+  const vouchers = { post: jest.fn().mockResolvedValue(null) };
+  const service = new GoodsIssuesService(
+    prisma,
+    stock,
+    { nextConfiguredShopScopedNumber: jest.fn() } as any,
+    audit,
+    { consumeFifo: jest.fn() } as any,
+    { notifyRoles: jest.fn() } as any,
+    valuation,
+    vouchers as never,
+  );
+  return { service, state, prisma, valuation, vouchers, audit };
+}
+
+describe('GoodsIssuesService stock ledger posting', () => {
+  it('saving a draft does not touch the stock ledger', async () => {
+    const tx = buildTx();
+    tx.goodsIssueHeader.create.mockResolvedValue({ id: 'gi-1', status: DocumentStatus.DRAFT, items: [], shop: { id: 'shop-1' } });
+    const { service, stock, valuation, audit } = makeService(tx);
+
+    const created = await service.create(orgAdmin, {
+      giDate: '2026-05-26',
+      shopId: 'shop-1',
+      issueType: 'Production',
+      items: [{ productId: 'prod-1', quantity: 2, uom: 'pcs' }],
+    });
+
+    expect(created.status).toBe(DocumentStatus.DRAFT);
+    expect(tx.goodsIssueHeader.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: DocumentStatus.DRAFT }) }),
+    );
+    expect(stock.postMovementOnce).not.toHaveBeenCalled();
+    expect(valuation.postOutflow).not.toHaveBeenCalled();
+    // The draft leaves an audit trail like goods receipt and stock transfer drafts do.
+    expect(audit.logTenant).toHaveBeenCalledWith(
+      orgAdmin,
+      expect.objectContaining({ action: 'CREATE', entityType: 'GOODS_ISSUE', entityId: 'gi-1' }),
+      tx,
+    );
+  });
+
+  it('posting writes one ledger outflow per line inside the posting transaction', async () => {
+    const { service, state, valuation, vouchers, prisma } = statefulGoodsIssue();
+
+    const posted = await service.post(orgAdmin, 'gi-1');
+
+    expect(posted.status).toBe(DocumentStatus.POSTED);
+    expect(state.ledger).toEqual([
+      expect.objectContaining({ idempotencyKey: 'gi:gi-1:line-1', productId: 'prod-1', outQty: new Prisma.Decimal(2) }),
+    ]);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    // The ledger row and the voucher go through the transaction client, not the base client.
+    const txClient = valuation.postOutflow.mock.calls[0][0];
+    expect(vouchers.post).toHaveBeenCalledWith(txClient, expect.objectContaining({ sourceType: 'GOODS_ISSUE', sourceId: 'gi-1' }));
+  });
+
+  it('insufficient stock rolls the whole post back: still a draft, nothing in the ledger', async () => {
+    const { service, state } = statefulGoodsIssue({ available: 1 });
+
+    await expect(service.post(orgAdmin, 'gi-1')).rejects.toBeInstanceOf(InsufficientStockException);
+
+    expect(state.status).toBe(DocumentStatus.DRAFT);
+    expect(state.ledger).toHaveLength(0);
+  });
+
+  it('a failure after the ledger write (voucher posting) rolls the ledger rows back too', async () => {
+    const { service, state, vouchers } = statefulGoodsIssue();
+    vouchers.post.mockRejectedValueOnce(new Error('ACCOUNTING_PERIOD_NOT_OPEN: closed'));
+
+    await expect(service.post(orgAdmin, 'gi-1')).rejects.toThrow('ACCOUNTING_PERIOD_NOT_OPEN');
+
+    expect(state.status).toBe(DocumentStatus.DRAFT);
+    expect(state.ledger).toHaveLength(0);
+  });
+
+  it('two concurrent posts of the same draft: one posts, the other gets 409, one ledger effect', async () => {
+    const { service, state } = statefulGoodsIssue();
+
+    const results = await Promise.allSettled([service.post(orgAdmin, 'gi-1'), service.post(orgAdmin, 'gi-1')]);
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].reason).toBeInstanceOf(DocumentAlreadyPostedException);
+    expect(state.ledger).toHaveLength(1);
+    expect(state.status).toBe(DocumentStatus.POSTED);
+  });
+
+  it('two concurrent posts with the same idempotency key both return the posted document, one ledger effect', async () => {
+    const { service, state } = statefulGoodsIssue();
+
+    const [first, second] = await Promise.all([
+      service.post(orgAdmin, 'gi-1', 'post-key-1'),
+      service.post(orgAdmin, 'gi-1', 'post-key-1'),
+    ]);
+
+    expect(first).toMatchObject({ id: 'gi-1', status: DocumentStatus.POSTED });
+    expect(second).toMatchObject({ id: 'gi-1', status: DocumentStatus.POSTED });
+    expect(state.ledger).toHaveLength(1);
+  });
+
+  it('replaying a post with the same key returns the document; another key or no key is a 409', async () => {
+    const { service, state, prisma } = statefulGoodsIssue();
+    await service.post(orgAdmin, 'gi-1', 'post-key-1');
+
+    await expect(service.post(orgAdmin, 'gi-1', 'post-key-1')).resolves.toMatchObject({ id: 'gi-1', status: DocumentStatus.POSTED });
+    await expect(service.post(orgAdmin, 'gi-1', 'another-key')).rejects.toBeInstanceOf(DocumentAlreadyPostedException);
+    await expect(service.post(orgAdmin, 'gi-1')).rejects.toBeInstanceOf(DocumentAlreadyPostedException);
+    expect(state.ledger).toHaveLength(1);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('a draft edit that loses the race to a post is refused before any line is rewritten', async () => {
+    const tx = buildTx({ goodsIssueItem: { deleteMany: jest.fn(), createMany: jest.fn() } });
+    tx.goodsIssueHeader.updateMany.mockResolvedValue({ count: 0 });
+    const { service } = makeService(tx);
+    jest.spyOn(service, 'get').mockResolvedValue({
+      id: 'gi-1',
+      shopId: 'shop-1',
+      status: DocumentStatus.DRAFT,
+      giDate: new Date('2026-05-26'),
+      issueType: 'Production',
+      issueReason: 'Production',
+    } as never);
+
+    await expect(service.update(orgAdmin, 'gi-1', { items: [{ productId: 'prod-1', quantity: 1, uom: 'pcs' }] })).rejects.toThrow(
+      'Only DRAFT can be edited',
+    );
+    expect((tx as any).goodsIssueItem.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('deleting a draft that was posted in the meantime is refused', async () => {
+    const { service, prisma } = makeService(buildTx());
+    prisma.goodsIssueHeader.deleteMany = jest.fn().mockResolvedValue({ count: 0 });
+    jest.spyOn(service, 'get').mockResolvedValue({ id: 'gi-1', shopId: 'shop-1', status: DocumentStatus.DRAFT } as never);
+
+    await expect(service.remove(orgAdmin, 'gi-1')).rejects.toThrow('Only DRAFT can be deleted');
+    expect(prisma.goodsIssueHeader.deleteMany).toHaveBeenCalledWith({ where: { id: 'gi-1', status: DocumentStatus.DRAFT } });
+  });
+});
+
+describe('GoodsIssuesService tenant and store isolation', () => {
+  const otherCompanyAdmin: RequestUser = {
+    ...orgAdmin,
+    id: 'user-b',
+    shopId: 'shop-9',
+    companyId: 'co-2',
+    tenantShopIds: ['shop-9'],
+  };
+  const warehouseStaff: RequestUser = {
+    ...orgAdmin,
+    id: 'user-staff',
+    role: RoleName.WAREHOUSE_STAFF,
+    shopId: 'shop-1',
+  };
+  const companyADocument = {
+    id: 'gi-1',
+    shopId: 'shop-1',
+    status: DocumentStatus.DRAFT,
+    giDate: new Date('2026-05-26'),
+    items: [],
+    shop: { id: 'shop-1' },
+  };
+  const line = { productId: 'prod-1', quantity: 1, uom: 'pcs' };
+
+  it('another company cannot read, edit, post or delete the document (403, no transaction)', async () => {
+    const { service, prisma } = makeService(buildTx());
+    prisma.goodsIssueHeader.findUnique.mockResolvedValue(companyADocument);
+
+    await expect(service.get(otherCompanyAdmin, 'gi-1')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.update(otherCompanyAdmin, 'gi-1', { remarks: 'x' })).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.post(otherCompanyAdmin, 'gi-1')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.remove(otherCompanyAdmin, 'gi-1')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('another company cannot create a document in this company plant', async () => {
+    const { service, prisma } = makeService(buildTx());
+
+    await expect(
+      service.create(otherCompanyAdmin, { giDate: '2026-05-26', shopId: 'shop-1', issueType: 'Production', items: [line] }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('lists only the caller company plants and refuses a foreign shop filter', async () => {
+    const { service, prisma } = makeService(buildTx());
+    prisma.goodsIssueHeader.findMany.mockResolvedValue([]);
+
+    await service.list(otherCompanyAdmin, {});
+    expect(prisma.goodsIssueHeader.findMany.mock.calls[0][0].where.shop).toEqual({
+      OR: [{ companyId: 'co-2' }, { companyId: null, createdById: 'user-b' }],
+    });
+    await expect(service.list(otherCompanyAdmin, { shop_id: 'shop-1' })).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('a shop-restricted user gets 403 for another shop of the same company', async () => {
+    const { service, prisma } = makeService(buildTx());
+    prisma.goodsIssueHeader.findUnique.mockResolvedValue({ ...companyADocument, shopId: 'shop-2' });
+    prisma.goodsIssueHeader.findMany.mockResolvedValue([]);
+
+    await expect(
+      service.create(warehouseStaff, { giDate: '2026-05-26', shopId: 'shop-2', issueType: 'Production', items: [line] }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.get(warehouseStaff, 'gi-2')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.post(warehouseStaff, 'gi-2')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.list(warehouseStaff, { shop_id: 'shop-2' })).rejects.toBeInstanceOf(ForbiddenException);
+
+    // Unfiltered, the list is narrowed to the user's own shop.
+    await service.list(warehouseStaff, {});
+    expect(prisma.goodsIssueHeader.findMany.mock.calls[0][0].where.shop).toEqual({ id: 'shop-1', companyId: 'co-1' });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects a line whose product belongs to another company', async () => {
+    const tx = buildTx();
+    tx.product.findMany.mockResolvedValue([]);
+    const { service } = makeService(tx);
+
+    await expect(
+      service.create(orgAdmin, { giDate: '2026-05-26', shopId: 'shop-1', issueType: 'Production', items: [{ ...line, productId: 'prod-of-co-2' }] }),
+    ).rejects.toThrow('One or more products do not belong to this organisation');
+    expect(tx.product.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: { in: ['prod-of-co-2'] }, companyId: 'co-1' } }),
+    );
+    expect(tx.goodsIssueHeader.create).not.toHaveBeenCalled();
   });
 });

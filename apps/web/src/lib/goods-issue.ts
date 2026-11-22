@@ -43,3 +43,15 @@ export function buildGiRemarks(reference: string | undefined, notes: string): st
   if (notes.trim()) parts.push(notes.trim());
   return parts.join('\n');
 }
+
+/**
+ * Batch numbers typed on the lines, as one remarks line ("Batch: SKU-1 B-17; SKU-2 B-9").
+ * Goods issue lines have no batch column yet, so the remarks keep what was entered
+ * instead of dropping it.
+ */
+export function buildBatchRemark(lines: Array<{ productId: string; productLabel: string; batch: string }>): string {
+  const entries = lines
+    .filter((line) => line.productId && line.batch.trim())
+    .map((line) => `${line.productLabel.split(' — ')[0]?.trim() || line.productId} ${line.batch.trim()}`);
+  return entries.length ? `Batch: ${entries.join('; ')}` : '';
+}

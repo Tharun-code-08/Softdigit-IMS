@@ -4,7 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
-import { tryGetIdempotentResult, trySetIdempotentResult } from '../../common/utils/idempotency';
+import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, setIdempotentResult } from '../../common/utils/idempotency';
 import { assertNotFuture } from '../../common/utils/date-guards';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { DocumentNumberService } from '../stock/document-number.service';
@@ -16,6 +16,12 @@ import { buildTransferStockAudit } from '../../common/state-machines/inventory-a
 import type { CreateStockTransferDto } from './dto/create-stock-transfer.dto';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import type { ListStockTransfersDto } from './dto/list-stock-transfers.dto';
+import {
+  assertProductsInShopCompany,
+  isReplayedPost,
+  postIdempotency,
+  postIdempotencyResult,
+} from '../stock/stock-document-guards';
 
 type StockTransferListRow = Prisma.StockTransferHeaderGetPayload<{
   include: {
@@ -113,7 +119,7 @@ export class StockTransfersService {
   ) {
     if (!storageLocationId) return;
     const location = await tx.storageLocation.findUnique({ where: { id: storageLocationId } });
-    if (!location || location.shopId !== shopId) {
+    if (!location || location.shopId !== shopId || !location.isActive) {
       throw new BadRequestException(`Invalid ${label} storage location`);
     }
   }
@@ -172,13 +178,20 @@ export class StockTransfersService {
     const idempotencyCacheKey = dto.idempotencyKey?.trim()
       ? `st:create:${dto.idempotencyKey.trim()}`
       : undefined;
+    // The key itself is not part of the payload it guards.
+    const fingerprint = idempotencyFingerprint({ ...dto, idempotencyKey: undefined });
 
-    return this.prisma.$transaction(async (tx) => {
-      const existing = await tryGetIdempotentResult<{ stId: string }>(
+    // Serializable, like goods receipt / goods issue create: two concurrent requests
+    // with the same key cannot both miss the replay record and create two transfers
+    // (the loser retries and replays). A broken replay store fails the request
+    // rather than silently creating a duplicate.
+    return runSerializableTxWithRetry(this.prisma, async (tx) => {
+      const existing = await getIdempotentResult<{ stId: string; fingerprint?: string }>(
         tx,
         idempotencyCacheKey,
         idempotencyScope,
       );
+      assertIdempotentPayload(existing, fingerprint);
       if (existing?.stId) {
         const prior = await tx.stockTransferHeader.findUnique({
           where: { id: existing.stId },
@@ -190,12 +203,16 @@ export class StockTransfersService {
             toStorageLocation: true,
           },
         });
-        if (prior) return prior;
+        if (prior) {
+          this.assertTransferReadable(user, prior.fromShopId, prior.toShopId);
+          return prior;
+        }
       }
 
       await this.assertSameCompanyShops(tx, dto.fromShopId, dto.toShopId);
       await this.assertStorageLocation(tx, dto.fromStorageLocationId, dto.fromShopId, 'from');
       await this.assertStorageLocation(tx, dto.toStorageLocationId, dto.toShopId, 'to');
+      await assertProductsInShopCompany(tx, dto.fromShopId, dto.items.map((line) => line.productId));
 
       const transferNumber = await this.numbers.nextShopScopedNumber(tx, {
         shopId: dto.fromShopId,
@@ -248,10 +265,10 @@ export class StockTransfersService {
         tx,
       );
 
-      await trySetIdempotentResult(
+      await setIdempotentResult(
         tx,
         idempotencyCacheKey,
-        { stId: header.id },
+        { stId: header.id, fingerprint },
         user.id,
         idempotencyScope,
       );
@@ -276,13 +293,31 @@ export class StockTransfersService {
     return transfer;
   }
 
-  async post(user: RequestUser, id: string) {
+  async post(user: RequestUser, id: string, idempotencyKey?: string) {
     const header = await this.get(user, id);
-    if (header.status === DocumentStatus.POSTED) throw new DocumentAlreadyPostedException();
+    // Posting moves stock out of one plant and into the other: both must be the user's.
     assertShopScope(user, header.fromShopId);
     assertShopScope(user, header.toShopId);
+    const idem = postIdempotency(user, 'stock-transfer', id, idempotencyKey);
+    if (header.status === DocumentStatus.POSTED) {
+      // A retried post (same client key) gets the posted transfer, not a conflict.
+      if (await isReplayedPost(this.prisma, idem)) return header;
+      throw new DocumentAlreadyPostedException();
+    }
     assertNotFuture(header.transferDate);
 
+    try {
+      return await this.postInTransaction(user, id, idem);
+    } catch (error) {
+      // Lost the race to a concurrent post carrying the same key: that post committed first.
+      if (error instanceof DocumentAlreadyPostedException && (await isReplayedPost(this.prisma, idem))) {
+        return this.get(user, id);
+      }
+      throw error;
+    }
+  }
+
+  private async postInTransaction(user: RequestUser, id: string, idem: ReturnType<typeof postIdempotency>) {
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
       const fresh = await tx.stockTransferHeader.findUnique({
         where: { id },
@@ -462,6 +497,7 @@ export class StockTransfersService {
         },
         tx,
       );
+      await setIdempotentResult(tx, idem.key, postIdempotencyResult(idem), user.id, idem.scope);
       return posted;
     });
   }

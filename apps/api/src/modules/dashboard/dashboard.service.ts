@@ -1,16 +1,40 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import {
   ApprovalStatus,
   DocumentStatus,
   InvoiceStatus,
   Prisma,
-  PurchaseOrderStatus,
   SalesOrderStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
-import { assertShopScope, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
+import { assertShopScope, isShopScopedRole, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
+import { baseCurrencyFor } from '../../common/utils/base-currency';
 import { EFFECTIVE_CURRENT_STOCK_SQL } from '../stock/effective-current-stock';
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** Longest sales/purchases period the dashboard aggregates in one request. */
+const MAX_PERIOD_DAYS = 366;
+
+/**
+ * The sales/purchases period as calendar dates (YYYY-MM-DD). The client sends
+ * its own local dates; with none given it is today (UTC). Invalid or reversed
+ * dates are rejected rather than silently replaced, so a KPI never shows a
+ * different period than the one asked for.
+ */
+export function dashboardPeriod(dateFrom?: string, dateTo?: string, now = new Date()): { from: string; to: string } {
+  const valid = (value: string) =>
+    ISO_DATE.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+  for (const value of [dateFrom, dateTo]) {
+    if (value && !valid(value)) throw new BadRequestException('date_from and date_to must be valid YYYY-MM-DD dates');
+  }
+  const to = dateTo || dateFrom || now.toISOString().slice(0, 10);
+  const from = dateFrom || to;
+  if (from > to) throw new BadRequestException('date_from must be on or before date_to');
+  const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 + 1;
+  if (days > MAX_PERIOD_DAYS) throw new BadRequestException(`The dashboard period can span at most ${MAX_PERIOD_DAYS} days`);
+  return { from, to };
+}
 
 export type DashboardSummaryPayload = {
   totalProducts: number;
@@ -18,7 +42,46 @@ export type DashboardSummaryPayload = {
   lowStockCount: number;
   lowStockCriticalCount: number;
   lowStockWarningCount: number;
+  /** Active product-plant assignments with no stock on hand (zero or below). */
+  outOfStockCount: number;
+  /** The tenant's accounting currency; period totals are converted into it at each document's rate. */
+  baseCurrency: string;
+  /**
+   * Sales and purchases for the requested period. Sales are billed invoices
+   * (not draft, void or opening balances) and returns are issued/applied credit
+   * notes, as in the daily sales report; purchases are confirmed purchase orders
+   * by PO date, as in the store comparison report's purchasing figure.
+   */
+  period: {
+    from: string;
+    to: string;
+    salesTotal: number;
+    salesCount: number;
+    salesReturns: number;
+    purchasesTotal: number;
+    purchasesCount: number;
+  };
   recentTransactions: number;
+  recentStockMovements: Array<{
+    id: string;
+    date: string;
+    type: string;
+    reference: string;
+    productCode: string;
+    description: string;
+    shopName: string;
+    inQty: number;
+    outQty: number;
+  }>;
+  recentSales: Array<{
+    id: string;
+    invoiceNumber: string;
+    invoiceDate: string;
+    customer: string;
+    totalValue: number;
+    currency: string;
+    status: string;
+  }>;
   monthlyMovement: { month: string; receipts: number; issues: number }[];
   categoryBreakdown: { category: string; count: number }[];
   recentGoodsReceipts: Array<{
@@ -73,7 +136,12 @@ type MonthlyRow = { month: Date; receipts: bigint; issues: bigint };
 export class DashboardService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async summary(user: RequestUser, shop_id?: string): Promise<DashboardSummaryPayload> {
+  async summary(
+    user: RequestUser,
+    shop_id?: string,
+    range: { date_from?: string; date_to?: string } = {},
+  ): Promise<DashboardSummaryPayload> {
+    const period = dashboardPeriod(range.date_from, range.date_to);
     const shopIds = await this.resolveDashboardShopIds(user, shop_id);
     const shopFilter = shopIds.length === 1 ? shopIds[0] : { in: shopIds };
 
@@ -124,6 +192,10 @@ export class DashboardService {
       pendingGoodsReceipts,
       pendingRFQ,
       pendingQuotations,
+      periodTotals,
+      recentLedgerRows,
+      recentInvoiceRows,
+      baseCurrency,
     ] = await Promise.all([
       this.prisma.product.count({ where: productWhere }),
       this.prisma.product.groupBy({
@@ -195,12 +267,10 @@ export class DashboardService {
           createdAt: { gte: monthStart },
         },
       }),
-      this.prisma.purchaseOrderHeader.count({
-        where: {
-          status: PurchaseOrderStatus.CONFIRMED,
-          shopId: shopFilter,
-        },
-      }),
+      // Confirmed POs not yet fully received (net of posted supplier returns), the
+      // same lifecycle the purchase order list uses. A confirmed PO stays CONFIRMED
+      // after its last receipt, so counting the status alone overstated this.
+      this.countPendingPurchaseOrders(shopIds),
       this.prisma.salesOrderHeader.count({
         where: {
           status: SalesOrderStatus.CONFIRMED,
@@ -231,6 +301,41 @@ export class DashboardService {
           status: DocumentStatus.DRAFT,
         },
       }),
+      this.fetchPeriodTotals(shopIds, period.from, period.to),
+      this.prisma.stockLedger.findMany({
+        where: { shopId: shopFilter },
+        orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }],
+        take: 8,
+        select: {
+          id: true,
+          transactionType: true,
+          transactionRef: true,
+          transactionDate: true,
+          inQty: true,
+          outQty: true,
+          product: { select: { productCode: true, description: true } },
+          shop: { select: { shopName: true } },
+        },
+      }),
+      this.prisma.invoiceHeader.findMany({
+        where: {
+          shopId: shopFilter,
+          status: { notIn: [InvoiceStatus.DRAFT, InvoiceStatus.VOID] },
+          isOpening: false,
+        },
+        orderBy: [{ invoiceDate: 'desc' }, { createdAt: 'desc' }],
+        take: 5,
+        select: {
+          id: true,
+          invoiceNumber: true,
+          invoiceDate: true,
+          totalValue: true,
+          currency: true,
+          status: true,
+          customer: { select: { customerName: true } },
+        },
+      }),
+      baseCurrencyFor(this.prisma, user.companyId),
     ]);
 
     const monthlyMovement = this.formatMonthlyMovement(monthlyRows, sixMonthsAgoStart);
@@ -263,13 +368,40 @@ export class DashboardService {
         ? Math.round((stockValueAndLow.totalStockValue / totalProducts) * 100) / 100
         : 0;
 
+    const recentStockMovements = (recentLedgerRows ?? []).map((row) => ({
+      id: row.id,
+      date: row.transactionDate.toISOString(),
+      type: row.transactionType,
+      reference: row.transactionRef,
+      productCode: row.product?.productCode ?? '',
+      description: row.product?.description ?? '',
+      shopName: row.shop?.shopName ?? '',
+      inQty: Number(row.inQty),
+      outQty: Number(row.outQty),
+    }));
+
+    const recentSales = (recentInvoiceRows ?? []).map((invoice) => ({
+      id: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      invoiceDate: invoice.invoiceDate.toISOString(),
+      customer: invoice.customer?.customerName ?? '',
+      totalValue: Number(invoice.totalValue),
+      currency: invoice.currency,
+      status: invoice.status,
+    }));
+
     return {
       totalProducts,
       totalStockValue: stockValueAndLow.totalStockValue,
       lowStockCount: stockValueAndLow.lowStockCount,
       lowStockCriticalCount: stockValueAndLow.lowStockCriticalCount,
       lowStockWarningCount: stockValueAndLow.lowStockWarningCount,
+      outOfStockCount: stockValueAndLow.outOfStockCount,
+      baseCurrency,
+      period: { from: period.from, to: period.to, ...periodTotals },
       recentTransactions: gr30 + gi30,
+      recentStockMovements,
+      recentSales,
       monthlyMovement,
       categoryBreakdown,
       recentGoodsReceipts,
@@ -467,6 +599,13 @@ export class DashboardService {
    * scoping: explicit shop_id, tenant shops, or all active plants in the company.
    */
   private async resolveDashboardShopIds(user: RequestUser, shop_id?: string): Promise<string[]> {
+    // A store-scoped role works in its own store only, even when tenantShopIds
+    // lists the whole company (the same rule the reports apply).
+    if (isShopScopedRole(user.role)) {
+      if (!user.shopId) throw new ForbiddenException('Store assignment is required');
+      if (shop_id) assertShopScope(user, shop_id);
+      return [user.shopId];
+    }
     if (shop_id) {
       assertShopScope(user, shop_id);
       return [shop_id];
@@ -505,6 +644,7 @@ export class DashboardService {
         low_count: string | null;
         critical_count: string | null;
         warning_count: string | null;
+        out_count?: string | null;
       }>
     >(Prisma.sql`
       SELECT
@@ -529,7 +669,8 @@ export class DashboardService {
            AND ${stockQty} <= pp.min_stock_level
            AND ${stockQty} > 0
            AND ${stockQty} >= 0.25 * pp.min_stock_level
-          THEN 1 ELSE 0 END), 0)::text AS warning_count
+          THEN 1 ELSE 0 END), 0)::text AS warning_count,
+        COALESCE(SUM(CASE WHEN ${stockQty} <= 0 THEN 1 ELSE 0 END), 0)::text AS out_count
       FROM product_plants pp
       JOIN products p ON p.id = pp.product_id AND p.is_active = true
       LEFT JOIN stock_summary s
@@ -542,7 +683,100 @@ export class DashboardService {
       lowStockCount: Number(row.low_count ?? '0'),
       lowStockCriticalCount: Number(row.critical_count ?? '0'),
       lowStockWarningCount: Number(row.warning_count ?? '0'),
+      outOfStockCount: Number(row.out_count ?? '0'),
     };
+  }
+
+  /**
+   * Sales, returns and purchases for a period, converted to the base currency
+   * at each document's own rate (fx_rate_used; base-currency documents have
+   * none). Same document filters as the daily sales and store comparison
+   * reports, so the dashboard reconciles with them for a single currency.
+   */
+  private async fetchPeriodTotals(shopIds: string[], from: string, to: string) {
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        sales_total: string | null;
+        sales_count: number | null;
+        sales_returns: string | null;
+        purchases_total: string | null;
+        purchases_count: number | null;
+      }>
+    >(Prisma.sql`
+      WITH sales AS (
+        SELECT COUNT(*)::int AS cnt,
+          COALESCE(SUM(i.total_value * COALESCE(i.fx_rate_used, 1)), 0) AS total
+        FROM invoice_header i
+        WHERE i.shop_id = ANY(${shopIds}::uuid[])
+          AND i.status NOT IN ('DRAFT', 'VOID') AND NOT i.is_opening
+          AND i.invoice_date BETWEEN ${from}::date AND ${to}::date
+      ), returns AS (
+        SELECT COALESCE(SUM(c.amount * COALESCE(i.fx_rate_used, 1)), 0) AS total
+        FROM credit_notes c
+        LEFT JOIN invoice_header i ON i.id = c.invoice_id
+        WHERE c.shop_id = ANY(${shopIds}::uuid[])
+          AND c.status IN ('ISSUED', 'APPLIED')
+          AND c.credit_date BETWEEN ${from}::date AND ${to}::date
+      ), purchases AS (
+        SELECT COUNT(*)::int AS cnt,
+          COALESCE(SUM(COALESCE(po.total_value, 0) * COALESCE(po.fx_rate_used, 1)), 0) AS total
+        FROM purchase_order_header po
+        WHERE po.shop_id = ANY(${shopIds}::uuid[])
+          AND po.status = 'CONFIRMED'
+          AND po.po_date BETWEEN ${from}::date AND ${to}::date
+      )
+      SELECT sales.total::text AS sales_total, sales.cnt AS sales_count,
+        returns.total::text AS sales_returns,
+        purchases.total::text AS purchases_total, purchases.cnt AS purchases_count
+      FROM sales, returns, purchases
+    `);
+    const row = rows?.[0];
+    const money = (value: string | null | undefined) => Math.round(Number(value ?? 0) * 100) / 100;
+    return {
+      salesTotal: money(row?.sales_total),
+      salesCount: Number(row?.sales_count ?? 0),
+      salesReturns: money(row?.sales_returns),
+      purchasesTotal: money(row?.purchases_total),
+      purchasesCount: Number(row?.purchases_count ?? 0),
+    };
+  }
+
+  /** Confirmed POs with any line not fully received, net of posted supplier returns. */
+  private async countPendingPurchaseOrders(shopIds: string[]): Promise<number> {
+    const rows = await this.prisma.$queryRaw<Array<{ pending: number | null }>>(Prisma.sql`
+      WITH open_pos AS (
+        SELECT poh.id FROM purchase_order_header poh
+        WHERE poh.status = 'CONFIRMED' AND poh.shop_id = ANY(${shopIds}::uuid[])
+      ), ordered AS (
+        SELECT poi.po_header_id AS po_id, poi.product_id, SUM(poi.order_qty) AS qty
+        FROM purchase_order_items poi
+        JOIN open_pos o ON o.id = poi.po_header_id
+        GROUP BY 1, 2
+      ), received AS (
+        SELECT grh.purchase_order_id AS po_id, gri.product_id, SUM(gri.quantity) AS qty
+        FROM goods_receipt_header grh
+        JOIN goods_receipt_items gri ON gri.gr_header_id = grh.id
+        JOIN open_pos o ON o.id = grh.purchase_order_id
+        WHERE grh.status = 'POSTED'
+        GROUP BY 1, 2
+      ), returned AS (
+        SELECT sr.purchase_order_id AS po_id, sri.product_id, SUM(sri.quantity) AS qty
+        FROM supplier_returns sr
+        JOIN supplier_return_items sri ON sri.return_id = sr.id
+        JOIN open_pos o ON o.id = sr.purchase_order_id
+        WHERE sr.status = 'POSTED'
+        GROUP BY 1, 2
+      ), pending AS (
+        SELECT o.po_id
+        FROM ordered o
+        LEFT JOIN received r ON r.po_id = o.po_id AND r.product_id = o.product_id
+        LEFT JOIN returned t ON t.po_id = o.po_id AND t.product_id = o.product_id
+        GROUP BY o.po_id
+        HAVING NOT bool_and(GREATEST(COALESCE(r.qty, 0) - COALESCE(t.qty, 0), 0) >= o.qty)
+      )
+      SELECT COUNT(*)::int AS pending FROM pending
+    `);
+    return Number(rows?.[0]?.pending ?? 0);
   }
 
   private async fetchTopProducts(shopIds: string[], limit: number) {

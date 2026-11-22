@@ -132,6 +132,7 @@ const PO_FIELD_LABELS: Record<string, string> = {
 };
 import { useSupplierBills } from '@/hooks/use-supplier-bills';
 import { resolvePreferredOrgId, syncPreferredOrgId } from '@/lib/cookie-consent';
+import { listPlantSelection } from '@/lib/shop-scope';
 import { useCookieConsentStore } from '@/store/cookieConsentStore';
 
 /** Roles that must use their assigned plant and cannot switch delivery plant. */
@@ -376,11 +377,14 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
   } catch {
     storedActiveShopId = '';
   }
-  const effectiveSelectedShopId = selectedShopId || storedActiveShopId;
+  // Only store-level roles are held to their own plant (as the API enforces). Owners, admins
+  // and managers may switch plants; their home plant is just the default.
+  const plantSelection = listPlantSelection(user, selectedShopId || storedActiveShopId);
+  const plantLocked = plantSelection.locked;
   const shopId = resolvePreferredOrgId(
     shops.map((shop) => shop.id),
-    user?.shopId,
-    effectiveSelectedShopId,
+    plantSelection.lockedShopId,
+    plantSelection.preferredShopId,
   );
   const deliveryPlantLocked = isShopScopedRole(user?.role) || shops.length <= 1;
   const [sourceType, setSourceType] = useState<'DIRECT' | 'RFQ' | 'CONTRACT'>('DIRECT');
@@ -436,7 +440,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     if (!navState?.fromCreate) return;
     // If the PO was created under a specific plant, switch the list filter to it so the
     // new PO is visible (multi-plant owners only; shop-scoped users can't mismatch).
-    if (navState.shopId && !user?.shopId) {
+    if (navState.shopId && !plantLocked) {
       setSelectedShopId(navState.shopId);
     } else {
       poQuery.refetch();
@@ -581,7 +585,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       (shops.length === 1 ? shops[0]?.id : '');
     if (plantId && form.getValues('deliveryPlantId') !== plantId) {
       form.setValue('deliveryPlantId', plantId, { shouldValidate: true });
-      if (!user?.shopId) setSelectedShopId(plantId);
+      if (!plantLocked) setSelectedShopId(plantId);
       applyDeliveryAddressFromPlant(plantId);
     }
   }, [
@@ -590,13 +594,13 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     shopId,
     shops,
     form,
-    user?.shopId,
+    plantLocked,
     applyDeliveryAddressFromPlant,
   ]);
 
   useEffect(() => {
-    syncPreferredOrgId(user?.shopId ? null : shopId, functionalCookiesEnabled);
-  }, [functionalCookiesEnabled, shopId, user?.shopId]);
+    syncPreferredOrgId(plantLocked ? null : shopId, functionalCookiesEnabled);
+  }, [functionalCookiesEnabled, shopId, plantLocked]);
 
   useEffect(() => {
     const formOpen = createOnly || sheetOpen;
@@ -766,7 +770,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       toast.error('No products found for RFQ prefill');
       return;
     }
-    if (!user?.shopId) setSelectedShopId(rfqPrefill.shopId);
+    if (!plantLocked) setSelectedShopId(rfqPrefill.shopId);
     form.reset({
       poDate: todayDateString(),
       priority: 'Medium',
@@ -786,7 +790,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     setSourceContractId('');
     replace(items);
     navigate(location.pathname, { replace: true, state: null });
-  }, [location.pathname, location.state, productMap, form, shops, user?.name, user?.shopId, navigate, replace]);
+  }, [location.pathname, location.state, productMap, form, shops, user?.name, user?.shopId, plantLocked, navigate, replace]);
 
   type PoPrefillState = {
     poPrefill?: {
@@ -831,7 +835,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     if (!productMap.has(prefill.productId)) return;
 
     prefillAppliedRef.current = true;
-    if (!user?.shopId) setSelectedShopId(prefill.shopId);
+    if (!plantLocked) setSelectedShopId(prefill.shopId);
     form.reset({
       poDate: todayDateString(),
       priority: 'Medium',
@@ -864,7 +868,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     setSourceRfqId('');
     setSourceContractId('');
     navigate(location.pathname, { replace: true, state: null });
-  }, [location.pathname, location.state, openCreate, productMap, form, navigate, shops, user?.shopId]);
+  }, [location.pathname, location.state, openCreate, productMap, form, navigate, shops, user?.shopId, plantLocked]);
 
   const openEdit = useCallback(
     (po: PurchaseOrder) => {
@@ -1362,7 +1366,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                     const plantId = rfq.shopId ?? rfq.shop?.id ?? '';
                     if (plantId) {
                       form.setValue('deliveryPlantId', plantId);
-                      if (!user?.shopId) setSelectedShopId(plantId);
+                      if (!plantLocked) setSelectedShopId(plantId);
                       form.setValue('storageLocationId', '');
                       applyDeliveryAddressFromPlant(plantId);
                     }
@@ -1465,7 +1469,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                   value={field.value || ''}
                   onValueChange={(value) => {
                     field.onChange(value);
-                    if (!user?.shopId) setSelectedShopId(value);
+                    if (!plantLocked) setSelectedShopId(value);
                     form.setValue('storageLocationId', '');
                     applyDeliveryAddressFromPlant(value);
                   }}
@@ -2381,9 +2385,9 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             </SelectContent>
           </Select>
 
-          {!user?.shopId && (
+          {!plantLocked && (
             <Select
-              value={effectiveSelectedShopId}
+              value={shopId}
               onValueChange={(v) => {
                 setSelectedShopId(v);
                 try {

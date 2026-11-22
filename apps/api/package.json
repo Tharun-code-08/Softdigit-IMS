@@ -15,6 +15,7 @@
     "start:dev": "nest start --watch",
     "prisma": "prisma",
     "db:seed": "prisma db seed",
+    "db:seed:demo": "node scripts/seed-demo-data.mjs",
     "db:purge-test-data": "ts-node --transpile-only prisma/purge-test-data.ts",
     "verify:inventory": "ts-node --transpile-only scripts/verify-inventory.ts",
     "config:preflight": "ts-node --transpile-only -r tsconfig-paths/register scripts/config-preflight.ts",

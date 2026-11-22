@@ -42,7 +42,11 @@ export class StockTransfersController {
 
   @RequirePermission('stock_transfer:create')
   @Post(':id/post')
-  post(@CurrentUser() user: RequestUser, @Param('id') id: string) {
-    return this.service.post(user, id);
+  post(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Headers('x-idempotency-key') idempotencyKey?: string,
+  ) {
+    return this.service.post(user, id, idempotencyKey);
   }
 }

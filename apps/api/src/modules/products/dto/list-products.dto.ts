@@ -4,6 +4,21 @@ import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, Min } from '
 
 export const PRODUCT_STOCK_STATUSES = ['in_stock', 'low_stock', 'out_of_stock'] as const;
 export type ProductStockStatus = (typeof PRODUCT_STOCK_STATUSES)[number];
+/** Product columns the list can be ordered by (stock is computed per request, so it is not one). */
+export const PRODUCT_SORT_FIELDS = [
+  'productCode',
+  'description',
+  'category',
+  'uom',
+  'sellingPrice',
+  'purchasePrice',
+  'isActive',
+  'createdAt',
+  'updatedAt',
+] as const;
+export type ProductSortField = (typeof PRODUCT_SORT_FIELDS)[number];
+export const SORT_DIRECTIONS = ['asc', 'desc'] as const;
+export type SortDirection = (typeof SORT_DIRECTIONS)[number];
 import { CustomFieldFilterProperty } from '../../../common/config/custom-field-values';
 
 /**
@@ -82,6 +97,16 @@ export class ListProductsDto {
   @Min(1)
   @Max(500)
   limit?: number;
+
+  @ApiPropertyOptional({ enum: PRODUCT_SORT_FIELDS, description: 'Column to order by. Default: newest first.' })
+  @IsOptional()
+  @IsIn(PRODUCT_SORT_FIELDS)
+  sort_by?: ProductSortField;
+
+  @ApiPropertyOptional({ enum: SORT_DIRECTIONS, default: 'asc', description: 'Order direction for sort_by.' })
+  @IsOptional()
+  @IsIn(SORT_DIRECTIONS)
+  sort_dir?: SortDirection;
 
   @ApiPropertyOptional({
     description:

@@ -60,9 +60,14 @@ export type CreateGoodsReceiptPayload = Omit<
   items: Omit<GoodsReceiptItem, 'id' | 'lineValue' | 'product'>[];
   supplierRef?: string;
   remarks?: string;
+  /** Same key for a retried submission, so a timeout retry replays the first create instead of making a second receipt. */
+  idempotencyKey?: string;
 };
 
-export type UpdateGoodsReceiptPayload = Partial<CreateGoodsReceiptPayload>;
+export type UpdateGoodsReceiptPayload = Partial<Omit<CreateGoodsReceiptPayload, 'idempotencyKey'>>;
+
+/** A receipt to post; the key (sent as X-Idempotency-Key) makes a retried post return the posted receipt. */
+export type PostGoodsReceiptInput = string | { id: string; idempotencyKey?: string };
 
 export const grKeys = {
   all: ['goods-receipts'] as const,
@@ -163,11 +168,17 @@ export function useUpdateGoodsReceipt() {
 export function usePostGoodsReceipt() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
-      const res = await api.post(`/goods-receipts/${id}/post`);
+    mutationFn: async (input: PostGoodsReceiptInput) => {
+      const { id, idempotencyKey } = typeof input === 'string' ? { id: input, idempotencyKey: undefined } : input;
+      const res = await api.post(
+        `/goods-receipts/${id}/post`,
+        undefined,
+        idempotencyKey ? { headers: { 'x-idempotency-key': idempotencyKey } } : undefined,
+      );
       return res.data.data as GoodsReceipt;
     },
-    onSuccess: async (_data, id) => {
+    onSuccess: async (_data, input) => {
+      const id = typeof input === 'string' ? input : input.id;
       await Promise.all([
         qc.invalidateQueries({ queryKey: grKeys.lists() }),
         qc.invalidateQueries({ queryKey: grKeys.detail(id) }),

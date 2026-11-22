@@ -6,6 +6,7 @@ import {
   IsArray,
   IsBoolean,
   IsEnum,
+  IsNotEmpty,
   IsOptional,
   IsString,
   Matches,
@@ -17,6 +18,7 @@ import {
 import { normalizeSpaces } from '../../../common/utils/normalize';
 import { ProductPlantDto } from './product-plant.dto';
 import { ProductSpecificationDto } from './product-specification.dto';
+import { normalizeUom } from '../product-normalize';
 import { CustomFieldsProperty } from '../../../common/config/custom-field-values';
 
 /**
@@ -41,9 +43,11 @@ export class CreateProductDto {
   @MaxLength(200)
   description!: string;
 
-  @ApiProperty({ example: 'UNIT' })
-  @Transform(({ value }) => (typeof value === 'string' ? normalizeSpaces(value) : value))
+  @ApiProperty({ example: 'pcs', description: 'Unit of measure; stored in lower case (PCS -> pcs).' })
+  @Transform(({ value }) => normalizeUom(value))
   @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
   uom!: string;
 
   @ApiProperty()
@@ -51,7 +55,7 @@ export class CreateProductDto {
   @IsString()
   category!: string;
 
-  @ApiPropertyOptional({ description: 'Harmonized System of Nomenclature code (4, 6, or 8 digits)' })
+  @ApiPropertyOptional({ description: 'Harmonized System of Nomenclature code (4, 6, or 8 digits)', nullable: true })
   @IsOptional()
   @Transform(({ value }) => {
     if (typeof value !== 'string') return value;
@@ -60,23 +64,23 @@ export class CreateProductDto {
   })
   @IsString()
   @Matches(/^\d{4}(\d{2}){0,2}$/, { message: 'HSN code must be 4, 6, or 8 digits' })
-  hsnCode?: string;
+  hsnCode?: string | null;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ nullable: true, description: 'Null or blank clears it on update.' })
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? normalizeSpaces(value) : value))
   @IsString()
   @MaxLength(120)
-  materialGroup?: string;
+  materialGroup?: string | null;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ nullable: true, description: 'Null or blank clears it on update.' })
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? normalizeSpaces(value) : value))
   @IsString()
   @MaxLength(120)
-  drawingReference?: string;
+  drawingReference?: string | null;
 
-  @ApiPropertyOptional({ example: 'Bosch' })
+  @ApiPropertyOptional({ example: 'Bosch', nullable: true })
   @IsOptional()
   @Transform(({ value }) => {
     if (typeof value !== 'string') return value;
@@ -85,7 +89,7 @@ export class CreateProductDto {
   })
   @IsString()
   @MaxLength(120)
-  brand?: string;
+  brand?: string | null;
 
   @ApiPropertyOptional({ enum: TaxPreference, default: TaxPreference.TAXABLE })
   @IsOptional()

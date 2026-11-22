@@ -33,6 +33,12 @@ import { assertGrMutationAllowed } from '../../common/utils/procurement-downstre
 import { OutboxService } from '../../common/event-platform/outbox.service';
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
+import {
+  assertProductsInShopCompany,
+  isReplayedPost,
+  postIdempotency,
+  postIdempotencyResult,
+} from '../stock/stock-document-guards';
 
 @Injectable()
 export class GoodsReceiptsService {
@@ -287,7 +293,9 @@ export class GoodsReceiptsService {
         }
       }
 
-        const normalizedItems = dto.items.map((i) => ({
+      await assertProductsInShopCompany(tx, dto.shopId, dto.items.map((i) => i.productId));
+
+      const normalizedItems = dto.items.map((i) => ({
         productId: i.productId,
         quantity: new Prisma.Decimal(i.quantity),
       }));
@@ -423,6 +431,16 @@ export class GoodsReceiptsService {
     }
 
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
+      // Re-read the status inside the transaction: a post that committed after the
+      // read above must not have its lines rewritten (a concurrent one now conflicts
+      // on the header row and the retry sees POSTED).
+      const current = await tx.goodsReceiptHeader.findUnique({ where: { id }, select: { status: true } });
+      if (!current) throw new NotFoundException('Goods receipt not found');
+      assertGrAction(current.status, GrAction.EDIT);
+      if (dto.items) {
+        await assertProductsInShopCompany(tx, resolvedShopId, dto.items.map((i) => i.productId));
+      }
+
       const resolvedReceiptSource =
         dto.receiptSource ??
         existing.receiptSource ??
@@ -498,9 +516,12 @@ export class GoodsReceiptsService {
     });
   }
 
-  async post(user: RequestUser, id: string) {
+  async post(user: RequestUser, id: string, idempotencyKey?: string) {
     const header = await this.get(user, id);
+    const idem = postIdempotency(user, 'goods-receipt', id, idempotencyKey);
     if (header.status === DocumentStatus.POSTED) {
+      // A retried post (same client key) gets the posted document, not a conflict.
+      if (await isReplayedPost(this.prisma, idem)) return header;
       throw new DocumentAlreadyPostedException();
     }
     assertGrAction(header.status, GrAction.POST);
@@ -704,6 +725,7 @@ export class GoodsReceiptsService {
           payload: emitPayload,
         });
       }
+      await setIdempotentResult(tx, idem.key, postIdempotencyResult(idem), user.id, idem.scope);
       return posted;
     }).then(async (posted) => {
       let alertAttachments: Array<{ filename: string; content: Buffer }> = [];
@@ -737,6 +759,13 @@ export class GoodsReceiptsService {
       // Notification Engine, driven by the goods-receipt.created event emitted
       // inside the posting transaction above. See WorkflowEngineConsumer.
       return posted;
+    }, async (error: unknown) => {
+      // Lost the race to a concurrent post carrying the same key: that post committed
+      // first, and its post-commit alerts already went out.
+      if (error instanceof DocumentAlreadyPostedException && (await isReplayedPost(this.prisma, idem))) {
+        return this.get(user, id);
+      }
+      throw error;
     });
   }
 
@@ -907,7 +936,15 @@ export class GoodsReceiptsService {
     const existing = await this.get(user, id);
     assertGrAction(existing.status, GrAction.DELETE);
     await assertGrMutationAllowed(this.prisma, { grId: id, action: 'delete' });
-    await this.prisma.goodsReceiptHeader.delete({ where: { id } });
+    // Conditional on the status read above, so a post that commits in between is never deleted.
+    const deleted = await this.prisma.goodsReceiptHeader.deleteMany({ where: { id, status: existing.status } });
+    if (deleted.count === 0) throw new BadRequestException('Goods receipt changed while deleting; reload and try again');
+    await this.audit.logTenant(user, {
+      action: AuditAction.DELETE,
+      entityType: 'GOODS_RECEIPT',
+      entityId: id,
+      oldValues: { grNumber: existing.grNumber, shopId: existing.shopId, status: existing.status },
+    });
     return { ok: true };
   }
 }

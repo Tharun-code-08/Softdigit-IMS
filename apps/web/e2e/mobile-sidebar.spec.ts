@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { gotoAuthed } from './helpers';
 
 /**
- * Mobile: the app's sidebar (apps plan S3), switching apps, and short-screen access.
+ * Mobile: the simple sidebar in its drawer, direct navigation, and short-screen access.
  */
 test.describe('mobile sidebar', () => {
   test.use({ viewport: { width: 390, height: 844 } });
@@ -12,32 +12,27 @@ test.describe('mobile sidebar', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Dashboard', exact: true })).toBeVisible();
   });
 
-  test("shows Inventory's sections and routes to Purchase Orders", async ({ page }) => {
+  test('shows the fixed entries and opens Buying, then Receive stock', async ({ page }) => {
     await page.getByRole('button', { name: 'Open navigation' }).click();
 
     const sidebar = page.locator('aside.sidebar');
     await expect(sidebar).toBeVisible();
-    await expect(sidebar.getByTestId('app-switcher')).toHaveAccessibleName('Inventory: switch app');
-    for (const section of ['Overview', 'Catalog', 'Stock', 'Buying', 'Selling', 'Parties', 'Reports']) {
-      await expect(sidebar.getByRole('group', { name: section, exact: true })).toBeVisible();
+    const nav = sidebar.getByRole('navigation', { name: 'Main navigation' });
+    for (const label of ['Home', 'Products', 'Stock', 'Buying', 'Selling', 'People', 'Reports', 'More tools']) {
+      await expect(nav.getByRole('link', { name: label, exact: true })).toBeVisible();
     }
-    // Billing documents live in Accounting.
-    await expect(sidebar.getByRole('link', { name: 'Customer bills', exact: true })).toHaveCount(0);
 
-    await sidebar.getByRole('group', { name: 'Buying', exact: true }).getByRole('link', { name: 'Purchase orders', exact: true }).click();
-    await expect(page).toHaveURL(/\/purchase-orders/);
+    await nav.getByRole('link', { name: 'Buying', exact: true }).click();
+    await expect(page).toHaveURL(/\/tools\?section=buying$/);
     await expect(sidebar).toHaveAttribute('aria-hidden', 'true');
-    await expect(page.getByRole('heading', { level: 1, name: 'Purchase Orders', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: /^Receive stock/ }).click();
+    await expect(page).toHaveURL(/\/goods-receipts$/);
   });
 
-  test('switches to Accounting from the launcher', async ({ page }) => {
+  test('Stock opens the stock overview directly', async ({ page }) => {
     await page.getByRole('button', { name: 'Open navigation' }).click();
-    await page.locator('aside.sidebar').getByTestId('app-switcher').click();
-    const launcher = page.getByTestId('app-launcher');
-    await expect(launcher).toBeVisible();
-    await launcher.getByRole('button', { name: /^Accounting/ }).click();
-    await page.getByRole('button', { name: 'Open navigation' }).click();
-    await expect(page.locator('aside.sidebar').getByTestId('app-switcher')).toHaveAccessibleName('Accounting: switch app');
+    await page.locator('aside.sidebar').getByRole('link', { name: 'Stock', exact: true }).click();
+    await expect(page).toHaveURL(/\/warehouse$/);
   });
 
   test('navigation remains usable on short mobile screens', async ({ page }) => {
@@ -45,12 +40,9 @@ test.describe('mobile sidebar', () => {
     await page.getByRole('button', { name: 'Open navigation' }).click();
     const nav = page.getByRole('navigation', { name: 'Main navigation' });
     await expect(nav).toBeVisible();
-
-    const metrics = await nav.evaluate((el) => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }));
-    expect(metrics.scrollHeight).toBeGreaterThanOrEqual(metrics.clientHeight);
-    const last = nav.getByRole('link', { name: 'Enterprise reports', exact: true });
+    const last = nav.getByRole('link', { name: 'More tools', exact: true });
     await last.scrollIntoViewIfNeeded();
     await last.click();
-    await expect(page).toHaveURL(/\/reports\/enterprise$/);
+    await expect(page).toHaveURL(/\/tools$/);
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Ban, CheckCircle2, Loader2, Save } from '@/components/ui/icons';
 import { toast } from 'sonner';
@@ -37,7 +37,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { useAuthStore } from '@/store/authStore';
-import { useCreateGoodsIssue, usePostGoodsIssue } from '@/hooks/use-goods-issues';
+import { useCreateGoodsIssue, usePostGoodsIssue, type CreateGoodsIssuePayload } from '@/hooks/use-goods-issues';
 import { useSalesOrder, useSalesOrders } from '@/hooks/use-sales-orders';
 import { useShops } from '@/hooks/use-shops';
 import { useStorageLocations } from '@/hooks/use-storage-locations';
@@ -45,9 +45,11 @@ import { useProducts, type Product } from '@/hooks/use-products';
 import { isShopOnlyUser } from '@/lib/shop-scope';
 import {
   ISSUE_TYPES,
+  buildBatchRemark,
   buildGiRemarks,
   type IssueType,
 } from '@/lib/goods-issue';
+import { requestKeyFor, type RequestKey } from '@/lib/request-key';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { localDateString } from '@/lib/local-date';
@@ -87,12 +89,16 @@ export function GoodsIssueCreatePage() {
   const [issueType, setIssueType] = useState<IssueType>('Sales Order');
   const [salesOrderId, setSalesOrderId] = useState('');
   const [shopId, setShopId] = useState(lockedShopId);
+  const [giDate, setGiDate] = useState(todayISO);
   const [storageLocationId, setStorageLocationId] = useState('');
   const [notes, setNotes] = useState('');
   const [otherReason, setOtherReason] = useState('');
   const [lines, setLines] = useState<LineDraft[]>([]);
   const [manualProductId, setManualProductId] = useState('');
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
+  // Retrying the same submission (after a timeout) replays it on the server
+  // instead of creating a second draft.
+  const createKeyRef = useRef<RequestKey | null>(null);
 
   const shopsQuery = useShops();
   const shops = shopsQuery.data ?? [];
@@ -213,6 +219,10 @@ export function GoodsIssueCreatePage() {
       toast.error('Select a plant before saving');
       return;
     }
+    if (!giDate || giDate > todayISO()) {
+      toast.error('Issue date cannot be in the future');
+      return;
+    }
     if (issueType === 'Others' && !otherReason.trim()) {
       toast.error('Enter the other reason for this issue');
       return;
@@ -245,21 +255,32 @@ export function GoodsIssueCreatePage() {
     const locationNote = storageLocationId
       ? locations.find((l) => l.id === storageLocationId)?.name
       : '';
-    const remarkParts = buildGiRemarks(reference, notes);
-    const remarks = locationNote
-      ? `${remarkParts}${remarkParts ? '\n' : ''}Storage: ${locationNote}`.trim()
-      : remarkParts;
+    const remarks = [
+      buildGiRemarks(reference, notes),
+      locationNote ? `Storage: ${locationNote}` : '',
+      buildBatchRemark(lines.filter((line) => Number(line.issueQty) > 0)),
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const payload: CreateGoodsIssuePayload = {
+      giDate,
+      shopId,
+      issueType,
+      otherReason: issueType === 'Others' ? otherReason.trim() : undefined,
+      remarks: remarks || undefined,
+      items: payloadItems,
+      ...customFieldForm.payload(),
+    };
+    createKeyRef.current = requestKeyFor(createKeyRef.current, payload);
+    const request: CreateGoodsIssuePayload & { idempotencyKey: string } = {
+      ...payload,
+      idempotencyKey: createKeyRef.current.key,
+    };
 
     try {
-      const created = await createGi.mutateAsync({
-        giDate: todayISO(),
-        shopId,
-        issueType,
-        otherReason: issueType === 'Others' ? otherReason.trim() : undefined,
-        remarks: remarks || undefined,
-        items: payloadItems,
-        ...customFieldForm.payload(),
-      });
+      const created = await createGi.mutateAsync(request);
+      createKeyRef.current = null;
 
       if (mode === 'post') {
         try {
@@ -363,6 +384,17 @@ export function GoodsIssueCreatePage() {
             ) : (
               <div className="space-y-2 sm:col-span-1" />
             )}
+
+            <div className="space-y-2">
+              <Label htmlFor="gi-date">Issue Date</Label>
+              <Input
+                id="gi-date"
+                type="date"
+                value={giDate}
+                max={todayISO()}
+                onChange={(e) => setGiDate(e.target.value)}
+              />
+            </div>
 
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="gi-notes">Notes</Label>
@@ -521,6 +553,8 @@ export function GoodsIssueCreatePage() {
                           value={line.batch}
                           onChange={(e) => updateLine(index, { batch: e.target.value })}
                           placeholder="Optional"
+                          aria-label="Batch"
+                          title="Recorded in the issue remarks"
                           className="h-9"
                         />
                       </TableCell>

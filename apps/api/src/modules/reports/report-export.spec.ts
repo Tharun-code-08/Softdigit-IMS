@@ -1,4 +1,4 @@
-import { toCsv, toExcel } from './report-export';
+import { normalizeExportPayload, toCsv, toExcel } from './report-export';
 
 describe('report export', () => {
   const comparison = {
@@ -42,5 +42,38 @@ describe('report export', () => {
     const hostile = toExcel({ rows: [{ label: '<script> & "x"' }] }, 'type');
     expect(hostile).toContain('&lt;script&gt; &amp; &quot;x&quot;');
     expect(toExcel({ rows: [] }, 'type')).toContain('No data');
+  });
+});
+
+describe('report export payload shapes', () => {
+  it('exports bare-array reports (inventory, shop summary) as rows instead of "No data"', () => {
+    const csv = toCsv(normalizeExportPayload([{ product_code: 'SKU-1', current_stock: 4 }]));
+    expect(csv).toContain('"product_code","current_stock"');
+    expect(csv).toContain('"SKU-1","4"');
+  });
+
+  it('unwraps the store comparison nesting so both of its sections export', () => {
+    const csv = toCsv(normalizeExportPayload({ rows: { rows: [{ shop_id: 's1', net_sales: 10 }], valuation: [{ shop_id: 's1', valuation: 40 }] } }));
+    expect(csv).toContain('# rows');
+    expect(csv).toContain('# valuation');
+    expect(csv).not.toBe('No data\n');
+  });
+
+  it('includes the GST totals records alongside the rate and HSN tables', () => {
+    const csv = toCsv(normalizeExportPayload({
+      period: { from: '2026-11-01', to: '2026-11-30' },
+      outward: { invoices: 1, taxable: 200, tax: 36 },
+      net: { taxable: 150, tax: 27 },
+      byRate: [{ rate: 18, taxable: 200, tax: 36 }],
+    }));
+    expect(csv).toContain('"# outward"');
+    expect(csv).toContain('"# net"');
+    expect(csv).toContain('"# byRate"');
+  });
+
+  it('exports the consolidated cash and outstanding sections the page shows', () => {
+    const csv = toCsv({ stores: [{ shop_id: 's1' }], cashSummary: [{ shop_id: 's1', variance: -5 }], customerOutstanding: [{ customer_id: 'c1', outstanding: 10 }] });
+    expect(csv).toContain('# cashSummary');
+    expect(csv).toContain('# customerOutstanding');
   });
 });

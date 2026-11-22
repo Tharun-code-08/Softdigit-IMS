@@ -1,5 +1,7 @@
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { DocumentStatus, Prisma, RoleName, TransactionType } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
+import { DocumentAlreadyPostedException } from '../../common/exceptions/domain.exceptions';
 import { StockTransfersService } from './stock-transfers.service';
 
 const orgAdmin: RequestUser = {
@@ -25,13 +27,19 @@ function buildTx(overrides: Record<string, unknown> = {}) {
         { id: 'shop-1', companyId: 'co-1' },
         { id: 'shop-2', companyId: 'co-1' },
       ]),
+      findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }),
     },
-    product: { findUnique: jest.fn() },
+    product: {
+      findUnique: jest.fn(),
+      // Products on the transfer belong to the plant's company unless a test says otherwise.
+      findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id }))),
+    },
     productPlant: { createMany: jest.fn() },
     stockSummary: {
       findUnique: jest.fn().mockResolvedValue({ currentStock: new Prisma.Decimal(10) }),
     },
     storageLocation: { findUnique: jest.fn() },
+    idempotencyKey: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) },
     ...overrides,
   };
 }
@@ -193,5 +201,279 @@ describe('StockTransfersService', () => {
       }),
     );
     expect(audit.logTenant).toHaveBeenCalledTimes(1);
+  });
+});
+
+const createDto = {
+  fromShopId: 'shop-1',
+  toShopId: 'shop-2',
+  transferDate: '2026-05-26',
+  items: [{ productId: 'prod-1', quantity: 2, uom: 'pcs' }],
+};
+
+describe('StockTransfersService create: drafts, idempotency, tenancy', () => {
+  it('saving a draft transfer does not touch the stock ledger', async () => {
+    const tx = buildTx();
+    tx.stockTransferHeader.create.mockResolvedValue({ id: 'st-1', status: DocumentStatus.DRAFT, items: [] });
+    const { service, valuation, stock } = makeService(tx);
+
+    const created = await service.create(orgAdmin, createDto);
+
+    expect(created.status).toBe(DocumentStatus.DRAFT);
+    expect(valuation.postOutflow).not.toHaveBeenCalled();
+    expect(valuation.postInflow).not.toHaveBeenCalled();
+    expect(stock.postMovementOnce).not.toHaveBeenCalled();
+  });
+
+  it('runs create in a serializable transaction and stores the replay record with a payload fingerprint', async () => {
+    const tx = buildTx();
+    tx.stockTransferHeader.create.mockResolvedValue({ id: 'st-1', status: DocumentStatus.DRAFT, items: [] });
+    const { service, prisma } = makeService(tx);
+
+    await service.create(orgAdmin, { ...createDto, idempotencyKey: 'create-key-1' });
+
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), expect.objectContaining({ isolationLevel: 'Serializable' }));
+    expect(tx.idempotencyKey.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { key: 'company:co-1:st:create:create-key-1' },
+        create: expect.objectContaining({ result: { stId: 'st-1', fingerprint: expect.any(String) } }),
+      }),
+    );
+  });
+
+  it('replays the same key and payload: returns the first transfer, creates nothing', async () => {
+    const first = buildTx();
+    first.stockTransferHeader.create.mockResolvedValue({ id: 'st-1', status: DocumentStatus.DRAFT, items: [] });
+    await makeService(first).service.create(orgAdmin, { ...createDto, idempotencyKey: 'create-key-1' });
+    const stored = first.idempotencyKey.upsert.mock.calls[0][0].create.result;
+
+    const retry = buildTx();
+    retry.idempotencyKey.findUnique.mockResolvedValue({ result: stored, expiresAt: null });
+    retry.stockTransferHeader.findUnique.mockResolvedValue({ id: 'st-1', fromShopId: 'shop-1', toShopId: 'shop-2', status: DocumentStatus.DRAFT });
+    const { service, numbers } = makeService(retry);
+
+    await expect(service.create(orgAdmin, { ...createDto, idempotencyKey: 'create-key-1' })).resolves.toMatchObject({ id: 'st-1' });
+    expect(retry.stockTransferHeader.create).not.toHaveBeenCalled();
+    expect(numbers.nextShopScopedNumber).not.toHaveBeenCalled();
+  });
+
+  it('refuses a key reused for a different payload (409)', async () => {
+    const tx = buildTx();
+    tx.idempotencyKey.findUnique.mockResolvedValue({ result: { stId: 'st-1', fingerprint: 'fingerprint-of-another-payload' }, expiresAt: null });
+    const { service } = makeService(tx);
+
+    await expect(service.create(orgAdmin, { ...createDto, idempotencyKey: 'create-key-1' })).rejects.toBeInstanceOf(ConflictException);
+    expect(tx.stockTransferHeader.create).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the replay store is unavailable instead of creating a possible duplicate', async () => {
+    const tx = buildTx();
+    tx.idempotencyKey.findUnique.mockRejectedValue(new Error('Replay store unavailable'));
+    const { service } = makeService(tx);
+
+    await expect(service.create(orgAdmin, { ...createDto, idempotencyKey: 'create-key-1' })).rejects.toThrow('Replay store unavailable');
+    expect(tx.stockTransferHeader.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a line whose product belongs to another company', async () => {
+    const tx = buildTx();
+    tx.product.findMany.mockResolvedValue([]);
+    const { service } = makeService(tx);
+
+    await expect(service.create(orgAdmin, createDto)).rejects.toThrow('One or more products do not belong to this organisation');
+    expect(tx.stockTransferHeader.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects an inactive storage location', async () => {
+    const tx = buildTx();
+    tx.storageLocation.findUnique.mockResolvedValue({ id: 'loc-1', shopId: 'shop-1', isActive: false });
+    const { service } = makeService(tx);
+
+    await expect(service.create(orgAdmin, { ...createDto, fromStorageLocationId: 'loc-1' })).rejects.toThrow('Invalid from storage location');
+  });
+
+  it('another company and a shop-restricted user cannot move stock out of a plant they do not hold (403)', async () => {
+    const { service, prisma } = makeService(buildTx());
+    const otherCompanyAdmin: RequestUser = { ...orgAdmin, id: 'user-b', shopId: 'shop-9', companyId: 'co-2', tenantShopIds: ['shop-9'] };
+    const shopUser: RequestUser = { ...orgAdmin, id: 'user-shop', role: RoleName.SHOP_USER, shopId: 'shop-2' };
+
+    await expect(service.create(otherCompanyAdmin, createDto)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.create(shopUser, createDto)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Stateful stand-in for a SERIALIZABLE transfer post. A transaction that updates
+ * the header row holds its lock until it ends; a concurrent transaction that
+ * then writes the same row fails with a serialization error (40001) once the
+ * first commits, which runSerializableTxWithRetry retries.
+ */
+function statefulTransfer() {
+  const state = {
+    status: DocumentStatus.DRAFT as DocumentStatus,
+    ledger: [] as Array<{ idempotencyKey: string }>,
+    idempotency: new Map<string, unknown>(),
+  };
+  let rowLock: { owner: number; released: Promise<void>; release: () => void } | null = null;
+  let nextTransactionId = 0;
+  const header = {
+    id: 'st-1',
+    transferNumber: 'ST-202605-00001',
+    transferDate: new Date('2026-05-26T00:00:00.000Z'),
+    fromShopId: 'shop-1',
+    toShopId: 'shop-2',
+  };
+  const items = [{ id: 'line-1', productId: 'prod-1', quantity: new Prisma.Decimal(2), product: { productCode: 'SKU-1' } }];
+  const document = () => ({ ...header, status: state.status, items, fromShop: { id: 'shop-1' }, toShop: { id: 'shop-2' } });
+  const idempotencyFind = jest.fn(async ({ where }: { where: { key: string } }) =>
+    state.idempotency.has(where.key) ? { result: state.idempotency.get(where.key), expiresAt: null } : null,
+  );
+
+  function makeTx(undo: Array<() => void>, transactionId: number) {
+    const snapshotStatus = state.status;
+    const insertLedger = (key: string) => {
+      if (state.ledger.some((row) => row.idempotencyKey === key)) throw new Error('unique violation on stock_ledger.idempotency_key');
+      const row = { idempotencyKey: key };
+      state.ledger.push(row);
+      undo.push(() => {
+        state.ledger = state.ledger.filter((existing) => existing !== row);
+      });
+      return { id: key, value: new Prisma.Decimal('10.01') };
+    };
+    return {
+      ...buildTx(),
+      stockTransferHeader: {
+        // Serializable snapshot: the status as of the transaction's start.
+        findUnique: jest.fn(async () => ({ ...document(), status: snapshotStatus })),
+        findUniqueOrThrow: jest.fn(async () => document()),
+        updateMany: jest.fn(async ({ where, data }: { where: { status?: DocumentStatus }; data: { status?: DocumentStatus } }) => {
+          if (rowLock && rowLock.owner !== transactionId) {
+            await rowLock.released;
+            throw new Error('40001 could not serialize access due to concurrent update');
+          }
+          if (where.status && state.status !== where.status) return { count: 0 };
+          let release!: () => void;
+          const released = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          rowLock = { owner: transactionId, released, release };
+          const previous = state.status;
+          state.status = data.status ?? previous;
+          undo.push(() => {
+            state.status = previous;
+          });
+          return { count: 1 };
+        }),
+      },
+      idempotencyKey: {
+        findUnique: idempotencyFind,
+        upsert: jest.fn(async ({ where, create }: { where: { key: string }; create: { result: unknown } }) => {
+          state.idempotency.set(where.key, create.result);
+          undo.push(() => state.idempotency.delete(where.key));
+          return {};
+        }),
+      },
+      insertLedger,
+    };
+  }
+
+  const prisma = {
+    stockTransferHeader: { findUnique: jest.fn(async () => document()) },
+    idempotencyKey: { findUnique: idempotencyFind },
+    $transaction: jest.fn(async (work: (tx: ReturnType<typeof makeTx>) => Promise<unknown>) => {
+      const transactionId = ++nextTransactionId;
+      const undo: Array<() => void> = [];
+      try {
+        return await work(makeTx(undo, transactionId));
+      } catch (error) {
+        undo.reverse().forEach((revert) => revert());
+        throw error;
+      } finally {
+        if (rowLock?.owner === transactionId) {
+          const held = rowLock;
+          rowLock = null;
+          held.release();
+        }
+      }
+    }),
+  } as any;
+  const valuation = {
+    postOutflow: jest.fn(async (tx: ReturnType<typeof makeTx>, input: { idempotencyKey: string }) => {
+      const movement = tx.insertLedger(input.idempotencyKey);
+      return { movement, totalCost: new Prisma.Decimal('10.01'), unitCost: new Prisma.Decimal('5.005'), replayed: false };
+    }),
+    postInflow: jest.fn(async (tx: ReturnType<typeof makeTx>, input: { idempotencyKey: string }) => ({
+      movement: tx.insertLedger(input.idempotencyKey),
+    })),
+  } as any;
+  const stock = { resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(10)) } as any;
+  const audit = { log: jest.fn(), logTenant: jest.fn(), logPlatform: jest.fn() } as any;
+  const service = new StockTransfersService(prisma, stock, { nextShopScopedNumber: jest.fn() } as any, audit, valuation, {
+    post: jest.fn().mockResolvedValue(null),
+  } as never);
+  return { service, state, prisma };
+}
+
+describe('StockTransfersService post: ledger-only movement, concurrency, idempotency, tenancy', () => {
+  it('posts one OUT and one IN ledger row per line', async () => {
+    const { service, state } = statefulTransfer();
+
+    await expect(service.post(orgAdmin, 'st-1')).resolves.toMatchObject({ status: DocumentStatus.POSTED });
+    expect(state.ledger.map((row) => row.idempotencyKey)).toEqual(['st:out:st-1:line-1', 'st:in:st-1:line-1']);
+  });
+
+  it('two concurrent posts: one posts, the other gets 409 after its serialization retry, one ledger effect', async () => {
+    const { service, state } = statefulTransfer();
+
+    const results = await Promise.allSettled([service.post(orgAdmin, 'st-1'), service.post(orgAdmin, 'st-1')]);
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(rejected[0].reason).toBeInstanceOf(DocumentAlreadyPostedException);
+    expect(state.ledger).toHaveLength(2);
+  });
+
+  it('two concurrent posts with the same idempotency key both return the posted transfer, one ledger effect', async () => {
+    const { service, state } = statefulTransfer();
+
+    const results = await Promise.all([service.post(orgAdmin, 'st-1', 'post-key'), service.post(orgAdmin, 'st-1', 'post-key')]);
+
+    expect(results.map((r) => r.status)).toEqual([DocumentStatus.POSTED, DocumentStatus.POSTED]);
+    expect(state.ledger).toHaveLength(2);
+  });
+
+  it('a retried post with the same key returns the transfer; without the key it is a 409', async () => {
+    const { service, state } = statefulTransfer();
+    await service.post(orgAdmin, 'st-1', 'post-key');
+
+    await expect(service.post(orgAdmin, 'st-1', 'post-key')).resolves.toMatchObject({ id: 'st-1', status: DocumentStatus.POSTED });
+    await expect(service.post(orgAdmin, 'st-1')).rejects.toBeInstanceOf(DocumentAlreadyPostedException);
+    expect(state.ledger).toHaveLength(2);
+  });
+
+  it('another company cannot read or post the transfer; a source-shop user cannot post into another shop', async () => {
+    const { service, state, prisma } = statefulTransfer();
+    const otherCompanyAdmin: RequestUser = { ...orgAdmin, id: 'user-b', shopId: 'shop-9', companyId: 'co-2', tenantShopIds: ['shop-9'] };
+    const sourceShopUser: RequestUser = { ...orgAdmin, id: 'user-shop', role: RoleName.SHOP_USER, shopId: 'shop-1' };
+
+    await expect(service.get(otherCompanyAdmin, 'st-1')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.post(otherCompanyAdmin, 'st-1')).rejects.toBeInstanceOf(ForbiddenException);
+    // May read it (one side is theirs) but not post it (the other side is not).
+    await expect(service.get(sourceShopUser, 'st-1')).resolves.toMatchObject({ id: 'st-1' });
+    await expect(service.post(sourceShopUser, 'st-1')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(state.ledger).toHaveLength(0);
+  });
+
+  it('lists only transfers touching the caller company plants and refuses a foreign shop filter', async () => {
+    const { service, prisma } = makeService(buildTx());
+    prisma.stockTransferHeader.findMany.mockResolvedValue([]);
+    const otherCompanyAdmin: RequestUser = { ...orgAdmin, id: 'user-b', shopId: 'shop-9', companyId: 'co-2', tenantShopIds: ['shop-9'] };
+
+    await service.list(otherCompanyAdmin, {});
+    const scope = { OR: [{ companyId: 'co-2' }, { companyId: null, createdById: 'user-b' }] };
+    expect(prisma.stockTransferHeader.findMany.mock.calls[0][0].where.OR).toEqual([{ fromShop: scope }, { toShop: scope }]);
+    await expect(service.list(otherCompanyAdmin, { from_shop_id: 'shop-1' })).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

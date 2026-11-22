@@ -19,7 +19,7 @@
   --muted-foreground: 213 15% 68%; --sidebar: 216 25% 12%; --sidebar-accent: 215 28% 22%;
   --ring: 214 65% 72%;
 }
-body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Segoe UI', system-ui, sans-serif; background: hsl(var(--background)); }
+body { background: hsl(var(--background)); }
 .auth-workspace { background: hsl(var(--background)); }
 .auth-workspace [class*='blur-2xl'], .auth-workspace [class*='blur-3xl'], .auth-workspace .animate-ping { display: none; }
 .auth-workspace [class*='backdrop-blur'] { backdrop-filter: none; }
@@ -33,7 +33,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Di
 .workspace-shell .sidebar { background: hsl(var(--sidebar)); box-shadow: none; }
 .workspace-shell .sidebar > div:first-child { border-bottom-color: transparent; padding-inline: 18px; height: 80px; }
 .workspace-shell .sidebar > div:first-child img { max-width: 148px; height: 36px !important; }
-.workspace-shell .sidebar-item { border-radius: 7px; border: 1px solid transparent; padding-block: 10px; font-size: 13px; font-weight: 450; }
+.workspace-shell .sidebar-item { border-radius: 7px; border: 1px solid transparent; padding-block: 10px; font-size: 13px; font-weight: 400; }
 .workspace-shell .sidebar-item.active { background: hsl(var(--sidebar-accent)); color: hsl(var(--primary)); border-color: transparent; box-shadow: inset 3px 0 hsl(var(--primary)); }
 .workspace-shell .sidebar-item:hover { background: hsl(var(--accent)); border-color: transparent; }
 .workspace-shell .sidebar-item svg { width: 17px; height: 17px; }
@@ -46,7 +46,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Di
 .workspace-topbar h2 { font-size: 13px; font-weight: 500; }
 .workspace-topbar button[data-shell-search] { background: hsl(var(--muted)); border-color: transparent; font-weight: 400; border-radius: 8px; }
 .workspace-shell main { padding: 22px 28px; }
-.workspace-page-header h1 { font-size: 27px; letter-spacing: -1px; line-height: 1.25; font-weight: 550; }
+.workspace-page-header h1 { font-size: 27px; letter-spacing: -1px; line-height: 1.25; font-weight: 500; }
 .workspace-page-header p { margin-top: 7px; font-size: 13px; }
 .workspace-page-header nav { font-size: 11px; }
 /* Layered so a Card's own colour utilities (e.g. an amber warning card) still win. */
@@ -77,7 +77,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Di
 .dashboard-main { min-width: 0; display: flex; flex-direction: column; gap: 20px; }
 .dashboard-context { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .context-panel { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 10px; padding: 22px; }
-.context-panel h2 { font-size: 14px; font-weight: 550; }
+.context-panel h2 { font-size: 14px; font-weight: 500; }
 .dashboard-charts { display: grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); gap:16px; }
 @media(max-width:900px) { .dashboard-charts { grid-template-columns: minmax(0,1fr); } }
 .context-panel p { font-size: 12px; line-height: 1.7; color: hsl(var(--muted-foreground)); margin-top: 8px; }
@@ -104,7 +104,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Di
 .simple-main-nav { flex:1; min-height:0; overflow-y:auto; padding:4px 12px 12px; scrollbar-width:thin; }
 .simple-nav-link { display:flex; align-items:center; width:100%; min-height:46px; gap:12px; margin:1px 0; padding:6px 12px; border-radius:8px; color:hsl(var(--foreground)); text-align:left; transition:background 160ms,color 160ms; }
 .simple-nav-link > svg { flex-shrink:0; color:hsl(var(--muted-foreground)); }
-.simple-nav-link strong { display:block; font-size:14px; font-weight:550; line-height:1.35; }
+.simple-nav-link strong { display:block; font-size:14px; font-weight:500; line-height:1.35; }
 .simple-nav-link small { display:block; font-size:11px; font-weight:400; color:hsl(var(--muted-foreground)); line-height:1.4; }
 .simple-nav-link:hover, .simple-footer-link:hover { background:hsl(var(--accent)); }
 .simple-nav-link.active, .simple-footer-link.active { background:hsl(var(--sidebar-accent)); color:hsl(var(--primary)); }
@@ -123,7 +123,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Di
 .app-nav-heading { display:flex; align-items:center; gap:7px; margin:10px 0 2px; padding:0 12px; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:hsl(var(--muted-foreground)); }
 .app-nav-link { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; min-height:32px; margin:1px 0; padding:5px 12px 5px 34px; border-radius:7px; font-size:13.5px; color:hsl(var(--foreground)); text-align:left; transition:background 160ms,color 160ms; }
 .app-nav-link:hover { background:hsl(var(--accent)); }
-.app-nav-link.active { background:hsl(var(--sidebar-accent)); color:hsl(var(--primary)); font-weight:550; }
+.app-nav-link.active { background:hsl(var(--sidebar-accent)); color:hsl(var(--primary)); font-weight:500; }
 .app-nav-link.locked { color:hsl(var(--muted-foreground)); }
 .app-nav-link:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:1px; }
 .simple-sidebar-footer { padding:6px 12px; border-top:1px solid hsl(var(--border)); }
@@ -138,7 +138,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Di
 .tool-search:focus-within { outline:2px solid hsl(var(--ring)); outline-offset:2px; }
 .tool-directory { display:flex; flex-direction:column; gap:28px; }
 .tool-group-heading { margin-bottom:12px; }
-.tool-group-heading h2 { font-size:17px; font-weight:550; }
+.tool-group-heading h2 { font-size:17px; font-weight:500; }
 .tool-group-heading p { color:hsl(var(--muted-foreground)); font-size:13px; margin-top:4px; }
 .tool-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); background:hsl(var(--card)); border:1px solid hsl(var(--border)); border-radius:10px; overflow:hidden; }
 .tool-link { display:flex; align-items:center; min-width:0; gap:14px; padding:20px; border-bottom:1px solid hsl(var(--border)); }
@@ -147,7 +147,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Di
 .tool-link:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:-3px; }
 .tool-link > span:nth-child(2) { flex:1; min-width:0; }
 .tool-icon { color:hsl(var(--primary)); flex-shrink:0; }
-.tool-link strong { display:block; font-size:14px; font-weight:550; }
+.tool-link strong { display:block; font-size:14px; font-weight:500; }
 .tool-link small { display:block; margin-top:5px; font-size:12px; line-height:1.5; color:hsl(var(--muted-foreground)); }
 .tool-link > svg { color:hsl(var(--muted-foreground)); flex-shrink:0; }
 @media(max-width:767px) { .tool-list { grid-template-columns:1fr; } .tool-link:nth-child(odd) { border-right:0; } .tool-link { padding:18px 16px; } }

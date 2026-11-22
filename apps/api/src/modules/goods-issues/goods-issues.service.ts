@@ -18,8 +18,19 @@ import { AuditService } from '../audit/audit.service';
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 import { goodsIssueAccount, DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import {
+  assertProductsInShopCompany,
+  isReplayedPost,
+  postIdempotency,
+  postIdempotencyResult,
+  type PostIdempotency,
+} from '../stock/stock-document-guards';
 
 type Line = { productId: string; quantity: number; uom: string };
+
+type PostedGoodsIssue = Prisma.GoodsIssueHeaderGetPayload<{
+  include: { items: { include: { product: true } }; shop: true };
+}>;
 
 type GoodsIssueListRow = Prisma.GoodsIssueHeaderGetPayload<{
   include: {
@@ -142,6 +153,8 @@ export class GoodsIssuesService {
         }
       }
 
+      await assertProductsInShopCompany(tx, params.shopId, params.items.map((line) => line.productId));
+
       const giNumber = await this.numbers.nextConfiguredShopScopedNumber(tx, {
         shopId: params.shopId,
         docType: 'GI',
@@ -187,6 +200,16 @@ export class GoodsIssuesService {
         },
         include: { items: { include: { product: true } }, shop: true },
       });
+      await this.audit.logTenant(
+        user,
+        {
+          action: AuditAction.CREATE,
+          entityType: 'GOODS_ISSUE',
+          entityId: created.id,
+          newValues: { giNumber: created.giNumber, shopId: created.shopId, issueType, itemCount: lines.length },
+        },
+        tx,
+      );
       await setIdempotentResult(tx, idemKey, { goodsIssueId: created.id, fingerprint }, user.id, idemScope);
       return created;
     });
@@ -220,7 +243,16 @@ export class GoodsIssuesService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      // Lock the header and re-check it is still a draft: a post that committed
+      // after the read above must not have its lines rewritten.
+      const stillDraft = await tx.goodsIssueHeader.updateMany({
+        where: { id, status: DocumentStatus.DRAFT },
+        data: { updatedById: user.id },
+      });
+      if (stillDraft.count === 0) throw new BadRequestException('Only DRAFT can be edited');
+
       if (dto.items) {
+        await assertProductsInShopCompany(tx, dto.shopId ?? existing.shopId, dto.items.map((line) => line.productId));
         await tx.goodsIssueItem.deleteMany({ where: { giHeaderId: id } });
         const creates = [];
         for (const line of dto.items) {
@@ -264,14 +296,54 @@ export class GoodsIssuesService {
     });
   }
 
-  async post(user: RequestUser, id: string) {
+  async post(user: RequestUser, id: string, idempotencyKey?: string) {
     const header = await this.get(user, id);
-    if (header.status === DocumentStatus.POSTED) throw new DocumentAlreadyPostedException();
+    const idem = postIdempotency(user, 'goods-issue', id, idempotencyKey);
+    if (header.status === DocumentStatus.POSTED) {
+      // A retried post (same client key) gets the posted document, not a conflict.
+      if (await isReplayedPost(this.prisma, idem)) return header;
+      throw new DocumentAlreadyPostedException();
+    }
     assertNotFuture(header.giDate);
 
-    const { posted, beforeStock } = await this.prisma.$transaction(async (tx) => {
+    let result: { posted: PostedGoodsIssue; beforeStock: Map<string, number> };
+    try {
+      result = await this.postInTransaction(user, id, idem);
+    } catch (error) {
+      // Lost the race to a concurrent post carrying the same key: that post committed first.
+      if (error instanceof DocumentAlreadyPostedException && (await isReplayedPost(this.prisma, idem))) {
+        return this.get(user, id);
+      }
+      throw error;
+    }
+    const { posted, beforeStock } = result;
+
+    // Post-commit, best-effort: notify the team when an issue pushes a product
+    // at/below its per-plant minimum (only on the crossing, not repeatedly).
+    await this.notifyLowStockCrossings(user, posted, beforeStock);
+    return posted;
+  }
+
+  private async postInTransaction(
+    user: RequestUser,
+    id: string,
+    idem: PostIdempotency,
+  ): Promise<{ posted: PostedGoodsIssue; beforeStock: Map<string, number> }> {
+    return this.prisma.$transaction(async (tx) => {
+      // Claim the document before reading its lines. The conditional update takes
+      // the header's row lock, so a concurrent post (or a draft edit) waits here and
+      // then finds the status changed; the lines read below are the ones posted.
+      // Any failure further down rolls the claim back with everything else.
+      const transitioned = await tx.goodsIssueHeader.updateMany({
+        where: { id, status: DocumentStatus.DRAFT },
+        data: { status: DocumentStatus.POSTED, postedAt: new Date(), updatedById: user.id },
+      });
+      if (transitioned.count === 0) {
+        throw new DocumentAlreadyPostedException();
+      }
+
       const fresh = await tx.goodsIssueHeader.findUnique({ where: { id }, include: { items: true } });
-      if (!fresh || fresh.status !== DocumentStatus.DRAFT) throw new DocumentAlreadyPostedException();
+      if (!fresh) throw new DocumentAlreadyPostedException();
 
       // Capture stock before issuing so we can detect a low-stock *crossing*
       // (above the threshold before, at/below after) and avoid re-notifying.
@@ -298,14 +370,6 @@ export class GoodsIssuesService {
       }
       if (failures.length) {
         throw new InsufficientStockException('Insufficient stock for posting', failures);
-      }
-
-      const transitioned = await tx.goodsIssueHeader.updateMany({
-        where: { id, status: DocumentStatus.DRAFT },
-        data: { status: DocumentStatus.POSTED, postedAt: new Date(), updatedById: user.id },
-      });
-      if (transitioned.count === 0) {
-        throw new DocumentAlreadyPostedException();
       }
 
       // Issued stock leaves at its cost (average, or FIFO layers consumed).
@@ -371,11 +435,16 @@ export class GoodsIssuesService {
         },
         tx,
       );
+      await setIdempotentResult(tx, idem.key, postIdempotencyResult(idem), user.id, idem.scope);
       return { posted, beforeStock };
     });
+  }
 
-    // Post-commit, best-effort: notify the team when an issue pushes a product
-    // at/below its per-plant minimum (only on the crossing, not repeatedly).
+  private async notifyLowStockCrossings(
+    user: RequestUser,
+    posted: PostedGoodsIssue,
+    beforeStock: Map<string, number>,
+  ) {
     const companyId = posted.shop?.companyId;
     if (companyId) {
       for (const line of posted.items) {
@@ -417,8 +486,6 @@ export class GoodsIssuesService {
         }
       }
     }
-
-    return posted;
   }
 
   async print(user: RequestUser, id: string) {
@@ -445,7 +512,15 @@ export class GoodsIssuesService {
   async remove(user: RequestUser, id: string) {
     const existing = await this.get(user, id);
     if (existing.status !== DocumentStatus.DRAFT) throw new BadRequestException('Only DRAFT can be deleted');
-    await this.prisma.goodsIssueHeader.delete({ where: { id } });
+    // Conditional on the status, so a post that commits in between is never deleted.
+    const deleted = await this.prisma.goodsIssueHeader.deleteMany({ where: { id, status: DocumentStatus.DRAFT } });
+    if (deleted.count === 0) throw new BadRequestException('Only DRAFT can be deleted');
+    await this.audit.logTenant(user, {
+      action: AuditAction.DELETE,
+      entityType: 'GOODS_ISSUE',
+      entityId: id,
+      oldValues: { giNumber: existing.giNumber, shopId: existing.shopId, status: existing.status },
+    });
     return { ok: true };
   }
 }

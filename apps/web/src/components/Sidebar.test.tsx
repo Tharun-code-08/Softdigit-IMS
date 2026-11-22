@@ -1,92 +1,228 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { MeConfig } from '@/api/me-config';
 import { MODULE_BY_SEGMENT_VALUES } from '@/lib/module-routes';
-import { LAST_APP_KEY } from '@/lib/apps/use-active-app';
 import { useLauncherStore } from '@/lib/apps/launcher-store';
 import { Sidebar } from './Sidebar';
 import { ApplicationLauncher } from './ApplicationLauncher';
 import { ModuleNavigation } from './ModuleNavigation';
+import { ToolsPage } from '@/pages/ToolsPage';
 
-const state = { config: null as MeConfig | null, role: 'OWNER' };
+const state = { config: null as MeConfig | null, role: 'OWNER', permissions: [] as string[] };
 
 function config(usable: string[]): MeConfig {
   // Every module, as a real /me/config sends.
-  const keys = MODULE_BY_SEGMENT_VALUES;
   const modules: MeConfig['modules'] = {};
-  for (const key of keys) modules[key] = { usable: usable.includes(key), blockedBy: usable.includes(key) ? null : 'config', label: key, config: { mandatoryFields: [], hiddenFields: [] } };
+  for (const key of MODULE_BY_SEGMENT_VALUES) modules[key] = { usable: usable.includes(key), blockedBy: usable.includes(key) ? null : 'config', label: key, config: { mandatoryFields: [], hiddenFields: [] } };
   return { version: 1, modules, sidebar: [], preferences: {} };
 }
 
 vi.mock('@/hooks/use-me-config', () => ({ useMeConfig: () => state.config }));
 vi.mock('@/hooks/accounting/use-accounting-status', () => ({ useAccountingStatus: () => ({ data: { books: 'NOT_SET_UP' } }) }));
 vi.mock('@/store/authStore', () => ({
-  useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u', name: 'Owner One', role: state.role, permissions: [] }, clear: vi.fn() }),
+  useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u', name: 'Owner One', role: state.role, permissions: state.permissions }, clear: vi.fn() }),
 }));
 vi.mock('@/lib/route-preload', () => ({ preloadRoute: vi.fn() }));
 vi.mock('@/lib/nav-analytics', () => ({ trackNavOpen: vi.fn() }));
 vi.mock('@/components/ProfileMenuLinks', () => ({ ProfileMenuLinks: () => null }));
 vi.mock('@/components/BrandLogo', () => ({ BrandLogo: () => null }));
+vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
+}
 
 const renderAt = (url: string, ui: React.ReactNode = <Sidebar collapsed={false} onCollapsedChange={vi.fn()} />) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter initialEntries={[url]}>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={[url]}>
+        <Routes><Route path="*" element={<>{ui}<Where /></>} /></Routes>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 
-describe('app shell navigation', () => {
+const mainNav = () => screen.getByRole('navigation', { name: 'Main navigation' });
+const navLabels = () => within(mainNav()).getAllByRole('link').map((b) => b.textContent);
+const activeLabel = () => within(mainNav()).queryAllByRole('link').find((b) => b.getAttribute('aria-current') === 'page')?.textContent ?? null;
+
+describe('simple sidebar', () => {
   beforeEach(() => {
     sessionStorage.clear();
     state.role = 'OWNER';
+    state.permissions = [];
+    state.config = config(MODULE_BY_SEGMENT_VALUES);
+    useLauncherStore.setState({ open: false });
+  });
+
+  it('shows the eight fixed entries in order, then Help and Settings', () => {
+    renderAt('/dashboard');
+    expect(navLabels()).toEqual(['Home', 'Products', 'Stock', 'Buying', 'Selling', 'People', 'Reports', 'More tools']);
+    expect(screen.getByRole('link', { name: 'Help' })).toHaveAttribute('href', '/help');
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
+    expect(screen.getByRole('button', { name: 'Open account menu' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Home', '/dashboard'],
+    ['Products', '/products'],
+    ['Stock', '/warehouse'],
+    ['Buying', '/tools?section=buying'],
+    ['Selling', '/tools?section=selling'],
+    ['People', '/tools?section=people'],
+    ['Reports', '/reports'],
+    ['More tools', '/tools'],
+  ])('%s opens %s directly', (label, path) => {
+    renderAt('/settings');
+    fireEvent.click(within(mainNav()).getByRole('link', { name: label }));
+    expect(screen.getByTestId('where')).toHaveTextContent(path);
+  });
+
+  it.each([
+    ['/dashboard', 'Home'],
+    ['/products', 'Products'],
+    ['/products/new', 'Products'],
+    ['/warehouse', 'Stock'],
+    ['/goods-issues', 'Stock'],
+    ['/goods-issues/new', 'Stock'],
+    ['/stock-transfers', 'Stock'],
+    ['/storage-locations', 'Stock'],
+    ['/barcode-print', 'Stock'],
+    ['/goods-receipts', 'Buying'],
+    ['/goods-receipts/new', 'Buying'],
+    ['/purchase-orders', 'Buying'],
+    ['/supplier-bills', 'Buying'],
+    ['/pos', 'Selling'],
+    ['/invoices', 'Selling'],
+    ['/eway-bills', 'Selling'],
+    ['/customers', 'People'],
+    ['/suppliers', 'People'],
+    ['/reports', 'Reports'],
+    ['/reports/enterprise', 'Reports'],
+    ['/tools', 'More tools'],
+    ['/tools?section=buying', 'Buying'],
+    ['/accounting/journals', 'More tools'],
+  ])('marks the entry for %s as %s', (url, label) => {
+    renderAt(url);
+    expect(activeLabel()).toBe(label);
+  });
+
+  it('marks nothing on Settings and Help, which have their own footer entries', () => {
+    renderAt('/settings');
+    expect(activeLabel()).toBeNull();
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveClass('active');
+  });
+
+  it('leaves out entries the user cannot open', () => {
+    state.role = 'SALES';
+    state.permissions = ['shop:read'];
+    state.config = config(['sales', 'invoices', 'payments', 'customers']);
+    renderAt('/sales');
+    expect(navLabels()).toEqual(['Selling', 'People', 'More tools']);
+  });
+
+  it('shows one labelled icon per entry when collapsed', () => {
+    renderAt('/products', <Sidebar collapsed onCollapsedChange={vi.fn()} />);
+    expect(within(mainNav()).getAllByRole('link').map((b) => b.getAttribute('aria-label'))).toEqual(['Home', 'Products', 'Stock', 'Buying', 'Selling', 'People', 'Reports', 'More tools']);
+  });
+});
+
+describe('section tabs', () => {
+  beforeEach(() => {
+    state.role = 'OWNER';
+    state.permissions = [];
+    state.config = config(MODULE_BY_SEGMENT_VALUES);
+  });
+
+  const tabLinks = (name: string) => within(screen.getByRole('navigation', { name })).getAllByRole('link').map((l) => l.textContent);
+
+  it('shows no tabs on Products: no stock operations inside Products', () => {
+    renderAt('/products', <ModuleNavigation />);
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+  });
+
+  it('shows no tabs on Home', () => {
+    renderAt('/dashboard', <ModuleNavigation />);
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+  });
+
+  it('shows the Stock pages on stock pages, without Products or Receive stock', () => {
+    renderAt('/goods-issues', <ModuleNavigation />);
+    const tabs = tabLinks('Stock navigation');
+    expect(tabs).toEqual(['Stock overview', 'Send stock', 'Move stock', 'Storage areas', 'Print labels', 'Stock counts']);
+    expect(within(screen.getByRole('navigation', { name: 'Stock navigation' })).getByRole('link', { name: 'Send stock' })).toHaveClass('module-active');
+  });
+
+  it('shows the Buying pages on Receive stock, with the group landing first', () => {
+    renderAt('/goods-receipts/new', <ModuleNavigation />);
+    expect(tabLinks('Buying navigation')).toEqual(['Buying', 'Purchase orders', 'Receive stock', 'Return items', 'Ask for prices', 'Supplier agreements', 'Supplier bills', 'Pay suppliers', 'Supplier portal']);
+    const nav = within(screen.getByRole('navigation', { name: 'Buying navigation' }));
+    expect(nav.getByRole('link', { name: 'Receive stock' })).toHaveClass('module-active');
+    expect(nav.getByRole('link', { name: 'Receive stock' })).toHaveAttribute('href', '/goods-receipts');
+  });
+
+  it('shows the Selling pages on a selling page', () => {
+    renderAt('/payments', <ModuleNavigation />);
+    expect(tabLinks('Selling navigation')).toEqual(['Selling', 'Point of sale', 'Sales', 'Quotations', 'Invoices', 'Payments', 'E-Way Bills', 'Returns & refunds', 'Store closing']);
+  });
+
+  it('shows People with Users and roles for org admins', () => {
+    renderAt('/customers', <ModuleNavigation />);
+    expect(tabLinks('People navigation')).toEqual(['People', 'Customers', 'Suppliers', 'Users and roles']);
+  });
+
+  it('keeps app section tabs on Accounting pages outside the groups', () => {
+    renderAt('/accounting/fiscal-years', <ModuleNavigation />);
+    const nav = within(screen.getByRole('navigation', { name: 'Setup navigation' }));
+    expect(nav.getByRole('link', { name: 'Fiscal years' })).toHaveClass('module-active');
+  });
+});
+
+describe('group landing pages', () => {
+  beforeEach(() => {
+    state.role = 'OWNER';
+    state.permissions = [];
+    state.config = config(MODULE_BY_SEGMENT_VALUES);
+  });
+
+  it('lists every Buying task with its direct link', () => {
+    renderAt('/tools?section=buying', <ToolsPage />);
+    expect(screen.getByRole('heading', { name: 'Buying' })).toBeInTheDocument();
+    const link = (name: string) => screen.getByRole('link', { name: new RegExp(`^${name}`) });
+    expect(link('Receive stock')).toHaveAttribute('href', '/goods-receipts');
+    expect(link('Purchase orders')).toHaveAttribute('href', '/purchase-orders');
+    expect(link('Pay suppliers')).toHaveAttribute('href', '/supplier-payments');
+    expect(screen.getByRole('link', { name: 'See all tools' })).toHaveAttribute('href', '/tools');
+  });
+
+  it('opens Send stock and Move stock from the Stock group', () => {
+    renderAt('/tools?section=stock', <ToolsPage />);
+    fireEvent.click(screen.getByRole('link', { name: /^Send stock/ }));
+    expect(screen.getByTestId('where')).toHaveTextContent('/goods-issues');
+  });
+
+  it('filters tasks by the search box', () => {
+    renderAt('/tools?section=selling', <ToolsPage />);
+    fireEvent.change(screen.getByPlaceholderText(/Find a task/), { target: { value: 'e-way' } });
+    expect(screen.getAllByRole('link').filter((l) => l.classList.contains('tool-link')).map((l) => l.querySelector('strong')?.textContent)).toEqual(['E-Way Bills']);
+  });
+});
+
+describe('application launcher', () => {
+  beforeEach(() => {
+    state.role = 'OWNER';
+    state.permissions = [];
     state.config = config(['dashboard', 'products', 'warehouse', 'customers', 'invoices', 'payments', 'supplier-bills', 'eway-bills', 'settings', 'reports', 'sales']);
     useLauncherStore.setState({ open: false });
   });
 
-  it("shows the page's app with its sections, and marks the page", () => {
-    renderAt('/invoices');
-    expect(screen.getByTestId('app-switcher')).toHaveAccessibleName('Accounting: switch app');
-    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-    expect(within(nav).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Overview', 'Receivables', 'Payables']);
-    expect(within(nav).getByRole('link', { name: 'Customer bills' })).toHaveAttribute('aria-current', 'page');
-    // Billing is in Accounting, not Inventory.
-    expect(within(nav).queryByRole('link', { name: 'Products' })).not.toBeInTheDocument();
-  });
-
-  it('keeps a shared page in the app last shown in the tab, else the home app', () => {
-    renderAt('/products').unmount();
-    expect(sessionStorage.getItem(LAST_APP_KEY)).toBe('inventory');
-    sessionStorage.setItem(LAST_APP_KEY, 'accounting');
-    renderAt('/customers').unmount();
-    expect(screen.queryByTestId('app-switcher')).not.toBeInTheDocument();
-    renderAt('/customers');
-    expect(screen.getByTestId('app-switcher')).toHaveAccessibleName('Accounting: switch app');
-  });
-
-  it('shows one icon per section when collapsed', () => {
-    renderAt('/products', <Sidebar collapsed onCollapsedChange={vi.fn()} />);
-    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-    expect(within(nav).getAllByRole('link').map((b) => b.getAttribute('aria-label'))).toEqual(['Overview', 'Catalog', 'Stock', 'Selling', 'Parties', 'Reports']);
-  });
-
-  it('opens the launcher from the switcher, with one tile per app and the current one marked', () => {
-    renderAt(
-      '/eway-bills',
-      <>
-        <Sidebar collapsed={false} onCollapsedChange={vi.fn()} />
-        <ApplicationLauncher />
-      </>,
-    );
-    fireEvent.click(screen.getByTestId('app-switcher'));
+  it('opens from the header with one tile per app and the current one marked', () => {
+    renderAt('/eway-bills', <ApplicationLauncher />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open application launcher' }));
     const tiles = within(screen.getByTestId('app-launcher')).getAllByRole('button');
-    expect(tiles.map((t) => t.textContent)).toEqual([
-      'InventoryProducts, stock, buying and selling',
-      'AccountingBills, payments, banking and the books',
-      'ComplianceGST, TDS, e-invoicing and e-way bills',
-      'AdminOrganisation, users, configuration and data',
-    ]);
+    expect(tiles.map((t) => t.querySelector('strong')?.textContent)).toEqual(['Inventory', 'Accounting', 'Compliance', 'Admin']);
     expect(tiles[2]).toHaveAttribute('aria-current', 'true');
   });
 
@@ -95,12 +231,5 @@ describe('app shell navigation', () => {
     renderAt('/sales', <ApplicationLauncher />);
     fireEvent.click(screen.getByRole('button', { name: 'Open application launcher' }));
     expect(within(screen.getByTestId('app-launcher')).getAllByRole('button').map((t) => t.querySelector('strong')?.textContent)).not.toContain('Admin');
-  });
-
-  it("shows the current section's pages as tabs", () => {
-    renderAt('/payments', <ModuleNavigation />);
-    const tabs = screen.getByRole('navigation', { name: 'Receivables navigation' });
-    expect(within(tabs).getAllByRole('link').map((l) => l.textContent)).toEqual(['Customer bills', 'Credit notes', 'Customer payments', 'Customers', 'Account statements']);
-    expect(within(tabs).getByRole('link', { name: 'Customer payments' })).toHaveClass('module-active');
   });
 });

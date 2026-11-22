@@ -10,7 +10,7 @@ import { ReportsService } from './reports.service';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { EnterpriseReportingService } from './enterprise-reporting.service';
 import { GstSummaryService } from './gst-summary.service';
-import { toCsv, toExcel, toPdf } from './report-export';
+import { normalizeExportPayload, toCsv, toExcel, toPdf } from './report-export';
 
 @ApiTags('reports')
 @ApiBearerAuth()
@@ -46,7 +46,8 @@ export class ReportsController {
     });
   }
 
-  @RequirePermission('report:view')
+  /** Downloading a report is its own permission (report:export), on top of viewing it. */
+  @RequirePermission('report:view', 'report:export')
   @Get('enterprise/export')
   async enterpriseExport(
     @CurrentUser() user: RequestUser,
@@ -59,11 +60,14 @@ export class ReportsController {
     @Res() response?: Response,
   ) {
     const requested = format === 'excel' || format === 'pdf' || format === 'csv' ? format : 'csv';
-    const result = await this.enterprise.run(user, { type, shop_id: shopId, shop_ids: shopIds, date_from: dateFrom, date_to: dateTo });
+    // Every page of the report, not just the first 50 rows the page shows.
+    const result = await this.enterprise.runForExport(user, { type, shop_id: shopId, shop_ids: shopIds, date_from: dateFrom, date_to: dateTo });
     if (!result) throw new BadRequestException(`Unsupported enterprise report: ${type}`);
     if (!response) throw new Error('Response handle unavailable');
-    const data = (result.data ?? {}) as Record<string, unknown>;
+    const data = normalizeExportPayload(result.data);
     const stamp = new Date().toISOString().slice(0, 10);
+    // Tells the client the file stopped at the export row cap.
+    if (result.truncated) response.setHeader('X-Export-Truncated', 'true');
     if (requested === 'excel') {
       response.setHeader('Content-Type', 'application/vnd.ms-excel; charset=utf-8');
       response.setHeader('Content-Disposition', `attachment; filename="${type}-${stamp}.xls"`);

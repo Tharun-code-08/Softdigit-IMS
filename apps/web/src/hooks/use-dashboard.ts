@@ -5,6 +5,9 @@ import { apiData } from '@/lib/api-data';
 
 export type { DashboardViewData } from '@/lib/dashboard-demo-data';
 
+/** The sales/purchases period sent to the API, as the user's local calendar dates. */
+export type DashboardPeriod = { dateFrom: string; dateTo: string };
+
 export const dashboardKeys = {
   all: ['dashboard'] as const,
   summary: () => [...dashboardKeys.all, 'summary'] as const,
@@ -32,7 +35,22 @@ function normalizeKpiContext(raw: unknown): DashboardViewData['kpiContext'] {
   };
 }
 
-function normalizeSummary(raw: unknown): DashboardViewData | null {
+function normalizePeriod(raw: unknown): DashboardViewData['period'] {
+  const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    from: typeof o.from === 'string' ? o.from : '',
+    to: typeof o.to === 'string' ? o.to : '',
+    salesTotal: toNumber(o.salesTotal),
+    salesCount: toNumber(o.salesCount),
+    salesReturns: toNumber(o.salesReturns),
+    purchasesTotal: toNumber(o.purchasesTotal),
+    purchasesCount: toNumber(o.purchasesCount),
+  };
+}
+
+const list = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
+
+export function normalizeSummary(raw: unknown): DashboardViewData | null {
   if (!raw || typeof raw !== 'object') return null;
   const o = raw as Record<string, unknown>;
   const totalProducts = toNumber(o.totalProducts, NaN);
@@ -43,42 +61,56 @@ function normalizeSummary(raw: unknown): DashboardViewData | null {
     lowStockCount: toNumber(o.lowStockCount),
     lowStockCriticalCount: toNumber(o.lowStockCriticalCount),
     lowStockWarningCount: toNumber(o.lowStockWarningCount),
+    outOfStockCount: toNumber(o.outOfStockCount),
+    baseCurrency: typeof o.baseCurrency === 'string' && /^[A-Z]{3}$/.test(o.baseCurrency) ? o.baseCurrency : EMPTY_DASHBOARD.baseCurrency,
+    period: normalizePeriod(o.period),
     recentTransactions: toNumber(o.recentTransactions),
-    monthlyMovement: Array.isArray(o.monthlyMovement) ? (o.monthlyMovement as DashboardViewData['monthlyMovement']) : [],
-    categoryBreakdown: Array.isArray(o.categoryBreakdown)
-      ? (o.categoryBreakdown as DashboardViewData['categoryBreakdown'])
-      : [],
-    recentGoodsReceipts: Array.isArray(o.recentGoodsReceipts)
-      ? (o.recentGoodsReceipts as DashboardViewData['recentGoodsReceipts'])
-      : [],
-    recentGoodsIssues: Array.isArray(o.recentGoodsIssues)
-      ? (o.recentGoodsIssues as DashboardViewData['recentGoodsIssues'])
-      : [],
-    lowStockProducts: Array.isArray(o.lowStockProducts)
-      ? (o.lowStockProducts as DashboardViewData['lowStockProducts'])
-      : [],
-    topProducts: Array.isArray(o.topProducts)
-      ? (o.topProducts as DashboardViewData['topProducts']).map((p) => ({
-          ...p,
-          unitCost: toNumber(
-            (p as { unitCost?: unknown; sellingPrice?: unknown }).unitCost ??
-              (p as { sellingPrice?: unknown }).sellingPrice,
-          ),
-        }))
-      : [],
+    recentStockMovements: list<DashboardViewData['recentStockMovements'][number]>(o.recentStockMovements).map((row) => ({
+      ...row,
+      inQty: toNumber(row.inQty),
+      outQty: toNumber(row.outQty),
+    })),
+    recentSales: list<DashboardViewData['recentSales'][number]>(o.recentSales).map((row) => ({
+      ...row,
+      totalValue: toNumber(row.totalValue),
+    })),
+    monthlyMovement: list(o.monthlyMovement),
+    categoryBreakdown: list(o.categoryBreakdown),
+    recentGoodsReceipts: list(o.recentGoodsReceipts),
+    recentGoodsIssues: list(o.recentGoodsIssues),
+    lowStockProducts: list(o.lowStockProducts),
+    topProducts: list<DashboardViewData['topProducts'][number]>(o.topProducts).map((p) => ({
+      ...p,
+      unitCost: toNumber(
+        (p as { unitCost?: unknown; sellingPrice?: unknown }).unitCost ??
+          (p as { sellingPrice?: unknown }).sellingPrice,
+      ),
+    })),
     kpiContext: normalizeKpiContext(o.kpiContext),
   };
 }
 
-export function useDashboard(shopId?: string) {
+/**
+ * Dashboard summary for a plant (or every plant the user may see) and a
+ * sales/purchases period. A response that is not a dashboard summary is an
+ * error, never a page of zeros: the page then shows its error state with Retry.
+ */
+export function useDashboard(shopId?: string, period?: DashboardPeriod) {
   return useQuery({
-    queryKey: [...dashboardKeys.summary(), shopId ?? 'default'],
+    queryKey: [...dashboardKeys.summary(), shopId ?? 'default', period?.dateFrom ?? '', period?.dateTo ?? ''],
     queryFn: async () => {
+      const params: Record<string, string> = {};
+      if (shopId) params.shop_id = shopId;
+      if (period) {
+        params.date_from = period.dateFrom;
+        params.date_to = period.dateTo;
+      }
       const res = await api.get('/dashboard/summary', {
-        params: shopId ? { shop_id: shopId } : undefined,
+        params: Object.keys(params).length ? params : undefined,
       });
-      const payload = apiData(res);
-      return normalizeSummary(payload) ?? EMPTY_DASHBOARD;
+      const summary = normalizeSummary(apiData(res));
+      if (!summary) throw new Error('The dashboard response was not recognised.');
+      return summary;
     },
     staleTime: 15_000,
     gcTime: 10 * 60_000,

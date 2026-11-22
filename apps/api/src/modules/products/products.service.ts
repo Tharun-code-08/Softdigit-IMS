@@ -13,7 +13,7 @@ import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { itemTaxFor, loadHsnRates, type HsnRates } from '../accounting/tax/item-tax';
 import { DocumentNumberService } from '../stock/document-number.service';
-import type { ProductStockStatus } from './dto/list-products.dto';
+import type { ProductSortField, ProductStockStatus, SortDirection } from './dto/list-products.dto';
 import { DocumentSeriesService } from '../document-series/document-series.service';
 import { SubscriptionService } from '../billing/subscription.service';
 import { AuditService } from '../audit/audit.service';
@@ -31,6 +31,7 @@ import {
 } from '../../common/state-machines/product-audit';
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
+import { expiryDay, normalizeUom } from './product-normalize';
 
 const PRODUCT_INCLUDE = {
   plants: {
@@ -111,18 +112,44 @@ export class ProductsService {
     }
   }
 
+  /**
+   * The stored expiry day (YYYY-MM-DD) for a plant's expiry, accepting both a
+   * plain date and a full ISO timestamp; null when none is given.
+   */
+  private plantExpiryDay(plant: Pick<ProductPlantDto, 'expiryDate'>): string | null {
+    const raw = typeof plant.expiryDate === 'string' ? plant.expiryDate.trim() : '';
+    if (!raw) return null;
+    const day = expiryDay(raw);
+    if (!day) throw new BadRequestException(`Invalid expiry date: ${raw} (use YYYY-MM-DD)`);
+    return day;
+  }
+
   private plantBatchExpiryFields(plant: Pick<ProductPlantDto, 'batchNumber' | 'expiryDate'>) {
     const batchNumber = plant.batchNumber?.trim() || null;
-    const expiryRaw = plant.expiryDate?.trim();
+    const day = this.plantExpiryDay(plant);
     return {
       batchNumber,
-      expiryDate: expiryRaw ? new Date(`${expiryRaw}T00:00:00.000Z`) : null,
+      expiryDate: day ? new Date(`${day}T00:00:00.000Z`) : null,
     };
+  }
+
+  /**
+   * Opening stock posted for a new assignment must carry its batch and expiry.
+   * Checked here as well as on the DTO because only the service knows which
+   * assignments are new: the DTO skips the rule for rows sent with an `id`.
+   */
+  private assertOpeningBatch(plant: ProductPlantDto) {
+    if (Number(plant.openingStock ?? 0) <= 0) return;
+    if (!plant.batchNumber?.trim() || !this.plantExpiryDay(plant)) {
+      throw new BadRequestException(
+        'Batch number and expiry date are required when opening stock is greater than 0',
+      );
+    }
   }
 
   private openingStockRemarks(plant: Pick<ProductPlantDto, 'batchNumber' | 'expiryDate'>): string {
     const batchNumber = plant.batchNumber?.trim();
-    const expiryDate = plant.expiryDate?.trim();
+    const expiryDate = this.plantExpiryDay(plant);
     const parts = ['Opening stock'];
     if (batchNumber) parts.push(`batch:${batchNumber}`);
     if (expiryDate) parts.push(`expiry:${expiryDate}`);
@@ -360,6 +387,8 @@ export class ProductsService {
       company_catalog?: boolean;
       cf?: string;
       stock_status?: ProductStockStatus;
+      sort_by?: ProductSortField;
+      sort_dir?: SortDirection;
     },
   ) {
     const limit = query.limit ? Math.min(500, Math.max(1, query.limit)) : clampTake(query.limit);
@@ -406,12 +435,16 @@ export class ProductsService {
     }
 
     const filtered = withCustomFieldFilter(where, query.cf) as Prisma.ProductWhereInput;
+    // The id tie-break keeps pages stable when many rows share the sorted value.
+    const orderBy: Prisma.ProductOrderByWithRelationInput[] = query.sort_by
+      ? [{ [query.sort_by]: query.sort_dir ?? 'asc' }, { id: 'asc' }]
+      : [{ createdAt: 'desc' }, { id: 'asc' }];
     const [products, total] = await this.prisma.$transaction([
       this.prisma.product.findMany({
         where: filtered,
         skip,
         take: limit,
-        orderBy: { createdAt: 'desc' },
+        orderBy,
         include: PRODUCT_INCLUDE,
       }),
       this.prisma.product.count({ where: filtered }),
@@ -461,6 +494,8 @@ export class ProductsService {
       // future; today we silently accept.
     }
     await this.validateAssignments(user, dto.plants);
+    // Every assignment is new on create, whatever `id` a client sends.
+    dto.plants.forEach((plant) => this.assertOpeningBatch(plant));
     const companyId = requireCompanyId(user);
 
     return this.prisma.$transaction(async (tx) => {
@@ -678,10 +713,34 @@ export class ProductsService {
     }
     if (dto.plants) {
       await this.validateAssignments(user, dto.plants);
+      const existingByShop = new Map(existing.plants.map((plant) => [plant.shopId, plant]));
+      for (const incoming of dto.plants) {
+        const prior = existingByShop.get(incoming.shopId);
+        // An `id` names the assignment being edited; it must be this product's
+        // assignment for the same plant. Otherwise the row would be treated as a
+        // new assignment and post its opening stock a second time.
+        if (incoming.id && prior?.id !== incoming.id) {
+          throw new BadRequestException(
+            'Plant assignment does not match this product and plant. Reload the product and try again.',
+          );
+        }
+        // Only new assignments post opening stock, so only they need batch and
+        // expiry; existing ones (including older ones saved without either) stay editable.
+        if (!prior) this.assertOpeningBatch(incoming);
+      }
     }
 
     return this.prisma.$transaction(async (tx) => {
       const changedFields: ProductChangedFields = {};
+
+      // Optional text fields: absent keeps the stored value; null or blank
+      // clears it (the edit form sends null for a field the user emptied).
+      const optionalText = (value: string | null | undefined) =>
+        value === undefined ? undefined : value?.trim() ? value : null;
+      const hsnCode = optionalText(dto.hsnCode);
+      const materialGroup = optionalText(dto.materialGroup);
+      const drawingReference = optionalText(dto.drawingReference);
+      const brand = optionalText(dto.brand);
 
       // Track changes for audit
       if (dto.productCode !== undefined && dto.productCode !== existing.productCode) {
@@ -690,26 +749,27 @@ export class ProductsService {
       if (dto.description !== undefined && dto.description !== existing.description) {
         changedFields.description = { old: existing.description, new: dto.description };
       }
-      if (dto.uom !== undefined && dto.uom !== existing.uom) {
+      // Case-only differences (legacy PCS -> pcs) are canonicalisation, not an edit.
+      if (dto.uom !== undefined && dto.uom !== normalizeUom(existing.uom)) {
         changedFields.uom = { old: existing.uom, new: dto.uom };
       }
       if (dto.category !== undefined && dto.category !== existing.category) {
         changedFields.category = { old: existing.category, new: dto.category ?? null };
       }
-      if (dto.hsnCode !== undefined && dto.hsnCode !== existing.hsnCode) {
-        changedFields.hsnCode = { old: existing.hsnCode, new: dto.hsnCode ?? null };
+      if (hsnCode !== undefined && hsnCode !== existing.hsnCode) {
+        changedFields.hsnCode = { old: existing.hsnCode, new: hsnCode };
       }
-      if (dto.materialGroup !== undefined && dto.materialGroup !== existing.materialGroup) {
-        changedFields.materialGroup = { old: existing.materialGroup, new: dto.materialGroup ?? null };
+      if (materialGroup !== undefined && materialGroup !== existing.materialGroup) {
+        changedFields.materialGroup = { old: existing.materialGroup, new: materialGroup };
       }
-      if (dto.drawingReference !== undefined && dto.drawingReference !== existing.drawingReference) {
+      if (drawingReference !== undefined && drawingReference !== existing.drawingReference) {
         changedFields.drawingReference = {
           old: existing.drawingReference,
-          new: dto.drawingReference ?? null,
+          new: drawingReference,
         };
       }
-      if (dto.brand !== undefined && dto.brand !== existing.brand) {
-        changedFields.brand = { old: existing.brand, new: dto.brand ?? null };
+      if (brand !== undefined && brand !== existing.brand) {
+        changedFields.brand = { old: existing.brand, new: brand };
       }
       if (dto.taxPreference !== undefined && dto.taxPreference !== existing.taxPreference) {
         changedFields.taxPreference = { old: existing.taxPreference, new: dto.taxPreference };
@@ -747,10 +807,10 @@ export class ProductsService {
           description: dto.description,
           uom: dto.uom,
           category: dto.category,
-          hsnCode: dto.hsnCode === undefined ? undefined : dto.hsnCode ?? null,
-          materialGroup: dto.materialGroup ?? undefined,
-          drawingReference: dto.drawingReference ?? undefined,
-          brand: dto.brand === undefined ? undefined : dto.brand ?? null,
+          hsnCode,
+          materialGroup,
+          drawingReference,
+          brand,
           taxPreference: dto.taxPreference ?? undefined,
           gstRate: dto.gstRate !== undefined ? new Prisma.Decimal(dto.gstRate) : undefined,
           purchasePrice:

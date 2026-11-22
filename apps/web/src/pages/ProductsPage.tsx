@@ -2,7 +2,6 @@ import { useState, useEffect, useRef, useMemo, useCallback, type ChangeEvent } f
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm, Controller, useFieldArray, useWatch, type Control } from 'react-hook-form';
 import { formResolver } from '@/lib/form-resolver';
-import { z } from 'zod';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import {
@@ -20,10 +19,21 @@ import {
   CheckCircle2,
   Shapes,
   ShoppingCart,
+  ChevronUp,
+  ChevronDown,
 } from '@/components/ui/icons';
 
 import { cn } from '@/lib/cn';
 import { ProductImageUpload } from '@/components/products/ProductImageUpload';
+import {
+  emptyPlant,
+  formShapeToProductFormValues,
+  productFormDefaults,
+  productSchema,
+  productToFormValues,
+  type ProductFormShape,
+} from '@/components/products/product-form';
+import { normalizeUom, uomOptionsFor } from '@/components/products/uom';
 import { downloadProductImportTemplate } from '@/lib/product-import-template';
 import {
   buildProductCategoryEntry,
@@ -45,6 +55,7 @@ import {
   type CreateProductPayload,
   type Product,
   type ProductFilters,
+  type ProductSortField,
   TAX_PREFERENCE_OPTIONS,
   formatTaxPreference,
   fetchAllProducts,
@@ -64,7 +75,7 @@ const PRODUCT_FIELD_LABELS: Record<string, string> = {
   drawingReference: 'Drawing Reference',
   brand: 'Brand',
 };
-import { mapProductFormToPayload, type ProductFormValues } from '@/lib/payload-mappers';
+import { mapProductFormToPayload } from '@/lib/payload-mappers';
 import { isAdminUser, isShopOnlyUser, productListShopId } from '@/lib/shop-scope';
 
 import { Button } from '@/components/ui/button';
@@ -130,12 +141,14 @@ function PlantNumericInput({
   min = 0,
   id,
   invalid,
+  disabled,
 }: {
   value: number;
   onChange: (next: number) => void;
   min?: number;
   id?: string;
   invalid?: boolean;
+  disabled?: boolean;
 }) {
   const [text, setText] = useState(String(value ?? 0));
 
@@ -150,6 +163,7 @@ function PlantNumericInput({
       min={min}
       inputMode="decimal"
       aria-invalid={invalid || undefined}
+      disabled={disabled}
       value={text}
       onChange={(e) => {
         const next = e.target.value;
@@ -196,35 +210,35 @@ const PRODUCT_IMPORT_FIELD_ALIASES = {
   isActive: ['Active Status', 'Status', 'Is Active', 'Active'],
 } as const;
 
-const UOM_OPTIONS = [
-  { value: 'dz', label: 'Dozen (dz)' },
-  { value: 'drm', label: 'Drum (drm)' },
-  { value: 'ea', label: 'Each (ea)' },
-  { value: 'grs', label: 'Gross (grs)' },
-  { value: 'pk', label: 'Pack (pk)' },
-  { value: 'pr', label: 'Pair (pr)' },
-  { value: 'plt', label: 'Pallet (plt)' },
-  { value: 'pcs', label: 'Piece (pcs)' },
-  { value: 'roll', label: 'Roll (roll)' },
-  { value: 'set', label: 'Set (set)' },
-  { value: 'sht', label: 'Sheet (sht)' },
-  { value: 'unit', label: 'Unit (unit)' },
-  { value: 'day', label: 'Day (day)' },
-  { value: 'hr', label: 'Hour (hr)' },
-  { value: 'mon', label: 'Month (mon)' },
-  { value: 'bbl', label: 'Barrel (bbl)' },
-  { value: 'm3', label: 'Cubic Meter (m3)' },
-  { value: 'floz', label: 'Fluid Ounce (fl oz)' },
-  { value: 'gal', label: 'Gallon (gal)' },
-  { value: 'l', label: 'Liter (L)' },
-  { value: 'ml', label: 'Milliliter (ml)' },
-  { value: 'g', label: 'Gram (g)' },
-  { value: 'kg', label: 'Kilogram (kg)' },
-  { value: 'mt', label: 'Metric Ton (MT)' },
-  { value: 'mg', label: 'Milligram (mg)' },
-  { value: 'oz', label: 'Ounce (oz)' },
-] as const;
 const PAGE_SIZE = 25;
+/** Table columns that can be sorted, and the list API field each sorts by. */
+const SORTABLE_COLUMNS: Partial<Record<string, ProductSortField>> = {
+  productCode: 'productCode',
+  description: 'description',
+  category: 'category',
+  uom: 'uom',
+  sellingPrice: 'sellingPrice',
+  purchasePrice: 'purchasePrice',
+  status: 'isActive',
+};
+
+/** Same order as the API's sort_by, for rows already in memory (the low-stock view). */
+function sortProductsInMemory(
+  rows: Product[],
+  sort: { by: ProductSortField; dir: 'asc' | 'desc' } | null,
+): Product[] {
+  if (!sort) return rows;
+  const direction = sort.dir === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const left = a[sort.by];
+    const right = b[sort.by];
+    if (typeof left === 'number' && typeof right === 'number') return (left - right) * direction;
+    if (typeof left === 'boolean' && typeof right === 'boolean') {
+      return (Number(left) - Number(right)) * direction;
+    }
+    return String(left ?? '').localeCompare(String(right ?? '')) * direction;
+  });
+}
 const CREATE_CATEGORY_OPTION = '__create_category__';
 /** API rejects limit > 100 (ListProductsDto @Max(100)). */
 // KPIs, the low-stock view and SKU numbering read one page at the API maximum.
@@ -357,104 +371,8 @@ function ProductStatusPill({ active }: { active: boolean }) {
   );
 }
 
-const productPlantSchema = z
-  .object({
-    shopId: z.string().min(1, 'Plant is required'),
-    storageLocationId: z.string().optional(),
-    openingStock: z.coerce.number().min(0, 'Must be 0 or more'),
-    batchNumber: z.string().optional(),
-    expiryDate: z.string().optional(),
-    minStockLevel: z.coerce.number().min(0, 'Must be 0 or more'),
-    maxStockLevel: z
-      .union([z.coerce.number().min(0), z.literal(''), z.null(), z.undefined()])
-      .transform((v) => (v === '' || v === undefined || v === null ? null : Number(v)))
-      .nullable()
-      .optional(),
-    reorderQty: z
-      .union([z.coerce.number().min(0), z.literal(''), z.null(), z.undefined()])
-      .transform((v) => (v === '' || v === undefined || v === null ? null : Number(v)))
-      .nullable()
-      .optional(),
-    isActive: z.boolean().optional().default(true),
-  })
-  .refine(
-    (plant) =>
-      plant.maxStockLevel == null || plant.maxStockLevel >= plant.minStockLevel,
-    { message: 'Max ≥ Min', path: ['maxStockLevel'] },
-  )
-  .refine(
-    (plant) =>
-      Number(plant.openingStock) <= 0 ||
-      (plant.batchNumber?.trim() && plant.expiryDate?.trim()),
-    { message: 'Batch and expiry are required when stock > 0', path: ['batchNumber'] },
-  )
-  .refine(
-    (plant) =>
-      Number(plant.openingStock) <= 0 ||
-      !plant.expiryDate?.trim() ||
-      /^\d{4}-\d{2}-\d{2}$/.test(plant.expiryDate.trim()),
-    { message: 'Use YYYY-MM-DD format', path: ['expiryDate'] },
-  );
-
-const productSpecSchema = z.object({
-  label: z.string(),
-  value: z.string(),
-});
-
-const productSchema = z.object({
-  productCode: z.string().min(1, 'Product code is required'),
-  description: z.string().min(2, 'Description must be at least 2 characters'),
-  category: z.string().min(1, 'Category is required'),
-  hsnCode: z
-    .string()
-    .optional()
-    .refine((v) => !v?.trim() || /^\d{4}(\d{2}){0,2}$/.test(v.trim()), {
-      message: 'HSN code must be 4, 6, or 8 digits',
-    }),
-  materialGroup: z.string().optional(),
-  drawingReference: z.string().optional(),
-  brand: z.string().optional(),
-  taxPreference: z.enum(['TAXABLE', 'NON_TAXABLE']),
-  gstRate: z.coerce.number().min(0, 'Must be 0 or more').max(28, 'Max 28%'),
-  purchasePrice: z.coerce.number().min(0, 'Must be 0 or more'),
-  sellingPrice: z.coerce.number().min(0, 'Must be 0 or more'),
-  uom: z.string().min(1, 'Unit of measure is required'),
-  isActive: z.boolean(),
-  plants: z.array(productPlantSchema).min(1, 'At least one plant assignment is required'),
-  specifications: z.array(productSpecSchema),
-});
-
-type FormShape = z.infer<typeof productSchema>;
-
-const emptyPlant: FormShape['plants'][number] = {
-  shopId: '',
-  storageLocationId: '',
-  openingStock: 0,
-  batchNumber: '',
-  expiryDate: '',
-  minStockLevel: 0,
-  maxStockLevel: null,
-  reorderQty: null,
-  isActive: true,
-};
-
-const defaultValues: FormShape = {
-  productCode: '',
-  description: '',
-  category: '',
-  hsnCode: '',
-  materialGroup: '',
-  drawingReference: '',
-  brand: '',
-  taxPreference: 'TAXABLE',
-  gstRate: 18,
-  purchasePrice: 0,
-  sellingPrice: 0,
-  uom: 'pcs',
-  isActive: true,
-  plants: [emptyPlant],
-  specifications: [],
-};
+type FormShape = ProductFormShape;
+const defaultValues = productFormDefaults;
 
 /**
  * One row of the Plant & Storage Location Assignment table. Lifted into its
@@ -467,6 +385,10 @@ const defaultValues: FormShape = {
  *   - Trash button   -> remove the assignment from the form. On submit the
  *     API hard-deletes the row when no history exists, otherwise gracefully
  *     falls back to soft-deactivate.
+ *
+ * A saved assignment (it has an `id`) keeps its plant and opening stock: the
+ * opening stock was posted to the ledger when the plant was added, and later
+ * stock changes go through stock adjustments, not the product master.
  */
 type PlantAssignmentRowProps = {
   control: Control<FormShape>;
@@ -489,10 +411,14 @@ function PlantAssignmentRow({
 }: PlantAssignmentRowProps) {
   const watchedShopId = useWatch({ control, name: `plants.${index}.shopId` });
   const watchedActive = useWatch({ control, name: `plants.${index}.isActive` }) ?? true;
+  const watchedLocationId = useWatch({ control, name: `plants.${index}.storageLocationId` });
+  const isSaved = Boolean(useWatch({ control, name: `plants.${index}.id` }));
   const { data: locations = [], isLoading: isLoadingLocations } = useStorageLocations(
     watchedShopId || undefined,
   );
-  const activeLocations = locations.filter((l) => l.isActive);
+  // The assigned location stays listed even if it was deactivated since, so
+  // the select still shows it and a save keeps it.
+  const activeLocations = locations.filter((l) => l.isActive || l.id === watchedLocationId);
 
   const availableShops = shopOptions.filter(
     (s) => s.id === watchedShopId || !takenShopIds.has(s.id),
@@ -556,8 +482,8 @@ function PlantAssignmentRow({
             control={control}
             name={`plants.${index}.shopId`}
             render={({ field }) => (
-              <Select value={field.value || ''} onValueChange={field.onChange}>
-                <SelectTrigger id={`plant-${index}-shop`}>
+              <Select value={field.value || ''} onValueChange={field.onChange} disabled={isSaved}>
+                <SelectTrigger id={`plant-${index}-shop`} aria-label={`Plant ${index + 1}`}>
                   <SelectValue placeholder="Select plant" />
                 </SelectTrigger>
                 <SelectContent>
@@ -612,21 +538,25 @@ function PlantAssignmentRow({
         </div>
 
         <div className="space-y-1">
-          <Label htmlFor={`plant-${index}-stock`} className="text-xs">Stock</Label>
+          <Label htmlFor={`plant-${index}-opening`} className="text-xs">Opening Stock</Label>
           <Controller
             control={control}
             name={`plants.${index}.openingStock`}
             render={({ field }) => (
               <PlantNumericInput
-                id={`plant-${index}-stock`}
+                id={`plant-${index}-opening`}
                 invalid={!!errors?.openingStock?.message}
                 value={field.value ?? 0}
                 onChange={field.onChange}
+                disabled={isSaved}
               />
             )}
           />
           {errors?.openingStock?.message && (
             <p className="text-xs text-destructive">{errors.openingStock.message}</p>
+          )}
+          {isSaved && (
+            <p className="text-[11px] text-muted-foreground">Posted when the plant was added</p>
           )}
         </div>
 
@@ -641,7 +571,8 @@ function PlantAssignmentRow({
                 aria-invalid={!!errors?.batchNumber?.message || undefined}
                 value={field.value ?? ''}
                 onChange={field.onChange}
-                placeholder="Required if stock > 0"
+                placeholder={isSaved ? 'Optional' : 'Required if stock > 0'}
+                aria-invalid={!!errors?.batchNumber?.message}
               />
             )}
           />
@@ -662,6 +593,7 @@ function PlantAssignmentRow({
                 aria-invalid={!!errors?.expiryDate?.message || undefined}
                 value={field.value ?? ''}
                 onChange={field.onChange}
+                aria-invalid={!!errors?.expiryDate?.message}
               />
             )}
           />
@@ -710,6 +642,26 @@ function PlantAssignmentRow({
             <p className="text-xs text-destructive">{errors.maxStockLevel.message}</p>
           )}
         </div>
+
+        <div className="space-y-1">
+          <Label htmlFor={`plant-${index}-reorder`} className="text-xs">Reorder Qty</Label>
+          <Controller
+            control={control}
+            name={`plants.${index}.reorderQty`}
+            render={({ field }) => (
+              <Input
+                id={`plant-${index}-reorder`}
+                type="number"
+                min="0"
+                value={field.value ?? ''}
+                onChange={(e) => field.onChange(e.target.value === '' ? null : Number(e.target.value))}
+              />
+            )}
+          />
+          {errors?.reorderQty?.message && (
+            <p className="text-xs text-destructive">{errors.reorderQty.message}</p>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -735,6 +687,14 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
   const debouncedSearch = useDebouncedValue(search, 300);
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [sort, setSort] = useState<{ by: ProductSortField; dir: 'asc' | 'desc' } | null>(null);
+  // Click cycles a column: ascending, descending, then back to newest first.
+  const toggleSort = (by: ProductSortField) => {
+    setSort((current) =>
+      current?.by !== by ? { by, dir: 'asc' } : current.dir === 'asc' ? { by, dir: 'desc' } : null,
+    );
+    setPage(1);
+  };
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [viewingProduct, setViewingProduct] = useState<Product | null>(null);
@@ -772,6 +732,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     category: categoryFilter !== 'all' ? categoryFilter : undefined,
     isActive: statusFilter === 'all' ? undefined : statusFilter === 'active',
     shopId: listShopId,
+    sortBy: sort?.by,
+    sortDir: sort?.dir,
   };
 
   const { data, isLoading, isError } = useProducts(filters);
@@ -796,6 +758,16 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
   const meta = data?.meta ?? { total: 0, page: 1, limit: PAGE_SIZE, totalPages: 1 };
   const catalogTotal = meta.total;
 
+  // Keep an open detail sheet in step with the refetched list (after an edit
+  // or a status change), instead of showing the row as it was when opened.
+  useEffect(() => {
+    setViewingProduct((current) => {
+      if (!current) return current;
+      const fresh = items.find((product) => product.id === current.id);
+      return fresh && fresh.updatedAt !== current.updatedAt ? fresh : current;
+    });
+  }, [items]);
+
   const lowStockRows = useMemo(() => {
     const rows = statsQuery.data?.items ?? items;
     return rows.filter((product) => {
@@ -806,7 +778,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     });
   }, [statsQuery.data?.items, items, listShopId]);
 
-  const tableItems = lowStockFilter ? lowStockRows : items;
+  const tableItems = lowStockFilter ? sortProductsInMemory(lowStockRows, sort) : items;
 
   const stats = useMemo(() => {
     const statsRows = statsQuery.data?.items ?? [];
@@ -1102,47 +1074,21 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
   const openEdit = (product: Product) => {
     setEditingProduct(product);
     customFieldForm.reset(product);
-    form.reset({
-      productCode: product.productCode,
-      description: product.description,
-      category: product.category,
-      hsnCode: product.hsnCode ?? '',
-      materialGroup: product.materialGroup ?? '',
-      drawingReference: product.drawingReference ?? '',
-      brand: product.brand ?? '',
-      taxPreference: product.taxPreference ?? 'TAXABLE',
-      gstRate: product.gstRate ?? 0,
-      purchasePrice: product.purchasePrice,
-      sellingPrice: product.sellingPrice,
-      uom: product.uom,
-      isActive: product.isActive,
-      plants:
-        product.plants.length > 0
-          ? product.plants.map((plant) => ({
-              shopId: plant.shopId,
-              storageLocationId: plant.storageLocationId ?? '',
-              openingStock: plant.openingStock,
-              batchNumber: plant.batchNumber ?? '',
-              expiryDate: plant.expiryDate ?? '',
-              minStockLevel: plant.minStockLevel,
-              maxStockLevel: plant.maxStockLevel ?? null,
-              reorderQty: plant.reorderQty ?? null,
-              isActive: plant.isActive,
-            }))
-          : [emptyPlant],
-      specifications: product.specifications.map((spec) => ({
-        label: spec.label,
-        value: spec.value,
-      })),
-    });
+    form.reset(productToFormValues(product));
     const matchedPrefix = categoryConfig.find((c) => product.productCode.startsWith(c.skuPrefix))?.skuPrefix ?? '';
     const suffix = matchedPrefix ? product.productCode.slice(matchedPrefix.length) : '';
     setSkuNumber(/^\d+$/.test(suffix) ? suffix : '');
     setSheetOpen(true);
   };
 
+  // Synchronous guard against a second submit (double click, Enter + click)
+  // before React re-renders the disabled button.
+  const submitLockRef = useRef(false);
+
   const onSubmit = async (rawValues: FormShape) => {
+    if (submitLockRef.current) return;
     if (!customFieldForm.validate()) return;
+    submitLockRef.current = true;
     try {
       const enteredSkuNumber = skuNumber.trim();
       const finalProductCode = editingProduct
@@ -1159,35 +1105,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         toast.error(missing);
         return;
       }
-      const values: ProductFormValues = {
-        productCode: finalProductCode,
-        description: rawValues.description,
-        category: rawValues.category,
-        hsnCode: productFields.isHidden('hsnCode') ? undefined : rawValues.hsnCode,
-        materialGroup: productFields.isHidden('materialGroup') ? undefined : rawValues.materialGroup,
-        drawingReference: productFields.isHidden('drawingReference') ? undefined : rawValues.drawingReference,
-        brand: productFields.isHidden('brand') ? undefined : rawValues.brand,
-        taxPreference: rawValues.taxPreference,
-        gstRate: rawValues.gstRate,
-        purchasePrice: rawValues.purchasePrice,
-        sellingPrice: rawValues.sellingPrice,
-        uom: rawValues.uom,
-        isActive: rawValues.isActive,
-        plants: rawValues.plants.map((p) => ({
-          shopId: p.shopId,
-          storageLocationId: p.storageLocationId,
-          openingStock: p.openingStock,
-          batchNumber: p.batchNumber,
-          expiryDate: p.expiryDate,
-          minStockLevel: p.minStockLevel,
-          maxStockLevel: p.maxStockLevel ?? null,
-          reorderQty: p.reorderQty ?? null,
-          isActive: p.isActive,
-        })),
-        specifications: rawValues.specifications.filter(
-          (spec) => spec.label.trim() && spec.value.trim(),
-        ),
-      };
+      const values = formShapeToProductFormValues(rawValues, finalProductCode, productFields.isHidden);
 
       if (editingProduct) {
         const payload = mapProductFormToPayload({
@@ -1241,24 +1159,34 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
       setEditingProduct(null);
     } catch (err: unknown) {
       if (customFieldForm.showApiErrors(err)) return;
-      const msg =
-        (err as { response?: { data?: { error?: { message?: string } } } })
-          .response?.data?.error?.message ?? 'Something went wrong';
-      toast.error(msg);
+      // The form stays open with the user's input so they can correct and retry.
+      toast.error(
+        getApiErrorMessage(err, editingProduct ? 'Failed to update product' : 'Failed to create product'),
+      );
+    } finally {
+      submitLockRef.current = false;
     }
   };
 
-  const handleToggleStatus = async (product: Product) => {
+  const onInvalid = () => {
+    toast.error('Some fields need attention. Check the highlighted fields and try again.');
+  };
+
+  /** Flips the product's active flag; true only once the API has saved it. */
+  const handleToggleStatus = async (product: Product): Promise<boolean> => {
     const newStatus = !product.isActive;
     try {
       await updateProduct.mutateAsync({ id: product.id, isActive: newStatus });
       toast.success(
         `${product.description} ${newStatus ? 'activated' : 'deactivated'}`,
       );
-    } catch {
-      toast.error('Failed to update product status');
+      return true;
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, 'Failed to update product status'));
+      return false;
+    } finally {
+      setDeactivateTarget(null);
     }
-    setDeactivateTarget(null);
   };
 
   const handleDeleteProduct = async () => {
@@ -1284,7 +1212,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     }
   };
 
-  const isMutating = createProduct.isPending || updateProduct.isPending;
+  const isMutating =
+    createProduct.isPending || updateProduct.isPending || form.formState.isSubmitting;
 
   const downloadProductTemplate = () => {
     const fixedShop = user?.shopId
@@ -1408,7 +1337,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         ).trim();
         const category = String(getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.category) ?? '').trim();
         const uom =
-          String(getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.uom) ?? 'pcs').trim() || 'pcs';
+          normalizeUom(String(getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.uom) ?? '')) || 'pcs';
         const purchasePrice = parseImportNumber(
           getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.purchasePrice),
           Number.NaN,
@@ -1587,7 +1516,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
 
   function renderProductForm(onCancel: () => void) {
     return (
-<form onSubmit={form.handleSubmit(onSubmit)} className="mt-6 space-y-6">
+<form onSubmit={form.handleSubmit(onSubmit, onInvalid)} className="mt-6 space-y-6" noValidate>
   {/* 1. Product Information */}
   <section className="space-y-4 rounded-xl border border-border bg-card p-4">
     <h3 className="text-sm font-semibold text-foreground">Product Information</h3>
@@ -1785,12 +1714,12 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           control={form.control}
           name="uom"
           render={({ field }) => (
-            <Select value={field.value} onValueChange={field.onChange}>
-              <SelectTrigger id="uom">
+            <Select value={normalizeUom(field.value)} onValueChange={field.onChange}>
+              <SelectTrigger id="uom" aria-label="Unit of Measure">
                 <SelectValue placeholder="Select unit" />
               </SelectTrigger>
               <SelectContent>
-                {UOM_OPTIONS.map((u) => (
+                {uomOptionsFor(field.value).map((u) => (
                   <SelectItem key={u.value} value={u.value}>
                     {u.label}
                   </SelectItem>
@@ -2536,11 +2465,39 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                 <Table>
                   <TableHeader>
                     <TableRow className="bg-muted/80 hover:bg-muted/80">
-                      {columns.visible.map((c) => (
-                        <TableHead key={c.key} className={`text-xs font-semibold uppercase tracking-wide ${c.headClassName ?? ''}`}>
-                          {c.label}
-                        </TableHead>
-                      ))}
+                      {columns.visible.map((c) => {
+                        const sortField = SORTABLE_COLUMNS[c.key];
+                        const sortedDir = sortField && sort?.by === sortField ? sort.dir : null;
+                        return (
+                          <TableHead
+                            key={c.key}
+                            className={`text-xs font-semibold uppercase tracking-wide ${c.headClassName ?? ''}`}
+                            aria-sort={
+                              sortedDir === 'asc' ? 'ascending' : sortedDir === 'desc' ? 'descending' : undefined
+                            }
+                          >
+                            {sortField ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleSort(sortField)}
+                                className="inline-flex items-center gap-1 uppercase tracking-wide hover:text-foreground"
+                                aria-label={`Sort by ${c.label}`}
+                              >
+                                {c.label}
+                                {sortedDir === 'asc' ? (
+                                  <ChevronUp className="h-3.5 w-3.5" />
+                                ) : sortedDir === 'desc' ? (
+                                  <ChevronDown className="h-3.5 w-3.5" />
+                                ) : (
+                                  <ChevronDown className="h-3.5 w-3.5 opacity-30" />
+                                )}
+                              </button>
+                            ) : (
+                              c.label
+                            )}
+                          </TableHead>
+                        );
+                      })}
                     </TableRow>
                   </TableHeader>
                   <AnimatedTableBody pageKey={page}>
@@ -2711,11 +2668,17 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                 {!viewingProduct.isActive ? (
                   <Button
                     className="flex-1"
-                    onClick={() => {
-                      handleToggleStatus(viewingProduct);
-                      setViewingProduct({ ...viewingProduct, isActive: true });
+                    disabled={updateProduct.isPending}
+                    onClick={async () => {
+                      const target = viewingProduct;
+                      if (await handleToggleStatus(target)) {
+                        setViewingProduct((current) =>
+                          current?.id === target.id ? { ...current, isActive: true } : current,
+                        );
+                      }
                     }}
                   >
+                    {updateProduct.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
                     Activate
                   </Button>
                 ) : (
@@ -2843,14 +2806,15 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={updateProduct.isPending}>Cancel</AlertDialogCancel>
             <AlertDialogAction
               className={cn(
                 'bg-destructive text-destructive-foreground hover:bg-destructive/90',
               )}
+              disabled={updateProduct.isPending}
               onClick={() => deactivateTarget && handleToggleStatus(deactivateTarget)}
             >
-              Deactivate
+              {updateProduct.isPending ? 'Deactivating...' : 'Deactivate'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

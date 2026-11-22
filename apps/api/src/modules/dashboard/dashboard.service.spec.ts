@@ -48,6 +48,15 @@ function makeService() {
     supplierQuotationHeader: {
       count: jest.fn().mockResolvedValue(0),
     },
+    stockLedger: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
+    invoiceHeader: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
+    tenantRegionalSettings: {
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
     $queryRaw: queryRaw,
   } as never;
 
@@ -90,7 +99,8 @@ describe('DashboardService', () => {
       ])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([]);
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ pending: 6 }]);
 
     const summary = await service.summary(user, 'shop-1');
 

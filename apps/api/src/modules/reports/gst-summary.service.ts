@@ -58,11 +58,14 @@ export class GstSummaryService {
   constructor(private readonly prisma: PrismaService) {}
 
   async summary(user: RequestUser, from: string, to: string, shopId?: string) {
-    const start = new Date(from);
-    const end = new Date(to);
-    if (!from || !to || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) {
+    // Calendar dates only: `new Date('2026-02-30')` silently rolls into March.
+    const isDate = (value: string) =>
+      /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+    if (!from || !to || !isDate(from) || !isDate(to) || to < from) {
       throw new BadRequestException('from and to must be dates (YYYY-MM-DD) with from on or before to');
     }
+    const start = new Date(`${from}T00:00:00Z`);
+    const end = new Date(`${to}T00:00:00Z`);
     if (shopId) assertShopScope(user, shopId);
     // Enterprise report selection narrows tenantShopIds.  `shopListWhere` starts
     // with the company-wide scope for tenant admins, so retain the selected set
@@ -74,8 +77,10 @@ export class GstSummaryService {
         ? { shop: { AND: [shopListWhere(user), { id: { in: selectedShopIds } }] } }
         : { shop: shopListWhere(user) };
 
+    // Issued documents only, as the GST registers and every sales report count them: a draft
+    // invoice or credit note has not been issued, so it carries no tax liability (or reversal) yet.
     const invoices = await this.prisma.invoiceHeader.findMany({
-      where: { ...shopWhere, invoiceDate: { gte: start, lte: end }, status: { not: InvoiceStatus.VOID }, isOpening: false },
+      where: { ...shopWhere, invoiceDate: { gte: start, lte: end }, status: { notIn: [InvoiceStatus.VOID, InvoiceStatus.DRAFT] }, isOpening: false },
       select: {
         invoiceNumber: true,
         taxAmount: true,
@@ -101,7 +106,7 @@ export class GstSummaryService {
       },
     });
     const credits = await this.prisma.creditNote.findMany({
-      where: { ...shopWhere, creditDate: { gte: start, lte: end }, status: { not: CreditNoteStatus.VOID } },
+      where: { ...shopWhere, creditDate: { gte: start, lte: end }, status: { notIn: [CreditNoteStatus.VOID, CreditNoteStatus.DRAFT] } },
       select: { amount: true, taxableValue: true, cgstAmount: true, sgstAmount: true, igstAmount: true, cessAmount: true },
     });
 

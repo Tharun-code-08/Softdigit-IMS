@@ -1,0 +1,279 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { useAuthStore } from '@/store/authStore';
+import { normalizeProduct, type Product } from '@/hooks/use-products';
+import { ProductsPage } from './ProductsPage';
+
+const updateMutateAsync = vi.fn();
+let listedProducts: Product[] = [];
+
+// Query hooks return the same data object between renders, as react-query does;
+// a fresh array per render would re-run effects keyed on it forever.
+const SHOPS = [{ id: 'shop-1', shopName: 'Main Plant', shopNumber: 'P1' }];
+const LOCATIONS = [{ id: 'loc-1', shopId: 'shop-1', code: 'SL-01', name: 'Rack A', isActive: true }];
+const CATEGORIES = [{ code: 'PUM', name: 'Pump', skuPrefix: 'PUM', defaultHsnCode: '' }];
+const NO_HSN_RESULTS: unknown[] = [];
+const NO_CUSTOM_FIELDS: unknown[] = [];
+
+// Radix primitives (Select, Switch) measure themselves; jsdom has no ResizeObserver.
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver;
+
+vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
+vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+vi.mock('@/hooks/use-products', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/use-products')>();
+  const idle = () => ({ mutateAsync: vi.fn(), isPending: false });
+  return {
+    ...actual,
+    useProducts: () => ({
+      data: { items: listedProducts, data: listedProducts, meta: { total: listedProducts.length, page: 1, limit: 25, totalPages: 1 } },
+      isLoading: false,
+      isError: false,
+    }),
+    useProduct: () => ({ data: undefined, isError: false }),
+    useProductDeletionImpact: () => ({ data: undefined, isLoading: false }),
+    useCreateProduct: idle,
+    useUpdateProduct: () => ({ mutateAsync: updateMutateAsync, isPending: false }),
+    useDeleteProduct: idle,
+    useBulkProductImport: idle,
+  };
+});
+vi.mock('@/hooks/use-shops', () => ({
+  useShops: () => ({ data: SHOPS }),
+}));
+vi.mock('@/hooks/use-storage-locations', () => ({
+  useStorageLocations: () => ({ data: LOCATIONS, isLoading: false }),
+}));
+vi.mock('@/hooks/use-product-categories', () => ({
+  useProductCategories: () => ({ categories: CATEGORIES, addCategory: vi.fn() }),
+  buildProductCategoryEntry: vi.fn(),
+}));
+vi.mock('@/hooks/use-gst-hsn-search', () => ({
+  useGstHsnSearch: () => ({ data: NO_HSN_RESULTS, isFetching: false, isError: false }),
+}));
+vi.mock('@/hooks/use-custom-fields', () => {
+  const form = {
+    fields: [],
+    values: {},
+    errors: {},
+    setValue: vi.fn(),
+    reset: vi.fn(),
+    validate: () => true,
+    payload: () => ({}),
+    showApiErrors: () => false,
+  };
+  return {
+    useCustomFields: () => NO_CUSTOM_FIELDS,
+    useCustomFieldForm: () => form,
+    withCustomFieldColumns: (columns: unknown) => columns,
+  };
+});
+vi.mock('@/components/shared/custom-field-filters', () => ({
+  CustomFieldFilters: () => null,
+  customFieldFilterParam: () => undefined,
+}));
+vi.mock('@/components/shared/custom-fields-section', () => ({
+  CustomFieldsSection: () => null,
+  CustomFieldValuesList: () => null,
+}));
+vi.mock('@/components/shared/column-picker', () => ({ ColumnPicker: () => null }));
+vi.mock('@/hooks/use-table-columns', () => ({
+  useTableColumns: (_key: string, columns: unknown[]) => ({ visible: columns, all: columns }),
+}));
+vi.mock('@/hooks/use-module-config', () => ({
+  useModuleFields: () => ({ isHidden: () => false, isRequired: () => false, missing: () => [] }),
+  useCustomModuleLabel: () => () => null,
+}));
+vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
+vi.mock('@/components/products/ProductImageUpload', () => ({ ProductImageUpload: () => null }));
+
+/** Saved before batch/expiry were captured, with a legacy upper-case unit. */
+function legacyProduct(): Product {
+  return normalizeProduct({
+    id: 'prod-1',
+    productCode: 'PUM001',
+    description: 'Widget',
+    uom: 'PCS',
+    category: 'Pump',
+    hsnCode: '8431',
+    materialGroup: null,
+    drawingReference: null,
+    brand: 'Bosch',
+    taxPreference: 'TAXABLE',
+    gstRate: 18,
+    purchasePrice: 10,
+    sellingPrice: 12,
+    isActive: true,
+    plants: [
+      {
+        id: 'plant-1',
+        shopId: 'shop-1',
+        storageLocationId: 'loc-1',
+        openingStock: 5,
+        batchNumber: null,
+        expiryDate: null,
+        minStockLevel: 1,
+        maxStockLevel: 10,
+        reorderQty: 3,
+        isActive: true,
+      },
+    ],
+    specifications: [],
+    stockByShop: { 'shop-1': 5 },
+    totalStock: 5,
+    createdAt: '2026-06-13T00:00:00.000Z',
+    updatedAt: '2026-06-13T00:00:00.000Z',
+  });
+}
+
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/products']}>
+        <ProductsPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+async function openEditSheet() {
+  renderPage();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit product' }));
+  return screen.findByRole('dialog');
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe('ProductsPage edit product', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listedProducts = [legacyProduct()];
+    useAuthStore.setState({
+      user: { id: 'u1', name: 'Owner', email: 'o@example.com', role: 'OWNER', shopId: null, companyId: 'c1' } as never,
+    });
+  });
+
+  it('loads the stored values, including a legacy plant without batch/expiry', async () => {
+    const sheet = await openEditSheet();
+
+    expect(within(sheet).getByLabelText('Product Name *')).toHaveValue('Widget');
+    expect(within(sheet).getByLabelText('HSN Code')).toHaveValue('8431');
+    expect(within(sheet).getByLabelText('Brand')).toHaveValue('Bosch');
+    expect(within(sheet).getByLabelText('Selling Price *')).toHaveValue(12);
+    expect(within(sheet).getByLabelText('Cost Price *')).toHaveValue(10);
+    // Legacy "PCS" is shown as the matching option instead of an empty select.
+    expect(within(sheet).getByRole('combobox', { name: 'Unit of Measure' })).toHaveTextContent('Piece (pcs)');
+    // The saved plant keeps its plant and posted opening stock.
+    expect(within(sheet).getByRole('combobox', { name: 'Plant 1' })).toBeDisabled();
+    expect(within(sheet).getByLabelText('Opening Stock')).toHaveValue(5);
+    expect(within(sheet).getByLabelText('Opening Stock')).toBeDisabled();
+    expect(within(sheet).getByLabelText('Batch No.')).toHaveValue('');
+    expect(within(sheet).getByLabelText('Expiry Date')).toHaveValue('');
+    expect(within(sheet).getByLabelText('Min Stock')).toHaveValue(1);
+    expect(within(sheet).getByLabelText('Max Stock')).toHaveValue(10);
+    expect(within(sheet).getByLabelText('Reorder Qty')).toHaveValue(3);
+  });
+
+  it('saves an unchanged legacy product once, with its values and plant id, then reports success', async () => {
+    const save = deferred<Product>();
+    updateMutateAsync.mockReturnValue(save.promise);
+    const sheet = await openEditSheet();
+    const submit = within(sheet).getByRole('button', { name: 'Update Product' });
+
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(1));
+    expect(updateMutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'prod-1',
+        productCode: 'PUM001',
+        description: 'Widget',
+        uom: 'pcs',
+        category: 'Pump',
+        hsnCode: '8431',
+        brand: 'Bosch',
+        purchasePrice: 10,
+        sellingPrice: 12,
+        gstRate: 18,
+        isActive: true,
+        plants: [
+          expect.objectContaining({
+            id: 'plant-1',
+            shopId: 'shop-1',
+            storageLocationId: 'loc-1',
+            openingStock: 5,
+            batchNumber: undefined,
+            expiryDate: undefined,
+            minStockLevel: 1,
+            maxStockLevel: 10,
+            reorderQty: 3,
+          }),
+        ],
+      }),
+    );
+    // No success message before the API answers, and the button is locked meanwhile.
+    expect(toast.success).not.toHaveBeenCalled();
+    await waitFor(() => expect(submit).toBeDisabled());
+    fireEvent.click(submit);
+    expect(updateMutateAsync).toHaveBeenCalledTimes(1);
+
+    save.resolve(legacyProduct());
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Product updated successfully'));
+    expect(toast.error).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Update Product' })).not.toBeInTheDocument());
+  });
+
+  it('shows the API error, no success message, and keeps the form open for a retry', async () => {
+    updateMutateAsync.mockRejectedValue({
+      response: { status: 400, data: { error: { message: 'Plant assignment does not match this product and plant.' } } },
+    });
+    const sheet = await openEditSheet();
+
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Update Product' }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('Plant assignment does not match this product and plant.'),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    const retry = within(sheet).getByRole('button', { name: 'Update Product' });
+    await waitFor(() => expect(retry).toBeEnabled());
+    fireEvent.click(retry);
+    await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(2));
+  });
+
+  it('blocks the save with a visible message when a new plant has stock but no batch/expiry', async () => {
+    listedProducts = [
+      normalizeProduct({
+        ...legacyProduct(),
+        // A plant row without an id behaves as one added in this form.
+        plants: [{ ...legacyProduct().plants[0], id: undefined }],
+      }),
+    ];
+    const sheet = await openEditSheet();
+
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Update Product' }));
+
+    expect(await within(sheet).findByText('Batch is required when opening stock > 0')).toBeInTheDocument();
+    expect(within(sheet).getByText('Expiry is required when opening stock > 0')).toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Some fields need attention'));
+    expect(updateMutateAsync).not.toHaveBeenCalled();
+  });
+});
