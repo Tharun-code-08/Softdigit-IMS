@@ -85,6 +85,10 @@ describe('SupplierBillsService.createFromGoodsReceipt', () => {
 describe('SupplierBillsService.voidBill', () => {
   function setup() {
     const tx = {
+      // The bill's row lock, taken before the TDS challan guard.
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'bill-1' }]),
+      // No TDS challan paid this bill's TDS (slice 9.5): checked inside the void, with the bill locked.
+      tdsChallanAllocation: { findFirst: jest.fn().mockResolvedValue(null) },
       supplierBillHeader: {
         updateMany: jest.fn(),
         findUniqueOrThrow: jest.fn(),
@@ -93,8 +97,6 @@ describe('SupplierBillsService.voidBill', () => {
     const prisma = {
       $transaction: jest.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
       supplierPayment: { count: jest.fn().mockResolvedValue(0) },
-      // No TDS challan paid this bill's TDS (slice 9.5).
-      tdsChallanAllocation: { findFirst: jest.fn().mockResolvedValue(null) },
       supplierBillHeader: {
         findUnique: jest.fn(),
       },
@@ -152,5 +154,25 @@ describe('SupplierBillsService.voidBill', () => {
     prisma.supplierBillHeader.findUnique.mockResolvedValue({ paidValue: new Prisma.Decimal(100) });
 
     await expect(service.voidBill(user, 'bill-1')).rejects.toThrow(/payment\(s\) exist/);
+  });
+
+  it('refuses a bill whose TDS a challan paid, checked inside the void after locking the bill', async () => {
+    const { service, prisma, tx } = setup();
+    jest.spyOn(service, 'get').mockResolvedValue({ id: 'bill-1', billNumber: 'SB-1', shopId: 'shop-1', status: SupplierBillStatus.ISSUED, paidValue: new Prisma.Decimal(0) } as any);
+    prisma.supplierBillHeader.findUnique.mockResolvedValue({ paidValue: new Prisma.Decimal(0) });
+    // Matching a bill to a challan locks it too: the guard reads only once the lock is held.
+    const order: string[] = [];
+    tx.$queryRaw.mockImplementation(async () => {
+      order.push('lock');
+      return [{ id: 'bill-1' }];
+    });
+    tx.tdsChallanAllocation.findFirst.mockImplementation(async () => {
+      order.push('guard');
+      return { challan: { bsrCode: '0510032', challanSerial: '00123', depositDate: new Date('2026-12-05T00:00:00.000Z') } };
+    });
+
+    await expect(service.voidBill(user, 'bill-1')).rejects.toThrow('The TDS on bill SB-1 was paid with challan 0510032 / 2026-12-05 / 00123: take it off the challan first');
+    expect(order).toEqual(['lock', 'guard']);
+    expect(tx.supplierBillHeader.updateMany).not.toHaveBeenCalled();
   });
 });

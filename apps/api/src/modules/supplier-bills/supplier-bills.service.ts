@@ -720,13 +720,15 @@ export class SupplierBillsService {
 
     assertSupplierBillAction(bill.status, SupplierBillAction.VOID);
     await assertSupplierBillMutationAllowed(this.prisma, { billId: id, action: 'void' });
-    // Its TDS paid with a challan (slice 9.5): the challan would pay TDS never deducted.
-    await assertTdsNotOnChallan(this.prisma, { supplierBillId: id }, `bill ${bill.billNumber}`);
     assertSupplierBillTransition(bill.status, SupplierBillStatus.VOID);
 
     const reason = dto.reason?.trim() || null;
 
     return this.prisma.$transaction(async (tx) => {
+      // Its TDS paid with a challan (slice 9.5): the challan would pay TDS never deducted. The bill's row is locked
+      // first, as matching it to a challan locks it: either this sees the match, or the match sees the bill void.
+      await tx.$queryRaw`SELECT id FROM supplier_bill_header WHERE id = ${id}::uuid FOR UPDATE`;
+      await assertTdsNotOnChallan(tx, { supplierBillId: id }, `bill ${bill.billNumber}`);
       const transitioned = await tx.supplierBillHeader.updateMany({
         where: {
           id,

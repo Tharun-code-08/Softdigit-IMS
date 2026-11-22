@@ -8,12 +8,15 @@ import {
   fiscalYearOf,
   form16aDueDate,
   form26qCsv,
+  fiscalYearOfAssessmentYear,
   form26qDueDate,
   isAssessmentYear,
   isValidTan,
   lateDepositInterest,
   quarterOf,
   quarterRange,
+  reportingQuarter,
+  reportingWindow,
 } from './tds-challans';
 
 const D = (v: number | string) => new Prisma.Decimal(v);
@@ -29,8 +32,11 @@ describe('TDS challans (slice 9.5)', () => {
     expect(() => challanHeader({ ...header, assessmentYear: '2027-29' })).toThrow('is not an assessment year');
     expect(() => challanHeader({ ...header, tds: -1 })).toThrow('is a sum of money');
     expect(() => challanHeader({ ...header, tds: '10.005' })).toThrow('in rupees and paise');
-    // Interest alone pays no TDS.
-    expect(() => challanHeader({ ...header, tds: 0, interest: 100 })).toThrow('A challan pays some TDS');
+    // Interest for late deposit, or a late filing fee, is often paid on a challan of its own: no TDS on it.
+    expect(challanHeader({ ...header, tds: 0, interest: 450 }).total.toFixed(2)).toBe('450.00');
+    expect(challanHeader({ ...header, tds: 0, fee: 2400 }).total.toFixed(2)).toBe('2400.00');
+    // But a challan pays something.
+    expect(() => challanHeader({ ...header, tds: 0 })).toThrow('A challan pays something');
   });
 
   it('posts a challan: Dr TDS Payable for the tax, Dr the expense account for interest and fee, Cr the bank', () => {
@@ -48,6 +54,28 @@ describe('TDS challans (slice 9.5)', () => {
       ['bank', '-2100.00'],
     ]);
     expect(() => challanVoucherLines({ shopId: 's', amounts, payableAccountId: 'tds-payable', expenseAccountId: null, bankAccountId: 'bank' })).toThrow('Choose the account interest, fee and other are charged to');
+    // A late fee alone clears nothing from TDS Payable.
+    const fee = challanVoucherLines({ shopId: 's', amounts: challanHeader({ ...header, tds: 0, fee: 2400 }).amounts, payableAccountId: 'tds-payable', expenseAccountId: 'interest-fees', bankAccountId: 'bank' });
+    expect(fee.map((l) => [l.accountId, l.amount.toFixed(2)])).toEqual([
+      ['interest-fees', '2400.00'],
+      ['bank', '-2400.00'],
+    ]);
+  });
+
+  it("puts a challan matched to no deduction in the quarter of the TDS due by the day it was paid, in its assessment year's financial year", () => {
+    expect(fiscalYearOfAssessmentYear('2027-28')).toBe('2026-27');
+    expect([1, 2, 3, 4].map((q) => reportingWindow('2026-27', q))).toEqual([
+      { after: null, upTo: '2026-07-07' },
+      { after: '2026-07-07', upTo: '2026-10-07' },
+      { after: '2026-10-07', upTo: '2027-01-07' },
+      { after: '2027-01-07', upTo: null },
+    ]);
+    // June's TDS is due by 7 July: paid on the 7th, the first quarter's; on the 8th, the second's.
+    expect([reportingQuarter('2026-07-07', '2027-28'), reportingQuarter('2026-07-08', '2027-28')]).toEqual([1, 2]);
+    // Paid in April under the year that ended in March: March's TDS, the fourth quarter, and so is anything later.
+    expect([reportingQuarter('2027-04-30', '2027-28'), reportingQuarter('2027-06-15', '2027-28')]).toEqual([4, 4]);
+    // The same April day under the new year: paid early, the first quarter.
+    expect(reportingQuarter('2027-04-30', '2028-29')).toBe(1);
   });
 
   it('tells TANs, assessment years, financial years and quarters', () => {

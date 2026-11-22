@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AccountingBooksStatus, AuditAction, GlAccountType, GlRootType, PaymentEntryStatus, PaymentEntryType, Prisma, SupplierBillStatus, TdsChallanStatus } from '@prisma/client';
 import type { RequestUser } from '../../../common/types/request-user';
-import { assertShopScope, shopListWhere } from '../../../common/utils/shop-scope';
+import { assertShopScope } from '../../../common/utils/shop-scope';
 import { shopToday } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
@@ -13,14 +13,18 @@ import {
   challanVoucherLines,
   deducteeReason,
   depositDueDate,
+  fiscalYearOf,
+  fiscalYearOfAssessmentYear,
   type Form26qDeductee,
   form16aDueDate,
   form26qCsv,
   form26qDueDate,
+  isAssessmentYear,
   isFiscalYear,
   isValidTan,
   lateDepositInterest,
   quarterRange,
+  reportingWindow,
 } from './tds-challans';
 import { TdsService } from './tds.service';
 
@@ -49,6 +53,8 @@ export type TdsChallanInput = {
   bankAccountId?: string | null;
   expenseAccountId?: string | null;
   remarks?: string | null;
+  /** The quarter whose return it is for (1 to 4, of its assessment year's financial year): needed when it pays no TDS. */
+  quarter?: number | null;
   supplierBillIds?: string[];
   paymentEntryIds?: string[];
 };
@@ -93,6 +99,14 @@ type ChallanRow = Prisma.TdsChallanGetPayload<{ include: typeof challanInclude }
  * TDS challans (accounting roadmap 2, slice 9.5): TDS paid to the government, recorded with its challan's BSR code,
  * serial number and date, posted (Dr TDS Payable, Dr an expense account for interest, fee and other, Cr the bank), and
  * matched to the deductions it paid; Form 26Q's quarterly data from them; and the Form 16A certificates issued.
+ *
+ * TDS is paid and filed under the company's TAN, so challans are the company's: anyone who may read or match them sees
+ * every shop's, as Form 26Q, the deductions to pay and the TDS report do. Only recording and voiding one check the
+ * user's shops, since they post to and reverse from that shop's books.
+ *
+ * A challan's row is locked (FOR UPDATE) by whatever changes it or what it paid (matching, taking off, voiding), and
+ * the bills and advances being matched are locked as well, in id order: a bill being voided or an advance being
+ * cancelled locks its own row first, so either it sees the match, or the match sees it void.
  */
 @Injectable()
 export class TdsChallansService {
@@ -103,11 +117,10 @@ export class TdsChallansService {
     private readonly tds: TdsService,
   ) {}
 
-  async list(user: RequestUser, companyId: string, query: TdsChallanListQuery) {
+  async list(companyId: string, query: TdsChallanListQuery) {
     const rows = await this.prisma.tdsChallan.findMany({
       where: {
         companyId,
-        shop: shopListWhere(user),
         ...(query.sectionId ? { sectionId: query.sectionId } : {}),
         ...(query.status ? { status: query.status } : {}),
         ...(query.from || query.to ? { depositDate: { ...(query.from ? { gte: day(query.from) } : {}), ...(query.to ? { lte: day(query.to) } : {}) } } : {}),
@@ -122,10 +135,9 @@ export class TdsChallansService {
     });
   }
 
-  async get(user: RequestUser, companyId: string, id: string) {
+  async get(companyId: string, id: string) {
     const challan = await this.prisma.tdsChallan.findFirst({ where: { id, companyId }, include: challanInclude });
     if (!challan) throw new NotFoundException('TDS challan not found');
-    assertShopScope(user, challan.shopId);
     const vouchers = await this.prisma.glVoucher.findMany({
       where: { companyId, sourceType: TDS_CHALLAN_SOURCE, sourceId: id },
       select: { id: true, reference: true, sourceEvent: true, postingDate: true },
@@ -174,10 +186,17 @@ export class TdsChallansService {
 
   /**
    * The deductions under a section no challan has paid yet, oldest first: live bills' TDS and posted advances'. Up to a
-   * day when given (the challan's date: TDS deducted after it cannot be on it).
+   * day when given (the challan's date: TDS deducted after it cannot be on it), and within the financial year of an
+   * assessment year when given (the challan's: it pays only that year's TDS).
    */
-  async unpaidDeductions(companyId: string, query: { sectionId: string; to?: string }): Promise<TdsDeduction[]> {
-    const to = query.to ? day(query.to) : undefined;
+  async unpaidDeductions(companyId: string, query: { sectionId: string; to?: string; assessmentYear?: string }): Promise<TdsDeduction[]> {
+    if (query.assessmentYear && !isAssessmentYear(query.assessmentYear)) throw new BadRequestException(`${query.assessmentYear} is not an assessment year, e.g. 2027-28`);
+    const year = query.assessmentYear ? Number(fiscalYearOfAssessmentYear(query.assessmentYear).slice(0, 4)) : null;
+    const from = year === null ? undefined : day(`${year}-04-01`);
+    const yearEnd = year === null ? undefined : day(`${year + 1}-03-31`);
+    const asked = query.to ? day(query.to) : undefined;
+    const to = asked && yearEnd ? (asked < yearEnd ? asked : yearEnd) : (asked ?? yearEnd);
+    const within = from || to ? { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } : undefined;
     const [bills, advances] = await Promise.all([
       this.prisma.supplierBillHeader.findMany({
         where: {
@@ -186,7 +205,7 @@ export class TdsChallansService {
           tdsSectionId: query.sectionId,
           tdsAmount: { gt: 0 },
           tdsChallanAllocation: null,
-          ...(to ? { billDate: { lte: to } } : {}),
+          ...(within ? { billDate: within } : {}),
         },
         select: { id: true, billNumber: true, supplierInvoiceNumber: true, billDate: true, tdsSectionId: true, tdsBase: true, tdsAdvanceBase: true, tdsAmount: true, supplier: { select: { id: true, supplierName: true } } },
         orderBy: [{ billDate: 'asc' }, { createdAt: 'asc' }],
@@ -200,7 +219,7 @@ export class TdsChallansService {
           tdsSectionId: query.sectionId,
           tdsAmount: { gt: 0 },
           tdsChallanAllocation: null,
-          ...(to ? { postingDate: { lte: to } } : {}),
+          ...(within ? { postingDate: within } : {}),
         },
         select: { id: true, entryNumber: true, reference: true, postingDate: true, partyId: true, tdsSectionId: true, tdsBase: true, tdsAmount: true },
         orderBy: [{ postingDate: 'asc' }, { createdAt: 'asc' }],
@@ -251,6 +270,12 @@ export class TdsChallansService {
       if (depositDate > (await shopToday(tx, input.shopId))) throw new BadRequestException('A challan cannot be dated in the future');
       const section = await tx.tdsSection.findFirst({ where: { id: input.sectionId, companyId }, select: { id: true, code: true, accountId: true } });
       if (!section) throw new NotFoundException('TDS section not found');
+      // A challan of interest or a fee alone is matched to no deduction, so it says which quarter's return it is for.
+      const quarter = input.quarter ?? null;
+      if (quarter !== null && ![1, 2, 3, 4].includes(quarter)) throw new BadRequestException('The quarter is 1 (April to June) to 4 (January to March)');
+      if (challanTax(header.amounts).lte(0) && quarter === null) {
+        throw new BadRequestException(`Say which quarter's return of ${fiscalYearOfAssessmentYear(header.assessmentYear)} the interest or fee is for`);
+      }
 
       const books = await tx.accountingSettings.findUnique({ where: { companyId }, select: { status: true } });
       const active = books?.status === AccountingBooksStatus.ACTIVE;
@@ -278,6 +303,7 @@ export class TdsChallansService {
           ...header.amounts,
           total: header.total,
           ...accounts,
+          quarter,
           remarks: input.remarks?.trim() || null,
           createdById: user.id,
           updatedById: user.id,
@@ -300,7 +326,7 @@ export class TdsChallansService {
       }
       return created.id;
     });
-    const challan = await this.get(user, companyId, id);
+    const challan = await this.get(companyId, id);
     await this.audit.logTenant(user, {
       action: AuditAction.CREATE,
       entityType: 'TDS_CHALLAN',
@@ -310,13 +336,18 @@ export class TdsChallansService {
     return challan;
   }
 
-  /** Voids a challan: its voucher is reversed (dated today), and the deductions it paid are free for another. */
+  /**
+   * Voids a challan: its voucher is reversed (dated today), and the deductions it paid are free for another. Its row is
+   * locked first, so a deduction being matched to it at the same moment is either taken off with the rest or refused.
+   */
   async void(user: RequestUser, companyId: string, id: string, reason: string) {
     const why = reason?.trim();
     if (!why) throw new BadRequestException('Say why the challan is voided');
     await this.prisma.$transaction(async (tx) => {
+      await this.lockChallan(tx, companyId, id);
       const challan = await tx.tdsChallan.findFirst({ where: { id, companyId }, select: { id: true, shopId: true, bsrCode: true, challanSerial: true, depositDate: true, status: true } });
       if (!challan) throw new NotFoundException('TDS challan not found');
+      // Reversing its voucher posts to that shop's books.
       assertShopScope(user, challan.shopId);
       const cin = `${challan.bsrCode} / ${iso(challan.depositDate)} / ${challan.challanSerial}`;
       if (challan.status === TdsChallanStatus.VOID) throw new ConflictException(`Challan ${cin} is already void`);
@@ -337,44 +368,55 @@ export class TdsChallansService {
       await tx.tdsChallanAllocation.deleteMany({ where: { challanId: id } });
     });
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'TDS_CHALLAN', entityId: id, newValues: { status: TdsChallanStatus.VOID, reason: why } });
-    return this.get(user, companyId, id);
+    return this.get(companyId, id);
   }
 
-  /** Adds deductions to a posted challan (they do not touch the ledger). */
+  /** Adds deductions to a posted challan (they do not touch the ledger), its row locked while they are checked. */
   async allocate(user: RequestUser, companyId: string, id: string, documents: { supplierBillIds?: string[]; paymentEntryIds?: string[] }) {
     await this.prisma.$transaction(async (tx) => {
+      await this.lockChallan(tx, companyId, id);
       const challan = await tx.tdsChallan.findFirst({ where: { id, companyId } });
       if (!challan) throw new NotFoundException('TDS challan not found');
-      assertShopScope(user, challan.shopId);
       if (challan.status !== TdsChallanStatus.POSTED) throw new BadRequestException('Only a posted challan pays deductions');
       await this.allocateIn(tx, companyId, challan, { supplierBillIds: documents.supplierBillIds ?? [], paymentEntryIds: documents.paymentEntryIds ?? [] }, user.id);
     });
-    const challan = await this.get(user, companyId, id);
+    const challan = await this.get(companyId, id);
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'TDS_CHALLAN', entityId: id, newValues: { deductions: challan.allocations.length, allocated: challan.allocated } });
     return challan;
   }
 
   /** Takes a deduction off a challan, so its bill can be voided or it can go on another challan. */
   async deallocate(user: RequestUser, companyId: string, id: string, allocationId: string) {
-    const allocation = await this.prisma.tdsChallanAllocation.findFirst({
-      where: { id: allocationId, challanId: id, companyId },
-      select: { id: true, amount: true, supplierBillId: true, paymentEntryId: true, challan: { select: { shopId: true } } },
+    const allocation = await this.prisma.$transaction(async (tx) => {
+      await this.lockChallan(tx, companyId, id);
+      const found = await tx.tdsChallanAllocation.findFirst({ where: { id: allocationId, challanId: id, companyId }, select: { id: true, amount: true, supplierBillId: true, paymentEntryId: true } });
+      if (!found) throw new NotFoundException('That deduction is not on this challan');
+      await tx.tdsChallanAllocation.delete({ where: { id: found.id } });
+      return found;
     });
-    if (!allocation) throw new NotFoundException('That deduction is not on this challan');
-    assertShopScope(user, allocation.challan.shopId);
-    await this.prisma.tdsChallanAllocation.delete({ where: { id: allocation.id } });
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'TDS_CHALLAN', entityId: id, newValues: { removed: allocation.supplierBillId ?? allocation.paymentEntryId, amount: allocation.amount.toFixed(2) } });
-    return this.get(user, companyId, id);
+    return this.get(companyId, id);
+  }
+
+  /** Locks a challan's row for the transaction: what it paid is checked and changed one at a time. */
+  private async lockChallan(tx: Tx, companyId: string, id: string) {
+    const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM tds_challans WHERE id = ${id}::uuid AND company_id = ${companyId}::uuid FOR UPDATE`;
+    if (!locked.length) throw new NotFoundException('TDS challan not found');
   }
 
   /**
    * Puts deductions on a challan: each a live bill's or posted advance's TDS under the challan's section, deducted on or
-   * before its date, on no other challan; together no more than the tax it paid.
+   * before its date in the financial year of its assessment year, on no other challan; together no more than the tax it
+   * paid. The bills and advances are locked first (in id order), so one being voided or cancelled at the same moment
+   * either sees the match or is seen as void here.
    */
-  private async allocateIn(tx: Tx, companyId: string, challan: { id: string; sectionId: string; depositDate: Date; tds: Prisma.Decimal; surcharge: Prisma.Decimal; cess: Prisma.Decimal }, ids: { supplierBillIds: string[]; paymentEntryIds: string[] }, userId: string) {
-    const billIds = [...new Set(ids.supplierBillIds)];
-    const entryIds = [...new Set(ids.paymentEntryIds)];
+  private async allocateIn(tx: Tx, companyId: string, challan: { id: string; sectionId: string; assessmentYear: string; depositDate: Date; tds: Prisma.Decimal; surcharge: Prisma.Decimal; cess: Prisma.Decimal }, ids: { supplierBillIds: string[]; paymentEntryIds: string[] }, userId: string) {
+    const billIds = [...new Set(ids.supplierBillIds)].sort();
+    const entryIds = [...new Set(ids.paymentEntryIds)].sort();
     if (!billIds.length && !entryIds.length) return;
+    const uuids = (list: string[]) => Prisma.join(list.map((id) => Prisma.sql`${id}::uuid`));
+    if (billIds.length) await tx.$queryRaw`SELECT id FROM supplier_bill_header WHERE id IN (${uuids(billIds)}) ORDER BY id FOR UPDATE`;
+    if (entryIds.length) await tx.$queryRaw`SELECT id FROM payment_entries WHERE id IN (${uuids(entryIds)}) ORDER BY id FOR UPDATE`;
     const [bills, entries, existing] = await Promise.all([
       billIds.length
         ? tx.supplierBillHeader.findMany({ where: { id: { in: billIds }, shop: { companyId } }, select: { id: true, billNumber: true, status: true, billDate: true, tdsSectionId: true, tdsAmount: true, tdsChallanAllocation: { select: { challan: { select: { bsrCode: true, challanSerial: true, depositDate: true } } } } } })
@@ -386,12 +428,20 @@ export class TdsChallansService {
     ]);
     if (bills.length !== billIds.length || entries.length !== entryIds.length) throw new NotFoundException('A deduction to pay was not found');
     const cin = (c: { bsrCode: string; challanSerial: string; depositDate: Date }) => `${c.bsrCode} / ${iso(c.depositDate)} / ${c.challanSerial}`;
+    // TDS is paid under the assessment year after the financial year it was deducted in: a challan pays one year's.
+    const sameYear = (what: string, date: Date) => {
+      const year = fiscalYearOf(date);
+      if (assessmentYearOf(year) !== challan.assessmentYear) {
+        throw new BadRequestException(`${what} was deducted in ${year}, whose TDS is paid under assessment year ${assessmentYearOf(year)}, not this challan's ${challan.assessmentYear}`);
+      }
+    };
     const rows: Prisma.TdsChallanAllocationCreateManyInput[] = [];
     for (const bill of bills) {
       const what = `Bill ${bill.billNumber}`;
       if (bill.status === SupplierBillStatus.VOID || bill.status === SupplierBillStatus.DRAFT) throw new BadRequestException(`${what} is ${bill.status.toLowerCase()}`);
       if (bill.tdsSectionId !== challan.sectionId || bill.tdsAmount.lte(0)) throw new BadRequestException(`${what} has no TDS under this challan's section`);
       if (bill.billDate > challan.depositDate) throw new BadRequestException(`${what} is dated after the challan: its TDS cannot have been paid with it`);
+      sameYear(what, bill.billDate);
       if (bill.tdsChallanAllocation) throw new ConflictException(`${what}'s TDS is already on challan ${cin(bill.tdsChallanAllocation.challan)}`);
       rows.push({ companyId, challanId: challan.id, supplierBillId: bill.id, amount: bill.tdsAmount, createdById: userId });
     }
@@ -400,6 +450,7 @@ export class TdsChallansService {
       if (entry.paymentType !== PaymentEntryType.PAY || entry.status !== PaymentEntryStatus.SUBMITTED) throw new BadRequestException(`${what} is not a posted payment to a supplier`);
       if (entry.tdsSectionId !== challan.sectionId || entry.tdsAmount.lte(0)) throw new BadRequestException(`${what} has no TDS under this challan's section`);
       if (entry.postingDate > challan.depositDate) throw new BadRequestException(`${what} is dated after the challan: its TDS cannot have been paid with it`);
+      sameYear(what, entry.postingDate);
       if (entry.tdsChallanAllocation) throw new ConflictException(`${what}'s TDS is already on challan ${cin(entry.tdsChallanAllocation.challan)}`);
       rows.push({ companyId, challanId: challan.id, paymentEntryId: entry.id, amount: entry.tdsAmount, createdById: userId });
     }
@@ -442,8 +493,9 @@ export class TdsChallansService {
 
   /**
    * Form 26Q for a quarter: the deductor (TAN, PAN, name and address), the quarter's deductions (each with the challan it
-   * was paid with, and why it was at another rate), the challans that paid them (or were deposited for the quarter), the
-   * Form 16A certificates issued, and what to look at before filing.
+   * was paid with, and why it was at another rate), the challans that paid them, the Form 16A certificates issued, and
+   * what to look at before filing. A challan matched to no deduction, of the year's assessment year, is listed in the
+   * quarter it says it is for (interest or a fee alone), else the one `reportingWindow` puts its date in.
    */
   async form26q(companyId: string, query: { fiscalYear: string; quarter: number }) {
     if (!isFiscalYear(query.fiscalYear)) throw new BadRequestException(`${query.fiscalYear} is not a financial year, e.g. 2026-27`);
@@ -458,8 +510,9 @@ export class TdsChallansService {
     const rows = report.rows.filter((r) => Number(r.tds) > 0 || r.certificateNumber);
     const billIds = rows.filter((r) => r.documentType === 'BILL').map((r) => r.documentId);
     const entryIds = rows.filter((r) => r.documentType === 'ADVANCE').map((r) => r.documentId);
-    const challanWindowEnd = depositDueDate(to);
     const paidThese = [...(billIds.length ? [{ supplierBillId: { in: billIds } }] : []), ...(entryIds.length ? [{ paymentEntryId: { in: entryIds } }] : [])];
+    const window = reportingWindow(query.fiscalYear, quarter);
+    const paidIn = { ...(window.after ? { gt: day(window.after) } : {}), ...(window.upTo ? { lte: day(window.upTo) } : {}) };
     const [allocations, challans, issued] = await Promise.all([
       paidThese.length
         ? this.prisma.tdsChallanAllocation.findMany({
@@ -468,9 +521,21 @@ export class TdsChallansService {
           })
         : [],
       this.prisma.tdsChallan.findMany({
-        // Deposited for the quarter (by the due date of its last month's TDS), or paying its deductions.
-        where: { companyId, status: TdsChallanStatus.POSTED, OR: [{ depositDate: { gte: day(from), lte: day(challanWindowEnd) } }, ...(paidThese.length ? [{ allocations: { some: { OR: paidThese } } }] : [])] },
-        include: { section: { select: { code: true } }, allocations: { select: { amount: true, supplierBillId: true, paymentEntryId: true } } },
+        where: {
+          companyId,
+          status: TdsChallanStatus.POSTED,
+          OR: [
+            // Paying the quarter's deductions.
+            ...(paidThese.length ? [{ allocations: { some: { OR: paidThese } } }] : []),
+            // Matched to none: the quarter it says, else the one its date falls in, of the year's assessment year.
+            { allocations: { none: {} }, assessmentYear: assessmentYearOf(query.fiscalYear), OR: [{ quarter }, { quarter: null, depositDate: paidIn }] },
+          ],
+        },
+        include: {
+          section: { select: { code: true } },
+          // All it paid, this quarter's and others': interest and what is not matched are the challan's as a whole.
+          allocations: { select: { amount: true, supplierBillId: true, paymentEntryId: true, supplierBill: { select: { billDate: true } }, paymentEntry: { select: { postingDate: true } } } },
+        },
         orderBy: [{ depositDate: 'asc' }, { challanSerial: 'asc' }],
       }),
       this.prisma.tdsForm16a.findMany({ where: { companyId, fiscalYear: query.fiscalYear, quarter } }),
@@ -499,16 +564,18 @@ export class TdsChallansService {
       };
     });
     const quarterIds = new Set([...billIds, ...entryIds]);
-    const dateOf = new Map(rows.map((r) => [r.documentId, r.date]));
     const challanRows = challans.map((c) => {
       const allocated = c.allocations.reduce((sum, a) => sum.add(a.amount), ZERO);
       const here = c.allocations.filter((a) => quarterIds.has(a.supplierBillId ?? a.paymentEntryId!));
-      const interestDue = here.reduce((sum, a) => sum.add(lateDepositInterest(dateOf.get(a.supplierBillId ?? a.paymentEntryId!)!, iso(c.depositDate), a.amount).interest), ZERO);
+      // Interest on everything it paid, as the challan's own detail works it out: it paid interest for all of it.
+      const interestDue = c.allocations.reduce((sum, a) => sum.add(lateDepositInterest(iso(a.supplierBill?.billDate ?? a.paymentEntry!.postingDate), iso(c.depositDate), a.amount).interest), ZERO);
       return {
         id: c.id,
         bsrCode: c.bsrCode,
         challanSerial: c.challanSerial,
         depositDate: iso(c.depositDate),
+        assessmentYear: c.assessmentYear,
+        quarter: c.quarter,
         sectionCode: c.section.code,
         minorHead: c.minorHead,
         tds: c.tds.toFixed(2),

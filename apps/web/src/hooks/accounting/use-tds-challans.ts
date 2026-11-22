@@ -27,6 +27,8 @@ export type TdsChallan = {
   fee: Money;
   other: Money;
   total: Money;
+  /** The quarter whose return it is for, while it pays no deduction (interest or a late fee alone). */
+  quarter?: number | null;
   status: TdsChallanStatus;
   voidReason: string | null;
   remarks: string | null;
@@ -79,6 +81,8 @@ export type CreateTdsChallanInput = {
   bankAccountId?: string;
   expenseAccountId?: string;
   remarks?: string;
+  /** Needed when it pays no TDS: the quarter of the assessment year's financial year whose return it is for. */
+  quarter?: number;
   supplierBillIds?: string[];
   paymentEntryIds?: string[];
 };
@@ -106,6 +110,8 @@ export type Form26qChallan = {
   bsrCode: string;
   challanSerial: string;
   depositDate: string;
+  assessmentYear?: string;
+  quarter?: number | null;
   sectionCode: string;
   minorHead: string;
   tds: string;
@@ -163,12 +169,15 @@ export function useTdsChallan(id: string | null) {
   return useQuery({ queryKey: [...challans, 'detail', id], queryFn: async () => apiData<TdsChallanDetail>(await api.get(`/accounting/tds/challans/${id}`)), enabled: Boolean(id) });
 }
 
-/** The deductions under a section no challan has paid, up to a day (the challan's date). */
-export function useUnpaidTdsDeductions(sectionId: string | null, to?: string) {
+/**
+ * The deductions under a section no challan has paid, up to a day (the challan's date), and in the financial year of an
+ * assessment year (the challan's: it pays only that year's TDS).
+ */
+export function useUnpaidTdsDeductions(sectionId: string | null, to?: string, assessmentYear?: string) {
   const { challans } = useKeys();
   return useQuery({
-    queryKey: [...challans, 'deductions', sectionId, to ?? null],
-    queryFn: async () => apiData<TdsDeduction[]>(await api.get('/accounting/tds/challans/deductions', { params: { sectionId, ...(to ? { to } : {}) } })),
+    queryKey: [...challans, 'deductions', sectionId, to ?? null, assessmentYear ?? null],
+    queryFn: async () => apiData<TdsDeduction[]>(await api.get('/accounting/tds/challans/deductions', { params: { sectionId, ...(to ? { to } : {}), ...(assessmentYear ? { assessmentYear } : {}) } })),
     enabled: Boolean(sectionId),
   });
 }
@@ -224,6 +233,18 @@ export function fiscalYearOf(date: string): string {
 /** The assessment year of a financial year's TDS: the next one. */
 export function assessmentYearOf(fiscalYear: string): string {
   const start = Number(fiscalYear.slice(0, 4)) + 1;
+  return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
+}
+
+/** An assessment year as challans write it: 2027-28, the second year the first's next. */
+export function isAssessmentYear(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})$/.exec(value);
+  return Boolean(match) && (Number(match![1]) + 1) % 100 === Number(match![2]);
+}
+
+/** The financial year an assessment year is for: the one before it (2026-27 for 2027-28). */
+export function fiscalYearOfAssessmentYear(assessmentYear: string): string {
+  const start = Number(assessmentYear.slice(0, 4)) - 1;
   return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
 }
 
