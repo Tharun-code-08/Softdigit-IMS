@@ -27,6 +27,8 @@ export type AccountingStatus = {
   /** The first day the books cover, once they are active. */
   booksStartDate: string | null;
   pan: string | null;
+  /** The company's TAN, for TDS challans and Form 26Q (slice 9.5). */
+  tan?: string | null;
   counts: { accounts: number; fiscalYears: number; costCenters: number };
 };
 
@@ -151,6 +153,7 @@ export function useUpdateBooksSettings() {
   return useMutation({
     mutationFn: async (input: {
       pan?: string | null;
+      tan?: string | null;
       journalApprovalThreshold?: number | null;
       paymentApprovalThreshold?: number | null;
       defaultCustomerTermsId?: string | null;

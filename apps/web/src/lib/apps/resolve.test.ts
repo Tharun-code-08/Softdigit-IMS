@@ -87,7 +87,7 @@ describe('visibleApps', () => {
     const apps = visibleApps(owner, config(['invoices', 'accounting', 'eway-bills']), 'ACTIVE');
     const accounting = apps.find((a) => a.id === 'accounting')!;
     expect(accounting.sections.map((s) => s.id)).toEqual(['overview', 'receivables', 'payables', 'cash-bank', 'ledger', 'assets-equity', 'planning', 'acc-reports', 'setup']);
-    expect(paths(apps, 'compliance')).toEqual(['/compliance', '/accounting/gst', '/accounting/gst/einvoicing', '/accounting/gst/registers', '/accounting/gst/gstr-2b', '/accounting/gst/bills-of-entry', '/accounting/tds', '/accounting/tds/report', '/eway-bills']);
+    expect(paths(apps, 'compliance')).toEqual(['/compliance', '/accounting/gst', '/accounting/gst/einvoicing', '/accounting/gst/registers', '/accounting/gst/gstr-2b', '/accounting/gst/bills-of-entry', '/accounting/tds', '/accounting/tds/report', '/accounting/tds/challans', '/accounting/tds/26q', '/eway-bills']);
   });
 
   it('hides book-only sections until the books are set up', () => {

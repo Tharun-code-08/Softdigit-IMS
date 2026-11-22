@@ -102,6 +102,12 @@ export class UpdateBooksSettingsDto {
   @IsString()
   @Matches(/^[A-Za-z]{5}[0-9]{4}[A-Za-z]$/, { message: 'PAN is five letters, four digits and a letter (e.g. AAACW1234K)' })
   pan?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, example: 'BLRA12345B', description: "The company's TAN, for TDS challans and Form 26Q; null clears it" })
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @IsString()
+  @Matches(/^[A-Za-z]{4}[0-9]{5}[A-Za-z]$/, { message: 'TAN is four letters, five digits and a letter (e.g. BLRA12345B)' })
+  tan?: string | null;
 }
 
 export class CreateFiscalYearDto {

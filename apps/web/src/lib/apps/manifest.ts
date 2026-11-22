@@ -242,6 +242,8 @@ export const APP_MANIFEST: AppManifest[] = [
         links: [
           { id: 'tds', label: 'TDS setup', hint: 'Sections, rates, thresholds and certificates', path: '/accounting/tds', module: 'accounting' },
           { id: 'tds-report', label: 'TDS computation', hint: 'TDS deducted and still to pay over', path: '/accounting/tds/report', module: 'accounting' },
+          { id: 'tds-challans', label: 'TDS challans', hint: 'TDS paid to the government, and what each challan paid', path: '/accounting/tds/challans', module: 'accounting' },
+          { id: 'tds-26q', label: 'Form 26Q', hint: 'The quarterly TDS return, and Form 16A', path: '/accounting/tds/26q', module: 'accounting' },
         ],
       },
       {

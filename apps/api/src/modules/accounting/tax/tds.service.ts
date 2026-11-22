@@ -220,6 +220,20 @@ export async function assertAdvanceTdsUnused(tx: Prisma.TransactionClient, entry
   }
 }
 
+/**
+ * A bill or advance whose TDS a posted challan paid (slice 9.5) is not voided or cancelled: the challan would then pay
+ * TDS that was never deducted. Take it off the challan first.
+ */
+export async function assertTdsNotOnChallan(db: Prisma.TransactionClient | PrismaService, where: { supplierBillId: string } | { paymentEntryId: string }, label: string): Promise<void> {
+  const allocation = await db.tdsChallanAllocation.findFirst({
+    where: { ...where, challan: { status: 'POSTED' } },
+    select: { challan: { select: { bsrCode: true, challanSerial: true, depositDate: true } } },
+  });
+  if (!allocation) return;
+  const c = allocation.challan;
+  throw new ConflictException(`The TDS on ${label} was paid with challan ${c.bsrCode} / ${c.depositDate.toISOString().slice(0, 10)} / ${c.challanSerial}: take it off the challan first`);
+}
+
 export type TdsReport = {
   period: { from: string; to: string };
   rows: TdsReportRow[];
