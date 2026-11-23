@@ -61,6 +61,30 @@ for (const item of checks) {
   }
 }
 
+// Heavy optional libraries load only with the pages that use them: never preloaded by
+// index.html, never imported up front by the app shell or the shared chunk (page-products).
+// A small dependency they share with the app (clsx did, through recharts) can drag a whole
+// library onto every page without any page importing it.
+const HEAVY = ['recharts', 'xlsx', 'jspdf'];
+const indexHtml = readFileSync(join(distDir, 'index.html'), 'utf8');
+const shared = [
+  { name: 'Entry JS (app shell)', path: checks[0].path },
+  { name: 'page-products chunk', path: namedChunk('page-products') },
+].filter((item) => item.path);
+for (const lib of HEAVY) {
+  if (new RegExp(`assets/${lib}-[^"]+\\.js`).test(indexHtml)) {
+    failures.push(`index.html preloads the ${lib} chunk: it would load on every page`);
+  }
+  // A static import of a sibling chunk, e.g. import{a as b}from"./recharts-XXXX.js" or import"./recharts-XXXX.js".
+  const staticImport = new RegExp(`(?:from|import)\\s*"\\./${lib}-[^"]+\\.js"`);
+  for (const item of shared) {
+    if (staticImport.test(readFileSync(item.path, 'utf8'))) {
+      failures.push(`${item.name} imports the ${lib} chunk up front: it would load on every page`);
+    }
+  }
+}
+console.log(`Heavy chunks (${HEAVY.join(', ')}) loaded only on demand: ${failures.some((f) => HEAVY.some((lib) => f.includes(lib))) ? 'no' : 'yes'}`);
+
 if (failures.length > 0) {
   console.error('Bundle budget check failed:');
   for (const f of failures) console.error(`- ${f}`);
