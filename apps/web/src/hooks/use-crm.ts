@@ -65,3 +65,44 @@ export const useCreateCrmNode = (kind: CrmKind) => useCrmMutation(async (input: 
 export const useUpdateCrmNode = (kind: CrmKind) =>
   useCrmMutation(async ({ id, ...input }: { id: string } & CrmNodeInput) => apiData<CrmNode>(await api.patch(`/crm/${kind}/${id}`, input)));
 export const useDeleteCrmNode = (kind: CrmKind) => useCrmMutation(async ({ id }: { id: string }) => apiData<{ deleted: boolean }>(await api.delete(`/crm/${kind}/${id}`)));
+
+// ─── B2.2c reports ────────────────────────────────────────────────────────────
+
+export type SalesBy = 'group' | 'territory' | 'sales-person';
+export type CrmSalesRow = { key: string | null; name: string; path: string; invoices: number; beforeTax: number; tax: number; total: number; credited: number };
+export type CrmSalesReport = { by: SalesBy; from: string; to: string; rows: CrmSalesRow[]; totals: Omit<CrmSalesRow, 'key' | 'name' | 'path'> };
+export type CommissionPerson = { salesPersonId: string; salesPersonName: string; rate: number; invoices: number; beforeTax: number; commission: number; earned: number };
+export type CommissionLine = {
+  invoiceId: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  customerName: string;
+  salesPersonId: string;
+  salesPersonName: string;
+  rate: number;
+  beforeTax: number;
+  due: number;
+  paid: number;
+  paidShare: number;
+  commission: number;
+  earned: number;
+};
+export type CommissionReport = { from: string; to: string; people: CommissionPerson[]; invoices: CommissionLine[] };
+
+export function useCrmSalesReport(by: SalesBy, from: string, to: string) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: ['crm', tenant, 'reports', 'sales', by, from, to],
+    queryFn: async () => apiData<CrmSalesReport>(await api.get('/crm/reports/sales', { params: { by, from, to } })),
+    enabled: Boolean(from && to && from <= to),
+  });
+}
+
+export function useCommissionReport(from: string, to: string) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: ['crm', tenant, 'reports', 'commission', from, to],
+    queryFn: async () => apiData<CommissionReport>(await api.get('/crm/reports/commission', { params: { from, to } })),
+    enabled: Boolean(from && to && from <= to),
+  });
+}
