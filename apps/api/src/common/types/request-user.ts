@@ -15,6 +15,8 @@ export type RequestUser = {
    * which then keeps a shop-scoped role to its home shop.
    */
   accessibleShopIds?: string[];
+  /** B6.1b: the membership's home shop, set when X-Shop-Id picked another working shop (then shopId). */
+  homeShopId?: string | null;
   /**
    * B6.1a-2: for a shop-scoped person, the granted shops where a role-in-shop narrows them, with
    * what they may do there (company role ∩ role-in-shop). A shop not listed uses the company role.

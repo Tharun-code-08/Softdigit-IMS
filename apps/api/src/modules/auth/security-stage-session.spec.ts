@@ -101,9 +101,9 @@ describe('owner/admin MFA requirement at sign-in', () => {
       systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const strategy = new JwtStrategy(prisma as never, config);
-    expect((await strategy.validate({ sub: 'u1' })).onboardingStage).toBe(OnboardingStage.SECURITY);
+    expect((await strategy.validate({ headers: {} }, { sub: 'u1' })).onboardingStage).toBe(OnboardingStage.SECURITY);
     prisma.user.findUnique.mockResolvedValue({ ...row, onboardingStage: OnboardingStage.DONE, mfaEnabled: true });
-    expect((await strategy.validate({ sub: 'u1' })).onboardingStage).toBe(OnboardingStage.DONE);
+    expect((await strategy.validate({ headers: {} }, { sub: 'u1' })).onboardingStage).toBe(OnboardingStage.DONE);
   });
 });
 

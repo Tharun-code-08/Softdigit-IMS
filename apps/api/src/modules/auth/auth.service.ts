@@ -29,6 +29,7 @@ import { AuditReason } from '../../common/enums/audit-reason.enum';
 import { LoginDto } from './dto/login.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UpdatePasswordDto } from './dto/update-password.dto';
+import { isShopScopedRole } from '../../common/utils/shop-scope';
 import {
   isPlatformAdminEmail,
   parsePlatformAdminEmailsFromConfig,
@@ -129,12 +130,16 @@ export class AuthService {
     }
     const permissions = await resolveRolePermissions(this.prisma, companyId, role);
     const allowlist = parsePlatformAdminEmailsFromConfig(this.config);
+    const shops = companyId ? await TenantContext.runWithSystemAccess(() => this.accessibleShops(user.id, companyId, role.name, shopId)) : [];
     return {
       id: user.id,
       name: user.name,
       email: user.email,
       role: role.name,
       shopId,
+      // B6.1b: the home shop, and the shops a header switcher may pick a working shop from (X-Shop-Id).
+      homeShopId: shopId,
+      shops,
       companyId,
       permissions,
       isPlatformAdmin: isPlatformAdminEmail(user.email, allowlist),
@@ -151,6 +156,20 @@ export class AuthService {
         : null,
       workspaces,
     };
+  }
+
+  /**
+   * The active shops a person may act in, in shop-number order (B6.1b): every shop of the company for a
+   * company-wide role; the home shop and the granted ones (user_shop_access) for a shop-scoped role.
+   */
+  private async accessibleShops(userId: string, companyId: string, roleName: string, homeShopId: string | null) {
+    const select = { id: true, shopNumber: true, shopName: true } as const;
+    if (!isShopScopedRole(roleName as RoleName)) {
+      return this.prisma.shop.findMany({ where: { companyId, isActive: true }, select, orderBy: { shopNumber: 'asc' } });
+    }
+    const granted = (await this.prisma.userShopAccess.findMany({ where: { userId, companyId }, select: { shopId: true } })).map((row) => row.shopId);
+    const ids = [...new Set([...(homeShopId ? [homeShopId] : []), ...granted])];
+    return this.prisma.shop.findMany({ where: { companyId, isActive: true, id: { in: ids } }, select, orderBy: { shopNumber: 'asc' } });
   }
 
   /** The companies a person may work in (ACTIVE memberships), oldest first, the active one marked. */

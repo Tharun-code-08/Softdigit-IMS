@@ -6,6 +6,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import type { RequestUser } from '../../../common/types/request-user';
 import { resolveRequestUser } from '../../../common/auth/membership-resolver';
 import { TenantContext } from '../../../common/tenant/tenant-context';
+import { accessibleShopIds } from '../../../common/utils/shop-scope';
 
 type JwtPayload = { sub: string; pwd?: string; cid?: string | null };
 
@@ -19,6 +20,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
       secretOrKey: config.getOrThrow<string>('JWT_SECRET'),
+      passReqToCallback: true,
     });
   }
 
@@ -28,8 +30,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
    * access, and the company comes from the token's active company (`cid`) and the
    * person's membership there.
    */
-  validate(payload: JwtPayload): Promise<RequestUser> {
-    return TenantContext.runWithSystemAccess(() => this.load(payload));
+  validate(req: { headers?: Record<string, unknown> }, payload: JwtPayload): Promise<RequestUser> {
+    return TenantContext.runWithSystemAccess(async () => withWorkingShop(await this.load(payload), req?.headers?.['x-shop-id']));
   }
 
   private async load(payload: JwtPayload): Promise<RequestUser> {
@@ -54,4 +56,17 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     if (!resolved) throw new UnauthorizedException();
     return resolved;
   }
+}
+
+/**
+ * B6.1b: a person with several shops picks a working shop in the header switcher; the web sends it as
+ * X-Shop-Id, and it becomes the request's shopId (what forms and lists default to). It must be one of
+ * the shops they may act in, else the home shop stays. It is a default, never a permission: the
+ * accessible set, and any role-in-shop narrowing, are unchanged.
+ */
+export function withWorkingShop(user: RequestUser, header: unknown): RequestUser {
+  const working = Array.isArray(header) ? header[0] : header;
+  if (typeof working !== 'string' || !working || working === user.shopId) return user;
+  if (!accessibleShopIds(user).includes(working)) return user;
+  return { ...user, shopId: working, homeShopId: user.shopId };
 }
