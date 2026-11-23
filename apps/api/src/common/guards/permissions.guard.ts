@@ -1,6 +1,6 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { accessibleShopIds, isShopScopedRole } from '../utils/shop-scope';
+import { accessibleShopIds, isShopScopedRole, shopRefusal } from '../utils/shop-scope';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { PERMISSIONS_ANY_KEY } from '../decorators/require-any-permission.decorator';
 import { PERMISSIONS_KEY } from '../decorators/require-permission.decorator';
@@ -29,6 +29,9 @@ export class PermissionsGuard implements CanActivate {
     ]);
     const request = context.switchToHttp().getRequest();
     const user = request.user as RequestUser | undefined;
+    // B6.1a-2: what this route asks for, so a role-in-shop can narrow it in that shop (accessibleShopIds).
+    // Alternatives win over a list, as below.
+    if (user) user.routePermissions = requiredAny?.length ? { all: [], any: requiredAny } : { all: required ?? [], any: [] };
     if (!required?.length && !requiredAny?.length) {
       if (user) this.assertShopScope(request, user);
       return true;
@@ -77,7 +80,7 @@ export class PermissionsGuard implements CanActivate {
     // B6.1a: any shop it may act in (home or granted); before, only the home shop, and nothing was
     // checked for a shop-scoped user without one.
     if (isShopScopedRole(user.role) && shopIdParam && !accessibleShopIds(user).includes(String(shopIdParam))) {
-      throw new ForbiddenException('Shop scope mismatch');
+      throw new ForbiddenException(shopRefusal(user, String(shopIdParam)));
     }
   }
 }

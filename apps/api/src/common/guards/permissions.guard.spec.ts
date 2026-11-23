@@ -59,6 +59,21 @@ describe('PermissionsGuard', () => {
     expect(() => guard.canActivate(context('declared', { user: homeless, query: { shop_id: 'shop-b' } }))).toThrow(ForbiddenException);
   });
 
+  // B6.1a-2: the guard records what the route asks for, and a role-in-shop narrows a named shop.
+  it('refuses a granted shop whose role-in-shop lacks what the route asks for', () => {
+    const narrowed = { ...shopUser, permissions: ['stock:read', 'stock:write'], accessibleShopIds: ['shop-a', 'shop-c'], shopPermissions: { 'shop-c': ['stock:read'] } };
+    // The declared route asks for stock:read: allowed in shop-c.
+    expect(guard.canActivate(context('declared', { user: narrowed, params: { shopId: 'shop-c' } }))).toBe(true);
+    expect((narrowed as { routePermissions?: unknown }).routePermissions).toEqual({ all: ['stock:read'], any: [] });
+    // A role in shop-c without stock:read: refused, saying why.
+    const viewerThere = { ...narrowed, shopPermissions: { 'shop-c': [] as string[] } };
+    expect(() => guard.canActivate(context('declared', { user: viewerThere, params: { shopId: 'shop-c' } }))).toThrow(
+      new ForbiddenException('Your role in this shop does not allow this'),
+    );
+    // The home shop keeps the company role.
+    expect(guard.canActivate(context('declared', { user: viewerThere, params: { shopId: 'shop-a' } }))).toBe(true);
+  });
+
   it('still requires declared permissions', () => {
     const noPerms = { ...shopUser, permissions: [] };
     expect(() => guard.canActivate(context('declared', { user: noPerms }))).toThrow(new ForbiddenException('Missing permission'));

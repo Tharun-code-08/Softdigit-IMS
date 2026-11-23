@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { Prisma, RoleName, MembershipStatus } from '@prisma/client';
 import type { RequestUser } from '../types/request-user';
 import { memberOf } from '../auth/company-members';
+import { satisfiesRoute } from '../auth/shop-permissions';
 
 const SHOP_SCOPED_ROLES = new Set<RoleName>([
   RoleName.SHOP_USER,
@@ -24,10 +25,32 @@ export { isShopScopedRole };
  * a user built without that set (job actors, tests) keeps a shop-scoped role to its home shop.
  */
 export function accessibleShopIds(user: RequestUser): string[] {
+  const shops = grantedShopIds(user);
+  if (!user.shopPermissions || !user.routePermissions) return shops;
+  // B6.1a-2: a shop where a role-in-shop doesn't allow what this route asks for is out, for this request.
+  return shops.filter((shopId) => allowedInShop(user, shopId));
+}
+
+/** The shops a person may act in at all, before any role-in-shop narrows them for a route. */
+function grantedShopIds(user: RequestUser): string[] {
   if (user.accessibleShopIds) return user.accessibleShopIds;
   if (isShopScopedRole(user.role)) return user.shopId ? [user.shopId] : [];
   if (user.tenantShopIds && user.tenantShopIds.length > 0) return user.tenantShopIds;
   return user.shopId ? [user.shopId] : [];
+}
+
+/** Whether a role-in-shop (if any) lets the person do what the current route asks for in this shop. */
+function allowedInShop(user: RequestUser, shopId: string): boolean {
+  const narrowed = user.shopPermissions?.[shopId];
+  if (!narrowed || !user.routePermissions) return true;
+  return satisfiesRoute(narrowed, user.routePermissions);
+}
+
+/** The refusal for a shop a shop-scoped person may not use for this request. */
+export function shopRefusal(user: RequestUser, shopId: string): string {
+  return grantedShopIds(user).includes(shopId) && !allowedInShop(user, shopId)
+    ? 'Your role in this shop does not allow this'
+    : 'Shop scope mismatch';
 }
 
 /** Organisation-wide plant visibility for tenant admins (Owner, Admin, etc.). */
@@ -45,7 +68,7 @@ export function assertShopScope(user: RequestUser, shopId: string | null | undef
   if (!shopId) return;
   if (isShopScopedRole(user.role)) {
     if (!accessibleShopIds(user).includes(shopId)) {
-      throw new ForbiddenException('Shop scope mismatch');
+      throw new ForbiddenException(shopRefusal(user, shopId));
     }
     return;
   }
