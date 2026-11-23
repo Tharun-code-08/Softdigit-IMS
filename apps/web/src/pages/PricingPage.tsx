@@ -5,7 +5,9 @@ import { PriceListsSection } from '@/components/pricing/PriceListsSection';
 import { PricingRulesSection } from '@/components/pricing/PricingRulesSection';
 import { PageHeader } from '@/components/shared/page-header';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useCrmNodes } from '@/hooks/use-crm';
 import { useCustomers } from '@/hooks/use-customers';
+import { pathOf } from '@/lib/crm-tree';
 import { usePriceLists, usePricingRules } from '@/hooks/use-pricing';
 import { useProducts } from '@/hooks/use-products';
 import { useShops } from '@/hooks/use-shops';
@@ -29,7 +31,10 @@ export function PricingPage() {
   const { data: customers = [] } = useCustomers(undefined, { fetchAll: true });
   const productsQuery = useProducts({ companyCatalog: true, isActive: true, limit: 500, page: 1 });
   const products = productsQuery.data?.items ?? [];
-  const shared = { shops, customers, products };
+  // B2.2: lists and rules can be for a customer group (empty while customer groups are off).
+  const { data: groupNodes = [] } = useCrmNodes('customer-groups');
+  const groups = groupNodes.filter((g) => g.isActive).map((g) => ({ id: g.id, name: pathOf(g.id, groupNodes) })).sort((a, b) => a.name.localeCompare(b.name));
+  const shared = { shops, customers, products, groups };
   return (
     <AppLayout active="Pricing">
       <div className="space-y-6">
@@ -60,7 +65,7 @@ export function PricingPage() {
             {rulesLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : <PricingRulesSection rules={rules} canEdit={canEdit} {...shared} />}
           </TabsContent>
           <TabsContent value="check" className="pt-4">
-            <PriceCheck lists={lists} rules={rules} {...shared} />
+            <PriceCheck lists={lists} rules={rules} shops={shops} customers={customers} products={products} />
           </TabsContent>
         </Tabs>
       </div>

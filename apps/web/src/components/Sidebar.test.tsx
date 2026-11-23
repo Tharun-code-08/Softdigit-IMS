@@ -170,7 +170,7 @@ describe('section tabs', () => {
 
   it('shows People with Users and roles for org admins', () => {
     renderAt('/customers', <ModuleNavigation />);
-    expect(tabLinks('People navigation')).toEqual(['People', 'Customers', 'Suppliers', 'Users and roles']);
+    expect(tabLinks('People navigation')).toEqual(['People', 'Customers', 'Customer groups', 'Suppliers', 'Users and roles']);
   });
 
   it('keeps app section tabs on Accounting pages outside the groups', () => {

@@ -18,6 +18,10 @@ export type Customer = {
   postalCode?: string | null;
   country?: string | null;
   shopId?: string;
+  /** B2.2: the customer's group, territory and sales person. */
+  customerGroupId?: string | null;
+  territoryId?: string | null;
+  salesPersonId?: string | null;
   isActive: boolean;
 };
 

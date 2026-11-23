@@ -16,9 +16,12 @@ export type PriceList = {
   isDefault: boolean;
   shopId: string | null;
   customerId: string | null;
+  /** B2.2: a customer group's list (it and the groups inside it). */
+  customerGroupId?: string | null;
   isActive: boolean;
   shop?: { id: string; shopName: string } | null;
   customer?: { id: string; customerName: string } | null;
+  customerGroup?: { id: string; name: string } | null;
   _count?: { items: number };
 };
 export type PriceListInput = {
@@ -28,6 +31,7 @@ export type PriceListInput = {
   isDefault?: boolean;
   shopId?: string | null;
   customerId?: string | null;
+  customerGroupId?: string | null;
   isActive?: boolean;
 };
 
@@ -59,6 +63,7 @@ export type PricingRule = {
   category: string | null;
   brand: string | null;
   customerId: string | null;
+  customerGroupId?: string | null;
   shopId: string | null;
   minQty: Dec | null;
   maxQty: Dec | null;
@@ -71,6 +76,7 @@ export type PricingRule = {
   validUpto: string | null;
   product?: { id: string; productCode: string; description: string } | null;
   customer?: { id: string; customerName: string } | null;
+  customerGroup?: { id: string; name: string } | null;
   shop?: { id: string; shopName: string } | null;
 };
 export type PricingRuleInput = {
@@ -85,6 +91,7 @@ export type PricingRuleInput = {
   category?: string | null;
   brand?: string | null;
   customerId?: string | null;
+  customerGroupId?: string | null;
   shopId?: string | null;
   minQty?: number | null;
   maxQty?: number | null;

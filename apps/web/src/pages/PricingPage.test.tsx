@@ -72,6 +72,14 @@ vi.mock('@/hooks/use-pricing', () => ({
 }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/use-products', () => ({ useProducts: () => ({ data: { items: products } }) }));
+vi.mock('@/hooks/use-crm', () => ({
+  useCrmNodes: () => ({
+    data: [
+      { id: 'g-all', name: 'All customers', parentId: null, isGroup: true, isActive: true },
+      { id: 'g-wholesale', name: 'Wholesale', parentId: 'g-all', isGroup: false, isActive: true },
+    ],
+  }),
+}));
 vi.mock('@/hooks/use-customers', () => ({ useCustomers: () => ({ data: [{ id: 'c-ravi', customerName: 'Ravi Traders' }] }) }));
 vi.mock('@/hooks/use-shops', () => ({ useShops: () => ({ data: [{ id: 's-1', shopName: 'MG Road' }] }) }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
@@ -120,7 +128,7 @@ describe('PricingPage', () => {
     expect(form).toHaveTextContent('Choose the shop.');
     fireEvent.change(within(form).getByLabelText('Price list shop'), { target: { value: 's-1' } });
     fireEvent.click(add);
-    expect(mutates.createList).toHaveBeenCalledWith({ name: 'MG Road', kind: 'SELLING', isDefault: false, shopId: 's-1', customerId: null, isActive: true }, expect.anything());
+    expect(mutates.createList).toHaveBeenCalledWith({ name: 'MG Road', kind: 'SELLING', isDefault: false, shopId: 's-1', customerId: null, customerGroupId: null, isActive: true }, expect.anything());
   });
 
   it('shows the rules in words and adds a category rule', () => {
@@ -159,6 +167,18 @@ describe('PricingPage', () => {
     expect(result).toHaveTextContent('85.50 each');
     expect(result).toHaveTextContent('from “Retail”');
     expect(result).toHaveTextContent('Rules applied: “Bulk 10%”.');
+  });
+
+  it('adds a price list for a customer group, named by its place in the tree (B2.2)', () => {
+    render();
+    const form = screen.getByTestId('price-list-form');
+    fireEvent.change(within(form).getByLabelText('Price list name'), { target: { value: 'Wholesale' } });
+    fireEvent.change(within(form).getByLabelText('Price list used for'), { target: { value: 'GROUP' } });
+    const groups = within(form).getByLabelText('Price list customer group');
+    expect(within(groups).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose a group…', 'All customers', 'All customers › Wholesale']);
+    fireEvent.change(groups, { target: { value: 'g-wholesale' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Add list' }));
+    expect(mutates.createList).toHaveBeenCalledWith(expect.objectContaining({ name: 'Wholesale', isDefault: false, shopId: null, customerId: null, customerGroupId: 'g-wholesale' }), expect.anything());
   });
 
   it('lets someone without product:write read prices but not change them', () => {
