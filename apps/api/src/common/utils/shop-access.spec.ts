@@ -1,7 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { RoleName } from '@prisma/client';
 import type { RequestUser } from '../types/request-user';
-import { accessibleShopIds, assertShopScope, NO_SHOP, shopIdsForUser, shopListWhere, storageLocationListWhere, userListWhere } from './shop-scope';
+import { accessibleShopIds, assertShopScope, companyShopsWhere, NO_SHOP, shopIdsForUser, shopListWhere, storageLocationListWhere, userListWhere } from './shop-scope';
 
 // B6.1a: which shops a person may act in and list, by role and granted access.
 
@@ -52,12 +52,15 @@ describe('assertShopScope with granted shops', () => {
 
 describe('list filters for shop-scoped roles (the leak B6.1a closes)', () => {
   it('lists only the shops a shop-scoped user may act in, not every company shop', () => {
-    expect(shopListWhere(user(RoleName.SALES, { accessibleShopIds: ['a-1'] }))).toEqual({ id: { in: ['a-1'] } });
+    expect(shopListWhere(user(RoleName.SALES, { accessibleShopIds: ['a-1'] }))).toEqual({ id: { in: ['a-1'] }, companyId: 'A' });
+    expect(shopListWhere(user(RoleName.SALES, { accessibleShopIds: ['a-1', 'a-3'] }))).toEqual({ id: { in: ['a-1', 'a-3'] }, companyId: 'A' });
+    // The shop list itself (pickers) stays company-wide.
+    expect(companyShopsWhere(user(RoleName.SALES, { accessibleShopIds: ['a-1'] }))).toEqual({ id: { in: ['a-1', 'a-2', 'a-3'] } });
     expect(shopIdsForUser(user(RoleName.WAREHOUSE_STAFF, { accessibleShopIds: ['a-1', 'a-2'] }))).toEqual(['a-1', 'a-2']);
   });
 
   it('fails closed for a shop-scoped user with no shops', () => {
-    expect(shopListWhere(user(RoleName.SALES, { shopId: null, accessibleShopIds: [] }))).toEqual({ id: { in: [NO_SHOP] } });
+    expect(shopListWhere(user(RoleName.SALES, { shopId: null, accessibleShopIds: [] }))).toEqual({ id: { in: [NO_SHOP] }, companyId: 'A' });
   });
 
   it('leaves company-wide roles on the company', () => {

@@ -4,6 +4,7 @@ import {
   assertShopScope,
   companyListWhere,
   companyShopsWhere,
+  NO_SHOP,
   shopListWhere,
   storageLocationListWhere,
   supplierListWhere,
@@ -28,12 +29,13 @@ describe('shop-scope helpers', () => {
   });
 
   test('shopListWhere keeps a shop-scoped role to its own shop, as single documents are', () => {
+    // B6.1a: its own shop is its home shop plus any granted in user_shop_access (none here).
     for (const role of [RoleName.SALES, RoleName.WAREHOUSE_STAFF, RoleName.VIEWER]) {
-      expect(shopListWhere(tenantUser({ role }))).toEqual({ id: 'shop-1', companyId: 'co-1' });
+      expect(shopListWhere(tenantUser({ role }))).toEqual({ id: { in: ['shop-1'] }, companyId: 'co-1' });
       expect(() => assertShopScope(tenantUser({ role }), 'shop-2')).toThrow(ForbiddenException);
     }
     // No home shop: nothing to list (and assertShopScope refuses every shop).
-    expect(shopListWhere(tenantUser({ role: RoleName.SALES, shopId: null }))).toEqual({ id: { in: [] } });
+    expect(shopListWhere(tenantUser({ role: RoleName.SALES, shopId: null }))).toEqual({ id: { in: [NO_SHOP] }, companyId: 'co-1' });
   });
 
   test('company-wide roles list every shop of the company, and the shop list itself stays company-wide', () => {

@@ -70,7 +70,8 @@ describe('shop access across two shops (e2e)', () => {
     expect(await customerIds()).not.toContain(customerB);
     expect(await invoiceIds()).not.toContain(invoiceB.id);
     expect((await sales.api.get(`/api/v1/customers/${customerB}`)).status).toBe(403);
-    expect(rows<{ id: string }>(await sales.api.get('/api/v1/shops')).map((s) => s.id)).toEqual([ctx.shopId]);
+    // The shop list itself stays company-wide: pickers such as a transfer's destination need every shop.
+    expect(rows<{ id: string }>(await sales.api.get('/api/v1/shops')).map((s) => s.id)).toEqual(expect.arrayContaining([ctx.shopId, shopB]));
 
     // Granting shop B (B6.1b will do this from Admin → Users) opens it on the next request.
     await TenantContext.run({ companyId: ctx.companyId, inRLSTx: false, systemAccess: false }, async () =>
@@ -79,7 +80,6 @@ describe('shop access across two shops (e2e)', () => {
     expect(await customerIds()).toEqual(expect.arrayContaining([ctx.customerId, customerB]));
     expect(await invoiceIds()).toContain(invoiceB.id);
     expect((await sales.api.get(`/api/v1/customers/${customerB}`)).status).toBe(200);
-    expect(rows<{ id: string }>(await sales.api.get('/api/v1/shops')).map((s) => s.id).sort()).toEqual([ctx.shopId, shopB].sort());
   });
 
   it("refuses a grant on another company's shop and hides each company's grants from the other", async () => {

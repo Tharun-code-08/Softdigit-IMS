@@ -185,7 +185,9 @@ export function assertUserInTenant(actor: RequestUser, targetShopId: string | nu
  */
 export function shopListWhere(actor: RequestUser): Prisma.ShopWhereInput {
   if (actor.companyId && isShopScopedRole(actor.role)) {
-    return actor.shopId ? { id: actor.shopId, companyId: actor.companyId } : { id: { in: [] } };
+    // B6.1a: the shops it may act in (home and granted), none matching nothing.
+    const shops = accessibleShopIds(actor);
+    return { id: { in: shops.length > 0 ? shops : [NO_SHOP] }, companyId: actor.companyId };
   }
   return companyShopsWhere(actor);
 }
@@ -198,7 +200,9 @@ export function companyShopsWhere(actor: RequestUser): Prisma.ShopWhereInput {
   const companyScope = tenantCompanyShopWhere(actor);
   if (companyScope) return companyScope;
 
-  const tenantShops = shopIdsForUser(actor);
+  // Every shop of the company, also for shop-scoped roles (shopIdsForUser narrows those to the
+  // shops they may act in, B6.1a, which is for their records, not for this list).
+  const tenantShops = actor.tenantShopIds;
   if (tenantShops && tenantShops.length > 0) {
     return { id: { in: tenantShops } };
   }
