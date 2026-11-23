@@ -97,6 +97,10 @@ export default defineConfig(({ mode }) => ({
             { name: 'vendor-router', test: /node_modules[\\/]react-router/, priority: 20 },
             { name: 'vendor-query', test: /node_modules[\\/]@tanstack[\\/]react-query/, priority: 20 },
             { name: 'vendor-radix', test: /node_modules[\\/]@radix-ui[\\/]/, priority: 20 },
+            // cn()'s helpers, above the heavy groups: recharts depends on clsx too, and its
+            // group used to swallow it, so every page (and index.html's preloads) pulled the
+            // 450KB charts chunk for a 400-byte helper.
+            { name: 'vendor-ui-utils', test: /node_modules[\\/](clsx|tailwind-merge)[\\/]/, priority: 30 },
             // Heavy optional libs — lazy-loaded pages pull these in on demand
             { name: 'jspdf', test: /node_modules[\\/]jspdf/, priority: 20 },
             { name: 'xlsx', test: /node_modules[\\/]xlsx/, priority: 20 },
