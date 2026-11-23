@@ -40,7 +40,7 @@ describe('RET-13 subscription lifecycle (e2e)', () => {
 
   const asSystem = <T>(fn: () => Promise<T>) => TenantContext.runWithSystemAccess(fn);
 
-  it('enforces trial, grace, suspension and plan limits, and never loses data', async () => {
+  it('enforces trial, grace and suspension, has no plan limits, and never loses data', async () => {
     if (!E2E_DB_ENABLED) return;
     const ctx = await seedWorkflowMasterData(app);
     const api = authed(app, ctx.token);
@@ -97,9 +97,9 @@ describe('RET-13 subscription lifecycle (e2e)', () => {
     // ── Trial: writable while it runs ───────────────────────────────────────
     await setCompany({ subscriptionPlan: SubscriptionPlan.TRIAL, subscriptionStatus: SubscriptionStatus.ACTIVE, billingCycle: null, trialStartsAt: new Date(Date.now() - 2 * DAY), trialEndsAt: new Date(Date.now() + 5 * DAY), subscriptionEndsAt: null });
     await expectWritable();
-    // Trial plan features are enforced server-side: purchase orders need a paid plan.
+    // Every plan includes every feature: a running trial can raise purchase orders too.
     const po = await api.post('/api/v1/purchase-orders').send({ poDate: new Date().toISOString().slice(0, 10), shopId: ctx.shopId, supplier: 'Trial Supplier', items: [{ productId: ctx.productId, orderQty: 1, rate: 1 }] });
-    expect(po.status).toBe(403);
+    expect(po.status).toBe(201);
 
     // ── Trial ended: read-only, nothing deleted ─────────────────────────────
     const dataBefore = await productCount();
@@ -166,7 +166,7 @@ describe('RET-13 subscription lifecycle (e2e)', () => {
     await setCompany({ subscriptionEndsAt: new Date(Date.now() - 4 * DAY) });
     await expectReadOnly(/expired/i);
 
-    // ── Downgrade PLUS → PRO keeps data above PRO's limits ──────────────────
+    // ── PLUS → PRO keeps every store, and neither plan limits stores ───────
     await setCompany({ subscriptionPlan: SubscriptionPlan.PLUS, subscriptionStatus: SubscriptionStatus.ACTIVE, billingCycle: BillingCycle.YEARLY, subscriptionEndsAt: new Date(Date.now() + 300 * DAY) });
     const shopsBefore = await asSystem(() => prisma.shop.count({ where: { companyId: ctx.companyId } }));
     for (let i = shopsBefore; i < 4; i += 1) {
@@ -179,13 +179,13 @@ describe('RET-13 subscription lifecycle (e2e)', () => {
     await expect(
       subscriptions.activatePaidPlan({ companyId: ctx.companyId, plan: SubscriptionPlan.PRO, billingCycle: BillingCycle.MONTHLY, paymentId: 'pay_x', orderId: await order(SubscriptionPlan.PRO, BillingCycle.MONTHLY, 39900), amountPaise: 39900 }),
     ).rejects.toThrow(/Downgrades are not allowed/);
-    // The plan is lowered at renewal: every store stays readable, a fifth is refused.
+    // The plan is lowered at renewal: every store stays readable, and a fifth is still allowed.
     await setCompany({ subscriptionPlan: SubscriptionPlan.PRO, billingCycle: BillingCycle.MONTHLY });
     const shops = unwrap<unknown[]>((await api.get('/api/v1/shops').expect(200)).body);
     expect(shops.length).toBeGreaterThanOrEqual(4);
     const fifth = await api.post('/api/v1/shops').send({ shopNumber: `S5-${tag}`.slice(0, 20), shopName: `Store 5 ${tag}`, address: 'Street', contactPerson: 'Lead', mobile: '+919000000013', email: `s5-${tag.toLowerCase()}@e2e.local` });
-    expect(fifth.status).toBe(403);
-    expect(await asSystem(() => prisma.shop.count({ where: { companyId: ctx.companyId } }))).toBe(Math.max(shopsBefore, 4));
+    expect(fifth.status).toBe(201);
+    expect(await asSystem(() => prisma.shop.count({ where: { companyId: ctx.companyId } }))).toBe(Math.max(shopsBefore, 4) + 1);
 
     // ── Expiry is not deletion ──────────────────────────────────────────────
     await setCompany({ subscriptionStatus: SubscriptionStatus.EXPIRED });

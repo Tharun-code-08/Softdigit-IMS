@@ -41,12 +41,16 @@ type Props = {
   children: React.ReactNode;
 };
 
+/**
+ * Every plan includes every feature, so the only refusal left is a trial that has ended
+ * (the API then reports the trial's feature flags as false). Paid plans that lapse are
+ * read-only through the API instead.
+ */
 function planAllows(sub: SubscriptionSnapshot | null | undefined, feature: TrialFeature | undefined) {
   if (!feature || !sub) return true;
   if (sub.plan !== 'TRIAL') return true;
-  const flags = sub.features ?? {};
-  // If backend omitted the specific flag, default to false for trial.
-  return Boolean((flags as Record<string, boolean | undefined>)[feature]);
+  const flag = (sub.features as Record<string, boolean | undefined> | undefined)?.[feature];
+  return flag ?? !sub.isTrialExpired;
 }
 
 /**
@@ -82,9 +86,9 @@ function GateCard({ title, children }: { title: string; children: React.ReactNod
 
 function UpgradeRequired() {
   return (
-    <GateCard title="Upgrade to access this feature">
+    <GateCard title="Your trial has ended">
       <p className="mt-2 text-sm text-muted-foreground">
-        This feature is not available on the trial. Subscribe to unlock it and keep all your existing data.
+        Every plan includes this feature. Subscribe to keep using it, with all your existing data.
       </p>
       <Link
         to="/upgrade"

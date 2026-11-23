@@ -10,8 +10,9 @@ import { authed, todayDateString, unwrap } from './helpers/e2e-http';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
 const DAY = 24 * 60 * 60 * 1000;
+const PLANS = [SubscriptionPlan.TRIAL, SubscriptionPlan.PRO, SubscriptionPlan.PLUS];
 
-/** Writes to a plan-gated module need a plan that includes it; reads stay open after a downgrade (#240). */
+/** Every plan includes every feature: PlanFeatureGuard refuses nothing because of the plan. */
 describe('PlanFeatureGuard (e2e)', () => {
   let app: INestApplication;
   jest.setTimeout(60_000);
@@ -47,81 +48,37 @@ describe('PlanFeatureGuard (e2e)', () => {
     return unwrap<{ id: string }>(res.body).id;
   };
 
-  it('a company downgraded to TRIAL keeps reading its purchase orders but cannot change them', async () => {
+  it('creates, changes and confirms purchase orders on every plan, a running trial included', async () => {
     if (!E2E_DB_ENABLED) return;
-    const a = await seedWorkflowMasterData(app);
-    const b = await seedWorkflowMasterData(app);
-    const poA = await createPo(a);
-    const poB = await createPo(b);
-
-    // Downgrade A to an active trial (not expired, so the read-only guard stays out of the way).
-    await app.get(PrismaService).company.update({
-      where: { id: a.companyId },
-      data: {
-        subscriptionPlan: SubscriptionPlan.TRIAL,
-        trialStartsAt: new Date(),
-        trialEndsAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-      },
-    });
-    app.get(SubscriptionService).clearWriteBlockCache(a.companyId);
-
-    const apiA = authed(app, a.token);
-    await apiA.get(`/api/v1/purchase-orders/${poA}`).expect(200);
-    await apiA.get('/api/v1/purchase-orders').query({ shop_id: a.shopId }).expect(200);
-
-    const refused = await apiA.post(`/api/v1/purchase-orders/${poA}/confirm`);
-    expect(refused.status).toBe(403);
-    expect(JSON.stringify(refused.body)).toContain('PLAN_FEATURE_REQUIRED');
-    await apiA.patch(`/api/v1/purchase-orders/${poA}`).send({ remarks: 'x' }).expect(403);
-
-    // Modules without a plan gate are unaffected.
-    await apiA
-      .post('/api/v1/suppliers')
-      .send({ supplierCode: `PG-${Date.now()}`.slice(0, 30), supplierName: 'Still allowed' })
-      .expect(201);
-
-    // The other company keeps its plan.
-    await authed(app, b.token).post(`/api/v1/purchase-orders/${poB}/confirm`).expect(201);
+    for (const plan of PLANS) {
+      const t = await seedWorkflowMasterData(app);
+      await setPlan(t.companyId, plan);
+      const po = await createPo(t);
+      const api = authed(app, t.token);
+      await api.patch(`/api/v1/purchase-orders/${po}`).send({ remarks: `on ${plan}` }).expect(200);
+      await api.post(`/api/v1/purchase-orders/${po}/confirm`).expect(201);
+    }
   });
 
-  it('integrations need a paid plan, Pro has two connections and Plus is not limited by plan (#240)', async () => {
+  it('allows integrations on every plan with no plan limit on connections (#240)', async () => {
     if (!E2E_DB_ENABLED) return;
     const t = await seedWorkflowMasterData(app);
     const api = authed(app, t.token);
     const connect = (name: string) => api.put(`/api/v1/integrations/connections/${name}`).send({ baseUrl: `https://${name}.example.com` });
 
     await setPlan(t.companyId, SubscriptionPlan.TRIAL);
-    const refused = await connect('erp');
-    expect(refused.status).toBe(403);
-    expect(refused.body.error).toMatchObject({
-      code: 'PLAN_FEATURE_REQUIRED',
-      message: 'Integrations requires a paid plan. Upgrade from Settings → Upgrade.',
-      details: { feature: 'integrations' },
-    });
-    // Every integration write is gated, the vault and syncs included; reads are not.
-    await api.put('/api/v1/integrations/secrets/erp-token').send({ value: 'not-stored' }).expect(403);
-    await api.put('/api/v1/integrations/syncs/invoices').send({ connection: 'erp', intervalMinutes: 15 }).expect(403);
-    await api.get('/api/v1/integrations/connections').expect(200);
-    await api.get('/api/v1/integrations/secrets').expect(200);
+    for (const name of ['erp', 'crm', 'shop']) await connect(name).expect(200);
+    await api.put('/api/v1/integrations/secrets/erp-token').send({ value: 'stored-on-trial' }).expect(200);
 
     await setPlan(t.companyId, SubscriptionPlan.PRO);
-    await connect('erp').expect(200);
-    await connect('crm').expect(200);
-    const third = await connect('shop');
-    expect(third.status).toBe(403);
-    expect(third.body.error).toMatchObject({ code: 'PLAN_LIMIT_REACHED', details: { limit: 2, plan: SubscriptionPlan.PRO } });
+    await connect('books').expect(200);
+    await api.patch('/api/v1/integrations/connections/erp').send({ baseUrl: 'https://erp.example.com/v3' }).expect(200);
 
-    await setPlan(t.companyId, SubscriptionPlan.PLUS);
-    await connect('shop').expect(200);
-
-    // After a downgrade the connections stay readable, and changing them needs a plan with integrations again.
-    await setPlan(t.companyId, SubscriptionPlan.TRIAL);
     const names = unwrap<{ name: string }[]>((await api.get('/api/v1/integrations/connections').expect(200)).body).map((c) => c.name);
-    expect(names).toEqual(['crm', 'erp', 'shop']);
-    await api.patch('/api/v1/integrations/connections/erp').send({ baseUrl: 'https://erp.example.com/v3' }).expect(403);
+    expect(names).toEqual(['books', 'crm', 'erp', 'shop']);
   });
 
-  it('audit logs and the supplier portal are Plus features (#240)', async () => {
+  it('opens audit logs and the supplier portal on every plan (#240)', async () => {
     if (!E2E_DB_ENABLED) return;
     const previousSecret = process.env.SUPPLIER_PORTAL_SECRET;
     process.env.SUPPLIER_PORTAL_SECRET = 'e2e-supplier-portal-secret';
@@ -136,28 +93,16 @@ describe('PlanFeatureGuard (e2e)', () => {
             .expect(201)
         ).body,
       );
-      // A link to an RFQ that does not exist: the plan is checked first, so the answer tells the two apart.
+      // A link to an RFQ that does not exist: past the plan check, the portal answers 404.
       const token = signSupplierPortalToken({ supplierId: supplier.id, rfqId: randomUUID(), expiresAt: Date.now() + DAY });
       const portal = () => request(app.getHttpServer()).get('/api/v1/supplier-portal/session').query({ token });
 
-      // Plus: both work.
-      await api.get('/api/v1/audit').query({ page: 1, limit: 5 }).expect(200);
-      expect((await portal()).status).toBe(404);
-
-      // Pro: refused, saying Plus is needed; the rest of Pro is unchanged.
-      await setPlan(t.companyId, SubscriptionPlan.PRO);
-      const audit = await api.get('/api/v1/audit').query({ page: 1, limit: 5 });
-      expect(audit.status).toBe(403);
-      expect(audit.body.error).toMatchObject({
-        code: 'PLAN_FEATURE_REQUIRED',
-        message: 'Audit logging requires the Plus plan. Upgrade from Settings → Upgrade.',
-        details: { feature: 'audit_rbac' },
-      });
-      await api.get('/api/v1/audit/export/csv').expect(403);
-      const refused = await portal();
-      expect(refused.status).toBe(403);
-      expect(refused.body.error.message).toBe('This feature requires the Plus plan. Upgrade from Settings → Upgrade.');
-      await createPo(t);
+      for (const plan of PLANS) {
+        await setPlan(t.companyId, plan);
+        await api.get('/api/v1/audit').query({ page: 1, limit: 5 }).expect(200);
+        await api.get('/api/v1/audit/export/csv').expect(200);
+        expect((await portal()).status).toBe(404);
+      }
     } finally {
       if (previousSecret === undefined) delete process.env.SUPPLIER_PORTAL_SECRET;
       else process.env.SUPPLIER_PORTAL_SECRET = previousSecret;
