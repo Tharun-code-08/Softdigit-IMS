@@ -27,6 +27,7 @@ import { ShopsModule } from './modules/shops/shops.module';
 import { ProductsModule } from './modules/products/products.module';
 import { PricingModule } from './modules/pricing/pricing.module';
 import { CrmGroupsModule } from './modules/crm-groups/crm-groups.module';
+import { PartyBookModule } from './modules/party-book/party-book.module';
 import { StockModule } from './modules/stock/stock.module';
 import { GoodsReceiptsModule } from './modules/goods-receipts/goods-receipts.module';
 import { GoodsIssuesModule } from './modules/goods-issues/goods-issues.module';
@@ -217,6 +218,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     ProductsModule,
     PricingModule,
     CrmGroupsModule,
+    PartyBookModule,
     GoodsReceiptsModule,
     GoodsIssuesModule,
     DamagedStockModule,
