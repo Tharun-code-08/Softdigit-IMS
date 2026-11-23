@@ -13,6 +13,10 @@ export type InvoiceLineDraft = {
   /** A service over a period (accounting 6.4a): its first and last day ('' for neither). */
   serviceStart?: string;
   serviceEnd?: string;
+  /** B2.1c-2: the rate was changed by hand, so a suggested price no longer fills it. */
+  priceManual?: boolean;
+  /** B2.1c-2: a free line a pricing rule gives (rate 0). */
+  isFree?: boolean;
 };
 
 /** What the API takes for a line (`POST /invoices` `items`). */
@@ -26,6 +30,7 @@ export type InvoiceLinePayload = {
   /** Both or neither: the revenue is deferred and recognized month by month over the period. */
   serviceStartDate?: string;
   serviceEndDate?: string;
+  isFree?: boolean;
 };
 
 let nextKey = 1;
@@ -70,6 +75,7 @@ export function toInvoiceItems(lines: InvoiceLineDraft[]): InvoiceLinePayload[] 
       ...(num(l.discountAmount) !== undefined ? { discountAmount: num(l.discountAmount) } : {}),
       ...(num(l.gstRate) !== undefined ? { gstRate: num(l.gstRate) } : {}),
       ...(l.serviceStart && l.serviceEnd ? { serviceStartDate: l.serviceStart, serviceEndDate: l.serviceEnd } : {}),
+      ...(l.isFree ? { unitPrice: 0, isFree: true } : {}),
     }));
 }
 

@@ -1,4 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { FreeOffers, SuggestedPrice } from '@/components/pricing/SuggestedPrice';
+import { NO_SUGGESTIONS, SuggestedPricesFeed, type PricingContext, type SuggestedPrices } from '@/hooks/use-suggested-prices';
+import { applySuggestions, freeOffers, isOffSuggestion, suggestionRequest } from '@/lib/line-suggestions';
 import { Plus, Trash2 } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -44,6 +47,10 @@ export type SalesLineDraft = {
   cessRate: string;
   /** Cess per unit, from the product's HSN rate. */
   cessPerUnit: string;
+  /** B2.1c-2: the rate was changed by hand (or kept from a saved document), so a suggested price no longer fills it. */
+  priceManual?: boolean;
+  /** B2.1c-2: a free line a pricing rule gives (rate 0). */
+  isFree?: boolean;
 };
 
 export function emptySalesLine(): SalesLineDraft {
@@ -69,6 +76,8 @@ type Props = {
   compact?: boolean;
   /** Shop context recorded with each scan for audit; scanning is enabled regardless. */
   scanShopId?: string;
+  /** B2.1c-2: the order's customer, shop and date, so lines take the suggested price. */
+  pricing?: PricingContext;
 };
 
 function updateLine(items: SalesLineDraft[], index: number, patch: Partial<SalesLineDraft>) {
@@ -132,6 +141,7 @@ export function SalesOrderLineItemsEditor({
   formatAmount,
   compact,
   scanShopId,
+  pricing,
 }: Props) {
   const selectContentClass = compact ? 'max-w-[min(24rem,90vw)]' : undefined;
   const interState = isInterStateSupply(supplyType);
@@ -143,6 +153,21 @@ export function SalesOrderLineItemsEditor({
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const scanQueue = useRef<Promise<void>>(Promise.resolve());
+
+  const request = useMemo(() => suggestionRequest(items), [items]);
+  const [priced, setPriced] = useState<SuggestedPrices>(NO_SUGGESTIONS);
+  const { active, suggestions, canOverride } = pricing ? priced : NO_SUGGESTIONS;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  // Fill suggested prices when they arrive (lines changed by hand keep theirs).
+  useEffect(() => {
+    const next = suggestions.size ? applySuggestions(itemsRef.current, suggestions) : null;
+    if (next) {
+      itemsRef.current = next;
+      onChangeRef.current(next);
+    }
+  }, [suggestions]);
+  const offers = active ? freeOffers(items, suggestions) : [];
 
   const addScannedProduct = (productId: string, payload?: BarcodeProduct) => {
     const current = itemsRef.current;
@@ -197,6 +222,7 @@ export function SalesOrderLineItemsEditor({
 
   return (
     <section className="space-y-3 rounded-xl border border-border p-4">
+      {pricing ? <SuggestedPricesFeed ctx={pricing} lines={request} onChange={setPriced} /> : null}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <h3 className="text-sm font-semibold text-foreground">Line items</h3>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -229,6 +255,17 @@ export function SalesOrderLineItemsEditor({
         }}
         products={products}
         onAttached={(productId) => addScannedProduct(productId)}
+      />
+      <FreeOffers
+        offers={offers}
+        products={products}
+        onAdd={(offer) => {
+          const p = products.find((x) => x.id === offer.productId);
+          onChange([
+            ...items.filter((line) => line.productId),
+            { ...emptySalesLine(), productId: offer.productId, quantity: String(offer.quantity), unitPrice: '0', uom: p?.uom ?? 'pcs', isFree: true, ...applyProductGstToLine(p, supplyType) },
+          ]);
+        }}
       />
       <div className="overflow-x-auto rounded-lg border">
         <Table>
@@ -280,6 +317,8 @@ export function SalesOrderLineItemsEditor({
                           updateLine(items, index, {
                             productId: v,
                             unitPrice: String(p?.sellingPrice ?? line.unitPrice),
+                            priceManual: false,
+                            isFree: false,
                             uom: p?.uom ?? line.uom,
                             ...applyProductGstToLine(p, supplyType),
                           }),
@@ -321,17 +360,31 @@ export function SalesOrderLineItemsEditor({
                     <Input aria-label={`Line ${index + 1} unit of measure`} className="h-8 w-16 text-xs" value={line.uom} readOnly />
                   </TableCell>
                   <TableCell>
-                    <Input
-                      aria-label={`Line ${index + 1} rate`}
-                      type="number"
-                      inputMode="decimal"
-                      min="0"
-                      className="h-8 w-24 text-xs"
-                      value={line.unitPrice}
-                      onChange={(e) =>
-                        onChange(updateLine(items, index, { unitPrice: e.target.value }))
-                      }
-                    />
+                    {line.isFree ? (
+                      <p className="w-24 pt-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">Free</p>
+                    ) : (
+                      <>
+                        <Input
+                          aria-label={`Line ${index + 1} rate`}
+                          type="number"
+                          inputMode="decimal"
+                          min="0"
+                          className="h-8 w-24 text-xs"
+                          value={line.unitPrice}
+                          readOnly={active && Boolean(suggestions.get(String(index))) && !canOverride}
+                          title={active && !canOverride ? 'Your role uses the suggested price' : undefined}
+                          onChange={(e) =>
+                            onChange(updateLine(items, index, { unitPrice: e.target.value, priceManual: true }))
+                          }
+                        />
+                        <SuggestedPrice
+                          suggestion={suggestions.get(String(index))}
+                          off={isOffSuggestion(line, suggestions.get(String(index)))}
+                          label={`Line ${index + 1}`}
+                          onUse={() => onChange(updateLine(items, index, { unitPrice: suggestions.get(String(index))!.rate.toFixed(2), priceManual: false }))}
+                        />
+                      </>
+                    )}
                   </TableCell>
                   <TableCell className="text-right text-xs tabular-nums text-muted-foreground">
                     {formatAmount(computed.taxable)}

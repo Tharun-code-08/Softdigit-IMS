@@ -45,6 +45,9 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useCustomers } from '@/hooks/use-customers';
 import { useProducts, type Product } from '@/hooks/use-products';
+import { useSuggestedPrices } from '@/hooks/use-suggested-prices';
+import { FreeOffers, SuggestedPrice } from '@/components/pricing/SuggestedPrice';
+import { applySuggestions, freeOffers, isOffSuggestion, suggestionRequest } from '@/lib/line-suggestions';
 import { useShops } from '@/hooks/use-shops';
 import {
   useSalesQuotations,
@@ -83,6 +86,8 @@ type ReviseLine = {
   quantity: number;
   uom: string;
   unitPrice: string;
+  /** B2.1c: a free line a pricing rule gave; it stays free. */
+  isFree?: boolean;
 };
 
 function extractProductRows(raw: unknown): Product[] {
@@ -108,6 +113,10 @@ type QuoteLine = {
   quantity: string;
   unitPrice: string;
   uom: string;
+  /** B2.1c-2: the price was changed by hand, so a suggested price no longer fills it. */
+  priceManual?: boolean;
+  /** B2.1c-2: a free line a pricing rule gives (rate 0). */
+  isFree?: boolean;
 };
 
 const emptyQuoteLine = (): QuoteLine => ({
@@ -255,6 +264,13 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
     page: 1,
   });
   const products = useMemo(() => extractProductRows(productsQuery.data), [productsQuery.data]);
+  // B2.1c-2: lines take the price lists' suggested price for this customer and shop.
+  const priceRequest = useMemo(() => suggestionRequest(items), [items]);
+  const pricing = useSuggestedPrices(form.customerId ? { customerId: form.customerId, shopId: resolvedShopId || undefined } : undefined, priceRequest);
+  useEffect(() => {
+    if (pricing.suggestions.size) setItems((prev) => applySuggestions(prev, pricing.suggestions) ?? prev);
+  }, [pricing.suggestions]);
+  const offers = pricing.active ? freeOffers(items, pricing.suggestions) : [];
 
   const stats = useMemo(() => {
     const draft = quotations.filter((q) => q.status === 'DRAFT').length;
@@ -348,8 +364,11 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
             productId: value,
             uom: selected?.uom || row.uom,
             unitPrice: String(selected?.sellingPrice ?? selected?.purchasePrice ?? 0),
+            priceManual: false,
+            isFree: false,
           };
         }
+        if (key === 'unitPrice') return { ...row, unitPrice: value, priceManual: true };
         return { ...row, [key]: value };
       }),
     );
@@ -381,6 +400,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
         quantity: Math.max(0.001, Number(item.quantity || 1)),
         unitPrice: Number(item.unitPrice) || 0,
         uom: item.uom || 'UNIT',
+        ...(item.isFree ? { unitPrice: 0, isFree: true } : {}),
       }));
     if (normalizedItems.length === 0) {
       toast.error('Add at least one product');
@@ -534,6 +554,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
         quantity: Number(item.quantity),
         uom: item.uom ?? 'UNIT',
         unitPrice: String(item.unitPrice ?? 0),
+        isFree: Boolean((item as { isFree?: boolean }).isFree),
       })),
     );
     setReviseOpen(true);
@@ -565,6 +586,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
             quantity: line.quantity,
             uom: line.uom,
             unitPrice: Number(line.unitPrice),
+            ...(line.isFree ? { unitPrice: 0, isFree: true } : {}),
           })),
         },
       });
@@ -659,6 +681,14 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
             + Add item
           </Button>
         </div>
+        <FreeOffers
+          offers={offers}
+          products={products}
+          onAdd={(offer) => {
+            const product = products.find((p) => p.id === offer.productId);
+            setItems((prev) => [...prev.filter((l) => l.productId), { productId: offer.productId, quantity: String(offer.quantity), unitPrice: '0', uom: product?.uom || 'UNIT', isFree: true }]);
+          }}
+        />
         <div className="hidden grid-cols-12 gap-2 px-2 text-xs font-medium text-muted-foreground sm:grid" aria-hidden="true">
           <span className="col-span-5">Product</span>
           <span className="col-span-2">Qty</span>
@@ -710,16 +740,33 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
             </div>
             <div className="col-span-4 space-y-1 sm:col-span-2">
               <Label htmlFor={`quote-line-${index}-price`} className="text-xs text-muted-foreground sm:sr-only">Unit price</Label>
-              <Input
-                id={`quote-line-${index}-price`}
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="any"
-                className="h-8 text-xs"
-                value={item.unitPrice}
-                onChange={(e) => updateItemRow(index, 'unitPrice', e.target.value)}
-              />
+              {item.isFree ? (
+                <p id={`quote-line-${index}-price`} className="pt-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                  Free
+                </p>
+              ) : (
+                <>
+                  <Input
+                    id={`quote-line-${index}-price`}
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="any"
+                    className="h-8 text-xs"
+                    value={item.unitPrice}
+                    readOnly={pricing.active && Boolean(pricing.suggestions.get(String(index))) && !pricing.canOverride}
+                    onChange={(e) => updateItemRow(index, 'unitPrice', e.target.value)}
+                  />
+                  <SuggestedPrice
+                    suggestion={pricing.suggestions.get(String(index))}
+                    off={isOffSuggestion(item, pricing.suggestions.get(String(index)))}
+                    label={`Line ${index + 1}`}
+                    onUse={() =>
+                      setItems((prev) => prev.map((row, i) => (i === index ? { ...row, unitPrice: pricing.suggestions.get(String(index))!.rate.toFixed(2), priceManual: false } : row)))
+                    }
+                  />
+                </>
+              )}
             </div>
             <div className="col-span-1 flex items-end sm:items-center">
               {items.length > 1 && (
@@ -1326,6 +1373,8 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                         min="0"
                         step="any"
                         value={line.unitPrice}
+                        readOnly={line.isFree}
+                        title={line.isFree ? 'A free line a pricing rule gives' : undefined}
                         onChange={(e) =>
                           setReviseLines((prev) =>
                             prev.map((l, i) =>
