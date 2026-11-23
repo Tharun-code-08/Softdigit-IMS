@@ -2874,7 +2874,16 @@ model SalesQuotationItem {
   createdById   String?  @map("created_by") @db.Uuid
   updatedById   String?  @map("updated_by") @db.Uuid
 
+  /// B2.1c pricing: the rate the price lists and rules suggested (null without the pricing module),
+  /// the list and rules behind it, whether the rate was changed by hand, and a free line from a rule.
+  suggestedRate  Decimal? @map("suggested_rate") @db.Decimal(12, 2)
+  priceListId    String?  @map("price_list_id") @db.Uuid
+  pricingRuleIds String[] @default([]) @map("pricing_rule_ids") @db.Uuid
+  rateManual     Boolean  @default(false) @map("rate_manual")
+  isFree         Boolean  @default(false) @map("is_free")
+
   header  SalesQuotationHeader @relation(fields: [quoteHeaderId], references: [id], onDelete: Cascade)
+  priceList PriceList? @relation("QuoteItemPriceList", fields: [priceListId], references: [id], onDelete: SetNull)
   product Product              @relation(fields: [productId], references: [id])
 
   @@index([quoteHeaderId])
@@ -2956,7 +2965,16 @@ model SalesOrderItem {
   createdById    String?  @map("created_by") @db.Uuid
   updatedById    String?  @map("updated_by") @db.Uuid
 
+  /// B2.1c pricing: the rate the price lists and rules suggested (null without the pricing module),
+  /// the list and rules behind it, whether the rate was changed by hand, and a free line from a rule.
+  suggestedRate  Decimal? @map("suggested_rate") @db.Decimal(12, 2)
+  priceListId    String?  @map("price_list_id") @db.Uuid
+  pricingRuleIds String[] @default([]) @map("pricing_rule_ids") @db.Uuid
+  rateManual     Boolean  @default(false) @map("rate_manual")
+  isFree         Boolean  @default(false) @map("is_free")
+
   header  SalesOrderHeader @relation(fields: [soHeaderId], references: [id], onDelete: Cascade)
+  priceList PriceList? @relation("OrderItemPriceList", fields: [priceListId], references: [id], onDelete: SetNull)
   product Product          @relation(fields: [productId], references: [id])
 
   @@index([soHeaderId])
@@ -3081,7 +3099,16 @@ model InvoiceItem {
   serviceEndDate   DateTime? @map("service_end_date") @db.Date
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
+  /// B2.1c pricing: the rate the price lists and rules suggested (null without the pricing module),
+  /// the list and rules behind it, whether the rate was changed by hand, and a free line from a rule.
+  suggestedRate  Decimal? @map("suggested_rate") @db.Decimal(12, 2)
+  priceListId    String?  @map("price_list_id") @db.Uuid
+  pricingRuleIds String[] @default([]) @map("pricing_rule_ids") @db.Uuid
+  rateManual     Boolean  @default(false) @map("rate_manual")
+  isFree         Boolean  @default(false) @map("is_free")
+
   invoice InvoiceHeader @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  priceList PriceList? @relation("InvoiceItemPriceList", fields: [priceListId], references: [id], onDelete: SetNull)
   product Product?      @relation(fields: [productId], references: [id], onDelete: Restrict)
 
   @@index([invoiceId])
@@ -9294,6 +9321,9 @@ model PriceList {
   shop        Shop?         @relation(fields: [shopId], references: [id], onDelete: Cascade)
   customer    Customer?     @relation(fields: [customerId], references: [id], onDelete: Cascade)
   items       ItemPrice[]
+  quoteItems   SalesQuotationItem[] @relation("QuoteItemPriceList")
+  orderItems   SalesOrderItem[]     @relation("OrderItemPriceList")
+  invoiceItems InvoiceItem[]        @relation("InvoiceItemPriceList")
 
   @@unique([companyId, name])
   @@index([companyId, kind, isActive])

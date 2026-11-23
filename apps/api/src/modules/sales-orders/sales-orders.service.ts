@@ -36,6 +36,8 @@ import { formatEmailDate, formatEmailMoney } from '../../common/mail/email-forma
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
+import { NO_PRICING, pricingColumns, storedPricing, type LinePricing } from '../pricing/line-pricing';
+import { LinePricingService } from '../pricing/line-pricing.service';
 
 export type SalesOrderListQuery = {
   cf?: string;
@@ -60,6 +62,7 @@ export class SalesOrdersService {
     private readonly emailNotifications: EmailNotificationsService,
     private readonly documentEmail: DocumentEmailService,
     private readonly stockVouchers: DocumentVoucherService,
+    private readonly linePricing: LinePricingService,
   ) {}
 
   async list(user: RequestUser, query: SalesOrderListQuery = {}) {
@@ -135,9 +138,11 @@ export class SalesOrdersService {
     return { placeOfSupply, supplyType: given.placeOfSupply ? derived : (given.supplyType ?? derived) };
   }
 
+  /** `pricing`: each line's rate and pricing columns (B2.1c); none for lines kept from elsewhere. */
   private computeLineTotals(
     items: CreateSalesOrderItemDto[] | undefined,
     supplyType: GstSupplyType,
+    pricing: LinePricing[] = [],
   ) {
     let total = new Prisma.Decimal(0);
     let totalDiscount = new Prisma.Decimal(0);
@@ -148,8 +153,9 @@ export class SalesOrdersService {
     let totalIgst = new Prisma.Decimal(0);
     let totalCess = new Prisma.Decimal(0);
 
-    const lines = (items ?? []).map((item) => {
-      const computed = computeSalesOrderLineTotals({ ...item, supplyType }, supplyType);
+    const lines = (items ?? []).map((item, i) => {
+      const { unitPrice: priced, ...columns } = pricing[i] ?? { unitPrice: null, ...NO_PRICING };
+      const computed = computeSalesOrderLineTotals({ ...item, unitPrice: priced ?? item.unitPrice, supplyType }, supplyType);
       total = total.add(computed.lineValue);
       totalDiscount = totalDiscount.add(computed.discountAmount);
       totalTax = totalTax.add(computed.taxAmount);
@@ -173,6 +179,7 @@ export class SalesOrdersService {
         cessPerUnit: computed.cessPerUnit,
         cessAmount: computed.cessAmount,
         lineValue: computed.lineValue,
+        ...pricingColumns(columns),
       };
     });
 
@@ -220,7 +227,11 @@ export class SalesOrdersService {
       totalSgst,
       totalIgst,
       totalCess,
-    } = this.computeLineTotals(dto.items, supplyType);
+    } = this.computeLineTotals(
+      dto.items,
+      supplyType,
+      await this.linePricing.priceDocumentLines(user, { shopId, customerId: dto.customerId ?? null, date: orderDate }, dto.items ?? []),
+    );
 
     // Same idempotency contract as PO create: a retried request (or an agent
     // task step re-run) returns the already-created SO instead of a duplicate.
@@ -295,6 +306,11 @@ export class SalesOrdersService {
               cessPerUnit: line.cessPerUnit,
               cessAmount: line.cessAmount,
               lineValue: line.lineValue,
+              suggestedRate: line.suggestedRate,
+              priceListId: line.priceListId,
+              pricingRuleIds: line.pricingRuleIds,
+              rateManual: line.rateManual,
+              isFree: line.isFree,
               createdById: user.id,
             })),
           },
@@ -383,6 +399,7 @@ export class SalesOrdersService {
       igstRate: Number(line.igstRate ?? 0),
       cessRate: Number(line.cessRate ?? 0),
       cessPerUnit: Number(line.cessPerUnit ?? 0),
+      isFree: line.isFree,
     }));
     const {
       lines,
@@ -394,7 +411,12 @@ export class SalesOrdersService {
       totalSgst,
       totalIgst,
       totalCess,
-    } = this.computeLineTotals(items, supplyType);
+    } = this.computeLineTotals(
+      items,
+      supplyType,
+      // Lines kept as they were keep their suggestion and flags (edits never reprice, B2.1c).
+      await this.linePricing.priceDocumentLines(user, { shopId: so.shopId, customerId, date: orderDate }, items, so.items.map(storedPricing)),
+    );
 
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
       await tx.salesOrderItem.deleteMany({ where: { soHeaderId: id } });
@@ -433,6 +455,11 @@ export class SalesOrdersService {
               cessPerUnit: line.cessPerUnit,
               cessAmount: line.cessAmount,
               lineValue: line.lineValue,
+              suggestedRate: line.suggestedRate,
+              priceListId: line.priceListId,
+              pricingRuleIds: line.pricingRuleIds,
+              rateManual: line.rateManual,
+              isFree: line.isFree,
               createdById: user.id,
             })),
           },

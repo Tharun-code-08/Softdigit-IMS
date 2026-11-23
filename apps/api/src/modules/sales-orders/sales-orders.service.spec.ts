@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
+import { pricingOff } from '../pricing/line-pricing.testing';
 import { Prisma, RoleName, SalesOrderStatus } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { SalesOrdersService } from './sales-orders.service';
@@ -27,7 +28,7 @@ function makeService(
   costingSvc = costing(),
 ) {
   const valuation = fakeStockValuation(stockSvc, costingSvc) as any;
-  return new SalesOrdersService(prisma, stockSvc, numbersSvc, auditSvc, valuation, subscriptions(), {} as any, {} as any, { post: jest.fn().mockResolvedValue(null) } as never);
+  return new SalesOrdersService(prisma, stockSvc, numbersSvc, auditSvc, valuation, subscriptions(), {} as any, {} as any, { post: jest.fn().mockResolvedValue(null) } as never, pricingOff);
 }
 
 function buildTx() {

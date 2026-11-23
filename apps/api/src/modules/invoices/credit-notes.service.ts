@@ -94,6 +94,8 @@ export class CreditNotesService {
       }
       if (!shopId) throw new BadRequestException('Choose the shop');
       assertShopScope(user, shopId);
+      // Credit notes follow the invoice's rates; free lines come from pricing rules on sales (B2.1c).
+      if (dto.items.some((item) => item.isFree)) throw new BadRequestException('A credit note has no free lines');
 
       // Against an invoice, credited where the invoice was supplied (an invoice from before places of supply were
       // kept was taxed by GSTINs alone: the over-the-counter rule); without one, where the customer is.

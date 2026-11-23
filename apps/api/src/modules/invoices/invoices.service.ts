@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { LinePricingService } from '../pricing/line-pricing.service';
 import { AuditAction, CreditNoteStatus, DeferredKind, DocumentEmailTrigger, EinvoiceDocumentType, EwayBillStatus, GlPartyType, GstInvoiceType, GstSupplyType, InvoiceKind, InvoiceStatus, PaymentAllocationDocType, Prisma, SalesOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
@@ -64,6 +65,7 @@ export class InvoicesService {
     private readonly terms: DocumentTermsService,
     private readonly einvoices: EinvoiceRequestService,
     private readonly deferred: DeferredService,
+    private readonly linePricing: LinePricingService,
   ) {}
 
   async list(user: RequestUser, query: InvoiceListQuery = {}) {
@@ -253,6 +255,11 @@ export class InvoicesService {
       throw new BadRequestException('Only an export has a country of destination, a port and a shipping bill');
     }
 
+    // B2.1c: lines sent (not copied from a sales order) take the suggested price where none is given.
+    const pricing = dto.items?.length && !dto.salesOrderId
+      ? await this.linePricing.priceDocumentLines(user, { shopId, customerId: dto.customerId, date: invoiceDate }, dto.items)
+      : undefined;
+
     const idempotencyScope = user.companyId
       ? `company:${user.companyId}`
       : user.shopId
@@ -293,6 +300,7 @@ export class InvoicesService {
           placeOfSupply: givenPlace,
           overTheCounter,
           invoiceType,
+          pricing,
         }));
       }
       if (dto.salesOrderId) {

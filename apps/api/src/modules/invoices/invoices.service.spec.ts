@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { pricingOff } from '../pricing/line-pricing.testing';
 import { InvoiceStatus, Prisma, RoleName, SalesOrderStatus } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { InvoicesService } from './invoices.service';
@@ -69,6 +70,7 @@ function makeInvoicesService(prisma: any, audit = auditFactory(), numbers = numb
     emailNotifications(),
     mail(), { post: jest.fn().mockResolvedValue(null), reverseOrMirror: jest.fn().mockResolvedValue(null), cashOrBankAccount: jest.fn().mockResolvedValue(null) } as never, { applySchedule: jest.fn().mockResolvedValue(null), assertWithinCreditLimit: jest.fn().mockResolvedValue({ overridden: false }) } as never, { requestInTx: jest.fn().mockResolvedValue(null), beforeVoid: jest.fn().mockResolvedValue(undefined) } as never,
     { createForDocument: jest.fn().mockResolvedValue([]), cancelForDocument: jest.fn().mockResolvedValue(0) } as never,
+    pricingOff,
   );
 }
 

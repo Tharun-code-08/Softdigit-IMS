@@ -10,6 +10,7 @@ import { EmailNotificationsModule } from '../email-notifications/email-notificat
 import { DocumentEmailModule } from '../document-email/document-email.module';
 import { BrandingModule } from '../../common/branding/branding.module';
 import { PrismaModule } from '../../prisma/prisma.module';
+import { PricingModule } from '../pricing/pricing.module';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { PrismaModule } from '../../prisma/prisma.module';
     DocumentEmailModule,
     BrandingModule,
     PrismaModule,
+    PricingModule,
   ],
   controllers: [InvoicesController, CreditNotesController],
   providers: [InvoicesService, InvoicePdfService, CreditNotesService],

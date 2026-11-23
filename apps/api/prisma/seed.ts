@@ -79,6 +79,8 @@ const ALL_PERMISSIONS = [
   // Written out (not BILLING_WRITE / EWAY_BILL_WRITE) so permission-catalog.spec reads them.
   'billing:write',
   'eway_bill:write',
+  // B2.1c: change a rate the price lists and rules suggested (checked only with the pricing module on).
+  'pricing:override',
 ];
 
 const OWNER_PERMISSIONS = [...ALL_PERMISSIONS];
@@ -178,6 +180,7 @@ const ACCOUNTANT_PERMISSIONS = [
   ...ACCOUNTING_PERMISSIONS,
   BILLING_WRITE,
   EWAY_BILL_WRITE,
+  'pricing:override',
   'shop:read',
   'company:read',
   'contract:read',

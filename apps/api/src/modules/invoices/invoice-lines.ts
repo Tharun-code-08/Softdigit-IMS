@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { pricingColumns, type LinePricing } from '../pricing/line-pricing';
 import { GstInvoiceType, GstSupplyType, Prisma } from '@prisma/client';
 import { EXPORT_PLACE_OF_SUPPLY, isExport, isSez, isZeroRated, underLut } from '../../common/utils/gst-invoice-type';
 import { gstStateCodeFromTaxId } from '../../common/utils/gst-supply-type';
@@ -25,6 +26,8 @@ export type InvoiceLineInput = {
   /** A service over a period (6.4a): both dates or neither; its revenue is deferred and recognized over them. */
   serviceStartDate?: string;
   serviceEndDate?: string;
+  /** B2.1c: a free line a pricing rule gives (rate 0). */
+  isFree?: boolean;
 };
 
 export type InvoiceLineRow = {
@@ -47,7 +50,7 @@ export type InvoiceLineRow = {
   lineValue: Prisma.Decimal;
   serviceStartDate?: Date | null;
   serviceEndDate?: Date | null;
-};
+} & Partial<ReturnType<typeof pricingColumns>>;
 
 export type InvoiceTotals = {
   totalValue: Prisma.Decimal;
@@ -103,6 +106,8 @@ export async function buildInvoiceLines(
     overTheCounter?: boolean;
     /** Export, SEZ supply or deemed export (slice 9.3); regular when left out. */
     invoiceType?: GstInvoiceType;
+    /** B2.1c: each line's rate and pricing columns (invoices only; credit notes follow the invoice). */
+    pricing?: LinePricing[];
   },
 ): Promise<{ rows: InvoiceLineRow[]; totals: InvoiceTotals; supplyType: GstSupplyType; placeOfSupply: string | null }> {
   const [shop, customer] = await Promise.all([
@@ -139,7 +144,8 @@ export async function buildInvoiceLines(
     }
     const description = (item.description ?? product?.description ?? '').trim();
     if (!description) throw new BadRequestException(`${at}: give a product or a description`);
-    const unitPrice = item.unitPrice ?? (product ? Number(product.sellingPrice) : undefined);
+    const priced = args.pricing?.[index];
+    const unitPrice = priced?.unitPrice ?? item.unitPrice ?? (product ? Number(product.sellingPrice) : undefined);
     if (unitPrice === undefined) throw new BadRequestException(`${at}: give a unit price`);
     if (item.gstRate === undefined && (item.cessRate !== undefined || item.cessPerUnit !== undefined)) {
       throw new BadRequestException(`${at}: give the GST rate with the cess`);
@@ -195,6 +201,7 @@ export async function buildInvoiceLines(
       lineValue: computed.lineValue,
       serviceStartDate: service?.start ?? null,
       serviceEndDate: service?.end ?? null,
+      ...(priced ? pricingColumns(priced) : {}),
     };
   });
   return { rows, totals: totalsOf(rows), supplyType, placeOfSupply };
@@ -238,6 +245,12 @@ export async function linesFromSalesOrder(tx: Prisma.TransactionClient, salesOrd
       cessPerUnit: computed.cessPerUnit,
       cessAmount: computed.cessAmount,
       lineValue: computed.lineValue,
+      // The order's pricing goes with its lines (B2.1c).
+      suggestedRate: item.suggestedRate,
+      priceListId: item.priceListId,
+      pricingRuleIds: item.pricingRuleIds,
+      rateManual: item.rateManual,
+      isFree: item.isFree,
     };
   });
 }

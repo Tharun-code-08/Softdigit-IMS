@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsOptional,
   IsString,
   IsUUID,
@@ -25,6 +26,11 @@ export class PosSaleLineDto {
   @Type(() => Number)
   @Min(0)
   discountAmount?: number;
+
+  @ApiPropertyOptional({ description: 'B2.1c: a free line a pricing rule gives (no charge); needs the pricing module' })
+  @IsOptional()
+  @IsBoolean()
+  isFree?: boolean;
 }
 
 export class PosPaymentDto {

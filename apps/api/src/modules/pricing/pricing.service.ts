@@ -166,19 +166,33 @@ export class PricingService {
   /** Prices document lines: base rate from price lists, then rules (pricing-engine.ts). */
   async priceLines(user: RequestUser, dto: ResolvePricesDto): Promise<{ date: string; lines: (PricedLine & { productId: string; quantity: number })[] }> {
     const companyId = requireCompanyId(user);
-    const kind = dto.kind ?? PriceListKind.SELLING;
     const shopId = dto.shopId ?? user.shopId ?? null;
     if (shopId) await verifyShopInTenant(this.prisma, user, shopId);
     if (dto.customerId) await this.assertScope(user, null, dto.customerId);
-    const date = dto.date?.slice(0, 10) ?? (await this.today(companyId));
-    const productIds = [...new Set(dto.lines.map((l) => l.productId))];
+    return this.resolve(companyId, { kind: dto.kind, customerId: dto.customerId ?? null, shopId, date: dto.date ?? null, lines: dto.lines });
+  }
+
+  /**
+   * The engine run for a company, without the request checks of `priceLines`: callers (document
+   * services, B2.1c) have already checked the shop and customer. A missing date is today in the
+   * company's time zone.
+   */
+  async resolve(
+    companyId: string,
+    input: { kind?: PriceListKind; customerId: string | null; shopId: string | null; date: string | Date | null; lines: { key?: string; productId: string; quantity: number; uom?: string | null }[] },
+  ): Promise<{ date: string; lines: (PricedLine & { productId: string; quantity: number })[] }> {
+    const kind = input.kind ?? PriceListKind.SELLING;
+    const { shopId, customerId } = input;
+    const date = input.date instanceof Date ? iso(input.date)! : (input.date?.slice(0, 10) ?? (await this.today(companyId)));
+    if (!input.lines.length) return { date, lines: [] };
+    const productIds = [...new Set(input.lines.map((l) => l.productId))];
     const products = await this.prisma.product.findMany({ where: { id: { in: productIds }, companyId }, select: { id: true, category: true, brand: true, uom: true, sellingPrice: true, purchasePrice: true } });
     const byId = new Map(products.map((p) => [p.id, p]));
     if (byId.size !== productIds.length) throw new BadRequestException('Every product must belong to this company');
 
     const [lists, rules] = await Promise.all([
       this.prisma.priceList.findMany({
-        where: { companyId, kind, isActive: true, OR: [{ isDefault: true }, ...(shopId ? [{ shopId }] : []), ...(dto.customerId ? [{ customerId: dto.customerId }] : [])] },
+        where: { companyId, kind, isActive: true, OR: [{ isDefault: true }, ...(shopId ? [{ shopId }] : []), ...(customerId ? [{ customerId }] : [])] },
         include: { items: { where: { productId: { in: productIds } } } },
       }),
       this.prisma.pricingRule.findMany({ where: { companyId, kind, isActive: true } }),
@@ -213,11 +227,11 @@ export class PricingService {
       validFrom: iso(r.validFrom),
       validUpto: iso(r.validUpto),
     }));
-    const lines = dto.lines.map((l, index) => {
+    const lines = input.lines.map((l, index) => {
       const p = byId.get(l.productId)!;
       return { key: l.key ?? String(index), productId: l.productId, category: p.category, brand: p.brand, uom: l.uom?.trim() || p.uom, quantity: l.quantity, productPrice: Number(kind === PriceListKind.BUYING ? p.purchasePrice : p.sellingPrice) };
     });
-    const priced = priceLines({ kind, date, customerId: dto.customerId ?? null, shopId, lists: engineLists, rules: engineRules, lines });
+    const priced = priceLines({ kind, date, customerId, shopId, lists: engineLists, rules: engineRules, lines });
     return { date, lines: priced.map((p, i) => ({ ...p, productId: lines[i].productId, quantity: lines[i].quantity })) };
   }
 
