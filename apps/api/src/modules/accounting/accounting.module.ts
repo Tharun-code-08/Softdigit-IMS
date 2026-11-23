@@ -242,7 +242,7 @@ import { YearEndService } from './periods/year-end.service';
     AccountMergeService,
     PartyReportsService,
   ],
-  exports: [AccountingStatusService, ChartOfAccountsService, FiscalYearService, AccountingPostingModule, TaxResolverService, BankAccountsService],
+  exports: [AccountingStatusService, ChartOfAccountsService, FiscalYearService, AccountingPostingModule, TaxResolverService, BankAccountsService, GstRegistersService],
 })
 export class AccountingModule implements OnModuleInit {
   constructor(

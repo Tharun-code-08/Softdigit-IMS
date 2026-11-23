@@ -10,6 +10,7 @@ describe('StoreClosingService', () => {
       paymentReceipt: { findMany: jest.fn().mockResolvedValue([{ method: 'CASH', amount: 50 }]) },
       paymentEntry: { findMany: jest.fn().mockResolvedValue([]) },
       posShift: { findMany: jest.fn().mockResolvedValue([]) },
+      modeOfPayment: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const service = new StoreClosingService(prisma, {} as any, { post: jest.fn().mockResolvedValue(null) } as never);
     await expect(service.submit(user, 'close1', { actualCash: 1 } as any)).rejects.toThrow('discrepancy reason');
