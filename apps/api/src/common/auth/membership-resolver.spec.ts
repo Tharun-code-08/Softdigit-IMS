@@ -72,7 +72,7 @@ describe('request user from the active membership', () => {
     const db = setup({ status: 'ACTIVE', defaultShopId: 'a-hq', role: sales });
     db.userShopAccess.findMany.mockResolvedValue([{ shopId: 'a-hq' }, { shopId: 'a-2' }, { shopId: 'b-9' }]);
     const resolved = await resolveRequestUser(db as never, user, 'A');
-    expect(db.userShopAccess.findMany).toHaveBeenCalledWith({ where: { userId: 'u1', companyId: 'A' }, select: { shopId: true } });
+    expect(db.userShopAccess.findMany).toHaveBeenCalledWith({ where: { userId: 'u1', companyId: 'A' }, select: { shopId: true, role: true } });
     // b-9 is not a shop of company A, so it never counts.
     expect(resolved?.accessibleShopIds).toEqual(['a-hq', 'a-2']);
   });
@@ -80,5 +80,29 @@ describe('request user from the active membership', () => {
   it('keeps a shop-scoped role with no grants to its home shop', async () => {
     const db = setup({ status: 'ACTIVE', defaultShopId: 'a-2', role: sales });
     expect((await resolveRequestUser(db as never, user, 'A'))?.accessibleShopIds).toEqual(['a-2']);
+  });
+
+  // B6.1a-2: a role in a granted shop narrows the company role there.
+  it('narrows a granted shop by its role-in-shop, and never the home shop', async () => {
+    const viewer = { id: 'r-viewer', name: 'VIEWER', permissions: ['sales:read', 'report:view'] };
+    const salesPlus = { id: 'r-sales', name: 'SALES', permissions: ['sales:read', 'sales:write'] };
+    const db = setup({ status: 'ACTIVE', defaultShopId: 'a-hq', role: salesPlus });
+    db.userShopAccess.findMany.mockResolvedValue([
+      { shopId: 'a-hq', role: viewer },
+      { shopId: 'a-2', role: viewer },
+    ]);
+    const resolved = await resolveRequestUser(db as never, user, 'A');
+    expect(db.userShopAccess.findMany).toHaveBeenCalledWith({ where: { userId: 'u1', companyId: 'A' }, select: { shopId: true, role: true } });
+    expect(resolved?.permissions).toEqual(['sales:read', 'sales:write']);
+    // a-2: what both roles allow; the home shop keeps the company role (no entry).
+    expect(resolved?.shopPermissions).toEqual({ 'a-2': ['sales:read'] });
+  });
+
+  it('leaves shopPermissions out when no granted shop has a role', async () => {
+    const db = setup({ status: 'ACTIVE', defaultShopId: 'a-hq', role: sales });
+    db.userShopAccess.findMany.mockResolvedValue([{ shopId: 'a-2', role: null }]);
+    const resolved = await resolveRequestUser(db as never, user, 'A');
+    expect(resolved?.accessibleShopIds).toEqual(['a-hq', 'a-2']);
+    expect(resolved).not.toHaveProperty('shopPermissions');
   });
 });

@@ -15,6 +15,16 @@ export type RequestUser = {
    * which then keeps a shop-scoped role to its home shop.
    */
   accessibleShopIds?: string[];
+  /**
+   * B6.1a-2: for a shop-scoped person, the granted shops where a role-in-shop narrows them, with
+   * what they may do there (company role ∩ role-in-shop). A shop not listed uses the company role.
+   */
+  shopPermissions?: Record<string, string[]>;
+  /**
+   * What the current route asks for, set by PermissionsGuard. A narrowed shop that doesn't satisfy it
+   * drops out of accessibleShopIds() for this request, so shop checks and list filters enforce it.
+   */
+  routePermissions?: { all: readonly string[]; any: readonly string[] };
   permissions: string[];
   /** Current onboarding stage (from the database on every request); DONE is normal access. */
   onboardingStage?: OnboardingStage;

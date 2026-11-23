@@ -4,11 +4,12 @@ import type { RequestUser } from '../types/request-user';
 import { resolveRolePermissions } from './role-permissions';
 import { lastUsedCompanyId } from './company-members';
 import { isShopScopedRole } from '../utils/shop-scope';
+import { narrowPermissions } from './shop-permissions';
 
 type Db = {
   companyMembership: Pick<Prisma.TransactionClient['companyMembership'], 'findUnique' | 'findFirst' | 'updateMany'>;
   shop: { findMany: (args: Prisma.ShopFindManyArgs) => Promise<{ id: string }[]> };
-  userShopAccess: { findMany: (args: Prisma.UserShopAccessFindManyArgs) => Promise<{ shopId: string }[]> };
+  userShopAccess: { findMany: (args: Prisma.UserShopAccessFindManyArgs) => Promise<{ shopId: string; role?: Role | null }[]> };
 } & Parameters<typeof resolveRolePermissions>[0];
 
 /** The user row a resolution starts from (loaded with system access by the caller). */
@@ -63,12 +64,20 @@ export async function resolveRequestUser(db: Db, user: ResolvableUser, cid?: str
 
   // B6.1a: company-wide roles act in every shop of the company; a shop-scoped role in its home
   // shop and the shops granted to it there (only shops of this company count).
+  const permissions = await resolveRolePermissions(db, companyId, role);
   let accessibleShopIds: string[];
+  let shopPermissions: Record<string, string[]> | undefined;
   if (!companyId) {
     accessibleShopIds = shopId ? [shopId] : [];
   } else if (isShopScopedRole(role.name)) {
-    const granted = (await db.userShopAccess.findMany({ where: { userId: user.id, companyId }, select: { shopId: true } })).map((row) => row.shopId);
-    accessibleShopIds = [...new Set([...(shopId ? [shopId] : []), ...granted])].filter((id) => tenantShopIds.includes(id));
+    const rows = (await db.userShopAccess.findMany({ where: { userId: user.id, companyId }, select: { shopId: true, role: true } })).filter((row) => tenantShopIds.includes(row.shopId));
+    accessibleShopIds = [...new Set([...(shopId ? [shopId] : []), ...rows.map((row) => row.shopId)])].filter((id) => tenantShopIds.includes(id));
+    // B6.1a-2: a role-in-shop narrows the company role in that granted shop (never the home shop).
+    for (const row of rows) {
+      if (!row.role || row.shopId === shopId) continue;
+      shopPermissions ??= {};
+      shopPermissions[row.shopId] = narrowPermissions(permissions, await resolveRolePermissions(db, companyId, row.role));
+    }
   } else {
     accessibleShopIds = tenantShopIds;
   }
@@ -81,7 +90,8 @@ export async function resolveRequestUser(db: Db, user: ResolvableUser, cid?: str
     companyId,
     tenantShopIds,
     accessibleShopIds,
-    permissions: await resolveRolePermissions(db, companyId, role),
+    ...(shopPermissions ? { shopPermissions } : {}),
+    permissions,
     onboardingStage: user.onboardingStage,
   };
 }

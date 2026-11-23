@@ -5,13 +5,13 @@ import type { Response } from 'supertest';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { authed, login, todayDateString, uniqueCode, unwrap } from './helpers/e2e-http';
+import { authed, grLineItem, login, todayDateString, uniqueCode, unwrap } from './helpers/e2e-http';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
 /**
  * B6.1a: a shop-scoped role acts in and lists only the shops it may act in (its home shop and the
  * shops granted in user_shop_access), never every shop of its company; grants stay inside their
- * company.
+ * company. B6.1a-2: a role in a granted shop narrows what the person may do there.
  */
 describe('shop access across two shops (e2e)', () => {
   let app: INestApplication;
@@ -107,5 +107,48 @@ describe('shop access across two shops (e2e)', () => {
 
     const [row] = await prisma.$queryRaw<{ protected: boolean }[]>`SELECT (relrowsecurity AND relforcerowsecurity) AS protected FROM pg_class WHERE relname = 'user_shop_access'`;
     expect(row.protected).toBe(true);
+  });
+
+  it('narrows a warehouse user to viewing in a shop granted with the Viewer role, and nowhere else', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const owner = authed(app, ctx.token);
+    const tag = uniqueCode('SR');
+    const today = todayDateString();
+    const shopB = ok<{ id: string }>(
+      await owner.post('/api/v1/shops').send({ shopNumber: `R-${tag}`.slice(0, 20), shopName: `Store R ${tag}`, address: 'R Market Street', contactPerson: 'Store R lead', mobile: '+919000000003', email: `store-r-${tag.toLowerCase()}@e2e.local` }),
+    ).id;
+    // A draft receipt in shop B.
+    const draftB = await TenantContext.runWithSystemAccess(() =>
+      prisma.goodsReceiptHeader.create({ data: { grNumber: `GR-${tag}`, grDate: new Date(), shopId: shopB, supplierName: 'Shop B supplier' }, select: { id: true } }),
+    );
+
+    const staff = await addUser(ctx, RoleName.WAREHOUSE_STAFF, 'staff');
+    const viewer = await TenantContext.runWithSystemAccess(() => prisma.role.findFirstOrThrow({ where: { name: RoleName.VIEWER } }));
+    // Shop B granted with the Viewer role there (B6.1b will do this from Admin -> Users).
+    await TenantContext.run({ companyId: ctx.companyId, inRLSTx: false, systemAccess: false }, async () =>
+      await prisma.userShopAccess.create({ data: { userId: staff.user.id, companyId: ctx.companyId, shopId: shopB, roleId: viewer.id } }),
+    );
+
+    // Viewing in B is allowed: the Viewer role reads goods receipts too.
+    expect(rows<{ id: string }>(await staff.api.get('/api/v1/goods-receipts').query({ take: 100 })).map((r) => r.id)).toContain(draftB.id);
+    expect((await staff.api.get(`/api/v1/goods-receipts/${draftB.id}`)).status).toBe(200);
+
+    // Creating or posting in B is not: the Viewer role can't, though the warehouse role could.
+    const createB = await staff.api.post('/api/v1/goods-receipts').send({ grDate: today, shopId: shopB, supplierName: 'Shop B supplier', items: [] });
+    expect(createB.status).toBe(403);
+    expect(JSON.stringify(createB.body)).toContain('Your role in this shop does not allow this');
+    const postB = await staff.api.post(`/api/v1/goods-receipts/${draftB.id}/post`).send({});
+    expect(postB.status).toBe(403);
+    expect(JSON.stringify(postB.body)).toContain('Your role in this shop does not allow this');
+
+    // In the home shop the company role applies in full.
+    const createA = await staff.api.post('/api/v1/goods-receipts').send({
+      grDate: today,
+      shopId: ctx.shopId,
+      supplierName: 'Home supplier',
+      items: [grLineItem({ productId: ctx.productId, storageLocationId: ctx.storageLocationId, quantity: 2, purchaseRate: 10 })],
+    });
+    expect(createA.status).toBe(201);
   });
 });
