@@ -24,6 +24,25 @@ vi.mock('@/hooks/use-crm', () => ({
   useCreateCrmNode: () => ({ mutate: mutates.create, isPending: false }),
   useUpdateCrmNode: () => ({ mutate: mutates.update, isPending: false }),
   useDeleteCrmNode: () => ({ mutate: mutates.remove, isPending: false }),
+  useCrmSalesReport: (by: string) => ({
+    isLoading: false,
+    data: {
+      by,
+      rows: [
+        { key: 'chains', name: 'Retail chains', path: 'All customers › Retail chains', invoices: 2, beforeTax: 1200, tax: 0, total: 1200, credited: 0 },
+        { key: null, name: 'No group', path: 'No group', invoices: 1, beforeTax: 300, tax: 0, total: 300, credited: 0 },
+      ],
+      totals: { invoices: 3, beforeTax: 1500, tax: 0, total: 1500, credited: 0 },
+    },
+  }),
+  useCommissionReport: () => ({
+    data: {
+      people: [{ salesPersonId: 'asha', salesPersonName: 'Asha', rate: 5, invoices: 2, beforeTax: 1200, commission: 60, earned: 25 }],
+      invoices: [
+        { invoiceId: 'i1', invoiceNumber: 'INV-1', invoiceDate: '2026-11-23', customerName: 'Chain', salesPersonId: 'asha', salesPersonName: 'Asha', rate: 5, beforeTax: 1000, due: 1000, paid: 500, paidShare: 0.5, commission: 50, earned: 25 },
+      ],
+    },
+  }),
 }));
 vi.mock('@/hooks/use-users', () => ({ useUsers: () => ({ data: [{ id: 'u-asha', name: 'Asha Rao', email: 'asha@shop.test' }] }) }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
@@ -77,6 +96,19 @@ describe('CrmPage', () => {
     fireEvent.change(within(form).getByLabelText('Sales person commission'), { target: { value: '3' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     expect(mutates.update).toHaveBeenCalledWith(expect.objectContaining({ id: 'asha', userId: 'u-asha', commissionRate: 3, parentId: 'team' }), expect.anything());
+  });
+
+  it('reports sales by group and the commission earned on what is paid (B2.2c)', () => {
+    render('/crm?tab=reports');
+    const sales = screen.getByTestId('crm-sales-report');
+    expect(sales).toHaveTextContent('All customers › Retail chains');
+    expect(sales).toHaveTextContent('No group');
+    expect(sales).toHaveTextContent('1,500.00');
+    const people = screen.getByTestId('crm-commission-people');
+    expect(people).toHaveTextContent('Asha');
+    expect(people).toHaveTextContent('5%');
+    expect(people).toHaveTextContent('25.00');
+    expect(screen.getByTestId('crm-commission-invoices')).toHaveTextContent('50%');
   });
 
   it('shows the trees read-only without shop:write', () => {
