@@ -93,6 +93,7 @@ const EnterpriseReportsPage = lazyPage(() => import('@/pages/EnterpriseReportsPa
 const WorkflowEnginePage = lazyPage(() => import('@/pages/WorkflowEnginePage'), 'WorkflowEnginePage');
 const ExtensionScreenPage = lazyPage(() => import('@/pages/ExtensionScreenPage'), 'ExtensionScreenPage');
 const BarcodePrintPage = lazyPage(() => import('@/pages/BarcodePrintPage'), 'BarcodePrintPage');
+const PricingPage = lazyPage(() => import('@/pages/PricingPage'), 'PricingPage');
 const CompaniesPage = lazyPage(() => import('@/pages/CompaniesPage'), 'CompaniesPage');
 const PlantsPage = lazyPage(() => import('@/pages/PlantsPage'), 'PlantsPage');
 const StorageLocationsPage = lazyPage(
@@ -723,6 +724,7 @@ export function AppRoutes() {
           />
           <Route path="/help" element={<Protected><HelpSupportPage /></Protected>} />
           <Route path="/barcode-print" element={<Protected><BarcodePrintPage /></Protected>} />
+          <Route path="/pricing" element={<Protected><PricingPage /></Protected>} />
           <Route path="/profile" element={<Navigate to="/settings" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

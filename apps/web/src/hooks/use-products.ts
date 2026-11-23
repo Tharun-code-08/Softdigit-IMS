@@ -62,6 +62,8 @@ export type Product = {
   gstRateSource?: 'HSN' | 'PRODUCT' | 'NONE' | 'LINE';
   purchasePrice: number;
   sellingPrice: number;
+  /** Maximum retail price (B2.1), when the product has one. */
+  mrp?: number | null;
   imageUrl?: string | null;
   thumbnailUrl?: string | null;
   isActive: boolean;
@@ -116,6 +118,7 @@ export type CreateProductPayload = {
   gstRate?: number;
   purchasePrice: number;
   sellingPrice: number;
+  mrp?: number | null;
   isActive?: boolean;
   plants: Array<{
     /** Existing assignment being edited (update only). */
@@ -241,6 +244,7 @@ export function normalizeProduct(payload: unknown): Product {
     gstRateSource: (product.gstRateSource as Product['gstRateSource']) ?? undefined,
     purchasePrice: normalizeNumber(product.purchasePrice),
     sellingPrice: normalizeNumber(product.sellingPrice),
+    mrp: product.mrp == null ? null : normalizeNumber(product.mrp),
     isActive: product.isActive !== false,
     plants,
     specifications,
@@ -384,6 +388,7 @@ export function useCreateProduct() {
         gstRate: payload.gstRate ?? 0,
         purchasePrice: payload.purchasePrice,
         sellingPrice: payload.sellingPrice,
+        mrp: payload.mrp ?? null,
         isActive: payload.isActive !== false,
         plants: payload.plants,
         specifications: payload.specifications ?? [],

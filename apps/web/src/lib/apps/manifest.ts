@@ -29,6 +29,7 @@ export const APP_MANIFEST: AppManifest[] = [
         icon: 'products',
         links: [
           { id: 'products', label: 'Products', hint: 'Add and manage the items you sell', path: '/products', module: 'products', permission: 'product:read', keywords: ['items', 'catalogue'], actions: [{ label: 'Create product', path: '/products/new' }] },
+          { id: 'pricing', label: 'Pricing', hint: 'Price lists, discounts and offers for customers and shops', path: '/pricing', module: 'pricing', permission: 'product:read', keywords: ['price list', 'pricing rules', 'discount', 'wholesale', 'mrp', 'offer'], actions: [{ label: 'Check a price', path: '/pricing?tab=check' }] },
           { id: 'storage-locations', label: 'Storage areas', hint: 'Choose where items are kept inside a location', path: '/storage-locations', module: 'storage-locations', permission: 'storage_location:read', actions: [{ label: 'New storage area', path: '/storage-locations/new' }] },
           { id: 'barcode-print', label: 'Print labels', hint: 'Create barcode labels for your items', path: '/barcode-print', module: 'barcode-print' },
         ],

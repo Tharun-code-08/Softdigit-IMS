@@ -198,6 +198,7 @@ export class ProductsService {
       ...product,
       purchasePrice: Number(product.purchasePrice),
       sellingPrice: Number(product.sellingPrice),
+      mrp: product.mrp === null || product.mrp === undefined ? null : Number(product.mrp),
       gstRate: Number(product.gstRate ?? 0),
       plants: product.plants.map((plant) => this.decoratePlant(plant)),
     };
@@ -518,6 +519,7 @@ export class ProductsService {
           gstRate: new Prisma.Decimal(dto.gstRate ?? 0),
           purchasePrice: new Prisma.Decimal(dto.purchasePrice),
           sellingPrice: new Prisma.Decimal(dto.sellingPrice),
+          mrp: dto.mrp === undefined || dto.mrp === null ? null : new Prisma.Decimal(dto.mrp),
           isActive: dto.isActive ?? true,
           createdById: user.id,
           plants: {
@@ -796,6 +798,9 @@ export class ProductsService {
           new: Number(dto.sellingPrice),
         };
       }
+      if (dto.mrp !== undefined && (dto.mrp === null ? null : Number(dto.mrp)) !== (existing.mrp === null ? null : Number(existing.mrp))) {
+        changedFields.mrp = { old: existing.mrp === null ? null : Number(existing.mrp), new: dto.mrp === null ? null : Number(dto.mrp) };
+      }
       if (dto.isActive !== undefined && dto.isActive !== existing.isActive) {
         changedFields.isActive = { old: existing.isActive, new: dto.isActive };
       }
@@ -818,6 +823,7 @@ export class ProductsService {
             dto.purchasePrice !== undefined ? new Prisma.Decimal(dto.purchasePrice) : undefined,
           sellingPrice:
             dto.sellingPrice !== undefined ? new Prisma.Decimal(dto.sellingPrice) : undefined,
+          mrp: dto.mrp === undefined ? undefined : dto.mrp === null ? null : new Prisma.Decimal(dto.mrp),
           isActive: dto.isActive,
           updatedById: user.id,
         },

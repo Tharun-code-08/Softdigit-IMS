@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import { mrpLine } from '@/lib/mrp';
 import { FONT_MONO, FONT_SANS } from '@/lib/typography';
 import {
   Search,
@@ -44,6 +45,8 @@ interface LabelOptions {
   showName: boolean;
   showBarcode: boolean;
   showPrice: boolean;
+  /** The product's MRP, on products that have one (B2.1). */
+  showMrp: boolean;
   showSku: boolean;
 }
 
@@ -188,7 +191,7 @@ function PreviewBarcodeLabel({
   useEffect(() => {
     if (!canvasRef.current || !options.showBarcode) return;
     const nameHeightPx = options.showName ? (size.font * 1.4) : 0;
-    const priceHeightPx = options.showPrice ? ((size.font + 1) * 1.2) : 0;
+    const priceHeightPx = (options.showPrice ? ((size.font + 1) * 1.2) : 0) + (options.showMrp && mrpLine(product) ? (size.font - 1) * 1.2 : 0);
     const skuHeightPx = (options.showSku && !options.showBarcode) ? (size.font) : 0;
     const paddingPx = 4 * scale;
     const barHeightPx = ph - nameHeightPx - priceHeightPx - skuHeightPx - paddingPx;
@@ -230,6 +233,12 @@ function PreviewBarcodeLabel({
       {options.showPrice && (
         <p className="font-bold text-foreground" style={{ fontSize: size.font }}>
           ₹{Number(product.sellingPrice).toFixed(2)}
+        </p>
+      )}
+
+      {options.showMrp && mrpLine(product) && (
+        <p className="text-muted-foreground" style={{ fontSize: size.font - 1.5 }}>
+          {mrpLine(product)}
         </p>
       )}
     </div>
@@ -311,6 +320,7 @@ export function BarcodePrintPage() {
     showName: true,
     showBarcode: true,
     showPrice: true,
+    showMrp: true,
     showSku: false,
   });
 
@@ -379,6 +389,10 @@ export function BarcodePrintPage() {
         parts.push(
           `<div style="font-size:${size.font + 1}px;font-weight:700;">₹${Number(product.sellingPrice).toFixed(2)}</div>`
         );
+      }
+      const mrp = options.showMrp ? mrpLine(product) : null;
+      if (mrp) {
+        parts.push(`<div style="font-size:${size.font - 1.5}px;">${escapeHtml(mrp)}</div>`);
       }
 
       const cell = `<div class="label">${parts.join('')}</div>`;
@@ -585,6 +599,7 @@ export function BarcodePrintPage() {
                         ['showName', 'Product Description'],
                         ['showBarcode', 'Barcode Pattern'],
                         ['showPrice', 'Price Value'],
+                        ['showMrp', 'MRP (when set)'],
                         ['showSku', 'Product Code (Alternative)'],
                       ] as const
                     ).map(([key, label]) => {

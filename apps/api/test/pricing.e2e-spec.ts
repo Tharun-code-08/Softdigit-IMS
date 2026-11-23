@@ -141,6 +141,21 @@ describe('pricing (e2e)', () => {
     expect(protectedTables.map((r) => r.relname)).toEqual(['item_prices', 'price_lists', 'pricing_rules']);
   });
 
+  it("keeps a product's MRP, and clears it", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    expect(ok<{ mrp: number | null }>(await api.get(`/api/v1/products/${ctx.productId}`)).mrp).toBeNull();
+    expect(ok<{ mrp: number | null }>(await api.patch(`/api/v1/products/${ctx.productId}`).send({ mrp: 25 })).mrp).toBe(25);
+    expect(ok<{ mrp: number | null }>(await api.get(`/api/v1/products/${ctx.productId}`)).mrp).toBe(25);
+    // An update without the field leaves it alone; null clears it.
+    ok(await api.patch(`/api/v1/products/${ctx.productId}`).send({ description: 'Renamed widget' }));
+    expect(ok<{ mrp: number | null }>(await api.get(`/api/v1/products/${ctx.productId}`)).mrp).toBe(25);
+    ok(await api.patch(`/api/v1/products/${ctx.productId}`).send({ mrp: null }));
+    expect(ok<{ mrp: number | null }>(await api.get(`/api/v1/products/${ctx.productId}`)).mrp).toBeNull();
+    expect((await api.patch(`/api/v1/products/${ctx.productId}`).send({ mrp: -1 })).status).toBe(400);
+  });
+
   it('lets a viewer price lines but not change prices', async () => {
     if (!E2E_DB_ENABLED) return;
     const ctx = await seedWorkflowMasterData(app);

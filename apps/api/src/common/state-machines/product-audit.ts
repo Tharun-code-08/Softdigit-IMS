@@ -16,6 +16,7 @@ export type ProductChangedFields = {
   gstRate?: { old: number; new: number };
   purchasePrice?: { old: number; new: number };
   sellingPrice?: { old: number; new: number };
+  mrp?: { old: number | null; new: number | null };
   isActive?: { old: boolean; new: boolean };
 };
 

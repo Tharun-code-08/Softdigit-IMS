@@ -78,6 +78,11 @@ export const productSchema = z.object({
   gstRate: z.coerce.number().min(0, 'Must be 0 or more').max(28, 'Max 28%'),
   purchasePrice: z.coerce.number().min(0, 'Must be 0 or more'),
   sellingPrice: z.coerce.number().min(0, 'Must be 0 or more'),
+  /** Maximum retail price; blank when the product has none. */
+  mrp: z
+    .string()
+    .trim()
+    .refine((v) => v === '' || (Number.isFinite(Number(v)) && Number(v) >= 0), { message: 'Must be 0 or more' }),
   uom: z
     .string()
     .transform((v) => normalizeUom(v))
@@ -114,6 +119,7 @@ export const productFormDefaults: ProductFormShape = {
   gstRate: 18,
   purchasePrice: 0,
   sellingPrice: 0,
+  mrp: '',
   uom: 'pcs',
   isActive: true,
   plants: [emptyPlant],
@@ -138,6 +144,7 @@ export function productToFormValues(product: Product): ProductFormShape {
     gstRate: product.gstRate ?? 0,
     purchasePrice: product.purchasePrice,
     sellingPrice: product.sellingPrice,
+    mrp: product.mrp == null ? '' : String(product.mrp),
     uom: normalizeUom(product.uom),
     isActive: product.isActive,
     plants:
@@ -180,6 +187,7 @@ export function formShapeToProductFormValues(
     gstRate: raw.gstRate,
     purchasePrice: raw.purchasePrice,
     sellingPrice: raw.sellingPrice,
+    mrp: raw.mrp.trim() === '' ? null : Number(raw.mrp),
     uom: raw.uom,
     isActive: raw.isActive,
     plants: raw.plants.map((p) => ({

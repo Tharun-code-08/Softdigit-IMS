@@ -101,6 +101,8 @@ export type ProductFormValues = {
   gstRate?: number;
   purchasePrice: number;
   sellingPrice: number;
+  /** Null when blank: omitted on create, cleared on update. Undefined leaves it alone. */
+  mrp?: number | null;
   uom: string;
   isActive: boolean;
   plants: ProductFormPlant[];
@@ -171,6 +173,7 @@ export function mapProductFormToPayload(args: {
     gstRate: values.gstRate ?? 0,
     purchasePrice: values.purchasePrice,
     sellingPrice: values.sellingPrice,
+    mrp: values.mrp === undefined ? undefined : values.mrp === null ? (mode === 'update' ? null : undefined) : values.mrp,
     isActive: values.isActive,
     plants,
     specifications: values.specifications

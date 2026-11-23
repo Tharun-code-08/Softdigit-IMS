@@ -105,6 +105,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
     description: 'Sell at the counter, take orders, bill customers and collect payments.',
     entries: [
       { id: 'pos', linkId: 'pos', label: 'Point of sale', icon: ScanBarcode },
+      { id: 'pricing', linkId: 'pricing', label: 'Pricing', icon: menuIcons.pricing },
       { id: 'sales', linkId: 'sales', label: 'Sales', icon: menuIcons.sales },
       { id: 'quotations', linkId: 'quotations', label: 'Quotations', icon: menuIcons.salesQuotations },
       { id: 'invoices', linkId: 'invoices', label: 'Invoices', icon: menuIcons.invoices },

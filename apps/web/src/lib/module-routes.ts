@@ -9,6 +9,7 @@ const MODULE_BY_SEGMENT: Record<string, string> = {
   plants: 'plants',
   'storage-locations': 'storage-locations',
   products: 'products',
+  pricing: 'pricing',
   suppliers: 'suppliers',
   customers: 'customers',
   rfqs: 'rfqs',

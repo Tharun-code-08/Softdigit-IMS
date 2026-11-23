@@ -93,6 +93,19 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
     value: [{ active: true, companyId: '<uuid>', companyName: 'E2E Company E2E-RUN', role: 'OWNER' }],
     on: (row) => 'permissions' in row && 'isPlatformAdmin' in row,
   },
+  // The session user names their home shop and lists the shops they may work in (B6.1b, #570):
+  // an owner may work in every shop of the company, ordered by shop number.
+  { field: 'homeShopId', value: '<uuid>', on: (row) => 'permissions' in row && 'isPlatformAdmin' in row },
+  {
+    field: 'shops',
+    value: [
+      { id: '<uuid>', shopName: 'Second plant E2E-RUN', shopNumber: 'PL-E2E-RUN' },
+      { id: '<uuid>', shopName: 'E2E Plant E2E-RUN', shopNumber: 'PL-E2E-RUN' },
+    ],
+    on: (row) => 'permissions' in row && 'isPlatformAdmin' in row,
+  },
+  // Products carry a maximum retail price (B2.1). Null until one is set.
+  { field: 'mrp', value: null, on: (row) => 'productCode' in row },
   // Invoices can be debit notes against another invoice (#435), opening balances
   // taken on from a previous system (#487), and carry a tax template (#439).
   { field: 'kind', value: 'INVOICE', on: (row) => 'invoiceNumber' in row },
