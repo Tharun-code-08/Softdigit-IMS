@@ -10,8 +10,9 @@ describe('planAllowsFeature backups', () => {
     expect(planAllowsFeature(SubscriptionPlan.PLUS, 'backups')).toBe(true);
   });
 
-  it('blocks backups on Trial', () => {
-    expect(planAllowsFeature(SubscriptionPlan.TRIAL, 'backups')).toBe(false);
+  it('allows backups on Trial too: every plan includes every feature', () => {
+    expect(planAllowsFeature(SubscriptionPlan.TRIAL, 'backups')).toBe(true);
+    expect(planAllowsFeature(SubscriptionPlan.PRO, 'backups')).toBe(true);
   });
 });
 

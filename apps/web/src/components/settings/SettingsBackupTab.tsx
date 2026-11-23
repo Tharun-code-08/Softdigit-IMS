@@ -112,9 +112,9 @@ export function SettingsBackupTab() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 text-sm text-muted-foreground">
-          <p>Automated backups and restore are available on Pro and Plus plans.</p>
+          <p>Automated backups and restore come with every plan. They are paused while your subscription is not active.</p>
           <Button asChild>
-            <Link to="/upgrade">Upgrade to unlock backups</Link>
+            <Link to="/upgrade">View plans</Link>
           </Button>
         </CardContent>
       </Card>

@@ -3,6 +3,23 @@ export type BillingInterval = 'monthly' | 'yearly';
 
 export const TRIAL_DAYS = 7;
 
+/**
+ * Every plan includes every feature with no limits; plans differ only in price and
+ * billing. Mirrors PLAN_LIMITS and planAllowsFeature in the API's plan-config.ts.
+ */
+export const ALL_PLAN_FEATURES = [
+  { label: 'Unlimited users', included: true },
+  { label: 'Unlimited warehouses', included: true },
+  { label: 'Unlimited SKUs', included: true },
+  { label: 'Full stock management', included: true },
+  { label: 'Purchasing, sales and invoicing', included: true },
+  { label: 'Reports & advanced analytics', included: true },
+  { label: 'Unlimited integrations', included: true },
+  { label: 'Supplier portal', included: true },
+  { label: 'Audit logs + RBAC', included: true },
+  { label: 'Backups', included: true },
+] as const;
+
 export const PLAN_CATALOG = {
   trial: {
     id: 'trial' as const,
@@ -11,16 +28,7 @@ export const PLAN_CATALOG = {
     accent: 'blue',
     monthlyDisplay: 0,
     originalMonthly: null as number | null,
-    features: [
-      { label: '2 users max', included: true },
-      { label: '1 warehouse', included: true },
-      { label: '100 SKU limit', included: true },
-      { label: 'Basic stock tracking', included: true },
-      { label: 'Reports & analytics', included: false },
-      { label: 'Purchase orders', included: false },
-      { label: 'Integrations', included: false },
-      { label: 'API access', included: false },
-    ],
+    features: ALL_PLAN_FEATURES,
     cta: 'Try now for Free',
   },
   pro: {
@@ -30,16 +38,7 @@ export const PLAN_CATALOG = {
     accent: 'emerald',
     monthlyDisplay: 399,
     originalMonthly: 499,
-    features: [
-      { label: 'Up to 10 users', included: true },
-      { label: '3 warehouses', included: true },
-      { label: 'Unlimited SKUs', included: true },
-      { label: 'Full stock management', included: true },
-      { label: 'Reports & analytics', included: true },
-      { label: 'Purchase orders', included: true },
-      { label: '2 integrations', included: true },
-      { label: 'API access', included: false },
-    ],
+    features: ALL_PLAN_FEATURES,
     cta: 'Get Pro',
   },
   plus: {
@@ -49,39 +48,30 @@ export const PLAN_CATALOG = {
     accent: 'violet',
     monthlyDisplay: 599,
     originalMonthly: 699,
-    features: [
-      { label: 'Unlimited users', included: true },
-      { label: 'Unlimited warehouses', included: true },
-      { label: 'Everything in Pro', included: true },
-      { label: 'Advanced analytics', included: true },
-      { label: 'Vendor portal', included: true },
-      { label: 'Full API access', included: true },
-      { label: 'Audit logs + RBAC', included: true },
-      { label: 'Priority support', included: true },
-    ],
+    features: ALL_PLAN_FEATURES,
     cta: 'Get Plus',
   },
 } as const;
 
 export const UPGRADE_HIGHLIGHTS = [
   {
-    title: 'Pro: Full reporting',
-    body: 'Trial has zero analytics. Pro unlocks stock reports, turnover trends, and low-stock alerts critical for real operations.',
+    title: 'Every feature on every plan',
+    body: 'Trial, Pro and Plus include the same features: stock, purchasing, sales, invoicing, reports, integrations, the supplier portal, audit logs and backups.',
     accent: 'emerald',
   },
   {
-    title: 'Plus: No limits at all',
-    body: 'Pro caps at 10 users and 3 warehouses. Plus removes every limit — built for enterprises managing multiple sites.',
+    title: 'No limits on any plan',
+    body: 'Unlimited users, warehouses, SKUs and integrations, whichever plan you are on.',
     accent: 'violet',
   },
   {
-    title: 'Plus: API & integrations',
-    body: 'Pro supports 2 integrations. Plus provides full REST API access and unlimited integrations with ERP, accounting, and e-commerce platforms.',
+    title: 'Start free',
+    body: 'The trial is free for 7 days with everything included. Subscribe when you are ready to keep your workspace and data.',
     accent: 'blue',
   },
   {
-    title: 'Plus: Compliance-ready',
-    body: 'Audit logs, RBAC, and vendor portal are exclusive to Plus — required for ISO, GST audit, and multi-stakeholder workflows.',
+    title: 'Choose how you pay',
+    body: 'Pick the plan and billing that suit you, monthly or yearly. Switching plans never adds or removes features.',
     accent: 'amber',
   },
 ] as const;
@@ -132,10 +122,10 @@ export type SubscriptionSnapshot = {
   };
 };
 
+/** Backups come with every plan; the API turns the flag off only when the subscription is not active. */
 export function backupsAllowed(sub: SubscriptionSnapshot | null | undefined): boolean {
   if (!sub) return false;
-  if (sub.plan === 'TRIAL') return false;
-  return Boolean(sub.features?.backups ?? (sub.plan === 'PRO' || sub.plan === 'PLUS'));
+  return Boolean(sub.features?.backups ?? true);
 }
 
 export function planDisplayName(plan: SubscriptionSnapshot['plan']) {

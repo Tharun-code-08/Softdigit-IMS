@@ -1,45 +1,43 @@
 import { SubscriptionPlan } from '@prisma/client';
-import { PLAN_LIMITS, planAllowsFeature, planNeededFor } from './plan-config';
+import { IMPORT_LIMITS, PLAN_LIMITS, planAllowsFeature, type PlanFeature } from './plan-config';
 
-describe('planAllowsFeature', () => {
-  it('allows all features on Plus', () => {
-    expect(planAllowsFeature(SubscriptionPlan.PLUS, 'api')).toBe(true);
-    expect(planAllowsFeature(SubscriptionPlan.PLUS, 'purchase_orders')).toBe(true);
-    expect(planAllowsFeature(SubscriptionPlan.PLUS, 'supplier_portal')).toBe(true);
-  });
+const PLANS = [SubscriptionPlan.TRIAL, SubscriptionPlan.PRO, SubscriptionPlan.PLUS];
+const FEATURES: PlanFeature[] = [
+  'reports',
+  'purchase_orders',
+  'integrations',
+  'api',
+  'vendor_portal',
+  'audit_rbac',
+  'rfqs',
+  'contracts',
+  'sales_orders',
+  'sales_quotations',
+  'invoices',
+  'payments',
+  'supplier_portal',
+  'backups',
+  'accounting',
+];
 
-  it('blocks API, vendor portal, and audit RBAC on Pro', () => {
-    expect(planAllowsFeature(SubscriptionPlan.PRO, 'api')).toBe(false);
-    expect(planAllowsFeature(SubscriptionPlan.PRO, 'vendor_portal')).toBe(false);
-    expect(planAllowsFeature(SubscriptionPlan.PRO, 'audit_rbac')).toBe(false);
-    // The vendor portal is the supplier portal: Plus only, as the pricing says (#240).
-    expect(planAllowsFeature(SubscriptionPlan.PRO, 'supplier_portal')).toBe(false);
-    expect(planAllowsFeature(SubscriptionPlan.PRO, 'integrations')).toBe(true);
-    expect(planAllowsFeature(SubscriptionPlan.PRO, 'sales_orders')).toBe(true);
-    expect(planAllowsFeature(SubscriptionPlan.PRO, 'purchase_orders')).toBe(true);
-  });
-
-  it('blocks all gated features on Trial', () => {
-    expect(planAllowsFeature(SubscriptionPlan.TRIAL, 'purchase_orders')).toBe(false);
-    expect(planAllowsFeature(SubscriptionPlan.TRIAL, 'reports')).toBe(false);
-    expect(planAllowsFeature(SubscriptionPlan.TRIAL, 'invoices')).toBe(false);
-    expect(planAllowsFeature(SubscriptionPlan.TRIAL, 'backups')).toBe(false);
-  });
-});
-
-describe('PLAN_LIMITS integrations (#240)', () => {
-  it('gives Trial no integrations, Pro two and Plus no limit', () => {
-    expect(PLAN_LIMITS.TRIAL.maxIntegrations).toBe(0);
-    expect(PLAN_LIMITS.PRO.maxIntegrations).toBe(2);
-    expect(PLAN_LIMITS.PLUS.maxIntegrations).toBeNull();
+describe('every plan includes every feature', () => {
+  it.each(PLANS)('allows every feature on %s', (plan) => {
+    for (const feature of FEATURES) expect(planAllowsFeature(plan, feature)).toBe(true);
   });
 });
 
-describe('planNeededFor', () => {
-  it('asks for any paid plan when Pro has the feature, and for Plus when only Plus has it', () => {
-    expect(planNeededFor('purchase_orders')).toBe('a paid plan');
-    expect(planNeededFor('integrations')).toBe('a paid plan');
-    expect(planNeededFor('audit_rbac')).toBe('the Plus plan');
-    expect(planNeededFor('supplier_portal')).toBe('the Plus plan');
+describe('PLAN_LIMITS', () => {
+  it.each(PLANS)('gives %s unlimited users, warehouses, SKUs and integrations', (plan) => {
+    expect(PLAN_LIMITS[plan]).toEqual({ maxUsers: null, maxWarehouses: null, maxSkus: null, maxIntegrations: null });
+  });
+});
+
+describe('IMPORT_LIMITS', () => {
+  it('gives every plan the same import limits, with every domain and templates', () => {
+    expect(IMPORT_LIMITS.TRIAL).toEqual(IMPORT_LIMITS.PLUS);
+    expect(IMPORT_LIMITS.PRO).toEqual(IMPORT_LIMITS.PLUS);
+    expect(IMPORT_LIMITS.TRIAL.domains).toEqual(['PRODUCTS', 'SUPPLIERS', 'CUSTOMERS', 'OPENING_STOCK', 'OPENING_BALANCES']);
+    expect(IMPORT_LIMITS.TRIAL.templates).toBe(true);
+    expect(IMPORT_LIMITS.TRIAL.maxRowsPerImport).toBe(50_000);
   });
 });

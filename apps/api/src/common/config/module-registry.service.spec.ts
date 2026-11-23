@@ -28,9 +28,12 @@ describe('ModuleRegistryService.isUsable', () => {
     expect(service.isUsable('purchase-orders', config(['suppliers']), SubscriptionPlan.PLUS, all)).toBe(false);
   });
 
-  it('is false when enabled in config but blocked by the plan', () => {
-    expect(service.isUsable('purchase-orders', config(), SubscriptionPlan.TRIAL, all)).toBe(false);
-    expect(service.isUsable('reports', config(), SubscriptionPlan.TRIAL, all)).toBe(false);
+  it('is not blocked by any plan: every plan includes every module', () => {
+    for (const plan of [SubscriptionPlan.TRIAL, SubscriptionPlan.PRO, SubscriptionPlan.PLUS]) {
+      expect(service.isUsable('purchase-orders', config(), plan, all)).toBe(true);
+      expect(service.isUsable('reports', config(), plan, all)).toBe(true);
+      expect(service.isUsable('supplier-portal', config(), plan, all)).toBe(true);
+    }
   });
 
   it('is false when enabled in config but the user lacks the permission', () => {
