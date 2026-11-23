@@ -55,7 +55,12 @@ export class CompletePosSaleDto {
   @IsUUID()
   shopId?: string;
 
-  @ApiPropertyOptional({ description: 'Omit for the shop walk-in customer.' })
+  @ApiPropertyOptional({ description: "B4a: the till's profile (its price list, payment methods and default customer)" })
+  @IsOptional()
+  @IsUUID()
+  posProfileId?: string;
+
+  @ApiPropertyOptional({ description: "Omit for the till profile's default customer, else the shop walk-in customer." })
   @IsOptional()
   @IsUUID()
   customerId?: string;

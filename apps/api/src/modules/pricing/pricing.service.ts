@@ -176,7 +176,8 @@ export class PricingService {
     const shopId = dto.shopId ?? user.shopId ?? null;
     if (shopId) await verifyShopInTenant(this.prisma, user, shopId);
     if (dto.customerId) await this.assertScope(user, null, dto.customerId);
-    return this.resolve(companyId, { kind: dto.kind, customerId: dto.customerId ?? null, shopId, date: dto.date ?? null, lines: dto.lines });
+    if (dto.priceListId) await this.priceList(user, dto.priceListId);
+    return this.resolve(companyId, { kind: dto.kind, customerId: dto.customerId ?? null, shopId, date: dto.date ?? null, priceListId: dto.priceListId ?? null, lines: dto.lines });
   }
 
   /**
@@ -186,7 +187,15 @@ export class PricingService {
    */
   async resolve(
     companyId: string,
-    input: { kind?: PriceListKind; customerId: string | null; shopId: string | null; date: string | Date | null; lines: { key?: string; productId: string; quantity: number; uom?: string | null }[] },
+    input: {
+      kind?: PriceListKind;
+      customerId: string | null;
+      shopId: string | null;
+      date: string | Date | null;
+      /** B4a: a till's price list, used in place of the shop's. */
+      priceListId?: string | null;
+      lines: { key?: string; productId: string; quantity: number; uom?: string | null }[];
+    },
   ): Promise<{ date: string; lines: (PricedLine & { productId: string; quantity: number })[] }> {
     const kind = input.kind ?? PriceListKind.SELLING;
     const { shopId, customerId } = input;
@@ -200,20 +209,33 @@ export class PricingService {
 
     const [lists, rules] = await Promise.all([
       this.prisma.priceList.findMany({
-        where: { companyId, kind, isActive: true, OR: [{ isDefault: true }, ...(shopId ? [{ shopId }] : []), ...(customerId ? [{ customerId }] : []), ...(customerGroupIds.length ? [{ customerGroupId: { in: customerGroupIds } }] : [])] },
+        where: {
+          companyId,
+          kind,
+          isActive: true,
+          OR: [
+            { isDefault: true },
+            ...(input.priceListId ? [{ id: input.priceListId }] : shopId ? [{ shopId }] : []),
+            ...(customerId ? [{ customerId }] : []),
+            ...(customerGroupIds.length ? [{ customerGroupId: { in: customerGroupIds } }] : []),
+          ],
+        },
         include: { items: { where: { productId: { in: productIds } } } },
       }),
       this.prisma.pricingRule.findMany({ where: { companyId, kind, isActive: true } }),
     ]);
+    // A till's list stands in the shop's place (B4a).
     const engineLists: EngineList[] = lists.map((l) => ({
       id: l.id,
       kind: l.kind,
-      isDefault: l.isDefault,
-      shopId: l.shopId,
-      customerId: l.customerId,
-      customerGroupId: l.customerGroupId,
+      isDefault: l.id === input.priceListId ? false : l.isDefault,
+      shopId: l.id === input.priceListId ? shopId : l.shopId,
+      customerId: l.id === input.priceListId ? null : l.customerId,
+      customerGroupId: l.id === input.priceListId ? null : l.customerGroupId,
       items: l.items.map((i) => ({ productId: i.productId, uom: i.uom, rate: Number(i.rate), validFrom: iso(i.validFrom), validUpto: iso(i.validUpto) })),
     }));
+    const tillList = lists.find((l) => l.id === input.priceListId && l.isDefault);
+    if (tillList) engineLists.push({ ...engineLists.find((l) => l.id === tillList.id)!, shopId: null, isDefault: true });
     const engineRules: EngineRule[] = rules.map((r) => ({
       id: r.id,
       kind: r.kind,

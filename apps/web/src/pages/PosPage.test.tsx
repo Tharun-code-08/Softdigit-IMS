@@ -6,6 +6,7 @@ import { PosPage } from './PosPage';
 // The till charges what the server will: the price plus GST and cess (pos.service), or the sale is refused.
 
 const post = vi.fn();
+const profileState: { profiles: unknown[] } = { profiles: [] };
 const products = [
   { id: 'p-shirt', productCode: 'SHIRT', description: 'Cotton shirt', sellingPrice: 100, gstRate: 18, effectiveGstRate: 18, effectiveCessRate: 0, effectiveCessPerUnit: 0 },
   { id: 'p-cola', productCode: 'COLA', description: 'Cola 1 L', sellingPrice: 50, gstRate: 28, effectiveGstRate: 28, effectiveCessRate: 12, effectiveCessPerUnit: 0 },
@@ -16,6 +17,9 @@ vi.mock('@/api/client', () => ({ api: { post: (...args: unknown[]) => post(...ar
 vi.mock('@/hooks/use-products', () => ({ useProducts: () => ({ data: { items: products }, isLoading: false }) }));
 vi.mock('@/hooks/use-customers', () => ({ useCustomers: () => ({ data: [] }) }));
 vi.mock('@/hooks/use-suggested-prices', () => ({ useSuggestedPrices: () => ({ active: false, suggestions: new Map(), canOverride: true }) }));
+vi.mock('@/hooks/use-pos-profiles', () => ({ STANDARD_POS_METHODS: ['CASH', 'UPI', 'CARD', 'BANK_TRANSFER', 'OTHER'], usePosProfiles: () => ({ data: profileState.profiles }) }));
+vi.mock('@/lib/permissions', () => ({ hasPermission: () => true }));
+vi.mock('@/lib/pos-receipt', () => ({ printReceipt: vi.fn(() => true) }));
 vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1', shopId: 's-1' } }) }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
@@ -34,6 +38,7 @@ describe('PosPage totals', () => {
   beforeEach(() => {
     post.mockReset();
     post.mockResolvedValue({ data: { data: { invoice: { id: 'inv-1', invoiceNumber: 'INV-1' } } } });
+    profileState.profiles = [];
   });
 
   it('adds GST to the total, and takes exactly that as payment', async () => {
@@ -55,5 +60,18 @@ describe('PosPage totals', () => {
     // Cola: 50 + 28% GST (14) + 12% cess (6) = 70; rice: 60, no GST.
     expect(within(totals()).getByText('GST and cess').nextSibling).toHaveTextContent('20');
     expect(within(totals()).getByText('Total').nextSibling).toHaveTextContent('130');
+  });
+
+  it("sells through the till's profile: its methods, and a receipt to print (B4a)", async () => {
+    profileState.profiles = [
+      { id: 'p1', name: 'Counter 1', shopId: 's-1', priceListId: 'l1', priceList: { id: 'l1', name: 'Counter offer' }, paymentMethods: ['CASH', 'UPI'], defaultCustomerId: null, receiptFormat: 'THERMAL_58', receiptFooter: 'Thank you', isDefault: true, isActive: true, shop: { id: 's-1', shopName: 'MG Road' } },
+    ];
+    renderPage();
+    expect(screen.getByTestId('pos-profile-picker')).toHaveTextContent('Till: Counter 1 · prices from Counter offer');
+    fireEvent.click(screen.getByRole('button', { name: /Loose rice/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0][1]).toMatchObject({ posProfileId: 'p1', payments: [{ method: 'CASH', amount: 60 }] });
+    expect(await screen.findByRole('button', { name: 'Print receipt INV-1' })).toBeInTheDocument();
   });
 });

@@ -563,6 +563,7 @@ model Company {
   salesPersons      SalesPerson[]
   partyAddresses    PartyAddress[]
   partyContacts     PartyContact[]
+  posProfiles       PosProfile[]
 
   @@map("companies")
   companyBankAccounts         CompanyBankAccount[]
@@ -991,6 +992,7 @@ model Shop {
   @@map("shops")
   bankAccounts          CompanyBankAccount[]
   bankMatchingRules     BankMatchingRule[]
+  posProfiles PosProfile[]
 }
 
 model StorageLocation {
@@ -2834,6 +2836,7 @@ model Customer {
   pricingRules      PricingRule[]
   addresses         PartyAddress[]
   contacts          PartyContact[]
+  posProfiles       PosProfile[]
 
   @@unique([shopId, customerCode])
   @@index([shopId, customerName])
@@ -9350,6 +9353,7 @@ model PriceList {
   quoteItems   SalesQuotationItem[] @relation("QuoteItemPriceList")
   orderItems   SalesOrderItem[]     @relation("OrderItemPriceList")
   invoiceItems InvoiceItem[]        @relation("InvoiceItemPriceList")
+  posProfiles  PosProfile[]
 
   @@unique([companyId, name])
   @@index([companyId, kind, isActive])
@@ -9492,6 +9496,46 @@ model PartyContact {
   @@index([supplierId])
   @@map("party_contacts")
 }
+
+/// B4: how a POS profile prints a sale's receipt.
+enum PosReceiptFormat {
+  A4
+  THERMAL_80
+  THERMAL_58
+}
+
+/// B4: a till's settings (a counter of a shop): the price list it sells from, the payment methods it
+/// takes (the books' modes of payment once they are active), the customer a sale is for unless chosen,
+/// and how it prints receipts. Stock is kept per shop, so a profile names no storage location yet.
+model PosProfile {
+  id                String           @id @default(uuid()) @db.Uuid
+  companyId         String           @map("company_id") @db.Uuid
+  shopId            String           @map("shop_id") @db.Uuid
+  name              String
+  /// Sells from this list in place of the shop's (a customer's own or group list still comes first).
+  priceListId       String?          @map("price_list_id") @db.Uuid
+  /// The methods the till offers; empty offers the standard set (cash, UPI, card, bank transfer, other).
+  paymentMethods    String[]         @default([]) @map("payment_methods")
+  /// A sale with no customer chosen is for this customer; empty is the shop's walk-in customer.
+  defaultCustomerId String?          @map("default_customer_id") @db.Uuid
+  receiptFormat     PosReceiptFormat @default(THERMAL_80) @map("receipt_format")
+  receiptFooter     String?          @map("receipt_footer")
+  /// The till opens on this profile unless another is picked (one per shop).
+  isDefault         Boolean          @default(false) @map("is_default")
+  isActive          Boolean          @default(true) @map("is_active")
+  createdById       String?          @map("created_by_id") @db.Uuid
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company           Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop              Shop             @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  priceList         PriceList?       @relation(fields: [priceListId], references: [id], onDelete: SetNull)
+  defaultCustomer   Customer?        @relation(fields: [defaultCustomerId], references: [id], onDelete: SetNull)
+
+  @@unique([shopId, name])
+  @@index([companyId])
+  @@map("pos_profiles")
+}
+
 
 
 
