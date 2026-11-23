@@ -17,6 +17,8 @@ export type PosProfile = {
   receiptFooter: string | null;
   isDefault: boolean;
   isActive: boolean;
+  /** B4b: a sale needs an open shift on this till. */
+  requiresShift?: boolean;
   shop?: { id: string; shopName: string };
   priceList?: { id: string; name: string } | null;
   defaultCustomer?: { id: string; customerName: string } | null;

@@ -19,5 +19,6 @@ export class CreatePosProfileDto {
   @ApiPropertyOptional({ description: 'Printed at the foot of each receipt' }) @IsOptional() @IsString() @MaxLength(300) receiptFooter?: string | null;
   @ApiPropertyOptional({ description: 'The till opens on this profile (one per shop)' }) @IsOptional() @IsBoolean() isDefault?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isActive?: boolean;
+  @ApiPropertyOptional({ description: 'B4b: a sale needs an open shift on this till' }) @IsOptional() @IsBoolean() requiresShift?: boolean;
 }
 export class UpdatePosProfileDto extends PartialType(CreatePosProfileDto) {}
