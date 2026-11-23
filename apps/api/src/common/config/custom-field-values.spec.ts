@@ -196,8 +196,8 @@ describe('custom field write routes', () => {
         if (typeof cls !== 'function' || Reflect.getMetadata(PATH_METADATA, cls) === undefined) continue;
         const key = Reflect.getMetadata(REQUIRES_MODULE_KEY, cls) as string | undefined;
         // Tagged products for access, but it edits barcodes rather than product records; credit notes and till
-        // profiles (B4a) share the invoices module gate but are their own records, without invoice custom fields.
-        if (!key || !(key in CUSTOM_FIELD_TABLES) || ['BarcodesController', 'CreditNotesController', 'PosProfilesController'].includes(cls.name)) continue;
+        // profiles (B4a) and shifts (B4b) share the invoices module gate but are their own records, without invoice custom fields.
+        if (!key || !(key in CUSTOM_FIELD_TABLES) || ['BarcodesController', 'CreditNotesController', 'PosProfilesController', 'PosShiftsController'].includes(cls.name)) continue;
         const entry = found.get(key) ?? { create: 0, update: 0, unmarked: [] };
         const proto = cls.prototype as Record<string, unknown>;
         for (const name of Object.getOwnPropertyNames(proto)) {

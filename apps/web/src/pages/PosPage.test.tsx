@@ -19,6 +19,12 @@ vi.mock('@/hooks/use-customers', () => ({ useCustomers: () => ({ data: [] }) }))
 vi.mock('@/hooks/use-suggested-prices', () => ({ useSuggestedPrices: () => ({ active: false, suggestions: new Map(), canOverride: true }) }));
 vi.mock('@/hooks/use-pos-profiles', () => ({ STANDARD_POS_METHODS: ['CASH', 'UPI', 'CARD', 'BANK_TRANSFER', 'OTHER'], usePosProfiles: () => ({ data: profileState.profiles }) }));
 vi.mock('@/lib/permissions', () => ({ hasPermission: () => true }));
+const shiftState: { shifts: unknown[] } = { shifts: [] };
+vi.mock('@/hooks/use-pos-shifts', () => ({
+  useOpenShifts: () => ({ data: shiftState.shifts, refetch: vi.fn() }),
+  useOpenShift: () => ({ mutate: vi.fn(), isPending: false }),
+  useCloseShift: () => ({ mutate: vi.fn(), isPending: false }),
+}));
 vi.mock('@/lib/pos-receipt', () => ({ printReceipt: vi.fn(() => true) }));
 vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1', shopId: 's-1' } }) }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
@@ -39,6 +45,7 @@ describe('PosPage totals', () => {
     post.mockReset();
     post.mockResolvedValue({ data: { data: { invoice: { id: 'inv-1', invoiceNumber: 'INV-1' } } } });
     profileState.profiles = [];
+    shiftState.shifts = [];
   });
 
   it('adds GST to the total, and takes exactly that as payment', async () => {
@@ -73,5 +80,22 @@ describe('PosPage totals', () => {
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(post.mock.calls[0][1]).toMatchObject({ posProfileId: 'p1', payments: [{ method: 'CASH', amount: 60 }] });
     expect(await screen.findByRole('button', { name: 'Print receipt INV-1' })).toBeInTheDocument();
+  });
+
+  it('holds the sale on a till that needs a shift until one is open, and shows the open shift (B4b)', () => {
+    const till = { id: 'p1', name: 'Counter 1', shopId: 's-1', priceListId: null, paymentMethods: [], defaultCustomerId: null, receiptFormat: 'THERMAL_80', receiptFooter: null, isDefault: true, isActive: true, requiresShift: true };
+    profileState.profiles = [till];
+    const { unmount } = renderPage();
+    expect(screen.getByTestId('pos-shift')).toHaveTextContent('No shift is open on Counter 1. This till needs an open shift to sell.');
+    fireEvent.click(screen.getByRole('button', { name: /Loose rice/ }));
+    expect(screen.getByRole('button', { name: 'Complete sale' })).toBeDisabled();
+    unmount();
+
+    shiftState.shifts = [{ id: 'sh1', shopId: 's-1', posProfileId: 'p1', status: 'OPEN', openingCash: '500', openedAt: '2026-11-23T03:30:00.000Z', openedByName: 'Asha', salesCount: 2, salesTotal: '236', paymentTotals: { CASH: 118, UPI: 118 }, cashSales: '118', expectedCash: '618' }];
+    renderPage();
+    expect(screen.getByTestId('pos-shift')).toHaveTextContent('Asha');
+    expect(screen.getByTestId('pos-shift')).toHaveTextContent('Cash expected ₹618.00');
+    fireEvent.click(screen.getByRole('button', { name: /Loose rice/ }));
+    expect(screen.getByRole('button', { name: 'Complete sale' })).toBeEnabled();
   });
 });

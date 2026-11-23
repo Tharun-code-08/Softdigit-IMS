@@ -10,7 +10,7 @@ vi.mock('@/hooks/use-pos-profiles', () => ({
   usePosProfiles: () => ({
     isLoading: false,
     data: [
-      { id: 'p1', name: 'Counter 1', shopId: 's-1', shop: { id: 's-1', shopName: 'MG Road' }, priceListId: 'l1', priceList: { id: 'l1', name: 'Counter offer' }, paymentMethods: ['CASH', 'UPI'], defaultCustomerId: null, receiptFormat: 'THERMAL_58', receiptFooter: null, isDefault: true, isActive: true },
+      { id: 'p1', name: 'Counter 1', shopId: 's-1', shop: { id: 's-1', shopName: 'MG Road' }, priceListId: 'l1', priceList: { id: 'l1', name: 'Counter offer' }, paymentMethods: ['CASH', 'UPI'], defaultCustomerId: null, receiptFormat: 'THERMAL_58', receiptFooter: null, isDefault: true, isActive: true, requiresShift: true },
     ],
   }),
   useSavePosProfile: () => ({ mutate: save, isPending: false }),
@@ -52,6 +52,7 @@ describe('PosProfilesPage', () => {
     expect(row).toHaveTextContent('Counter offer');
     expect(row).toHaveTextContent('Cash, UPI');
     expect(row).toHaveTextContent('Thermal roll, 58 mm');
+    expect(row).toHaveTextContent('Shift needed');
   });
 
   it('adds a till with a price list, a default customer and the payments it takes', () => {
@@ -62,12 +63,13 @@ describe('PosProfilesPage', () => {
     fireEvent.change(within(form).getByLabelText('Till default customer'), { target: { value: 'c1' } });
     fireEvent.click(within(form).getByLabelText('Takes Cash'));
     fireEvent.click(within(form).getByLabelText('Takes Card'));
+    fireEvent.click(within(form).getByLabelText('Sales need an open shift'));
     // Before the books are active, another method can be typed.
     fireEvent.change(within(form).getByLabelText('Another payment method'), { target: { value: 'Sodexo' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
     fireEvent.click(within(form).getByRole('button', { name: 'Add till' }));
     expect(save).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Counter 2', shopId: 's-1', priceListId: 'l1', defaultCustomerId: 'c1', paymentMethods: ['CASH', 'CARD', 'Sodexo'], receiptFormat: 'THERMAL_80' }),
+      expect.objectContaining({ name: 'Counter 2', shopId: 's-1', priceListId: 'l1', defaultCustomerId: 'c1', paymentMethods: ['CASH', 'CARD', 'Sodexo'], receiptFormat: 'THERMAL_80', requiresShift: true }),
       expect.anything(),
     );
   });

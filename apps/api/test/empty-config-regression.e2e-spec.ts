@@ -111,6 +111,8 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
   { field: 'customerGroupId', value: null, on: (row) => 'customerCode' in row },
   { field: 'territoryId', value: null, on: (row) => 'customerCode' in row },
   { field: 'salesPersonId', value: null, on: (row) => 'customerCode' in row || 'soNumber' in row || 'invoiceNumber' in row },
+  // POS invoices record the till shift they were sold in (B4b). None for other invoices.
+  { field: 'posShiftId', value: null, on: (row) => 'invoiceNumber' in row && 'salesOrderId' in row },
   // Sales document lines record the price lists' suggestion (B2.1c). None without the pricing module.
   { field: 'suggestedRate', value: null, on: (row) => 'unitPrice' in row && 'lineValue' in row },
   { field: 'priceListId', value: null, on: (row) => 'unitPrice' in row && 'lineValue' in row },

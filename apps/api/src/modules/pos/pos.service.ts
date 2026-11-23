@@ -1,4 +1,5 @@
 import { PosProfilesService } from './pos-profiles.service';
+import { PosShiftsService } from './pos-shifts.service';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { pricingColumns, NO_PRICING } from '../pricing/line-pricing';
 import { LinePricingService } from '../pricing/line-pricing.service';
@@ -38,6 +39,7 @@ export class PosService {
     private readonly einvoices: EinvoiceRequestService,
     private readonly linePricing: LinePricingService,
     private readonly profiles: PosProfilesService,
+    private readonly shifts: PosShiftsService,
   ) {}
 
   async completeSale(user: RequestUser, dto: CompletePosSaleDto) {
@@ -74,6 +76,9 @@ export class PosService {
         });
         if (replay) return { invoice: replay, replayed: true };
       }
+      // B4b: the sale belongs to the till's open shift; a till that needs one refuses a sale without it.
+      const shift = await this.shifts.openShiftFor(tx, shopId, profile?.id);
+      if (profile?.requiresShift && !shift) throw new BadRequestException(`Open a shift on the till “${profile.name}” before selling`);
 
       const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { id: true, companyId: true, taxId: true, costingMethod: true, gstRegistration: { select: { stateCode: true } } } });
       if (!shop) throw new NotFoundException('Shop not found');
@@ -196,7 +201,7 @@ export class PosService {
 
       // The tax template the rules pick for the sale (as its GST was charged): its accounts take the tax.
       const tax = await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, partyStateCode: placeOfSupply, supply: supplyType });
-      const invoice = await tx.invoiceHeader.create({ data: { invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, salesPersonId: customer.salesPersonId, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalCgst, totalSgst, totalIgst, totalCess, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', taxTemplateId: tax.templateId, placeOfSupply, createdById: user.id } });
+      const invoice = await tx.invoiceHeader.create({ data: { invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, salesPersonId: customer.salesPersonId, posShiftId: shift?.id ?? null, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalCgst, totalSgst, totalIgst, totalCess, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', taxTemplateId: tax.templateId, placeOfSupply, createdById: user.id } });
       const payments = [] as Array<{ id: string; receiptNumber: string; amount: Prisma.Decimal; method: string | null }>;
       for (let i = 0; i < dto.payments.length; i += 1) {
         const payment = dto.payments[i];

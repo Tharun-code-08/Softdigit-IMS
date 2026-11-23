@@ -564,6 +564,7 @@ model Company {
   partyAddresses    PartyAddress[]
   partyContacts     PartyContact[]
   posProfiles       PosProfile[]
+  posShifts         PosShift[]
 
   @@map("companies")
   companyBankAccounts         CompanyBankAccount[]
@@ -993,6 +994,7 @@ model Shop {
   bankAccounts          CompanyBankAccount[]
   bankMatchingRules     BankMatchingRule[]
   posProfiles PosProfile[]
+  posShifts   PosShift[]
 }
 
 model StorageLocation {
@@ -3013,6 +3015,8 @@ model InvoiceHeader {
   salesOrderId     String?       @map("sales_order_id") @db.Uuid
   /// B2.2: the sales person credited with the document (from the customer unless given).
   salesPersonId     String?           @map("sales_person_id") @db.Uuid
+  /// B4b: the till shift the POS sale was made in.
+  posShiftId       String?       @map("pos_shift_id") @db.Uuid
   customerId       String        @map("customer_id") @db.Uuid
   shopId           String        @map("shop_id") @db.Uuid
   status           InvoiceStatus @default(DRAFT)
@@ -3067,6 +3071,7 @@ model InvoiceHeader {
 
   customer         Customer          @relation(fields: [customerId], references: [id])
   salesPerson     SalesPerson?          @relation(fields: [salesPersonId], references: [id], onDelete: SetNull)
+  posShift         PosShift?     @relation(fields: [posShiftId], references: [id], onDelete: SetNull)
   shop             Shop              @relation(fields: [shopId], references: [id])
   salesOrder       SalesOrderHeader? @relation(fields: [salesOrderId], references: [id])
   payments         PaymentReceipt[]
@@ -3086,6 +3091,7 @@ model InvoiceHeader {
   lut         GstLut?      @relation(fields: [lutId], references: [id], onDelete: NoAction)
 
   @@unique([shopId, invoiceNumber])
+  @@index([posShiftId])
   @@index([shopId, invoiceDate])
   @@index([shopId, status, invoiceDate])
   @@index([customerId])
@@ -9523,6 +9529,8 @@ model PosProfile {
   /// The till opens on this profile unless another is picked (one per shop).
   isDefault         Boolean          @default(false) @map("is_default")
   isActive          Boolean          @default(true) @map("is_active")
+  /// B4b: a sale needs an open shift on this till.
+  requiresShift     Boolean          @default(false) @map("requires_shift")
   createdById       String?          @map("created_by_id") @db.Uuid
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -9530,10 +9538,55 @@ model PosProfile {
   shop              Shop             @relation(fields: [shopId], references: [id], onDelete: Cascade)
   priceList         PriceList?       @relation(fields: [priceListId], references: [id], onDelete: SetNull)
   defaultCustomer   Customer?        @relation(fields: [defaultCustomerId], references: [id], onDelete: SetNull)
+  shifts            PosShift[]
 
   @@unique([shopId, name])
   @@index([companyId])
   @@map("pos_profiles")
+}
+
+enum PosShiftStatus {
+  OPEN
+  CLOSED
+}
+
+/// B4b: a shift on a till: the cash float it opens with and the cash counted when it closes. Its sales are
+/// tagged to it; the shop's store closing for the day waits until its shifts are closed.
+model PosShift {
+  id             String          @id @default(uuid()) @db.Uuid
+  companyId      String          @map("company_id") @db.Uuid
+  shopId         String          @map("shop_id") @db.Uuid
+  /// The till; empty for a shop selling without till profiles.
+  posProfileId   String?         @map("pos_profile_id") @db.Uuid
+  /// The shop's calendar day the shift opened on: the store day it is closed with.
+  businessDate   DateTime        @map("business_date") @db.Date
+  status         PosShiftStatus  @default(OPEN)
+  /// While open, the till (its profile id, or SHOP), so a till has one open shift at a time; empty once closed.
+  openTill       String?         @map("open_till")
+  openingCash    Decimal         @default(0) @map("opening_cash") @db.Decimal(14, 2)
+  openedById     String          @map("opened_by_id") @db.Uuid
+  openedAt       DateTime        @default(now()) @map("opened_at") @db.Timestamptz(6)
+  /// Set at the close, from the shift's sales and their payments.
+  salesCount     Int             @default(0) @map("sales_count")
+  salesTotal     Decimal         @default(0) @map("sales_total") @db.Decimal(14, 2)
+  paymentTotals  Json?           @map("payment_totals")
+  cashSales      Decimal         @default(0) @map("cash_sales") @db.Decimal(14, 2)
+  expectedCash   Decimal         @default(0) @map("expected_cash") @db.Decimal(14, 2)
+  actualCash     Decimal?        @map("actual_cash") @db.Decimal(14, 2)
+  variance       Decimal         @default(0) @db.Decimal(14, 2)
+  varianceReason String?         @map("variance_reason")
+  closedById     String?         @map("closed_by_id") @db.Uuid
+  closedAt       DateTime?       @map("closed_at") @db.Timestamptz(6)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop           Shop            @relation(fields: [shopId], references: [id], onDelete: NoAction)
+  posProfile     PosProfile?     @relation(fields: [posProfileId], references: [id], onDelete: SetNull)
+  invoices       InvoiceHeader[]
+
+  @@unique([shopId, openTill])
+  @@index([companyId, shopId, businessDate])
+  @@map("pos_shifts")
 }
 
 

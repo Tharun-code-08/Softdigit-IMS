@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { PriceListKind, Prisma } from '@prisma/client';
+import { PosShiftStatus, PriceListKind, Prisma } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { requireCompanyId } from '../../common/utils/shop-scope';
@@ -42,6 +42,7 @@ export class PosProfilesService {
   async update(user: RequestUser, id: string, dto: UpdatePosProfileDto) {
     const current = await this.get(user, id);
     const shopId = dto.shopId ?? current.shopId;
+    if (dto.isActive === false || (dto.shopId && dto.shopId !== current.shopId)) await this.assertNoOpenShift(id, 'switching it off or moving it');
     const data = await this.check(user, current.companyId, shopId, dto);
     return this.prisma
       .$transaction(async (tx) => {
@@ -53,6 +54,7 @@ export class PosProfilesService {
 
   async remove(user: RequestUser, id: string) {
     await this.get(user, id);
+    await this.assertNoOpenShift(id, 'deleting it');
     await this.prisma.posProfile.delete({ where: { id } });
     return { id, deleted: true };
   }
@@ -72,6 +74,12 @@ export class PosProfilesService {
     if (!profile) throw new NotFoundException('Till profile not found');
     await verifyShopInTenant(this.prisma, user, profile.shopId);
     return profile;
+  }
+
+  /** B4b: a till with an open shift keeps its shop and stays on until the shift closes. */
+  private async assertNoOpenShift(id: string, doing: string) {
+    const open = await this.prisma.posShift.findFirst({ where: { posProfileId: id, status: PosShiftStatus.OPEN }, select: { id: true } });
+    if (open) throw new BadRequestException(`This till has an open shift. Close the shift before ${doing}.`);
   }
 
   /** The columns after this change, with the shop, price list and customer checked. */
@@ -96,6 +104,7 @@ export class PosProfilesService {
       receiptFooter: dto.receiptFooter === undefined ? undefined : dto.receiptFooter?.trim() || null,
       isDefault: dto.isDefault,
       isActive: dto.isActive,
+      requiresShift: dto.requiresShift,
     };
   }
 }

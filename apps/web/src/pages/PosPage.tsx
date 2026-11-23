@@ -20,6 +20,8 @@ import { paymentMethodLabel } from '@/components/payments/PaymentMethodField';
 import { STANDARD_POS_METHODS, usePosProfiles } from '@/hooks/use-pos-profiles';
 import { hasPermission } from '@/lib/permissions';
 import { printReceipt, type Receipt } from '@/lib/pos-receipt';
+import { ShiftPanel } from '@/components/pos/ShiftPanel';
+import { useOpenShifts } from '@/hooks/use-pos-shifts';
 
 /** `isFree`: units a pricing rule gives (B2.1c-2), sold at no charge. */
 type CartLine = { product: Product; quantity: number; discountAmount: number; isFree?: boolean };
@@ -72,6 +74,10 @@ export function PosPage() {
     }
   };
   const [lastReceipt, setLastReceipt] = useState<Receipt | null>(null);
+  // B4b: the till's open shift (its running totals), and whether the till needs one to sell.
+  const openShifts = useOpenShifts(shopId || undefined);
+  const shift = (openShifts.data ?? []).find((s) => (s.posProfileId ?? null) === (profile?.id ?? null)) ?? null;
+  const needsShift = !!profile?.requiresShift && !shift;
 
   // B2.1c-2: with pricing on, each line sells at the price the lists and rules suggest (the server charges the same).
   const drafts = useMemo(() => cart.map((line) => ({ productId: line.product.id, quantity: String(line.quantity), unitPrice: '', isFree: line.isFree })), [cart]);
@@ -156,6 +162,7 @@ export function PosPage() {
         format: profile?.receiptFormat ?? 'THERMAL_80',
       });
       setCart([]); setTendered('');
+      if (shift) void openShifts.refetch();
     } catch (error: any) {
       toast.error(error?.response?.data?.message ?? 'Could not complete the sale');
     } finally { setBusy(false); }
@@ -164,6 +171,7 @@ export function PosPage() {
   return <AppLayout active="Point of sale"><div className="space-y-6">
     <PageHeader title="Point of sale" description="Scan or search products, take payment, and issue a GST invoice.">{hasPermission(user, 'shop:write') ? <Button variant="outline" asChild><Link to="/pos/profiles">Till profiles</Link></Button> : null}<Button variant="outline" onClick={() => navigate('/invoices')}>View invoices</Button></PageHeader>
     {profiles.length > 1 ? <div className="flex flex-wrap items-center gap-2" data-testid="pos-profile-picker"><Label htmlFor="pos-profile">Till</Label><select id="pos-profile" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={profile?.id ?? ''} onChange={(event) => pickProfile(event.target.value)}>{profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>{profile?.priceList ? <span className="text-xs text-muted-foreground">Prices from {profile.priceList.name}</span> : null}</div> : profile ? <p className="text-sm text-muted-foreground" data-testid="pos-profile-picker">Till: {profile.name}{profile.priceList ? ` · prices from ${profile.priceList.name}` : ''}</p> : null}
+    <ShiftPanel shopId={shopId || undefined} profile={profile} shift={shift} canEdit={hasPermission(user, 'shop:write')} />
     <div className="grid gap-6 lg:grid-cols-[1fr_420px]">
       <Card><CardHeader><CardTitle>Products</CardTitle><Input aria-label="Search by product or barcode" placeholder="Search by product or barcode" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus /></CardHeader><CardContent><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{products.data?.items?.map((product) => <button key={product.id} type="button" className="rounded-lg border p-3 text-left transition hover:border-primary hover:bg-accent" onClick={() => add(product)}><p className="font-medium">{product.description}</p><p className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{product.productCode}</span> · GST {product.gstRate ?? 0}%</p><p className="mt-2 font-semibold tabular-nums">{money(product.sellingPrice)}</p></button>)}</div>{products.isLoading && <p className="py-8 text-center text-sm text-muted-foreground">Loading products…</p>}{!products.isLoading && !products.data?.items?.length && <p className="py-8 text-center text-sm text-muted-foreground">No products found.</p>}</CardContent></Card>
       <Card><CardHeader><CardTitle>Cart</CardTitle></CardHeader><CardContent className="space-y-4">{cart.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">Your cart is empty.</p> : <div className="space-y-3">{cart.map((line, index) => <div key={`${line.product.id}${line.isFree ? ':free' : ''}`} className="flex items-center justify-between gap-3 border-b pb-3"><div className="min-w-0 flex-1"><p className="truncate font-medium">{line.product.description}</p><p className="text-xs text-muted-foreground">{line.isFree ? <span className="font-medium text-emerald-700 dark:text-emerald-400">Free</span> : <>{money(priceOf(line, index))} ×{suggestions.get(String(index))?.appliedRuleIds.length ? <span className="ml-1 text-emerald-700 dark:text-emerald-400">offer</span> : null}</>}</p></div><Input aria-label={`Quantity for ${line.product.description}${line.isFree ? ' (free)' : ''}`} className="w-20 shrink-0 text-right tabular-nums" type="number" min="1" inputMode="numeric" value={line.quantity} onChange={(event) => update(line, Number(event.target.value))} /><p className="w-24 shrink-0 whitespace-nowrap text-right font-medium tabular-nums">{money(lineTax[index].taxable)}</p></div>)}</div>}
@@ -172,7 +180,8 @@ export function PosPage() {
         <div className="space-y-2"><Label htmlFor="pos-customer">Customer</Label><Select value={customerId} onValueChange={setCustomerId}><SelectTrigger id="pos-customer"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="walk-in">Walk-in customer</SelectItem>{customers.data.map((customer) => <SelectItem key={customer.id} value={customer.id}>{customer.customerName}</SelectItem>)}</SelectContent></Select></div>
         <div className="space-y-2"><Label htmlFor="pos-payment-method">Payment method</Label><Select value={paymentMethod} onValueChange={setPaymentMethod}><SelectTrigger id="pos-payment-method"><SelectValue /></SelectTrigger><SelectContent>{methods.map((m) => <SelectItem key={m} value={m}>{paymentMethodLabel(m)}</SelectItem>)}</SelectContent></Select></div>
         <div className="space-y-2"><Label htmlFor="pos-tendered">Amount received</Label><Input id="pos-tendered" type="number" inputMode="decimal" min="0" step="0.01" value={tendered} placeholder={total.toFixed(2)} onChange={(event) => setTendered(event.target.value)} /></div>
-        <Button className="w-full" disabled={busy || !cart.length} onClick={() => void complete()}>{busy ? 'Completing sale…' : 'Complete sale'}</Button>
+        <Button className="w-full" disabled={busy || !cart.length || needsShift} onClick={() => void complete()}>{busy ? 'Completing sale…' : 'Complete sale'}</Button>
+        {needsShift ? <p className="text-center text-xs text-muted-foreground">Open a shift on this till to sell.</p> : null}
         {lastReceipt && !cart.length ? <Button variant="outline" className="w-full" onClick={() => { if (!printReceipt(lastReceipt)) toast.error('Allow pop-ups to print the receipt'); }}>Print receipt {lastReceipt.invoiceNumber}</Button> : null}
       </CardContent></Card>
     </div>

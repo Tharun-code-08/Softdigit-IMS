@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { PaymentEntryStatus, PaymentEntryType, StoreClosingStatus } from '@prisma/client';
+import { PaymentEntryStatus, PaymentEntryType, PosShiftStatus, StoreClosingStatus } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope } from '../../common/utils/shop-scope';
 import { asMoney, roundMoney } from '../../common/utils/money';
@@ -30,11 +30,28 @@ export class StoreClosingService {
     return this.prisma.storeClosingSession.create({ data: { companyId: user.companyId, shopId, closingDate, openingCash: dto.openingCash ?? previous?.actualCash ?? 0 } });
   }
 
-  async list(user: RequestUser, shopId?: string) { const target = shopId ?? user.shopId; if (!target) throw new BadRequestException('shopId is required'); assertShopScope(user, target); return this.prisma.storeClosingSession.findMany({ where: { shopId: target }, orderBy: { closingDate: 'desc' }, take: 100 }); }
+  async list(user: RequestUser, shopId?: string) {
+    const target = shopId ?? user.shopId;
+    if (!target) throw new BadRequestException('shopId is required');
+    assertShopScope(user, target);
+    const sessions = await this.prisma.storeClosingSession.findMany({ where: { shopId: target }, orderBy: { closingDate: 'desc' }, take: 100 });
+    // B4b: each store day's till shifts (those that opened that day).
+    const shifts = sessions.length
+      ? await this.prisma.posShift.findMany({
+          where: { shopId: target, businessDate: { in: sessions.map((session) => session.closingDate) } },
+          select: { id: true, businessDate: true, status: true, posProfile: { select: { name: true } }, openingCash: true, openedAt: true, closedAt: true, expectedCash: true, actualCash: true, variance: true, varianceReason: true },
+          orderBy: { openedAt: 'asc' },
+        })
+      : [];
+    return sessions.map((session) => ({ ...session, shifts: shifts.filter((shift) => shift.businessDate.getTime() === session.closingDate.getTime()) }));
+  }
 
   async submit(user: RequestUser, id: string, dto: SubmitClosingDto) {
     const session = await this.get(user, id);
     if (![StoreClosingStatus.DRAFT, StoreClosingStatus.REJECTED].includes(session.status as 'DRAFT' | 'REJECTED')) throw new BadRequestException('This store day cannot be submitted');
+    // B4b: the day is counted once its till shifts are closed (an older shift left open counts too).
+    const openShifts = await this.prisma.posShift.findMany({ where: { shopId: session.shopId, status: PosShiftStatus.OPEN, businessDate: { lte: session.closingDate } }, select: { posProfile: { select: { name: true } } } });
+    if (openShifts.length) throw new BadRequestException(`Close the open till shifts first: ${openShifts.map((shift) => shift.posProfile?.name ?? 'the shop till').join(', ')}`);
     const from = session.closingDate; const to = nextDay(from);
     // Money taken that day: receipts, and payment entries received at this shop (whose allocation receipts are not counted again).
     const [receipts, entries] = await Promise.all([

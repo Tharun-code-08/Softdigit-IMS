@@ -1,0 +1,174 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { AuditAction, ModeOfPaymentType, PosShiftStatus, Prisma, StoreClosingStatus } from '@prisma/client';
+import type { RequestUser } from '../../common/types/request-user';
+import { asMoney, roundMoney } from '../../common/utils/money';
+import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
+import { verifyShopInTenant } from '../../common/utils/shop-access';
+import { requireCompanyId } from '../../common/utils/shop-scope';
+import { shopToday } from '../../common/utils/tenant-today';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import type { ClosePosShiftDto, OpenPosShiftDto } from './dto/pos-shift.dto';
+import { PosProfilesService } from './pos-profiles.service';
+
+/** The open-till slot of a shop selling without till profiles. */
+export const SHOP_TILL = 'SHOP';
+export const tillSlot = (posProfileId?: string | null) => posProfileId || SHOP_TILL;
+
+/** A store day still being counted: shifts may open on it. */
+const DAY_OPEN: StoreClosingStatus[] = [StoreClosingStatus.DRAFT, StoreClosingStatus.REJECTED];
+
+const SHIFT_INCLUDE = { posProfile: { select: { id: true, name: true } } } satisfies Prisma.PosShiftInclude;
+type ShiftRow = Prisma.PosShiftGetPayload<{ include: typeof SHIFT_INCLUDE }>;
+type Db = Prisma.TransactionClient | PrismaService;
+
+function day(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) throw new BadRequestException('date must be a date');
+  date.setUTCHours(0, 0, 0, 0);
+  return date;
+}
+
+/**
+ * B4b: till shifts. A shift opens with the cash float in the drawer; the till's sales are tagged to the open
+ * shift; the close counts the drawer against the float plus the cash taken. Shifts post nothing to the books:
+ * the day's store closing posts the day's cash short or over once, as before.
+ */
+@Injectable()
+export class PosShiftsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly profiles: PosProfilesService,
+  ) {}
+
+  async list(user: RequestUser, query: { shopId?: string; status?: string; date?: string }) {
+    const companyId = requireCompanyId(user);
+    const shopId = query.shopId || user.shopId;
+    if (!shopId) throw new BadRequestException('shopId is required');
+    await verifyShopInTenant(this.prisma, user, shopId);
+    const status = query.status ? (query.status.toUpperCase() as PosShiftStatus) : undefined;
+    if (status && !Object.values(PosShiftStatus).includes(status)) throw new BadRequestException('status must be OPEN or CLOSED');
+    const shifts = await this.prisma.posShift.findMany({
+      where: { companyId, shopId, ...(status ? { status } : {}), ...(query.date ? { businessDate: day(query.date) } : {}) },
+      include: SHIFT_INCLUDE,
+      orderBy: { openedAt: 'desc' },
+      take: 100,
+    });
+    return this.present(shifts);
+  }
+
+  async detail(user: RequestUser, id: string) {
+    const [shift] = await this.present([await this.get(user, id)]);
+    return shift;
+  }
+
+  async open(user: RequestUser, dto: OpenPosShiftDto) {
+    const companyId = requireCompanyId(user);
+    const shopId = dto.shopId ?? user.shopId;
+    if (!shopId) throw new BadRequestException('shopId is required');
+    await verifyShopInTenant(this.prisma, user, shopId);
+    const profile = await this.profiles.forSale(user, dto.posProfileId, shopId);
+    const businessDate = await shopToday(this.prisma, shopId);
+    const closing = await this.prisma.storeClosingSession.findUnique({ where: { shopId_closingDate: { shopId, closingDate: businessDate } }, select: { status: true } });
+    if (closing && !DAY_OPEN.includes(closing.status)) throw new BadRequestException("Today's store closing is already submitted, so no shift can open today");
+    const openingCash = roundMoney(asMoney(dto.openingCash));
+    let shift: ShiftRow;
+    try {
+      shift = await this.prisma.posShift.create({
+        data: { companyId, shopId, posProfileId: profile?.id ?? null, businessDate, openTill: tillSlot(profile?.id), openingCash, openedById: user.id },
+        include: SHIFT_INCLUDE,
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException(`${profile ? `The till “${profile.name}”` : 'This shop'} already has an open shift. Close it before opening another.`);
+      }
+      throw error;
+    }
+    await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'POS_SHIFT', entityId: shift.id, newValues: { shopId, till: profile?.name ?? null, openingCash: openingCash.toString() } });
+    return (await this.present([shift]))[0];
+  }
+
+  async close(user: RequestUser, id: string, dto: ClosePosShiftDto) {
+    const current = await this.get(user, id);
+    if (current.status !== PosShiftStatus.OPEN) throw new BadRequestException('This shift is already closed');
+    // Serializable, so a sale tagging the shift either lands before the count (and is counted) or retries and
+    // finds the shift closed.
+    const closed = await runSerializableTxWithRetry(this.prisma, async (tx) => {
+      const shift = await tx.posShift.findUniqueOrThrow({ where: { id } });
+      if (shift.status !== PosShiftStatus.OPEN) throw new BadRequestException('This shift is already closed');
+      const totals = await this.totals(tx, shift);
+      const actualCash = roundMoney(asMoney(dto.actualCash));
+      const variance = roundMoney(actualCash.sub(totals.expectedCash));
+      const varianceReason = dto.varianceReason?.trim() || null;
+      if (!variance.eq(0) && !varianceReason) {
+        throw new BadRequestException(`The counted cash is ${variance.gt(0) ? 'over' : 'short'} by ${variance.abs().toFixed(2)}; give a reason`);
+      }
+      return tx.posShift.update({
+        where: { id },
+        data: { ...totals, status: PosShiftStatus.CLOSED, openTill: null, actualCash, variance, varianceReason, closedById: user.id, closedAt: new Date() },
+        include: SHIFT_INCLUDE,
+      });
+    });
+    await this.audit.logTenant(user, {
+      action: AuditAction.UPDATE,
+      entityType: 'POS_SHIFT',
+      entityId: id,
+      oldValues: { status: PosShiftStatus.OPEN },
+      newValues: { status: PosShiftStatus.CLOSED, expectedCash: closed.expectedCash.toString(), actualCash: closed.actualCash?.toString() ?? null, variance: closed.variance.toString() },
+    });
+    return (await this.present([closed]))[0];
+  }
+
+  /** The till's open shift, for a sale (inside the sale's transaction). */
+  openShiftFor(db: Db, shopId: string, posProfileId?: string | null) {
+    return db.posShift.findUnique({ where: { shopId_openTill: { shopId, openTill: tillSlot(posProfileId) } }, select: { id: true } });
+  }
+
+  /** The shift's sales and the money taken, and the cash the drawer should hold. */
+  async totals(db: Db, shift: { id: string; companyId: string; openingCash: Prisma.Decimal }) {
+    const sales = await db.invoiceHeader.aggregate({ where: { posShiftId: shift.id }, _count: { _all: true }, _sum: { totalValue: true } });
+    const receipts = await db.paymentReceipt.findMany({ where: { invoice: { posShiftId: shift.id } }, select: { method: true, amount: true } });
+    // Cash: CASH, or a mode of payment of the cash type (the method names once the books are active).
+    const cashModes = await db.modeOfPayment.findMany({ where: { companyId: shift.companyId, type: ModeOfPaymentType.CASH }, select: { name: true } });
+    const cash = new Set(['CASH', ...cashModes.map((mode) => mode.name.trim().toUpperCase())]);
+    const byMethod = new Map<string, Prisma.Decimal>();
+    let cashSales = new Prisma.Decimal(0);
+    for (const receipt of receipts) {
+      const method = (receipt.method ?? '').trim().toUpperCase() || 'OTHER';
+      byMethod.set(method, (byMethod.get(method) ?? new Prisma.Decimal(0)).add(receipt.amount));
+      if (cash.has(method)) cashSales = cashSales.add(receipt.amount);
+    }
+    const paymentTotals = Object.fromEntries([...byMethod].map(([method, amount]) => [method, roundMoney(amount).toNumber()]));
+    cashSales = roundMoney(cashSales);
+    return {
+      salesCount: sales._count._all,
+      salesTotal: roundMoney(asMoney(sales._sum.totalValue ?? 0)),
+      paymentTotals,
+      cashSales,
+      expectedCash: roundMoney(asMoney(shift.openingCash).add(cashSales)),
+    };
+  }
+
+  private async get(user: RequestUser, id: string) {
+    const shift = await this.prisma.posShift.findFirst({ where: { id, companyId: requireCompanyId(user) }, include: SHIFT_INCLUDE });
+    if (!shift) throw new NotFoundException('Shift not found');
+    await verifyShopInTenant(this.prisma, user, shift.shopId);
+    return shift;
+  }
+
+  /** Who opened and closed each shift, and the running totals of an open one. */
+  private async present(shifts: ShiftRow[]) {
+    const ids = [...new Set(shifts.flatMap((shift) => [shift.openedById, shift.closedById]).filter((id): id is string => !!id))];
+    const users = ids.length ? await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
+    const names = new Map(users.map((u) => [u.id, u.name]));
+    return Promise.all(
+      shifts.map(async (shift) => ({
+        ...shift,
+        ...(shift.status === PosShiftStatus.OPEN ? await this.totals(this.prisma, shift) : {}),
+        openedByName: names.get(shift.openedById) ?? null,
+        closedByName: shift.closedById ? (names.get(shift.closedById) ?? null) : null,
+      })),
+    );
+  }
+}

@@ -11,7 +11,39 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { cn } from '@/lib/cn';
 import { apiData } from '@/lib/api-data';
 
-type Closing = { id: string; closingDate: string; status: string; expectedCash: number; actualCash?: number | null };
+/** B4b: a till shift that opened on the store day. */
+type DayShift = { id: string; status: 'OPEN' | 'CLOSED'; posProfile: { name: string } | null; openingCash: string | number; openedAt: string; closedAt: string | null; expectedCash: string | number; actualCash: string | number | null; variance: string | number; varianceReason: string | null };
+type Closing = { id: string; closingDate: string; status: string; expectedCash: number; actualCash?: number | null; shifts?: DayShift[] };
+const rupees = (value: string | number | null | undefined) => `₹${Number(value ?? 0).toFixed(2)}`;
+const clock = (value: string) => new Date(value).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+
+/** The day's till shifts: each one's float and count, or a reminder to close it first. */
+export function DayShifts({ shifts }: { shifts: DayShift[] }) {
+  if (!shifts.length) return null;
+  return (
+    <div className="space-y-2" data-testid="closing-shifts">
+      <p className="text-sm font-medium">Till shifts</p>
+      <ul className="divide-y rounded-lg border text-sm">
+        {shifts.map((shift) => {
+          const variance = Number(shift.variance);
+          return (
+            <li key={shift.id} className="flex flex-wrap items-center justify-between gap-2 p-2">
+              <span>{shift.posProfile?.name ?? 'Shop till'} · {clock(shift.openedAt)}{shift.closedAt ? `–${clock(shift.closedAt)}` : ''}</span>
+              {shift.status === 'OPEN' ? (
+                <span className="text-amber-700 dark:text-amber-400">Still open: close it on the till before submitting</span>
+              ) : (
+                <span className="tabular-nums text-muted-foreground">
+                  Float {rupees(shift.openingCash)} · expected {rupees(shift.expectedCash)} · counted {rupees(shift.actualCash)}
+                  {variance ? <span className="text-foreground"> · {variance > 0 ? 'over' : 'short'} {rupees(Math.abs(variance))}{shift.varianceReason ? ` (${shift.varianceReason})` : ''}</span> : null}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
 const ACTION_DONE: Record<string, string> = { approve: 'approved', reject: 'rejected', complete: 'finalized' };
 export function StoreClosingPage() {
   const [rows, setRows] = useState<Closing[]>([]); const [actual, setActual] = useState(''); const [selected, setSelected] = useState<Closing | null>(null); const [busy, setBusy] = useState(false);
@@ -37,6 +69,7 @@ export function StoreClosingPage() {
           <CardHeader><CardTitle className="flex flex-wrap items-center gap-2">Store day · {new Date(selected.closingDate).toLocaleDateString()} <StatusBadge status={selected.status} compact /></CardTitle></CardHeader>
           <CardContent className="space-y-4">
             <p>Expected cash: <strong className="tabular-nums">₹{Number(selected.expectedCash ?? 0).toFixed(2)}</strong></p>
+            <DayShifts shifts={rows.find((row) => row.id === selected.id)?.shifts ?? selected.shifts ?? []} />
             <div className="max-w-xs space-y-2"><Label htmlFor="actual-cash">Actual counted cash</Label><Input id="actual-cash" type="number" inputMode="decimal" min="0" step="0.01" value={actual} onChange={(event) => setActual(event.target.value)} /></div>
             <div className="flex flex-wrap gap-2">{['DRAFT', 'REJECTED'].includes(selected.status) && <Button disabled={busy || !actual} onClick={() => void submit()}>Submit closing</Button>}{selected.status === 'PENDING_APPROVAL' && <><Button disabled={busy} onClick={() => void action('approve')}>Approve</Button><Button variant="outline" disabled={busy} onClick={() => void action('reject')}>Reject</Button></>}{selected.status === 'APPROVED' && <Button disabled={busy} onClick={() => void action('complete')}>Finalize closing</Button>}</div>
           </CardContent>

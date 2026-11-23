@@ -24,8 +24,8 @@ const FORMATS: { value: ReceiptFormat; label: string }[] = [
 ];
 const fail = (fallback: string) => (e: unknown) => toast.error(getApiErrorMessage(e, fallback));
 
-type Draft = { name: string; shopId: string; priceListId: string; methods: string[]; defaultCustomerId: string; receiptFormat: ReceiptFormat; receiptFooter: string; isDefault: boolean; isActive: boolean };
-const emptyDraft = (shopId: string): Draft => ({ name: '', shopId, priceListId: '', methods: [], defaultCustomerId: '', receiptFormat: 'THERMAL_80', receiptFooter: '', isDefault: false, isActive: true });
+type Draft = { name: string; shopId: string; priceListId: string; methods: string[]; defaultCustomerId: string; receiptFormat: ReceiptFormat; receiptFooter: string; isDefault: boolean; isActive: boolean; requiresShift: boolean };
+const emptyDraft = (shopId: string): Draft => ({ name: '', shopId, priceListId: '', methods: [], defaultCustomerId: '', receiptFormat: 'THERMAL_80', receiptFooter: '', isDefault: false, isActive: true, requiresShift: false });
 const draftFrom = (p: PosProfile): Draft => ({
   name: p.name,
   shopId: p.shopId,
@@ -36,6 +36,7 @@ const draftFrom = (p: PosProfile): Draft => ({
   receiptFooter: p.receiptFooter ?? '',
   isDefault: p.isDefault,
   isActive: p.isActive,
+  requiresShift: !!p.requiresShift,
 });
 
 /**
@@ -84,6 +85,7 @@ export function PosProfilesPage() {
                         {p.name}
                         {p.isDefault ? <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[11px] font-normal">Default</span> : null}
                         {!p.isActive ? <span className="ml-2 text-xs font-normal">(off)</span> : null}
+                        {p.requiresShift ? <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[11px] font-normal">Shift needed</span> : null}
                       </td>
                       <td className={td}>{p.shop?.shopName}</td>
                       <td className={td}>{p.priceList?.name ?? 'The shop’s'}</td>
@@ -153,6 +155,7 @@ function ProfileForm({ profile, onDone }: { profile: PosProfile | null; onDone: 
         receiptFooter: draft.receiptFooter.trim() || null,
         isDefault: draft.isDefault,
         isActive: draft.isActive,
+        requiresShift: draft.requiresShift,
       },
       {
         onSuccess: () => {
@@ -260,6 +263,10 @@ function ProfileForm({ profile, onDone }: { profile: PosProfile | null; onDone: 
         <label className="flex items-center gap-2">
           <input type="checkbox" className="h-4 w-4 accent-primary" checked={draft.isActive} onChange={(e) => set('isActive', e.target.checked)} />
           In use
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" className="h-4 w-4 accent-primary" checked={draft.requiresShift} onChange={(e) => set('requiresShift', e.target.checked)} />
+          Sales need an open shift
         </label>
       </div>
       <div className="flex flex-wrap items-center gap-3">
