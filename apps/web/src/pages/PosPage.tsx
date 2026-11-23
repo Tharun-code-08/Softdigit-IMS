@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useProducts, type Product } from '@/hooks/use-products';
 import { useCustomers } from '@/hooks/use-customers';
 import { useAuthStore } from '@/store/authStore';
@@ -16,6 +16,10 @@ import { FreeOffers } from '@/components/pricing/SuggestedPrice';
 import { useSuggestedPrices } from '@/hooks/use-suggested-prices';
 import { freeOffers, suggestionRequest } from '@/lib/line-suggestions';
 import { computeOrderGstTotals, computeSalesLineGst, productGstRateToLinePercents } from '@/lib/sales-order-gst';
+import { paymentMethodLabel } from '@/components/payments/PaymentMethodField';
+import { STANDARD_POS_METHODS, usePosProfiles } from '@/hooks/use-pos-profiles';
+import { hasPermission } from '@/lib/permissions';
+import { printReceipt, type Receipt } from '@/lib/pos-receipt';
 
 /** `isFree`: units a pricing rule gives (B2.1c-2), sold at no charge. */
 type CartLine = { product: Product; quantity: number; discountAmount: number; isFree?: boolean };
@@ -36,10 +40,46 @@ export function PosPage() {
   const products = useProducts({ search: search || undefined, shopId: user?.shopId ?? undefined, isActive: true, limit: 30 });
   const customers = useCustomers('', { fetchAll: true });
 
+  // B4a: the till's profile: its price list, payment methods, default customer and receipt format. The
+  // choice is remembered on this device, per shop.
+  const shopId = user?.shopId ?? '';
+  const profiles = (usePosProfiles(shopId || undefined).data ?? []).filter((p) => p.isActive);
+  const storeKey = `pos.profile.${shopId}`;
+  const [profileId, setProfileId] = useState<string>(() => {
+    try {
+      return localStorage.getItem(storeKey) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const profile = profiles.find((p) => p.id === profileId) ?? profiles.find((p) => p.isDefault) ?? profiles[0] ?? null;
+  const methods = profile?.paymentMethods.length ? profile.paymentMethods : STANDARD_POS_METHODS;
+  // A new till (only then, so a refetch never resets a sale in progress): its default customer and first method.
+  const [appliedProfile, setAppliedProfile] = useState<string | null>(null);
+  useEffect(() => {
+    const id = profile?.id ?? '';
+    if (id === appliedProfile) return;
+    setAppliedProfile(id);
+    setCustomerId(profile?.defaultCustomerId ?? 'walk-in');
+    setPaymentMethod(methods[0]);
+  }, [profile, appliedProfile, methods]);
+  const pickProfile = (id: string) => {
+    setProfileId(id);
+    try {
+      localStorage.setItem(storeKey, id);
+    } catch {
+      /* a private window keeps it for this visit only */
+    }
+  };
+  const [lastReceipt, setLastReceipt] = useState<Receipt | null>(null);
+
   // B2.1c-2: with pricing on, each line sells at the price the lists and rules suggest (the server charges the same).
   const drafts = useMemo(() => cart.map((line) => ({ productId: line.product.id, quantity: String(line.quantity), unitPrice: '', isFree: line.isFree })), [cart]);
   const request = useMemo(() => suggestionRequest(drafts), [drafts]);
-  const { active: pricingOn, suggestions } = useSuggestedPrices({ customerId: customerId === 'walk-in' ? undefined : customerId, shopId: user?.shopId ?? undefined }, request);
+  const { active: pricingOn, suggestions } = useSuggestedPrices(
+    { customerId: customerId === 'walk-in' ? undefined : customerId, shopId: user?.shopId ?? undefined, priceListId: profile?.priceListId ?? undefined },
+    request,
+  );
   const priceOf = (line: CartLine, index: number) => (line.isFree ? 0 : (suggestions.get(String(index))?.rate ?? line.product.sellingPrice));
   const offers = pricingOn ? freeOffers(drafts, suggestions) : [];
   // GST on top of the price, worked out as the server does (pos.service): the product's effective rate (its HSN
@@ -92,6 +132,7 @@ export function PosPage() {
     try {
       const res = await api.post('/pos/sales', {
         shopId: user?.shopId ?? undefined,
+        ...(profile ? { posProfileId: profile.id } : {}),
         customerId: customerId === 'walk-in' ? undefined : customerId,
         lines: cart.map((line) => ({ productId: line.product.id, quantity: line.quantity, ...(line.isFree ? { isFree: true } : { discountAmount: line.discountAmount }) })),
         payments: [{ method: paymentMethod, amount: total }],
@@ -100,6 +141,20 @@ export function PosPage() {
       const invoice = res.data?.data?.invoice ?? res.data?.invoice;
       // Apps plan S14: the toast opens the invoice the sale issued.
       toast.success(`Sale completed${invoice?.invoiceNumber ? ` · ${invoice.invoiceNumber}` : ''}`, invoice?.id ? { action: { label: 'View invoice', onClick: () => navigate(`/invoices/${invoice.id}`) } } : undefined);
+      // B4a: the receipt, as sold (printed in the till's format).
+      setLastReceipt({
+        shopName: profile?.shop?.shopName ?? 'Receipt',
+        invoiceNumber: invoice?.invoiceNumber ?? '',
+        date: new Date().toLocaleString('en-IN'),
+        customerName: customerId === 'walk-in' ? null : (customers.data.find((c) => c.id === customerId)?.customerName ?? null),
+        lines: cart.map((line, index) => ({ description: line.product.description, quantity: line.quantity, rate: priceOf(line, index), amount: lineTax[index].taxable, free: line.isFree })),
+        beforeTax: totals.subtotalBeforeTax,
+        tax: totals.totalTax,
+        total,
+        method: paymentMethodLabel(paymentMethod),
+        footer: profile?.receiptFooter ?? null,
+        format: profile?.receiptFormat ?? 'THERMAL_80',
+      });
       setCart([]); setTendered('');
     } catch (error: any) {
       toast.error(error?.response?.data?.message ?? 'Could not complete the sale');
@@ -107,16 +162,18 @@ export function PosPage() {
   }
 
   return <AppLayout active="Point of sale"><div className="space-y-6">
-    <PageHeader title="Point of sale" description="Scan or search products, take payment, and issue a GST invoice."><Button variant="outline" onClick={() => navigate('/invoices')}>View invoices</Button></PageHeader>
+    <PageHeader title="Point of sale" description="Scan or search products, take payment, and issue a GST invoice.">{hasPermission(user, 'shop:write') ? <Button variant="outline" asChild><Link to="/pos/profiles">Till profiles</Link></Button> : null}<Button variant="outline" onClick={() => navigate('/invoices')}>View invoices</Button></PageHeader>
+    {profiles.length > 1 ? <div className="flex flex-wrap items-center gap-2" data-testid="pos-profile-picker"><Label htmlFor="pos-profile">Till</Label><select id="pos-profile" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={profile?.id ?? ''} onChange={(event) => pickProfile(event.target.value)}>{profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>{profile?.priceList ? <span className="text-xs text-muted-foreground">Prices from {profile.priceList.name}</span> : null}</div> : profile ? <p className="text-sm text-muted-foreground" data-testid="pos-profile-picker">Till: {profile.name}{profile.priceList ? ` · prices from ${profile.priceList.name}` : ''}</p> : null}
     <div className="grid gap-6 lg:grid-cols-[1fr_420px]">
       <Card><CardHeader><CardTitle>Products</CardTitle><Input aria-label="Search by product or barcode" placeholder="Search by product or barcode" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus /></CardHeader><CardContent><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{products.data?.items?.map((product) => <button key={product.id} type="button" className="rounded-lg border p-3 text-left transition hover:border-primary hover:bg-accent" onClick={() => add(product)}><p className="font-medium">{product.description}</p><p className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{product.productCode}</span> · GST {product.gstRate ?? 0}%</p><p className="mt-2 font-semibold tabular-nums">{money(product.sellingPrice)}</p></button>)}</div>{products.isLoading && <p className="py-8 text-center text-sm text-muted-foreground">Loading products…</p>}{!products.isLoading && !products.data?.items?.length && <p className="py-8 text-center text-sm text-muted-foreground">No products found.</p>}</CardContent></Card>
       <Card><CardHeader><CardTitle>Cart</CardTitle></CardHeader><CardContent className="space-y-4">{cart.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">Your cart is empty.</p> : <div className="space-y-3">{cart.map((line, index) => <div key={`${line.product.id}${line.isFree ? ':free' : ''}`} className="flex items-center justify-between gap-3 border-b pb-3"><div className="min-w-0 flex-1"><p className="truncate font-medium">{line.product.description}</p><p className="text-xs text-muted-foreground">{line.isFree ? <span className="font-medium text-emerald-700 dark:text-emerald-400">Free</span> : <>{money(priceOf(line, index))} ×{suggestions.get(String(index))?.appliedRuleIds.length ? <span className="ml-1 text-emerald-700 dark:text-emerald-400">offer</span> : null}</>}</p></div><Input aria-label={`Quantity for ${line.product.description}${line.isFree ? ' (free)' : ''}`} className="w-20 shrink-0 text-right tabular-nums" type="number" min="1" inputMode="numeric" value={line.quantity} onChange={(event) => update(line, Number(event.target.value))} /><p className="w-24 shrink-0 whitespace-nowrap text-right font-medium tabular-nums">{money(lineTax[index].taxable)}</p></div>)}</div>}
         <FreeOffers offers={offers} products={cart.map((line) => line.product)} onAdd={(offer) => addFree(offer.productId, offer.quantity)} />
         <div className="space-y-1 border-t pt-4" data-testid="pos-totals"><div className="flex justify-between text-sm text-muted-foreground"><span>Before tax</span><span className="tabular-nums">{money(totals.subtotalBeforeTax)}</span></div><div className="flex justify-between text-sm text-muted-foreground"><span>GST{totals.totalCess ? ' and cess' : ''}</span><span className="tabular-nums">{money(totals.totalTax)}</span></div><div className="flex justify-between text-lg font-semibold"><span>Total</span><span className="tabular-nums">{money(total)}</span></div></div>
         <div className="space-y-2"><Label htmlFor="pos-customer">Customer</Label><Select value={customerId} onValueChange={setCustomerId}><SelectTrigger id="pos-customer"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="walk-in">Walk-in customer</SelectItem>{customers.data.map((customer) => <SelectItem key={customer.id} value={customer.id}>{customer.customerName}</SelectItem>)}</SelectContent></Select></div>
-        <div className="space-y-2"><Label htmlFor="pos-payment-method">Payment method</Label><Select value={paymentMethod} onValueChange={setPaymentMethod}><SelectTrigger id="pos-payment-method"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="CASH">Cash</SelectItem><SelectItem value="UPI">UPI</SelectItem><SelectItem value="CARD">Card</SelectItem><SelectItem value="BANK_TRANSFER">Bank transfer</SelectItem><SelectItem value="OTHER">Other</SelectItem></SelectContent></Select></div>
+        <div className="space-y-2"><Label htmlFor="pos-payment-method">Payment method</Label><Select value={paymentMethod} onValueChange={setPaymentMethod}><SelectTrigger id="pos-payment-method"><SelectValue /></SelectTrigger><SelectContent>{methods.map((m) => <SelectItem key={m} value={m}>{paymentMethodLabel(m)}</SelectItem>)}</SelectContent></Select></div>
         <div className="space-y-2"><Label htmlFor="pos-tendered">Amount received</Label><Input id="pos-tendered" type="number" inputMode="decimal" min="0" step="0.01" value={tendered} placeholder={total.toFixed(2)} onChange={(event) => setTendered(event.target.value)} /></div>
         <Button className="w-full" disabled={busy || !cart.length} onClick={() => void complete()}>{busy ? 'Completing sale…' : 'Complete sale'}</Button>
+        {lastReceipt && !cart.length ? <Button variant="outline" className="w-full" onClick={() => { if (!printReceipt(lastReceipt)) toast.error('Allow pop-ups to print the receipt'); }}>Print receipt {lastReceipt.invoiceNumber}</Button> : null}
       </CardContent></Card>
     </div>
   </div></AppLayout>;

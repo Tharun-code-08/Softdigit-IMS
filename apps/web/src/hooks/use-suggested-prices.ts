@@ -8,7 +8,7 @@ import { useAuthStore } from '@/store/authStore';
 import type { PricedLine } from './use-pricing';
 
 /** Where a document is priced: its customer, shop and date (B2.1c-2). */
-export type PricingContext = { customerId?: string; shopId?: string; date?: string };
+export type PricingContext = { customerId?: string; shopId?: string; date?: string; /** B4a: a till's price list. */ priceListId?: string };
 
 /**
  * The suggested rate for each line (by key) from `/pricing/resolve`, asked again a moment after the
@@ -28,7 +28,7 @@ export function useSuggestedPrices(ctx: PricingContext | undefined, lines: { key
     queryKey: ['pricing', 'resolve', user?.companyId ?? 'anon', settled],
     queryFn: async () => {
       const body = JSON.parse(settled) as PricingContext & { lines: typeof lines };
-      const res = await api.post('/pricing/resolve', { customerId: body.customerId || undefined, shopId: body.shopId || undefined, date: body.date || undefined, lines: body.lines });
+      const res = await api.post('/pricing/resolve', { customerId: body.customerId || undefined, shopId: body.shopId || undefined, date: body.date || undefined, priceListId: body.priceListId || undefined, lines: body.lines });
       return apiData<{ date: string; lines: PricedLine[] }>(res).lines;
     },
     enabled: enabled && settled === request,

@@ -83,6 +83,7 @@ export class ResolvePricesDto {
   @ApiPropertyOptional({ enum: PriceListKind }) @IsOptional() @IsEnum(PriceListKind) kind?: PriceListKind;
   @ApiPropertyOptional() @IsOptional() @IsUUID() customerId?: string;
   @ApiPropertyOptional({ description: 'Defaults to the working shop' }) @IsOptional() @IsUUID() shopId?: string;
+  @ApiPropertyOptional({ description: "B4a: a till's price list, used in place of the shop's" }) @IsOptional() @IsUUID() priceListId?: string;
   @ApiPropertyOptional({ description: 'Document date; defaults to today in the company’s time zone' }) @IsOptional() @IsDateString() date?: string;
   @ApiProperty({ type: [ResolveLineDto] }) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => ResolveLineDto) lines!: ResolveLineDto[];
 }

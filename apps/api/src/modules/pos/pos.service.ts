@@ -1,3 +1,4 @@
+import { PosProfilesService } from './pos-profiles.service';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { pricingColumns, NO_PRICING } from '../pricing/line-pricing';
 import { LinePricingService } from '../pricing/line-pricing.service';
@@ -36,6 +37,7 @@ export class PosService {
     private readonly stockVouchers: DocumentVoucherService,
     private readonly einvoices: EinvoiceRequestService,
     private readonly linePricing: LinePricingService,
+    private readonly profiles: PosProfilesService,
   ) {}
 
   async completeSale(user: RequestUser, dto: CompletePosSaleDto) {
@@ -46,11 +48,20 @@ export class PosService {
 
     const idemScope = user.companyId ? `company:${user.companyId}` : `shop:${shopId}`;
     const idemKey = dto.idempotencyKey?.trim() ? `pos:sale:${dto.idempotencyKey.trim()}` : undefined;
+    // B4a: the till's profile: its payment methods, default customer and price list.
+    const profile = await this.profiles.forSale(user, dto.posProfileId, shopId);
+    if (profile?.paymentMethods.length) {
+      const allowed = new Set(profile.paymentMethods.map((m) => m.trim().toUpperCase()));
+      const refused = dto.payments.find((p) => !allowed.has(p.method.trim().toUpperCase()));
+      if (refused) throw new BadRequestException(`This till takes ${profile.paymentMethods.join(', ')}, not ${refused.method}`);
+    }
+    const customerId = dto.customerId ?? profile?.defaultCustomerId ?? undefined;
+
     // B2.1c: with the pricing module on, a sale charges the suggested price (POS never takes a price from the till).
     const pricing = await this.linePricing.priceDocumentLines(
       user,
       // No date: today in the company's time zone, the sale's own date.
-      { shopId, customerId: dto.customerId ?? null, date: null },
+      { shopId, customerId: customerId ?? null, date: null, priceListId: profile?.priceListId ?? null },
       dto.lines.map((line) => ({ productId: line.productId, quantity: line.quantity, isFree: line.isFree })),
     );
 
@@ -68,8 +79,8 @@ export class PosService {
       if (!shop) throw new NotFoundException('Shop not found');
       // The sale, its invoice and receipts are in the tenant's base currency.
       const currency = await baseCurrencyFor(tx, shop.companyId);
-      const customer = dto.customerId
-        ? await tx.customer.findUnique({ where: { id: dto.customerId } })
+      const customer = customerId
+        ? await tx.customer.findUnique({ where: { id: customerId } })
         : await tx.customer.upsert({
             where: { shopId_customerCode: { shopId, customerCode: 'WALK-IN' } },
             update: { isActive: true },

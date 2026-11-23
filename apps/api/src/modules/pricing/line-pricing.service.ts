@@ -21,7 +21,7 @@ export class LinePricingService {
 
   async priceDocumentLines(
     user: RequestUser,
-    ctx: { shopId: string | null; customerId: string | null; date: string | Date | null },
+    ctx: { shopId: string | null; customerId: string | null; date: string | Date | null; priceListId?: string | null },
     lines: PricingLineIn[],
     previous: StoredLinePricing[] = [],
   ): Promise<LinePricing[]> {
@@ -35,6 +35,7 @@ export class LinePricingService {
       customerId: ctx.customerId,
       shopId: ctx.shopId,
       date: ctx.date,
+      priceListId: ctx.priceListId ?? null,
       lines: pricedIndexes.map((i) => ({ key: String(i), productId: lines[i].productId!, quantity: lines[i].quantity, uom: lines[i].uom })),
     });
     const priced = new Map(resolved.lines.map((r) => [Number(r.key), r]));
