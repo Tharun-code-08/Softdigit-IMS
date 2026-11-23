@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { PartyFinancePanel } from '@/components/parties/PartyFinancePanel';
+import { PartyBookPanel } from '@/components/parties/PartyBookPanel';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader, SearchInput, ConfirmDialog, CreatePageLayout, LoadingSkeleton, FormErrorBanner, EmptyState } from '@/components/shared';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
@@ -898,6 +899,11 @@ function CustomersListView() {
           {viewing && (
             <div className="mt-6">
               <PartyFinancePanel kind="customer" partyId={viewing.id} />
+            </div>
+          )}
+          {viewing && (
+            <div className="mt-6">
+              <PartyBookPanel kind="customer" partyId={viewing.id} />
             </div>
           )}
           {viewing && (

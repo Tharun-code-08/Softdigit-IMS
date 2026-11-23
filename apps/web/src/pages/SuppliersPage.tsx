@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { PartyFinancePanel } from '@/components/parties/PartyFinancePanel';
+import { PartyBookPanel } from '@/components/parties/PartyBookPanel';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader, SearchInput, ConfirmDialog, CreatePageLayout, LoadingSkeleton, EmptyState } from '@/components/shared';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
@@ -1058,6 +1059,7 @@ function SuppliersListView() {
                 ))}
               </dl>
               <PartyFinancePanel kind="supplier" partyId={viewSupplier.id} />
+              <PartyBookPanel kind="supplier" partyId={viewSupplier.id} />
               <CustomFieldValuesList fields={customFieldFilters.fields} values={viewSupplier.customFields} />
               <Button variant="outline" className="w-full" onClick={() => {
                 setViewSheetOpen(false);
