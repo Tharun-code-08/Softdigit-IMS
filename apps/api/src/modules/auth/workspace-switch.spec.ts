@@ -33,6 +33,9 @@ function lastUsed(rows: Member[]) {
 function setup(opts: { user: ReturnType<typeof person>; memberships: Member[] }) {
   const row = opts.user;
   const prisma = {
+    // The session user lists the shops the person may act in (B6.1b).
+    userShopAccess: { findMany: jest.fn().mockResolvedValue([]) },
+    shop: { findMany: jest.fn().mockResolvedValue([]) },
     user: {
       findUnique: jest.fn(async () => row),
       findUniqueOrThrow: jest.fn(async () => row),

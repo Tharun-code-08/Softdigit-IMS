@@ -32,7 +32,7 @@ describe('JwtStrategy', () => {
     });
 
     await expect(
-      strategy.validate({
+      strategy.validate({ headers: {} }, {
         sub: 'user-1',
         pwd: '2026-05-25T09:59:59.000Z',
       }),
@@ -54,7 +54,7 @@ describe('JwtStrategy', () => {
       shop: null,
     });
 
-    await expect(strategy.validate({ sub: 'user-1' })).resolves.toMatchObject({
+    await expect(strategy.validate({ headers: {} }, { sub: 'user-1' })).resolves.toMatchObject({
       id: 'user-1',
       email: 'user@example.com',
       role: 'ADMIN',
@@ -78,7 +78,7 @@ describe('JwtStrategy', () => {
     });
     prisma.shop.findMany.mockResolvedValue([{ id: 'shop-active' }]);
 
-    await expect(strategy.validate({ sub: 'user-1' })).resolves.toMatchObject({
+    await expect(strategy.validate({ headers: {} }, { sub: 'user-1' })).resolves.toMatchObject({
       companyId: 'co-1',
       tenantShopIds: ['shop-active', 'shop-legacy'],
     });

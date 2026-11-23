@@ -7,6 +7,7 @@ import { onboardingPath } from '@/lib/onboarding-route';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { activeSupportSessionId } from '@/lib/support-session';
 import { showResponseWarnings } from '@/lib/request-warnings';
+import { workingShopHeader } from '@/lib/working-shop';
 
 const CSRF_HEADER_NAME = 'x-csrf-token';
 
@@ -69,6 +70,9 @@ api.interceptors.request.use((config) => {
   config.headers.set('x-request-id', requestId);
   const supportSessionId = activeSupportSessionId();
   if (supportSessionId) config.headers.set('x-support-session-id', supportSessionId);
+  // B6.1b: the working shop the person picked, so the API's defaults follow it too.
+  const workingShop = workingShopHeader(useAuthStore.getState().user);
+  if (workingShop) config.headers.set('x-shop-id', workingShop);
   const csrfToken = readBrowserCookie(CSRF_COOKIE_NAME);
   if (csrfToken) {
     config.headers.set(CSRF_HEADER_NAME, csrfToken);

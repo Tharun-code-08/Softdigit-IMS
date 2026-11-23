@@ -14,7 +14,7 @@ describe('Pending Google account session gate', () => {
   it('rejects bearer access to all existing tenant resources for an unfinished account', async () => {
     const prisma = { user: { findUnique: jest.fn().mockResolvedValue(pending) }, shop: { findMany: jest.fn() } };
     const strategy = new JwtStrategy(prisma as any, new ConfigService({ JWT_SECRET: 'test-only-secret' }));
-    await expect(strategy.validate({ sub: 'u1' })).rejects.toThrow();
+    await expect(strategy.validate({ headers: {} }, { sub: 'u1' })).rejects.toThrow();
     expect(prisma.shop.findMany).not.toHaveBeenCalled();
   });
 });

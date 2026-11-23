@@ -115,6 +115,7 @@ import { useCompanies } from '@/hooks/use-companies';
 import { passwordProblem } from '@/lib/password-policy';
 import { AccountingSettingsCard } from '@/components/settings/AccountingSettingsCard';
 import { apiData } from '@/lib/api-data';
+import { UserShopAccessCard } from '@/components/settings/UserShopAccessCard';
 
 const profileSchema = z.object({
   name: z.string().min(1, 'Name is required'),
@@ -1111,6 +1112,8 @@ function UsersTab() {
               </Button>
             </DialogFooter>
           </form>
+          {/* B6.1b: the other shops a shop-scoped person may work in. */}
+          {editingUser ? <UserShopAccessCard userId={editingUser.id} /> : null}
         </DialogContent>
       </Dialog>
 

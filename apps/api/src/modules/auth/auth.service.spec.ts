@@ -40,6 +40,9 @@ function makePrisma(overrides: Record<string, unknown> = {}) {
     session: { updateMany: jest.fn() },
   };
   const prisma = {
+    // The session user lists the shops the person may act in (B6.1b).
+    userShopAccess: { findMany: jest.fn().mockResolvedValue([]) },
+    shop: { findMany: jest.fn().mockResolvedValue([]) },
     user: {
       findUnique: jest.fn(),
       update: jest.fn(),

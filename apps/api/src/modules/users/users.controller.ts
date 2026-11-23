@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -16,13 +17,18 @@ import { InviteUserDto } from './dto/invite-user.dto';
 import { UpdateRolePermissionsDto } from './dto/update-role-permissions.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UsersService } from './users.service';
+import { SetShopAccessDto } from './dto/set-shop-access.dto';
+import { UserShopAccessService } from './user-shop-access.service';
 import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 
 @ApiTags('users')
 @ApiBearerAuth()
 @Controller('users')
 export class UsersController {
-  constructor(private readonly users: UsersService) {}
+  constructor(
+    private readonly users: UsersService,
+    private readonly shopAccess: UserShopAccessService,
+  ) {}
 
   @RequirePermission('user:manage')
   @Get()
@@ -56,6 +62,19 @@ export class UsersController {
   @Post()
   create(@CurrentUser() user: RequestUser, @Body() dto: CreateUserDto) {
     return this.users.create(user, dto);
+  }
+
+  /** B6.1b: the shops a shop-scoped person may act in besides their home shop, each with an optional role there. */
+  @RequirePermission('user:manage')
+  @Get(':id/shop-access')
+  getShopAccess(@CurrentUser() user: RequestUser, @Param('id') id: string) {
+    return this.shopAccess.get(user, id);
+  }
+
+  @RequirePermission('user:manage')
+  @Put(':id/shop-access')
+  setShopAccess(@CurrentUser() user: RequestUser, @Param('id') id: string, @Body() dto: SetShopAccessDto) {
+    return this.shopAccess.set(user, id, dto);
   }
 
   @RequirePermission('user:manage')
