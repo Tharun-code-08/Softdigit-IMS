@@ -33,6 +33,9 @@ function userRow(role: string, mfaEnabled: boolean, onboardingStage: OnboardingS
 
 function setup(row: ReturnType<typeof userRow>) {
   const prisma = {
+  // The session user lists the shops the person may act in (B6.1b).
+  userShopAccess: { findMany: jest.fn().mockResolvedValue([]) },
+  shop: { findMany: jest.fn().mockResolvedValue([]) },
     user: { findUnique: jest.fn().mockResolvedValue(row), update: jest.fn() },
     session: { create: jest.fn().mockResolvedValue({ id: 's1' }) },
     companySetting: { findMany: jest.fn().mockResolvedValue([]) },
@@ -94,6 +97,8 @@ describe('owner/admin MFA requirement at sign-in', () => {
     const row = userRow('OWNER', false, OnboardingStage.SECURITY);
     // Typed loosely: the mock refers to itself.
     const prisma: any = {
+  // The session user lists the shops the person may act in (B6.1b).
+  userShopAccess: { findMany: jest.fn().mockResolvedValue([]) },
       user: { findUnique: jest.fn().mockResolvedValue(row) },
       shop: { findMany: jest.fn().mockResolvedValue([{ id: 'shop-1' }]) },
       // Each person is an ACTIVE member of their shop's company, with the same role.
@@ -165,6 +170,9 @@ describe('account security prompts', () => {
   });
   function service(role: string, mfaEnabled: boolean, google: { verifiedEmail: string } | null) {
     const prisma = {
+  // The session user lists the shops the person may act in (B6.1b).
+  userShopAccess: { findMany: jest.fn().mockResolvedValue([]) },
+  shop: { findMany: jest.fn().mockResolvedValue([]) },
       user: { findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'u1', mfaEnabled }) },
       oAuthAccount: { findUnique: jest.fn().mockResolvedValue(google) },
     };

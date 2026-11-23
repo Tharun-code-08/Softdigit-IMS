@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist, PersistStorage } from 'zustand/middleware';
+import { applyWorkingShop } from '@/lib/working-shop';
 import type { CachedMeConfig } from '@/api/me-config';
 
 const STORAGE_KEY = 'retail-ims-auth-state';
@@ -47,6 +48,10 @@ export type AuthUser = {
   onboardingStage?: 'PROFILE' | 'COMPANY' | 'PLAN' | 'SECURITY' | 'SETUP' | 'DONE';
   /** Every company this person can work in; `active` marks the one this session is in. */
   workspaces?: Workspace[];
+  /** B6.1b: the membership's home shop; shopId is the working shop when one is chosen (lib/working-shop). */
+  homeShopId?: string | null;
+  /** The active shops this person may act in, for the working-shop switcher. */
+  shops?: { id: string; shopNumber: string; shopName: string }[];
 };
 
 export type Workspace = { companyId: string; companyName: string; role: string; active: boolean };
@@ -72,14 +77,15 @@ export const useAuthStore = create<AuthState>()(
       initialized: false,
       meConfig: null,
       setMeConfig: (meConfig) => set({ meConfig }),
+      // Every user the store takes gets the working shop applied (B6.1b).
       setSession: (accessToken, user) =>
         set({
           accessToken,
-          user,
+          user: applyWorkingShop(user),
           initialized: true,
         }),
       setInitialized: (initialized) => set({ initialized }),
-      setUser: (user) => set((state) => ({ ...state, user })),
+      setUser: (user) => set((state) => ({ ...state, user: applyWorkingShop(user) })),
       clear: () => set({ accessToken: null, user: null, meConfig: null, initialized: true }),
     }),
     {

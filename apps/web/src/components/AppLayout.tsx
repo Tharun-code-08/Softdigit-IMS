@@ -33,6 +33,7 @@ import { useSubscription } from '@/hooks/use-subscription';
 import { resolvePageTitle } from '@/lib/page-titles';
 import { PageTransition, RouteProgressBar } from '@/components/motion';
 import { WorkspaceSwitcher } from '@/components/WorkspaceSwitcher';
+import { ShopSwitcher } from '@/components/ShopSwitcher';
 import { activeWorkspace } from '@/lib/workspaces';
 import { roleDisplayLabel } from '@/lib/roles';
 
@@ -364,11 +365,12 @@ export function AppLayout({ children, active }: AppLayoutProps) {
                       <div className="text-xs text-muted-foreground">{user?.email}</div>
                       {(activeWorkspace(user?.workspaces) || user?.shop) && (
                         <div className="mt-0.5 text-xs text-primary">
-                          {[activeWorkspace(user?.workspaces)?.companyName, user?.shop?.shopName].filter(Boolean).join(' · ')}
+                          {[activeWorkspace(user?.workspaces)?.companyName, user?.shops?.find((s) => s.id === user?.shopId)?.shopName ?? user?.shop?.shopName].filter(Boolean).join(' · ')}
                         </div>
                       )}
                     </div>
                     <WorkspaceSwitcher />
+                    <ShopSwitcher />
                     <ProfileMenuLinks
                       variant="header"
                       onNavigate={(path) => {

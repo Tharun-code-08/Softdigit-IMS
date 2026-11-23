@@ -13,6 +13,7 @@ import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow
  * shops granted in user_shop_access), never every shop of its company; grants stay inside their
  * company. B6.1a-2: a role in a granted shop narrows what the person may do there.
  * B6.1a-3: other shops' details, tax ids and approvals stay out of reach too.
+ * B6.1b: Admin grants shops from Users, the session lists them, and X-Shop-Id picks a working shop.
  */
 describe('shop access across two shops (e2e)', () => {
   let app: INestApplication;
@@ -195,5 +196,38 @@ describe('shop access across two shops (e2e)', () => {
     expect(ok<{ count: number }>(await sales.api.get('/api/v1/approvals/count/pending')).count).toBe(0);
     expect((await owner.get(`/api/v1/approvals/${approval.id}`)).status).toBe(200);
     expect(ok<{ count: number }>(await owner.get('/api/v1/approvals/count/pending')).count).toBeGreaterThan(0);
+  });
+
+  it('grants shops from Admin -> Users, lists them on the session, and lets X-Shop-Id pick the working shop', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const owner = authed(app, ctx.token);
+    const tag = uniqueCode('WS');
+    const shopB = ok<{ id: string }>(
+      await owner.post('/api/v1/shops').send({ shopNumber: `W-${tag}`.slice(0, 20), shopName: `Store W ${tag}`, address: 'W Street', contactPerson: 'W lead', mobile: '+919000000005', email: `store-w-${tag.toLowerCase()}@e2e.local` }),
+    ).id;
+
+    const sales = await addUser(ctx, RoleName.SALES, 'granted');
+    // Admin -> Users: shop B, viewer there.
+    const saved = ok<{ shopScoped: boolean; homeShopId: string; grants: { shopId: string; role: string | null }[] }>(
+      await owner.put(`/api/v1/users/${sales.user.id}/shop-access`).send({ grants: [{ shopId: shopB, role: 'VIEWER' }] }),
+    );
+    expect(saved).toMatchObject({ shopScoped: true, homeShopId: ctx.shopId, grants: [{ shopId: shopB, role: 'VIEWER' }] });
+    expect(ok<{ grants: unknown[] }>(await owner.get(`/api/v1/users/${sales.user.id}/shop-access`)).grants).toHaveLength(1);
+
+    // The session lists both shops and the home shop, for the switcher.
+    const me = ok<{ homeShopId: string; shops: { id: string }[] }>(await sales.api.get('/api/v1/auth/me'));
+    expect(me.homeShopId).toBe(ctx.shopId);
+    expect(me.shops.map((s) => s.id).sort()).toEqual([ctx.shopId, shopB].sort());
+
+    // A company-wide role already works everywhere: nothing to grant.
+    const accountant = await addUser(ctx, RoleName.ACCOUNTANT, 'acct');
+    expect((await owner.put(`/api/v1/users/${accountant.user.id}/shop-access`).send({ grants: [{ shopId: shopB }] })).status).toBe(400);
+
+    // X-Shop-Id makes shop B the working shop: a customer made without a shop lands there.
+    const inB = ok<{ shopId: string }>(await owner.post('/api/v1/customers').set('X-Shop-Id', shopB).send({ customerName: `Working shop buyer ${tag}` }));
+    expect(inB.shopId).toBe(shopB);
+    const inHome = ok<{ shopId: string }>(await owner.post('/api/v1/customers').send({ customerName: `Home shop buyer ${tag}` }));
+    expect(inHome.shopId).toBe(ctx.shopId);
   });
 });
