@@ -150,7 +150,7 @@ describe('reconciling a stored snapshot with this release', () => {
 describe('historical snapshot fixtures', () => {
   const dir = join(__dirname, 'snapshot-fixtures');
   const expected: Record<string, { status: string; notes?: number; issues?: number }> = {
-    'v1-pre-custom-fields.json': { status: 'compatible', notes: 4 },
+    'v1-pre-custom-fields.json': { status: 'compatible', notes: 5 },
     'v1-shops-and-custom-fields.json': { status: 'compatible' },
   };
 

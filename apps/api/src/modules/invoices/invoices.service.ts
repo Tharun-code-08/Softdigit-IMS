@@ -1,3 +1,5 @@
+import { requireCompanyId } from '../../common/utils/shop-scope';
+import { assignableNode } from '../crm-groups/crm-nodes';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { LinePricingService } from '../pricing/line-pricing.service';
 import { AuditAction, CreditNoteStatus, DeferredKind, DocumentEmailTrigger, EinvoiceDocumentType, EwayBillStatus, GlPartyType, GstInvoiceType, GstSupplyType, InvoiceKind, InvoiceStatus, PaymentAllocationDocType, Prisma, SalesOrderStatus } from '@prisma/client';
@@ -181,7 +183,7 @@ export class InvoicesService {
 
     const customer = await this.prisma.customer.findUnique({
       where: { id: dto.customerId },
-      select: { shopId: true, taxId: true, customerName: true },
+      select: { shopId: true, taxId: true, customerName: true, salesPersonId: true },
     });
     if (!customer || customer.shopId !== shopId) {
       throw new BadRequestException('Customer must belong to the selected shop');
@@ -255,6 +257,10 @@ export class InvoicesService {
       throw new BadRequestException('Only an export has a country of destination, a port and a shipping bill');
     }
 
+    // B2.2: the sales person credited: as given, else the sales order's (below), else the customer's.
+    const givenSalesPerson =
+      dto.salesPersonId !== undefined ? ((await assignableNode(this.prisma, requireCompanyId(user), 'salesPerson', dto.salesPersonId)) ?? null) : undefined;
+
     // B2.1c: lines sent (not copied from a sales order) take the suggested price where none is given.
     const pricing = dto.items?.length && !dto.salesOrderId
       ? await this.linePricing.priceDocumentLines(user, { shopId, customerId: dto.customerId, date: invoiceDate }, dto.items)
@@ -290,6 +296,7 @@ export class InvoicesService {
       let orderCurrency: string | null = null;
       let orderRate: Prisma.Decimal | null = null;
       let orderCreatedAt: Date | null = null;
+      let orderSalesPersonId: string | null = null;
       let supplyType: GstSupplyType | null = null;
       let placeOfSupply: string | null = null;
       if (dto.items?.length) {
@@ -343,6 +350,7 @@ export class InvoicesService {
         orderCurrency = so.currency;
         orderRate = so.fxRateUsed ?? null;
         orderCreatedAt = so.createdAt;
+        orderSalesPersonId = so.salesPersonId;
         supplyType = so.gstSupplyType;
         // Supplied where the order is; an order from before places of supply were kept was taxed by GSTINs alone.
         const fromOrder = so.placeOfSupply ?? (await this.supplyOf(tx, shopId, dto.customerId, null, true)).placeOfSupply;
@@ -421,6 +429,7 @@ export class InvoicesService {
           kind: debitNote ? InvoiceKind.DEBIT_NOTE : InvoiceKind.INVOICE,
           againstInvoiceId: debitNote ? dto.againstInvoiceId : null,
           customerId: dto.customerId,
+          salesPersonId: givenSalesPerson !== undefined ? givenSalesPerson : (orderSalesPersonId ?? customer.salesPersonId ?? null),
           shopId,
           status: InvoiceStatus.ISSUED,
           ...amounts,

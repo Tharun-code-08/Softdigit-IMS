@@ -30,6 +30,7 @@ export class CreatePriceListDto {
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isDefault?: boolean;
   @ApiPropertyOptional({ description: 'A shop’s list' }) @IsOptional() @IsUUID() shopId?: string | null;
   @ApiPropertyOptional({ description: 'One customer’s list' }) @IsOptional() @IsUUID() customerId?: string | null;
+  @ApiPropertyOptional({ description: 'B2.2: a customer group’s list (it and the groups under it)' }) @IsOptional() @IsUUID() customerGroupId?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isActive?: boolean;
 }
 export class UpdatePriceListDto extends PartialType(CreatePriceListDto) {}
@@ -58,6 +59,7 @@ export class CreatePricingRuleDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) category?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) brand?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsUUID() customerId?: string | null;
+  @ApiPropertyOptional({ description: 'B2.2: customers in this group or a group under it' }) @IsOptional() @IsUUID() customerGroupId?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsUUID() shopId?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) minQty?: number | null;
   @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) maxQty?: number | null;

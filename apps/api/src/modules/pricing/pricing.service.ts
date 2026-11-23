@@ -14,6 +14,7 @@ import type {
   UpdatePriceListDto,
   UpdatePricingRuleDto,
 } from './dto/pricing.dto';
+import { selfAndAncestors } from '../crm-groups/tree';
 import { priceLines, type EngineList, type EngineRule, type PricedLine } from './pricing-engine';
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
@@ -34,28 +35,33 @@ export class PricingService {
   listPriceLists(user: RequestUser, kind?: PriceListKind) {
     return this.prisma.priceList.findMany({
       where: { companyId: requireCompanyId(user), ...(kind ? { kind } : {}) },
-      include: { shop: { select: { id: true, shopName: true } }, customer: { select: { id: true, customerName: true } }, _count: { select: { items: true } } },
+      include: { shop: { select: { id: true, shopName: true } }, customer: { select: { id: true, customerName: true } }, customerGroup: { select: { id: true, name: true } }, _count: { select: { items: true } } },
       orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
     });
   }
 
   async createPriceList(user: RequestUser, dto: CreatePriceListDto) {
     const companyId = requireCompanyId(user);
-    await this.assertScope(user, dto.shopId, dto.customerId);
-    if (dto.isDefault && (dto.shopId || dto.customerId)) throw new BadRequestException('The company default list is for every shop and customer');
+    await this.assertScope(user, dto.shopId, dto.customerId, dto.customerGroupId);
+    assertListScope({ isDefault: dto.isDefault ?? false, shopId: dto.shopId, customerId: dto.customerId, customerGroupId: dto.customerGroupId });
     return this.prisma.$transaction(async (tx) => {
       if (dto.isDefault) await tx.priceList.updateMany({ where: { companyId, kind: dto.kind ?? PriceListKind.SELLING, isDefault: true }, data: { isDefault: false } });
       return tx.priceList.create({
-        data: { companyId, name: dto.name.trim(), kind: dto.kind ?? PriceListKind.SELLING, currency: dto.currency || null, isDefault: dto.isDefault ?? false, shopId: dto.shopId ?? null, customerId: dto.customerId ?? null, isActive: dto.isActive ?? true, createdById: user.id },
+        data: { companyId, name: dto.name.trim(), kind: dto.kind ?? PriceListKind.SELLING, currency: dto.currency || null, isDefault: dto.isDefault ?? false, shopId: dto.shopId ?? null, customerId: dto.customerId ?? null, customerGroupId: dto.customerGroupId ?? null, isActive: dto.isActive ?? true, createdById: user.id },
       });
     }).catch(duplicateName);
   }
 
   async updatePriceList(user: RequestUser, id: string, dto: UpdatePriceListDto) {
     const current = await this.priceList(user, id);
-    const next = { shopId: dto.shopId !== undefined ? dto.shopId : current.shopId, customerId: dto.customerId !== undefined ? dto.customerId : current.customerId, isDefault: dto.isDefault ?? current.isDefault };
-    await this.assertScope(user, dto.shopId, dto.customerId);
-    if (next.isDefault && (next.shopId || next.customerId)) throw new BadRequestException('The company default list is for every shop and customer');
+    const next = {
+      shopId: dto.shopId !== undefined ? dto.shopId : current.shopId,
+      customerId: dto.customerId !== undefined ? dto.customerId : current.customerId,
+      customerGroupId: dto.customerGroupId !== undefined ? dto.customerGroupId : current.customerGroupId,
+      isDefault: dto.isDefault ?? current.isDefault,
+    };
+    await this.assertScope(user, dto.shopId, dto.customerId, dto.customerGroupId);
+    assertListScope(next);
     return this.prisma.$transaction(async (tx) => {
       if (dto.isDefault) await tx.priceList.updateMany({ where: { companyId: current.companyId, kind: dto.kind ?? current.kind, isDefault: true, id: { not: id } }, data: { isDefault: false } });
       return tx.priceList.update({
@@ -67,6 +73,7 @@ export class PricingService {
           isDefault: dto.isDefault,
           shopId: dto.shopId,
           customerId: dto.customerId,
+          customerGroupId: dto.customerGroupId,
           isActive: dto.isActive,
         },
       });
@@ -137,7 +144,7 @@ export class PricingService {
   listRules(user: RequestUser, kind?: PriceListKind) {
     return this.prisma.pricingRule.findMany({
       where: { companyId: requireCompanyId(user), ...(kind ? { kind } : {}) },
-      include: { product: { select: { id: true, productCode: true, description: true } }, customer: { select: { id: true, customerName: true } }, shop: { select: { id: true, shopName: true } } },
+      include: { product: { select: { id: true, productCode: true, description: true } }, customer: { select: { id: true, customerName: true } }, customerGroup: { select: { id: true, name: true } }, shop: { select: { id: true, shopName: true } } },
       orderBy: [{ isActive: 'desc' }, { priority: 'desc' }, { name: 'asc' }],
     });
   }
@@ -183,6 +190,7 @@ export class PricingService {
   ): Promise<{ date: string; lines: (PricedLine & { productId: string; quantity: number })[] }> {
     const kind = input.kind ?? PriceListKind.SELLING;
     const { shopId, customerId } = input;
+    const customerGroupIds = customerId ? await this.groupChain(companyId, customerId) : [];
     const date = input.date instanceof Date ? iso(input.date)! : (input.date?.slice(0, 10) ?? (await this.today(companyId)));
     if (!input.lines.length) return { date, lines: [] };
     const productIds = [...new Set(input.lines.map((l) => l.productId))];
@@ -192,7 +200,7 @@ export class PricingService {
 
     const [lists, rules] = await Promise.all([
       this.prisma.priceList.findMany({
-        where: { companyId, kind, isActive: true, OR: [{ isDefault: true }, ...(shopId ? [{ shopId }] : []), ...(customerId ? [{ customerId }] : [])] },
+        where: { companyId, kind, isActive: true, OR: [{ isDefault: true }, ...(shopId ? [{ shopId }] : []), ...(customerId ? [{ customerId }] : []), ...(customerGroupIds.length ? [{ customerGroupId: { in: customerGroupIds } }] : [])] },
         include: { items: { where: { productId: { in: productIds } } } },
       }),
       this.prisma.pricingRule.findMany({ where: { companyId, kind, isActive: true } }),
@@ -203,6 +211,7 @@ export class PricingService {
       isDefault: l.isDefault,
       shopId: l.shopId,
       customerId: l.customerId,
+      customerGroupId: l.customerGroupId,
       items: l.items.map((i) => ({ productId: i.productId, uom: i.uom, rate: Number(i.rate), validFrom: iso(i.validFrom), validUpto: iso(i.validUpto) })),
     }));
     const engineRules: EngineRule[] = rules.map((r) => ({
@@ -216,6 +225,7 @@ export class PricingService {
       category: r.category,
       brand: r.brand,
       customerId: r.customerId,
+      customerGroupId: r.customerGroupId,
       shopId: r.shopId,
       minQty: num(r.minQty),
       maxQty: num(r.maxQty),
@@ -231,7 +241,7 @@ export class PricingService {
       const p = byId.get(l.productId)!;
       return { key: l.key ?? String(index), productId: l.productId, category: p.category, brand: p.brand, uom: l.uom?.trim() || p.uom, quantity: l.quantity, productPrice: Number(kind === PriceListKind.BUYING ? p.purchasePrice : p.sellingPrice) };
     });
-    const priced = priceLines({ kind, date, customerId, shopId, lists: engineLists, rules: engineRules, lines });
+    const priced = priceLines({ kind, date, customerId, customerGroupIds, shopId, lists: engineLists, rules: engineRules, lines });
     return { date, lines: priced.map((p, i) => ({ ...p, productId: lines[i].productId, quantity: lines[i].quantity })) };
   }
 
@@ -243,8 +253,12 @@ export class PricingService {
     return list;
   }
 
-  private async assertScope(user: RequestUser, shopId: string | null | undefined, customerId: string | null | undefined) {
+  private async assertScope(user: RequestUser, shopId: string | null | undefined, customerId: string | null | undefined, customerGroupId?: string | null) {
     if (shopId) await verifyShopInTenant(this.prisma, user, shopId);
+    if (customerGroupId) {
+      const group = await this.prisma.customerGroup.findFirst({ where: { id: customerGroupId, companyId: requireCompanyId(user) }, select: { id: true } });
+      if (!group) throw new BadRequestException('The customer group must belong to this company');
+    }
     if (customerId) {
       const customer = await this.prisma.customer.findFirst({ where: { id: customerId, shop: { companyId: requireCompanyId(user) } }, select: { id: true } });
       if (!customer) throw new BadRequestException('The customer must belong to this company');
@@ -266,6 +280,7 @@ export class PricingService {
       category: (pick('category', current?.category ?? null) as string | null)?.trim() || null,
       brand: (pick('brand', current?.brand ?? null) as string | null)?.trim() || null,
       customerId: pick('customerId', current?.customerId ?? null) as string | null,
+      customerGroupId: pick('customerGroupId', current?.customerGroupId ?? null) as string | null,
       shopId: pick('shopId', current?.shopId ?? null) as string | null,
       discountPercent: pick('discountPercent', num(current?.discountPercent)) as number | null,
       rate: pick('rate', num(current?.rate)) as number | null,
@@ -286,7 +301,8 @@ export class PricingService {
     if (merged.minAmount !== null && merged.maxAmount !== null && merged.minAmount > merged.maxAmount) throw new BadRequestException('The smallest amount is above the largest');
     assertRange(merged.validFrom, merged.validUpto);
     if (merged.productId) await this.assertProducts(companyId, [merged.productId]);
-    await this.assertScope(user, merged.shopId, merged.customerId);
+    if (merged.customerId && merged.customerGroupId) throw new BadRequestException('A rule is for a customer or a customer group, not both');
+    await this.assertScope(user, merged.shopId, merged.customerId, merged.customerGroupId);
     const dec = (n: number | null) => (n === null || n === undefined ? null : new Prisma.Decimal(n));
     return {
       kind: dto.kind,
@@ -300,6 +316,7 @@ export class PricingService {
       category: merged.scope === PricingRuleScope.CATEGORY ? merged.category : null,
       brand: merged.scope === PricingRuleScope.BRAND ? merged.brand : null,
       customerId: merged.customerId,
+      customerGroupId: merged.customerGroupId,
       shopId: merged.shopId,
       minQty: dec(merged.minQty),
       maxQty: dec(merged.maxQty),
@@ -313,6 +330,15 @@ export class PricingService {
     };
   }
 
+  /** The customer's group and the groups above it, nearest first; switched-off groups drop out (B2.2). */
+  private async groupChain(companyId: string, customerId: string): Promise<string[]> {
+    const customer = await this.prisma.customer.findFirst({ where: { id: customerId, shop: { companyId } }, select: { customerGroupId: true } });
+    if (!customer?.customerGroupId) return [];
+    const groups = await this.prisma.customerGroup.findMany({ where: { companyId }, select: { id: true, parentId: true, isActive: true } });
+    const active = new Set(groups.filter((g) => g.isActive).map((g) => g.id));
+    return selfAndAncestors(customer.customerGroupId, groups).filter((id) => active.has(id));
+  }
+
   private async today(companyId: string): Promise<string> {
     const regional = await this.prisma.tenantRegionalSettings.findUnique({ where: { companyId }, select: { timeZone: true } });
     return iso(businessDate(new Date(), isValidTimeZone(regional?.timeZone) ? regional!.timeZone : DEFAULT_TIME_ZONE))!;
@@ -321,6 +347,13 @@ export class PricingService {
 
 function itemData(dto: ItemPriceDto) {
   return { productId: dto.productId, uom: dto.uom?.trim() || null, rate: new Prisma.Decimal(dto.rate), validFrom: day(dto.validFrom), validUpto: day(dto.validUpto) };
+}
+
+/** A list is for at most one of a shop, a customer or a customer group; the default is for none. */
+function assertListScope(l: { isDefault: boolean; shopId?: string | null; customerId?: string | null; customerGroupId?: string | null }) {
+  const scopes = [l.shopId, l.customerId, l.customerGroupId].filter(Boolean).length;
+  if (l.isDefault && scopes) throw new BadRequestException('The company default list is for every shop and customer');
+  if (scopes > 1) throw new BadRequestException('A list is for one shop, one customer or one customer group');
 }
 
 function assertRange(from: string | null | undefined, upto: string | null | undefined) {

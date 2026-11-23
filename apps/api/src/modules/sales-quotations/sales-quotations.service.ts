@@ -431,6 +431,8 @@ export class SalesQuotationsService {
           soNumber,
           orderDate,
           customerId: row.customerId,
+          // B2.2: the customer's sales person is credited with the order.
+          salesPersonId: row.customer.salesPersonId,
           shopId: row.shopId,
           status: SalesOrderStatus.DRAFT,
           // Explicit currency: the column defaults to USD, which is wrong for an INR tenant.

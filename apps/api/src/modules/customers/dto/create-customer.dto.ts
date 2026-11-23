@@ -90,6 +90,21 @@ export class CreateCustomerDto {
   @IsUUID()
   shopId?: string;
 
+  @ApiPropertyOptional({ description: "B2.2: the customer group (not a folder); the company's default group when left out on create" })
+  @IsOptional()
+  @IsUUID()
+  customerGroupId?: string | null;
+
+  @ApiPropertyOptional({ description: "B2.2: the territory (not a folder); the company's default territory when left out on create" })
+  @IsOptional()
+  @IsUUID()
+  territoryId?: string | null;
+
+  @ApiPropertyOptional({ description: 'B2.2: the sales person, copied to new sales orders and invoices' })
+  @IsOptional()
+  @IsUUID()
+  salesPersonId?: string | null;
+
   @ApiPropertyOptional({ default: true })
   @IsOptional()
   @IsBoolean()

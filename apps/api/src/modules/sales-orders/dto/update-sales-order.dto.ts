@@ -34,6 +34,11 @@ export class UpdateSalesOrderDto {
   @IsUUID()
   customerId?: string;
 
+  @ApiPropertyOptional({ description: "B2.2: the sales person credited (not a team); the customer's when left out" })
+  @IsOptional()
+  @IsUUID()
+  salesPersonId?: string | null;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
