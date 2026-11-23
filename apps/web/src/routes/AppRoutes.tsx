@@ -125,6 +125,7 @@ const InviteAcceptPage = lazyPage(() => import('@/pages/InviteAcceptPage'), 'Inv
 const SalesPage = lazyPage(() => import('@/pages/SalesPage'), 'SalesPage');
 const PosPage = lazyPage(() => import('@/pages/PosPage'), 'PosPage');
 const PosProfilesPage = lazyPage(() => import('@/pages/PosProfilesPage'), 'PosProfilesPage');
+const PosDaySummaryPage = lazyPage(() => import('@/pages/PosDaySummaryPage'), 'PosDaySummaryPage');
 const SalesOrderDetailPage = lazyPage(
   () => import('@/pages/SalesOrderDetailPage'),
   'SalesOrderDetailPage',
@@ -471,6 +472,16 @@ export function AppRoutes() {
               <Protected>
                 <TrialFeatureGate subscription={subscription} feature="invoices">
                   <PosProfilesPage />
+                </TrialFeatureGate>
+              </Protected>
+            }
+          />
+          <Route
+            path="/pos/day-summary"
+            element={
+              <Protected>
+                <TrialFeatureGate subscription={subscription} feature="invoices">
+                  <PosDaySummaryPage />
                 </TrialFeatureGate>
               </Protected>
             }

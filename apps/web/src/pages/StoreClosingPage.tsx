@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -56,6 +57,7 @@ export function StoreClosingPage() {
     <AppLayout>
       <div className="space-y-6">
         <PageHeader title="Daily store closing" description="Reconcile payment collections without changing the underlying transactions.">
+          <Button variant="outline" asChild><Link to="/pos/day-summary">Day summary</Link></Button>
           <Button disabled={busy} onClick={() => void open()}>Open today’s store day</Button>
         </PageHeader>
         <Card>

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { PaymentEntryStatus, PaymentEntryType, PosShiftStatus, StoreClosingStatus } from '@prisma/client';
+import { PosShiftStatus, StoreClosingStatus } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope } from '../../common/utils/shop-scope';
 import { asMoney, roundMoney } from '../../common/utils/money';
@@ -7,6 +7,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import type { CreateClosingDto, RejectClosingDto, SubmitClosingDto } from './dto/store-closing.dto';
+import { shopTakings } from './day-takings';
 
 function day(value?: string) { const date = value ? new Date(value) : new Date(); date.setUTCHours(0, 0, 0, 0); return date; }
 function nextDay(date: Date) { const end = new Date(date); end.setUTCDate(end.getUTCDate() + 1); return end; }
@@ -53,18 +54,11 @@ export class StoreClosingService {
     const openShifts = await this.prisma.posShift.findMany({ where: { shopId: session.shopId, status: PosShiftStatus.OPEN, businessDate: { lte: session.closingDate } }, select: { posProfile: { select: { name: true } } } });
     if (openShifts.length) throw new BadRequestException(`Close the open till shifts first: ${openShifts.map((shift) => shift.posProfile?.name ?? 'the shop till').join(', ')}`);
     const from = session.closingDate; const to = nextDay(from);
-    // Money taken that day: receipts, and payment entries received at this shop (whose allocation receipts are not counted again).
-    const [receipts, entries] = await Promise.all([
-      this.prisma.paymentReceipt.findMany({ where: { shopId: session.shopId, receiptDate: { gte: from, lt: to }, paymentEntryId: null }, select: { method: true, amount: true } }),
-      this.prisma.paymentEntry.findMany({
-        where: { shopId: session.shopId, paymentType: PaymentEntryType.RECEIVE, status: PaymentEntryStatus.SUBMITTED, postingDate: { gte: from, lt: to } },
-        select: { method: true, amount: true },
-      }),
-    ]);
-    const payments = [...receipts, ...entries];
-    const totals: Record<string, number> = {};
-    for (const payment of payments) { const method = (payment.method ?? 'OTHER').trim().toUpperCase() || 'OTHER'; totals[method] = (totals[method] ?? 0) + Number(payment.amount); }
-    const cashSales = roundMoney(asMoney(totals.CASH ?? 0));
+    // Money taken that day: receipts, and payment entries received at this shop. Cash is CASH and, once the books
+    // are active, the cash-type modes of payment (B4c).
+    const takings = await shopTakings(this.prisma, session.companyId, session.shopId, from, to);
+    const totals = takings.byMethod;
+    const cashSales = takings.cash;
     const expectedCash = roundMoney(asMoney(session.openingCash).add(cashSales).sub(session.cashRefunds).sub(session.cashExpenses).add(session.cashDeposits).sub(session.cashWithdrawals));
     const actualCash = roundMoney(asMoney(dto.actualCash)); const variance = roundMoney(actualCash.sub(expectedCash));
     if (!variance.eq(0) && !dto.varianceReason?.trim()) throw new BadRequestException('A discrepancy reason is required when cash variance exists');

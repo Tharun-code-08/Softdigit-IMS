@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, ModeOfPaymentType, PosShiftStatus, Prisma, StoreClosingStatus } from '@prisma/client';
+import { AuditAction, PosShiftStatus, Prisma, StoreClosingStatus } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { asMoney, roundMoney } from '../../common/utils/money';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
@@ -8,6 +8,7 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { cashMethods, tally } from '../store-closing/day-takings';
 import type { ClosePosShiftDto, OpenPosShiftDto } from './dto/pos-shift.dto';
 import { PosProfilesService } from './pos-profiles.service';
 
@@ -130,23 +131,13 @@ export class PosShiftsService {
     const sales = await db.invoiceHeader.aggregate({ where: { posShiftId: shift.id }, _count: { _all: true }, _sum: { totalValue: true } });
     const receipts = await db.paymentReceipt.findMany({ where: { invoice: { posShiftId: shift.id } }, select: { method: true, amount: true } });
     // Cash: CASH, or a mode of payment of the cash type (the method names once the books are active).
-    const cashModes = await db.modeOfPayment.findMany({ where: { companyId: shift.companyId, type: ModeOfPaymentType.CASH }, select: { name: true } });
-    const cash = new Set(['CASH', ...cashModes.map((mode) => mode.name.trim().toUpperCase())]);
-    const byMethod = new Map<string, Prisma.Decimal>();
-    let cashSales = new Prisma.Decimal(0);
-    for (const receipt of receipts) {
-      const method = (receipt.method ?? '').trim().toUpperCase() || 'OTHER';
-      byMethod.set(method, (byMethod.get(method) ?? new Prisma.Decimal(0)).add(receipt.amount));
-      if (cash.has(method)) cashSales = cashSales.add(receipt.amount);
-    }
-    const paymentTotals = Object.fromEntries([...byMethod].map(([method, amount]) => [method, roundMoney(amount).toNumber()]));
-    cashSales = roundMoney(cashSales);
+    const takings = tally(receipts, await cashMethods(db, shift.companyId));
     return {
       salesCount: sales._count._all,
       salesTotal: roundMoney(asMoney(sales._sum.totalValue ?? 0)),
-      paymentTotals,
-      cashSales,
-      expectedCash: roundMoney(asMoney(shift.openingCash).add(cashSales)),
+      paymentTotals: takings.byMethod,
+      cashSales: takings.cash,
+      expectedCash: roundMoney(asMoney(shift.openingCash).add(takings.cash)),
     };
   }
 
