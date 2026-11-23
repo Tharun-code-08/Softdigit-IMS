@@ -3,14 +3,15 @@
  * access, so its precedence is pinned by golden tests (pricing-engine.spec.ts). Amounts are numbers in
  * the document's currency; the unit rate is rounded to 2 decimals (half up) after all rules.
  *
- * 1. Base rate: the most specific active list for the document (the customer's own, then the shop's,
- *    then the company default). Within a list, the item price for the line's unit (an item price with
+ * 1. Base rate: the most specific active list for the document (the customer's own, then their customer
+ *    group's, nearest group first up the tree (B2.2), then the shop's, then the company default). Within a list, the item price for the line's unit (an item price with
  *    no unit matches any) valid on the document date, the latest valid-from winning. A list without
  *    one for the product falls through to the next list, then to the product's selling price.
- * 2. Rules: active on the date, matching the product (or its category or brand), the customer and the
- *    shop, and the slab the quantity or amount (base rate × quantity) falls in.
+ * 2. Rules: active on the date, matching the product (or its category or brand), the customer (or a
+ *    customer group they are in, B2.2) and the shop, and the slab the quantity or amount (base rate ×
+ *    quantity) falls in.
  * 3. Order: higher priority first; at equal priority the more specific match (product > category >
- *    brand > all; then customer over none; then shop over none).
+ *    brand > all; then customer > customer group (the nearer group first) > none; then shop over none).
  * 4. Stacking: the first rule always applies; each later one only while every rule applied so far, and
  *    it, are stackable. A rule with stop-further ends the chain.
  * 5. Free quantity: a first free-quantity rule adds free units and no discounts follow; once a discount
@@ -20,7 +21,7 @@
 export type ListKind = 'SELLING' | 'BUYING';
 
 export type EngineItemPrice = { productId: string; uom: string | null; rate: number; validFrom: string | null; validUpto: string | null };
-export type EngineList = { id: string; kind: ListKind; isDefault: boolean; shopId: string | null; customerId: string | null; items: EngineItemPrice[] };
+export type EngineList = { id: string; kind: ListKind; isDefault: boolean; shopId: string | null; customerId: string | null; customerGroupId?: string | null; items: EngineItemPrice[] };
 export type EngineRule = {
   id: string;
   kind: ListKind;
@@ -32,6 +33,8 @@ export type EngineRule = {
   category: string | null;
   brand: string | null;
   customerId: string | null;
+  /** B2.2: customers in this group or a group under it. */
+  customerGroupId?: string | null;
   shopId: string | null;
   minQty: number | null;
   maxQty: number | null;
@@ -44,7 +47,17 @@ export type EngineRule = {
   validUpto: string | null;
 };
 export type EngineLine = { key: string; productId: string; category: string | null; brand: string | null; uom: string; quantity: number; productPrice: number };
-export type PricingInput = { kind: ListKind; date: string; customerId?: string | null; shopId?: string | null; lists: EngineList[]; rules: EngineRule[]; lines: EngineLine[] };
+export type PricingInput = {
+  kind: ListKind;
+  date: string;
+  customerId?: string | null;
+  /** B2.2: the customer's group and the groups above it, nearest first. */
+  customerGroupIds?: string[];
+  shopId?: string | null;
+  lists: EngineList[];
+  rules: EngineRule[];
+  lines: EngineLine[];
+};
 
 export type BaseSource = { type: 'PRICE_LIST'; priceListId: string } | { type: 'PRODUCT' };
 export type PricedLine = {
@@ -61,13 +74,14 @@ const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const onDate = (date: string, from: string | null, upto: string | null) => (!from || from <= date) && (!upto || date <= upto);
 const same = (a: string | null | undefined, b: string | null | undefined) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
 
-/** The lists to try, most specific first: the customer's, the shop's, the company default. */
-export function candidateLists(input: Pick<PricingInput, 'kind' | 'customerId' | 'shopId' | 'lists'>): EngineList[] {
+/** The lists to try, most specific first: the customer's, their groups' (nearest first), the shop's, the company default. */
+export function candidateLists(input: Pick<PricingInput, 'kind' | 'customerId' | 'customerGroupIds' | 'shopId' | 'lists'>): EngineList[] {
   const lists = input.lists.filter((l) => l.kind === input.kind);
   const customer = input.customerId ? lists.filter((l) => l.customerId === input.customerId) : [];
-  const shop = input.shopId ? lists.filter((l) => !l.customerId && l.shopId === input.shopId) : [];
-  const fallback = lists.filter((l) => l.isDefault && !l.customerId && !l.shopId);
-  return [...customer, ...shop, ...fallback];
+  const groups = (input.customerGroupIds ?? []).flatMap((g) => lists.filter((l) => l.customerGroupId === g));
+  const shop = input.shopId ? lists.filter((l) => !l.customerId && !l.customerGroupId && l.shopId === input.shopId) : [];
+  const fallback = lists.filter((l) => l.isDefault && !l.customerId && !l.customerGroupId && !l.shopId);
+  return [...customer, ...groups, ...shop, ...fallback];
 }
 
 /** A line's base rate and where it came from. */
@@ -86,8 +100,11 @@ export function baseRate(line: EngineLine, lists: EngineList[], date: string): {
 const SCOPE_WEIGHT = { PRODUCT: 3, CATEGORY: 2, BRAND: 1, ALL: 0 } as const;
 
 /** The rules that match a line, in the order they are tried. */
-export function matchingRules(line: EngineLine, base: number, input: Pick<PricingInput, 'kind' | 'date' | 'customerId' | 'shopId' | 'rules'>): EngineRule[] {
+export function matchingRules(line: EngineLine, base: number, input: Pick<PricingInput, 'kind' | 'date' | 'customerId' | 'customerGroupIds' | 'shopId' | 'rules'>): EngineRule[] {
   const amount = base * line.quantity;
+  const groups = input.customerGroupIds ?? [];
+  // A customer-group rule: nearer groups first (a lower index); rules for no group come after them.
+  const groupRank = (r: EngineRule) => (r.customerGroupId ? groups.length - groups.indexOf(r.customerGroupId) : 0);
   return input.rules
     .filter((r) => r.kind === input.kind && onDate(input.date, r.validFrom, r.validUpto))
     .filter((r) => {
@@ -97,6 +114,7 @@ export function matchingRules(line: EngineLine, base: number, input: Pick<Pricin
       return true;
     })
     .filter((r) => !r.customerId || r.customerId === input.customerId)
+    .filter((r) => !r.customerGroupId || groups.includes(r.customerGroupId))
     .filter((r) => !r.shopId || r.shopId === input.shopId)
     .filter((r) => (r.minQty === null || line.quantity >= r.minQty) && (r.maxQty === null || line.quantity <= r.maxQty))
     .filter((r) => (r.minAmount === null || amount >= r.minAmount) && (r.maxAmount === null || amount <= r.maxAmount))
@@ -105,6 +123,7 @@ export function matchingRules(line: EngineLine, base: number, input: Pick<Pricin
         b.priority - a.priority ||
         SCOPE_WEIGHT[b.scope] - SCOPE_WEIGHT[a.scope] ||
         Number(Boolean(b.customerId)) - Number(Boolean(a.customerId)) ||
+        groupRank(b) - groupRank(a) ||
         Number(Boolean(b.shopId)) - Number(Boolean(a.shopId)) ||
         a.id.localeCompare(b.id),
     );

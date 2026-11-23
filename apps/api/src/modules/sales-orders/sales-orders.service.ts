@@ -1,3 +1,5 @@
+import { requireCompanyId } from '../../common/utils/shop-scope';
+import { assignableNode } from '../crm-groups/crm-nodes';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   AuditAction,
@@ -203,12 +205,17 @@ export class SalesOrdersService {
     assertShopScope(user, shopId);
     await this.subscriptions.assertFeatureForShop(shopId, 'sales_orders');
 
+    let customerSalesPersonId: string | null = null;
     if (dto.customerId) {
       const customer = await this.prisma.customer.findUnique({ where: { id: dto.customerId } });
       if (!customer || customer.shopId !== shopId) {
         throw new BadRequestException('Customer must belong to the selected shop');
       }
+      customerSalesPersonId = customer.salesPersonId;
     }
+    // B2.2: the sales person credited: as given, else the customer's.
+    const salesPersonId =
+      dto.salesPersonId !== undefined ? ((await assignableNode(this.prisma, requireCompanyId(user), 'salesPerson', dto.salesPersonId)) ?? null) : customerSalesPersonId;
 
     // Undated: today in the shop's own calendar, numbered by the moment itself.
     const now = new Date();
@@ -273,6 +280,7 @@ export class SalesOrdersService {
           orderDate,
           expectedDate: dto.expectedDate ? new Date(dto.expectedDate) : null,
           customerId: dto.customerId,
+          salesPersonId,
           shopId,
           status: SalesOrderStatus.DRAFT,
           fulfillmentStatus: FulfillmentStatus.NONE,
@@ -418,6 +426,9 @@ export class SalesOrdersService {
       await this.linePricing.priceDocumentLines(user, { shopId: so.shopId, customerId, date: orderDate }, items, so.items.map(storedPricing)),
     );
 
+    const updatedSalesPersonId =
+      dto.salesPersonId !== undefined ? ((await assignableNode(this.prisma, requireCompanyId(user), 'salesPerson', dto.salesPersonId)) ?? null) : undefined;
+
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
       await tx.salesOrderItem.deleteMany({ where: { soHeaderId: id } });
       const updated = await tx.salesOrderHeader.update({
@@ -427,6 +438,7 @@ export class SalesOrdersService {
           orderDate,
           expectedDate: dto.expectedDate ? new Date(dto.expectedDate) : so.expectedDate,
           customerId: dto.customerId ?? so.customerId,
+          salesPersonId: updatedSalesPersonId,
           remarks: dto.remarks !== undefined ? dto.remarks : so.remarks,
           discountAmount: totalDiscount,
           taxAmount: totalTax,

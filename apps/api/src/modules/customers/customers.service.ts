@@ -1,3 +1,5 @@
+import { requireCompanyId } from '../../common/utils/shop-scope';
+import { assignableNode, defaultNodeId } from '../crm-groups/crm-nodes';
 import {
   BadRequestException,
   ForbiddenException,
@@ -75,6 +77,9 @@ export class CustomersService {
         shippingAddress: true,
         creditLimit: true,
         paymentTerms: true,
+        customerGroupId: true,
+        territoryId: true,
+        salesPersonId: true,
         isActive: true,
         shopId: true,
       },
@@ -131,6 +136,12 @@ export class CustomersService {
 
     const customerName = dto.customerName.trim();
     const manualCode = dto.customerCode?.trim();
+    // B2.2: the group and territory default to the company's, the sales person to none.
+    const crm = {
+      customerGroupId: dto.customerGroupId !== undefined ? await assignableNode(this.prisma, shop.companyId, 'customerGroup', dto.customerGroupId) : await defaultNodeId(this.prisma, shop.companyId, 'customerGroup'),
+      territoryId: dto.territoryId !== undefined ? await assignableNode(this.prisma, shop.companyId, 'territory', dto.territoryId) : await defaultNodeId(this.prisma, shop.companyId, 'territory'),
+      salesPersonId: (await assignableNode(this.prisma, shop.companyId, 'salesPerson', dto.salesPersonId)) ?? null,
+    };
 
     const existingByName = await this.prisma.customer.findFirst({
       where: {
@@ -183,6 +194,7 @@ export class CustomersService {
             shippingAddress: dto.shippingAddress ?? null,
             creditLimit: dto.creditLimit === undefined ? null : new Prisma.Decimal(dto.creditLimit),
             paymentTerms: dto.paymentTerms ?? null,
+            ...crm,
             shopId,
             isActive: dto.isActive ?? true,
             createdById: user.id,
@@ -223,6 +235,12 @@ export class CustomersService {
     if (dto.creditLimit !== undefined && !sameLimit(existing.creditLimit, dto.creditLimit) && !holdsPermission(user.permissions ?? [], 'accounting:approve')) {
       throw new ForbiddenException('Only a credit controller (the accounting:approve permission) can change a credit limit');
     }
+    const companyId = requireCompanyId(user);
+    const crm = {
+      customerGroupId: await assignableNode(this.prisma, companyId, 'customerGroup', dto.customerGroupId),
+      territoryId: await assignableNode(this.prisma, companyId, 'territory', dto.territoryId),
+      salesPersonId: await assignableNode(this.prisma, companyId, 'salesPerson', dto.salesPersonId),
+    };
     return this.prisma.customer.update({
       where: { id },
       data: {
@@ -241,6 +259,7 @@ export class CustomersService {
         shippingAddress: dto.shippingAddress,
         creditLimit: dto.creditLimit === undefined ? undefined : new Prisma.Decimal(dto.creditLimit),
         paymentTerms: dto.paymentTerms,
+        ...crm,
         shopId: dto.shopId ?? existing.shopId,
         isActive: dto.isActive,
         updatedById: user.id,

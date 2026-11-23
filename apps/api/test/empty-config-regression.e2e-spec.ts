@@ -106,6 +106,11 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
   },
   // Products carry a maximum retail price (B2.1). Null until one is set.
   { field: 'mrp', value: null, on: (row) => 'productCode' in row },
+  // Customers have a group, territory and sales person, and orders and invoices credit a sales person
+  // (B2.2). None until a company sets them up.
+  { field: 'customerGroupId', value: null, on: (row) => 'customerCode' in row },
+  { field: 'territoryId', value: null, on: (row) => 'customerCode' in row },
+  { field: 'salesPersonId', value: null, on: (row) => 'customerCode' in row || 'soNumber' in row || 'invoiceNumber' in row },
   // Sales document lines record the price lists' suggestion (B2.1c). None without the pricing module.
   { field: 'suggestedRate', value: null, on: (row) => 'unitPrice' in row && 'lineValue' in row },
   { field: 'priceListId', value: null, on: (row) => 'unitPrice' in row && 'lineValue' in row },

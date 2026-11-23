@@ -18,6 +18,7 @@ import {
   Tags,            // Pricing       — price lists and pricing rules
   Handshake,       // Suppliers     — vendor relationship / partnership
   Users,           // Customers     — people / client master
+  Network,         // Customer groups — groups, territories and sales persons
 
   // Procurement
   FileSearch,      // RFQs          — document with search / discovery
@@ -75,6 +76,7 @@ export const menuIcons = {
   pricing: Tags,
   suppliers: Handshake,
   customers: Users,
+  customerGroups: Network,
 
   // Procurement
   rfqs: FileSearch,
@@ -140,6 +142,7 @@ export const iconColors = {
   pricing: 'text-lime-600 dark:text-lime-400',
   suppliers: 'text-emerald-600 dark:text-emerald-400',
   customers: 'text-pink-600 dark:text-pink-400',
+  customerGroups: 'text-rose-600 dark:text-rose-400',
   rfqs: 'text-blue-600 dark:text-blue-400',
   contracts: 'text-red-600 dark:text-red-400',
   purchaseOrders: 'text-teal-600 dark:text-teal-400',

@@ -143,3 +143,47 @@ describe('8. the plan example', () => {
     expect(run({ lists, rules, lines: [{ ...rice, quantity: 20 }] })).toMatchObject({ baseRate: 80, rate: 72, appliedRuleIds: ['product-10'] });
   });
 });
+
+describe('B2.2 customer groups', () => {
+  // The customer is in "Retail chains", under "Wholesale", under "All customers".
+  const chain = ['retail-chains', 'wholesale', 'all'];
+  const item = (rate: number) => [{ productId: 'rice', uom: null, rate, validFrom: null, validUpto: null }];
+
+  it("takes the customer's list, then their group's (nearest first), then the shop's, then the default", () => {
+    const lists = [
+      list({ id: 'default', isDefault: true, items: item(95) }),
+      list({ id: 'shop-list', shopId: 'shop', items: item(92) }),
+      list({ id: 'all', customerGroupId: 'all', items: item(91) }),
+      list({ id: 'wholesale', customerGroupId: 'wholesale', items: item(85) }),
+      list({ id: 'cust-list', customerId: 'cust', items: item(80) }),
+    ];
+    expect(run({ lists, customerGroupIds: chain }).baseSource).toEqual({ type: 'PRICE_LIST', priceListId: 'cust-list' });
+    expect(run({ lists, customerGroupIds: chain, customerId: 'other' }).baseSource).toEqual({ type: 'PRICE_LIST', priceListId: 'wholesale' });
+    expect(run({ lists: lists.filter((l) => l.id !== 'wholesale'), customerGroupIds: chain, customerId: 'other' }).baseRate).toBe(91);
+    // Without a group, a group's list never applies.
+    expect(run({ lists, customerId: 'other' }).baseSource).toEqual({ type: 'PRICE_LIST', priceListId: 'shop-list' });
+  });
+
+  it('applies a group rule to customers in the groups under it; customer beats group beats all, the nearer group first', () => {
+    expect(run({ rules: [rule({ id: 'g', customerGroupId: 'wholesale', discountPercent: 10 })], customerGroupIds: chain }).rate).toBe(90);
+    expect(run({ rules: [rule({ id: 'g', customerGroupId: 'wholesale', discountPercent: 10 })], customerGroupIds: ['retail'] }).rate).toBe(100);
+    const rules = [
+      rule({ id: 'any', discountPercent: 1 }),
+      rule({ id: 'far', customerGroupId: 'all', discountPercent: 2 }),
+      rule({ id: 'near', customerGroupId: 'retail-chains', discountPercent: 3 }),
+    ];
+    expect(run({ rules, customerGroupIds: chain }).appliedRuleIds).toEqual(['near']);
+    expect(run({ rules: [...rules, rule({ id: 'mine', customerId: 'cust', discountPercent: 4 })], customerGroupIds: chain }).appliedRuleIds).toEqual(['mine']);
+  });
+
+  it('the plan example, with the wholesale group: the 10% product rule for 20+ beats the 5% group rule', () => {
+    const lists = [list({ id: 'wholesale', customerGroupId: 'wholesale', items: item(80) })];
+    const rules = [
+      rule({ id: 'group-5', priority: 10, customerGroupId: 'wholesale', discountPercent: 5 }),
+      rule({ id: 'product-10', priority: 20, scope: 'PRODUCT', productId: 'rice', minQty: 20, discountPercent: 10 }),
+    ];
+    expect(run({ lists, rules, customerGroupIds: chain, customerId: 'other', lines: [{ ...rice, quantity: 20 }] })).toMatchObject({ baseRate: 80, rate: 72, appliedRuleIds: ['product-10'] });
+    // Below the slab, the group's 5% applies on the wholesale price.
+    expect(run({ lists, rules, customerGroupIds: chain, customerId: 'other', lines: [{ ...rice, quantity: 5 }] })).toMatchObject({ rate: 76, appliedRuleIds: ['group-5'] });
+  });
+});

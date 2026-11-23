@@ -219,6 +219,11 @@ export class CreateInvoiceDto {
   @IsString()
   remarks?: string;
 
+  @ApiPropertyOptional({ description: "B2.2: the sales person credited (not a team); the customer's when left out" })
+  @IsOptional()
+  @IsUUID()
+  salesPersonId?: string | null;
+
   @ApiPropertyOptional({
     description: 'Client-supplied idempotency key (same contract as PO/SO/GR create)',
   })

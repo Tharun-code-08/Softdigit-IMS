@@ -55,6 +55,7 @@ export const MODULE_KEYS = [
   'pricing',
   'suppliers',
   'customers',
+  'crm-groups',
   'rfqs',
   'contracts',
   'purchase-orders',
@@ -274,6 +275,19 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     sidebarIcon: 'customers',
     requiredPermission: 'shop:read',
     supportsCustomFields: true,
+  }),
+  // B2.2: customer groups, territories and sales persons. Off until a company groups its customers;
+  // its screens join the sidebar with them (B2.2b).
+  'crm-groups': defineModule('crm-groups', {
+    label: 'Customer groups',
+    description: 'Customer groups, territories and sales persons',
+    sidebarSection: 'master-data',
+    sidebarPath: '/crm',
+    sidebarIcon: 'customerGroups',
+    inSidebar: false,
+    defaultEnabled: false,
+    requiredPermission: 'shop:read',
+    dependsOn: ['customers'],
   }),
   rfqs: defineModule('rfqs', {
     label: 'Quote Requests',
