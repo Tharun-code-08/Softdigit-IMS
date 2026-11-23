@@ -15,6 +15,7 @@ import { PageHeader } from '@/components/shared/page-header';
 import { FreeOffers } from '@/components/pricing/SuggestedPrice';
 import { useSuggestedPrices } from '@/hooks/use-suggested-prices';
 import { freeOffers, suggestionRequest } from '@/lib/line-suggestions';
+import { computeOrderGstTotals, computeSalesLineGst, productGstRateToLinePercents } from '@/lib/sales-order-gst';
 
 /** `isFree`: units a pricing rule gives (B2.1c-2), sold at no charge. */
 type CartLine = { product: Product; quantity: number; discountAmount: number; isFree?: boolean };
@@ -41,7 +42,24 @@ export function PosPage() {
   const { active: pricingOn, suggestions } = useSuggestedPrices({ customerId: customerId === 'walk-in' ? undefined : customerId, shopId: user?.shopId ?? undefined }, request);
   const priceOf = (line: CartLine, index: number) => (line.isFree ? 0 : (suggestions.get(String(index))?.rate ?? line.product.sellingPrice));
   const offers = pricingOn ? freeOffers(drafts, suggestions) : [];
-  const total = cart.reduce((sum, line, index) => sum + priceOf(line, index) * line.quantity - line.discountAmount, 0);
+  // GST on top of the price, worked out as the server does (pos.service): the product's effective rate (its HSN
+  // code's, else its own) and cess. CGST + SGST or IGST come to the same total, so the counter split is used.
+  const lineTax = cart.map((line, index) => {
+    const gst = productGstRateToLinePercents(Number(line.product.effectiveGstRate ?? line.product.gstRate ?? 0), 'INTRA_STATE');
+    return computeSalesLineGst({
+      quantity: line.quantity,
+      unitPrice: priceOf(line, index),
+      discountAmount: line.discountAmount,
+      cgstPercent: gst.cgstPercent,
+      sgstPercent: gst.sgstPercent,
+      igstPercent: 0,
+      cessRate: Number(line.product.effectiveCessRate ?? 0),
+      cessPerUnit: Number(line.product.effectiveCessPerUnit ?? 0),
+      supplyType: 'INTRA_STATE',
+    });
+  });
+  const totals = computeOrderGstTotals(lineTax);
+  const total = totals.grandTotal;
 
   function add(product: Product) {
     setCart((items) => {
@@ -92,9 +110,9 @@ export function PosPage() {
     <PageHeader title="Point of sale" description="Scan or search products, take payment, and issue a GST invoice."><Button variant="outline" onClick={() => navigate('/invoices')}>View invoices</Button></PageHeader>
     <div className="grid gap-6 lg:grid-cols-[1fr_420px]">
       <Card><CardHeader><CardTitle>Products</CardTitle><Input aria-label="Search by product or barcode" placeholder="Search by product or barcode" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus /></CardHeader><CardContent><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{products.data?.items?.map((product) => <button key={product.id} type="button" className="rounded-lg border p-3 text-left transition hover:border-primary hover:bg-accent" onClick={() => add(product)}><p className="font-medium">{product.description}</p><p className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{product.productCode}</span> · GST {product.gstRate ?? 0}%</p><p className="mt-2 font-semibold tabular-nums">{money(product.sellingPrice)}</p></button>)}</div>{products.isLoading && <p className="py-8 text-center text-sm text-muted-foreground">Loading products…</p>}{!products.isLoading && !products.data?.items?.length && <p className="py-8 text-center text-sm text-muted-foreground">No products found.</p>}</CardContent></Card>
-      <Card><CardHeader><CardTitle>Cart</CardTitle></CardHeader><CardContent className="space-y-4">{cart.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">Your cart is empty.</p> : <div className="space-y-3">{cart.map((line, index) => <div key={`${line.product.id}${line.isFree ? ':free' : ''}`} className="flex items-center justify-between gap-3 border-b pb-3"><div className="min-w-0 flex-1"><p className="truncate font-medium">{line.product.description}</p><p className="text-xs text-muted-foreground">{line.isFree ? <span className="font-medium text-emerald-700 dark:text-emerald-400">Free</span> : <>{money(priceOf(line, index))} ×{suggestions.get(String(index))?.appliedRuleIds.length ? <span className="ml-1 text-emerald-700 dark:text-emerald-400">offer</span> : null}</>}</p></div><Input aria-label={`Quantity for ${line.product.description}${line.isFree ? ' (free)' : ''}`} className="w-20 shrink-0 text-right tabular-nums" type="number" min="1" inputMode="numeric" value={line.quantity} onChange={(event) => update(line, Number(event.target.value))} /><p className="w-24 shrink-0 whitespace-nowrap text-right font-medium tabular-nums">{money(priceOf(line, index) * line.quantity - line.discountAmount)}</p></div>)}</div>}
+      <Card><CardHeader><CardTitle>Cart</CardTitle></CardHeader><CardContent className="space-y-4">{cart.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">Your cart is empty.</p> : <div className="space-y-3">{cart.map((line, index) => <div key={`${line.product.id}${line.isFree ? ':free' : ''}`} className="flex items-center justify-between gap-3 border-b pb-3"><div className="min-w-0 flex-1"><p className="truncate font-medium">{line.product.description}</p><p className="text-xs text-muted-foreground">{line.isFree ? <span className="font-medium text-emerald-700 dark:text-emerald-400">Free</span> : <>{money(priceOf(line, index))} ×{suggestions.get(String(index))?.appliedRuleIds.length ? <span className="ml-1 text-emerald-700 dark:text-emerald-400">offer</span> : null}</>}</p></div><Input aria-label={`Quantity for ${line.product.description}${line.isFree ? ' (free)' : ''}`} className="w-20 shrink-0 text-right tabular-nums" type="number" min="1" inputMode="numeric" value={line.quantity} onChange={(event) => update(line, Number(event.target.value))} /><p className="w-24 shrink-0 whitespace-nowrap text-right font-medium tabular-nums">{money(lineTax[index].taxable)}</p></div>)}</div>}
         <FreeOffers offers={offers} products={cart.map((line) => line.product)} onAdd={(offer) => addFree(offer.productId, offer.quantity)} />
-        <div className="border-t pt-4"><div className="flex justify-between text-lg font-semibold"><span>Total</span><span className="tabular-nums">{money(total)}</span></div></div>
+        <div className="space-y-1 border-t pt-4" data-testid="pos-totals"><div className="flex justify-between text-sm text-muted-foreground"><span>Before tax</span><span className="tabular-nums">{money(totals.subtotalBeforeTax)}</span></div><div className="flex justify-between text-sm text-muted-foreground"><span>GST{totals.totalCess ? ' and cess' : ''}</span><span className="tabular-nums">{money(totals.totalTax)}</span></div><div className="flex justify-between text-lg font-semibold"><span>Total</span><span className="tabular-nums">{money(total)}</span></div></div>
         <div className="space-y-2"><Label htmlFor="pos-customer">Customer</Label><Select value={customerId} onValueChange={setCustomerId}><SelectTrigger id="pos-customer"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="walk-in">Walk-in customer</SelectItem>{customers.data.map((customer) => <SelectItem key={customer.id} value={customer.id}>{customer.customerName}</SelectItem>)}</SelectContent></Select></div>
         <div className="space-y-2"><Label htmlFor="pos-payment-method">Payment method</Label><Select value={paymentMethod} onValueChange={setPaymentMethod}><SelectTrigger id="pos-payment-method"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="CASH">Cash</SelectItem><SelectItem value="UPI">UPI</SelectItem><SelectItem value="CARD">Card</SelectItem><SelectItem value="BANK_TRANSFER">Bank transfer</SelectItem><SelectItem value="OTHER">Other</SelectItem></SelectContent></Select></div>
         <div className="space-y-2"><Label htmlFor="pos-tendered">Amount received</Label><Input id="pos-tendered" type="number" inputMode="decimal" min="0" step="0.01" value={tendered} placeholder={total.toFixed(2)} onChange={(event) => setTendered(event.target.value)} /></div>

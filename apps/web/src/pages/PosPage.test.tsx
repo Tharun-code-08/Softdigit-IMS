@@ -1,0 +1,59 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { PosPage } from './PosPage';
+
+// The till charges what the server will: the price plus GST and cess (pos.service), or the sale is refused.
+
+const post = vi.fn();
+const products = [
+  { id: 'p-shirt', productCode: 'SHIRT', description: 'Cotton shirt', sellingPrice: 100, gstRate: 18, effectiveGstRate: 18, effectiveCessRate: 0, effectiveCessPerUnit: 0 },
+  { id: 'p-cola', productCode: 'COLA', description: 'Cola 1 L', sellingPrice: 50, gstRate: 28, effectiveGstRate: 28, effectiveCessRate: 12, effectiveCessPerUnit: 0 },
+  { id: 'p-rice', productCode: 'RICE', description: 'Loose rice', sellingPrice: 60, gstRate: 0, effectiveGstRate: 0 },
+];
+
+vi.mock('@/api/client', () => ({ api: { post: (...args: unknown[]) => post(...args) } }));
+vi.mock('@/hooks/use-products', () => ({ useProducts: () => ({ data: { items: products }, isLoading: false }) }));
+vi.mock('@/hooks/use-customers', () => ({ useCustomers: () => ({ data: [] }) }));
+vi.mock('@/hooks/use-suggested-prices', () => ({ useSuggestedPrices: () => ({ active: false, suggestions: new Map(), canOverride: true }) }));
+vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1', shopId: 's-1' } }) }));
+vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
+vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+const renderPage = () =>
+  render(
+    <MemoryRouter>
+      <PosPage />
+    </MemoryRouter>,
+  );
+const totals = () => screen.getByTestId('pos-totals');
+
+describe('PosPage totals', () => {
+  beforeEach(() => {
+    post.mockReset();
+    post.mockResolvedValue({ data: { data: { invoice: { id: 'inv-1', invoiceNumber: 'INV-1' } } } });
+  });
+
+  it('adds GST to the total, and takes exactly that as payment', async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /Cotton shirt/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Cotton shirt/ }));
+    expect(within(totals()).getByText('Before tax').nextSibling).toHaveTextContent('200');
+    expect(within(totals()).getByText('GST').nextSibling).toHaveTextContent('36');
+    expect(within(totals()).getByText('Total').nextSibling).toHaveTextContent('236');
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0][1]).toMatchObject({ payments: [{ method: 'CASH', amount: 236 }], lines: [{ productId: 'p-shirt', quantity: 2 }] });
+  });
+
+  it("includes the cess of a product's HSN rate, and charges no GST on an exempt product", () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /Cola 1 L/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Loose rice/ }));
+    // Cola: 50 + 28% GST (14) + 12% cess (6) = 70; rice: 60, no GST.
+    expect(within(totals()).getByText('GST and cess').nextSibling).toHaveTextContent('20');
+    expect(within(totals()).getByText('Total').nextSibling).toHaveTextContent('130');
+  });
+});
