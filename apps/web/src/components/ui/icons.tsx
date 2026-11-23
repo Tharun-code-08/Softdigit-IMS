@@ -50,6 +50,7 @@ const paths: Record<string, string> = {
   star: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z',
   square: 'M4 4h16v16H4z',
   checkSquare: 'M4 4h16v16H4z M8 12l3 3 5-6',
+  tag: 'M3 3h8l10 10-8 8L3 11z M7.5 6.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2',
 };
 function makeIcon(name: string, glyph = 'file', rotation = 0) {
   const Icon = forwardRef<SVGSVGElement, IconProps>(({ size = 20, strokeWidth = 1.7, absoluteStrokeWidth: _absolute, ...props }, ref) => (
@@ -62,6 +63,7 @@ function makeIcon(name: string, glyph = 'file', rotation = 0) {
 }
 export const LayoutDashboard=makeIcon('Dashboard','grid'), Shapes=makeIcon('Shapes','grid'), Square=makeIcon('Square','square'), QrCode=makeIcon('QrCode','grid');
 export const Lightbulb=makeIcon('Idea','idea');
+export const Tags=makeIcon('Price tags','tag');
 export const Package=makeIcon('Package','box'), Boxes=makeIcon('Boxes','box'), PackageOpen=makeIcon('Open package','box'), PackageCheck=makeIcon('Checked package','box'), PackagePlus=makeIcon('Add package','box'), PackageSearch=makeIcon('Find package','box'), Warehouse=makeIcon('Warehouse','building');
 export const BarChart3=makeIcon('Analytics','chart'), Activity=makeIcon('Activity','chart'), TrendingUp=makeIcon('Trend up','chart'), TrendingDown=makeIcon('Trend down','chart');
 export const Users=makeIcon('Users','people'), User=makeIcon('User','people'), UserCircle=makeIcon('UserCircle','people'), UserCog=makeIcon('UserCog','people'), Handshake=makeIcon('Partners','people');

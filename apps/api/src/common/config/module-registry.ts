@@ -52,6 +52,7 @@ export const MODULE_KEYS = [
   'plants',
   'storage-locations',
   'products',
+  'pricing',
   'suppliers',
   'customers',
   'rfqs',
@@ -242,6 +243,19 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     customizableFields: ['hsnCode', 'materialGroup', 'drawingReference', 'brand'],
     lockedMandatoryFields: ['productCode', 'description', 'uom', 'category'],
     supportsCustomFields: true,
+  }),
+  // B2.1: price lists and pricing rules. Off until a tenant prices by list or rule; its
+  // screens join the sidebar with them (B2.1b).
+  pricing: defineModule('pricing', {
+    label: 'Pricing',
+    description: 'Price lists, item prices and pricing rules',
+    sidebarSection: 'master-data',
+    sidebarPath: '/pricing',
+    sidebarIcon: 'pricing',
+    inSidebar: false,
+    defaultEnabled: false,
+    requiredPermission: 'product:read',
+    dependsOn: ['products'],
   }),
   suppliers: defineModule('suppliers', {
     alsoInApps: ['accounting'],
