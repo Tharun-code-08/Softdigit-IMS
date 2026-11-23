@@ -15,9 +15,10 @@ export function price(value: Dec): string {
 const qty = (v: number) => (Number.isInteger(v) ? String(v) : String(Number(v.toFixed(3))));
 
 /** Who a list prices for: the company default, a shop or one customer. */
-export function listScope(list: Pick<PriceList, 'isDefault' | 'shop' | 'customer' | 'shopId' | 'customerId'>): string {
+export function listScope(list: Pick<PriceList, 'isDefault' | 'shop' | 'customer' | 'shopId' | 'customerId' | 'customerGroupId' | 'customerGroup'>): string {
   if (list.isDefault) return 'Company default';
   if (list.customerId) return `Customer: ${list.customer?.customerName ?? 'one customer'}`;
+  if (list.customerGroupId) return `Customer group: ${list.customerGroup?.name ?? 'one group'}`;
   if (list.shopId) return `Shop: ${list.shop?.shopName ?? 'one shop'}`;
   return 'Not used yet';
 }
@@ -37,8 +38,9 @@ export function ruleTarget(rule: Pick<PricingRule, 'scope' | 'product' | 'catego
 }
 
 /** Who it is for: a customer, a shop, both or everyone. */
-export function ruleParty(rule: Pick<PricingRule, 'customer' | 'shop' | 'customerId' | 'shopId'>): string {
-  const parts = [rule.customerId ? (rule.customer?.customerName ?? 'one customer') : null, rule.shopId ? `at ${rule.shop?.shopName ?? 'one shop'}` : null].filter(Boolean);
+export function ruleParty(rule: Pick<PricingRule, 'customer' | 'shop' | 'customerId' | 'shopId' | 'customerGroupId' | 'customerGroup'>): string {
+  const who = rule.customerId ? (rule.customer?.customerName ?? 'one customer') : rule.customerGroupId ? `Group: ${rule.customerGroup?.name ?? 'one group'}` : null;
+  const parts = [who, rule.shopId ? `at ${rule.shop?.shopName ?? 'one shop'}` : null].filter(Boolean);
   return parts.length ? parts.join(' ') : 'Every customer and shop';
 }
 
@@ -77,6 +79,7 @@ export type RuleDraft = {
   category: string;
   brand: string;
   customerId: string;
+  customerGroupId: string;
   shopId: string;
   minQty: string;
   maxQty: string;
@@ -99,6 +102,7 @@ export const emptyRuleDraft = (): RuleDraft => ({
   category: '',
   brand: '',
   customerId: '',
+  customerGroupId: '',
   shopId: '',
   minQty: '',
   maxQty: '',
@@ -125,6 +129,7 @@ export function ruleDraftFrom(rule: PricingRule): RuleDraft {
     category: rule.category ?? '',
     brand: rule.brand ?? '',
     customerId: rule.customerId ?? '',
+    customerGroupId: rule.customerGroupId ?? '',
     shopId: rule.shopId ?? '',
     minQty: text(rule.minQty),
     maxQty: text(rule.maxQty),
@@ -153,6 +158,7 @@ export function ruleProblem(d: RuleDraft): string | null {
   if (d.scope === 'PRODUCT' && !d.productId) return 'Choose the product.';
   if (d.scope === 'CATEGORY' && !d.category.trim()) return 'Choose the category.';
   if (d.scope === 'BRAND' && !d.brand.trim()) return 'Give the brand.';
+  if (d.customerId && d.customerGroupId) return 'A rule is for a customer or a customer group, not both.';
   const [minQty, maxQty, minAmount, maxAmount, value] = numbers;
   if (minQty !== null && maxQty !== null && minQty > maxQty) return 'The smallest quantity is above the largest.';
   if (minAmount !== null && maxAmount !== null && minAmount > maxAmount) return 'The smallest amount is above the largest.';
@@ -171,6 +177,7 @@ export function ruleInput(d: RuleDraft): PricingRuleInput {
     category: d.scope === 'CATEGORY' ? d.category.trim() : null,
     brand: d.scope === 'BRAND' ? d.brand.trim() : null,
     customerId: d.customerId || null,
+    customerGroupId: d.customerGroupId || null,
     shopId: d.shopId || null,
     minQty: num(d.minQty),
     maxQty: num(d.maxQty),

@@ -21,15 +21,18 @@ import { cn } from '@/lib/cn';
 import { listScope, price, validity } from '@/lib/pricing-format';
 import { caption, fail, section, selectClass, td, th } from './pricing-ui';
 
-type Scope = 'DEFAULT' | 'SHOP' | 'CUSTOMER' | 'NONE';
-type ListDraft = { name: string; kind: PriceListKind; scope: Scope; shopId: string; customerId: string; isActive: boolean };
-const emptyList = (): ListDraft => ({ name: '', kind: 'SELLING', scope: 'DEFAULT', shopId: '', customerId: '', isActive: true });
+type Scope = 'DEFAULT' | 'SHOP' | 'CUSTOMER' | 'GROUP' | 'NONE';
+type ListDraft = { name: string; kind: PriceListKind; scope: Scope; shopId: string; customerId: string; customerGroupId: string; isActive: boolean };
+const emptyList = (): ListDraft => ({ name: '', kind: 'SELLING', scope: 'DEFAULT', shopId: '', customerId: '', customerGroupId: '', isActive: true });
+/** B2.2: customer groups a list or rule can be for (folders included: they reach the groups inside). */
+export type GroupOption = { id: string; name: string };
 const listDraftFrom = (l: PriceList): ListDraft => ({
   name: l.name,
   kind: l.kind,
-  scope: l.isDefault ? 'DEFAULT' : l.customerId ? 'CUSTOMER' : l.shopId ? 'SHOP' : 'NONE',
+  scope: l.isDefault ? 'DEFAULT' : l.customerId ? 'CUSTOMER' : l.customerGroupId ? 'GROUP' : l.shopId ? 'SHOP' : 'NONE',
   shopId: l.shopId ?? '',
   customerId: l.customerId ?? '',
+  customerGroupId: l.customerGroupId ?? '',
   isActive: l.isActive,
 });
 
@@ -37,7 +40,21 @@ const listDraftFrom = (l: PriceList): ListDraft => ({
  * Price lists (B2.1): a document takes its base rate from the customer's list, then the shop's,
  * then the company default, and falls back to the product's own price.
  */
-export function PriceListsSection({ lists, canEdit, shops, customers, products }: { lists: PriceList[]; canEdit: boolean; shops: Shop[]; customers: Customer[]; products: Product[] }) {
+export function PriceListsSection({
+  lists,
+  canEdit,
+  shops,
+  customers,
+  products,
+  groups = [],
+}: {
+  lists: PriceList[];
+  canEdit: boolean;
+  shops: Shop[];
+  customers: Customer[];
+  products: Product[];
+  groups?: GroupOption[];
+}) {
   const [editing, setEditing] = useState<PriceList | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const remove = useDeletePriceList();
@@ -63,7 +80,7 @@ export function PriceListsSection({ lists, canEdit, shops, customers, products }
           Price lists
         </h2>
         <p className="text-sm text-muted-foreground">
-          A sale takes its price from the customer’s own list, then the shop’s list, then the company default. A product with no price in any of them sells at its own
+          A sale takes its price from the customer’s own list, then their customer group’s, then the shop’s list, then the company default. A product with no price in any of them sells at its own
           selling price.
         </p>
         {lists.length ? (
@@ -113,12 +130,12 @@ export function PriceListsSection({ lists, canEdit, shops, customers, products }
         )}
       </section>
       {open ? <ItemPricesSection key={open.id} list={open} canEdit={canEdit} products={products} /> : null}
-      {canEdit ? <PriceListForm key={editing?.id ?? 'new'} list={editing} shops={shops} customers={customers} onDone={() => setEditing(null)} /> : null}
+      {canEdit ? <PriceListForm key={editing?.id ?? 'new'} list={editing} shops={shops} customers={customers} groups={groups} onDone={() => setEditing(null)} /> : null}
     </div>
   );
 }
 
-function PriceListForm({ list, shops, customers, onDone }: { list: PriceList | null; shops: Shop[]; customers: Customer[]; onDone: () => void }) {
+function PriceListForm({ list, shops, customers, groups, onDone }: { list: PriceList | null; shops: Shop[]; customers: Customer[]; groups: GroupOption[]; onDone: () => void }) {
   const create = useCreatePriceList();
   const update = useUpdatePriceList();
   const [draft, setDraft] = useState<ListDraft>(() => (list ? listDraftFrom(list) : emptyList()));
@@ -129,7 +146,9 @@ function PriceListForm({ list, shops, customers, onDone }: { list: PriceList | n
       ? 'Choose the shop.'
       : draft.scope === 'CUSTOMER' && !draft.customerId
         ? 'Choose the customer.'
-        : null;
+        : draft.scope === 'GROUP' && !draft.customerGroupId
+          ? 'Choose the customer group.'
+          : null;
   const onSave = () => {
     const input = {
       name: draft.name.trim(),
@@ -137,6 +156,7 @@ function PriceListForm({ list, shops, customers, onDone }: { list: PriceList | n
       isDefault: draft.scope === 'DEFAULT',
       shopId: draft.scope === 'SHOP' ? draft.shopId : null,
       customerId: draft.scope === 'CUSTOMER' ? draft.customerId : null,
+      customerGroupId: draft.scope === 'GROUP' ? draft.customerGroupId : null,
       isActive: draft.isActive,
     };
     const done = {
@@ -166,6 +186,7 @@ function PriceListForm({ list, shops, customers, onDone }: { list: PriceList | n
             <option value="DEFAULT">The company default</option>
             <option value="SHOP">One shop</option>
             <option value="CUSTOMER">One customer</option>
+            {groups.length || draft.scope === 'GROUP' ? <option value="GROUP">One customer group</option> : null}
             <option value="NONE">Not used yet</option>
           </select>
         </label>
@@ -177,6 +198,18 @@ function PriceListForm({ list, shops, customers, onDone }: { list: PriceList | n
               {shops.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.shopName}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : draft.scope === 'GROUP' ? (
+          <label className="space-y-1 text-sm">
+            <span className={caption}>Customer group (and the groups inside it)</span>
+            <select aria-label="Price list customer group" className={selectClass} value={draft.customerGroupId} onChange={(e) => set('customerGroupId', e.target.value)}>
+              <option value="">Choose a group…</option>
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
                 </option>
               ))}
             </select>

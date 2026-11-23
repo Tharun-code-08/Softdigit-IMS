@@ -75,6 +75,7 @@ export const APP_MANIFEST: AppManifest[] = [
         icon: 'customers',
         links: [
           { id: 'customers', label: 'Customers', hint: 'People and businesses you sell to', path: '/customers', module: 'customers', actions: [{ label: 'Add customer', path: '/customers/new' }] },
+          { id: 'crm', label: 'Customer groups', hint: 'Customer groups, territories and sales persons', path: '/crm', module: 'crm-groups', permission: 'shop:read', keywords: ['customer group', 'territory', 'sales person', 'salesman', 'commission', 'region'] },
           { id: 'suppliers', label: 'Suppliers', hint: 'People and businesses you buy from', path: '/suppliers', module: 'suppliers', permission: 'supplier:read', keywords: ['vendors'], actions: [{ label: 'Add supplier', path: '/suppliers/new' }] },
         ],
       },

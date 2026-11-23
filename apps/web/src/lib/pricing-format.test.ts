@@ -34,6 +34,7 @@ describe('pricing words', () => {
     expect(listScope({ isDefault: false, shopId: 's', customerId: null, shop: { id: 's', shopName: 'MG Road' } })).toBe('Shop: MG Road');
     expect(listScope({ isDefault: false, shopId: null, customerId: 'c', customer: { id: 'c', customerName: 'Ravi Traders' } })).toBe('Customer: Ravi Traders');
     expect(listScope({ isDefault: false, shopId: null, customerId: null })).toBe('Not used yet');
+    expect(listScope({ isDefault: false, shopId: null, customerId: null, customerGroupId: 'g', customerGroup: { id: 'g', name: 'Wholesale' } })).toBe('Customer group: Wholesale');
   });
 
   it('describes what a rule applies to, when, and what it gives', () => {
@@ -66,6 +67,7 @@ describe('rule draft', () => {
     expect(ruleProblem({ ...d, effect: 'FREE', value: '0' })).toBe('Give the free quantity.');
     expect(ruleProblem({ ...d, validFrom: '2026-12-01', validUpto: '2026-11-01' })).toBe('Valid from is after valid until.');
     expect(ruleProblem({ ...d, priority: '2.5' })).toBe('Priority is a whole number from -1000 to 1000.');
+    expect(ruleProblem({ ...d, customerId: 'c', customerGroupId: 'g' })).toBe('A rule is for a customer or a customer group, not both.');
     expect(ruleProblem(d)).toBeNull();
   });
 

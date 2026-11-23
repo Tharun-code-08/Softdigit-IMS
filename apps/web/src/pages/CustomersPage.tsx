@@ -24,6 +24,8 @@ import { CustomFieldCells, CustomFieldHeads, CustomFieldsSection, CustomFieldVal
 import { useCustomFieldFilters, useCustomFieldForm } from '@/hooks/use-custom-fields';
 import { Input } from '@/components/ui/input';
 import { GstStateInput } from '@/components/shared/GstStateInput';
+import { CustomerGroupingFields } from '@/components/crm/CustomerGroupingFields';
+import { useModuleUsable } from '@/hooks/use-module-config';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -79,6 +81,10 @@ type CustomerForm = {
   city: string;
   state: string;
   postalCode: string;
+  /** B2.2: '' leaves the group and territory to the company default on create, and clears them on edit. */
+  customerGroupId: string;
+  territoryId: string;
+  salesPersonId: string;
 };
 
 const emptyForm = (): CustomerForm => ({
@@ -92,6 +98,9 @@ const emptyForm = (): CustomerForm => ({
   city: '',
   state: '',
   postalCode: '',
+  customerGroupId: '',
+  territoryId: '',
+  salesPersonId: '',
 });
 
 function stripOptional(value: string): string | undefined {
@@ -175,6 +184,8 @@ type CustomerFormFieldsProps = {
   resolvedShopId: string;
   functionalCookiesEnabled: boolean;
   fieldErrors?: Record<string, string>;
+  /** A new customer (blank group and territory take the company default). */
+  creating?: boolean;
 };
 
 function CustomerFormFields({
@@ -186,6 +197,7 @@ function CustomerFormFields({
   resolvedShopId,
   functionalCookiesEnabled,
   fieldErrors = {},
+  creating = false,
 }: CustomerFormFieldsProps) {
   const postalLookup = usePostalCodeLookup(form.postalCode);
 
@@ -329,6 +341,7 @@ function CustomerFormFields({
           <GstStateInput id="customer-state" value={form.state} taxId={form.taxId} onChange={(state) => setForm((p) => ({ ...p, state }))} />
         </div>
       </div>
+      <CustomerGroupingFields value={form} creating={creating} onChange={(patch) => setForm((p) => ({ ...p, ...patch }))} />
     </div>
   );
 }
@@ -345,6 +358,10 @@ function buildCustomerPayload(form: CustomerForm, resolvedShopId: string) {
     city: stripOptional(form.city),
     state: stripOptional(form.state),
     postalCode: stripOptional(form.postalCode),
+    // B2.2: left out, the group and territory take the company default.
+    ...(form.customerGroupId ? { customerGroupId: form.customerGroupId } : {}),
+    ...(form.territoryId ? { territoryId: form.territoryId } : {}),
+    ...(form.salesPersonId ? { salesPersonId: form.salesPersonId } : {}),
     isActive: true,
   };
 }
@@ -448,6 +465,7 @@ function CustomersCreateView() {
             resolvedShopId={resolvedShopId}
             functionalCookiesEnabled={functionalCookiesEnabled}
             fieldErrors={fieldErrors}
+            creating
           />
           <CustomFieldsSection form={customFieldForm} />
           <Button
@@ -464,6 +482,7 @@ function CustomersCreateView() {
 }
 
 function CustomersListView() {
+  const crmUsable = useModuleUsable()('crm-groups');
   const navigate = useNavigate();
   const [recordParams, setRecordParams] = useSearchParams();
   const user = useAuthStore((s) => s.user);
@@ -530,6 +549,9 @@ function CustomersListView() {
       city: c.city ?? '',
       state: c.state ?? '',
       postalCode: c.postalCode ?? '',
+      customerGroupId: c.customerGroupId ?? '',
+      territoryId: c.territoryId ?? '',
+      salesPersonId: c.salesPersonId ?? '',
     });
     setSheetOpen(true);
   }
@@ -551,6 +573,8 @@ function CustomersListView() {
       city: clearable(form.city),
       state: clearable(form.state),
       postalCode: clearable(form.postalCode),
+      // B2.2: sent only while customer groups are on (the fields show then); blank clears.
+      ...(crmUsable ? { customerGroupId: form.customerGroupId || null, territoryId: form.territoryId || null, salesPersonId: form.salesPersonId || null } : {}),
       ...customFieldForm.payload(),
     };
     if (!customFieldForm.validate()) return;

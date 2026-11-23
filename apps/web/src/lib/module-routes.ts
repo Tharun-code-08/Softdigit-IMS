@@ -12,6 +12,7 @@ const MODULE_BY_SEGMENT: Record<string, string> = {
   pricing: 'pricing',
   suppliers: 'suppliers',
   customers: 'customers',
+  crm: 'crm-groups',
   rfqs: 'rfqs',
   contracts: 'contracts',
   'purchase-orders': 'purchase-orders',

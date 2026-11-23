@@ -8,6 +8,7 @@ import type { Product } from '@/hooks/use-products';
 import type { Shop } from '@/hooks/use-shops';
 import { cn } from '@/lib/cn';
 import { emptyRuleDraft, ruleDraftFrom, ruleEffect, ruleInput, ruleParty, ruleProblem, ruleSlab, ruleTarget, validity, type RuleDraft, type RuleEffectKind } from '@/lib/pricing-format';
+import type { GroupOption } from './PriceListsSection';
 import { caption, fail, section, selectClass, td, th } from './pricing-ui';
 
 /**
@@ -15,7 +16,21 @@ import { caption, fail, section, selectClass, td, th } from './pricing-ui';
  * priority runs first; at equal priority the more specific rule does. Rules add up only when each
  * is marked "adds to others".
  */
-export function PricingRulesSection({ rules, canEdit, shops, customers, products }: { rules: PricingRule[]; canEdit: boolean; shops: Shop[]; customers: Customer[]; products: Product[] }) {
+export function PricingRulesSection({
+  rules,
+  canEdit,
+  shops,
+  customers,
+  products,
+  groups = [],
+}: {
+  rules: PricingRule[];
+  canEdit: boolean;
+  shops: Shop[];
+  customers: Customer[];
+  products: Product[];
+  groups?: GroupOption[];
+}) {
   const [editing, setEditing] = useState<PricingRule | null>(null);
   const update = useUpdatePricingRule();
   const remove = useDeletePricingRule();
@@ -31,7 +46,8 @@ export function PricingRulesSection({ rules, canEdit, shops, customers, products
         </h2>
         <p className="text-sm text-muted-foreground">
           Rules apply on top of the list price. The rule with the highest priority applies first; at equal priority a product rule beats a category rule, which beats a
-          brand rule, which beats a rule for all products. A second rule applies only when both are marked “adds to others”.
+          brand rule, which beats a rule for all products, and a customer’s rule beats their group’s. A second rule applies only when both are marked “adds to
+          others”.
         </p>
         {rules.length ? (
           <div className="overflow-x-auto">
@@ -98,7 +114,7 @@ export function PricingRulesSection({ rules, canEdit, shops, customers, products
           <p className="text-sm text-muted-foreground">No pricing rules yet.</p>
         )}
       </section>
-      {canEdit ? <RuleForm key={editing?.id ?? 'new'} rule={editing} shops={shops} customers={customers} products={products} onDone={() => setEditing(null)} /> : null}
+      {canEdit ? <RuleForm key={editing?.id ?? 'new'} rule={editing} shops={shops} customers={customers} products={products} groups={groups} onDone={() => setEditing(null)} /> : null}
     </div>
   );
 }
@@ -115,7 +131,21 @@ const EFFECTS: { value: RuleEffectKind; label: string; caption: string }[] = [
   { value: 'FREE', label: 'Free quantity', caption: 'Free units' },
 ];
 
-function RuleForm({ rule, shops, customers, products, onDone }: { rule: PricingRule | null; shops: Shop[]; customers: Customer[]; products: Product[]; onDone: () => void }) {
+function RuleForm({
+  rule,
+  shops,
+  customers,
+  products,
+  groups,
+  onDone,
+}: {
+  rule: PricingRule | null;
+  shops: Shop[];
+  customers: Customer[];
+  products: Product[];
+  groups: GroupOption[];
+  onDone: () => void;
+}) {
   const create = useCreatePricingRule();
   const update = useUpdatePricingRule();
   const [draft, setDraft] = useState<RuleDraft>(() => (rule ? ruleDraftFrom(rule) : emptyRuleDraft()));
@@ -204,6 +234,19 @@ function RuleForm({ rule, shops, customers, products, onDone }: { rule: PricingR
             ))}
           </select>
         </label>
+        {groups.length || draft.customerGroupId ? (
+          <label className="space-y-1 text-sm">
+            <span className={caption}>Customer group (optional)</span>
+            <select aria-label="Rule customer group" className={selectClass} value={draft.customerGroupId} onChange={(e) => set('customerGroupId', e.target.value)}>
+              <option value="">Every group</option>
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <label className="space-y-1 text-sm">
           <span className={caption}>Shop (optional)</span>
           <select aria-label="Rule shop" className={selectClass} value={draft.shopId} onChange={(e) => set('shopId', e.target.value)}>
