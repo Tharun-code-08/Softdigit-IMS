@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, ForbiddenException, NotFoundException 
 import { MembershipStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
-import { companyShopsWhere } from '../../common/utils/shop-scope';
+import { accessibleShopIds, companyShopsWhere, isShopScopedRole } from '../../common/utils/shop-scope';
 import { repairOrphanShopsForUser } from '../../common/utils/shop-access';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { CreateShopDto } from './dto/create-shop.dto';
@@ -33,6 +33,10 @@ export class ShopsService {
   }
 
   private async assertPlantAccess(user: RequestUser, shopId: string) {
+    // B6.1a-3: other shops' details (address, contacts, tax id) are not for shop-scoped roles.
+    if (user.companyId && isShopScopedRole(user.role) && !accessibleShopIds(user).includes(shopId)) {
+      throw new ForbiddenException('Shop scope mismatch');
+    }
     const shop = await this.prisma.shop.findUnique({
       where: { id: shopId },
       select: { id: true, companyId: true, createdById: true },

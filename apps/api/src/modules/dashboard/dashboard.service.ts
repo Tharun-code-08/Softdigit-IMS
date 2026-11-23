@@ -11,6 +11,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, isShopScopedRole, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
 import { baseCurrencyFor } from '../../common/utils/base-currency';
 import { EFFECTIVE_CURRENT_STOCK_SQL } from '../stock/effective-current-stock';
+import { participantWhere } from '../approvals/services/approval.service';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** Longest sales/purchases period the dashboard aggregates in one request. */
@@ -438,7 +439,7 @@ export class DashboardService {
     ] = await Promise.all([
       this.fetchFinancialCard(shopIds),
       this.fetchInventoryCard(shopIds),
-      this.fetchAttentionCard(shopIds, user.companyId),
+      this.fetchAttentionCard(shopIds, user.companyId, isShopScopedRole(user.role) ? user.id : undefined),
     ]);
 
     return {
@@ -550,7 +551,7 @@ export class DashboardService {
     };
   }
 
-  private async fetchAttentionCard(shopIds: string[], companyId: string | null) {
+  private async fetchAttentionCard(shopIds: string[], companyId: string | null, participantId?: string) {
     const { today } = this.dashboardPeriods();
     const [overduePayments, stockData, pendingApprovals] = await Promise.all([
       this.prisma.invoiceHeader.count({
@@ -562,7 +563,7 @@ export class DashboardService {
       }),
       this.aggregateStockValueAndLowCount(shopIds),
       companyId
-        ? this.prisma.approvalRequest.count({ where: { companyId, status: ApprovalStatus.PENDING } })
+        ? this.prisma.approvalRequest.count({ where: { companyId, status: ApprovalStatus.PENDING, ...participantWhere(participantId) } })
         : Promise.resolve(0),
     ]);
 

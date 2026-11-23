@@ -28,6 +28,7 @@ import {
   ApprovalFilterDto,
 } from './dto';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { isShopScopedRole } from '../../common/utils/shop-scope';
 
 @ApiTags('Approvals')
 @RequiresModule('approvals')
@@ -87,7 +88,7 @@ export class ApprovalController {
   async getApprovalStats(
     @CurrentUser() user: RequestUser,
   ): Promise<{ pending: number; approved: number; rejected: number }> {
-    return this.approvalService.getApprovalStats(requireCompanyId(user));
+    return this.approvalService.getApprovalStats(requireCompanyId(user), participantOf(user));
   }
 
   @Get('/count/pending')
@@ -96,7 +97,7 @@ export class ApprovalController {
   async getPendingCount(
     @CurrentUser() user: RequestUser,
   ): Promise<{ count: number }> {
-    const count = await this.approvalService.getPendingApprovalsCount(requireCompanyId(user));
+    const count = await this.approvalService.getPendingApprovalsCount(requireCompanyId(user), participantOf(user));
     return { count };
   }
 
@@ -107,7 +108,7 @@ export class ApprovalController {
     @Param('approvalId') approvalId: string,
     @CurrentUser() user: RequestUser,
   ): Promise<ApprovalRequestResponseDto> {
-    return this.approvalService.getApproval(approvalId, requireCompanyId(user));
+    return this.approvalService.getApproval(approvalId, requireCompanyId(user), participantOf(user));
   }
 
   @Post(':approvalId/approve')
@@ -145,7 +146,7 @@ export class ApprovalController {
     @Param('approvalId') approvalId: string,
     @CurrentUser() user: RequestUser,
   ): Promise<ApprovalCommentResponseDto[]> {
-    return this.approvalService.getComments(approvalId, requireCompanyId(user));
+    return this.approvalService.getComments(approvalId, requireCompanyId(user), participantOf(user));
   }
 
   @Post(':approvalId/comments')
@@ -157,7 +158,7 @@ export class ApprovalController {
     @Body() dto: AddApprovalCommentDto,
     @CurrentUser() user: RequestUser,
   ): Promise<ApprovalCommentResponseDto> {
-    return this.approvalService.addComment(approvalId, user.id, requireCompanyId(user), dto.comment);
+    return this.approvalService.addComment(approvalId, user.id, requireCompanyId(user), dto.comment, participantOf(user));
   }
 
   // ========== ESCALATION ENDPOINTS ==========
@@ -171,6 +172,7 @@ export class ApprovalController {
     @Body() body: { escalatedTo: string },
     @CurrentUser() user: RequestUser,
   ): Promise<{ success: boolean }> {
+    await this.approvalService.getApproval(approvalId, requireCompanyId(user), participantOf(user));
     await this.approvalService.escalateApproval(
       approvalId,
       requireCompanyId(user),
@@ -192,4 +194,9 @@ export class ApprovalController {
     await this.approvalService.checkEscalation(approvalId, requireCompanyId(user), user.id, user.role);
     return { checked: true };
   }
+}
+
+/** B6.1a-3: a shop-scoped person is limited to the approvals they take part in. */
+function participantOf(user: RequestUser): string | undefined {
+  return isShopScopedRole(user.role) ? user.id : undefined;
 }

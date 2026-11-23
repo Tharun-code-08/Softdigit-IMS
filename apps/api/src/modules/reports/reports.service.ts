@@ -8,7 +8,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
-import { assertShopScope, requireCompanyId, isShopScopedRole, shopIdsForUser, shopListWhere } from '../../common/utils/shop-scope';
+import { accessibleShopIds, assertShopScope, requireCompanyId, isShopScopedRole, shopIdsForUser, shopListWhere } from '../../common/utils/shop-scope';
 import { SubscriptionService } from '../billing/subscription.service';
 import { StockService } from '../stock/stock.service';
 import { effectiveCurrentStockExpr } from '../stock/effective-current-stock';
@@ -70,9 +70,13 @@ export class ReportsService {
   private async resolveShopIds(user: RequestUser, shopId?: string): Promise<string[]> {
     requireCompanyId(user);
     if (isShopScopedRole(user.role)) {
-      if (!user.shopId) throw new ForbiddenException('Store assignment is required');
-      if (shopId) assertShopScope(user, shopId);
-      return [user.shopId];
+      // B6.1a-3: the shops it may act in (home and granted), not only the home shop.
+      if (accessibleShopIds(user).length === 0) throw new ForbiddenException('Store assignment is required');
+      if (shopId) {
+        assertShopScope(user, shopId);
+        return [shopId];
+      }
+      return accessibleShopIds(user);
     }
     if (shopId) {
       assertShopScope(user, shopId);

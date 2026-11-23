@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
-import { isShopScopedRole } from '../../common/utils/shop-scope';
+import { accessibleShopIds, isShopScopedRole } from '../../common/utils/shop-scope';
 import type { RequestUser } from '../../common/types/request-user';
 import { ReportsService } from './reports.service';
 import { GstSummaryService } from './gst-summary.service';
@@ -54,12 +54,13 @@ export class EnterpriseReportingService {
     }
     if (filters.shop_ids) {
       const selected = [...new Set(filters.shop_ids.split(',').map((id) => id.trim()).filter(Boolean))];
-      const allowed = isShopScopedRole(user.role) ? [user.shopId].filter(Boolean) : user.tenantShopIds;
+      const allowed = isShopScopedRole(user.role) ? accessibleShopIds(user) : user.tenantShopIds;
       if (!user.companyId || selected.length === 0 || selected.length > 100 || selected.some((id) => !allowed?.includes(id))) {
         throw new ForbiddenException('Selected stores are outside your authorized scope');
       }
       if (filters.shop_id && !selected.includes(filters.shop_id)) throw new ForbiddenException('Drill-down store is outside selection');
-      user = { ...user, tenantShopIds: selected };
+      // The selection narrows both sets: tenantShopIds for company-wide roles, accessibleShopIds for shop-scoped ones.
+      user = { ...user, tenantShopIds: selected, accessibleShopIds: selected };
     }
     const common = { shop_id: filters.shop_id, date_from: filters.date_from, date_to: filters.date_to };
     switch (type) {

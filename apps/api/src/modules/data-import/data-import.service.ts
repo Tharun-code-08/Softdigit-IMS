@@ -15,7 +15,7 @@ import { ModuleAccessService } from '../../common/config/module-access.service';
 import { StorageService } from '../../common/storage/storage.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
-import { isShopScopedRole, requireCompanyId } from '../../common/utils/shop-scope';
+import { accessibleShopIds, isShopScopedRole, requireCompanyId } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { type ColumnMapping, mappingFromSuggestions, mappingToProfile, suggestMapping, validateMapping } from './column-mapping';
@@ -126,7 +126,7 @@ export class DataImportService {
 
   /** Shops the user may import into: one for shop-scoped roles, the company's otherwise. */
   private allowedShopIds(user: RequestUser): string[] {
-    if (isShopScopedRole(user.role)) return user.shopId ? [user.shopId] : [];
+    if (isShopScopedRole(user.role)) return accessibleShopIds(user);
     return user.tenantShopIds ?? [];
   }
 

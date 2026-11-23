@@ -7,6 +7,7 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { PrismaService } from '../../prisma/prisma.service';
 import { OpeningBalanceLedgerService } from './opening-balance-ledger.service';
+import { isShopScopedRole, shopIdsForUser } from '../../common/utils/shop-scope';
 
 @ApiTags('opening-balances')
 @ApiBearerAuth()
@@ -23,6 +24,7 @@ export class OpeningBalancesController {
   @ApiQuery({ name: 'shopId', required: false })
   async summary(@CurrentUser() user: RequestUser, @Query('shopId') shopId?: string) {
     if (shopId) await verifyShopInTenant(this.prisma, user, shopId);
-    return this.ledger.summary(requireCompanyId(user), shopId);
+    // B6.1a-3: company:read is held by shop-scoped roles too; they see their own shops' balances only.
+    return this.ledger.summary(requireCompanyId(user), shopId, isShopScopedRole(user.role) ? shopIdsForUser(user) : undefined);
   }
 }
