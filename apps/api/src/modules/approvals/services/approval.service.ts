@@ -171,9 +171,10 @@ export class ApprovalService {
   /**
    * Get a single approval request
    */
-  async getApproval(approvalId: string, companyId: string): Promise<ApprovalRequestResponseDto> {
+  async getApproval(approvalId: string, companyId: string, participantId?: string): Promise<ApprovalRequestResponseDto> {
     const approval = await this.prisma.approvalRequest.findFirst({
-      where: { id: approvalId, companyId },
+      // B6.1a-3: participantId (a shop-scoped person) sees only approvals they requested or must decide.
+      where: { id: approvalId, companyId, ...participantWhere(participantId) },
       include: {
         comments: {
           include: { user: { select: USER_SUMMARY_SELECT } },
@@ -357,8 +358,9 @@ export class ApprovalService {
     userId: string,
     companyId: string,
     comment: string,
+    participantId?: string,
   ): Promise<ApprovalComment> {
-    await this.getApproval(approvalId, companyId);
+    await this.getApproval(approvalId, companyId, participantId);
 
     return this.prisma.approvalComment.create({
       data: {
@@ -372,8 +374,8 @@ export class ApprovalService {
   /**
    * Get comments for an approval
    */
-  async getComments(approvalId: string, companyId: string): Promise<ApprovalComment[]> {
-    await this.getApproval(approvalId, companyId);
+  async getComments(approvalId: string, companyId: string, participantId?: string): Promise<ApprovalComment[]> {
+    await this.getApproval(approvalId, companyId, participantId);
     return this.prisma.approvalComment.findMany({
       where: { approvalId },
       include: { user: { select: USER_SUMMARY_SELECT } },
@@ -520,11 +522,12 @@ export class ApprovalService {
     }
   }
 
-  async getPendingApprovalsCount(companyId: string): Promise<number> {
+  async getPendingApprovalsCount(companyId: string, participantId?: string): Promise<number> {
     return this.prisma.approvalRequest.count({
       where: {
         companyId,
         status: ApprovalStatus.PENDING,
+        ...participantWhere(participantId),
       },
     });
   }
@@ -534,16 +537,18 @@ export class ApprovalService {
    */
   async getApprovalStats(
     companyId: string,
+    participantId?: string,
   ): Promise<{ pending: number; approved: number; rejected: number }> {
+    const mine = participantWhere(participantId);
     const [pending, approved, rejected] = await Promise.all([
       this.prisma.approvalRequest.count({
-        where: { companyId, status: ApprovalStatus.PENDING },
+        where: { companyId, status: ApprovalStatus.PENDING, ...mine },
       }),
       this.prisma.approvalRequest.count({
-        where: { companyId, status: ApprovalStatus.APPROVED },
+        where: { companyId, status: ApprovalStatus.APPROVED, ...mine },
       }),
       this.prisma.approvalRequest.count({
-        where: { companyId, status: ApprovalStatus.REJECTED },
+        where: { companyId, status: ApprovalStatus.REJECTED, ...mine },
       }),
     ]);
 
@@ -573,4 +578,9 @@ export class ApprovalService {
 
     return typeMap[approvalType] || AlertType.PURCHASE_ORDER_APPROVED;
   }
+}
+
+/** B6.1a-3: the approvals a person takes part in (requested or assigned), or every one when undefined. */
+export function participantWhere(participantId?: string): { OR?: { requestedBy?: string; assignedTo?: string }[] } {
+  return participantId ? { OR: [{ requestedBy: participantId }, { assignedTo: participantId }] } : {};
 }

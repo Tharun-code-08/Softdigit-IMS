@@ -8,6 +8,7 @@ import { AgentTaskService } from '../../../tasks/agent-task.service';
 import { TaskExecutorService } from '../../../tasks/task-executor.service';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { businessToday } from '../business-date';
+import { accessibleShopIds } from '@/common/utils/shop-scope';
 
 const CREATE_SO = 'sales.create_so';
 
@@ -327,7 +328,7 @@ export class SalesWriteToolsService implements OnModuleInit {
 
   private resolveShopId(user: RequestUser, requested: unknown): string {
     const shopId =
-      (typeof requested === 'string' && requested.trim()) || user.shopId || user.tenantShopIds[0];
+      (typeof requested === 'string' && requested.trim()) || user.shopId || accessibleShopIds(user)[0];
     if (!shopId) throw new Error('No warehouse/shop is accessible for this account');
     return shopId;
   }

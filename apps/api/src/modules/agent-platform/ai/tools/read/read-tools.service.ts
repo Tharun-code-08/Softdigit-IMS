@@ -12,6 +12,7 @@ import { SalesOrdersService } from '@/modules/sales-orders/sales-orders.service'
 import { ShopsService } from '@/modules/shops/shops.service';
 import { SuppliersService } from '@/modules/suppliers/suppliers.service';
 import { ToolRegistry } from '../tool-registry';
+import { accessibleShopIds } from '@/common/utils/shop-scope';
 
 /** Pick only known keys, tolerating absent ones — keeps tool output compact. */
 function pick(source: unknown, keys: string[]): Record<string, unknown> {
@@ -39,7 +40,7 @@ const PRODUCT_KEYS = [
 ];
 
 function defaultShopId(user: RequestUser, requested?: unknown): string {
-  const shopId = (typeof requested === 'string' && requested) || user.shopId || user.tenantShopIds[0];
+  const shopId = (typeof requested === 'string' && requested) || user.shopId || accessibleShopIds(user)[0];
   if (!shopId) throw new Error('No warehouse/shop is accessible for this account');
   return shopId;
 }
@@ -369,7 +370,7 @@ export class ReadToolsService implements OnModuleInit {
             select: { name: true, email: true, role: { select: { name: true } } },
           }),
           this.prisma.shop.findMany({
-            where: { id: { in: user.tenantShopIds } },
+            where: { id: { in: accessibleShopIds(user) } },
             select: { shopName: true, address: true, isActive: true },
           }),
         ]);

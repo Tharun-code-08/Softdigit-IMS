@@ -3,7 +3,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Prisma, PurchaseOrderStatus, TaxPreference, TransactionType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
-import { assertShopScope, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
+import { assertShopScope, isShopScopedRole, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
 import { assertCompanyId } from '../../common/utils/assert-company-id';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { shopToday } from '../../common/utils/tenant-today';
@@ -423,7 +423,8 @@ export class ProductsService {
     // Stock level is computed (ledger/summary), so resolve the matching ids
     // first and page through those; totals and pages stay correct.
     if (query.stock_status) {
-      const statusShopIds = query.company_catalog
+      // B6.1a-3: a shop-scoped person's stock status covers their shops, even listing the company catalog.
+      const statusShopIds = query.company_catalog && !isShopScopedRole(user.role)
         ? (await this.prisma.shop.findMany({ where: { companyId }, select: { id: true } })).map((s) => s.id)
         : shopId
           ? [shopId]

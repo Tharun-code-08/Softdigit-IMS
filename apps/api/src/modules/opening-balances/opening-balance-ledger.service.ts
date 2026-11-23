@@ -145,10 +145,12 @@ export class OpeningBalanceLedgerService {
    * is true when total debits equal total credits, which the database guarantees
    * per journal; it is reported so the onboarding verification can show it.
    */
-  async summary(companyId: string, shopId?: string) {
+  async summary(companyId: string, shopId?: string, shopIds?: string[]) {
+    // B6.1a-3: shopIds limits a shop-scoped person to the shops they may act in.
+    const journalShop = shopId ? { shopId } : shopIds ? { shopId: { in: shopIds } } : undefined;
     const lines = await this.prisma.openingBalanceLine.groupBy({
       by: ['accountType', 'accountName'],
-      where: { companyId, ...(shopId ? { journal: { shopId } } : {}) },
+      where: { companyId, ...(journalShop ? { journal: journalShop } : {}) },
       _sum: { debit: true, credit: true },
     });
     const accounts = lines
@@ -160,12 +162,12 @@ export class OpeningBalanceLedgerService {
       .filter((row) => row.balance !== '0.00')
       .sort((a, b) => a.accountType.localeCompare(b.accountType) || a.accountName.localeCompare(b.accountName));
     const totals = await this.prisma.openingBalanceLine.aggregate({
-      where: { companyId, ...(shopId ? { journal: { shopId } } : {}) },
+      where: { companyId, ...(journalShop ? { journal: journalShop } : {}) },
       _sum: { debit: true, credit: true },
     });
     const totalDebit = totals._sum.debit ?? new Prisma.Decimal(0);
     const totalCredit = totals._sum.credit ?? new Prisma.Decimal(0);
-    const journals = await this.prisma.openingBalanceJournal.count({ where: { companyId, ...(shopId ? { shopId } : {}) } });
+    const journals = await this.prisma.openingBalanceJournal.count({ where: { companyId, ...(journalShop ?? {}) } });
     return { accounts, totals: { debit: totalDebit.toFixed(2), credit: totalCredit.toFixed(2) }, journals, reconciled: totalDebit.eq(totalCredit) };
   }
 

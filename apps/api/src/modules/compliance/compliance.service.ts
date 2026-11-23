@@ -1,7 +1,7 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { EinvoiceStatus, EwayBillStatus } from '@prisma/client';
 import { holdsPermission } from '../../common/auth/permission-catalog';
-import { shopListWhere } from '../../common/utils/shop-scope';
+import { accessibleShopIds, isShopScopedRole, shopListWhere } from '../../common/utils/shop-scope';
 import { ModuleAccessService } from '../../common/config/module-access.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -93,7 +93,11 @@ export class ComplianceService {
             select: { gstin: true, legalName: true, address: true, pincode: true, isActive: true, einvoiceEnabled: true, ewaybillEnabled: true },
           })
         : Promise.resolve([]),
-      this.prisma.shop.findMany({ where: { companyId, isActive: true }, select: { shopName: true, taxId: true }, orderBy: { shopNumber: 'asc' } }),
+      this.prisma.shop.findMany({
+        where: { companyId, isActive: true, ...(isShopScopedRole(user.role) ? { id: { in: accessibleShopIds(user) } } : {}) },
+        select: { shopName: true, taxId: true },
+        orderBy: { shopNumber: 'asc' },
+      }),
     ]);
     const profile = (onboarding?.businessProfile ?? {}) as ProfileJson;
     const result = taxIdentity({

@@ -3,7 +3,7 @@ import { AlertType, DocumentStatus, InvoiceStatus, PurchaseOrderStatus } from '@
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
-import { requireCompanyId, shopListWhere } from '../../common/utils/shop-scope';
+import { accessibleShopIds, isShopScopedRole, requireCompanyId, shopListWhere } from '../../common/utils/shop-scope';
 import { UpdateNotificationConfigDto } from './dto/update-notification-config.dto';
 import { getIdempotentResult, setIdempotentResult } from '../../common/utils/idempotency';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -157,10 +157,13 @@ export class AlertsService {
   /** Runs the alert checks for the caller's company only. */
   async runAutomationChecks(user: RequestUser) {
     const companyId = requireCompanyId(user);
-    const shops = await this.prisma.shop.findMany({ where: { companyId }, select: { id: true } });
+    // B6.1a-3: a shop-scoped person runs the checks for the shops they may act in, keyed apart from a full run.
+    const scoped = isShopScopedRole(user.role);
+    const shops = await this.prisma.shop.findMany({ where: { companyId, ...(scoped ? { id: { in: accessibleShopIds(user) } } : {}) }, select: { id: true } });
     const shopIds = shops.map((shop) => shop.id);
     if (shopIds.length === 0) return { generated: 0 };
-    const idempotencyKey = `alerts:automation:${companyId}:${new Date().toISOString().slice(0, 13)}`;
+    const scopeKey = scoped ? [...shopIds].sort().join(',') : 'all';
+    const idempotencyKey = `alerts:automation:${companyId}:${scopeKey}:${new Date().toISOString().slice(0, 13)}`;
     const already = await this.prisma.$transaction((tx) =>
       getIdempotentResult<{ generated: number }>(tx, idempotencyKey),
     );

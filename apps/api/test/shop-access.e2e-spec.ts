@@ -12,6 +12,7 @@ import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow
  * B6.1a: a shop-scoped role acts in and lists only the shops it may act in (its home shop and the
  * shops granted in user_shop_access), never every shop of its company; grants stay inside their
  * company. B6.1a-2: a role in a granted shop narrows what the person may do there.
+ * B6.1a-3: other shops' details, tax ids and approvals stay out of reach too.
  */
 describe('shop access across two shops (e2e)', () => {
   let app: INestApplication;
@@ -150,5 +151,49 @@ describe('shop access across two shops (e2e)', () => {
       items: [grLineItem({ productId: ctx.productId, storageLocationId: ctx.storageLocationId, quantity: 2, purchaseRate: 10 })],
     });
     expect(createA.status).toBe(201);
+  });
+
+  it("keeps other shops' details, tax ids and approvals away from a sales user", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const owner = authed(app, ctx.token);
+    const tag = uniqueCode('RP');
+    const newShop = async (letter: string) =>
+      ok<{ id: string }>(
+        await owner.post('/api/v1/shops').send({ shopNumber: `${letter}-${tag}`.slice(0, 20), shopName: `Store ${letter} ${tag}`, address: `${letter} Street`, contactPerson: `${letter} lead`, mobile: '+919000000004', email: `store-${letter.toLowerCase()}-${tag.toLowerCase()}@e2e.local` }),
+      ).id;
+    const shopB = await newShop('B');
+    const shopC = await newShop('C');
+    // Shop C has a GSTIN of its own; it must not show to someone who can't act there.
+    const otherGstin = '29ABCDE1234F1ZW';
+    await TenantContext.runWithSystemAccess(() => prisma.shop.update({ where: { id: shopC }, data: { taxId: otherGstin } }));
+
+    const sales = await addUser(ctx, RoleName.SALES, 'reader');
+    await TenantContext.run({ companyId: ctx.companyId, inRLSTx: false, systemAccess: false }, async () =>
+      await prisma.userShopAccess.create({ data: { userId: sales.user.id, companyId: ctx.companyId, shopId: shopB } }),
+    );
+
+    // Another shop's details: only the shops they may act in.
+    expect((await sales.api.get(`/api/v1/shops/${shopB}`)).status).toBe(200);
+    expect((await sales.api.get(`/api/v1/shops/${shopC}`)).status).toBe(403);
+    expect((await owner.get(`/api/v1/shops/${shopC}`)).status).toBe(200);
+
+    // The compliance tax identity leaves out shops they can't act in.
+    expect(JSON.stringify(ok(await sales.api.get('/api/v1/compliance/tax-identity')))).not.toContain(otherGstin);
+    expect(JSON.stringify(ok(await owner.get('/api/v1/compliance/tax-identity')))).toContain(otherGstin);
+
+    // An approval between other people: not theirs to open, comment on or count.
+    const approval = await TenantContext.runWithSystemAccess(() =>
+      prisma.approvalRequest.create({
+        data: { companyId: ctx.companyId, requestedBy: ctx.user.id, assignedTo: ctx.user.id, approvalType: 'JOURNAL_ENTRY', referenceId: ctx.shopId, documentNumber: `JE-${tag}`, amount: 5000 },
+        select: { id: true },
+      }),
+    );
+    expect((await sales.api.get(`/api/v1/approvals/${approval.id}`)).status).toBe(404);
+    expect((await sales.api.get(`/api/v1/approvals/${approval.id}/comments`)).status).toBe(404);
+    expect((await sales.api.post(`/api/v1/approvals/${approval.id}/comments`).send({ comment: 'peek' })).status).toBe(404);
+    expect(ok<{ count: number }>(await sales.api.get('/api/v1/approvals/count/pending')).count).toBe(0);
+    expect((await owner.get(`/api/v1/approvals/${approval.id}`)).status).toBe(200);
+    expect(ok<{ count: number }>(await owner.get('/api/v1/approvals/count/pending')).count).toBeGreaterThan(0);
   });
 });

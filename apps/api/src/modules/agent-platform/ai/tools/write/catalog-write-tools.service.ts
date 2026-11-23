@@ -7,6 +7,7 @@ import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { CreateProductDto } from '@/modules/products/dto/create-product.dto';
 import { UpdateProductDto } from '@/modules/products/dto/update-product.dto';
 import { validateAsDto } from '../../../tasks/validate-payload';
+import { accessibleShopIds } from '@/common/utils/shop-scope';
 
 const CREATE_PRODUCT = 'catalog.create_product';
 const UPDATE_PRODUCT = 'catalog.update_product';
@@ -350,7 +351,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
   }
 
   private resolveShopId(user: RequestUser, requested: unknown): string {
-    const shopId = (typeof requested === 'string' && requested.trim()) || user.shopId || user.tenantShopIds[0];
+    const shopId = (typeof requested === 'string' && requested.trim()) || user.shopId || accessibleShopIds(user)[0];
     if (!shopId) throw new Error('No warehouse/shop is accessible for this account');
     return shopId;
   }
