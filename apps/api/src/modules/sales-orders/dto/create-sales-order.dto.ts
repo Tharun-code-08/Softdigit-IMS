@@ -4,6 +4,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsOptional,
@@ -78,6 +79,11 @@ export class CreateSalesOrderItemDto {
   @Type(() => Number)
   @Min(0)
   cessPerUnit?: number;
+
+  @ApiPropertyOptional({ description: 'B2.1c: a free line a pricing rule gives (rate 0); needs the pricing module' })
+  @IsOptional()
+  @IsBoolean()
+  isFree?: boolean;
 }
 
 export class CreateSalesOrderDto {

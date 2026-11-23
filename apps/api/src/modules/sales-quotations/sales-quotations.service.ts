@@ -17,6 +17,8 @@ import { salesQuotationDefaults } from '../email-notifications/email-notificatio
 import { DocumentEmailService } from '../document-email/document-email.service';
 import type { DocumentEmailSendResult } from '../document-email/document-email.types';
 import { baseCurrencyForShop } from '../../common/utils/base-currency';
+import { pricingColumns, storedPricing, type LinePricing } from '../pricing/line-pricing';
+import { LinePricingService } from '../pricing/line-pricing.service';
 
 @Injectable()
 export class SalesQuotationsService {
@@ -28,13 +30,16 @@ export class SalesQuotationsService {
     private readonly subscriptions: SubscriptionService,
     private readonly emailNotifications: EmailNotificationsService,
     private readonly documentEmail: DocumentEmailService,
+    private readonly linePricing: LinePricingService,
   ) {}
 
-  private computeLines(items: CreateSalesQuotationDto['items']) {
+  /** `pricing`: each line's rate and pricing columns (B2.1c), from LinePricingService. */
+  private computeLines(items: CreateSalesQuotationDto['items'], pricing: LinePricing[]) {
     let total = new Prisma.Decimal(0);
-    const lines = items.map((item) => {
+    const lines = items.map((item, i) => {
+      const { unitPrice: priced, ...columns } = pricing[i];
       const quantity = asMoney(item.quantity ?? 0);
-      const unitPrice = asMoney(item.unitPrice ?? 0);
+      const unitPrice = asMoney(priced ?? item.unitPrice ?? 0);
       const lineValue = roundMoney(quantity.mul(unitPrice));
       total = total.add(lineValue);
       return {
@@ -43,6 +48,7 @@ export class SalesQuotationsService {
         uom: item.uom ?? 'UNIT',
         unitPrice: roundMoney(unitPrice),
         lineValue,
+        ...pricingColumns(columns),
       };
     });
     return { lines, total: roundMoney(total) };
@@ -168,7 +174,8 @@ export class SalesQuotationsService {
     await this.subscriptions.assertFeatureForShop(shopId, 'sales_quotations');
 
     const quoteDate = dto.quoteDate ? new Date(dto.quoteDate) : new Date();
-    const { lines, total } = this.computeLines(dto.items);
+    const pricing = await this.linePricing.priceDocumentLines(user, { shopId, customerId: dto.customerId, date: quoteDate }, dto.items);
+    const { lines, total } = this.computeLines(dto.items, pricing);
 
     return this.prisma.$transaction(async (tx) => {
       const quoteNumber = await this.numbers.nextConfiguredShopScopedNumber(tx, {
@@ -212,7 +219,18 @@ export class SalesQuotationsService {
       throw new BadRequestException('Only draft or customer-requested quotations can be edited');
     }
 
-    const computed = dto.items?.length ? this.computeLines(dto.items) : null;
+    // Lines kept as they were keep their suggestion and flags (edits never reprice, B2.1c).
+    const computed = dto.items?.length
+      ? this.computeLines(
+          dto.items,
+          await this.linePricing.priceDocumentLines(
+            user,
+            { shopId: row.shopId, customerId: row.customerId, date: dto.quoteDate ? new Date(dto.quoteDate) : row.quoteDate },
+            dto.items,
+            row.items.map(storedPricing),
+          ),
+        )
+      : null;
 
     return this.prisma.$transaction(async (tx) => {
       if (dto.items?.length) {
@@ -427,6 +445,12 @@ export class SalesQuotationsService {
               uom: item.uom,
               unitPrice: item.unitPrice,
               lineValue: item.lineValue,
+              // The quotation's pricing goes with its lines (B2.1c).
+              suggestedRate: item.suggestedRate,
+              priceListId: item.priceListId,
+              pricingRuleIds: item.pricingRuleIds,
+              rateManual: item.rateManual,
+              isFree: item.isFree,
               createdById: user.id,
             })),
           },

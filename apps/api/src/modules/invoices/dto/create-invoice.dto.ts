@@ -28,12 +28,17 @@ export class InvoiceItemDto {
   @MaxLength(20)
   uom?: string;
 
-  @ApiPropertyOptional({ description: "Defaults to the product's selling price; required without a product" })
+  @ApiPropertyOptional({ description: "Defaults to the suggested price (pricing module), else the product's selling price; required without a product" })
   @IsOptional()
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   unitPrice?: number;
+
+  @ApiPropertyOptional({ description: 'B2.1c: a free line a pricing rule gives (rate 0); needs the pricing module' })
+  @IsOptional()
+  @IsBoolean()
+  isFree?: boolean;
 
   @ApiPropertyOptional({ example: 0 })
   @IsOptional()

@@ -61,6 +61,7 @@ export const SYSTEM_PERMISSIONS = [
   // supplier bills and payments. E-way bills are transport, so they have their own.
   'billing:write',
   'eway_bill:write',
+  'pricing:override',
 ] as const;
 
 /**

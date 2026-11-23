@@ -106,6 +106,12 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
   },
   // Products carry a maximum retail price (B2.1). Null until one is set.
   { field: 'mrp', value: null, on: (row) => 'productCode' in row },
+  // Sales document lines record the price lists' suggestion (B2.1c). None without the pricing module.
+  { field: 'suggestedRate', value: null, on: (row) => 'unitPrice' in row && 'lineValue' in row },
+  { field: 'priceListId', value: null, on: (row) => 'unitPrice' in row && 'lineValue' in row },
+  { field: 'pricingRuleIds', value: [], on: (row) => 'unitPrice' in row && 'lineValue' in row },
+  { field: 'rateManual', value: false, on: (row) => 'unitPrice' in row && 'lineValue' in row },
+  { field: 'isFree', value: false, on: (row) => 'unitPrice' in row && 'lineValue' in row },
   // Invoices can be debit notes against another invoice (#435), opening balances
   // taken on from a previous system (#487), and carry a tax template (#439).
   { field: 'kind', value: 'INVOICE', on: (row) => 'invoiceNumber' in row },
@@ -159,6 +165,12 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
         taxableValue: '59',
         unitPrice: '20',
         uom: 'PCS',
+        // B2.1c: copied from the order's line, which had no suggestion (pricing is off).
+        suggestedRate: null,
+        priceListId: null,
+        pricingRuleIds: [],
+        rateManual: false,
+        isFree: false,
       },
     ],
     on: (row) => 'invoiceNumber' in row,
@@ -216,6 +228,8 @@ const ITEMS_ADDED_SINCE_BASELINE: { field: string; items: readonly unknown[] }[]
       'settings:read', 'settings:write', 'roles:manage', 'security:manage',
       // Billing changes and e-way bills need their own permissions (#517).
       'billing:write', 'eway_bill:write',
+      // Changing a suggested price (B2.1c), granted to the roles that write sales documents.
+      'pricing:override',
     ],
   },
 ];
