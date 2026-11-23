@@ -259,6 +259,8 @@ function orderToForm(order: SalesOrder): OrderFormState {
               productId: line.productId,
               quantity: String(line.quantity),
               unitPrice: String(line.unitPrice),
+              priceManual: true,
+              isFree: Boolean((line as { isFree?: boolean }).isFree),
               uom: line.uom ?? 'pcs',
               cgstPercent: String(isInter ? 0 : cgstPercent),
               sgstPercent: String(isInter ? 0 : sgstPercent),
@@ -486,6 +488,8 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
           productId: line.productId,
           quantity: String(line.quantity),
           unitPrice: String(line.unitPrice),
+          priceManual: true,
+          isFree: Boolean((line as { isFree?: boolean }).isFree),
           uom: line.uom ?? 'pcs',
           // The product's effective rate (its HSN code's, else its own) and cess; unknown (product not loaded): the standard 18%.
           ...lineGstPercents(product?.effectiveGstRate ?? product?.gstRate ?? 18, quoteSupplyType),
@@ -534,6 +538,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
         quantity: Number(line.quantity),
         unitPrice: Number(line.unitPrice),
         uom: line.uom || 'pcs',
+        ...(line.isFree ? { unitPrice: 0, isFree: true } : {}),
         cgstRate: Number(line.cgstPercent),
         sgstRate: Number(line.sgstPercent),
         igstRate: Number(line.igstPercent),
@@ -748,6 +753,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
         compact
         scanShopId={resolvedShopId || undefined}
         onChange={(items) => setForm((p) => ({ ...p, items }))}
+        pricing={form.customerId ? { customerId: form.customerId, shopId: resolvedShopId || undefined } : undefined}
       />
 
       <SalesOrderGstSummary
@@ -1103,6 +1109,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
               formatAmount={formatAmount}
               scanShopId={resolvedShopId || undefined}
               onChange={(items) => setForm((p) => ({ ...p, items }))}
+              pricing={form.customerId ? { customerId: form.customerId, shopId: activeShopId || undefined } : undefined}
             />
 
             <SalesOrderGstSummary

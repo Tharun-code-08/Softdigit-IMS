@@ -1,0 +1,50 @@
+import type { PricedLine } from '@/hooks/use-pricing';
+
+/**
+ * B2.1c-2: the line editors take the rate the price lists and rules suggest.
+ * A line changed by hand (`priceManual`) keeps its rate until "use suggested"; a free line keeps 0.
+ */
+
+export type PricedDraft = { productId: string; quantity: string; unitPrice: string; priceManual?: boolean; isFree?: boolean };
+
+const sameRate = (a: string, b: number) => Math.abs((Number(a) || 0) - b) < 0.005;
+
+/** The lines to ask `/pricing/resolve` about: priced lines with a product and a quantity, keyed by index. */
+export function suggestionRequest(lines: PricedDraft[]) {
+  return lines.flatMap((l, i) => (l.productId && !l.isFree && Number(l.quantity) > 0 ? [{ key: String(i), productId: l.productId, quantity: Number(l.quantity) }] : []));
+}
+
+/**
+ * The lines with each suggested rate filled in where the line was not changed by hand. Null when
+ * nothing changes, so a caller can skip the state update.
+ */
+export function applySuggestions<T extends PricedDraft>(lines: T[], suggestions: ReadonlyMap<string, PricedLine>): T[] | null {
+  let changed = false;
+  const next = lines.map((line, i) => {
+    const s = suggestions.get(String(i));
+    if (!s || line.isFree || line.priceManual || s.productId !== line.productId || sameRate(line.unitPrice, s.rate)) return line;
+    changed = true;
+    return { ...line, unitPrice: s.rate.toFixed(2) };
+  });
+  return changed ? next : null;
+}
+
+/** Whether a line's rate differs from its suggestion (shown as changed by hand). */
+export function isOffSuggestion(line: PricedDraft, suggestion: PricedLine | undefined): boolean {
+  return Boolean(suggestion && !line.isFree && line.productId === suggestion.productId && !sameRate(line.unitPrice, suggestion.rate));
+}
+
+export type FreeOffer = { productId: string; quantity: number };
+
+/** Free units the priced lines earn that no free line takes yet, per product. */
+export function freeOffers(lines: PricedDraft[], suggestions: ReadonlyMap<string, PricedLine>): FreeOffer[] {
+  const earned = new Map<string, number>();
+  lines.forEach((line, i) => {
+    const s = suggestions.get(String(i));
+    if (!line.isFree && s && s.productId === line.productId && s.freeQty > 0) earned.set(line.productId, (earned.get(line.productId) ?? 0) + s.freeQty);
+  });
+  for (const line of lines) {
+    if (line.isFree && earned.has(line.productId)) earned.set(line.productId, earned.get(line.productId)! - (Number(line.quantity) || 0));
+  }
+  return [...earned].filter(([, qty]) => qty > 0).map(([productId, quantity]) => ({ productId, quantity }));
+}

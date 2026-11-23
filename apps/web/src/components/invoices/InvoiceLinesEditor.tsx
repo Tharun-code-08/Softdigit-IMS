@@ -1,9 +1,12 @@
-import type { Dispatch, SetStateAction } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { FreeOffers, SuggestedPrice } from '@/components/pricing/SuggestedPrice';
 import { Button } from '@/components/ui/button';
 import { XCircle } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import type { Product } from '@/hooks/use-products';
+import { NO_SUGGESTIONS, SuggestedPricesFeed, type PricingContext, type SuggestedPrices } from '@/hooks/use-suggested-prices';
 import { emptyInvoiceLine, estimateInvoice, estimateLine, formatPaise, type InvoiceLineDraft } from '@/lib/invoice-lines';
+import { applySuggestions, freeOffers, isOffSuggestion, suggestionRequest } from '@/lib/line-suggestions';
 
 const selectClass =
   'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';
@@ -21,6 +24,7 @@ export function InvoiceLinesEditor({
   withoutTax = false,
   documentNoun = 'invoice',
   totalLabel = 'Total (estimate)',
+  pricing,
 }: {
   lines: InvoiceLineDraft[];
   /** A state setter: changes are applied to the latest lines, so quick successive edits never overwrite each other. */
@@ -32,14 +36,29 @@ export function InvoiceLinesEditor({
   /** What the lines belong to, for the helper text (e.g. "credit note"). */
   documentNoun?: string;
   totalLabel?: string;
+  /** B2.1c-2: the document's customer, shop and date, so lines take the suggested price. Left out on credit notes. */
+  pricing?: PricingContext;
 }) {
   const set = (key: number, patch: Partial<InvoiceLineDraft>) => onChange((current) => current.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const request = useMemo(() => suggestionRequest(lines), [lines]);
+  const [priced, setPriced] = useState<SuggestedPrices>(NO_SUGGESTIONS);
+  const { active, suggestions, canOverride } = pricing ? priced : NO_SUGGESTIONS;
+  // Fill suggested prices when they arrive; only then, so a caller's new onChange each render never loops.
+  const latest = useRef({ lines, onChange });
+  latest.current = { lines, onChange };
+  useEffect(() => {
+    if (!suggestions.size || !applySuggestions(latest.current.lines, suggestions)) return;
+    latest.current.onChange((current) => applySuggestions(current, suggestions) ?? current);
+  }, [suggestions]);
+  const offers = active ? freeOffers(lines, suggestions) : [];
   const pickProduct = (key: number, productId: string) => {
     const product = products.find((p) => p.id === productId);
     set(key, {
       productId,
       description: product?.description ?? '',
       unitPrice: product ? String(product.sellingPrice ?? '') : '',
+      priceManual: false,
+      isFree: false,
       // Left blank so the server applies the HSN code's rate (GST setup), else the product's own.
       gstRate: '',
       productGstRate: product?.gstRate != null ? String(product.gstRate) : '',
@@ -52,6 +71,7 @@ export function InvoiceLinesEditor({
 
   return (
     <div className="space-y-2">
+      {pricing ? <SuggestedPricesFeed ctx={pricing} lines={request} onChange={setPriced} /> : null}
       <div className="relative overflow-x-auto rounded-lg border border-border">
         <table className="w-full min-w-[52rem] text-sm">
           <thead className="border-b border-border text-left text-xs text-muted-foreground">
@@ -100,7 +120,27 @@ export function InvoiceLinesEditor({
                   <Input aria-label={`Line ${index + 1} quantity`} inputMode="decimal" value={line.quantity} onChange={(e) => set(line.key, { quantity: numeric(e.target.value) })} />
                 </td>
                 <td className="px-2 py-2">
-                  <Input aria-label={`Line ${index + 1} unit price`} inputMode="decimal" className="text-right" value={line.unitPrice} onChange={(e) => set(line.key, { unitPrice: numeric(e.target.value) })} />
+                  {line.isFree ? (
+                    <p className="pt-2 text-right text-sm font-medium text-emerald-700 dark:text-emerald-400">Free</p>
+                  ) : (
+                    <>
+                      <Input
+                        aria-label={`Line ${index + 1} unit price`}
+                        inputMode="decimal"
+                        className="text-right"
+                        value={line.unitPrice}
+                        readOnly={active && Boolean(suggestions.get(String(index))) && !canOverride}
+                        title={active && !canOverride ? 'Your role uses the suggested price' : undefined}
+                        onChange={(e) => set(line.key, { unitPrice: numeric(e.target.value), priceManual: true })}
+                      />
+                      <SuggestedPrice
+                        suggestion={suggestions.get(String(index))}
+                        off={isOffSuggestion(line, suggestions.get(String(index)))}
+                        label={`Line ${index + 1}`}
+                        onUse={() => set(line.key, { unitPrice: suggestions.get(String(index))!.rate.toFixed(2), priceManual: false })}
+                      />
+                    </>
+                  )}
                 </td>
                 <td className="px-2 py-2">
                   <Input aria-label={`Line ${index + 1} discount`} inputMode="decimal" className="text-right" value={line.discountAmount} onChange={(e) => set(line.key, { discountAmount: numeric(e.target.value) })} />
@@ -135,9 +175,22 @@ export function InvoiceLinesEditor({
         </table>
       </div>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <Button type="button" variant="outline" size="sm" onClick={() => onChange((current) => [...current, emptyInvoiceLine()])}>
-          Add line
-        </Button>
+        <div className="space-y-2">
+          <Button type="button" variant="outline" size="sm" onClick={() => onChange((current) => [...current, emptyInvoiceLine()])}>
+            Add line
+          </Button>
+          <FreeOffers
+            offers={offers}
+            products={products}
+            onAdd={(offer) => {
+              const product = products.find((p) => p.id === offer.productId);
+              onChange((current) => [
+                ...current,
+                { ...emptyInvoiceLine(), productId: offer.productId, description: product?.description ?? '', quantity: String(offer.quantity), unitPrice: '0', isFree: true, productGstRate: product?.gstRate != null ? String(product.gstRate) : '' },
+              ]);
+            }}
+          />
+        </div>
         <dl className="grid grid-cols-[auto_auto] gap-x-6 text-sm" data-testid="invoice-estimate">
           <dt className="text-muted-foreground">Taxable value</dt>
           <dd className="text-right tabular-nums">{formatPaise(totals.taxable)}</dd>

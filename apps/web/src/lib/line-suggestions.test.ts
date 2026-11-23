@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import type { PricedLine } from '@/hooks/use-pricing';
+import { applySuggestions, freeOffers, isOffSuggestion, suggestionRequest } from './line-suggestions';
+
+const s = (key: string, over: Partial<PricedLine> = {}): [string, PricedLine] => [
+  key,
+  { key, productId: 'rice', quantity: 1, baseRate: 100, baseSource: { type: 'PRODUCT' }, rate: 90, appliedRuleIds: [], freeQty: 0, ...over },
+];
+
+describe('line suggestions', () => {
+  it('asks only about priced lines with a product and a quantity, keyed by position', () => {
+    expect(
+      suggestionRequest([
+        { productId: 'rice', quantity: '2', unitPrice: '' },
+        { productId: '', quantity: '1', unitPrice: '' },
+        { productId: 'oil', quantity: '0', unitPrice: '' },
+        { productId: 'rice', quantity: '1', unitPrice: '0', isFree: true },
+        { productId: 'oil', quantity: '3', unitPrice: '' },
+      ]),
+    ).toEqual([
+      { key: '0', productId: 'rice', quantity: 2 },
+      { key: '4', productId: 'oil', quantity: 3 },
+    ]);
+  });
+
+  it('fills the suggestion where the rate was not changed by hand, and reports no change otherwise', () => {
+    const lines = [
+      { productId: 'rice', quantity: '1', unitPrice: '100' },
+      { productId: 'rice', quantity: '1', unitPrice: '80', priceManual: true },
+      { productId: 'rice', quantity: '1', unitPrice: '0', isFree: true },
+      { productId: 'oil', quantity: '1', unitPrice: '150' },
+    ];
+    const suggestions = new Map([s('0'), s('1'), s('2'), s('3')]);
+    expect(applySuggestions(lines, suggestions)!.map((l) => l.unitPrice)).toEqual(['90.00', '80', '0', '150']);
+    expect(applySuggestions([{ productId: 'rice', quantity: '1', unitPrice: '90.00' }], new Map([s('0')]))).toBeNull();
+  });
+
+  it('flags a rate off its suggestion', () => {
+    expect(isOffSuggestion({ productId: 'rice', quantity: '1', unitPrice: '85' }, s('0')[1])).toBe(true);
+    expect(isOffSuggestion({ productId: 'rice', quantity: '1', unitPrice: '90' }, s('0')[1])).toBe(false);
+    expect(isOffSuggestion({ productId: 'rice', quantity: '1', unitPrice: '0', isFree: true }, s('0')[1])).toBe(false);
+    expect(isOffSuggestion({ productId: 'rice', quantity: '1', unitPrice: '85' }, undefined)).toBe(false);
+  });
+
+  it('offers the free units the lines earn that no free line takes yet', () => {
+    const lines = [
+      { productId: 'rice', quantity: '10', unitPrice: '100' },
+      { productId: 'rice', quantity: '10', unitPrice: '100' },
+    ];
+    const suggestions = new Map([s('0', { freeQty: 1 }), s('1', { freeQty: 1 })]);
+    expect(freeOffers(lines, suggestions)).toEqual([{ productId: 'rice', quantity: 2 }]);
+    expect(freeOffers([...lines, { productId: 'rice', quantity: '1', unitPrice: '0', isFree: true }], suggestions)).toEqual([{ productId: 'rice', quantity: 1 }]);
+    expect(freeOffers([...lines, { productId: 'rice', quantity: '2', unitPrice: '0', isFree: true }], suggestions)).toEqual([]);
+  });
+});
