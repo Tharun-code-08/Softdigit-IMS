@@ -10,6 +10,7 @@ function setup(membership: unknown, lastUsed: string | null = 'A') {
       findFirst: jest.fn().mockResolvedValue(lastUsed ? { companyId: lastUsed } : null),
     },
     shop: { findMany: jest.fn().mockResolvedValue([{ id: 'a-hq' }, { id: 'a-2' }]) },
+    userShopAccess: { findMany: jest.fn().mockResolvedValue([]) },
     systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
   };
   return db;
@@ -57,5 +58,27 @@ describe('request user from the active membership', () => {
     const resolved = await resolveRequestUser(db as never, user);
     expect(resolved).toMatchObject({ companyId: null, role: 'OWNER', shopId: null, tenantShopIds: [] });
     expect(db.companyMembership.findUnique).not.toHaveBeenCalled();
+  });
+
+  // B6.1a: the shops the person may act in.
+  it('gives a company-wide role every shop of the company, without reading grants', async () => {
+    const db = setup({ status: 'ACTIVE', defaultShopId: 'a-hq', role: owner });
+    const resolved = await resolveRequestUser(db as never, user, 'A');
+    expect(resolved?.accessibleShopIds).toEqual(['a-hq', 'a-2']);
+    expect(db.userShopAccess.findMany).not.toHaveBeenCalled();
+  });
+
+  it("gives a shop-scoped role its home shop and its grants in this company's shops", async () => {
+    const db = setup({ status: 'ACTIVE', defaultShopId: 'a-hq', role: sales });
+    db.userShopAccess.findMany.mockResolvedValue([{ shopId: 'a-hq' }, { shopId: 'a-2' }, { shopId: 'b-9' }]);
+    const resolved = await resolveRequestUser(db as never, user, 'A');
+    expect(db.userShopAccess.findMany).toHaveBeenCalledWith({ where: { userId: 'u1', companyId: 'A' }, select: { shopId: true } });
+    // b-9 is not a shop of company A, so it never counts.
+    expect(resolved?.accessibleShopIds).toEqual(['a-hq', 'a-2']);
+  });
+
+  it('keeps a shop-scoped role with no grants to its home shop', async () => {
+    const db = setup({ status: 'ACTIVE', defaultShopId: 'a-2', role: sales });
+    expect((await resolveRequestUser(db as never, user, 'A'))?.accessibleShopIds).toEqual(['a-2']);
   });
 });

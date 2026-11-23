@@ -18,6 +18,18 @@ function isShopScopedRole(role: RoleName): boolean {
 
 export { isShopScopedRole };
 
+/**
+ * The shops this user may act in (B6.1a). Company-wide roles: every shop of the company. Shop-scoped
+ * roles: the home shop plus the shops granted in user_shop_access, as the request user carries them;
+ * a user built without that set (job actors, tests) keeps a shop-scoped role to its home shop.
+ */
+export function accessibleShopIds(user: RequestUser): string[] {
+  if (user.accessibleShopIds) return user.accessibleShopIds;
+  if (isShopScopedRole(user.role)) return user.shopId ? [user.shopId] : [];
+  if (user.tenantShopIds && user.tenantShopIds.length > 0) return user.tenantShopIds;
+  return user.shopId ? [user.shopId] : [];
+}
+
 /** Organisation-wide plant visibility for tenant admins (Owner, Admin, etc.). */
 export function tenantCompanyShopWhere(actor: RequestUser): Prisma.ShopWhereInput | null {
   if (!actor.companyId || isShopScopedRole(actor.role)) return null;
@@ -32,7 +44,7 @@ export function tenantCompanyShopWhere(actor: RequestUser): Prisma.ShopWhereInpu
 export function assertShopScope(user: RequestUser, shopId: string | null | undefined) {
   if (!shopId) return;
   if (isShopScopedRole(user.role)) {
-    if (!user.shopId || user.shopId !== shopId) {
+    if (!accessibleShopIds(user).includes(shopId)) {
       throw new ForbiddenException('Shop scope mismatch');
     }
     return;
@@ -67,7 +79,21 @@ export function defaultShopFilter(user: RequestUser): string | undefined {
   return undefined;
 }
 
+/** A shop id that matches no shop: what a shop-scoped user with no shops lists (B6.1a). */
+export const NO_SHOP = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * The shops a user's lists cover. A shop-scoped role covers only the shops it may act in (B6.1a);
+ * before, it fell through to every shop of the company, so list filters built on this (shopListWhere,
+ * userListWhere, the dashboard, products, barcodes) showed shop-scoped users other shops' records.
+ * A shop-scoped user with no shops gets [NO_SHOP], never an empty list or undefined, because several
+ * callers read those as "the whole company".
+ */
 export function shopIdsForUser(user: RequestUser): string[] | undefined {
+  if (isShopScopedRole(user.role)) {
+    const shops = accessibleShopIds(user);
+    return shops.length > 0 ? shops : [NO_SHOP];
+  }
   if (user.tenantShopIds && user.tenantShopIds.length > 0) {
     return user.tenantShopIds;
   }
@@ -159,7 +185,9 @@ export function assertUserInTenant(actor: RequestUser, targetShopId: string | nu
  */
 export function shopListWhere(actor: RequestUser): Prisma.ShopWhereInput {
   if (actor.companyId && isShopScopedRole(actor.role)) {
-    return actor.shopId ? { id: actor.shopId, companyId: actor.companyId } : { id: { in: [] } };
+    // B6.1a: the shops it may act in (home and granted), none matching nothing.
+    const shops = accessibleShopIds(actor);
+    return { id: { in: shops.length > 0 ? shops : [NO_SHOP] }, companyId: actor.companyId };
   }
   return companyShopsWhere(actor);
 }
@@ -172,7 +200,9 @@ export function companyShopsWhere(actor: RequestUser): Prisma.ShopWhereInput {
   const companyScope = tenantCompanyShopWhere(actor);
   if (companyScope) return companyScope;
 
-  const tenantShops = shopIdsForUser(actor);
+  // Every shop of the company, also for shop-scoped roles (shopIdsForUser narrows those to the
+  // shops they may act in, B6.1a, which is for their records, not for this list).
+  const tenantShops = actor.tenantShopIds;
   if (tenantShops && tenantShops.length > 0) {
     return { id: { in: tenantShops } };
   }
@@ -196,6 +226,11 @@ export function storageLocationListWhere(
       return { shopId, shop: { companyId } };
     }
     return { shopId };
+  }
+
+  // B6.1a: a shop-scoped role sees the bins of the shops it may act in, not the whole company's.
+  if (isShopScopedRole(actor.role)) {
+    return { shopId: { in: shopIdsForUser(actor) ?? [NO_SHOP] } };
   }
 
   if (companyId) {

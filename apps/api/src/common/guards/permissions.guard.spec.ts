@@ -50,6 +50,15 @@ describe('PermissionsGuard', () => {
     });
   });
 
+  // B6.1a: a shop-scoped role may name any shop it may act in, and nothing else.
+  it('allows a granted shop and refuses the rest, also with no home shop', () => {
+    const granted = { ...shopUser, accessibleShopIds: ['shop-a', 'shop-c'] };
+    expect(guard.canActivate(context('declared', { user: granted, params: { shopId: 'shop-c' } }))).toBe(true);
+    expect(() => guard.canActivate(context('declared', { user: granted, params: { shopId: 'shop-b' } }))).toThrow(ForbiddenException);
+    const homeless = { ...shopUser, shopId: null, accessibleShopIds: [] };
+    expect(() => guard.canActivate(context('declared', { user: homeless, query: { shop_id: 'shop-b' } }))).toThrow(ForbiddenException);
+  });
+
   it('still requires declared permissions', () => {
     const noPerms = { ...shopUser, permissions: [] };
     expect(() => guard.canActivate(context('declared', { user: noPerms }))).toThrow(new ForbiddenException('Missing permission'));

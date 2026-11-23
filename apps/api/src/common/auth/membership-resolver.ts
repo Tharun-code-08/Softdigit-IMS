@@ -3,10 +3,12 @@ import { MembershipStatus, type Prisma, type Role } from '@prisma/client';
 import type { RequestUser } from '../types/request-user';
 import { resolveRolePermissions } from './role-permissions';
 import { lastUsedCompanyId } from './company-members';
+import { isShopScopedRole } from '../utils/shop-scope';
 
 type Db = {
   companyMembership: Pick<Prisma.TransactionClient['companyMembership'], 'findUnique' | 'findFirst' | 'updateMany'>;
   shop: { findMany: (args: Prisma.ShopFindManyArgs) => Promise<{ id: string }[]> };
+  userShopAccess: { findMany: (args: Prisma.UserShopAccessFindManyArgs) => Promise<{ shopId: string }[]> };
 } & Parameters<typeof resolveRolePermissions>[0];
 
 /** The user row a resolution starts from (loaded with system access by the caller). */
@@ -59,6 +61,18 @@ export async function resolveRequestUser(db: Db, user: ResolvableUser, cid?: str
     if (shopId && !tenantShopIds.includes(shopId)) tenantShopIds.push(shopId);
   }
 
+  // B6.1a: company-wide roles act in every shop of the company; a shop-scoped role in its home
+  // shop and the shops granted to it there (only shops of this company count).
+  let accessibleShopIds: string[];
+  if (!companyId) {
+    accessibleShopIds = shopId ? [shopId] : [];
+  } else if (isShopScopedRole(role.name)) {
+    const granted = (await db.userShopAccess.findMany({ where: { userId: user.id, companyId }, select: { shopId: true } })).map((row) => row.shopId);
+    accessibleShopIds = [...new Set([...(shopId ? [shopId] : []), ...granted])].filter((id) => tenantShopIds.includes(id));
+  } else {
+    accessibleShopIds = tenantShopIds;
+  }
+
   return {
     id: user.id,
     email: user.email,
@@ -66,6 +80,7 @@ export async function resolveRequestUser(db: Db, user: ResolvableUser, cid?: str
     shopId,
     companyId,
     tenantShopIds,
+    accessibleShopIds,
     permissions: await resolveRolePermissions(db, companyId, role),
     onboardingStage: user.onboardingStage,
   };
