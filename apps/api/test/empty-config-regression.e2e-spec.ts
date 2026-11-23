@@ -176,6 +176,17 @@ const CHANGED_SINCE_BASELINE: { field: string; now: unknown; was: unknown; on: (
     was: 'customerId must be a UUID, totalValue must not be less than 0',
     on: (row) => row.code === 'BAD_REQUEST',
   },
+  // A product's unit is stored in one spelling, lower case (#563, products/product-normalize.ts):
+  // the form offers pcs, kg, l and imports carried PCS, KG. GST unit codes are looked up
+  // case-insensitively (uqcFor), so filings are unchanged. Document lines keep the unit they were sent.
+  { field: 'uom', now: 'pcs', was: 'PCS', on: (row) => 'productCode' in row },
+  // The product form's unit must be present and at most 40 characters (#563).
+  {
+    field: 'message',
+    now: 'productCode must match /^[A-Z0-9_-]{1,40}$/ regular expression, productCode must be a string, description must be shorter than or equal to 200 characters, description must be longer than or equal to 2 characters, description must be a string, uom must be shorter than or equal to 40 characters, uom should not be empty, uom must be a string, category must be a string, purchasePrice must not be less than 0, sellingPrice must not be less than 0, plants must contain at least 1 elements, plants must be an array',
+    was: 'productCode must match /^[A-Z0-9_-]{1,40}$/ regular expression, productCode must be a string, description must be shorter than or equal to 200 characters, description must be longer than or equal to 2 characters, description must be a string, uom must be a string, category must be a string, purchasePrice must not be less than 0, sellingPrice must not be less than 0, plants must contain at least 1 elements, plants must be an array',
+    on: (row) => row.code === 'BAD_REQUEST',
+  },
 ];
 
 /** Items added to lists since the baseline; only these exact items are ignored. */

@@ -3,7 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm, Controller, useFieldArray, useWatch, type Control } from 'react-hook-form';
 import { formResolver } from '@/lib/form-resolver';
 import { toast } from 'sonner';
-import * as XLSX from 'xlsx';
+// xlsx (about 400 KB) loads only when a spreadsheet is uploaded or the template downloaded.
+type XlsxModule = typeof import('xlsx');
 import {
   Plus,
   Pencil,
@@ -1223,7 +1224,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     const sampleLocation = importStorageLocations.find(
       (loc) => loc.isActive && (!sampleShopId || loc.shopId === sampleShopId),
     );
-    downloadProductImportTemplate({
+    void downloadProductImportTemplate({
       fixedShopNumber: fixedShop,
       sampleShopNumber,
       sampleStorageLocationCode: sampleLocation?.code ?? '',
@@ -1239,8 +1240,9 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           isActive: loc.isActive,
         };
       }),
-    });
-    toast.success('Template downloaded — fill the Products sheet (see Storage Locations sheet for codes)');
+    })
+      .then(() => toast.success('Template downloaded — fill the Products sheet (see Storage Locations sheet for codes)'))
+      .catch((error: unknown) => toast.error(getApiErrorMessage(error, 'Could not build the template')));
   };
 
   const parseBoolean = (value: unknown, fallback = true) => {
@@ -1286,7 +1288,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     return Number(normalized);
   };
 
-  const parseImportDate = (value: unknown): string | undefined => {
+  const parseImportDate = (XLSX: XlsxModule, value: unknown): string | undefined => {
     if (value === '' || value === undefined || value === null) return undefined;
     if (typeof value === 'number' && Number.isFinite(value)) {
       const parsed = XLSX.SSF.parse_date_code(value);
@@ -1311,6 +1313,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     setIsImporting(true);
     try {
       const buffer = await file.arrayBuffer();
+      const XLSX = await import('xlsx');
       const workbook = XLSX.read(buffer, { type: 'array' });
       const productsSheetName =
         workbook.SheetNames.find((name) => name.trim().toLowerCase() === 'products') ??
@@ -1415,6 +1418,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.batchNumber) ?? '',
         ).trim();
         const expiryDate = parseImportDate(
+          XLSX,
           getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.expiryDate),
         );
         if (openingStock > 0) {

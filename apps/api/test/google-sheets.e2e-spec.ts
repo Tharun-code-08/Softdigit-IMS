@@ -156,7 +156,8 @@ describe('Google Sheets (e2e)', () => {
       const made = await TenantContext.runWithSystemAccess(() =>
         prisma.product.findFirst({ where: { companyId: t.companyId, productCode: sku }, include: { plants: true, stockSummaries: true } }),
       );
-      expect(made).toMatchObject({ description: 'Sheet pen', category: 'Stationery', uom: 'PCS', createdById: t.user.id });
+      // Units are stored lower case (#563): the sheet's PCS is kept as pcs.
+      expect(made).toMatchObject({ description: 'Sheet pen', category: 'Stationery', uom: 'pcs', createdById: t.user.id });
       expect(Number(made!.sellingPrice)).toBe(10);
       expect(made!.plants.map((p) => p.shopId)).toEqual([t.shopId]);
       expect(made!.stockSummaries).toEqual([]);
@@ -172,7 +173,7 @@ describe('Google Sheets (e2e)', () => {
       const stock = google.sheets.tab('Stock')!;
       expect(stock[0]).toEqual(['SKU', 'Product', 'Category', 'UOM', 'HSN', 'On hand', 'Average cost', 'Stock value', 'Last movement']);
       // No movement yet: its last cell is empty, which Google leaves out.
-      expect(stock.find((r) => r[0] === sku)).toEqual([sku, 'Sheet pen', 'Stationery', 'PCS', '', 0, 0, 0]);
+      expect(stock.find((r) => r[0] === sku)).toEqual([sku, 'Sheet pen', 'Stationery', 'pcs', '', 0, 0, 0]);
 
       const runs = unwrap<{ items: { status: string; actionType: string; detail: string }[] }>((await api.get('/api/v1/integrations/executions?take=100').expect(200)).body);
       const sheetRuns = runs.items.filter((r) => r.actionType.startsWith('google-sheets.'));
