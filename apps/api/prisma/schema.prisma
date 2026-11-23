@@ -561,6 +561,8 @@ model Company {
   customerGroups    CustomerGroup[]
   territories       Territory[]
   salesPersons      SalesPerson[]
+  partyAddresses    PartyAddress[]
+  partyContacts     PartyContact[]
 
   @@map("companies")
   companyBankAccounts         CompanyBankAccount[]
@@ -1897,6 +1899,8 @@ model Supplier {
   legacyContacts      SupplierContact[]
   legacyBankAccounts  SupplierBankAccount[]
   openingBalanceLines OpeningBalanceLine[]
+  addresses           PartyAddress[]
+  contacts            PartyContact[]
 
   @@unique([companyId, supplierCode])
   @@index([companyId])
@@ -2828,6 +2832,8 @@ model Customer {
   subscriptions       CustomerSubscription[]
   priceLists        PriceList[]
   pricingRules      PricingRule[]
+  addresses         PartyAddress[]
+  contacts          PartyContact[]
 
   @@unique([shopId, customerCode])
   @@index([shopId, customerName])
@@ -9425,6 +9431,68 @@ model SalesPerson {
   @@index([companyId, parentId])
   @@map("sales_persons")
 }
+
+/// B2.3: more addresses of a customer or supplier (billing, shipping or both), each with its own
+/// state and GSTIN. The party's own address fields stay its main billing address.
+model PartyAddress {
+  id                String    @id @default(uuid()) @db.Uuid
+  companyId         String    @map("company_id") @db.Uuid
+  customerId        String?   @map("customer_id") @db.Uuid
+  supplierId        String?   @map("supplier_id") @db.Uuid
+  /// "Warehouse", "Branch office"…
+  label             String
+  isBilling         Boolean   @default(false) @map("is_billing")
+  isShipping        Boolean   @default(true) @map("is_shipping")
+  /// Shipments go here unless another is chosen (one per party).
+  isDefaultShipping Boolean   @default(false) @map("is_default_shipping")
+  line1             String
+  line2             String?
+  city              String?
+  state             String?
+  postalCode        String?   @map("postal_code")
+  country           String?
+  gstin             String?
+  phone             String?
+  isActive          Boolean   @default(true) @map("is_active")
+  createdById       String?   @map("created_by_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company           Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  customer          Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  supplier          Supplier? @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([customerId])
+  @@index([supplierId])
+  @@map("party_addresses")
+}
+
+/// B2.3: the people to talk to at a customer or supplier.
+model PartyContact {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @map("company_id") @db.Uuid
+  customerId  String?   @map("customer_id") @db.Uuid
+  supplierId  String?   @map("supplier_id") @db.Uuid
+  name        String
+  designation String?
+  email       String?
+  phone       String?
+  /// The one to reach first (one per party).
+  isPrimary   Boolean   @default(false) @map("is_primary")
+  isActive    Boolean   @default(true) @map("is_active")
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  customer    Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  supplier    Supplier? @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([customerId])
+  @@index([supplierId])
+  @@map("party_contacts")
+}
+
 
 
 /// A product's rate in a price list (B2.1), for one unit (null: the product's own unit), valid between dates.
