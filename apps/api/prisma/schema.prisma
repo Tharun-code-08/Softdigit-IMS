@@ -412,6 +412,7 @@ model Company {
   signupIntents           SignupIntent[]
   trialClaim              TrialClaim?
   memberships             CompanyMembership[]
+  userShopAccess          UserShopAccess[]
   id                      String                   @id @default(uuid()) @db.Uuid
   companyCode             String                   @unique @map("company_code")
   companyName             String                   @map("company_name")
@@ -896,6 +897,7 @@ model Role {
   users       User[]
   invitations UserInvitation[]
   memberships CompanyMembership[]
+  shopAccess  UserShopAccess[]
 
   @@map("roles")
 }
@@ -927,6 +929,8 @@ model Shop {
   users                 User[]
   invitations           UserInvitation[]
   defaultForMemberships CompanyMembership[]
+  /// People who may act in this shop besides its home users (B6.1a).
+  userAccess            UserShopAccess[]
   productPlants         ProductPlant[]
   goodsReceipts         GoodsReceiptHeader[]
   goodsIssues           GoodsIssueHeader[]
@@ -1228,6 +1232,7 @@ model User {
   phoneVerifications  PhoneVerification[]
   trialClaim          TrialClaim?
   memberships         CompanyMembership[]
+  shopAccess          UserShopAccess[]
   id                  String           @id @default(uuid()) @db.Uuid
   name                String
   email               String           @unique
@@ -9218,4 +9223,27 @@ model TdsForm16a {
 
   @@unique([companyId, supplierId, fiscalYear, quarter])
   @@map("tds_form16a")
+}
+
+/// The shops a person may act in within a company (B6.1a), besides the home shop on their membership,
+/// which is always included. Company-wide roles act in every shop of the company regardless; this
+/// widens a shop-scoped role beyond its home shop. company_id is set from the shop by a trigger, so
+/// a row can never point at another company's shop.
+model UserShopAccess {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  shopId      String   @map("shop_id") @db.Uuid
+  /// Narrows the person's company role in this shop (applied from B6.1a-2); null means the company role.
+  roleId      String?  @map("role_id") @db.Uuid
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop        Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  role        Role?    @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, shopId])
+  @@index([companyId, userId])
+  @@map("user_shop_access")
 }

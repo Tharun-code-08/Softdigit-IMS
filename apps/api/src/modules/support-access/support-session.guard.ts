@@ -37,6 +37,9 @@ export class SupportSessionGuard implements CanActivate {
       companyId: grant.companyId,
       shopId: null,
       tenantShopIds: grant.shopIds,
+      // B6.1a: support acts as a shop-scoped VIEWER, so the grant's shops are its accessible set
+      // (never the operator's own, which the spread above would otherwise carry over).
+      accessibleShopIds: grant.shopIds,
       permissions: grant.permissions,
       role: RoleName.VIEWER,
       supportSessionId: sessionId,

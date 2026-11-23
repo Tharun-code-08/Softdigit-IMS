@@ -1,6 +1,6 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { RoleName } from '@prisma/client';
+import { accessibleShopIds, isShopScopedRole } from '../utils/shop-scope';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { PERMISSIONS_ANY_KEY } from '../decorators/require-any-permission.decorator';
 import { PERMISSIONS_KEY } from '../decorators/require-permission.decorator';
@@ -74,17 +74,9 @@ export class PermissionsGuard implements CanActivate {
       request.query?.shop_id ??
       request.query?.shopId;
 
-    if (
-      (user.role === RoleName.SHOP_USER ||
-        user.role === RoleName.WAREHOUSE_STAFF ||
-        user.role === RoleName.EMPLOYEE ||
-        user.role === RoleName.SALES ||
-        user.role === RoleName.VIEWER ||
-        user.role === RoleName.VENDOR) &&
-      shopIdParam &&
-      user.shopId &&
-      shopIdParam !== user.shopId
-    ) {
+    // B6.1a: any shop it may act in (home or granted); before, only the home shop, and nothing was
+    // checked for a shop-scoped user without one.
+    if (isShopScopedRole(user.role) && shopIdParam && !accessibleShopIds(user).includes(String(shopIdParam))) {
       throw new ForbiddenException('Shop scope mismatch');
     }
   }
