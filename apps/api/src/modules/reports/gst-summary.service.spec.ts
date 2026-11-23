@@ -89,7 +89,7 @@ describe('GST summary from stored document lines', () => {
 
     await service.summary(storeUser, '2026-11-01', '2026-11-30');
     expect(prisma.invoiceHeader.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ shop: { id: 's1', companyId: 'co' } }),
+      where: expect.objectContaining({ shop: { id: { in: ['s1'] }, companyId: 'co' } }),
     }));
   });
 

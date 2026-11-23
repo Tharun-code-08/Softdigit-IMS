@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 
 export const PRODUCT_IMPORT_COLUMNS = [
   'Shop',
@@ -164,7 +163,12 @@ function buildSampleRows(options: ProductImportTemplateOptions): Record<string, 
   ];
 }
 
-export function downloadProductImportTemplate(options: ProductImportTemplateOptions = {}) {
+/**
+ * Builds and downloads the product upload workbook. xlsx (about 400 KB) loads only now, so the
+ * Products page doesn't carry it until someone asks for the template.
+ */
+export async function downloadProductImportTemplate(options: ProductImportTemplateOptions = {}): Promise<void> {
+  const XLSX = await import('xlsx');
   const columns = options.fixedShopNumber
     ? PRODUCT_IMPORT_COLUMNS.filter((c) => c !== 'Shop')
     : [...PRODUCT_IMPORT_COLUMNS];

@@ -576,7 +576,7 @@ describe('GoodsIssuesService tenant and store isolation', () => {
 
     // Unfiltered, the list is narrowed to the user's own shop.
     await service.list(warehouseStaff, {});
-    expect(prisma.goodsIssueHeader.findMany.mock.calls[0][0].where.shop).toEqual({ id: 'shop-1', companyId: 'co-1' });
+    expect(prisma.goodsIssueHeader.findMany.mock.calls[0][0].where.shop).toEqual({ id: { in: ['shop-1'] }, companyId: 'co-1' });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
