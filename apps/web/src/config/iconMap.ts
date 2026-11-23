@@ -15,6 +15,7 @@ import {
   Factory,         // Plants        — manufacturing / shop floor
   Boxes,           // Storage Locs  — bins, zones, shelf slots
   Package,         // Products      — SKU / inventory item
+  Tags,            // Pricing       — price lists and pricing rules
   Handshake,       // Suppliers     — vendor relationship / partnership
   Users,           // Customers     — people / client master
 
@@ -71,6 +72,7 @@ export const menuIcons = {
   plants: Factory,
   storageLocations: Boxes,
   products: Package,
+  pricing: Tags,
   suppliers: Handshake,
   customers: Users,
 
@@ -135,6 +137,7 @@ export const iconColors = {
   plants: 'text-orange-600 dark:text-orange-400',
   storageLocations: 'text-amber-600 dark:text-amber-400',
   products: 'text-cyan-600 dark:text-cyan-400',
+  pricing: 'text-lime-600 dark:text-lime-400',
   suppliers: 'text-emerald-600 dark:text-emerald-400',
   customers: 'text-pink-600 dark:text-pink-400',
   rfqs: 'text-blue-600 dark:text-blue-400',
