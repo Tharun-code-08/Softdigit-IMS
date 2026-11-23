@@ -115,6 +115,12 @@ export class CreateProductDto {
   @Min(0)
   sellingPrice!: number;
 
+  @ApiPropertyOptional({ description: 'Maximum retail price printed on the pack and labels (B2.1); empty when none', nullable: true })
+  @IsOptional()
+  @Type(() => Number)
+  @Min(0)
+  mrp?: number | null;
+
   @ApiPropertyOptional({ default: true })
   @IsOptional()
   @IsBoolean()

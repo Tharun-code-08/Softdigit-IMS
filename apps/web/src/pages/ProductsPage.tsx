@@ -337,6 +337,18 @@ function KpiCard({ label, value, accent, icon }: KpiCardProps) {
   );
 }
 
+/**
+ * MRP includes every tax; the selling price may not. Selling a packed product above its MRP is
+ * not allowed, so a selling price above it is flagged for a second look (not refused).
+ */
+function MrpHint({ mrp, sellingPrice }: { mrp: string; sellingPrice: number | string }) {
+  const max = mrp?.trim() ? Number(mrp) : NaN;
+  if (!Number.isFinite(max) || Number(sellingPrice) <= max) {
+    return <p className="text-xs text-muted-foreground">Printed on labels. Leave blank if the product has none.</p>;
+  }
+  return <p className="text-xs text-amber-700 dark:text-amber-400">The selling price is above the MRP. Check it before you sell this product.</p>;
+}
+
 function StockCell({ stock, min }: { stock: number; min: number }) {
   if (isOutOfStock(stock)) {
     return (
@@ -1759,6 +1771,22 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         )}
       </div>
       <div className="space-y-2">
+        <Label htmlFor="mrp">MRP</Label>
+        <Input
+          id="mrp"
+          type="number"
+          step="0.01"
+          min="0"
+          placeholder="Printed on the pack, if any"
+          {...form.register('mrp')}
+        />
+        {form.formState.errors.mrp ? (
+          <p className="text-xs text-destructive">{form.formState.errors.mrp.message}</p>
+        ) : (
+          <MrpHint mrp={form.watch('mrp')} sellingPrice={form.watch('sellingPrice')} />
+        )}
+      </div>
+      <div className="space-y-2">
         <Label htmlFor="purchasePrice">Cost Price *</Label>
         <Input
           id="purchasePrice"
@@ -2601,6 +2629,12 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                     {formatAmount(viewingProduct.purchasePrice)}
                   </dd>
                 </div>
+                {viewingProduct.mrp != null && (
+                  <div>
+                    <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">MRP</dt>
+                    <dd className="mt-1 tabular-nums text-foreground">{formatAmount(viewingProduct.mrp)}</dd>
+                  </div>
+                )}
               </div>
               <div>
                 <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Stock</dt>

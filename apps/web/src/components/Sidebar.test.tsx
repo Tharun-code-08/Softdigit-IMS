@@ -165,7 +165,7 @@ describe('section tabs', () => {
 
   it('shows the Selling pages on a selling page', () => {
     renderAt('/payments', <ModuleNavigation />);
-    expect(tabLinks('Selling navigation')).toEqual(['Selling', 'Point of sale', 'Sales', 'Quotations', 'Invoices', 'Payments', 'E-Way Bills', 'Returns & refunds', 'Store closing']);
+    expect(tabLinks('Selling navigation')).toEqual(['Selling', 'Point of sale', 'Pricing', 'Sales', 'Quotations', 'Invoices', 'Payments', 'E-Way Bills', 'Returns & refunds', 'Store closing']);
   });
 
   it('shows People with Users and roles for org admins', () => {

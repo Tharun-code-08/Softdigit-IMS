@@ -178,6 +178,8 @@ describe('product payload mapping', () => {
       gstRate: 18,
       purchasePrice: 10,
       sellingPrice: 12,
+      // No MRP stays no MRP.
+      mrp: null,
       isActive: true,
       plants: [
         {
