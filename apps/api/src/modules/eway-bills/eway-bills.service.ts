@@ -7,7 +7,7 @@ import { isGstStateCode } from '../../common/utils/gst-states';
 import { EwayBillStatus, EwayDocumentType, EwaySubType, EwayTransactionType, EwayVehicleType, GstInvoiceType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
-import { assertShopScope } from '../../common/utils/shop-scope';
+import { assertShopScope, isShopScopedRole, shopIdsForUser } from '../../common/utils/shop-scope';
 import {
   CreateEwayBillDto,
   UpdateEwayBillDto,
@@ -24,6 +24,8 @@ export class EwayBillsService {
   // ─── Scope ──────────────────────────────────────────────────────────────────
 
   private scopeWhere(user: RequestUser): Prisma.EwayBillWhereInput {
+    // B6.1a: a shop-scoped role sees the shops it may act in (none matches nothing), never the company's.
+    if (isShopScopedRole(user.role)) return { shopId: { in: shopIdsForUser(user) ?? [] } };
     if (user.shopId) return { shopId: user.shopId };
     if (user.tenantShopIds.length) return { shopId: { in: user.tenantShopIds } };
     return { shopId: '00000000-0000-0000-0000-000000000000' };
