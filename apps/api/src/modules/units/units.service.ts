@@ -104,6 +104,11 @@ export class UnitsService {
       if (!(unit.factor > 0)) throw new BadRequestException(`One ${uom.code} must hold more than zero ${stock}`);
       if (wholeStock && !Number.isInteger(unit.factor)) throw new BadRequestException(`${stock} is counted in whole numbers, so one ${uom.code} must hold a whole number of them`);
     }
+    // B3.1d: a unit with barcodes on it stays until they are removed.
+    const kept = new Set(ids);
+    const labelled = await this.prisma.productBarcode.findMany({ where: { productId, uomId: { not: null } }, select: { uomId: true, uom: { select: { code: true } } } });
+    const dropped = labelled.find((b) => b.uomId && !kept.has(b.uomId));
+    if (dropped) throw new BadRequestException(`${dropped.uom?.code ?? 'That unit'} has barcodes on it; remove them before removing the unit`);
     await this.prisma.$transaction(async (tx) => {
       await tx.productUom.deleteMany({ where: { productId } });
       if (dto.units.length) {

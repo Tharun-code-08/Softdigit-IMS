@@ -22,8 +22,11 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { useProducts, useProduct } from '@/hooks/use-products';
 import type { Product } from '@/hooks/use-products';
+import { useProductUnits } from '@/hooks/use-units';
+import { useGenerateUnitBarcode, useProductBarcodes } from '@/hooks/use-barcodes';
 import { useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/cn';
+import { toast } from 'sonner';
 import { printHtmlDocument } from '@/lib/print-html';
 
 // ─── Label size presets (matching mobile/A4 specs) ───────────────────────────
@@ -38,6 +41,25 @@ type LabelSizeKey = keyof typeof LABEL_SIZES;
 interface QueueItem {
   product: Product;
   qty: number;
+  /** B3.1d: labels for one of the product's units (a box of 12): its barcode, if it has one yet. */
+  unit?: { uomId: string; code: string; factor: number; barcode: string | null };
+}
+
+/**
+ * B3.1d: what a label prints. In a unit, the unit's barcode (none until it has one), the name with the unit, and
+ * the price and MRP for the unit; else the product as it is.
+ */
+export function labelProduct(entry: QueueItem): Product {
+  const { product, unit } = entry;
+  if (!unit) return product;
+  const times = (v: number | string | null | undefined) => (v === null || v === undefined || v === '' ? v : Math.round(Number(v) * unit.factor * 100) / 100);
+  return {
+    ...product,
+    description: `${product.description} · ${unit.code} of ${unit.factor}`,
+    productCode: unit.barcode ?? '',
+    sellingPrice: times(product.sellingPrice) as number,
+    mrp: times(product.mrp) as Product['mrp'],
+  };
 }
 
 interface LabelOptions {
@@ -189,7 +211,7 @@ function PreviewBarcodeLabel({
   const ph = Math.round(size.h * scale);
 
   useEffect(() => {
-    if (!canvasRef.current || !options.showBarcode) return;
+    if (!canvasRef.current || !options.showBarcode || !product.productCode) return;
     const nameHeightPx = options.showName ? (size.font * 1.4) : 0;
     const priceHeightPx = (options.showPrice ? ((size.font + 1) * 1.2) : 0) + (options.showMrp && mrpLine(product) ? (size.font - 1) * 1.2 : 0);
     const skuHeightPx = (options.showSku && !options.showBarcode) ? (size.font) : 0;
@@ -218,7 +240,7 @@ function PreviewBarcodeLabel({
         </p>
       )}
 
-      {options.showBarcode ? (
+      {options.showBarcode && product.productCode ? (
         <div className="flex items-center justify-center overflow-hidden my-0.5">
           <canvas ref={canvasRef} />
         </div>
@@ -241,6 +263,50 @@ function PreviewBarcodeLabel({
           {mrpLine(product)}
         </p>
       )}
+    </div>
+  );
+}
+
+// ─── B3.1d: labels for one of a product's units ──────────────────────────────
+function QueueUnitPicker({ product, unit, onChange }: { product: Product; unit: QueueItem['unit']; onChange: (unit: QueueItem['unit']) => void }) {
+  const units = useProductUnits(product.id).data;
+  const barcodes = useProductBarcodes(units?.units.length ? product.id : null).data;
+  const generate = useGenerateUnitBarcode();
+  const barcodeFor = (uomId: string) => barcodes?.find((b) => b.uomId === uomId)?.barcode ?? null;
+  // A barcode made (or found) after the unit was picked is used from then on.
+  useEffect(() => {
+    if (unit && barcodes && barcodeFor(unit.uomId) !== unit.barcode) onChange({ ...unit, barcode: barcodeFor(unit.uomId) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [barcodes]);
+  if (!units?.units.length) return null;
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+      <select
+        aria-label={`Label unit for ${product.description}`}
+        className="h-6 rounded border border-border bg-card px-1 text-[11px]"
+        value={unit?.uomId ?? ''}
+        onChange={(e) => {
+          const picked = units.units.find((u) => u.uomId === e.target.value);
+          onChange(picked ? { uomId: picked.uomId, code: picked.uom.code, factor: Number(picked.factor), barcode: barcodeFor(picked.uomId) } : undefined);
+        }}
+      >
+        <option value="">{units.stockUnit}</option>
+        {units.units.map((u) => (
+          <option key={u.uomId} value={u.uomId}>
+            {u.uom.code} of {Number(u.factor)}
+          </option>
+        ))}
+      </select>
+      {unit && !unit.barcode ? (
+        <button
+          type="button"
+          className="text-[11px] font-medium text-primary underline"
+          disabled={generate.isPending}
+          onClick={() => generate.mutate({ productId: product.id, uomId: unit.uomId }, { onError: () => toast.error(`Could not make a ${unit.code} barcode`) })}
+        >
+          No {unit.code} barcode yet: make one
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -368,8 +434,10 @@ export function BarcodePrintPage() {
 
   const handlePrint = () => {
     const cells: string[] = [];
-    queue.forEach(({ product, qty }) => {
-      const barcodeDataUrl = options.showBarcode ? generateBarcodeDataUrl(product.productCode) : undefined;
+    queue.forEach((entry) => {
+      const product = labelProduct(entry);
+      const qty = entry.qty;
+      const barcodeDataUrl = options.showBarcode && product.productCode ? generateBarcodeDataUrl(product.productCode) : undefined;
 
       const parts: string[] = [];
       if (options.showName) {
@@ -449,7 +517,7 @@ export function BarcodePrintPage() {
     outer: for (const entry of queue) {
       for (let i = 0; i < entry.qty; i++) {
         if (list.length >= perPage) break outer;
-        list.push(entry.product);
+        list.push(labelProduct(entry));
       }
     }
     return list;
@@ -511,7 +579,7 @@ export function BarcodePrintPage() {
                   </Button>
                 </CardHeader>
                 <CardContent className="space-y-2 max-h-60 overflow-y-auto">
-                  {queue.map(({ product, qty }) => (
+                  {queue.map(({ product, qty, unit }) => (
                     <div
                       key={product.id}
                       className="flex items-center gap-2 rounded-lg border border-border bg-muted px-3 py-1.5"
@@ -519,6 +587,11 @@ export function BarcodePrintPage() {
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-xs font-semibold text-foreground">{product.description}</p>
                         <p className="text-[11px] text-muted-foreground">{product.productCode}</p>
+                        <QueueUnitPicker
+                          product={product}
+                          unit={unit}
+                          onChange={(next) => setQueue((prev) => prev.map((q) => (q.product.id === product.id ? { ...q, unit: next } : q)))}
+                        />
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         <button

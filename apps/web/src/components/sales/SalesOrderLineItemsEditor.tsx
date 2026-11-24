@@ -172,9 +172,11 @@ export function SalesOrderLineItemsEditor({
   }, [suggestions]);
   const offers = active ? freeOffers(items, suggestions) : [];
 
-  const addScannedProduct = (productId: string, payload?: BarcodeProduct) => {
+  const addScannedProduct = (productId: string, payload?: BarcodeProduct, unit?: { code: string; factor: number } | null) => {
     const current = itemsRef.current;
-    const existingIndex = current.findIndex((line) => line.productId === productId);
+    // B3.1d: a box's barcode adds a box (to a line in boxes), a piece's adds a piece.
+    const sameUnit = (line: SalesLineDraft) => (unit ? line.uom.trim().toUpperCase() === unit.code : (line.uomFactor ?? 1) === 1);
+    const existingIndex = current.findIndex((line) => line.productId === productId && !line.isFree && sameUnit(line));
     if (existingIndex >= 0) {
       const next = updateLine(current, existingIndex, {
         quantity: String((Number(current[existingIndex].quantity) || 0) + 1),
@@ -187,8 +189,9 @@ export function SalesOrderLineItemsEditor({
     const newLine: SalesLineDraft = {
       ...emptySalesLine(),
       productId,
-      unitPrice: String(catalog?.sellingPrice ?? payload?.sellingPrice ?? '0'),
-      uom: catalog?.uom ?? payload?.uom ?? 'pcs',
+      unitPrice: String(Math.round(Number(catalog?.sellingPrice ?? payload?.sellingPrice ?? 0) * (unit?.factor ?? 1) * 100) / 100),
+      uom: unit?.code ?? catalog?.uom ?? payload?.uom ?? 'pcs',
+      uomFactor: unit?.factor ?? 1,
       ...applyProductGstToLine(
         catalog ?? (payload ? { gstRate: Number(payload.gstRate) } : undefined),
         supplyType,
@@ -210,7 +213,7 @@ export function SalesOrderLineItemsEditor({
         if (result.duplicate) return; // server flagged a double-fired scan
         if (result.found) {
           playScanSuccess();
-          addScannedProduct(result.product.id, result.product);
+          addScannedProduct(result.product.id, result.product, result.unit);
         } else {
           playScanError();
           setUnknownBarcode(result.barcode);

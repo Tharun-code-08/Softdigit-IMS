@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 
 export type ScanAction =
   | 'LOOKUP'
@@ -31,7 +32,8 @@ export type BarcodeProduct = {
 export type ScanSource = 'WEB' | 'MOBILE' | 'USB_SCANNER' | 'CAMERA' | 'API';
 
 export type BarcodeLookupResult =
-  | { found: true; barcode: string; duplicate: boolean; matchedType: string | null; product: BarcodeProduct }
+  /** `unit` (B3.1d): the barcode is on one of the product's units (a box of 12); null for one stock unit. */
+  | { found: true; barcode: string; duplicate: boolean; matchedType: string | null; unit?: { code: string; factor: number } | null; product: BarcodeProduct }
   | { found: false; barcode: string; duplicate: boolean; policy?: 'AUTO_CREATE' | 'ASK' | 'REJECT' };
 
 export const barcodesKeys = {
@@ -50,20 +52,22 @@ export async function lookupBarcode(
   shopId?: string,
   source: ScanSource = 'WEB',
 ): Promise<BarcodeLookupResult> {
-  const { data } = await api.get<BarcodeLookupResult>('/barcodes/lookup', {
+  // The API wraps its answer ({ success, data }); unwrapped, a scan found nothing (always "not registered").
+  const res = await api.get('/barcodes/lookup', {
     params: { code, action, source, ...(shopId ? { shopId } : {}) },
   });
-  return data;
+  return apiData<BarcodeLookupResult>(res);
 }
 
 export function useAttachBarcode() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { productId: string; barcodeValue: string; barcodeType?: string; supplierId?: string }) => {
+    mutationFn: async (input: { productId: string; barcodeValue: string; barcodeType?: string; supplierId?: string; uomId?: string }) => {
       const { data } = await api.post(`/barcodes/products/${input.productId}`, {
         barcodeValue: input.barcodeValue,
         barcodeType: input.barcodeType,
         supplierId: input.supplierId,
+        uomId: input.uomId,
       });
       return data;
     },
@@ -179,3 +183,22 @@ export function useMarkInvalid() {
   });
 }
 
+/** B3.1d: a product's barcode; `uomId`/`uom` when it is on one of its units (a box). */
+export type ProductBarcodeRow = { id: string; barcode: string; barcodeType: string; isPrimary: boolean; uomId: string | null; uom?: { id: string; code: string } | null };
+
+export function useProductBarcodes(productId: string | null | undefined) {
+  return useQuery({
+    queryKey: [...barcodesKeys.all, 'product', productId],
+    queryFn: async () => apiData<ProductBarcodeRow[]>(await api.get(`/barcodes/products/${productId}`)),
+    enabled: !!productId,
+  });
+}
+
+/** B3.1d: the product code and the unit (SKU-1-BOX) as an internal barcode on that unit. */
+export function useGenerateUnitBarcode() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ productId, uomId }: { productId: string; uomId: string }) => apiData<ProductBarcodeRow>(await api.post(`/barcodes/products/${productId}/generate`, { uomId })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: barcodesKeys.all }),
+  });
+}

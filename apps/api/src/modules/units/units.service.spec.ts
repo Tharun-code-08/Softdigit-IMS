@@ -13,6 +13,7 @@ function setup(stockUnit = 'pcs', current: string[] = []) {
     product: { findFirst: jest.fn().mockResolvedValue({ id: 'p1', uom: stockUnit }) },
     uom: { findMany: jest.fn().mockResolvedValue([PCS, BOX, GMS, OLD]) },
     productUom: { findMany: jest.fn().mockImplementation(({ select }: any) => (select?.uomId ? current.map((uomId) => ({ uomId })) : [])) },
+    productBarcode: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn((work: any) => work(tx)),
   };
   return { service: new UnitsService(prisma), prisma, tx };
@@ -47,6 +48,15 @@ describe('UnitsService (B3.1a)', () => {
     await expect(setup().service.saveProductUnits(user, 'p1', { units: [{ uomId: 'old', factor: 24 }] })).rejects.toThrow('CASE is switched off');
     const { service, tx } = setup('PCS', ['old']);
     await service.saveProductUnits(user, 'p1', { units: [{ uomId: 'old', factor: 24 }] });
+    expect(tx.productUom.createMany).toHaveBeenCalled();
+  });
+
+  it('keeps a unit that has barcodes on it (B3.1d)', async () => {
+    const { service, prisma, tx } = setup('PCS', ['box']);
+    prisma.productBarcode.findMany.mockResolvedValue([{ uomId: 'box', uom: { code: 'BOX' } }]);
+    await expect(service.saveProductUnits(user, 'p1', { units: [] })).rejects.toThrow('BOX has barcodes on it');
+    expect(tx.productUom.deleteMany).not.toHaveBeenCalled();
+    await service.saveProductUnits(user, 'p1', { units: [{ uomId: 'box', factor: 24 }] });
     expect(tx.productUom.createMany).toHaveBeenCalled();
   });
 

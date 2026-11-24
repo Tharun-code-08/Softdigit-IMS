@@ -1602,11 +1602,14 @@ model ProductBarcode {
   supplierId  String?     @map("supplier_id") @db.Uuid
   barcodeType BarcodeType @default(INTERNAL) @map("barcode_type")
   isPrimary   Boolean     @default(false) @map("is_primary")
+  /// B3.1d: the product's unit this barcode is on (a box); scanning it is one of that unit. Empty: one stock unit.
+  uomId       String?     @map("uom_id") @db.Uuid
   createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   product  Product   @relation(fields: [productId], references: [id])
   supplier Supplier? @relation(fields: [supplierId], references: [id])
+  uom      Uom?      @relation(fields: [uomId], references: [id], onDelete: Restrict)
 
   @@unique([companyId, barcode])
   @@index([supplierId])
@@ -9592,6 +9595,7 @@ model Uom {
   updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
   company      Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
   productUnits ProductUom[]
+  barcodes     ProductBarcode[]
 
   @@unique([companyId, code])
   @@map("uoms")

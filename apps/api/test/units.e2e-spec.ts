@@ -85,4 +85,38 @@ describe('Units of measure (e2e)', () => {
       { relname: 'uoms', protected: true },
     ]);
   });
+
+  it('puts barcodes on a unit: scanning one is a box, a box barcode is never primary, and the unit stays while it has one (B3.1d)', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const { units } = ok<{ units: Uom[] }>(await api.post('/api/v1/uoms/standard'));
+    const box = units.find((u) => u.code === 'BOX')!;
+    const ctn = units.find((u) => u.code === 'CTN')!;
+    ok(await api.put(`/api/v1/products/${ctx.productId}/units`).send({ units: [{ uomId: box.id, factor: 12 }] }));
+
+    const code = `BOX${Date.now()}`;
+    const attached = ok<{ uomId: string; isPrimary: boolean }>(await api.post(`/api/v1/barcodes/products/${ctx.productId}`).send({ barcodeValue: code, uomId: box.id, isPrimary: true }));
+    expect(attached).toMatchObject({ uomId: box.id, isPrimary: false });
+    // A unit the product doesn't come in is refused.
+    expect((await api.post(`/api/v1/barcodes/products/${ctx.productId}`).send({ barcodeValue: `${code}X`, uomId: ctn.id })).status).toBe(400);
+
+    const scanned = ok<{ found: boolean; unit: { code: string; factor: number } | null; product: { id: string } }>(await api.get('/api/v1/barcodes/lookup').query({ code }));
+    expect(scanned).toMatchObject({ found: true, unit: { code: 'BOX', factor: 12 }, product: { id: ctx.productId } });
+
+    const generated = ok<{ barcode: string; uomId: string }>(await api.post(`/api/v1/barcodes/products/${ctx.productId}/generate`).send({ uomId: box.id }));
+    expect(generated.barcode).toMatch(/-BOX$/);
+    expect(ok<{ id: string }>(await api.post(`/api/v1/barcodes/products/${ctx.productId}/generate`).send({ uomId: box.id }))).toMatchObject({ barcode: generated.barcode });
+    // The piece's own internal barcode is still the product code, with no unit.
+    const piece = ok<{ barcode: string; uomId: string | null }>(await api.post(`/api/v1/barcodes/products/${ctx.productId}/generate`).send({}));
+    expect(piece.uomId).toBeNull();
+    expect(ok<{ unit: unknown }>(await api.get('/api/v1/barcodes/lookup').query({ code: piece.barcode })).unit).toBeNull();
+
+    const list = ok<{ barcode: string; uom: { code: string } | null }[]>(await api.get(`/api/v1/barcodes/products/${ctx.productId}`));
+    expect(list.filter((b) => b.uom?.code === 'BOX').map((b) => b.barcode).sort()).toEqual([code, generated.barcode].sort());
+
+    const removing = await api.put(`/api/v1/products/${ctx.productId}/units`).send({ units: [] });
+    expect(removing.status).toBe(400);
+    expect(JSON.stringify(removing.body)).toContain('BOX has barcodes on it');
+  });
 });
