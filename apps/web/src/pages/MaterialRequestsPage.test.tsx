@@ -1,0 +1,108 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { MaterialRequestsPage } from './MaterialRequestsPage';
+import type { MaterialRequest } from '@/hooks/use-material-requests';
+
+const create = vi.fn();
+const submit = vi.fn();
+const cancel = vi.fn();
+const state: { list: MaterialRequest[]; one: MaterialRequest | undefined } = { list: [], one: undefined };
+const base: MaterialRequest = {
+  id: 'mr-1',
+  requestNumber: 'MR00001',
+  requestDate: '2027-01-12',
+  requiredBy: '2027-01-20',
+  purpose: 'PURCHASE',
+  status: 'DRAFT',
+  source: 'MANUAL',
+  notes: null,
+  requestedById: 'me',
+  approvalAssigneeId: null,
+  approvalId: null,
+  rejectionReason: null,
+  shopId: 'shop-1',
+  shop: { id: 'shop-1', shopNumber: 'S1', shopName: 'Main street' },
+  items: [{ id: 'l1', productId: 'p1', quantity: '12', notes: 'Weekend', product: { id: 'p1', productCode: 'TEE-S', description: 'Tee (S)', uom: 'PCS' } }],
+  _count: { items: 1 },
+};
+
+vi.mock('@/hooks/use-material-requests', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/use-material-requests')>()),
+  useMaterialRequests: () => ({ data: state.list, isLoading: false }),
+  useMaterialRequest: () => ({ data: state.one }),
+  useCreateMaterialRequest: () => ({ mutate: create, isPending: false }),
+  useUpdateMaterialRequest: () => ({ mutate: vi.fn(), isPending: false }),
+  useSubmitMaterialRequest: () => ({ mutate: submit, isPending: false }),
+  useCancelMaterialRequest: () => ({ mutate: cancel, isPending: false }),
+}));
+vi.mock('@/hooks/use-products', () => ({
+  useProducts: () => ({
+    data: { items: [{ id: 'p1', productCode: 'TEE-S', description: 'Tee (S)', uom: 'PCS' }, { id: 'tee', productCode: 'TEE', description: 'Tee', uom: 'PCS', isTemplate: true }] },
+  }),
+}));
+vi.mock('@/hooks/use-shops', () => ({ useShops: () => ({ data: [{ id: 'shop-1', shopName: 'Main street' }] }) }));
+vi.mock('@/hooks/use-users', () => ({ useUsers: () => ({ data: [{ id: 'me', name: 'Me' }, { id: 'boss', name: 'Asha (manager)' }] }) }));
+vi.mock('@/lib/permissions', () => ({ hasPermission: () => true }));
+vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'me', shopId: 'shop-1', companyId: 'c1' } }) }));
+vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
+vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+const renderAt = (url = '/material-requests') =>
+  render(
+    <MemoryRouter initialEntries={[url]}>
+      <MaterialRequestsPage />
+    </MemoryRouter>,
+  );
+
+describe('MaterialRequestsPage (B3.3a)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.list = [base];
+    state.one = base;
+  });
+
+  it('lists requests and raises a new one for the shop, without templates to pick', () => {
+    renderAt();
+    expect(screen.getByTestId('material-request-list')).toHaveTextContent('MR00001Main streetBuy120 Jan 2027Draft');
+    fireEvent.click(screen.getByRole('button', { name: 'New request' }));
+    const form = screen.getByTestId('material-request-form');
+    expect(within(form).getByLabelText('Shop')).toHaveValue('shop-1');
+    expect(within(within(form).getByLabelText('Line 1 product')).queryByText(/^TEE · Tee$/)).toBeNull();
+    fireEvent.change(within(form).getByLabelText('Line 1 product'), { target: { value: 'p1' } });
+    fireEvent.change(within(form).getByLabelText('Line 1 quantity'), { target: { value: '24' } });
+    fireEvent.change(within(form).getByLabelText('To'), { target: { value: 'TRANSFER' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(create).toHaveBeenCalledWith({ shopId: 'shop-1', purpose: 'TRANSFER', requiredBy: undefined, notes: undefined, items: [{ productId: 'p1', quantity: 24, notes: undefined }] }, expect.anything());
+  });
+
+  it("shows a draft's lines and sends it to someone else for approval", () => {
+    renderAt('/material-requests?record=mr-1');
+    const detail = screen.getByTestId('material-request-detail');
+    expect(within(detail).getByTestId('material-request-lines')).toHaveTextContent('TEE-S Tee (S)12 PCSWeekend');
+    // The requester isn't offered as their own approver.
+    expect(within(within(detail).getByLabelText('Approver')).queryByText('Me')).toBeNull();
+    expect(within(detail).getByRole('button', { name: 'Send for approval' })).toBeDisabled();
+    fireEvent.change(within(detail).getByLabelText('Approver'), { target: { value: 'boss' } });
+    fireEvent.click(within(detail).getByRole('button', { name: 'Send for approval' }));
+    expect(submit).toHaveBeenCalledWith({ id: 'mr-1', approverId: 'boss' }, expect.anything());
+  });
+
+  it('points a waiting request at Approvals, and shows why one was rejected', () => {
+    state.one = { ...base, status: 'PENDING_APPROVAL', approvalAssigneeId: 'boss', approvalId: 'ap-1' };
+    const { unmount } = renderAt('/material-requests?record=mr-1');
+    expect(screen.getByText(/Waiting for Asha \(manager\)/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Approvals' })).toHaveAttribute('href', '/approvals/ap-1');
+    expect(screen.queryByRole('button', { name: 'Send for approval' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel request' })).toBeNull();
+    unmount();
+
+    state.one = { ...base, status: 'REJECTED', rejectionReason: 'Too many' };
+    renderAt('/material-requests?record=mr-1');
+    expect(screen.getByText('Rejected: Too many')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }));
+    expect(cancel).toHaveBeenCalledWith('mr-1', expect.anything());
+  });
+});

@@ -1,0 +1,58 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import type { RequestUser } from '../../common/types/request-user';
+import { CreateMaterialRequestDto, ListMaterialRequestsDto, SubmitMaterialRequestDto, UpdateMaterialRequestDto } from './dto/material-request.dto';
+import { MaterialRequestsService } from './material-requests.service';
+
+const uuid = new ParseUUIDPipe();
+
+/**
+ * B3.3a: material requests, part of buying. Shop staff raise them (shop:write) for their own shops; the approval is
+ * decided in the approvals inbox.
+ */
+@ApiTags('material-requests')
+@ApiBearerAuth()
+@RequiresModule('purchase-orders')
+@Controller('material-requests')
+export class MaterialRequestsController {
+  constructor(private readonly service: MaterialRequestsService) {}
+
+  @RequirePermission('shop:read')
+  @Get()
+  list(@CurrentUser() user: RequestUser, @Query() query: ListMaterialRequestsDto) {
+    return this.service.list(user, query);
+  }
+
+  @RequirePermission('shop:read')
+  @Get(':id')
+  get(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
+    return this.service.get(user, id);
+  }
+
+  @RequirePermission('shop:write')
+  @Post()
+  create(@CurrentUser() user: RequestUser, @Body() dto: CreateMaterialRequestDto) {
+    return this.service.create(user, dto);
+  }
+
+  @RequirePermission('shop:write')
+  @Put(':id')
+  update(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: UpdateMaterialRequestDto) {
+    return this.service.update(user, id, dto);
+  }
+
+  @RequirePermission('shop:write')
+  @Post(':id/submit')
+  submit(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: SubmitMaterialRequestDto) {
+    return this.service.submit(user, id, dto.approverId);
+  }
+
+  @RequirePermission('shop:write')
+  @Post(':id/cancel')
+  cancel(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
+    return this.service.cancel(user, id);
+  }
+}

@@ -204,6 +204,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Create a new supplier purchase order.',
   },
   {
+    path: '/material-requests',
+    buildItems: (ctx) => [homeItem(ctx), procurementItem(), { label: 'Material Requests' }],
+    subtitle: () => 'Ask for goods to buy or move, approved in Approvals.',
+  },
+  {
     path: '/purchase-orders',
     buildItems: (ctx) => [homeItem(ctx), procurementItem(), { label: 'Purchase Orders' }],
     subtitle: () => 'Manage supplier purchase orders and receiving.',
