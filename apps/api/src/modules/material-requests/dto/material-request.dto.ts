@@ -1,0 +1,77 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsEnum, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
+import { MaterialRequestPurpose, MaterialRequestStatus } from '@prisma/client';
+
+export class MaterialRequestLineDto {
+  @ApiProperty()
+  @IsUUID()
+  productId!: string;
+
+  /** In the product's stock unit. */
+  @ApiProperty({ minimum: 0.001 })
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0.001)
+  quantity!: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  notes?: string;
+}
+
+export class CreateMaterialRequestDto {
+  /** The shop that needs the goods; a shop-scoped person's own shop when left out. */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  shopId?: string;
+
+  @ApiPropertyOptional({ enum: MaterialRequestPurpose, default: MaterialRequestPurpose.PURCHASE })
+  @IsOptional()
+  @IsEnum(MaterialRequestPurpose)
+  purpose?: MaterialRequestPurpose;
+
+  @ApiPropertyOptional({ example: '2027-01-20' })
+  @IsOptional()
+  @IsDateString({ strict: true })
+  requiredBy?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  notes?: string;
+
+  @ApiProperty({ type: [MaterialRequestLineDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => MaterialRequestLineDto)
+  items!: MaterialRequestLineDto[];
+}
+
+/** A draft or rejected request's lines and details, replaced as a whole. */
+export class UpdateMaterialRequestDto extends CreateMaterialRequestDto {}
+
+export class SubmitMaterialRequestDto {
+  /** Who approves it: another member of the company. */
+  @ApiProperty()
+  @IsUUID()
+  approverId!: string;
+}
+
+export class ListMaterialRequestsDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  shop_id?: string;
+
+  @ApiPropertyOptional({ enum: MaterialRequestStatus })
+  @IsOptional()
+  @IsEnum(MaterialRequestStatus)
+  status?: MaterialRequestStatus;
+}

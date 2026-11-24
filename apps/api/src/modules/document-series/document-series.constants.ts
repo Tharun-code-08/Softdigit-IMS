@@ -177,6 +177,16 @@ export const DOCUMENT_SERIES_MODULES: DocumentSeriesModuleDef[] = [
     shopScoped: false,
   },
   {
+    // B3.3: material requests (MaterialRequestsService numbers them as MR).
+    docType: 'MR',
+    moduleLabel: 'Material Request',
+    defaultPrefix: 'MR',
+    defaultStartingNumber: 1,
+    defaultPadWidth: 5,
+    defaultRestartPeriod: DocumentSeriesRestart.NONE,
+    shopScoped: false,
+  },
+  {
     docType: 'SBILL',
     moduleLabel: 'Supplier Bill',
     defaultPrefix: 'SBILL',
