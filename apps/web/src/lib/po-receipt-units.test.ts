@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { inOrderedUnit } from './po-receipt-units';
+import { mapPoFormToCreatePayload } from './payload-mappers';
+
+const po = {
+  items: [
+    { id: 'l1', productId: 'p1', currentStock: 0, minStock: 0, suggestedQty: 0, orderQty: 24, rate: 50, lineValue: 1200, entryUom: 'BOX', entryFactor: 12, entryQuantity: 2, entryRate: 600 },
+    { id: 'l2', productId: 'p2', currentStock: 0, minStock: 0, suggestedQty: 0, orderQty: 5, rate: 40, lineValue: 200, entryUom: null },
+  ],
+};
+
+describe('PO lines in units (B3.1b-2)', () => {
+  it('starts a receipt in the unit the PO was ordered in, when what is left is whole units of it', () => {
+    expect(inOrderedUnit(po, 'p1', 24)).toEqual({ quantity: 2, uom: 'BOX', purchaseRate: 600 });
+    expect(inOrderedUnit(po, 'p1', 12)).toEqual({ quantity: 1, uom: 'BOX', purchaseRate: 600 });
+    // 18 pieces left is a box and a half: received in pieces at the piece rate.
+    expect(inOrderedUnit(po, 'p1', 18)).toEqual({ quantity: 18, uom: '', purchaseRate: 50 });
+    expect(inOrderedUnit(po, 'p2', 5)).toEqual({ quantity: 5, uom: '', purchaseRate: 40 });
+    expect(inOrderedUnit(undefined, 'p9', 3)).toEqual({ quantity: 3, uom: '', purchaseRate: 0 });
+  });
+
+  it('sends the unit of a product line, and none for a service line or the stock unit left empty', () => {
+    const payload = mapPoFormToCreatePayload({
+      values: {
+        poDate: '2026-11-24',
+        supplier: 'Box supplier',
+        items: [
+          { productId: 'p1', orderQty: 2, rate: 600, uom: 'BOX' },
+          { productId: 'p2', orderQty: 5, rate: 40, uom: '' },
+          { lineDescription: 'Freight', orderQty: 1, rate: 300, uom: 'BOX' },
+        ],
+      } as never,
+      resolvedShopId: 's1',
+      sourceType: 'DIRECT',
+    });
+    expect(payload.items.map((i) => i.uom)).toEqual(['BOX', undefined, undefined]);
+  });
+});

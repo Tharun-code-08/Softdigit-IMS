@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { convertLine, loadProductUnits } from '../units/unit-conversion';
 import { AuditAction, Prisma, PurchaseOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DocumentPdfService } from '../../common/pdf/document-pdf.service';
@@ -261,6 +262,7 @@ export class PurchaseOrdersService {
       lineCategory?: string;
       orderQty: number;
       rate: number;
+      uom?: string;
     }>,
   ) {
     const resolved = [];
@@ -288,6 +290,9 @@ export class PurchaseOrdersService {
     ]);
     const productMap = new Map(products.map((p) => [p.id, p]));
     const summaryMap = new Map(summaries.map((s) => [s.productId, s.currentStock]));
+    // B3.1b-2: a line ordered in another unit of its product (2 BOX) is kept in the stock unit (24 PCS).
+    const shopCompany = await tx.shop.findUnique({ where: { id: shopId }, select: { companyId: true } });
+    const units = shopCompany?.companyId ? await loadProductUnits(tx, shopCompany.companyId, productIds) : new Map();
 
     let total = new Prisma.Decimal(0);
     const lines = [];
@@ -302,7 +307,9 @@ export class PurchaseOrdersService {
       const minStock = product.plants[0]?.minStockLevel ?? new Prisma.Decimal(0);
       const rawSuggested = minStock.mul(new Prisma.Decimal(2)).sub(currentStock);
       const suggested = rawSuggested.lt(0) ? new Prisma.Decimal(0) : rawSuggested;
-      const lineValue = new Prisma.Decimal(line.orderQty).mul(new Prisma.Decimal(line.rate));
+      const info = units.get(meta.productId);
+      const converted = convertLine(info, { quantity: line.orderQty, uom: line.uom?.trim() || info?.stockUnit || '', rate: line.rate }, `Line ${i + 1}`);
+      const lineValue = converted.lineValue;
       total = total.add(lineValue);
       lines.push({
         productId: meta.productId,
@@ -312,9 +319,10 @@ export class PurchaseOrdersService {
         currentStock,
         minStock,
         suggestedQty: suggested,
-        orderQty: new Prisma.Decimal(line.orderQty),
-        rate: new Prisma.Decimal(line.rate),
+        orderQty: converted.quantity,
+        rate: converted.rate,
         lineValue,
+        ...(converted.entry ?? {}),
         createdById: userId,
       });
     }
@@ -411,6 +419,10 @@ export class PurchaseOrdersService {
           orderQty: Prisma.Decimal | number;
           rate: Prisma.Decimal | number;
           lineValue: Prisma.Decimal | number;
+          entryUom?: string | null;
+          entryFactor?: Prisma.Decimal | number | null;
+          entryQuantity?: Prisma.Decimal | number | null;
+          entryRate?: Prisma.Decimal | number | null;
           product?: { id: string; productCode: string; description: string };
         }
       >;
@@ -461,6 +473,11 @@ export class PurchaseOrdersService {
         orderQty: Number(item.orderQty),
         rate: Number(item.rate),
         lineValue: Number(item.lineValue),
+        // B3.1b-2: as ordered, when not in the stock unit (orderQty and rate are the stock unit's).
+        entryUom: item.entryUom ?? null,
+        entryFactor: item.entryFactor == null ? null : Number(item.entryFactor),
+        entryQuantity: item.entryQuantity == null ? null : Number(item.entryQuantity),
+        entryRate: item.entryRate == null ? null : Number(item.entryRate),
         product: item.product
           ? {
               id: item.product.id,
@@ -993,9 +1010,9 @@ export class PurchaseOrdersService {
       po.items?.map((line) => ({
         code: line.product?.productCode ?? line.productId,
         description: line.product?.description ?? '',
-        quantity: String(line.orderQty),
-        uom: line.product?.description ? 'UNIT' : '',
-        unitPrice: this.formatMoney(line.rate),
+        quantity: String(line.entryUom ? line.entryQuantity : line.orderQty),
+        uom: line.entryUom ?? (line.product?.description ? 'UNIT' : ''),
+        unitPrice: this.formatMoney(line.entryUom ? (line.entryRate ?? line.rate) : line.rate),
         lineValue: this.formatMoney(line.lineValue),
       })) ?? [];
 

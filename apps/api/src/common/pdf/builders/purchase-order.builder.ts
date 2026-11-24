@@ -28,6 +28,10 @@ type PoForPdf = {
     orderQty: unknown;
     rate: unknown;
     lineValue: unknown;
+    /** B3.1b-2: the unit it was ordered in, when not the stock unit. */
+    entryUom?: string | null;
+    entryQuantity?: unknown;
+    entryRate?: unknown;
     product?: { productCode: string; description: string } | null;
   }>;
 };
@@ -88,16 +92,17 @@ export async function buildPurchaseOrderPdfViewModel(
   );
 
   const lines = po.items.map((i) => {
-    const qty = Number(i.orderQty);
-    const rate = Number(i.rate);
+    // B3.1b-2: a line ordered in another unit prints as ordered (2 BOX at 600), worth its stored value.
+    const qty = Number(i.entryUom ? i.entryQuantity : i.orderQty);
+    const rate = Number(i.entryUom ? i.entryRate : i.rate);
     const taxPercent = taxByProductId.get(i.productId) ?? 0;
-    const lineSubtotal = qty * rate;
+    const lineSubtotal = i.entryUom ? Number(i.lineValue) : qty * rate;
     const lineTaxAmount = lineSubtotal * (taxPercent / 100);
     const lineTotal = lineSubtotal + lineTaxAmount;
     return {
       code: i.product?.productCode ?? i.productId,
       description: i.lineDescription?.trim() || i.product?.description || '',
-      qty: Number.isInteger(qty) ? String(qty) : formatDocumentMoney(qty),
+      qty: `${Number.isInteger(qty) ? String(qty) : formatDocumentMoney(qty)}${i.entryUom ? ` ${i.entryUom}` : ''}`,
       unitPrice: formatDocumentMoney(rate),
       taxPercent: taxPercent > 0 ? `${formatDocumentMoney(taxPercent)}%` : '0%',
       taxAmount: formatDocumentMoney(lineTaxAmount),
@@ -109,7 +114,7 @@ export async function buildPurchaseOrderPdfViewModel(
   if (vatAmt === 0 && document.lineItemTaxes?.length) {
     vatAmt = po.items.reduce((sum, item) => {
       const taxPct = taxByProductId.get(item.productId) ?? 0;
-      const sub = Number(item.orderQty) * Number(item.rate);
+      const sub = item.entryUom ? Number(item.lineValue) : Number(item.orderQty) * Number(item.rate);
       return sum + sub * (taxPct / 100);
     }, 0);
   }
