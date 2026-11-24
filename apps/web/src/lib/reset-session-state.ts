@@ -1,4 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { useAssistantStore } from '@/lib/assistant-store';
+import { useWalkthroughStore } from '@/lib/walkthrough';
 
 const TENANT_LOCAL_PREFIX = 'ims.productCategories';
 const LEGACY_AUTH_STORAGE_KEY = 'retail-ims-auth';
@@ -7,6 +9,11 @@ export function resetClientSessionState(queryClient?: QueryClient) {
   if (queryClient) {
     queryClient.clear();
   }
+
+  // The assistant chat can hold business data: the next person in this tab must not see it.
+  useAssistantStore.getState().clear();
+  useAssistantStore.getState().setOpen(false);
+  useWalkthroughStore.getState().close();
 
   if (typeof window === 'undefined') return;
 

@@ -37,6 +37,7 @@ import { TaskFlowService } from './tasks/task-flow.service';
 import { UsageLimitService } from './ai/usage/usage-limit.service';
 import { WhatsAppWebhookController } from './channels/whatsapp/whatsapp-webhook.controller';
 import { AiSettingsController } from './settings/ai-settings.controller';
+import { AssistantController } from './assistant/assistant.controller';
 import { WhatsAppAdapter } from './channels/whatsapp/whatsapp.adapter';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ConversationProcessor } from './conversation/conversation.processor';
@@ -87,7 +88,7 @@ import { SummarizationService } from './ai/summarization.service';
     SuppliersModule,
     DamagedStockModule,
   ],
-  controllers: [WhatsAppWebhookController, LinkController, AiSettingsController],
+  controllers: [WhatsAppWebhookController, LinkController, AiSettingsController, AssistantController],
   providers: [
     WhatsAppAdapter,
     ConversationService,
