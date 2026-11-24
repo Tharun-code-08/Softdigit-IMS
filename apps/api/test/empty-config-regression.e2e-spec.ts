@@ -113,6 +113,11 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
   { field: 'salesPersonId', value: null, on: (row) => 'customerCode' in row || 'soNumber' in row || 'invoiceNumber' in row },
   // POS invoices record the till shift they were sold in (B4b). None for other invoices.
   { field: 'posShiftId', value: null, on: (row) => 'invoiceNumber' in row && 'salesOrderId' in row },
+  // Goods receipt lines keep the unit they were entered in when it isn't the stock unit (B3.1b). None here.
+  { field: 'entryUom', value: null, on: (row) => 'grHeaderId' in row && 'purchaseRate' in row },
+  { field: 'entryFactor', value: null, on: (row) => 'grHeaderId' in row && 'purchaseRate' in row },
+  { field: 'entryQuantity', value: null, on: (row) => 'grHeaderId' in row && 'purchaseRate' in row },
+  { field: 'entryRate', value: null, on: (row) => 'grHeaderId' in row && 'purchaseRate' in row },
   // Sales document lines record the price lists' suggestion (B2.1c). None without the pricing module.
   { field: 'suggestedRate', value: null, on: (row) => 'unitPrice' in row && 'lineValue' in row },
   { field: 'priceListId', value: null, on: (row) => 'unitPrice' in row && 'lineValue' in row },

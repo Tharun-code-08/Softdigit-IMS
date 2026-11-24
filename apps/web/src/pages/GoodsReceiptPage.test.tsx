@@ -35,6 +35,8 @@ vi.mock('@/hooks/use-purchase-orders', () => ({
 }));
 vi.mock('@/hooks/use-storage-locations', () => ({ useStorageLocations: () => ({ data: mocks.locations }) }));
 vi.mock('@/hooks/use-shops', () => ({ useShops: () => ({ data: mocks.shops }) }));
+// Products without other units (B3.1): the line shows its unit, as before.
+vi.mock('@/hooks/use-units', () => ({ useProductUnits: () => ({ data: undefined }) }));
 vi.mock('@/hooks/use-custom-fields', () => ({
   useCustomFieldFilters: () => ({ fields: [], values: {}, change: vi.fn(), param: undefined }),
   useCustomFieldForm: () => ({ reset: vi.fn(), validate: () => true, payload: () => ({}), showApiErrors: () => false }),

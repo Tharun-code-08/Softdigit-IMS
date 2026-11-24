@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/icons';
 
 import { cn } from '@/lib/cn';
+import { LineUnitSelect } from '@/components/goods-receipts/LineUnitSelect';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useAuthStore } from '@/store/authStore';
 import { useModuleUsable } from '@/hooks/use-module-config';
@@ -524,9 +525,10 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
     setReceivingPlantId(gr.shopId ?? '');
     const existingItems = (gr.items ?? []).map((item) => ({
       productId: item.productId,
-      quantity: item.quantity,
-      uom: item.uom,
-      purchaseRate: item.purchaseRate,
+      // B3.1b: as entered (2 BOX at 600), not as stocked (24 PCS at 50).
+      quantity: item.entryUom ? Number(item.entryQuantity) : item.quantity,
+      uom: item.entryUom ?? item.uom,
+      purchaseRate: item.entryUom ? Number(item.entryRate) : item.purchaseRate,
       batchNumber: item.batchNumber ?? '',
       serialNumber: item.serialNumber ?? '',
       expiryDate: item.expiryDate?.split('T')[0] ?? todayISO(),
@@ -1158,9 +1160,18 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                           </div>
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
-                          {item.quantity}
+                          {item.entryUom ? Number(item.entryQuantity) : item.quantity}
                         </TableCell>
-                        <TableCell className="text-xs">{item.uom}</TableCell>
+                        <TableCell className="text-xs">
+                          {item.entryUom ? (
+                            <span title={`${item.quantity} ${item.uom} in stock`}>
+                              {item.entryUom}
+                              <span className="block text-[11px] text-muted-foreground">= {Number(item.quantity)} {item.uom}</span>
+                            </span>
+                          ) : (
+                            item.uom
+                          )}
+                        </TableCell>
                         <TableCell className="text-xs">{item.batchNumber?.trim() || '—'}</TableCell>
                         <TableCell className="text-xs">{item.serialNumber?.trim() || '—'}</TableCell>
                         <TableCell className="text-right tabular-nums font-medium">
@@ -1507,11 +1518,16 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                           />
                         </TableCell>
                         <TableCell className="p-1.5">
-                          <Input
-                            aria-label={`Unit, line ${index + 1}`}
-                            className="h-8 min-w-14 text-xs bg-muted/50"
-                            readOnly
-                            {...form.register(`items.${index}.uom`)}
+                          <LineUnitSelect
+                            productId={watchedItems[index]?.productId ?? ''}
+                            uom={watchedItems[index]?.uom ?? ''}
+                            quantity={Number(watchedItems[index]?.quantity ?? 0)}
+                            rate={Number(watchedItems[index]?.purchaseRate ?? 0)}
+                            label={`Unit, line ${index + 1}`}
+                            onChange={(uom, rate) => {
+                              form.setValue(`items.${index}.uom`, uom, { shouldDirty: true });
+                              form.setValue(`items.${index}.purchaseRate`, rate, { shouldDirty: true });
+                            }}
                           />
                         </TableCell>
                         <TableCell className="p-1.5">

@@ -2182,6 +2182,12 @@ model GoodsReceiptItem {
   serialNumber      String?   @map("serial_number")
   expiryDate        DateTime? @map("expiry_date") @db.Date
   storageLocationId String?   @map("storage_location_id") @db.Uuid
+  /// B3.1b: the unit the line was entered in when it isn't the stock unit (2 BOX at 600). quantity, uom and
+  /// purchaseRate are then the stock unit's (24 PCS at 50), as the stock ledger keeps them; empty otherwise.
+  entryUom          String?   @map("entry_uom") @db.VarChar(20)
+  entryFactor       Decimal?  @map("entry_factor") @db.Decimal(14, 6)
+  entryQuantity     Decimal?  @map("entry_quantity") @db.Decimal(12, 3)
+  entryRate         Decimal?  @map("entry_rate") @db.Decimal(14, 4)
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById       String?   @map("created_by") @db.Uuid

@@ -21,6 +21,8 @@ import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, setIdempotentResult } from '../../common/utils/idempotency';
 import { CreateGoodsReceiptDto } from './dto/create-goods-receipt.dto';
 import { UpdateGoodsReceiptDto } from './dto/update-goods-receipt.dto';
+import type { GoodsReceiptLineDto } from './dto/create-goods-receipt.dto';
+import { convertLine, loadProductUnits, stockUnitCost, type ConvertedLine } from '../units/unit-conversion';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { goodsReceiptSupplierDefaults } from '../email-notifications/email-notifications.outbound';
 import { DocumentEmailService } from '../document-email/document-email.service';
@@ -70,6 +72,31 @@ export class GoodsReceiptsService {
         throw new BadRequestException('Invalid storage location for this plant');
       }
     }
+  }
+
+  /** B3.1b: the lines in the stock unit; a line entered in another unit of its product is converted. */
+  private async stockLines(tx: Prisma.TransactionClient, user: RequestUser, items: GoodsReceiptLineDto[]) {
+    const units = await loadProductUnits(tx, assertCompanyId(user), items.map((i) => i.productId));
+    return items.map((input, index) => ({
+      input,
+      line: convertLine(units.get(input.productId), { quantity: input.quantity, uom: input.uom, rate: input.purchaseRate }, `Line ${index + 1}`),
+    }));
+  }
+
+  private lineData(user: RequestUser, { input, line }: { input: GoodsReceiptLineDto; line: ConvertedLine }) {
+    return {
+      productId: input.productId,
+      quantity: line.quantity,
+      uom: line.uom,
+      purchaseRate: line.rate,
+      lineValue: line.lineValue,
+      ...(line.entry ?? {}),
+      batchNumber: input.batchNumber?.trim() || null,
+      serialNumber: input.serialNumber?.trim() || null,
+      expiryDate: input.expiryDate ? new Date(input.expiryDate) : null,
+      storageLocationId: input.storageLocationId ?? null,
+      createdById: user.id,
+    };
   }
 
   private async validateAgainstPurchaseOrder(
@@ -295,9 +322,11 @@ export class GoodsReceiptsService {
 
       await assertProductsInShopCompany(tx, dto.shopId, dto.items.map((i) => i.productId));
 
-      const normalizedItems = dto.items.map((i) => ({
-        productId: i.productId,
-        quantity: new Prisma.Decimal(i.quantity),
+      // B3.1b: a line entered in another unit of the product (2 BOX) is kept in the stock unit (24 PCS).
+      const lines = await this.stockLines(tx, user, dto.items);
+      const normalizedItems = lines.map(({ input, line }) => ({
+        productId: input.productId,
+        quantity: line.quantity,
       }));
       const resolvedReceiptSource =
         dto.receiptSource ?? (dto.purchaseOrderId ? 'PURCHASE_ORDER' : 'OUTSIDE');
@@ -352,18 +381,7 @@ export class GoodsReceiptsService {
           status: DocumentStatus.DRAFT,
           createdById: user.id,
           items: {
-            create: dto.items.map((i) => ({
-              productId: i.productId,
-              quantity: new Prisma.Decimal(i.quantity),
-              uom: i.uom,
-              purchaseRate: new Prisma.Decimal(i.purchaseRate),
-              lineValue: new Prisma.Decimal(i.quantity).mul(new Prisma.Decimal(i.purchaseRate)),
-              batchNumber: i.batchNumber?.trim() || null,
-              serialNumber: i.serialNumber?.trim() || null,
-              expiryDate: i.expiryDate ? new Date(i.expiryDate) : null,
-              storageLocationId: i.storageLocationId ?? null,
-              createdById: user.id,
-            })),
+            create: lines.map((line) => this.lineData(user, line)),
           },
         },
         include: { items: true, shop: true },
@@ -440,6 +458,7 @@ export class GoodsReceiptsService {
       if (dto.items) {
         await assertProductsInShopCompany(tx, resolvedShopId, dto.items.map((i) => i.productId));
       }
+      const lines = dto.items ? await this.stockLines(tx, user, dto.items) : null;
 
       const resolvedReceiptSource =
         dto.receiptSource ??
@@ -449,12 +468,10 @@ export class GoodsReceiptsService {
         resolvedReceiptSource === 'OUTSIDE'
           ? null
           : dto.purchaseOrderId ?? existing.purchaseOrderId;
-      const nextItems =
-        dto.items ??
-        existing.items.map((line) => ({
-          productId: line.productId,
-          quantity: Number(line.quantity),
-        }));
+      // In the stock unit, as the purchase order's quantities are.
+      const nextItems = lines
+        ? lines.map(({ input, line }) => ({ productId: input.productId, quantity: line.quantity }))
+        : existing.items.map((line) => ({ productId: line.productId, quantity: line.quantity }));
 
       if (resolvedReceiptSource === 'PURCHASE_ORDER') {
         if (!nextPoId) {
@@ -492,21 +509,10 @@ export class GoodsReceiptsService {
           supplierRef: dto.supplierRef?.trim(),
           remarks: dto.remarks?.trim(),
           updatedById: user.id,
-          ...(dto.items
+          ...(lines
             ? {
                 items: {
-                  create: dto.items.map((i) => ({
-                    productId: i.productId,
-                    quantity: new Prisma.Decimal(i.quantity),
-                    uom: i.uom,
-                    purchaseRate: new Prisma.Decimal(i.purchaseRate),
-                    lineValue: new Prisma.Decimal(i.quantity).mul(new Prisma.Decimal(i.purchaseRate)),
-                    batchNumber: i.batchNumber?.trim() || null,
-                    serialNumber: i.serialNumber?.trim() || null,
-                    expiryDate: i.expiryDate ? new Date(i.expiryDate) : null,
-                    storageLocationId: i.storageLocationId ?? null,
-                    createdById: user.id,
-                  })),
+                  create: lines.map((line) => this.lineData(user, line)),
                 },
               }
             : {}),
@@ -594,7 +600,8 @@ export class GoodsReceiptsService {
           productId: line.productId,
           inQty: Number(line.quantity),
           outQty: 0,
-          unitRate: Number(line.purchaseRate),
+          // B3.1b: a line entered in another unit costs its value over its stock quantity, exactly.
+          unitRate: stockUnitCost(line),
           sourceType: 'GOODS_RECEIPT',
           sourceId: fresh.id,
           sourceLineId: line.id,
@@ -625,7 +632,7 @@ export class GoodsReceiptsService {
           shopId: fresh.shopId,
           productId: line.productId,
           qty: new Prisma.Decimal(line.quantity),
-          unitCost: new Prisma.Decimal(line.purchaseRate),
+          unitCost: stockUnitCost(line),
           grId: fresh.id,
           method,
         });

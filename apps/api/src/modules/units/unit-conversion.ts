@@ -1,0 +1,97 @@
+import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { roundMoney } from '../../common/utils/money';
+import type { PrismaService } from '../../prisma/prisma.service';
+import { toStockQuantity, unitCode } from './units.service';
+
+type Db = Prisma.TransactionClient | PrismaService;
+
+/** A product's stock unit and its other units (B3.1a), for converting document lines. */
+export type ProductUnitInfo = {
+  /** As the product stores it (documents in the stock unit keep this spelling). */
+  stockUnit: string;
+  stockCode: string;
+  stockWhole: boolean;
+  units: Map<string, { factor: Prisma.Decimal; wholeNumber: boolean }>;
+};
+
+/** The units of these products, with whether each stock unit is counted in whole numbers. */
+export async function loadProductUnits(db: Db, companyId: string, productIds: string[]): Promise<Map<string, ProductUnitInfo>> {
+  const ids = [...new Set(productIds)];
+  if (!ids.length) return new Map();
+  const products = await db.product.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, uom: true, units: { select: { factor: true, uom: { select: { code: true, wholeNumber: true } } } } },
+  });
+  // Whether a stock unit is whole matters only when converting, so products without other units ask nothing more.
+  const stockCodes = [...new Set(products.filter((p) => p.units?.length).map((p) => unitCode(p.uom)))];
+  const wholeStock = new Set(
+    stockCodes.length ? (await db.uom.findMany({ where: { companyId, code: { in: stockCodes }, wholeNumber: true }, select: { code: true } })).map((u) => u.code) : [],
+  );
+  return new Map(
+    products.map((p) => {
+      const stockCode = unitCode(p.uom);
+      return [
+        p.id,
+        { stockUnit: p.uom, stockCode, stockWhole: wholeStock.has(stockCode), units: new Map((p.units ?? []).map((u) => [u.uom.code, { factor: u.factor, wholeNumber: u.uom.wholeNumber }])) },
+      ];
+    }),
+  );
+}
+
+export type EnteredLine = { quantity: Prisma.Decimal.Value; uom: string; rate: Prisma.Decimal.Value };
+export type EntryColumns = { entryUom: string; entryFactor: Prisma.Decimal; entryQuantity: Prisma.Decimal; entryRate: Prisma.Decimal };
+export type ConvertedLine = {
+  /** In the stock unit. */
+  quantity: Prisma.Decimal;
+  uom: string;
+  /** Per stock unit, to 2 decimals (the line value divided by the stock quantity). */
+  rate: Prisma.Decimal;
+  lineValue: Prisma.Decimal;
+  /** What was entered, when it was another unit; null for a line entered in the stock unit. */
+  entry: EntryColumns | null;
+};
+
+const isWhole = (value: Prisma.Decimal) => value.mod(1).eq(0);
+
+/**
+ * A document line entered in a unit, in the product's stock unit (B3.1b): 2 BOX at 600 of a product kept in
+ * pieces, 12 to a box, is 24 PCS at 50, worth 1,200. A line in the stock unit stays as it is, and so does any
+ * line of a product with no other units (whatever unit it names, as before units existed). `at` names the line
+ * in messages ("Line 2 (SKU-1)").
+ */
+export function convertLine(info: ProductUnitInfo | undefined, line: EnteredLine, at: string): ConvertedLine {
+  const quantity = new Prisma.Decimal(line.quantity);
+  const rate = new Prisma.Decimal(line.rate);
+  const code = unitCode(line.uom);
+  if (!info || !info.units.size || code === info.stockCode) {
+    return { quantity, uom: line.uom, rate, lineValue: quantity.mul(rate), entry: null };
+  }
+  const unit = info.units.get(code);
+  if (!unit) {
+    const allowed = [info.stockCode, ...info.units.keys()].join(', ');
+    throw new BadRequestException(`${at}: this product comes in ${allowed}, not ${code || 'no unit'}`);
+  }
+  if (unit.wholeNumber && !isWhole(quantity)) throw new BadRequestException(`${at}: ${code} is counted in whole numbers`);
+  const stockQty = toStockQuantity(quantity, unit.factor);
+  if (!stockQty.gt(0)) throw new BadRequestException(`${at}: ${quantity.toString()} ${code} is less than one ${info.stockCode}`);
+  if (info.stockWhole && !isWhole(stockQty)) {
+    throw new BadRequestException(`${at}: ${quantity.toString()} ${code} is ${stockQty.toString()} ${info.stockCode}, which is counted in whole numbers`);
+  }
+  const lineValue = roundMoney(quantity.mul(rate));
+  return {
+    quantity: stockQty,
+    uom: info.stockUnit,
+    rate: roundMoney(lineValue.div(stockQty)),
+    lineValue,
+    entry: { entryUom: code, entryFactor: unit.factor, entryQuantity: quantity, entryRate: rate },
+  };
+}
+
+/**
+ * The cost of one stock unit of a stored line: its value over its stock quantity when it was entered in another
+ * unit (so the stock ledger's value is the line's value, not 24 × a rounded rate), else its rate.
+ */
+export function stockUnitCost(line: { quantity: Prisma.Decimal; purchaseRate: Prisma.Decimal; lineValue: Prisma.Decimal; entryFactor?: Prisma.Decimal | null }) {
+  return line.entryFactor && line.quantity.gt(0) ? line.lineValue.div(line.quantity) : line.purchaseRate;
+}
