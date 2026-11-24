@@ -109,6 +109,40 @@ describe('Item variants (e2e)', () => {
     expect(await codes('')).toEqual([template, `${template}-M`, `${template}-S`].sort());
   });
 
+  it('totals the variants sold under their template in the template sales report (B3.2c)', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const size = ok<Attribute>(await api.post('/api/v1/product-attributes').send({ name: 'Size', values: [{ value: 'S' }, { value: 'M' }] }));
+    const { variants } = ok<Variants>(await api.post(`/api/v1/products/${ctx.productId}/variants/generate`).send({ attributes: [{ attributeId: size.id, valueIds: size.values.map((v) => v.id) }] }));
+    const gr = ok<{ id: string }>(
+      await api.post('/api/v1/goods-receipts').send({
+        grDate: todayDateString(),
+        shopId: ctx.shopId,
+        supplierName: 'Variant Supplier',
+        items: variants.map((v) => grLineItem({ productId: v.id, storageLocationId: ctx.storageLocationId, quantity: 10, purchaseRate: 5 })),
+      }),
+    );
+    ok(await api.post(`/api/v1/goods-receipts/${gr.id}/post`));
+    // A till sale of 2 S and 1 M (the first call says the total the payment must match).
+    const lines = variants.map((v) => ({ productId: v.id, quantity: v.productCode.endsWith('-S') ? 2 : 1 }));
+    const probe = await api.post('/api/v1/pos/sales').send({ shopId: ctx.shopId, customerId: ctx.customerId, lines, payments: [{ method: 'CASH', amount: 0.01 }] });
+    const total = Number(JSON.stringify(probe.body).match(/invoice total \(([\d.]+)\)/)?.[1]);
+    ok(await api.post('/api/v1/pos/sales').send({ shopId: ctx.shopId, customerId: ctx.customerId, lines, payments: [{ method: 'CASH', amount: total }] }));
+
+    type Report = { data: { groupBy: string; items: { dimension: string; units_sold: string }[]; pagination: { totalCount: number } } };
+    const report = async (type: string) => ok<Report>(await api.get(`/api/v1/reports/enterprise?type=${type}&shop_id=${ctx.shopId}`)).data;
+    const byTemplate = await report('template-sales');
+    expect(byTemplate.groupBy).toBe('template');
+    expect(byTemplate.pagination.totalCount).toBe(1);
+    expect(byTemplate.items).toHaveLength(1);
+    expect(byTemplate.items[0].dimension).not.toMatch(/-S |-M /);
+    expect(Number(byTemplate.items[0].units_sold)).toBe(3);
+    const byProduct = await report('product-sales');
+    expect(byProduct.pagination.totalCount).toBe(2);
+    expect(byProduct.items.map((i) => Number(i.units_sold)).sort()).toEqual([1, 2]);
+  });
+
   it("keeps each company's attributes and variants to itself", async () => {
     if (!E2E_DB_ENABLED) return;
     const a = await seedWorkflowMasterData(app);

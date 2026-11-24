@@ -3,7 +3,8 @@ import { FreeOffers, SuggestedPrice } from '@/components/pricing/SuggestedPrice'
 import { NO_SUGGESTIONS, SuggestedPricesFeed, type PricingContext, type SuggestedPrices } from '@/hooks/use-suggested-prices';
 import { applySuggestions, freeOffers, isOffSuggestion, lineRate, suggestionRequest } from '@/lib/line-suggestions';
 import { LineUnitSelect } from '@/components/goods-receipts/LineUnitSelect';
-import { VariantGridDialog, type VariantPick } from '@/components/products/VariantGridDialog';
+import { VariantGridDialog } from '@/components/products/VariantGridDialog';
+import { placeVariantLines, type VariantPick } from '@/lib/variant-lines';
 import { Plus, Trash2 } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -150,27 +151,23 @@ export function withVariantLines(
   products: Product[],
   supplyType: GstSupplyType,
 ): SalesLineDraft[] {
-  let next = [...items];
-  const fresh: SalesLineDraft[] = [];
-  for (const { variant, quantity } of picks) {
-    const existing = next.findIndex((line, i) => i !== index && line.productId === variant.id && !line.isFree && (line.uomFactor ?? 1) === 1);
-    if (existing >= 0) {
-      next = updateLine(next, existing, { quantity: String((Number(next[existing].quantity) || 0) + quantity) });
-      continue;
-    }
-    const catalog = products.find((p) => p.id === variant.id) ?? template;
-    fresh.push({
-      ...emptySalesLine(),
-      productId: variant.id,
-      quantity: String(quantity),
-      unitPrice: String(Number(variant.sellingPrice)),
-      uom: catalog.uom,
-      uomFactor: 1,
-      ...applyProductGstToLine(catalog, supplyType),
-    });
-  }
-  next = [...next.slice(0, index), ...fresh, ...next.slice(index + 1)];
-  return next.length ? next : [emptySalesLine()];
+  return placeVariantLines(items, index, picks, {
+    existing: (line, variantId) => line.productId === variantId && !line.isFree && (line.uomFactor ?? 1) === 1,
+    add: (line, quantity) => ({ ...line, quantity: String((Number(line.quantity) || 0) + quantity) }),
+    make: (variant, quantity) => {
+      const catalog = products.find((p) => p.id === variant.id) ?? template;
+      return {
+        ...emptySalesLine(),
+        productId: variant.id,
+        quantity: String(quantity),
+        unitPrice: String(Number(variant.sellingPrice)),
+        uom: catalog.uom,
+        uomFactor: 1,
+        ...applyProductGstToLine(catalog, supplyType),
+      };
+    },
+    empty: emptySalesLine,
+  });
 }
 
 export function SalesOrderLineItemsEditor({

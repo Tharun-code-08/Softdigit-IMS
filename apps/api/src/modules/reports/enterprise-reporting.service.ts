@@ -13,6 +13,7 @@ export const ENTERPRISE_REPORT_TYPES = [
   'product-performance',
   'product-sales',
   'category-sales',
+  'template-sales',
   'stock-movement',
   'low-stock',
   'store-comparison',
@@ -30,7 +31,7 @@ export type EnterpriseReportType = (typeof ENTERPRISE_REPORT_TYPES)[number];
 
 /** Reports that page their rows server-side (each honours page/limit). */
 const PAGED_REPORT_TYPES = new Set<EnterpriseReportType>([
-  'daily-sales', 'sales-returns', 'purchase-returns', 'product-sales', 'category-sales', 'product-performance',
+  'daily-sales', 'sales-returns', 'purchase-returns', 'product-sales', 'category-sales', 'template-sales', 'product-performance',
   'customer-outstanding', 'supplier-outstanding', 'cash-closing', 'sales', 'purchasing', 'customers',
 ]);
 /** Rows fetched per page for an export, and the most one export file holds. */
@@ -70,6 +71,9 @@ export class EnterpriseReportingService {
         return { type, data: await this.reports.invoiceProductSales(user, { ...common, group_by: 'product', page: filters.page, limit: filters.limit }) };
       case 'category-sales':
         return { type, data: await this.reports.invoiceProductSales(user, { ...common, group_by: 'category', page: filters.page, limit: filters.limit }) };
+      case 'template-sales':
+        // B3.2c: variants counted under their template.
+        return { type, data: await this.reports.invoiceProductSales(user, { ...common, group_by: 'template', page: filters.page, limit: filters.limit }) };
       case 'sales-returns':
       case 'purchase-returns':
         return { type, data: { rows: await this.reports.returnsReport(user, type === 'sales-returns' ? 'sales' : 'purchase', { ...common, page: filters.page, limit: filters.limit }) } };

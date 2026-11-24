@@ -24,13 +24,13 @@ import {
 import { apiData } from '@/lib/api-data';
 
 const types = [
-  'consolidated-dashboard', 'overview', 'store-comparison', 'daily-sales', 'sales', 'product-sales', 'category-sales',
+  'consolidated-dashboard', 'overview', 'store-comparison', 'daily-sales', 'sales', 'product-sales', 'category-sales', 'template-sales',
   'product-performance', 'purchasing', 'inventory', 'low-stock', 'stock-movement', 'sales-returns', 'purchase-returns',
   'customers', 'customer-outstanding', 'supplier-outstanding', 'gst-summary', 'cash-closing', 'shops',
 ] as const;
 type ReportType = (typeof types)[number];
 
-const PAGINATED: ReportType[] = ['daily-sales', 'customer-outstanding', 'supplier-outstanding', 'cash-closing', 'product-sales', 'category-sales', 'product-performance'];
+const PAGINATED: ReportType[] = ['daily-sales', 'customer-outstanding', 'supplier-outstanding', 'cash-closing', 'product-sales', 'category-sales', 'template-sales', 'product-performance'];
 const PAGE_SIZE = 50;
 // Takes unknown because chart tooltips pass recharts' ValueType, which may be undefined.
 const currencyLabel = (value: unknown): string => {
@@ -222,7 +222,7 @@ export function EnterpriseReportsPage() {
         .slice(0, 60)
         .map((row) => ({ name: String(row.day ?? '').slice(0, 10), net: round(Number(row.net_sales ?? 0)), returns: round(Number(row.returns ?? 0)) }));
     }
-    if ((type === 'product-sales' || type === 'category-sales' || type === 'product-performance') && objectArrays[0]?.rows.length) {
+    if ((type === 'product-sales' || type === 'category-sales' || type === 'template-sales' || type === 'product-performance') && objectArrays[0]?.rows.length) {
       const rowsForChart = objectArrays[0].rows.slice(0, 10);
       if (type === 'product-performance') {
         return rowsForChart.map((row) => ({ name: String(row.name ?? row.productCode ?? '').slice(0, 20), net: round(Number(row.profit ?? 0)) }));

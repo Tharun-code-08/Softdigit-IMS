@@ -4,7 +4,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { useProductVariants, variantLabel, type VariantRow } from '@/hooks/use-variants';
 
-export type VariantPick = { variant: VariantRow; quantity: number };
+import type { VariantPick } from '@/lib/variant-lines';
+
+export type { VariantPick };
 type Axis = { id: string; name: string; values: { id: string; value: string; sortOrder: number }[] };
 
 /** The attributes a template's variants vary by, each with its values in order (sort order, then name). */
