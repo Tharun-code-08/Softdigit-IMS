@@ -1,0 +1,95 @@
+import type { INestApplication } from '@nestjs/common';
+import type { Response } from 'supertest';
+import { TenantContext } from '../src/common/tenant/tenant-context';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
+import { authed, unwrap } from './helpers/e2e-http';
+import { seedWorkflowMasterData } from './helpers/workflow-fixture';
+
+type Attribute = { id: string; name: string; values: { id: string; value: string; code: string }[] };
+type Variant = { id: string; productCode: string; description: string; sellingPrice: string; variantValues: { attribute: { name: string }; value: { value: string } }[] };
+type Variants = { created?: number; isTemplate: boolean; template: { id: string } | null; values: { attribute: { name: string }; value: { value: string } }[]; variants: Variant[] };
+
+/** B3.2a: attributes, a template and the variants generated from it. */
+describe('Item variants (e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  jest.setTimeout(300_000);
+
+  beforeAll(async () => {
+    if (!E2E_DB_ENABLED) return;
+    app = await createE2eApp();
+    prisma = app.get(PrismaService);
+  });
+
+  afterAll(async () => {
+    if (app) await app.close();
+  });
+
+  const ok = <T>(res: Response): T => {
+    if (res.status >= 300) throw new Error(`${res.request.method} ${res.request.url} → ${res.status}: ${JSON.stringify(res.body)}`);
+    return unwrap<T>(res.body);
+  };
+
+  it('generates a size × colour matrix from a template, once, with its details, plants and units', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const size = ok<Attribute>(await api.post('/api/v1/product-attributes').send({ name: 'Size', values: [{ value: 'S' }, { value: 'M' }, { value: 'L' }] }));
+    const colour = ok<Attribute>(await api.post('/api/v1/product-attributes').send({ name: 'Colour', values: [{ value: 'Red' }, { value: 'Navy blue', code: 'NV' }] }));
+    expect(colour.values.map((v) => v.code)).toEqual(['RED', 'NV']);
+    expect((await api.post('/api/v1/product-attributes').send({ name: 'Size', values: [] })).status).toBe(400);
+    // The template comes in boxes of 12; its variants will too.
+    const { units } = ok<{ units: { id: string; code: string }[] }>(await api.post('/api/v1/uoms/standard'));
+    ok(await api.put(`/api/v1/products/${ctx.productId}/units`).send({ units: [{ uomId: units.find((u) => u.code === 'BOX')!.id, factor: 12 }] }));
+
+    const sizes = size.values.filter((v) => v.value !== 'L').map((v) => v.id);
+    const generated = ok<Variants>(await api.post(`/api/v1/products/${ctx.productId}/variants/generate`).send({ attributes: [{ attributeId: size.id, valueIds: sizes }, { attributeId: colour.id, valueIds: colour.values.map((v) => v.id) }] }));
+    expect(generated.created).toBe(4);
+    expect(generated.isTemplate).toBe(true);
+    expect(generated.variants.map((v) => v.productCode.split('-').slice(-2).join('-')).sort()).toEqual(['M-NV', 'M-RED', 'S-NV', 'S-RED']);
+    const sRed = generated.variants.find((v) => v.productCode.endsWith('-S-RED'))!;
+    expect(sRed.description).toMatch(/\((S, Red|Red, S)\)$/);
+    expect(sRed.sellingPrice).toBe('19.99');
+
+    // Each variant is an ordinary product of the template's plants, in boxes too, pointing back at it.
+    const variant = ok<Variants>(await api.get(`/api/v1/products/${sRed.id}/variants`));
+    expect(variant).toMatchObject({ isTemplate: false, template: { id: ctx.productId } });
+    expect(variant.values.map((v) => `${v.attribute.name}=${v.value.value}`).sort()).toEqual(['Colour=Red', 'Size=S']);
+    const asCompany = <T>(fn: () => Promise<T>) => TenantContext.run({ companyId: ctx.companyId, inRLSTx: false, systemAccess: false }, async () => await fn());
+    const row = await asCompany(() => prisma.product.findUniqueOrThrow({ where: { id: sRed.id }, select: { plants: { select: { shopId: true } }, units: { select: { factor: true } } } }));
+    expect(row.plants.map((p) => p.shopId)).toEqual([ctx.shopId]);
+    expect(row.units.map((u) => u.factor.toString())).toEqual(['12']);
+
+    // Adding L makes only the two L variants; running it again makes none.
+    const all = size.values.map((v) => v.id);
+    const more = ok<Variants>(await api.post(`/api/v1/products/${ctx.productId}/variants/generate`).send({ attributes: [{ attributeId: size.id, valueIds: all }, { attributeId: colour.id, valueIds: colour.values.map((v) => v.id) }] }));
+    expect(more.created).toBe(2);
+    expect(more.variants).toHaveLength(6);
+    expect(ok<Variants>(await api.post(`/api/v1/products/${ctx.productId}/variants/generate`).send({ attributes: [{ attributeId: size.id, valueIds: all }, { attributeId: colour.id, valueIds: colour.values.map((v) => v.id) }] })).created).toBe(0);
+
+    // Other attributes, a variant's own variants, and a used value or attribute are refused.
+    expect((await api.post(`/api/v1/products/${ctx.productId}/variants/generate`).send({ attributes: [{ attributeId: size.id, valueIds: all }] })).status).toBe(400);
+    expect((await api.post(`/api/v1/products/${sRed.id}/variants/generate`).send({ attributes: [{ attributeId: size.id, valueIds: all }] })).status).toBe(400);
+    expect((await api.delete(`/api/v1/product-attributes/values/${size.values[0].id}`)).status).toBe(400);
+    expect((await api.delete(`/api/v1/product-attributes/${colour.id}`)).status).toBe(400);
+    // An unused value can go.
+    const extra = ok<Attribute>(await api.post(`/api/v1/product-attributes/${size.id}/values`).send({ values: [{ value: 'XL' }] }));
+    ok(await api.delete(`/api/v1/product-attributes/values/${extra.values.find((v) => v.value === 'XL')!.id}`));
+  });
+
+  it("keeps each company's attributes and variants to itself", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    const apiA = authed(app, a.token);
+    const apiB = authed(app, b.token);
+    const size = ok<Attribute>(await apiA.post('/api/v1/product-attributes').send({ name: 'Size', values: [{ value: 'S' }] }));
+    expect(ok<Attribute[]>(await apiB.get('/api/v1/product-attributes'))).toEqual([]);
+    expect((await apiB.post(`/api/v1/products/${b.productId}/variants/generate`).send({ attributes: [{ attributeId: size.id, valueIds: size.values.map((v) => v.id) }] })).status).toBe(400);
+    expect((await apiB.get(`/api/v1/products/${a.productId}/variants`)).status).toBe(404);
+    const rows = await prisma.$queryRaw<{ relname: string; protected: boolean }[]>`SELECT relname, (relrowsecurity AND relforcerowsecurity) AS protected FROM pg_class WHERE relname IN ('product_attributes', 'product_attribute_values', 'product_variant_values') ORDER BY relname`;
+    expect(rows.every((r) => r.protected)).toBe(true);
+    expect(rows).toHaveLength(3);
+  });
+});

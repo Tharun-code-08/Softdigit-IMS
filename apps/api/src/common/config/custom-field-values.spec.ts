@@ -197,7 +197,7 @@ describe('custom field write routes', () => {
         const key = Reflect.getMetadata(REQUIRES_MODULE_KEY, cls) as string | undefined;
         // Tagged products for access, but it edits barcodes rather than product records; credit notes and till
         // profiles (B4a) and shifts (B4b) share the invoices module gate, and units (B3.1) the products gate, but are their own records, without custom fields.
-        if (!key || !(key in CUSTOM_FIELD_TABLES) || ['BarcodesController', 'CreditNotesController', 'PosProfilesController', 'PosShiftsController', 'UomsController', 'ProductUnitsController'].includes(cls.name)) continue;
+        if (!key || !(key in CUSTOM_FIELD_TABLES) || ['BarcodesController', 'CreditNotesController', 'PosProfilesController', 'PosShiftsController', 'UomsController', 'ProductUnitsController', 'ProductAttributesController', 'ProductVariantsController'].includes(cls.name)) continue;
         const entry = found.get(key) ?? { create: 0, update: 0, unmarked: [] };
         const proto = cls.prototype as Record<string, unknown>;
         for (const name of Object.getOwnPropertyNames(proto)) {
