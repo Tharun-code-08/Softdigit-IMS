@@ -8,6 +8,7 @@ import { DocumentNumberService } from './document-number.service';
 import { InventoryLotService } from './inventory-lot.service';
 import { InventoryLotsController } from './inventory-lots.controller';
 import { StockService } from './stock.service';
+import { StockReservationsService } from './stock-reservations.service';
 import { StockValuationService } from './stock-valuation.service';
 import { ExpiryScanScheduler } from './expiry-scan.scheduler';
 import { ExpiryScanProcessor } from './expiry-scan.processor';
@@ -35,6 +36,7 @@ import { AccountingPostingModule } from '../accounting/posting/accounting-postin
   providers: [
     StockService,
     StockValuationService,
+    StockReservationsService,
     CostingService,
     DocumentNumberService,
     InventoryLotService,
@@ -51,6 +53,7 @@ import { AccountingPostingModule } from '../accounting/posting/accounting-postin
   exports: [
     StockService,
     StockValuationService,
+    StockReservationsService,
     CostingService,
     DocumentNumberService,
     InventoryLotService,

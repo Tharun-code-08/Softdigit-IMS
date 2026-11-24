@@ -72,6 +72,9 @@ export type Product = {
   stockByShop?: Record<string, number>;
   totalStock?: number;
   currentStock?: number;
+  /** B3.5a: held for confirmed sales orders (dispatch module), and what is left to sell. */
+  reservedStock?: number;
+  availableStock?: number;
   createdAt: string;
   updatedAt: string;
   /** B3.2: a template has variants (sizes, colours); orders and the till pick one from its grid. */
@@ -257,6 +260,8 @@ export function normalizeProduct(payload: unknown): Product {
     stockByShop,
     totalStock: product.totalStock == null ? undefined : normalizeNumber(product.totalStock),
     currentStock: product.currentStock == null ? undefined : normalizeNumber(product.currentStock),
+    // B3.5a: only when something is held, so plain products keep their shape.
+    ...(Number(product.reservedStock ?? 0) > 0 ? { reservedStock: normalizeNumber(product.reservedStock), availableStock: normalizeNumber(product.availableStock) } : {}),
     createdAt: String(product.createdAt ?? ''),
     updatedAt: String(product.updatedAt ?? ''),
     // B3.2: only when set, so plain products keep their shape.

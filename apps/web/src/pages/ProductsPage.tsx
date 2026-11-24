@@ -352,6 +352,16 @@ function MrpHint({ mrp, sellingPrice }: { mrp: string; sellingPrice: number | st
   return <p className="text-xs text-amber-700 dark:text-amber-400">The selling price is above the MRP. Check it before you sell this product.</p>;
 }
 
+/** B3.5a: stock held for confirmed sales orders (dispatch module), when any is. */
+function ReservedNote({ product }: { product: Product }) {
+  if (!product.reservedStock) return null;
+  return (
+    <span className="ml-1.5 whitespace-nowrap text-xs text-amber-700 dark:text-amber-400" title={`${product.availableStock ?? 0} free to sell`}>
+      ({product.reservedStock} reserved)
+    </span>
+  );
+}
+
 function StockCell({ stock, min }: { stock: number; min: number }) {
   if (isOutOfStock(stock)) {
     return (
@@ -2172,7 +2182,12 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
       label: 'Stock',
       headClassName: 'text-right',
       cellClassName: 'text-right',
-      cell: (p) => <StockCell stock={resolveProductStock(p, listShopId)} min={resolveMinStock(p, listShopId)} />,
+      cell: (p) => (
+        <>
+          <StockCell stock={resolveProductStock(p, listShopId)} min={resolveMinStock(p, listShopId)} />
+          <ReservedNote product={p} />
+        </>
+      ),
     },
     { key: 'status', label: 'Status', cell: (p) => <ProductStatusPill active={p.isActive} /> },
     {
@@ -2649,6 +2664,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                     stock={resolveProductStock(viewingProduct, listShopId)}
                     min={resolveMinStock(viewingProduct, listShopId)}
                   />
+                  <ReservedNote product={viewingProduct} />
                 </dd>
               </div>
               <div>

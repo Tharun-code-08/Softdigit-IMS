@@ -95,6 +95,20 @@ export class SalesOrdersController {
   }
 
   @RequirePermission('shop:write')
+  @Post(':id/cancel')
+  @ApiOperation({ summary: 'B3.5a: cancel a confirmed order nothing has shipped on or been invoiced against; releases reserved stock' })
+  cancel(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.salesOrders.cancel(user, id);
+  }
+
+  @RequirePermission('shop:write')
+  @Post(':id/close')
+  @ApiOperation({ summary: 'B3.5a: close a part-shipped order short; releases the stock still reserved' })
+  closeShort(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.salesOrders.closeShort(user, id);
+  }
+
+  @RequirePermission('shop:write')
   @Post(':id/fulfill')
   @ApiOperation({ summary: 'Fulfill a CONFIRMED sales order (issues stock)' })
   @ApiResponse({ status: 200, description: 'Sales order with status=FULFILLED.' })

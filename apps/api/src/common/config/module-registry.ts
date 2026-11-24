@@ -66,6 +66,7 @@ export const MODULE_KEYS = [
   'supplier-payments',
   'sales-quotations',
   'sales',
+  'dispatch',
   'goods-issues',
   'invoices',
   'eway-bills',
@@ -394,6 +395,18 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     customizableFields: ['expectedDate', 'remarks'],
     lockedMandatoryFields: ['customerId', 'items'],
     supportsCustomFields: true,
+  }),
+  // B3.5: off until a company wants stock held for confirmed orders (and, later, delivery notes and pick lists).
+  dispatch: defineModule('dispatch', {
+    label: 'Dispatch',
+    description: 'Reserve stock for confirmed sales orders, then pick and deliver it',
+    sidebarSection: 'sales-finance',
+    sidebarPath: '/dispatch',
+    sidebarIcon: 'sales',
+    inSidebar: false,
+    defaultEnabled: false,
+    requiredPermission: 'shop:read',
+    dependsOn: ['sales'],
   }),
   'goods-issues': defineModule('goods-issues', {
     label: 'Send Stock',

@@ -23,6 +23,8 @@ import { exactUnitRate, toStockLines } from '../units/unit-conversion';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
+import { StockReservationsService } from '../stock/stock-reservations.service';
+import { ModuleAccessService } from '../../common/config/module-access.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
@@ -66,6 +68,8 @@ export class SalesOrdersService {
     private readonly documentEmail: DocumentEmailService,
     private readonly stockVouchers: DocumentVoucherService,
     private readonly linePricing: LinePricingService,
+    private readonly reservations: StockReservationsService,
+    private readonly modules: ModuleAccessService,
   ) {}
 
   async list(user: RequestUser, query: SalesOrderListQuery = {}) {
@@ -375,6 +379,8 @@ export class SalesOrdersService {
         salesQuotation: { select: { id: true, quoteNumber: true } },
         // Apps plan S14: the order's invoices, for links from the order page.
         invoices: { select: { id: true, invoiceNumber: true, invoiceDate: true, status: true, kind: true, totalValue: true }, orderBy: { invoiceDate: 'asc' } },
+        // B3.5a: stock held for its lines (dispatch module).
+        stockReservations: { select: { salesOrderItemId: true, quantity: true, reservedQuantity: true, status: true, releaseReason: true } },
       },
     });
     if (!so) throw new NotFoundException('Sales order not found');
@@ -543,6 +549,10 @@ export class SalesOrdersService {
       throw new BadRequestException(`Cannot confirm sales order in status ${so.status}`);
     }
 
+    // B3.5a: with the dispatch module on, confirming holds the stock for every line (or is refused if short).
+    const companyId = user.companyId;
+    const reserve = companyId ? await this.modules.isEnabled(companyId, so.shopId, 'dispatch') : false;
+
     const confirmed = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const updated = await tx.salesOrderHeader.updateMany({
         where: { id, status: SalesOrderStatus.DRAFT },
@@ -550,6 +560,19 @@ export class SalesOrdersService {
       });
       if (updated.count === 0) {
         throw new ConflictException('Sales order state changed concurrently');
+      }
+      if (reserve) {
+        await this.reservations.reserve(tx, {
+          companyId: companyId!,
+          shopId: so.shopId,
+          salesOrderId: id,
+          lines: so.items.map((item) => ({
+            salesOrderItemId: item.id,
+            productId: item.productId,
+            quantity: new Prisma.Decimal(item.quantity).sub(item.shippedQty),
+            label: item.product?.productCode ?? undefined,
+          })),
+        });
       }
       await this.audit.logTenant(
         user,
@@ -573,6 +596,37 @@ export class SalesOrdersService {
 
     await this.autoSendSalesOrderEmail(user, confirmed).catch(() => undefined);
     return confirmed;
+  }
+
+  /**
+   * B3.5a: cancels a confirmed order nothing has shipped on or been invoiced against, releasing the stock it held.
+   */
+  async cancel(user: RequestUser, id: string) {
+    const so = await this.get(user, id);
+    if (so.status === SalesOrderStatus.CANCELLED) return so;
+    if (so.status !== SalesOrderStatus.CONFIRMED) throw new BadRequestException(so.status === SalesOrderStatus.DRAFT ? 'A draft order is deleted, not cancelled' : `Cannot cancel a sales order in status ${so.status}`);
+    if (so.items.some((item) => new Prisma.Decimal(item.shippedQty).gt(0))) throw new BadRequestException('Goods have shipped on this order; close it short instead');
+    if (so.invoices.some((inv) => inv.status !== 'VOID')) throw new BadRequestException('This order has an invoice; void the invoice first');
+    return this.endOrder(user, id, SalesOrderStatus.CANCELLED);
+  }
+
+  /** B3.5a: closes a part-shipped order short: what hasn't shipped won't, and the stock it held is released. */
+  async closeShort(user: RequestUser, id: string) {
+    const so = await this.get(user, id);
+    if (so.status === SalesOrderStatus.CLOSED) return so;
+    if (so.status !== SalesOrderStatus.CONFIRMED) throw new BadRequestException(`Cannot close a sales order in status ${so.status}`);
+    if (!so.items.some((item) => new Prisma.Decimal(item.shippedQty).gt(0))) throw new BadRequestException('Nothing has shipped on this order; cancel it instead');
+    return this.endOrder(user, id, SalesOrderStatus.CLOSED);
+  }
+
+  private async endOrder(user: RequestUser, id: string, status: 'CANCELLED' | 'CLOSED') {
+    await runSerializableTxWithRetry(this.prisma, async (tx) => {
+      const ended = await tx.salesOrderHeader.updateMany({ where: { id, status: SalesOrderStatus.CONFIRMED }, data: { status, updatedById: user.id } });
+      if (ended.count === 0) throw new ConflictException('Sales order state changed concurrently');
+      const released = await this.reservations.releaseOrder(tx, id, status);
+      await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'SALES_ORDER', entityId: id, newValues: { status, reservationsReleased: released } }, tx);
+    });
+    return this.get(user, id);
   }
 
   async sendToCustomer(user: RequestUser, id: string, options?: { resend?: boolean }) {
@@ -765,6 +819,8 @@ export class SalesOrdersService {
       if (bumped.count === 0) {
         throw new ConflictException('Sales order line was modified concurrently');
       }
+      // B3.5a: what this line held is released as it ships, so the outflow can take it.
+      await this.reservations.consume(tx, item.id, requestedQty);
 
       // The ledger row carries the cost consumed (COGS), never the sales
       // price: a product with no cost yet ships at zero cost.
