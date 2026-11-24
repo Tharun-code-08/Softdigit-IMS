@@ -64,4 +64,14 @@ describe('line suggestions', () => {
     expect(lineRate(box, 8.33)).toBe(99.96);
     expect(lineRate({ productId: 'rice', quantity: '1', unitPrice: '0' }, 8.33)).toBe(8.33);
   });
+
+  it("names a line's unit in the request, and uses the lists' rate for that unit when there is one (B3.1c-3)", () => {
+    const box = { productId: 'rice', quantity: '1', unitPrice: '0', uomFactor: 12, uom: 'BOX' };
+    expect(suggestionRequest([box])).toEqual([{ key: '0', productId: 'rice', quantity: 12, entryUom: 'BOX', factor: 12 }]);
+    const [, priced] = s('0', { rate: 158.33, entryRate: 1900 });
+    // 1,900 a box, not 12 × 158.33.
+    expect(lineRate(box, priced)).toBe(1900);
+    expect(applySuggestions([box], new Map([['0', priced]]))).toEqual([{ ...box, unitPrice: '1900.00' }]);
+    expect(lineRate({ productId: 'rice', quantity: '1', unitPrice: '0' }, priced)).toBe(158.33);
+  });
 });

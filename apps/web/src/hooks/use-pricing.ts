@@ -118,6 +118,8 @@ export type PricedLine = {
   baseRate: number;
   baseSource: { type: 'PRICE_LIST'; priceListId: string } | { type: 'PRODUCT' };
   rate: number;
+  /** B3.1c-3: for a line asked about in another unit, the rate for one of that unit, rounded once. */
+  entryRate?: number;
   appliedRuleIds: string[];
   freeQty: number;
 };

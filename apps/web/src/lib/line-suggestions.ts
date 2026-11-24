@@ -6,16 +6,29 @@ import type { PricedLine } from '@/hooks/use-pricing';
  */
 
 /** `uomFactor` (B3.1c): stock units in the line's unit (12 for a box of 12); suggestions are per stock unit. */
-export type PricedDraft = { productId: string; quantity: string; unitPrice: string; priceManual?: boolean; isFree?: boolean; uomFactor?: number };
+export type PricedDraft = { productId: string; quantity: string; unitPrice: string; priceManual?: boolean; isFree?: boolean; uomFactor?: number; uom?: string };
 
 const sameRate = (a: string, b: number) => Math.abs((Number(a) || 0) - b) < 0.005;
 const factorOf = (line: PricedDraft) => (line.uomFactor && line.uomFactor > 0 ? line.uomFactor : 1);
-/** A suggested rate per stock unit, in the line's unit (50 a piece is 600 a box of 12). */
-export const lineRate = (line: PricedDraft, rate: number) => Math.round(rate * factorOf(line) * 100) / 100;
+/**
+ * A suggested rate in the line's unit: the rate the lists set for that unit when there is one (B3.1c-3, rounded
+ * once: 1,900 a box), else the rate per stock unit times the factor (50 a piece is 600 a box of 12).
+ */
+export const lineRate = (line: PricedDraft, s: number | { rate: number; entryRate?: number }) => {
+  if (typeof s !== 'number' && s.entryRate !== undefined && factorOf(line) !== 1) return s.entryRate;
+  return Math.round((typeof s === 'number' ? s : s.rate) * factorOf(line) * 100) / 100;
+};
 
-/** The lines to ask `/pricing/resolve` about: priced lines with a product and a quantity (in stock units), keyed by index. */
+/**
+ * The lines to ask `/pricing/resolve` about: priced lines with a product and a quantity (in stock units), keyed by
+ * index; a line in another unit names it, so a list rate for that unit applies.
+ */
 export function suggestionRequest(lines: PricedDraft[]) {
-  return lines.flatMap((l, i) => (l.productId && !l.isFree && Number(l.quantity) > 0 ? [{ key: String(i), productId: l.productId, quantity: Number(l.quantity) * factorOf(l) }] : []));
+  return lines.flatMap((l, i) =>
+    l.productId && !l.isFree && Number(l.quantity) > 0
+      ? [{ key: String(i), productId: l.productId, quantity: Number(l.quantity) * factorOf(l), ...(factorOf(l) !== 1 && l.uom ? { entryUom: l.uom, factor: factorOf(l) } : {}) }]
+      : [],
+  );
 }
 
 /**
@@ -26,16 +39,16 @@ export function applySuggestions<T extends PricedDraft>(lines: T[], suggestions:
   let changed = false;
   const next = lines.map((line, i) => {
     const s = suggestions.get(String(i));
-    if (!s || line.isFree || line.priceManual || s.productId !== line.productId || sameRate(line.unitPrice, lineRate(line, s.rate))) return line;
+    if (!s || line.isFree || line.priceManual || s.productId !== line.productId || sameRate(line.unitPrice, lineRate(line, s))) return line;
     changed = true;
-    return { ...line, unitPrice: lineRate(line, s.rate).toFixed(2) };
+    return { ...line, unitPrice: lineRate(line, s).toFixed(2) };
   });
   return changed ? next : null;
 }
 
 /** Whether a line's rate differs from its suggestion (shown as changed by hand). */
 export function isOffSuggestion(line: PricedDraft, suggestion: PricedLine | undefined): boolean {
-  return Boolean(suggestion && !line.isFree && line.productId === suggestion.productId && !sameRate(line.unitPrice, lineRate(line, suggestion.rate)));
+  return Boolean(suggestion && !line.isFree && line.productId === suggestion.productId && !sameRate(line.unitPrice, lineRate(line, suggestion)));
 }
 
 export type FreeOffer = { productId: string; quantity: number };

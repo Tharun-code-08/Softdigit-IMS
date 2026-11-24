@@ -187,3 +187,33 @@ describe('B2.2 customer groups', () => {
     expect(run({ lists, rules, customerGroupIds: chain, customerId: 'other', lines: [{ ...rice, quantity: 5 }] })).toMatchObject({ rate: 76, appliedRuleIds: ['group-5'] });
   });
 });
+
+describe('B3.1c-3: a list rate for the unit a line is entered in', () => {
+  const lists = [
+    list({
+      id: 'default',
+      isDefault: true,
+      items: [
+        { productId: 'rice', uom: null, rate: 100, validFrom: null, validUpto: null },
+        { productId: 'rice', uom: 'BAG', rate: 2350, validFrom: null, validUpto: null },
+      ],
+    }),
+  ];
+  // 2 bags of 25 kg: 50 kg in the stock unit.
+  const bags = { ...rice, quantity: 50, entryUom: 'bag', factor: 25 };
+
+  it('uses the rate for a bag, per kilogram, and gives the bag rate rounded once', () => {
+    expect(run({ lists, lines: [bags] })).toMatchObject({ baseRate: 94, rate: 94, entryRate: 2350, baseSource: { priceListId: 'default' } });
+    const odd = [list({ id: 'default', isDefault: true, items: [{ productId: 'rice', uom: 'BOX', rate: 1900, validFrom: null, validUpto: null }] })];
+    // 1,900 a box of 12: 158.33 a piece, but 1,900.00 a box (not 1,899.96).
+    expect(run({ lists: odd, lines: [{ ...rice, quantity: 12, entryUom: 'BOX', factor: 12 }] })).toMatchObject({ rate: 158.33, entryRate: 1900 });
+  });
+
+  it('applies rules per kilogram on it, and falls back to the kilogram rate when no bag rate is set', () => {
+    const tenOff = rule({ id: 'ten', discountPercent: 10 });
+    expect(run({ lists, rules: [tenOff], lines: [bags] })).toMatchObject({ rate: 84.6, entryRate: 2115 });
+    expect(run({ lists, lines: [{ ...bags, entryUom: 'sack' }] })).toMatchObject({ baseRate: 100, rate: 100, entryRate: 2500 });
+    // A line in the stock unit has no entry rate.
+    expect(run({ lists })).not.toHaveProperty('entryRate');
+  });
+});

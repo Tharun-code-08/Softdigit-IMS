@@ -46,7 +46,11 @@ export type EngineRule = {
   validFrom: string | null;
   validUpto: string | null;
 };
-export type EngineLine = { key: string; productId: string; category: string | null; brand: string | null; uom: string; quantity: number; productPrice: number };
+/**
+ * `uom` and `quantity` are the stock unit's. B3.1c-3: a line entered in another unit of its product names it in
+ * `entryUom`, with `factor` stock units to one: a list rate set for that unit is used for it (per stock unit).
+ */
+export type EngineLine = { key: string; productId: string; category: string | null; brand: string | null; uom: string; quantity: number; productPrice: number; entryUom?: string | null; factor?: number | null };
 export type PricingInput = {
   kind: ListKind;
   date: string;
@@ -66,6 +70,8 @@ export type PricedLine = {
   baseSource: BaseSource;
   /** The suggested unit rate after rules, rounded to 2 decimals. */
   rate: number;
+  /** B3.1c-3: for a line entered in another unit, the suggested rate for one of that unit, rounded once (1,900 a box, not 12 × 158.33). */
+  entryRate?: number;
   appliedRuleIds: string[];
   freeQty: number;
 };
@@ -86,8 +92,15 @@ export function candidateLists(input: Pick<PricingInput, 'kind' | 'customerId' |
 
 /** A line's base rate and where it came from. */
 export function baseRate(line: EngineLine, lists: EngineList[], date: string): { rate: number; source: BaseSource } {
+  const factor = line.entryUom && line.factor && line.factor > 0 ? line.factor : null;
   for (const list of lists) {
     const valid = list.items.filter((i) => i.productId === line.productId && onDate(date, i.validFrom, i.validUpto));
+    // B3.1c-3: a rate this list sets for the unit the line is in (a box), per stock unit.
+    const forEntry = factor ? valid.filter((i) => i.uom && same(i.uom, line.entryUom)) : [];
+    if (forEntry.length) {
+      const best = [...forEntry].sort((a, b) => (b.validFrom ?? '').localeCompare(a.validFrom ?? ''))[0];
+      return { rate: best.rate / factor!, source: { type: 'PRICE_LIST', priceListId: list.id } };
+    }
     const exact = valid.filter((i) => i.uom && same(i.uom, line.uom));
     const pool = exact.length ? exact : valid.filter((i) => !i.uom);
     if (!pool.length) continue;
@@ -154,7 +167,16 @@ export function priceLines(input: PricingInput): PricedLine[] {
       price = applyEffect(price, rule);
       if (rule.stopFurther) break;
     }
-    return { key: line.key, baseRate: base.rate, baseSource: base.source, rate: round2(Math.max(0, price)), appliedRuleIds: applied.map((r) => r.id), freeQty };
+    const factor = line.entryUom && line.factor && line.factor > 0 ? line.factor : null;
+    return {
+      key: line.key,
+      baseRate: base.rate,
+      baseSource: base.source,
+      rate: round2(Math.max(0, price)),
+      ...(factor ? { entryRate: round2(Math.max(0, price) * factor) } : {}),
+      appliedRuleIds: applied.map((r) => r.id),
+      freeQty,
+    };
   });
 }
 

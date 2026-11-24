@@ -771,11 +771,11 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                     onChange={(e) => updateItemRow(index, 'unitPrice', e.target.value)}
                   />
                   <SuggestedPrice
-                    suggestion={(() => { const s = pricing.suggestions.get(String(index)); return s ? { ...s, rate: lineRate(item, s.rate) } : undefined; })()}
+                    suggestion={(() => { const s = pricing.suggestions.get(String(index)); return s ? { ...s, rate: lineRate(item, s) } : undefined; })()}
                     off={isOffSuggestion(item, pricing.suggestions.get(String(index)))}
                     label={`Line ${index + 1}`}
                     onUse={() =>
-                      setItems((prev) => prev.map((row, i) => (i === index ? { ...row, unitPrice: lineRate(row, pricing.suggestions.get(String(index))!.rate).toFixed(2), priceManual: false } : row)))
+                      setItems((prev) => prev.map((row, i) => (i === index ? { ...row, unitPrice: lineRate(row, pricing.suggestions.get(String(index))!).toFixed(2), priceManual: false } : row)))
                     }
                   />
                 </>

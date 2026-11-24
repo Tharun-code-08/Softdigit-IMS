@@ -95,8 +95,8 @@ describe('unit conversion (B3.1b)', () => {
     expect(items[0].unitPrice! * 12).toBeCloseTo(100, 6);
     expect(items[1].unitPrice).toBeUndefined();
     expect(entries.map((e) => e?.entryRate?.toString() ?? (e ? 'pending' : null))).toEqual(['100', 'pending', null, null]);
-    // The line priced at 8.5 a piece shows 102 a box.
-    const rows = withEntries([{ unitPrice: D(8.33) }, { unitPrice: D('8.5') }, { unitPrice: D(300) }, { unitPrice: D(10) }], entries);
+    // The box priced at 8.5 a piece (204 for 2, 10 off) shows 102 a box.
+    const rows = withEntries([{ taxableValue: D(100), discountAmount: D(0) }, { taxableValue: D(194), discountAmount: D(10) }, { taxableValue: D(300), discountAmount: D(0) }, { taxableValue: D(30), discountAmount: D(0) }], entries);
     expect(rows.map((r) => [r.entryUom ?? null, r.entryRate?.toString() ?? null])).toEqual([['BOX', '100'], ['BOX', '102'], [null, null], [null, null]]);
   });
 });

@@ -23,7 +23,7 @@ describe('PosService', () => {
       invoiceHeader: { create: jest.fn().mockResolvedValue({ id: 'inv1', invoiceNumber: 'INV-1', totalValue: 118, paidValue: 118 }) },
       paymentReceipt: { create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'pay1', ...data })) },
     };
-    const prisma: any = { $transaction: jest.fn((work: any) => work(tx)) };
+    const prisma: any = { $transaction: jest.fn((work: any) => work(tx)), product: { findMany: jest.fn().mockResolvedValue([]) } };
     const stock: any = { resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(10)), postMovementOnce: jest.fn() };
     const valuation: any = { postOutflow: jest.fn().mockResolvedValue({ movement: { id: 'm1', value: new Prisma.Decimal(50) }, totalCost: new Prisma.Decimal(50), unitCost: new Prisma.Decimal(50), replayed: false }) };
     const numbers: any = { nextConfiguredShopScopedNumber: jest.fn().mockResolvedValue('SO-1'), nextConfiguredNumber: jest.fn().mockResolvedValue('RCPT-N').mockResolvedValueOnce('INV-1').mockResolvedValueOnce('RCPT-1') };

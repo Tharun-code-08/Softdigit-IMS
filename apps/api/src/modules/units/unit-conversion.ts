@@ -138,16 +138,32 @@ export async function toStockLines<T extends { productId?: string | null; quanti
       return item;
     }
     entries.push(hasRate ? terms.entry : { ...terms.entry, entryRate: null });
-    return { ...item, quantity: terms.quantity.toNumber(), uom: terms.uom, ...(hasRate ? { unitPrice: terms.rate.toNumber() } : {}) };
+    return {
+      ...item,
+      quantity: terms.quantity.toNumber(),
+      uom: terms.uom,
+      ...(hasRate ? { unitPrice: terms.rate.toNumber() } : {}),
+      // B3.1c-3: so a price list's rate for that unit applies.
+      pricingUom: terms.entry.entryUom,
+      pricingFactor: terms.entry.entryFactor.toNumber(),
+    };
   });
   return { items: converted, entries };
 }
 
-/** Lines with their entry columns; a line entered without a rate shows the one it got, in its unit. */
-export function withEntries<R extends { unitPrice: Prisma.Decimal }>(rows: R[], entries: (PendingEntry | null)[]): (R & Partial<EntryColumns>)[] {
+/**
+ * Lines with their entry columns; a line entered without a rate shows the one it got, in its unit: its value before
+ * discount over the quantity entered (1,900 a box, not 12 × the rounded 158.33).
+ */
+export function withEntries<R extends { taxableValue: Prisma.Decimal; discountAmount: Prisma.Decimal }>(rows: R[], entries: (PendingEntry | null)[]): (R & Partial<EntryColumns>)[] {
   return rows.map((row, i) => {
     const entry = entries[i];
     if (!entry) return row;
-    return { ...row, ...entry, entryRate: entry.entryRate ?? row.unitPrice.mul(entry.entryFactor).toDecimalPlaces(4) };
+    return { ...row, ...entry, entryRate: entry.entryRate ?? enteredRate(row.taxableValue, row.discountAmount, entry.entryQuantity) };
   });
+}
+
+/** The rate per unit entered, from a line's value before discount. */
+export function enteredRate(taxable: Prisma.Decimal, discount: Prisma.Decimal, entryQuantity: Prisma.Decimal) {
+  return taxable.add(discount).div(entryQuantity).toDecimalPlaces(4);
 }

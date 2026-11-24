@@ -194,7 +194,7 @@ export class PricingService {
       date: string | Date | null;
       /** B4a: a till's price list, used in place of the shop's. */
       priceListId?: string | null;
-      lines: { key?: string; productId: string; quantity: number; uom?: string | null }[];
+      lines: { key?: string; productId: string; quantity: number; uom?: string | null; entryUom?: string | null; factor?: number | null }[];
     },
   ): Promise<{ date: string; lines: (PricedLine & { productId: string; quantity: number })[] }> {
     const kind = input.kind ?? PriceListKind.SELLING;
@@ -261,7 +261,7 @@ export class PricingService {
     }));
     const lines = input.lines.map((l, index) => {
       const p = byId.get(l.productId)!;
-      return { key: l.key ?? String(index), productId: l.productId, category: p.category, brand: p.brand, uom: l.uom?.trim() || p.uom, quantity: l.quantity, productPrice: Number(kind === PriceListKind.BUYING ? p.purchasePrice : p.sellingPrice) };
+      return { key: l.key ?? String(index), productId: l.productId, category: p.category, brand: p.brand, uom: l.uom?.trim() || p.uom, entryUom: l.entryUom?.trim() || null, factor: l.factor ?? null, quantity: l.quantity, productPrice: Number(kind === PriceListKind.BUYING ? p.purchasePrice : p.sellingPrice) };
     });
     const priced = priceLines({ kind, date, customerId, customerGroupIds, shopId, lists: engineLists, rules: engineRules, lines });
     return { date, lines: priced.map((p, i) => ({ ...p, productId: lines[i].productId, quantity: lines[i].quantity })) };

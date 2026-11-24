@@ -36,7 +36,7 @@ export class LinePricingService {
       shopId: ctx.shopId,
       date: ctx.date,
       priceListId: ctx.priceListId ?? null,
-      lines: pricedIndexes.map((i) => ({ key: String(i), productId: lines[i].productId!, quantity: lines[i].quantity, uom: lines[i].uom })),
+      lines: pricedIndexes.map((i) => ({ key: String(i), productId: lines[i].productId!, quantity: lines[i].quantity, uom: lines[i].uom, entryUom: lines[i].pricingUom ?? null, factor: lines[i].pricingFactor ?? null })),
     });
     const priced = new Map(resolved.lines.map((r) => [Number(r.key), r]));
     return decideLinePricing(lines, priced, previous, canOverridePrices(user, ctx.shopId));

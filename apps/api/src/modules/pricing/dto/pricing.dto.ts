@@ -78,6 +78,8 @@ export class ResolveLineDto {
   @ApiProperty() @IsUUID() productId!: string;
   @ApiProperty() @IsNumber() @Min(0.001) quantity!: number;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(40) uom?: string;
+  @ApiPropertyOptional({ description: 'B3.1c-3: the unit the line is entered in (quantity stays in the stock unit); a list rate for it is used' }) @IsOptional() @IsString() @MaxLength(40) entryUom?: string;
+  @ApiPropertyOptional({ description: 'Stock units in one entryUom' }) @IsOptional() @IsNumber() @Min(0.000001) factor?: number;
 }
 export class ResolvePricesDto {
   @ApiPropertyOptional({ enum: PriceListKind }) @IsOptional() @IsEnum(PriceListKind) kind?: PriceListKind;

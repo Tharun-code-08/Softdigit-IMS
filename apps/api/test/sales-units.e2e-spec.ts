@@ -1,5 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import type { Response } from 'supertest';
+import { ConfigDraftService } from '../src/common/config/config-draft.service';
+import { ConfigPublishService } from '../src/common/config/config-publish.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -124,5 +126,40 @@ describe('Selling in units (e2e)', () => {
     const converted = ok<{ salesOrderId: string }>(await api.post(`/api/v1/sales-quotations/${quote.id}/convert-to-sales-order`));
     const order = ok<So>(await api.get(`/api/v1/sales-orders/${converted.salesOrderId}`));
     expect(order.items[0]).toMatchObject({ quantity: '12', lineValue: '100', entryUom: 'BOX', entryQuantity: '1', entryRate: '100' });
+  });
+
+  it("prices a box from the list's box rate exactly, on an order and at the till (B3.1c-3)", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await setup();
+    const api = authed(app, ctx.token);
+    await TenantContext.run({ companyId: ctx.companyId, inRLSTx: false, systemAccess: false }, async () => await prisma.product.update({ where: { id: ctx.productId }, data: { gstRate: 0, hsnCode: null } }));
+    await app.get(ConfigDraftService).create({ companyId: ctx.companyId, moduleKey: 'pricing', enabled: true, actorId: ctx.user.id });
+    await app.get(ConfigPublishService).publish({ companyId: ctx.companyId, expectedBaseVersion: 0, actorId: ctx.user.id });
+    // The default list: 160 a piece, but 1,900 a box of 12 (158.33… a piece).
+    const list = ok<{ id: string }>(await api.post('/api/v1/pricing/price-lists').send({ name: 'Retail', isDefault: true }));
+    ok(await api.post(`/api/v1/pricing/price-lists/${list.id}/items`).send({ productId: ctx.productId, rate: 160 }));
+    ok(await api.post(`/api/v1/pricing/price-lists/${list.id}/items`).send({ productId: ctx.productId, rate: 1900, uom: 'BOX' }));
+
+    const resolved = ok<{ lines: { rate: number; entryRate?: number }[] }>(await api.post('/api/v1/pricing/resolve').send({ shopId: ctx.shopId, lines: [{ productId: ctx.productId, quantity: 12, entryUom: 'BOX', factor: 12 }, { productId: ctx.productId, quantity: 1 }] }));
+    expect(resolved.lines).toEqual([expect.objectContaining({ rate: 158.33, entryRate: 1900 }), expect.objectContaining({ rate: 160 })]);
+
+    // An order at the box rate is on its suggestion, worth exactly 1,900.
+    const so = ok<{ totalValue: string; items: (SoLine & { suggestedRate: string; rateManual: boolean })[] }>(
+      await api.post('/api/v1/sales-orders').send({ shopId: ctx.shopId, orderDate: todayDateString(), customerId: ctx.customerId, items: [{ productId: ctx.productId, quantity: 1, uom: 'BOX', unitPrice: 1900 }] }),
+    );
+    expect(so.items[0]).toMatchObject({ quantity: '12', suggestedRate: '158.33', rateManual: false, entryRate: '1900' });
+    expect(so.totalValue).toBe('1900');
+
+    // The till sells a box at the box rate: 1,900, 12 pieces out of stock.
+    const sale = (amount: number) => api.post('/api/v1/pos/sales').send({ shopId: ctx.shopId, lines: [{ productId: ctx.productId, quantity: 1, uom: 'BOX' }], payments: [{ method: 'CASH', amount }] });
+    expect(JSON.stringify((await sale(1899.96)).body)).toContain('invoice total (1900)');
+    const done = ok<{ invoice: { totalValue: string; salesOrderId: string } }>(await sale(1900));
+    expect(done.invoice.totalValue).toBe('1900');
+    const items = await TenantContext.run({ companyId: ctx.companyId, inRLSTx: false, systemAccess: false }, async () =>
+      await prisma.salesOrderItem.findMany({ where: { soHeaderId: done.invoice.salesOrderId }, select: { quantity: true, entryUom: true, entryQuantity: true, entryRate: true } }),
+    );
+    expect(items.map((i) => [i.quantity.toString(), i.entryUom, i.entryQuantity?.toString(), i.entryRate?.toString()])).toEqual([['12', 'BOX', '1', '1900']]);
+    const summary = await TenantContext.run({ companyId: ctx.companyId, inRLSTx: false, systemAccess: false }, async () => await prisma.stockSummary.findUnique({ where: { shopId_productId: { shopId: ctx.shopId, productId: ctx.productId } } }));
+    expect(summary?.currentStock.toString()).toBe('18');
   });
 });
