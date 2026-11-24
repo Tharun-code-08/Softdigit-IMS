@@ -1,0 +1,55 @@
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import type { RequestUser } from '../../common/types/request-user';
+import { CreateLandedCostDto, ListLandedCostsDto, UpdateLandedCostDto } from './dto/landed-cost.dto';
+import { LandedCostService } from './landed-cost.service';
+
+const uuid = new ParseUUIDPipe();
+
+/** B3.4a: landed cost vouchers, part of receiving goods (goods_receipt:read / goods_receipt:create). */
+@ApiTags('landed-costs')
+@ApiBearerAuth()
+@RequiresModule('goods-receipts')
+@Controller('landed-costs')
+export class LandedCostController {
+  constructor(private readonly service: LandedCostService) {}
+
+  @RequirePermission('goods_receipt:read')
+  @Get()
+  list(@CurrentUser() user: RequestUser, @Query() query: ListLandedCostsDto) {
+    return this.service.list(user, query);
+  }
+
+  @RequirePermission('goods_receipt:read')
+  @Get(':id')
+  get(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
+    return this.service.get(user, id);
+  }
+
+  @RequirePermission('goods_receipt:create')
+  @Post()
+  create(@CurrentUser() user: RequestUser, @Body() dto: CreateLandedCostDto) {
+    return this.service.create(user, dto);
+  }
+
+  @RequirePermission('goods_receipt:create')
+  @Put(':id')
+  update(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: UpdateLandedCostDto) {
+    return this.service.update(user, id, dto);
+  }
+
+  @RequirePermission('goods_receipt:create')
+  @Delete(':id')
+  remove(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
+    return this.service.remove(user, id);
+  }
+
+  @RequirePermission('goods_receipt:create')
+  @Post(':id/post')
+  post(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
+    return this.service.post(user, id);
+  }
+}

@@ -41,6 +41,8 @@ enum TransactionType {
   ADJUSTMENT
   STOCK_TRANSFER_OUT
   STOCK_TRANSFER_IN
+  /// B3.4a: a value-only movement (no quantity) adding landed cost to stock on hand.
+  LANDED_COST
 }
 
 enum ExpiryTracking {
@@ -617,6 +619,11 @@ model Company {
   tdsChallanAllocations       TdsChallanAllocation[]
   tdsForm16a                  TdsForm16a[]
 
+  landedCostVouchers LandedCostVoucher[]
+  landedCostReceipts LandedCostReceipt[]
+  landedCostCharges  LandedCostCharge[]
+  landedCostLines    LandedCostLine[]
+
   @@map("companies")
 }
 
@@ -1001,6 +1008,8 @@ model Shop {
   bankMatchingRules BankMatchingRule[]
   posProfiles       PosProfile[]
   posShifts         PosShift[]
+
+  landedCostVouchers LandedCostVoucher[]
 
   @@index([gstRegistrationId])
   @@map("shops")
@@ -1594,6 +1603,8 @@ model Product {
   itemPrices      ItemPrice[]
   pricingRules    PricingRule[]
 
+  landedCostLines LandedCostLine[]
+
   @@unique([companyId, productCode])
   @@index([customFields(ops: JsonbPathOps)], map: "products_custom_fields_idx", type: Gin)
   @@map("products")
@@ -2184,6 +2195,8 @@ model GoodsReceiptHeader {
   returns       SupplierReturn[]
   supplierBills SupplierBillHeader[]
 
+  landedCosts LandedCostReceipt[]
+
   @@unique([shopId, grNumber])
   @@index([shopId, grDate])
   @@index([shopId, status, grDate])
@@ -2221,6 +2234,8 @@ model GoodsReceiptItem {
   returnItems     SupplierReturnItem[]
   lots            InventoryLot[]
   billItems       SupplierBillItem[]
+
+  landedCostLines LandedCostLine[]
 
   @@index([grHeaderId])
   @@index([productId])
@@ -6386,6 +6401,8 @@ model GlAccount {
   discountingInterest         InvoiceDiscounting[]   @relation("DiscountingInterestAccount")
   bankAccount                 CompanyBankAccount?
 
+  landedCostCharges LandedCostCharge[]
+
   @@unique([companyId, code])
   @@unique([companyId, templateKey])
   @@index([companyId, parentId])
@@ -9886,4 +9903,98 @@ model MaterialRequestItem {
   @@index([companyId])
   @@index([productId])
   @@map("material_request_items")
+}
+
+enum LandedCostStatus {
+  DRAFT
+  POSTED
+}
+
+/// B3.4a: how a landed cost voucher spreads its charges over the receipt lines.
+enum LandedCostAllocation {
+  VALUE
+  QUANTITY
+}
+
+/// B3.4a: charges (freight, duty, insurance) added to the cost of goods already received on one or more posted
+/// goods receipts of a shop. Posting adds them to stock still on hand (and its cost) and sends the share of goods
+/// already sold to Cost of Goods Sold.
+model LandedCostVoucher {
+  id            String               @id @default(uuid()) @db.Uuid
+  companyId     String               @map("company_id") @db.Uuid
+  shopId        String               @map("shop_id") @db.Uuid
+  voucherNumber String               @map("voucher_number")
+  voucherDate   DateTime             @map("voucher_date") @db.Date
+  allocation    LandedCostAllocation @default(VALUE)
+  status        LandedCostStatus     @default(DRAFT)
+  notes         String?
+  createdById   String?              @map("created_by") @db.Uuid
+  postedById    String?              @map("posted_by") @db.Uuid
+  postedAt      DateTime?            @map("posted_at") @db.Timestamptz(6)
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company       Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop          Shop                 @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  receipts      LandedCostReceipt[]
+  charges       LandedCostCharge[]
+  lines         LandedCostLine[]
+
+  /// Numbers come from a per-shop document series (LCV), so they repeat across shops.
+  @@unique([shopId, voucherNumber])
+  @@index([companyId, status])
+  @@map("landed_cost_vouchers")
+}
+
+model LandedCostReceipt {
+  id           String             @id @default(uuid()) @db.Uuid
+  companyId    String             @map("company_id") @db.Uuid
+  voucherId    String             @map("voucher_id") @db.Uuid
+  grId         String             @map("gr_id") @db.Uuid
+  company      Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  voucher      LandedCostVoucher  @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  goodsReceipt GoodsReceiptHeader @relation(fields: [grId], references: [id], onDelete: Restrict)
+
+  @@unique([voucherId, grId])
+  @@index([companyId])
+  @@index([grId])
+  @@map("landed_cost_receipts")
+}
+
+model LandedCostCharge {
+  id          String            @id @default(uuid()) @db.Uuid
+  companyId   String            @map("company_id") @db.Uuid
+  voucherId   String            @map("voucher_id") @db.Uuid
+  description String
+  amount      Decimal           @db.Decimal(14, 2)
+  /// The account credited; left empty, Expenses Included In Valuation.
+  accountId   String?           @map("account_id") @db.Uuid
+  company     Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  voucher     LandedCostVoucher @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  account     GlAccount?        @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([companyId])
+  @@index([voucherId])
+  @@map("landed_cost_charges")
+}
+
+/// The share of the charges each receipt line got when the voucher was posted.
+model LandedCostLine {
+  id          String            @id @default(uuid()) @db.Uuid
+  companyId   String            @map("company_id") @db.Uuid
+  voucherId   String            @map("voucher_id") @db.Uuid
+  grItemId    String            @map("gr_item_id") @db.Uuid
+  productId   String            @map("product_id") @db.Uuid
+  amount      Decimal           @db.Decimal(14, 2)
+  /// Added to stock still on hand.
+  stockAmount Decimal           @map("stock_amount") @db.Decimal(14, 2)
+  /// For goods already sold: Cost of Goods Sold.
+  cogsAmount  Decimal           @map("cogs_amount") @db.Decimal(14, 2)
+  company     Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  voucher     LandedCostVoucher @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  grItem      GoodsReceiptItem  @relation(fields: [grItemId], references: [id], onDelete: Restrict)
+  product     Product           @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([voucherId, grItemId])
+  @@index([companyId])
+  @@map("landed_cost_lines")
 }

@@ -119,6 +119,7 @@ const MOVEMENT_LABELS: Record<string, string> = {
   ADJUSTMENT: 'Adjusted',
   STOCK_TRANSFER_OUT: 'Transfer out',
   STOCK_TRANSFER_IN: 'Transfer in',
+  LANDED_COST: 'Landed cost',
 };
 
 function formatQty(value: number): string {

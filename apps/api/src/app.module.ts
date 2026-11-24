@@ -101,6 +101,7 @@ import { PosModule } from './modules/pos/pos.module';
 import { UnitsModule } from './modules/units/units.module';
 import { VariantsModule } from './modules/variants/variants.module';
 import { MaterialRequestsModule } from './modules/material-requests/material-requests.module';
+import { LandedCostModule } from './modules/landed-cost/landed-cost.module';
 import { SupportAccessModule } from './modules/support-access/support-access.module';
 import { RegionalSettingsModule } from './modules/regional-settings/regional-settings.module';
 import { DataImportModule } from './modules/data-import/data-import.module';
@@ -271,6 +272,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     UnitsModule,
     VariantsModule,
     MaterialRequestsModule,
+    LandedCostModule,
     SupportAccessModule,
     RegionalSettingsModule,
     OpeningBalancesModule,
