@@ -1,4 +1,5 @@
-import { HelpCircle, LogOut, Settings, UserCircle, CreditCard } from '@/components/ui/icons';
+import { Compass, HelpCircle, LogOut, Settings, UserCircle, CreditCard } from '@/components/ui/icons';
+import { useWalkthroughStore } from '@/lib/walkthrough';
 import { useAuthStore } from '@/store/authStore';
 import { isOrgAdminUser } from '@/lib/roles';
 import { cn } from '@/lib/cn';
@@ -7,6 +8,8 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 type ProfileMenuLinksProps = {
   onNavigate: (path: string) => void;
   onLogout: () => void;
+  /** Closes the menu (used when an item opens something instead of navigating). */
+  onClose?: () => void;
   /** Sidebar uses slightly different hover colors on logout */
   variant?: 'header' | 'sidebar';
 };
@@ -14,8 +17,10 @@ type ProfileMenuLinksProps = {
 export function ProfileMenuLinks({
   onNavigate,
   onLogout,
+  onClose,
   variant = 'header',
 }: ProfileMenuLinksProps) {
+  const startTour = useWalkthroughStore((s) => s.start);
   const user = useAuthStore((s) => s.user);
   const canManageBilling = isOrgAdminUser(user) || user?.permissions?.includes('billing:manage');
   const itemClass =
@@ -39,6 +44,10 @@ export function ProfileMenuLinks({
       <button type="button" onClick={() => onNavigate('/help')} className={itemClass}>
         <HelpCircle className="h-4 w-4" />
         Help & Support
+      </button>
+      <button type="button" onClick={() => { onClose?.(); startTour(); }} className={itemClass}>
+        <Compass className="h-4 w-4" />
+        Take the tour
       </button>
       {canManageBilling && <button type="button" onClick={() => onNavigate('/upgrade')} className={itemClass}>
         <CreditCard className="h-4 w-4" />

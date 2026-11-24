@@ -10,6 +10,8 @@ import { ModuleNavigation } from '@/components/ModuleNavigation';
 import { Breadcrumbs } from '@/components/navigation/Breadcrumbs';
 import { useBreadcrumbs } from '@/hooks/use-breadcrumbs';
 import { CommandSpotlight } from '@/components/CommandSpotlight';
+import { AiAssistant } from '@/components/assistant/AiAssistant';
+import { FeatureWalkthrough } from '@/components/walkthrough/FeatureWalkthrough';
 import { useQueryClient } from '@tanstack/react-query';
 import { resetClientSessionState } from '@/lib/reset-session-state';
 import { Sidebar } from './Sidebar';
@@ -186,6 +188,8 @@ export function AppLayout({ children, active }: AppLayoutProps) {
   return (
     <div className="workspace-shell flex min-h-screen bg-transparent text-foreground dark:text-slate-100">
       <CommandSpotlight open={spotlightOpen} onOpenChange={setSpotlightOpen} />
+      <FeatureWalkthrough />
+      <AiAssistant />
       {showLogoutSplash && <div className="fixed inset-0 z-100 flex items-center justify-center bg-background" role="status"><div className="flex items-center gap-3 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Signing you out…</div></div>}
       <Sidebar
         collapsed={sidebarCollapsed}
@@ -378,6 +382,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
                         nav(path);
                       }}
                       onLogout={handleLogout}
+                      onClose={() => setProfileOpen(false)}
                     />
                   </div>
                 )}

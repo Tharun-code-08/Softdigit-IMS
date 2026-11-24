@@ -63,6 +63,7 @@ const EXEMPT: Record<string, string> = {
   WhatsAppWebhookController: 'provider webhook',
   LinkController: 'WhatsApp account link',
   AiSettingsController: 'assistant settings',
+  AssistantController: 'in-app assistant: read-only tools filtered by the user permissions, like the WhatsApp assistant',
   SecretVaultController: 'integration credentials must stay manageable, like billing',
   ConnectionsController: 'integration connections must stay manageable, like billing',
   ConnectorExecutionsController: 'what integrations did must stay readable, like the connections',

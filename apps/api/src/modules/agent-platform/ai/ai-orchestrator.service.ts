@@ -12,7 +12,8 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { LinkService } from '../link/link.service';
 import { AiSettingsService } from '../settings/ai-settings.service';
 import type { AgentTaskWithSteps } from '../tasks/agent-task.service';
-import type { AiProvider, AiToolCall, AiToolResult } from './provider/ai-provider.interface';
+import type { RequestUser } from '@/common/types/request-user';
+import type { AiHistoryTurn, AiProvider, AiToolCall, AiToolResult } from './provider/ai-provider.interface';
 import { AI_PROVIDER } from './provider/ai-provider.token';
 import { ToolRegistry, type AgentTool, type AgentToolContext } from './tools/tool-registry';
 import { estimateCostCents } from './usage/model-cost';
@@ -57,6 +58,27 @@ const DEFAULT_SYSTEM_PROMPT = `You are the WhatsApp ERP assistant for SoftDigit 
 - GR and stock transfers remain ERP drafts until a human posts them.
 
 *Clarification*: Ask ONE short question when a request is ambiguous. Never bombard with multiple questions.`;
+
+/** Prompt for the assistant panel inside the web app (read-only; no drafting). */
+const IN_APP_SYSTEM_PROMPT = `You are the AI assistant inside SoftdigitIMS, an inventory, purchasing and sales app for retail businesses.
+
+*Tone*: Friendly, plain words, short answers (a few lines). Use **bold** for key numbers and "- " for lists. No tables or code blocks.
+
+*Data rules*:
+- Answer questions about the user's business ONLY from tool results. Never invent numbers, prices or names.
+- Currency is Indian Rupees (₹). Use units of measure when known.
+- You only see this user's company data, and only what their role allows: every tool is already scoped.
+
+*How-to questions*: Explain where to go in the app. The sidebar has Home (dashboard), Products, Stock (stock overview, send stock, move stock, storage areas, print labels, stock counts), Buying (purchase orders, receive stock, return items, ask for prices, supplier agreements, supplier bills, pay suppliers, supplier portal), Selling (point of sale, sales, quotations, invoices, payments, e-way bills, returns & refunds, store closing), People (customers, suppliers, users and roles), Reports and More tools, plus Help and Settings. Ctrl+K searches every page.
+
+*Changes*: In this panel you cannot create, change or delete anything. When the user wants to do something, tell them which page and button to use.
+
+*Clarification*: Ask ONE short question when a request is ambiguous.`;
+
+/** Most earlier turns the panel may send with a message. */
+export const IN_APP_HISTORY_LIMIT = 12;
+
+export type InAppReply = { status: 'ok' | 'not_configured' | 'quota_reached' | 'failure'; reply: string };
 
 class ToolTimeoutError extends Error {
   constructor(name: string, ms: number) {
@@ -207,6 +229,92 @@ export class AiOrchestratorService {
   }
 
   /**
+   * One turn of the assistant panel in the web app, as the signed-in user: the same
+   * provider, quotas, metering and tool dispatch as WhatsApp, with read tools only
+   * (drafting needs a chat conversation to approve in). History comes from the panel,
+   * capped at IN_APP_HISTORY_LIMIT turns; nothing is stored but the usage row.
+   */
+  async respondInApp(user: RequestUser, history: AiHistoryTurn[], userMessage: string): Promise<InAppReply> {
+    if (!this.provider.isConfigured()) return { status: 'not_configured', reply: REPLIES.notConfigured };
+    if (this.health.isOpen('ai_provider')) return { status: 'failure', reply: REPLIES.failure };
+    const companyId = user.companyId;
+    if (!companyId) return { status: 'failure', reply: REPLIES.accountInactive };
+
+    const resolved = await this.settings.forCompany(companyId);
+    const quota = await this.usage.check(companyId, resolved);
+    if (!quota.allowed) {
+      this.logger.warn(`AI quota reached for company ${companyId}: ${quota.reason}`);
+      return { status: 'quota_reached', reply: REPLIES.quotaReached };
+    }
+
+    const tools = this.registry.listFor(user, resolved.featureFlags).filter((tool) => !tool.confirmationRequired);
+    const offered = new Set(tools.map((t) => t.name));
+    const ctx: AgentToolContext = Object.freeze({ user, companyId });
+    let toolDurationMs = 0;
+    const turnStartedAt = Date.now();
+    const executeTool = async (call: AiToolCall): Promise<AiToolResult> => {
+      const startedAt = Date.now();
+      try {
+        return await this.dispatchTool(ctx, call, offered);
+      } finally {
+        toolDurationMs += Date.now() - startedAt;
+      }
+    };
+
+    try {
+      const result = await this.provider.runConversation({
+        model: resolved.models.reasoning,
+        system: `${IN_APP_SYSTEM_PROMPT}
+
+Today's date: ${businessToday()}.`,
+        maxTokens: this.maxTokens(),
+        history: history.slice(-IN_APP_HISTORY_LIMIT),
+        userMessage,
+        tools: this.registry.toDefs(tools),
+        executeTool,
+        maxToolRounds: this.maxToolRounds(),
+      });
+      this.health.recordSuccess('ai_provider');
+      await this.recordUsage({
+        companyId,
+        conversationId: null,
+        model: resolved.models.reasoning,
+        inputTokens: result.usage.inputTokens,
+        outputTokens: result.usage.outputTokens,
+        toolDurationMs,
+        toolErrors: result.toolErrorCount,
+        toolCallCount: result.toolCallCount,
+        toolRounds: result.toolRounds,
+        durationMs: Date.now() - turnStartedAt,
+        timedOut: false,
+      });
+      return { status: 'ok', reply: result.text || REPLIES.empty };
+    } catch (err) {
+      this.health.recordFailure('ai_provider');
+      this.logger.error(`In-app AI turn failed for company ${companyId}: ${err instanceof Error ? err.message : String(err)}`);
+      await this.recordUsage({
+        companyId,
+        conversationId: null,
+        model: resolved.models.reasoning,
+        inputTokens: 0,
+        outputTokens: 0,
+        toolDurationMs,
+        toolErrors: 1,
+        toolCallCount: 0,
+        toolRounds: 0,
+        durationMs: Date.now() - turnStartedAt,
+        timedOut: err instanceof Error && err.name === 'AbortError',
+      });
+      return { status: 'failure', reply: REPLIES.failure };
+    }
+  }
+
+  /** Whether the assistant can answer at all (provider key present, provider not failing). */
+  inAppAvailable(): boolean {
+    return this.provider.isConfigured() && !this.health.isOpen('ai_provider');
+  }
+
+  /**
    * The user approves the stored draft, so show them its exact summary rather
    * than only the model's paraphrase of it.
    */
@@ -310,7 +418,7 @@ export class AiOrchestratorService {
 
   private async recordUsage(entry: {
     companyId: string;
-    conversationId: string;
+    conversationId: string | null;
     model: string;
     inputTokens: number;
     outputTokens: number;
