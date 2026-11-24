@@ -1,0 +1,78 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsEnum, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
+import { DeliveryNoteStatus } from '@prisma/client';
+
+export class DeliveryNoteLineDto {
+  @ApiProperty()
+  @IsUUID()
+  salesOrderItemId!: string;
+
+  /** In the stock unit; at most what is still to ship on the line. */
+  @ApiProperty({ minimum: 0.001 })
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0.001)
+  quantity!: number;
+}
+
+export class CreateDeliveryNoteDto {
+  @ApiProperty()
+  @IsUUID()
+  salesOrderId!: string;
+
+  /** The lines and quantities to deliver; left out, everything still to ship. */
+  @ApiPropertyOptional({ type: [DeliveryNoteLineDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => DeliveryNoteLineDto)
+  items?: DeliveryNoteLineDto[];
+
+  @ApiPropertyOptional({ example: '2027-01-17' })
+  @IsOptional()
+  @IsDateString({ strict: true })
+  dnDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  notes?: string;
+}
+
+/** A draft's lines (replaced as a whole) and notes. */
+export class UpdateDeliveryNoteDto {
+  @ApiProperty({ type: [DeliveryNoteLineDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => DeliveryNoteLineDto)
+  items!: DeliveryNoteLineDto[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  notes?: string;
+}
+
+export class ListDeliveryNotesDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  shop_id?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  sales_order_id?: string;
+
+  @ApiPropertyOptional({ enum: DeliveryNoteStatus })
+  @IsOptional()
+  @IsEnum(DeliveryNoteStatus)
+  status?: DeliveryNoteStatus;
+}

@@ -31,7 +31,10 @@ vi.mock('@/hooks/use-sales-orders', async (importOriginal) => ({
 }));
 vi.mock('@/hooks/use-invoices', () => ({ useCreateInvoice: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
 vi.mock('@/hooks/use-custom-fields', () => ({ useCustomFields: () => [] }));
-vi.mock('@/hooks/use-module-config', () => ({ useModuleUsable: () => () => false, useCustomModuleLabel: () => () => null }));
+const modules: { on: string[] } = { on: [] };
+vi.mock('@/hooks/use-module-config', () => ({ useModuleUsable: () => (key: string) => modules.on.includes(key), useCustomModuleLabel: () => () => null }));
+const createNote = vi.fn().mockResolvedValue({ id: 'dn-9', dnNumber: 'DLV00009' });
+vi.mock('@/hooks/use-delivery-notes', () => ({ useCreateDeliveryNote: () => ({ mutateAsync: createNote, isPending: false }) }));
 vi.mock('@/hooks/use-document-title-override', () => ({ useDocumentTitleOverride: () => undefined }));
 vi.mock('@/hooks/use-document-email-history', () => ({ useDocumentEmailHistory: () => ({ data: undefined }) }));
 vi.mock('@/hooks/use-document-send', () => ({ useSendDocumentEmail: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
@@ -55,6 +58,7 @@ describe('SalesOrderDetailPage reservations (B3.5a)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     state.order = base;
+    modules.on = [];
   });
 
   it('shows the stock held for a confirmed order and cancels it when nothing has shipped', () => {
@@ -66,7 +70,7 @@ describe('SalesOrderDetailPage reservations (B3.5a)', () => {
   });
 
   it('closes a part-shipped order short instead', () => {
-    state.order = { ...base, items: [{ ...base.items[0], shippedQty: '2' }], stockReservations: [{ salesOrderItemId: 'i1', quantity: '4', reservedQuantity: '6', status: 'OPEN', releaseReason: null }] } as SalesOrder;
+    state.order = { ...base, items: [{ ...base.items![0], shippedQty: '2' }], stockReservations: [{ salesOrderItemId: 'i1', quantity: '4', reservedQuantity: '6', status: 'OPEN', releaseReason: null }] } as SalesOrder;
     renderPage();
     expect(screen.getByTestId('so-reserved')).toHaveTextContent('4 units');
     expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull();
@@ -80,5 +84,21 @@ describe('SalesOrderDetailPage reservations (B3.5a)', () => {
     expect(screen.queryByTestId('so-reserved')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Close short' })).toBeNull();
+  });
+
+  it('with Dispatch on, makes a delivery note instead of fulfilling, and lists its notes (B3.5b)', async () => {
+    modules.on = ['dispatch'];
+    state.order = { ...base, deliveryNotes: [{ id: 'dn-1', dnNumber: 'DLV00001', dnDate: '2027-01-17', status: 'POSTED' }] } as SalesOrder;
+    renderPage();
+    expect(screen.queryByRole('button', { name: 'Fulfill Order' })).toBeNull();
+    expect(screen.getByRole('link', { name: /DLV00001/ })).toHaveAttribute('href', '/delivery-notes?record=dn-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Create delivery note' }));
+    await vi.waitFor(() => expect(createNote).toHaveBeenCalledWith('so-1'));
+  });
+
+  it('without Dispatch, fulfils as before', () => {
+    renderPage();
+    expect(screen.getByRole('button', { name: 'Fulfill Order' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create delivery note' })).toBeNull();
   });
 });

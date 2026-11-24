@@ -381,6 +381,8 @@ export class SalesOrdersService {
         invoices: { select: { id: true, invoiceNumber: true, invoiceDate: true, status: true, kind: true, totalValue: true }, orderBy: { invoiceDate: 'asc' } },
         // B3.5a: stock held for its lines (dispatch module).
         stockReservations: { select: { salesOrderItemId: true, quantity: true, reservedQuantity: true, status: true, releaseReason: true } },
+        // B3.5b: its delivery notes (dispatch module).
+        deliveryNotes: { select: { id: true, dnNumber: true, dnDate: true, status: true }, orderBy: { createdAt: 'asc' } },
       },
     });
     if (!so) throw new NotFoundException('Sales order not found');
@@ -803,85 +805,22 @@ export class SalesOrdersService {
       );
     }
 
-    const shop = await this.prisma.shop.findUnique({
-      where: { id: so.shopId },
-      select: { costingMethod: true },
-    });
-    const method = shop?.costingMethod ?? CostingMethod.AVERAGE;
+    // B3.5b: with Dispatch on, goods leave on a delivery note.
+    if (user.companyId && (await this.modules.isEnabled(user.companyId, so.shopId, 'dispatch'))) {
+      throw new BadRequestException('With Dispatch on, goods leave on a delivery note: make one from this order');
+    }
 
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
-      // Atomic shippedQty bump — protects against two concurrent fulfilments
-      // double-counting against the same remaining quantity.
-      const bumped = await tx.salesOrderItem.updateMany({
-        where: { id: itemId, soHeaderId: soId, shippedQty: item.shippedQty },
-        data: { shippedQty: new Prisma.Decimal(item.shippedQty).add(requestedQty) },
-      });
-      if (bumped.count === 0) {
-        throw new ConflictException('Sales order line was modified concurrently');
-      }
-      // B3.5a: what this line held is released as it ships, so the outflow can take it.
-      await this.reservations.consume(tx, item.id, requestedQty);
-
-      // The ledger row carries the cost consumed (COGS), never the sales
-      // price: a product with no cost yet ships at zero cost.
-      const shipped = await this.valuation.postOutflow(tx, {
-        type: TransactionType.GOODS_ISSUE,
-        ref: so.soNumber,
-        // Shipped today in the shop's own calendar, the date the day's other movements carry.
-        date: await shopToday(tx, so.shopId),
-        shopId: so.shopId,
-        productId: item.productId,
-        qty: requestedQty,
-        method,
-        remarks: 'Sales order fulfillment',
-        sourceType: 'SALES_ORDER',
-        sourceId: so.id,
-        sourceLineId: item.id,
-        // Per-shipment idempotency: include the remaining qty before bump so
-        // retries with the same payload short-circuit on the unique index.
-        idempotencyKey: `so-fulfill:${so.id}:${item.id}:${item.shippedQty.toString()}`,
-        userId: user.id,
-      });
-      // Books active: Dr Cost of Goods Sold / Cr Stock In Hand at the cost that left. One voucher per shipment,
-      // keyed by its stock ledger row, so a replayed shipment posts nothing twice.
-      const cost = shipped.movement.value ?? new Prisma.Decimal(0);
-      await this.stockVouchers.post(tx, {
-        shopId: so.shopId,
-        sourceType: 'SALES_ORDER_SHIPMENT',
-        sourceId: shipped.movement.id,
-        sourceEvent: 'POST',
-        reference: so.soNumber,
-        description: `Cost of goods shipped on ${so.soNumber}`,
-        createdById: user.id,
-        lines: [
-          { key: 'cost_of_goods_sold', shopId: so.shopId, amount: cost },
-          { key: 'stock_in_hand', shopId: so.shopId, amount: cost.neg() },
-        ],
-      });
-
-      // Recompute header fulfillmentStatus from line totals.
-      const linesAfter = await tx.salesOrderItem.findMany({
-        where: { soHeaderId: soId },
-        select: { quantity: true, shippedQty: true },
-      });
-      const allShipped = linesAfter.every((l) => new Prisma.Decimal(l.shippedQty).gte(l.quantity));
-      const anyShipped = linesAfter.some((l) => new Prisma.Decimal(l.shippedQty).gt(0));
-      const next: FulfillmentStatus = allShipped
-        ? FulfillmentStatus.FULL
-        : anyShipped
-          ? FulfillmentStatus.PARTIAL
-          : FulfillmentStatus.NONE;
-
-      await tx.salesOrderHeader.update({
-        where: { id: soId },
-        data: {
-          fulfillmentStatus: next,
-          // Only flip the parent status to FULFILLED when the order is fully
-          // shipped, matching the legacy contract.
-          ...(allShipped ? { status: SalesOrderStatus.FULFILLED } : {}),
-          updatedById: user.id,
+      const next = await this.shipLines(tx, user, { id: so.id, soNumber: so.soNumber, shopId: so.shopId }, [
+        {
+          itemId,
+          quantity: requestedQty,
+          expectedShipped: new Prisma.Decimal(item.shippedQty),
+          // Per-shipment idempotency: include the shipped qty before the bump so
+          // retries with the same payload short-circuit on the unique index.
+          idempotencyKey: `so-fulfill:${so.id}:${item.id}:${item.shippedQty.toString()}`,
         },
-      });
+      ], { remarks: 'Sales order fulfillment', sourceType: 'SALES_ORDER', sourceId: so.id });
 
       await this.audit.logTenant(
         user,
@@ -904,5 +843,102 @@ export class SalesOrdersService {
         include: { customer: true, items: { include: { product: true } } },
       });
     });
+  }
+
+  /**
+   * Ships quantities of an order's lines inside the caller's transaction (fulfilment, B3.5b delivery notes): each
+   * line's shippedQty goes up atomically (refusing more than remains, or a line changed meanwhile), its reservation
+   * is used, the stock leaves at cost, and Cost of Goods Sold is booked. Then the order's fulfilment status follows.
+   */
+  async shipLines(
+    tx: Prisma.TransactionClient,
+    user: RequestUser,
+    so: { id: string; soNumber: string; shopId: string },
+    lines: { itemId: string; quantity: Prisma.Decimal; idempotencyKey: string; expectedShipped?: Prisma.Decimal; sourceLineId?: string }[],
+    opts: { remarks: string; sourceType: string; sourceId: string },
+  ): Promise<FulfillmentStatus> {
+    const shop = await tx.shop.findUnique({ where: { id: so.shopId }, select: { costingMethod: true } });
+    const method = shop?.costingMethod ?? CostingMethod.AVERAGE;
+    // Shipped today in the shop's own calendar, the date the day's other movements carry.
+    const date = await shopToday(tx, so.shopId);
+    for (const line of lines) {
+      const item = await tx.salesOrderItem.findFirst({ where: { id: line.itemId, soHeaderId: so.id }, select: { id: true, productId: true, quantity: true, shippedQty: true } });
+      if (!item) throw new NotFoundException('Sales order line not found');
+      const before = line.expectedShipped ?? new Prisma.Decimal(item.shippedQty);
+      const remaining = new Prisma.Decimal(item.quantity).sub(before);
+      if (line.quantity.gt(remaining)) {
+        throw new BadRequestException(`Requested ${line.quantity.toString()} but only ${Prisma.Decimal.max(remaining, 0).toString()} remains on this line`);
+      }
+      // Atomic shippedQty bump: protects against two concurrent shipments
+      // double-counting against the same remaining quantity.
+      const bumped = await tx.salesOrderItem.updateMany({
+        where: { id: item.id, soHeaderId: so.id, shippedQty: before },
+        data: { shippedQty: before.add(line.quantity) },
+      });
+      if (bumped.count === 0) {
+        throw new ConflictException('Sales order line was modified concurrently');
+      }
+      // B3.5a: what this line held is released as it ships, so the outflow can take it.
+      await this.reservations.consume(tx, item.id, line.quantity);
+
+      // The ledger row carries the cost consumed (COGS), never the sales
+      // price: a product with no cost yet ships at zero cost.
+      const shipped = await this.valuation.postOutflow(tx, {
+        type: TransactionType.GOODS_ISSUE,
+        ref: so.soNumber,
+        date,
+        shopId: so.shopId,
+        productId: item.productId,
+        qty: line.quantity,
+        method,
+        remarks: opts.remarks,
+        sourceType: opts.sourceType,
+        sourceId: opts.sourceId,
+        sourceLineId: line.sourceLineId ?? item.id,
+        idempotencyKey: line.idempotencyKey,
+        userId: user.id,
+      });
+      // Books active: Dr Cost of Goods Sold / Cr Stock In Hand at the cost that left. One voucher per shipment,
+      // keyed by its stock ledger row, so a replayed shipment posts nothing twice.
+      const cost = shipped.movement.value ?? new Prisma.Decimal(0);
+      await this.stockVouchers.post(tx, {
+        shopId: so.shopId,
+        sourceType: 'SALES_ORDER_SHIPMENT',
+        sourceId: shipped.movement.id,
+        sourceEvent: 'POST',
+        reference: so.soNumber,
+        description: `Cost of goods shipped on ${so.soNumber}`,
+        createdById: user.id,
+        lines: [
+          { key: 'cost_of_goods_sold', shopId: so.shopId, amount: cost },
+          { key: 'stock_in_hand', shopId: so.shopId, amount: cost.neg() },
+        ],
+      });
+    }
+
+    // Recompute header fulfillmentStatus from line totals.
+    const linesAfter = await tx.salesOrderItem.findMany({
+      where: { soHeaderId: so.id },
+      select: { quantity: true, shippedQty: true },
+    });
+    const allShipped = linesAfter.every((l) => new Prisma.Decimal(l.shippedQty).gte(l.quantity));
+    const anyShipped = linesAfter.some((l) => new Prisma.Decimal(l.shippedQty).gt(0));
+    const next: FulfillmentStatus = allShipped
+      ? FulfillmentStatus.FULL
+      : anyShipped
+        ? FulfillmentStatus.PARTIAL
+        : FulfillmentStatus.NONE;
+
+    await tx.salesOrderHeader.update({
+      where: { id: so.id },
+      data: {
+        fulfillmentStatus: next,
+        // Only flip the parent status to FULFILLED when the order is fully
+        // shipped, matching the legacy contract.
+        ...(allShipped ? { status: SalesOrderStatus.FULFILLED } : {}),
+        updatedById: user.id,
+      },
+    });
+    return next;
   }
 }

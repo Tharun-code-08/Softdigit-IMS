@@ -33,6 +33,7 @@ import {
   useFulfillSalesOrder,
 } from '@/hooks/use-sales-orders';
 import { useCreateInvoice } from '@/hooks/use-invoices';
+import { useCreateDeliveryNote } from '@/hooks/use-delivery-notes';
 import { useDocumentTitleOverride } from '@/hooks/use-document-title-override';
 import { useDocumentEmailHistory } from '@/hooks/use-document-email-history';
 import { useSendDocumentEmail } from '@/hooks/use-document-send';
@@ -100,6 +101,9 @@ export function SalesOrderDetailPage() {
   const createInvoice = useCreateInvoice();
   const usable = useModuleUsable();
   const invoicesOn = usable('invoices');
+  // B3.5b: with Dispatch on, goods leave on delivery notes made from the order.
+  const dispatchOn = usable('dispatch');
+  const createNote = useCreateDeliveryNote();
   const queryClient = useQueryClient();
   const sendEmail = useSendDocumentEmail('sales-order');
   const emailHistoryQuery = useDocumentEmailHistory('sales-order', orderId || null);
@@ -149,6 +153,17 @@ export function SalesOrderDetailPage() {
       toast.success(how === 'cancel' ? `${order.soNumber} cancelled` : `${order.soNumber} closed short`);
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, how === 'cancel' ? 'Could not cancel the order' : 'Could not close the order'));
+    }
+  };
+
+  const onCreateNote = async () => {
+    if (!order) return;
+    try {
+      const note = await createNote.mutateAsync(order.id);
+      toast.success(`Delivery note ${note.dnNumber} made for what is still to ship`);
+      navigate(`/delivery-notes?record=${note.id}`);
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, 'Could not make a delivery note'));
     }
   };
 
@@ -284,7 +299,12 @@ export function SalesOrderDetailPage() {
               </Button>
             </>
           )}
-          {order.status === 'CONFIRMED' && (
+          {order.status === 'CONFIRMED' && dispatchOn ? (
+            <Button disabled={createNote.isPending} onClick={() => void onCreateNote()}>
+              Create delivery note
+            </Button>
+          ) : null}
+          {order.status === 'CONFIRMED' && !dispatchOn && (
             <Button
               disabled={fulfillOrder.isPending}
               onClick={onFulfill}
@@ -304,6 +324,13 @@ export function SalesOrderDetailPage() {
             )
           ) : null}
         </PageHeader>
+
+        {dispatchOn && order.deliveryNotes?.length ? (
+          <LinkedDocuments
+            title="Delivery notes"
+            documents={order.deliveryNotes.map((n) => ({ id: n.id, number: n.dnNumber, to: `/delivery-notes?record=${n.id}`, date: n.dnDate, status: n.status === 'POSTED' ? 'delivered' : n.status.toLowerCase() }))}
+          />
+        ) : null}
 
         {invoicesOn ? (
           <LinkedDocuments

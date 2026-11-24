@@ -626,6 +626,9 @@ model Company {
 
   stockReservations StockReservation[]
 
+  deliveryNotes     DeliveryNote[]
+  deliveryNoteItems DeliveryNoteItem[]
+
   @@map("companies")
 }
 
@@ -1014,6 +1017,8 @@ model Shop {
   landedCostVouchers LandedCostVoucher[]
 
   stockReservations StockReservation[]
+
+  deliveryNotes DeliveryNote[]
 
   @@index([gstRegistrationId])
   @@map("shops")
@@ -1610,6 +1615,8 @@ model Product {
   landedCostLines LandedCostLine[]
 
   stockReservations StockReservation[]
+
+  deliveryNoteItems DeliveryNoteItem[]
 
   @@unique([companyId, productCode])
   @@index([customFields(ops: JsonbPathOps)], map: "products_custom_fields_idx", type: Gin)
@@ -2913,6 +2920,8 @@ model Customer {
   contacts            PartyContact[]
   posProfiles         PosProfile[]
 
+  deliveryNotes DeliveryNote[]
+
   @@unique([shopId, customerCode])
   @@index([shopId, customerName])
   @@index([customFields(ops: JsonbPathOps)], map: "customers_custom_fields_idx", type: Gin)
@@ -3039,6 +3048,8 @@ model SalesOrderHeader {
 
   stockReservations StockReservation[]
 
+  deliveryNotes DeliveryNote[]
+
   @@unique([shopId, soNumber])
   @@index([shopId, orderDate])
   @@index([customerId])
@@ -3090,6 +3101,8 @@ model SalesOrderItem {
   product   Product          @relation(fields: [productId], references: [id])
 
   stockReservation StockReservation?
+
+  deliveryNoteItems DeliveryNoteItem[]
 
   @@index([soHeaderId])
   @@map("sales_order_items")
@@ -10053,4 +10066,61 @@ model StockReservation {
   @@index([shopId, productId, status])
   @@index([salesOrderId])
   @@map("stock_reservations")
+}
+
+enum DeliveryNoteStatus {
+  DRAFT
+  POSTED
+  CANCELLED
+}
+
+/// B3.5b: goods delivered against a confirmed sales order (dispatch module). Posting issues the stock (the order's
+/// shipped quantity, its reservation and Cost of Goods Sold follow); a note may deliver part of a line.
+model DeliveryNote {
+  id           String             @id @default(uuid()) @db.Uuid
+  companyId    String             @map("company_id") @db.Uuid
+  shopId       String             @map("shop_id") @db.Uuid
+  salesOrderId String             @map("sales_order_id") @db.Uuid
+  customerId   String             @map("customer_id") @db.Uuid
+  dnNumber     String             @map("dn_number")
+  dnDate       DateTime           @map("dn_date") @db.Date
+  status       DeliveryNoteStatus @default(DRAFT)
+  notes        String?
+  createdById  String?            @map("created_by") @db.Uuid
+  postedById   String?            @map("posted_by") @db.Uuid
+  postedAt     DateTime?          @map("posted_at") @db.Timestamptz(6)
+  cancelledAt  DateTime?          @map("cancelled_at") @db.Timestamptz(6)
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company      Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop         Shop               @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  salesOrder   SalesOrderHeader   @relation(fields: [salesOrderId], references: [id], onDelete: Restrict)
+  customer     Customer           @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  items        DeliveryNoteItem[]
+
+  /// Numbers come from a per-shop document series (DLV), so they repeat across shops.
+  @@unique([shopId, dnNumber])
+  @@index([companyId, status])
+  @@index([salesOrderId])
+  @@map("delivery_notes")
+}
+
+model DeliveryNoteItem {
+  id               String         @id @default(uuid()) @db.Uuid
+  companyId        String         @map("company_id") @db.Uuid
+  deliveryNoteId   String         @map("delivery_note_id") @db.Uuid
+  salesOrderItemId String         @map("sales_order_item_id") @db.Uuid
+  productId        String         @map("product_id") @db.Uuid
+  /// In the stock unit.
+  quantity         Decimal        @db.Decimal(12, 3)
+  uom              String
+  company          Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  deliveryNote     DeliveryNote   @relation(fields: [deliveryNoteId], references: [id], onDelete: Cascade)
+  salesOrderItem   SalesOrderItem @relation(fields: [salesOrderItemId], references: [id], onDelete: Restrict)
+  product          Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([deliveryNoteId, salesOrderItemId])
+  @@index([companyId])
+  @@index([salesOrderItemId])
+  @@map("delivery_note_items")
 }

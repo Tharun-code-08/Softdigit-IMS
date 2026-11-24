@@ -79,8 +79,9 @@ describe('Stock reservations (e2e)', () => {
     ok(await api.post(`/api/v1/goods-issues/${fine.id}/post`));
     expect(await stock(ctx)).toMatchObject({ currentStock: 6, reservedStock: 6, availableStock: 0 });
 
-    // Shipping 2 uses up 2 of the hold.
-    ok(await api.post(`/api/v1/sales-orders/${first.id}/items/${first.items[0].id}/fulfill`).send({ quantity: 2 }));
+    // Shipping 2 (on a delivery note, B3.5b) uses up 2 of the hold.
+    const note = ok<{ id: string }>(await api.post('/api/v1/delivery-notes').send({ salesOrderId: first.id, items: [{ salesOrderItemId: first.items[0].id, quantity: 2 }] }));
+    ok(await api.post(`/api/v1/delivery-notes/${note.id}/post`));
     expect(await stock(ctx)).toMatchObject({ currentStock: 4, reservedStock: 4, availableStock: 0 });
     // Part-shipped: cancel is refused, closing short releases the rest.
     expect((await api.post(`/api/v1/sales-orders/${first.id}/cancel`)).status).toBe(400);

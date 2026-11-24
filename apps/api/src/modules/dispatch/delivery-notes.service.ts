@@ -1,0 +1,169 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { AuditAction, DeliveryNoteStatus, Prisma, SalesOrderStatus } from '@prisma/client';
+import type { RequestUser } from '../../common/types/request-user';
+import { assertShopScope, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
+import { verifyShopInTenant } from '../../common/utils/shop-access';
+import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
+import { shopToday } from '../../common/utils/tenant-today';
+import { ModuleAccessService } from '../../common/config/module-access.service';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import { DocumentNumberService } from '../stock/document-number.service';
+import { SalesOrdersService } from '../sales-orders/sales-orders.service';
+import type { CreateDeliveryNoteDto, DeliveryNoteLineDto, ListDeliveryNotesDto, UpdateDeliveryNoteDto } from './dto/delivery-note.dto';
+
+const DETAIL = {
+  shop: { select: { id: true, shopNumber: true, shopName: true } },
+  customer: { select: { id: true, customerName: true } },
+  salesOrder: { select: { id: true, soNumber: true, status: true } },
+  items: {
+    include: {
+      product: { select: { id: true, productCode: true, description: true, uom: true } },
+      salesOrderItem: { select: { id: true, quantity: true, shippedQty: true } },
+    },
+  },
+} satisfies Prisma.DeliveryNoteInclude;
+
+/**
+ * B3.5b: delivery notes (dispatch module). One is made from a confirmed sales order for what is still to ship (or
+ * part of it); posting it ships those quantities through the order (shipped quantity, reservation, stock out at
+ * cost, Cost of Goods Sold) exactly once.
+ */
+@Injectable()
+export class DeliveryNotesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly numbers: DocumentNumberService,
+    private readonly audit: AuditService,
+    private readonly modules: ModuleAccessService,
+    private readonly salesOrders: SalesOrdersService,
+  ) {}
+
+  async list(user: RequestUser, query: ListDeliveryNotesDto) {
+    requireCompanyId(user);
+    if (query.shop_id) {
+      await verifyShopInTenant(this.prisma, user, query.shop_id);
+      assertShopScope(user, query.shop_id);
+    }
+    const scoped = shopIdsForUser(user);
+    return this.prisma.deliveryNote.findMany({
+      where: {
+        ...(query.shop_id ? { shopId: query.shop_id } : scoped?.length ? { shopId: { in: scoped } } : {}),
+        ...(query.status ? { status: query.status } : {}),
+        ...(query.sales_order_id ? { salesOrderId: query.sales_order_id } : {}),
+      },
+      include: { shop: DETAIL.shop, customer: DETAIL.customer, salesOrder: DETAIL.salesOrder, _count: { select: { items: true } } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      take: 200,
+    });
+  }
+
+  async get(user: RequestUser, id: string) {
+    requireCompanyId(user);
+    const note = await this.prisma.deliveryNote.findUnique({ where: { id }, include: DETAIL });
+    if (!note) throw new NotFoundException('Delivery note not found');
+    assertShopScope(user, note.shopId);
+    return note;
+  }
+
+  /** A draft delivery note for a confirmed order: the lines given, or everything still to ship. */
+  async create(user: RequestUser, dto: CreateDeliveryNoteDto) {
+    const companyId = requireCompanyId(user);
+    const so = await this.salesOrders.get(user, dto.salesOrderId);
+    await this.modules.assertEnabled(companyId, so.shopId, 'dispatch');
+    if (so.status !== SalesOrderStatus.CONFIRMED) throw new BadRequestException(`A delivery note is made from a confirmed order; ${so.soNumber} is ${so.status.toLowerCase()}`);
+    const left = new Map(so.items.map((item) => [item.id, { item, left: new Prisma.Decimal(item.quantity).sub(item.shippedQty) }]));
+    const wanted: DeliveryNoteLineDto[] = dto.items ?? [...left.values()].filter((l) => l.left.gt(0)).map((l) => ({ salesOrderItemId: l.item.id, quantity: Number(l.left) }));
+    const lines = this.checkLines(left, wanted);
+    const dnDate = dto.dnDate ? new Date(dto.dnDate) : await shopToday(this.prisma, so.shopId);
+    const created = await runSerializableTxWithRetry(this.prisma, async (tx) => {
+      const dnNumber = await this.numbers.nextConfiguredNumber(tx, { shopId: so.shopId, docType: 'DLV', date: dnDate });
+      const note = await tx.deliveryNote.create({
+        data: {
+          companyId,
+          shopId: so.shopId,
+          salesOrderId: so.id,
+          customerId: so.customerId,
+          dnNumber,
+          dnDate,
+          notes: dto.notes?.trim() || null,
+          createdById: user.id,
+          items: { create: lines.map((l) => ({ companyId, salesOrderItemId: l.item.id, productId: l.item.productId, quantity: l.quantity, uom: l.item.uom })) },
+        },
+      });
+      await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'DELIVERY_NOTE', entityId: note.id, newValues: { dnNumber, salesOrderId: so.id, lines: lines.length } }, tx);
+      return note;
+    });
+    return this.get(user, created.id);
+  }
+
+  /** Changes a draft's quantities (a partial delivery) and notes. */
+  async update(user: RequestUser, id: string, dto: UpdateDeliveryNoteDto) {
+    const companyId = requireCompanyId(user);
+    const note = await this.get(user, id);
+    if (note.status !== DeliveryNoteStatus.DRAFT) throw new BadRequestException('Only a draft delivery note can be changed');
+    const so = await this.salesOrders.get(user, note.salesOrderId);
+    const left = new Map(so.items.map((item) => [item.id, { item, left: new Prisma.Decimal(item.quantity).sub(item.shippedQty) }]));
+    const lines = this.checkLines(left, dto.items);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.deliveryNoteItem.deleteMany({ where: { deliveryNoteId: id } });
+      await tx.deliveryNote.update({
+        where: { id },
+        data: { notes: dto.notes?.trim() || null, items: { create: lines.map((l) => ({ companyId, salesOrderItemId: l.item.id, productId: l.item.productId, quantity: l.quantity, uom: l.item.uom })) } },
+      });
+      await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'DELIVERY_NOTE', entityId: id, newValues: { lines: lines.length } }, tx);
+    });
+    return this.get(user, id);
+  }
+
+  /**
+   * Posts the note: ships its quantities through the order. Posting twice (or two posts at once) ships once; the
+   * second returns the posted note.
+   */
+  async post(user: RequestUser, id: string) {
+    const note = await this.get(user, id);
+    if (note.status === DeliveryNoteStatus.POSTED) return note;
+    if (note.status !== DeliveryNoteStatus.DRAFT) throw new BadRequestException(`A ${note.status.toLowerCase()} delivery note can't be posted`);
+    await runSerializableTxWithRetry(this.prisma, async (tx) => {
+      // One post at a time per order, so two notes can't ship the same remaining quantity.
+      await tx.$queryRaw`SELECT id FROM sales_order_header WHERE id = ${note.salesOrderId}::uuid FOR UPDATE`;
+      const claimed = await tx.deliveryNote.updateMany({ where: { id, status: DeliveryNoteStatus.DRAFT }, data: { status: DeliveryNoteStatus.POSTED, postedAt: new Date(), postedById: user.id } });
+      if (claimed.count !== 1) return; // posted meanwhile: nothing more to do
+      const so = await tx.salesOrderHeader.findUniqueOrThrow({ where: { id: note.salesOrderId }, select: { id: true, soNumber: true, shopId: true, status: true } });
+      if (so.status !== SalesOrderStatus.CONFIRMED) throw new BadRequestException(`${so.soNumber} is ${so.status.toLowerCase()}; nothing more can be delivered on it`);
+      const fulfilment = await this.salesOrders.shipLines(
+        tx,
+        user,
+        so,
+        note.items.map((item) => ({ itemId: item.salesOrderItemId, quantity: new Prisma.Decimal(item.quantity), idempotencyKey: `dn-post:${id}:${item.id}`, sourceLineId: item.id })),
+        { remarks: `Delivery note ${note.dnNumber}`, sourceType: 'DELIVERY_NOTE', sourceId: id },
+      );
+      await this.audit.logTenant(user, { action: AuditAction.POST, entityType: 'DELIVERY_NOTE', entityId: id, newValues: { dnNumber: note.dnNumber, salesOrderId: so.id, fulfilment } }, tx);
+    });
+    return this.get(user, id);
+  }
+
+  /** Cancels a draft; a posted note's goods have left and come back on a return. */
+  async cancel(user: RequestUser, id: string) {
+    const note = await this.get(user, id);
+    if (note.status === DeliveryNoteStatus.CANCELLED) return note;
+    if (note.status !== DeliveryNoteStatus.DRAFT) throw new BadRequestException('A posted delivery note can’t be cancelled; take the goods back on a return');
+    await this.prisma.deliveryNote.update({ where: { id }, data: { status: DeliveryNoteStatus.CANCELLED, cancelledAt: new Date() } });
+    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'DELIVERY_NOTE', entityId: id, newValues: { status: DeliveryNoteStatus.CANCELLED } });
+    return this.get(user, id);
+  }
+
+  /** Each line once, of this order, more than zero and at most what is still to ship. */
+  private checkLines<I extends { id: string; productId: string; uom: string }>(left: Map<string, { item: I; left: Prisma.Decimal }>, wanted: DeliveryNoteLineDto[]) {
+    if (!wanted.length) throw new BadRequestException('Everything on this order has shipped');
+    const ids = wanted.map((w) => w.salesOrderItemId);
+    if (new Set(ids).size !== ids.length) throw new BadRequestException('A line is listed twice');
+    return wanted.map((w) => {
+      const line = left.get(w.salesOrderItemId);
+      if (!line) throw new BadRequestException('Every line must be one of the order’s lines');
+      const quantity = new Prisma.Decimal(w.quantity);
+      if (quantity.gt(line.left)) throw new BadRequestException(`Only ${Prisma.Decimal.max(line.left, 0).toString()} is still to ship on a line`);
+      return { item: line.item, quantity };
+    });
+  }
+}

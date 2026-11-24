@@ -34,6 +34,8 @@ export type SalesOrderReservation = { salesOrderItemId: string; quantity: string
 export type SalesOrder = {
   customFields?: Record<string, unknown> | null;
   stockReservations?: SalesOrderReservation[];
+  /** B3.5b: its delivery notes (dispatch module). */
+  deliveryNotes?: { id: string; dnNumber: string; dnDate: string; status: 'DRAFT' | 'POSTED' | 'CANCELLED' }[];
   id: string;
   soNumber: string;
   orderDate: string;
