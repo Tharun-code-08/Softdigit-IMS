@@ -40,6 +40,8 @@ export type PurchaseOrder = {
   contractId?: string | null;
   shop?: { id: string; shopName?: string; shopNumber?: string };
   supplier: string;
+  /** B3.4b: the supplier record, when linked. */
+  supplierId?: string | null;
   status: PurchaseOrderStatus;
   remarks: string | null;
   items: PurchaseOrderItem[];
@@ -108,6 +110,8 @@ export type CreatePurchaseOrderPayload = {
   poDate: string;
   poNumber?: string;
   supplier: string;
+  /** B3.4b: the supplier record, when linked. */
+  supplierId?: string | null;
   remarks?: string;
   contractId?: string;
   rfqId?: string;

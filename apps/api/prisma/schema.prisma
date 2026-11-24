@@ -1937,6 +1937,8 @@ model Supplier {
   addresses           PartyAddress[]
   contacts            PartyContact[]
 
+  linkedPurchaseOrders PurchaseOrderHeader[] @relation("PurchaseOrderSupplier")
+
   @@unique([companyId, supplierCode])
   @@index([companyId])
   @@index([supplierName])
@@ -2359,7 +2361,12 @@ model PurchaseOrderHeader {
   materialRequestId String?          @map("material_request_id") @db.Uuid
   materialRequest   MaterialRequest? @relation("PoMaterialRequest", fields: [materialRequestId], references: [id], onDelete: SetNull)
 
+  /// B3.4b: the supplier record, when the supplier text matches one (the text stays for unmatched rows).
+  supplierId     String?   @map("supplier_id") @db.Uuid
+  linkedSupplier Supplier? @relation("PurchaseOrderSupplier", fields: [supplierId], references: [id], onDelete: SetNull)
+
   @@unique([shopId, poNumber])
+  @@index([supplierId])
   @@index([materialRequestId])
   @@index([shopId, poDate])
   @@index([shopId, status])
