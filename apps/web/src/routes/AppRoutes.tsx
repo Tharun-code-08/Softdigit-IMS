@@ -134,6 +134,7 @@ const WarehousePage = lazyPage(() => import('@/pages/WarehousePage'), 'Warehouse
 const StoreClosingPage = lazyPage(() => import('@/pages/StoreClosingPage'), 'StoreClosingPage');
 const StocktakePage = lazyPage(() => import('@/pages/StocktakePage'), 'StocktakePage');
 const MaterialRequestsPage = lazyPage(() => import('@/pages/MaterialRequestsPage'), 'MaterialRequestsPage');
+const LandedCostsPage = lazyPage(() => import('@/pages/LandedCostsPage'), 'LandedCostsPage');
 const InvoicesPage = lazyPage(() => import('@/pages/InvoicesPage'), 'InvoicesPage');
 const CreditNotesPage = lazyPage(() => import('@/pages/CreditNotesPage'), 'CreditNotesPage');
 const PaymentsPage = lazyPage(() => import('@/pages/PaymentsPage'), 'PaymentsPage');
@@ -613,6 +614,7 @@ export function AppRoutes() {
           <Route path="/store-closing" element={<Protected><StoreClosingPage /></Protected>} />
           <Route path="/stocktakes" element={<Protected><StocktakePage /></Protected>} />
           <Route path="/material-requests" element={<Protected><MaterialRequestsPage /></Protected>} />
+          <Route path="/landed-costs" element={<Protected><LandedCostsPage /></Protected>} />
           <Route path="/supplier-bills" element={<Protected><SupplierBillsPage /></Protected>} />
           <Route path="/supplier-payments" element={<Protected><SupplierPaymentsPage /></Protected>} />
           <Route path="/supplier-bills/:id" element={<Protected><SupplierBillDetailPage /></Protected>} />
