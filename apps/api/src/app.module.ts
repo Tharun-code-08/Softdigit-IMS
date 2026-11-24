@@ -98,6 +98,7 @@ import { StatementsModule } from './modules/statements/statements.module';
 import { StoreClosingModule } from './modules/store-closing/store-closing.module';
 import { StocktakeModule } from './modules/stocktake/stocktake.module';
 import { PosModule } from './modules/pos/pos.module';
+import { UnitsModule } from './modules/units/units.module';
 import { SupportAccessModule } from './modules/support-access/support-access.module';
 import { RegionalSettingsModule } from './modules/regional-settings/regional-settings.module';
 import { DataImportModule } from './modules/data-import/data-import.module';
@@ -265,6 +266,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     StoreClosingModule,
     StocktakeModule,
     PosModule,
+    UnitsModule,
     SupportAccessModule,
     RegionalSettingsModule,
     OpeningBalancesModule,

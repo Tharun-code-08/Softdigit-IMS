@@ -43,6 +43,8 @@ import {
 import { useGstHsnSearch } from '@/hooks/use-gst-hsn-search';
 import { resolveHsnSuggestion, type HsnSuggestion } from '@/lib/hsn-suggest';
 import { useAuthStore } from '@/store/authStore';
+import { ProductUnitsPanel } from '@/components/products/ProductUnitsPanel';
+import { hasPermission } from '@/lib/permissions';
 import {
   useProducts,
   useProduct,
@@ -2616,6 +2618,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                 <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Unit</dt>
                 <dd className="mt-1 text-foreground">{viewingProduct.uom}</dd>
               </div>
+              <ProductUnitsPanel productId={viewingProduct.id} canEdit={hasPermission(user, 'product:write')} />
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Selling price</dt>
