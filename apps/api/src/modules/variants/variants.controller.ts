@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -58,8 +58,13 @@ export class ProductVariantsController {
 
   @RequirePermission('product:read')
   @Get()
-  list(@CurrentUser() user: RequestUser, @Param('productId', uuid) productId: string) {
-    return this.variants.variants(user, productId);
+  list(
+    @CurrentUser() user: RequestUser,
+    @Param('productId', uuid) productId: string,
+    // B3.2b: each variant's stock in this shop (else across the person's shops).
+    @Query('shop_id', new ParseUUIDPipe({ optional: true })) shopId?: string,
+  ) {
+    return this.variants.variants(user, productId, shopId);
   }
 
   @RequirePermission('product:write')

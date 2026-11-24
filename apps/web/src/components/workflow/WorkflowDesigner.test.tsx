@@ -132,7 +132,8 @@ describe('WorkflowDesigner', () => {
     await waitFor(() => expect(onPublished).toHaveBeenCalled());
     const sent = api.publishWorkflow.mock.calls[0][1] as WorkflowGraphDef;
     expect(sent.nodes.find((n) => n.key === 'wait')?.waitHours).toBe(48);
-    expect(window.localStorage.getItem(storageKey)).toBeNull();
+    // The draft is cleared on the designer's 400 ms save timer, which can land after publishing under load.
+    await waitFor(() => expect(window.localStorage.getItem(storageKey)).toBeNull());
   });
 
   it('shows the server problems on the steps, by name', async () => {

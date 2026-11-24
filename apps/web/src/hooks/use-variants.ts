@@ -7,8 +7,9 @@ import { useAuthStore } from '@/store/authStore';
 
 export type AttributeValue = { id: string; value: string; code: string };
 export type ProductAttribute = { id: string; name: string; values: AttributeValue[] };
-export type VariantValue = { attribute: { id: string; name: string }; value: { id: string; value: string; code: string } };
-export type VariantRow = { id: string; productCode: string; description: string; isActive: boolean; sellingPrice: string | number; variantValues: VariantValue[] };
+export type VariantValue = { attribute: { id: string; name: string }; value: { id: string; value: string; code: string; sortOrder?: number } };
+/** `stock` (B3.2b): in the shop asked for, else across the person's shops. */
+export type VariantRow = { id: string; productCode: string; description: string; isActive: boolean; sellingPrice: string | number; stock?: number; variantValues: VariantValue[] };
 export type ProductVariants = {
   productId: string;
   isTemplate: boolean;
@@ -27,11 +28,12 @@ export function useAttributes() {
   return useQuery({ queryKey: ['product-attributes', tenant], queryFn: async () => apiData<ProductAttribute[]>(await api.get('/product-attributes')), staleTime: 60_000 });
 }
 
-export function useProductVariants(productId: string | null | undefined) {
+/** `shopId` (B3.2b): each variant's stock in that shop. */
+export function useProductVariants(productId: string | null | undefined, shopId?: string) {
   const tenant = useTenant();
   return useQuery({
-    queryKey: ['product-variants', tenant, productId],
-    queryFn: async () => apiData<ProductVariants>(await api.get(`/products/${productId}/variants`)),
+    queryKey: ['product-variants', tenant, productId, shopId ?? null],
+    queryFn: async () => apiData<ProductVariants>(await api.get(`/products/${productId}/variants${shopId ? `?shop_id=${encodeURIComponent(shopId)}` : ''}`)),
     enabled: !!productId,
   });
 }

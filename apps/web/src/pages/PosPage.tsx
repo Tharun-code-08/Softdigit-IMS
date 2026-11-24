@@ -23,6 +23,7 @@ import { hasPermission } from '@/lib/permissions';
 import { printReceipt, type Receipt } from '@/lib/pos-receipt';
 import { ShiftPanel } from '@/components/pos/ShiftPanel';
 import { useOpenShifts } from '@/hooks/use-pos-shifts';
+import { VariantGridDialog, type VariantPick } from '@/components/products/VariantGridDialog';
 
 /** `isFree`: units a pricing rule gives (B2.1c-2), sold at no charge. */
 /** `uom`/`uomFactor` (B3.1c-3): the unit the line is sold in (a box of 12), when not the product's stock unit. */
@@ -41,7 +42,9 @@ export function PosPage() {
   const [paymentMethod, setPaymentMethod] = useState('CASH');
   const [tendered, setTendered] = useState('');
   const [busy, setBusy] = useState(false);
-  const products = useProducts({ search: search || undefined, shopId: user?.shopId ?? undefined, isActive: true, limit: 30 });
+  // B3.2b: a template stands for its variants (its grid picks them); a search finds variants too.
+  const products = useProducts({ search: search || undefined, shopId: user?.shopId ?? undefined, isActive: true, limit: 30, hideVariants: !search });
+  const [gridFor, setGridFor] = useState<Product | null>(null);
   const customers = useCustomers('', { fetchAll: true });
 
   // B4a: the till's profile: its price list, payment methods, default customer and receipt format. The
@@ -116,12 +119,20 @@ export function PosPage() {
   const totals = computeOrderGstTotals(lineTax);
   const total = totals.grandTotal;
 
-  function add(product: Product) {
+  function add(product: Product, quantity = 1) {
     setCart((items) => {
       const current = items.find((item) => item.product.id === product.id && !item.isFree);
-      if (current) return items.map((item) => item === current ? { ...item, quantity: item.quantity + 1 } : item);
-      return [...items, { product, quantity: 1, discountAmount: 0 }];
+      if (current) return items.map((item) => item === current ? { ...item, quantity: item.quantity + quantity } : item);
+      return [...items, { product, quantity, discountAmount: 0 }];
     });
+  }
+
+  // B3.2b: variants picked from a template's grid. A variant has its template's tax and unit (the generator
+  // copies them), with its own code, name and price.
+  function addVariants(template: Product, picks: VariantPick[]) {
+    for (const { variant, quantity } of picks) {
+      add({ ...template, id: variant.id, productCode: variant.productCode, description: variant.description, sellingPrice: Number(variant.sellingPrice), isTemplate: undefined, templateId: template.id }, quantity);
+    }
   }
 
   function update(target: CartLine, quantity: number) {
@@ -182,7 +193,7 @@ export function PosPage() {
     {profiles.length > 1 ? <div className="flex flex-wrap items-center gap-2" data-testid="pos-profile-picker"><Label htmlFor="pos-profile">Till</Label><select id="pos-profile" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={profile?.id ?? ''} onChange={(event) => pickProfile(event.target.value)}>{profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>{profile?.priceList ? <span className="text-xs text-muted-foreground">Prices from {profile.priceList.name}</span> : null}</div> : profile ? <p className="text-sm text-muted-foreground" data-testid="pos-profile-picker">Till: {profile.name}{profile.priceList ? ` · prices from ${profile.priceList.name}` : ''}</p> : null}
     <ShiftPanel shopId={shopId || undefined} profile={profile} shift={shift} canEdit={hasPermission(user, 'shop:write')} />
     <div className="grid gap-6 lg:grid-cols-[1fr_420px]">
-      <Card><CardHeader><CardTitle>Products</CardTitle><Input aria-label="Search by product or barcode" placeholder="Search by product or barcode" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus /></CardHeader><CardContent><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{products.data?.items?.map((product) => <button key={product.id} type="button" className="rounded-lg border p-3 text-left transition hover:border-primary hover:bg-accent" onClick={() => add(product)}><p className="font-medium">{product.description}</p><p className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{product.productCode}</span> · GST {product.gstRate ?? 0}%</p><p className="mt-2 font-semibold tabular-nums">{money(product.sellingPrice)}</p></button>)}</div>{products.isLoading && <p className="py-8 text-center text-sm text-muted-foreground">Loading products…</p>}{!products.isLoading && !products.data?.items?.length && <p className="py-8 text-center text-sm text-muted-foreground">No products found.</p>}</CardContent></Card>
+      <Card><CardHeader><CardTitle>Products</CardTitle><Input aria-label="Search by product or barcode" placeholder="Search by product or barcode" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus /></CardHeader><CardContent><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{products.data?.items?.map((product) => <button key={product.id} type="button" className="rounded-lg border p-3 text-left transition hover:border-primary hover:bg-accent" onClick={() => (product.isTemplate ? setGridFor(product) : add(product))}><p className="font-medium">{product.description}</p><p className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{product.productCode}</span> · GST {product.gstRate ?? 0}%</p><p className="mt-2 font-semibold tabular-nums">{money(product.sellingPrice)}{product.isTemplate ? <span className="ml-2 text-xs font-normal text-primary">Pick a variant</span> : null}</p></button>)}</div>{products.isLoading && <p className="py-8 text-center text-sm text-muted-foreground">Loading products…</p>}{!products.isLoading && !products.data?.items?.length && <p className="py-8 text-center text-sm text-muted-foreground">No products found.</p>}</CardContent></Card>
       <Card><CardHeader><CardTitle>Cart</CardTitle></CardHeader><CardContent className="space-y-4">{cart.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">Your cart is empty.</p> : <div className="space-y-3">{cart.map((line, index) => <div key={`${line.product.id}${line.isFree ? ':free' : ''}`} className="flex items-center justify-between gap-3 border-b pb-3"><div className="min-w-0 flex-1"><p className="truncate font-medium">{line.product.description}</p><p className="text-xs text-muted-foreground">{line.isFree ? <span className="font-medium text-emerald-700 dark:text-emerald-400">Free</span> : <>{money(priceOf(line, index))} ×{suggestions.get(String(index))?.appliedRuleIds.length ? <span className="ml-1 text-emerald-700 dark:text-emerald-400">offer</span> : null}</>}</p></div>{line.isFree ? null : <div className="w-20 shrink-0"><LineUnitSelect productId={line.product.id} uom={line.uom ?? line.product.uom ?? ''} quantity={line.quantity} rate={priceOf(line, index)} label={`Unit for ${line.product.description}`} defaultFor="sales" onChange={(uom, _rate, factor) => setCart((items) => items.map((item) => (item === line ? { ...item, uom, uomFactor: factor } : item)))} /></div>}<Input aria-label={`Quantity for ${line.product.description}${line.isFree ? ' (free)' : ''}`} className="w-20 shrink-0 text-right tabular-nums" type="number" min="1" inputMode="numeric" value={line.quantity} onChange={(event) => update(line, Number(event.target.value))} /><p className="w-24 shrink-0 whitespace-nowrap text-right font-medium tabular-nums">{money(lineTax[index].taxable)}</p></div>)}</div>}
         <FreeOffers offers={offers} products={cart.map((line) => line.product)} onAdd={(offer) => addFree(offer.productId, offer.quantity)} />
         <div className="space-y-1 border-t pt-4" data-testid="pos-totals"><div className="flex justify-between text-sm text-muted-foreground"><span>Before tax</span><span className="tabular-nums">{money(totals.subtotalBeforeTax)}</span></div><div className="flex justify-between text-sm text-muted-foreground"><span>GST{totals.totalCess ? ' and cess' : ''}</span><span className="tabular-nums">{money(totals.totalTax)}</span></div><div className="flex justify-between text-lg font-semibold"><span>Total</span><span className="tabular-nums">{money(total)}</span></div></div>
@@ -194,5 +205,6 @@ export function PosPage() {
         {lastReceipt && !cart.length ? <Button variant="outline" className="w-full" onClick={() => { if (!printReceipt(lastReceipt)) toast.error('Allow pop-ups to print the receipt'); }}>Print receipt {lastReceipt.invoiceNumber}</Button> : null}
       </CardContent></Card>
     </div>
+    <VariantGridDialog template={gridFor} shopId={shopId || undefined} onClose={() => setGridFor(null)} onAdd={(picks) => { if (gridFor) addVariants(gridFor, picks); }} />
   </div></AppLayout>;
 }

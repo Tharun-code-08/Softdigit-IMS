@@ -78,6 +78,17 @@ export class ListProductsDto {
   @IsBoolean()
   isActive?: boolean;
 
+  @ApiPropertyOptional({ description: 'B3.2b: leave out item variants (their template stands for them).' })
+  @IsOptional()
+  @Transform(({ value }) => {
+    if (typeof value === 'boolean') return value;
+    if (value === 'true' || value === '1') return true;
+    if (value === 'false' || value === '0') return false;
+    return undefined;
+  })
+  @IsBoolean()
+  hide_variants?: boolean;
+
   @ApiPropertyOptional({ description: 'Substring match on product code or description.' })
   @IsOptional()
   @IsString()
