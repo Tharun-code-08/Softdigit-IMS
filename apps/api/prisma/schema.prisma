@@ -565,6 +565,8 @@ model Company {
   partyContacts     PartyContact[]
   posProfiles       PosProfile[]
   posShifts         PosShift[]
+  uoms              Uom[]
+  productUoms       ProductUom[]
 
   @@map("companies")
   companyBankAccounts         CompanyBankAccount[]
@@ -1569,6 +1571,7 @@ model Product {
   supplierBillItems      SupplierBillItem[]
   stockTransferItems     StockTransferItem[]
   barcodes               ProductBarcode[]
+  units                  ProductUom[]
   scanLogs               ScanLog[]
   inventoryLots          InventoryLot[]
 
@@ -9543,6 +9546,48 @@ model PosProfile {
   @@unique([shopId, name])
   @@index([companyId])
   @@map("pos_profiles")
+}
+
+/// B3.1: a company's units of measure (PCS, BOX, KGS…). A product's own unit (`products.uom`) is its stock unit.
+model Uom {
+  id           String       @id @default(uuid()) @db.Uuid
+  companyId    String       @map("company_id") @db.Uuid
+  /// Upper case, as documents print it (the GST unit codes where they fit: NOS, PCS, BOX, KGS…).
+  code         String       @db.VarChar(20)
+  name         String
+  /// Quantities in this unit are whole numbers (a piece, a box).
+  wholeNumber  Boolean      @default(false) @map("whole_number")
+  isActive     Boolean      @default(true) @map("is_active")
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  productUnits ProductUom[]
+
+  @@unique([companyId, code])
+  @@map("uoms")
+}
+
+/// B3.1: another unit a product is bought or sold in, and how many stock units one of it holds.
+model ProductUom {
+  id                String   @id @default(uuid()) @db.Uuid
+  companyId         String   @map("company_id") @db.Uuid
+  productId         String   @map("product_id") @db.Uuid
+  uomId             String   @map("uom_id") @db.Uuid
+  /// Stock units in one of this unit (a box of 12 pieces: 12; a gram of a product kept in kilograms: 0.001).
+  factor            Decimal  @db.Decimal(14, 6)
+  /// Purchase documents start in this unit (one per product).
+  isPurchaseDefault Boolean  @default(false) @map("is_purchase_default")
+  /// Sales documents start in this unit (one per product).
+  isSalesDefault    Boolean  @default(false) @map("is_sales_default")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company           Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  product           Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  uom               Uom      @relation(fields: [uomId], references: [id], onDelete: Restrict)
+
+  @@unique([productId, uomId])
+  @@index([companyId])
+  @@map("product_uoms")
 }
 
 enum PosShiftStatus {
