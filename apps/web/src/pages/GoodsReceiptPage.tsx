@@ -25,6 +25,7 @@ import {
 
 import { cn } from '@/lib/cn';
 import { LineUnitSelect } from '@/components/goods-receipts/LineUnitSelect';
+import { inOrderedUnit } from '@/lib/po-receipt-units';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useAuthStore } from '@/store/authStore';
 import { useModuleUsable } from '@/hooks/use-module-config';
@@ -178,21 +179,13 @@ function resolveGrLineProduct(
   };
 }
 
-/** The negotiated PO rate for a product (receiptProgress carries no rate). */
-function poRateFor(po: PurchaseOrder | undefined, productId: string): number {
-  const line = (po?.items ?? []).find((item) => item.productId === productId);
-  return Number(line?.rate) || 0;
-}
-
 function poSuggestedItems(po: PurchaseOrder) {
   if (po.receiptProgress?.length) {
     return po.receiptProgress
       .filter((line) => Number(line.remainingQty) > 0)
       .map((line) => ({
         productId: line.productId,
-        quantity: Number(line.remainingQty),
-        uom: '',
-        purchaseRate: poRateFor(po, line.productId),
+        ...inOrderedUnit(po, line.productId, Number(line.remainingQty)),
         batchNumber: '',
         serialNumber: '',
         expiryDate: todayISO(),
@@ -202,9 +195,7 @@ function poSuggestedItems(po: PurchaseOrder) {
 
   return (po.items ?? []).map((line) => ({
     productId: line.productId,
-    quantity: Number(line.orderQty) || 1,
-    uom: '',
-    purchaseRate: Number(line.rate) || 0,
+    ...inOrderedUnit(po, line.productId, Number(line.orderQty) || 1),
     batchNumber: '',
     serialNumber: '',
     expiryDate: todayISO(),

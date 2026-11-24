@@ -33,6 +33,11 @@ class PoLine {
   @Type(() => Number)
   @Min(0)
   rate!: number;
+
+  @ApiPropertyOptional({ description: "B3.1b-2: the unit orderQty and rate are in (one of the product's units); defaults to its stock unit" })
+  @IsOptional()
+  @IsString()
+  uom?: string;
 }
 
 export class CreatePurchaseOrderDto {

@@ -18,6 +18,7 @@ type PoFormItem = {
   lineCategory?: string;
   orderQty: number;
   rate: number;
+  uom?: string;
   taxPercent?: number | string;
 };
 
@@ -64,6 +65,7 @@ export function mapPoFormToCreatePayload(args: {
         lineCategory: it.lineCategory?.trim() || (hasDescription && !hasProduct ? 'Service' : undefined),
         orderQty: it.orderQty,
         rate: it.rate,
+        ...(hasProduct && it.uom?.trim() ? { uom: it.uom.trim() } : {}),
       };
     }),
   };

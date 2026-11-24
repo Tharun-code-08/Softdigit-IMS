@@ -118,6 +118,11 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
   { field: 'entryFactor', value: null, on: (row) => 'grHeaderId' in row && 'purchaseRate' in row },
   { field: 'entryQuantity', value: null, on: (row) => 'grHeaderId' in row && 'purchaseRate' in row },
   { field: 'entryRate', value: null, on: (row) => 'grHeaderId' in row && 'purchaseRate' in row },
+  // Purchase order lines too (B3.1b-2).
+  { field: 'entryUom', value: null, on: (row) => 'orderQty' in row && 'suggestedQty' in row },
+  { field: 'entryFactor', value: null, on: (row) => 'orderQty' in row && 'suggestedQty' in row },
+  { field: 'entryQuantity', value: null, on: (row) => 'orderQty' in row && 'suggestedQty' in row },
+  { field: 'entryRate', value: null, on: (row) => 'orderQty' in row && 'suggestedQty' in row },
   // Sales document lines record the price lists' suggestion (B2.1c). None without the pricing module.
   { field: 'suggestedRate', value: null, on: (row) => 'unitPrice' in row && 'lineValue' in row },
   { field: 'priceListId', value: null, on: (row) => 'unitPrice' in row && 'lineValue' in row },

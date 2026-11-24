@@ -89,6 +89,31 @@ describe('Receiving in units (e2e)', () => {
     expect(detail.lifecycleStatus).toBe('FULLY_RECEIVED');
   });
 
+  it('orders 2 BOX at 600 as 24 at 50 (B3.1b-2), shows the line as ordered, and receives it in boxes', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    await boxesOf12(ctx);
+    type PoLine = { orderQty: number; rate: number; lineValue: number; entryUom: string | null; entryFactor: number | null; entryQuantity: number | null; entryRate: number | null };
+    const po = ok<{ id: string; totalValue: number; items: PoLine[] }>(
+      await api.post('/api/v1/purchase-orders').send({ poDate: todayDateString(), shopId: ctx.shopId, supplier: 'Box supplier', items: [{ productId: ctx.productId, orderQty: 2, rate: 600, uom: 'BOX' }] }),
+    );
+    expect(po.items[0]).toMatchObject({ orderQty: 24, rate: 50, lineValue: 1200, entryUom: 'BOX', entryFactor: 12, entryQuantity: 2, entryRate: 600 });
+    expect((await api.post('/api/v1/purchase-orders').send({ poDate: todayDateString(), shopId: ctx.shopId, supplier: 'Box supplier', items: [{ productId: ctx.productId, orderQty: 1, rate: 1, uom: 'CTN' }] })).status).toBe(400);
+    // Without a unit, a line is in the stock unit, as before.
+    const plain = ok<{ items: PoLine[] }>(await api.post('/api/v1/purchase-orders').send({ poDate: todayDateString(), shopId: ctx.shopId, supplier: 'Box supplier', items: [{ productId: ctx.productId, orderQty: 5, rate: 50 }] }));
+    expect(plain.items[0]).toMatchObject({ orderQty: 5, rate: 50, entryUom: null });
+
+    ok(await api.post(`/api/v1/purchase-orders/${po.id}/confirm`));
+    const detail = ok<{ items: PoLine[]; receiptProgress?: { remainingQty: number }[] }>(await api.get(`/api/v1/purchase-orders/${po.id}`));
+    expect(detail.items[0]).toMatchObject({ entryUom: 'BOX', entryQuantity: 2 });
+    const gr = ok<Gr>(
+      await api.post('/api/v1/goods-receipts').send({ grDate: todayDateString(), shopId: ctx.shopId, purchaseOrderId: po.id, supplierName: 'Box supplier', items: [grLineItem({ productId: ctx.productId, storageLocationId: ctx.storageLocationId, quantity: 2, purchaseRate: 600, uom: 'BOX' })] }),
+    );
+    ok(await api.post(`/api/v1/goods-receipts/${gr.id}/post`));
+    expect(ok<{ lifecycleStatus: string }>(await api.get(`/api/v1/purchase-orders/${po.id}`)).lifecycleStatus).toBe('FULLY_RECEIVED');
+  });
+
   it('keeps receiving in the stock unit, or any unit of a product without other units, as before', async () => {
     if (!E2E_DB_ENABLED) return;
     const ctx = await seedWorkflowMasterData(app);

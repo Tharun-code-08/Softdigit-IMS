@@ -17,6 +17,11 @@ export type PurchaseOrderItem = {
   orderQty: number;
   rate: number;
   lineValue: number;
+  /** B3.1b-2: as ordered, when not in the stock unit (orderQty and rate are then the stock unit's). */
+  entryUom?: string | null;
+  entryFactor?: number | null;
+  entryQuantity?: number | null;
+  entryRate?: number | null;
   product?: {
     id?: string;
     description: string;
@@ -118,6 +123,8 @@ export type CreatePurchaseOrderPayload = {
     lineCategory?: string;
     orderQty: number;
     rate: number;
+    /** B3.1b-2: the unit orderQty and rate are in; empty is the stock unit. */
+    uom?: string;
   }>;
 };
 

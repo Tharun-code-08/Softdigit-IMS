@@ -26,6 +26,7 @@ import { cn } from '@/lib/cn';
 import { useAuthStore } from '@/store/authStore';
 import { formatRegionalDate } from '@/lib/format-money';
 import { AppLayout } from '@/components/AppLayout';
+import { LineUnitSelect } from '@/components/goods-receipts/LineUnitSelect';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { StatusBadge } from '@/components/StatusBadge';
 import { PageHeader, SearchInput, ConfirmDialog, DataTablePagination, LoadingSkeleton, EmptyState, AnimatedTableBody, P2PFlowTimeline, CreatePageLayout, FormSection, FormGrid, type P2PStep } from '@/components/shared';
@@ -157,6 +158,8 @@ const poItemSchema = z
     suggestedQty: z.coerce.number().min(0),
     orderQty: z.coerce.number().positive('Order qty must be > 0'),
     rate: z.coerce.number().positive('Rate must be > 0'),
+    // B3.1b-2: the unit the quantity and rate are in; empty is the product's stock unit.
+    uom: z.string().optional(),
     // Empty string is the "not set" sentinel used by the numeric input before a
     // value is entered; coercion turns a typed value into a number on submit.
     taxPercent: z.union([z.coerce.number().min(0).max(100), z.literal('')]).optional(),
@@ -260,8 +263,14 @@ function defaultPoLineItem() {
     suggestedQty: 0,
     orderQty: 1,
     rate: 0,
+    uom: '',
     taxPercent: '' as number | '',
   };
+}
+
+/** B3.1b-2: a line's quantity and rate as ordered (2 BOX at 600) for its amounts; the stock figures otherwise. */
+function orderedAmounts(item: { orderQty: number; rate: number; entryUom?: string | null; entryQuantity?: number | null; entryRate?: number | null }) {
+  return item.entryUom ? { orderQty: Number(item.entryQuantity), rate: Number(item.entryRate) } : { orderQty: item.orderQty, rate: item.rate };
 }
 
 function taxPercentFromDocument(
@@ -316,7 +325,7 @@ function purchaseOrderTotals(
   const subtotal = po.items.reduce((sum, item) => {
     const lineSubtotal = Number.isFinite(Number(item.lineValue))
       ? Number(item.lineValue)
-      : computePoLineAmounts({ orderQty: item.orderQty, rate: item.rate }).subtotal;
+      : computePoLineAmounts(orderedAmounts(item)).subtotal;
     return sum + lineSubtotal;
   }, 0);
 
@@ -327,8 +336,7 @@ function purchaseOrderTotals(
       return (
         sum +
         computePoLineAmounts({
-          orderQty: item.orderQty,
-          rate: item.rate,
+          ...orderedAmounts(item),
           taxPercent,
         }).taxAmount
       );
@@ -698,8 +706,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             );
             return csvMoney(
               computePoLineAmounts({
-                orderQty: item.orderQty,
-                rate: item.rate,
+                ...orderedAmounts(item),
                 taxPercent,
               }).lineTotal,
             );
@@ -911,8 +918,10 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             currentStock: it.currentStock,
             minStock: it.minStock,
             suggestedQty: it.suggestedQty,
-            orderQty: it.orderQty,
-            rate: it.rate,
+            // B3.1b-2: as ordered (2 BOX at 600), not as stocked (24 at 50).
+            orderQty: it.entryUom ? Number(it.entryQuantity) : it.orderQty,
+            rate: it.entryUom ? Number(it.entryRate) : it.rate,
+            uom: it.entryUom ?? '',
             taxPercent:
               effectiveTaxPercent > 0
                 ? effectiveTaxPercent
@@ -1951,13 +1960,16 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
 
                     {/* UOM (from product) */}
                     <TableCell>
-                      <Input
-                        readOnly
-                        tabIndex={-1}
-                        aria-label={`Unit, line ${idx + 1}`}
-                        className="h-8 w-full truncate bg-muted text-xs"
-                        value={product?.uom ?? ''}
-                        placeholder="—"
+                      <LineUnitSelect
+                        productId={row.productId ?? ''}
+                        uom={row.uom || product?.uom || ''}
+                        quantity={Number(row.orderQty ?? 0)}
+                        rate={Number(row.rate ?? 0)}
+                        label={`Unit, line ${idx + 1}`}
+                        onChange={(uom, rate) => {
+                          form.setValue(`items.${idx}.uom`, uom, { shouldDirty: true });
+                          form.setValue(`items.${idx}.rate`, rate, { shouldDirty: true });
+                        }}
                       />
                     </TableCell>
 
@@ -2613,8 +2625,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                       productMap,
                     );
                     const line = computePoLineAmounts({
-                      orderQty: item.orderQty,
-                      rate: item.rate,
+                      ...orderedAmounts(item),
                       taxPercent,
                     });
                     return (
@@ -2625,8 +2636,17 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                           <span className="ml-2 text-sm text-muted-foreground">{item.product?.description}</span>
                         </TableCell>
                         <TableCell className="text-right">{item.currentStock}</TableCell>
-                        <TableCell className="text-right font-medium">{item.orderQty}</TableCell>
-                        <TableCell className="text-right">{formatCurrency(item.rate)}</TableCell>
+                        <TableCell className="text-right font-medium">
+                          {item.entryUom ? (
+                            <>
+                              {item.entryQuantity} {item.entryUom}
+                              <span className="block text-[11px] font-normal text-muted-foreground">= {item.orderQty} {productMap.get(item.productId)?.uom ?? ''}</span>
+                            </>
+                          ) : (
+                            item.orderQty
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right">{formatCurrency(item.entryUom ? Number(item.entryRate) : item.rate)}</TableCell>
                         <TableCell className="text-right">{taxPercent}%</TableCell>
                         <TableCell className="text-right font-medium">{formatCurrency(line.lineTotal)}</TableCell>
                       </TableRow>
