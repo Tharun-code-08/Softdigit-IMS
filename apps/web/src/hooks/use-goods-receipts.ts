@@ -12,6 +12,11 @@ export type GoodsReceiptItem = {
   uom: string;
   purchaseRate: number;
   lineValue: number;
+  /** B3.1b: the unit the line was entered in, when not the stock unit (quantity, uom and rate are then the stock unit's). */
+  entryUom?: string | null;
+  entryFactor?: number | string | null;
+  entryQuantity?: number | string | null;
+  entryRate?: number | string | null;
   batchNumber?: string | null;
   serialNumber?: string | null;
   expiryDate?: string | null;
