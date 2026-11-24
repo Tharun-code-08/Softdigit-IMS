@@ -567,6 +567,9 @@ model Company {
   posShifts         PosShift[]
   uoms              Uom[]
   productUoms       ProductUom[]
+  productAttributes ProductAttribute[]
+  attributeValues   ProductAttributeValue[]
+  variantValues     ProductVariantValue[]
 
   @@map("companies")
   companyBankAccounts         CompanyBankAccount[]
@@ -1572,6 +1575,12 @@ model Product {
   stockTransferItems     StockTransferItem[]
   barcodes               ProductBarcode[]
   units                  ProductUom[]
+  /// B3.2: a template groups its variants (sizes, colours); a variant is an ordinary product linked to it.
+  isTemplate             Boolean        @default(false) @map("is_template")
+  templateId             String?        @map("template_id") @db.Uuid
+  template               Product?       @relation("ProductVariants", fields: [templateId], references: [id], onDelete: Restrict)
+  variants               Product[]      @relation("ProductVariants")
+  variantValues          ProductVariantValue[]
   scanLogs               ScanLog[]
   inventoryLots          InventoryLot[]
 
@@ -9622,6 +9631,57 @@ model ProductUom {
   @@unique([productId, uomId])
   @@index([companyId])
   @@map("product_uoms")
+}
+
+/// B3.2: an attribute products vary by (Size, Colour), with its values.
+model ProductAttribute {
+  id        String                  @id @default(uuid()) @db.Uuid
+  companyId String                  @map("company_id") @db.Uuid
+  name      String
+  createdAt DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company   Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  values    ProductAttributeValue[]
+  variants  ProductVariantValue[]
+
+  @@unique([companyId, name])
+  @@map("product_attributes")
+}
+
+/// B3.2: one value of an attribute (Red, L); `code` goes into variant SKUs (RED, L).
+model ProductAttributeValue {
+  id          String                @id @default(uuid()) @db.Uuid
+  companyId   String                @map("company_id") @db.Uuid
+  attributeId String                @map("attribute_id") @db.Uuid
+  value       String
+  code        String                @db.VarChar(20)
+  sortOrder   Int                   @default(0) @map("sort_order")
+  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  company     Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  attribute   ProductAttribute      @relation(fields: [attributeId], references: [id], onDelete: Cascade)
+  variants    ProductVariantValue[]
+
+  @@unique([attributeId, value])
+  @@index([companyId])
+  @@map("product_attribute_values")
+}
+
+/// B3.2: a variant's value for one attribute (this shirt: Size L).
+model ProductVariantValue {
+  id          String                @id @default(uuid()) @db.Uuid
+  companyId   String                @map("company_id") @db.Uuid
+  productId   String                @map("product_id") @db.Uuid
+  attributeId String                @map("attribute_id") @db.Uuid
+  valueId     String                @map("value_id") @db.Uuid
+  company     Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  product     Product               @relation(fields: [productId], references: [id], onDelete: Cascade)
+  attribute   ProductAttribute      @relation(fields: [attributeId], references: [id], onDelete: Restrict)
+  value       ProductAttributeValue @relation(fields: [valueId], references: [id], onDelete: Restrict)
+
+  @@unique([productId, attributeId])
+  @@index([companyId])
+  @@index([valueId])
+  @@map("product_variant_values")
 }
 
 enum PosShiftStatus {

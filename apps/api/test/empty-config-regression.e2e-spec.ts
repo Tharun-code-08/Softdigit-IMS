@@ -106,6 +106,9 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
   },
   // Products carry a maximum retail price (B2.1). Null until one is set.
   { field: 'mrp', value: null, on: (row) => 'productCode' in row },
+  // Products can be variant templates and variants (B3.2). Neither here.
+  { field: 'isTemplate', value: false, on: (row) => 'productCode' in row && 'uom' in row },
+  { field: 'templateId', value: null, on: (row) => 'productCode' in row && 'uom' in row },
   // Customers have a group, territory and sales person, and orders and invoices credit a sales person
   // (B2.2). None until a company sets them up.
   { field: 'customerGroupId', value: null, on: (row) => 'customerCode' in row },

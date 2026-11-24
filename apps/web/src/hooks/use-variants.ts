@@ -1,0 +1,68 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
+import { useAuthStore } from '@/store/authStore';
+
+/** B3.2: attributes products vary by (`/product-attributes`), and a product's variants (`/products/:id/variants`). */
+
+export type AttributeValue = { id: string; value: string; code: string };
+export type ProductAttribute = { id: string; name: string; values: AttributeValue[] };
+export type VariantValue = { attribute: { id: string; name: string }; value: { id: string; value: string; code: string } };
+export type VariantRow = { id: string; productCode: string; description: string; isActive: boolean; sellingPrice: string | number; variantValues: VariantValue[] };
+export type ProductVariants = {
+  productId: string;
+  isTemplate: boolean;
+  template: { id: string; productCode: string; description: string } | null;
+  values: VariantValue[];
+  variants: VariantRow[];
+  created?: number;
+};
+
+function useTenant() {
+  return useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
+}
+
+export function useAttributes() {
+  const tenant = useTenant();
+  return useQuery({ queryKey: ['product-attributes', tenant], queryFn: async () => apiData<ProductAttribute[]>(await api.get('/product-attributes')), staleTime: 60_000 });
+}
+
+export function useProductVariants(productId: string | null | undefined) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: ['product-variants', tenant, productId],
+    queryFn: async () => apiData<ProductVariants>(await api.get(`/products/${productId}/variants`)),
+    enabled: !!productId,
+  });
+}
+
+export function useCreateAttribute() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { name: string; values: { value: string }[] }) => apiData<ProductAttribute>(await api.post('/product-attributes', input)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['product-attributes'] }),
+  });
+}
+
+export function useAddAttributeValues() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, values }: { id: string; values: { value: string }[] }) => apiData<ProductAttribute>(await api.post(`/product-attributes/${id}/values`, { values })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['product-attributes'] }),
+  });
+}
+
+export function useGenerateVariants() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ productId, attributes }: { productId: string; attributes: { attributeId: string; valueIds: string[] }[] }) =>
+      apiData<ProductVariants>(await api.post(`/products/${productId}/variants/generate`, { attributes })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['product-variants'] });
+      void qc.invalidateQueries({ queryKey: ['products'] });
+    },
+  });
+}
+
+/** "Size S, Colour Red". */
+export const variantLabel = (values: VariantValue[]) => values.map((v) => `${v.attribute.name} ${v.value.value}`).join(', ');
