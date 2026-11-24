@@ -66,6 +66,7 @@ export const APP_MANIFEST: AppManifest[] = [
         icon: 'sales',
         links: [
           { id: 'pos', label: 'Point of sale', hint: 'Complete a customer sale at the counter', path: '/pos', module: 'invoices', keywords: ['POS', 'counter'] },
+          { id: 'delivery-notes', label: 'Delivery notes', hint: 'Deliver confirmed orders, in part or in full', path: '/delivery-notes', module: 'dispatch', permission: 'shop:read', keywords: ['delivery', 'DLV', 'dispatch', 'challan'] },
           { id: 'sales', label: 'Customer orders', hint: 'Track what your customers have ordered', path: '/sales', module: 'sales', keywords: ['sales order', 'SO'], actions: [{ label: 'New sales order', path: '/sales/new' }] },
           { id: 'quotations', label: 'Price quotes', hint: 'Prepare a price offer for a customer', path: '/quotations', module: 'sales-quotations', keywords: ['quotation'], actions: [{ label: 'New quotation', path: '/quotations/new' }] },
           { id: 'store-closing', label: 'Store closing', hint: 'Count the cash and close the day', path: '/store-closing', module: 'payments', keywords: ['cash', 'day end'] },

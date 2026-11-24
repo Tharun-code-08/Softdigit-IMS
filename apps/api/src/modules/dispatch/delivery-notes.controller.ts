@@ -1,0 +1,55 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import type { RequestUser } from '../../common/types/request-user';
+import { CreateDeliveryNoteDto, ListDeliveryNotesDto, UpdateDeliveryNoteDto } from './dto/delivery-note.dto';
+import { DeliveryNotesService } from './delivery-notes.service';
+
+const uuid = new ParseUUIDPipe();
+
+/** B3.5b: delivery notes (dispatch module), with the sales order permissions (shop:read / shop:write). */
+@ApiTags('delivery-notes')
+@ApiBearerAuth()
+@RequiresModule('dispatch')
+@Controller('delivery-notes')
+export class DeliveryNotesController {
+  constructor(private readonly service: DeliveryNotesService) {}
+
+  @RequirePermission('shop:read')
+  @Get()
+  list(@CurrentUser() user: RequestUser, @Query() query: ListDeliveryNotesDto) {
+    return this.service.list(user, query);
+  }
+
+  @RequirePermission('shop:read')
+  @Get(':id')
+  get(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
+    return this.service.get(user, id);
+  }
+
+  @RequirePermission('shop:write')
+  @Post()
+  create(@CurrentUser() user: RequestUser, @Body() dto: CreateDeliveryNoteDto) {
+    return this.service.create(user, dto);
+  }
+
+  @RequirePermission('shop:write')
+  @Patch(':id')
+  update(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: UpdateDeliveryNoteDto) {
+    return this.service.update(user, id, dto);
+  }
+
+  @RequirePermission('shop:write')
+  @Post(':id/post')
+  post(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
+    return this.service.post(user, id);
+  }
+
+  @RequirePermission('shop:write')
+  @Post(':id/cancel')
+  cancel(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
+    return this.service.cancel(user, id);
+  }
+}

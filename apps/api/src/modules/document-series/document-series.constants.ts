@@ -177,6 +177,16 @@ export const DOCUMENT_SERIES_MODULES: DocumentSeriesModuleDef[] = [
     shopScoped: false,
   },
   {
+    // B3.5b: delivery notes (DeliveryNotesService numbers them as DLV; DN is debit notes).
+    docType: 'DLV',
+    moduleLabel: 'Delivery Note',
+    defaultPrefix: 'DLV',
+    defaultStartingNumber: 1,
+    defaultPadWidth: 5,
+    defaultRestartPeriod: DocumentSeriesRestart.NONE,
+    shopScoped: false,
+  },
+  {
     // B3.4a: landed cost vouchers (LandedCostService numbers them as LCV).
     docType: 'LCV',
     moduleLabel: 'Landed Cost Voucher',

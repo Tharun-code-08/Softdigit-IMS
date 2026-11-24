@@ -204,6 +204,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Create a new supplier purchase order.',
   },
   {
+    path: '/delivery-notes',
+    buildItems: (ctx) => [homeItem(ctx), salesItem(), { label: 'Delivery Notes' }],
+    subtitle: () => 'Goods delivered against confirmed sales orders.',
+  },
+  {
     path: '/landed-costs',
     buildItems: (ctx) => [homeItem(ctx), procurementItem(), { label: 'Landed Costs' }],
     subtitle: () => 'Add freight, duty and insurance to the cost of goods received.',

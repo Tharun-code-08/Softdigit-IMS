@@ -116,6 +116,8 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown | ((row: Record<stri
   { field: 'supplierId', value: null, on: (row) => 'poNumber' in row },
   // Stock reservations (B3.5a, dispatch module, off here): nothing held, so what's available is what's on hand.
   { field: 'stockReservations', value: [], on: (row) => 'soNumber' in row },
+  // Delivery notes (B3.5b, dispatch module, off here): none.
+  { field: 'deliveryNotes', value: [], on: (row) => 'soNumber' in row },
   { field: 'reservedStock', value: 0, on: (row) => 'productCode' in row && 'currentStock' in row },
   { field: 'availableStock', value: (row: Record<string, unknown>) => row.currentStock, on: (row) => 'productCode' in row && 'currentStock' in row },
   // Customers have a group, territory and sales person, and orders and invoices credit a sales person

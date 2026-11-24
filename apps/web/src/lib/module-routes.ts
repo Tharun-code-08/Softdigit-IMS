@@ -28,6 +28,10 @@ const MODULE_BY_SEGMENT: Record<string, string> = {
   // Pages gated in the API by another module's key (`@RequiresModule` on their controllers).
   'credit-notes': 'invoices',
   pos: 'invoices',
+  // B3.3-B3.5 pages, gated by their module.
+  'material-requests': 'purchase-orders',
+  'landed-costs': 'goods-receipts',
+  'delivery-notes': 'dispatch',
   statements: 'reports',
   stocktakes: 'warehouse',
   'store-closing': 'payments',
