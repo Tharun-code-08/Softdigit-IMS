@@ -97,6 +97,7 @@ import {
 import { useProducts, type Product } from '@/hooks/use-products';
 import { VariantGridDialog } from '@/components/products/VariantGridDialog';
 import { placeVariantLines, type VariantPick } from '@/lib/variant-lines';
+import { withSupplierLink } from '@/lib/po-supplier-link';
 import { useRfqs } from '@/hooks/use-rfqs';
 import { useContracts } from '@/hooks/use-contracts';
 import { useSuppliers, useCreateSupplier } from '@/hooks/use-suppliers';
@@ -1110,7 +1111,8 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         sourceRfqId,
         sourceContractId,
       });
-      const payload = withoutHiddenFields(mappedPayload, poFields.isHidden, 'items');
+      // B3.4b: the supplier record picked (the list is by name), so the order links to it.
+      const payload = withSupplierLink(withoutHiddenFields(mappedPayload, poFields.isHidden, 'items'), suppliers, normalizedValues.supplier);
 
       if (sendNow) {
         const supplier = suppliers.find((s) => s.supplierName === normalizedValues.supplier);

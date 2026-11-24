@@ -91,6 +91,26 @@ export class PurchaseOrdersService {
     private readonly materialRequests: MaterialRequestLinksService,
   ) {}
 
+  /**
+   * B3.4b: the supplier record an order is for: the one given (this company's, not deleted), whose name becomes the
+   * order's supplier text; else the one whose name or code matches the text, when exactly one does (the text stays).
+   */
+  private async resolveSupplier(db: Prisma.TransactionClient | PrismaService, companyId: string | null | undefined, supplierId: string | null | undefined, text: string) {
+    if (supplierId) {
+      const found = await db.supplier.findFirst({ where: { id: supplierId, companyId: companyId ?? undefined, deletedAt: null }, select: { id: true, supplierName: true } });
+      if (!found || !companyId) throw new BadRequestException('Supplier not found');
+      return { supplierId: found.id, supplier: found.supplierName.trim() };
+    }
+    const name = text.trim();
+    if (!companyId || !name) return { supplierId: null, supplier: name };
+    const matches = await db.supplier.findMany({
+      where: { companyId, deletedAt: null, OR: [{ supplierName: { equals: name, mode: 'insensitive' } }, { supplierCode: { equals: name, mode: 'insensitive' } }] },
+      select: { id: true },
+      take: 2,
+    });
+    return { supplierId: matches.length === 1 ? matches[0].id : null, supplier: name };
+  }
+
   private idempotencyScope(user: RequestUser): string {
     if (user.companyId) return `company:${user.companyId}`;
     if (user.shopId) return `shop:${user.shopId}`;
@@ -446,6 +466,8 @@ export class PurchaseOrdersService {
       poDate: base.poDate instanceof Date ? base.poDate.toISOString() : base.poDate,
       shopId: base.shopId,
       rfqId: (base as { rfqId?: string | null }).rfqId ?? null,
+      // B3.4b: the supplier record, when linked.
+      supplierId: (base as { supplierId?: string | null }).supplierId ?? null,
       // B3.3c: the material request it was made from.
       materialRequestId: (base as { materialRequestId?: string | null }).materialRequestId ?? null,
       contractId: base.contractId,
@@ -678,6 +700,8 @@ export class PurchaseOrdersService {
         });
         if (exists) throw new BadRequestException('PO number already exists');
       }
+      // B3.4b: the supplier record it's for.
+      const supplierLink = await this.resolveSupplier(tx, shop?.companyId, dto.supplierId, dto.supplier);
       // B3.3c: the material request it's made from (given, or its RFQ's).
       const materialRequestId = await this.materialRequests.resolve(tx, { companyId: user.companyId ?? '', materialRequestId: dto.materialRequestId, rfqId: dto.rfqId, purpose: 'PURCHASE', shopId: dto.shopId });
       const { lines, total } = await this.buildPoLineCreates(tx, dto.shopId, user.id, dto.items);
@@ -706,7 +730,8 @@ export class PurchaseOrdersService {
               rfqId: dto.rfqId ?? null,
               materialRequestId,
               contractId: dto.contractId ?? null,
-              supplier: dto.supplier.trim(),
+              supplier: supplierLink.supplier,
+              supplierId: supplierLink.supplierId,
               remarks: dto.remarks?.trim(),
               // Explicit currency: the column defaults to USD, which is wrong for an INR tenant.
               currency: await baseCurrencyForShop(tx, dto.shopId),
@@ -858,6 +883,11 @@ export class PurchaseOrdersService {
         await tx.purchaseOrderHeader.update({ where: { id }, data: { totalValue: total } });
       }
 
+      // B3.4b: a new supplier (or supplier text) relinks the supplier record.
+      const supplierLink =
+        dto.supplierId !== undefined || dto.supplier !== undefined
+          ? await this.resolveSupplier(tx, user.companyId, dto.supplierId, dto.supplier ?? existing.supplier)
+          : null;
       const updated = await tx.purchaseOrderHeader.update({
         where: { id },
         data: {
@@ -865,7 +895,8 @@ export class PurchaseOrdersService {
           poDate,
           shopId: dto.shopId ?? undefined,
           rfqId: nextRfqId ?? undefined,
-          supplier: dto.supplier?.trim(),
+          supplier: supplierLink?.supplier,
+          ...(supplierLink ? { supplierId: supplierLink.supplierId } : {}),
           remarks: dto.remarks?.trim(),
           updatedById: user.id,
         },
@@ -1107,11 +1138,15 @@ export class PurchaseOrdersService {
     await this.subscriptions.assertFeature(shopRow.companyId, 'purchase_orders');
 
     const supplierName = po.supplier.trim();
+    // B3.4b: the linked supplier record, else the one of that name.
+    const linkedId = (po as { supplierId?: string | null }).supplierId;
     const supplier = await this.prisma.supplier.findFirst({
-      where: {
-        companyId: shopRow.companyId,
-        supplierName: { equals: supplierName, mode: 'insensitive' },
-      },
+      where: linkedId
+        ? { id: linkedId, companyId: shopRow.companyId }
+        : {
+            companyId: shopRow.companyId,
+            supplierName: { equals: supplierName, mode: 'insensitive' },
+          },
       select: { email: true, supplierName: true },
     });
     const email = supplier?.email?.trim();

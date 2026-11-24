@@ -111,6 +111,8 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
   { field: 'templateId', value: null, on: (row) => 'productCode' in row && 'uom' in row },
   // Purchase orders and stock transfers can be made from a material request (B3.3c). Not here.
   { field: 'materialRequestId', value: null, on: (row) => 'poNumber' in row || 'transferNumber' in row },
+  // Purchase orders link to a supplier record whose name or code matches (B3.4b). The baseline's supplier text has none.
+  { field: 'supplierId', value: null, on: (row) => 'poNumber' in row },
   // Customers have a group, territory and sales person, and orders and invoices credit a sales person
   // (B2.2). None until a company sets them up.
   { field: 'customerGroupId', value: null, on: (row) => 'customerCode' in row },
