@@ -4,6 +4,7 @@ import * as bcrypt from 'bcrypt';
 import type { Response } from 'supertest';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { MaterialRequestReorderProcessor } from '../src/modules/material-requests/material-request-reorder.jobs';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, login, unwrap } from './helpers/e2e-http';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
@@ -93,6 +94,45 @@ describe('Material requests (e2e)', () => {
     expect(ok<Request>(await api.post(`/api/v1/material-requests/${draft.id}/cancel`)).status).toBe('CANCELLED');
     // The inbox won't take a material request made by hand (it's asked for by submitting one).
     expect((await api.post('/api/v1/approvals').send({ approvalType: 'MATERIAL_REQUEST', assignedTo: manager.user.id, referenceId: draft.id })).status).toBe(400);
+  });
+
+  it('raises a draft request when stock falls to a reorder level, once, now or in the nightly run (B3.3b)', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    type Run = { requests: { id: string; requestNumber: string; shopId: string; lines: number }[]; checked: number; skippedOpen: number };
+    const check = async () => ok<Run>(await api.post(`/api/v1/material-requests/reorder-check?shop_id=${ctx.shopId}`));
+    const asCompany = <T>(fn: () => Promise<T>) => TenantContext.run({ companyId: ctx.companyId, inRLSTx: false, systemAccess: false }, async () => await fn());
+    const setPlant = (data: { minStockLevel: number; reorderQty: number | null }) =>
+      asCompany(() => prisma.productPlant.update({ where: { productId_shopId: { productId: ctx.productId, shopId: ctx.shopId } }, data }));
+    const listed = ok<{ id: string; currentStock: number }[]>(await api.get(`/api/v1/products?shop_id=${ctx.shopId}&limit=50`));
+    const stock = Number(listed.find((p) => p.id === ctx.productId)!.currentStock);
+
+    // A minimum level alone only alerts: no reorder quantity, no request.
+    await setPlant({ minStockLevel: stock + 5, reorderQty: null });
+    expect(await check()).toMatchObject({ requests: [], checked: 0 });
+    // Above the level: checked, nothing due.
+    await setPlant({ minStockLevel: stock - 1, reorderQty: 24 });
+    expect(await check()).toMatchObject({ requests: [], checked: 1 });
+
+    // At the level: one draft request to buy the reorder quantity.
+    await setPlant({ minStockLevel: stock, reorderQty: 24 });
+    const first = await check();
+    expect(first.requests).toHaveLength(1);
+    const raised = ok<Request & { source: string; notes: string; items: { notes: string }[] }>(await api.get(`/api/v1/material-requests/${first.requests[0].id}`));
+    expect(raised).toMatchObject({ status: 'DRAFT', purpose: 'PURCHASE', source: 'REORDER', items: [{ productId: ctx.productId, quantity: '24' }] });
+    expect(raised.notes).toMatch(/reorder level/);
+    expect(raised.items[0].notes).toBe(`Stock ${stock}, reorder level ${stock}`);
+    // Not again while that request is open.
+    expect(await check()).toMatchObject({ requests: [], skippedOpen: 1 });
+
+    // Once it's cancelled, the nightly run raises it again (no one asked: no requester).
+    ok(await api.post(`/api/v1/material-requests/${raised.id}/cancel`));
+    await app.get(MaterialRequestReorderProcessor).runAll();
+    const all = ok<(Request & { source: string; requestedById: string | null })[]>(await api.get(`/api/v1/material-requests?shop_id=${ctx.shopId}&status=DRAFT`));
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ source: 'REORDER', requestedById: null });
+    expect(all[0].id).not.toBe(raised.id);
   });
 
   it("keeps each company's requests to itself, with forced row-level security", async () => {

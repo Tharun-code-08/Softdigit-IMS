@@ -16,6 +16,7 @@ import {
   useCreateMaterialRequest,
   useMaterialRequest,
   useMaterialRequests,
+  useReorderCheck,
   useSubmitMaterialRequest,
   useUpdateMaterialRequest,
   type MaterialRequest,
@@ -290,6 +291,7 @@ export function MaterialRequestsPage() {
   const [status, setStatus] = useState('');
   const [form, setForm] = useState<{ editing?: MaterialRequest } | null>(null);
   const list = useMaterialRequests({ status });
+  const reorder = useReorderCheck();
   const open = (id: string | null) => {
     const next = new URLSearchParams(params);
     if (id) next.set('record', id);
@@ -301,7 +303,31 @@ export function MaterialRequestsPage() {
     <AppLayout>
       <div className="space-y-6">
         <PageHeader title="Material requests" description="Ask for goods to buy or to move from another shop; an approver decides each request in Approvals.">
-          {canEdit && !form ? <Button onClick={() => setForm({})}>New request</Button> : null}
+          {canEdit && !form ? (
+            <>
+              <Button
+                variant="outline"
+                disabled={reorder.isPending}
+                title="Raise draft requests for products at or below their reorder level (this also runs every night)"
+                onClick={() =>
+                  reorder.mutate(undefined, {
+                    onSuccess: (run) =>
+                      toast.success(
+                        run.requests.length
+                          ? `Raised ${run.requests.map((r) => r.requestNumber).join(', ')} for products at their reorder level`
+                          : run.skippedOpen
+                            ? 'Products at their reorder level are already on open requests'
+                            : 'No products are at their reorder level',
+                      ),
+                    onError: (e) => toast.error(getApiErrorMessage(e, 'Could not check reorder levels')),
+                  })
+                }
+              >
+                Check reorder levels
+              </Button>
+              <Button onClick={() => setForm({})}>New request</Button>
+            </>
+          ) : null}
         </PageHeader>
         {form ? (
           <RequestForm
@@ -346,6 +372,7 @@ export function MaterialRequestsPage() {
                           <button type="button" className="font-mono text-primary underline" onClick={() => open(r.id)}>
                             {r.requestNumber}
                           </button>
+                          {r.source === 'REORDER' ? <span className="ml-2 rounded bg-sky-100 px-1.5 py-0.5 text-[11px] text-sky-800 dark:bg-sky-500/15 dark:text-sky-300">Reorder</span> : null}
                         </td>
                         <td className="py-2">{r.shop.shopName}</td>
                         <td className="py-2">{PURPOSE_LABEL[r.purpose]}</td>

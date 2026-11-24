@@ -7,6 +7,7 @@ import type { MaterialRequest } from '@/hooks/use-material-requests';
 const create = vi.fn();
 const submit = vi.fn();
 const cancel = vi.fn();
+const reorder = vi.fn();
 const state: { list: MaterialRequest[]; one: MaterialRequest | undefined } = { list: [], one: undefined };
 const base: MaterialRequest = {
   id: 'mr-1',
@@ -35,6 +36,7 @@ vi.mock('@/hooks/use-material-requests', async (importOriginal) => ({
   useUpdateMaterialRequest: () => ({ mutate: vi.fn(), isPending: false }),
   useSubmitMaterialRequest: () => ({ mutate: submit, isPending: false }),
   useCancelMaterialRequest: () => ({ mutate: cancel, isPending: false }),
+  useReorderCheck: () => ({ mutate: reorder, isPending: false }),
 }));
 vi.mock('@/hooks/use-products', () => ({
   useProducts: () => ({
@@ -48,7 +50,8 @@ vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unkno
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+const toastSuccess = vi.fn();
+vi.mock('sonner', () => ({ toast: { success: (...a: unknown[]) => toastSuccess(...a), error: vi.fn() } }));
 
 const renderAt = (url = '/material-requests') =>
   render(
@@ -76,6 +79,20 @@ describe('MaterialRequestsPage (B3.3a)', () => {
     fireEvent.change(within(form).getByLabelText('To'), { target: { value: 'TRANSFER' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     expect(create).toHaveBeenCalledWith({ shopId: 'shop-1', purpose: 'TRANSFER', requiredBy: undefined, notes: undefined, items: [{ productId: 'p1', quantity: 24, notes: undefined }] }, expect.anything());
+  });
+
+  it('checks reorder levels on demand and marks the requests it raised (B3.3b)', () => {
+    state.list = [{ ...base, source: 'REORDER' }];
+    renderAt();
+    expect(screen.getByTestId('material-request-list')).toHaveTextContent('MR00001Reorder');
+    fireEvent.click(screen.getByRole('button', { name: 'Check reorder levels' }));
+    const [, opts] = reorder.mock.calls[0] as [undefined, { onSuccess: (run: unknown) => void }];
+    opts.onSuccess({ requests: [{ id: 'mr-2', requestNumber: 'MR00002', shopId: 'shop-1', lines: 3 }], checked: 5, skippedOpen: 0 });
+    expect(toastSuccess).toHaveBeenLastCalledWith('Raised MR00002 for products at their reorder level');
+    opts.onSuccess({ requests: [], checked: 5, skippedOpen: 2 });
+    expect(toastSuccess).toHaveBeenLastCalledWith('Products at their reorder level are already on open requests');
+    opts.onSuccess({ requests: [], checked: 5, skippedOpen: 0 });
+    expect(toastSuccess).toHaveBeenLastCalledWith('No products are at their reorder level');
   });
 
   it("shows a draft's lines and sends it to someone else for approval", () => {

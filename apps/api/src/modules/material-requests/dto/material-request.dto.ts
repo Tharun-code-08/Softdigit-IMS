@@ -75,3 +75,10 @@ export class ListMaterialRequestsDto {
   @IsEnum(MaterialRequestStatus)
   status?: MaterialRequestStatus;
 }
+
+export class ReorderCheckDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  shop_id?: string;
+}

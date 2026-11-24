@@ -9,6 +9,7 @@ import { memberOf } from '../../common/auth/company-members';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
+import { MaterialRequestReorderService } from './material-request-reorder.service';
 import type { CreateMaterialRequestDto, ListMaterialRequestsDto, UpdateMaterialRequestDto } from './dto/material-request.dto';
 
 const DETAIL = {
@@ -29,7 +30,19 @@ export class MaterialRequestsService {
     private readonly prisma: PrismaService,
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
+    private readonly reorder: MaterialRequestReorderService,
   ) {}
+
+  /** B3.3b: checks reorder levels now (as the nightly run does) for one shop, else the person's shops. */
+  async reorderCheck(user: RequestUser, shopId?: string) {
+    const companyId = requireCompanyId(user);
+    if (shopId) {
+      await verifyShopInTenant(this.prisma, user, shopId);
+      assertShopScope(user, shopId);
+    }
+    const scoped = shopIdsForUser(user);
+    return this.reorder.raise(companyId, { shopIds: shopId ? [shopId] : scoped?.length ? scoped : undefined, actorId: user.id });
+  }
 
   async list(user: RequestUser, query: ListMaterialRequestsDto) {
     requireCompanyId(user);
