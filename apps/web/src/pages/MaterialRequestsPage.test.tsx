@@ -43,6 +43,7 @@ vi.mock('@/hooks/use-products', () => ({
     data: { items: [{ id: 'p1', productCode: 'TEE-S', description: 'Tee (S)', uom: 'PCS' }, { id: 'tee', productCode: 'TEE', description: 'Tee', uom: 'PCS', isTemplate: true }] },
   }),
 }));
+vi.mock('@/components/material-requests/RequestOrdersPanel', () => ({ RequestOrdersPanel: () => null }));
 vi.mock('@/hooks/use-shops', () => ({ useShops: () => ({ data: [{ id: 'shop-1', shopName: 'Main street' }] }) }));
 vi.mock('@/hooks/use-users', () => ({ useUsers: () => ({ data: [{ id: 'me', name: 'Me' }, { id: 'boss', name: 'Asha (manager)' }] }) }));
 vi.mock('@/lib/permissions', () => ({ hasPermission: () => true }));

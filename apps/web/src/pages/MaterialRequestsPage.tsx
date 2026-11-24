@@ -25,6 +25,7 @@ import {
   type MaterialRequestStatus,
 } from '@/hooks/use-material-requests';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { RequestOrdersPanel } from '@/components/material-requests/RequestOrdersPanel';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 
@@ -219,12 +220,14 @@ function RequestDetail({ id, canEdit, onEdit, onClose }: { id: string; canEdit: 
                 </td>
                 <td className="py-1.5 text-right tabular-nums">
                   {Number(line.quantity)} {line.product?.uom}
+                  {Number(line.orderedQuantity ?? 0) > 0 ? <span className="block text-xs text-muted-foreground">{Number(line.orderedQuantity)} ordered</span> : null}
                 </td>
                 <td className="py-1.5 pl-3 text-muted-foreground">{line.notes ?? ''}</td>
               </tr>
             ))}
           </tbody>
         </table>
+        <RequestOrdersPanel request={request} />
         {request.status === 'REJECTED' && request.rejectionReason ? (
           <p className="rounded-md border border-red-200 bg-red-50 p-2 text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">Rejected: {request.rejectionReason}</p>
         ) : null}

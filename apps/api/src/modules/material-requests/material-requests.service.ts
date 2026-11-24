@@ -10,11 +10,18 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { MaterialRequestReorderService } from './material-request-reorder.service';
+import { PurchaseOrdersService } from '../purchase-orders/purchase-orders.service';
+import { RfqsService } from '../rfqs/rfqs.service';
+import { StockTransfersService } from '../stock-transfers/stock-transfers.service';
 import type { CreateMaterialRequestDto, ListMaterialRequestsDto, UpdateMaterialRequestDto } from './dto/material-request.dto';
 
 const DETAIL = {
   shop: { select: { id: true, shopNumber: true, shopName: true } },
-  items: { include: { product: { select: { id: true, productCode: true, description: true, uom: true } } }, orderBy: { product: { productCode: 'asc' as const } } },
+  items: { include: { product: { select: { id: true, productCode: true, description: true, uom: true, purchasePrice: true } } }, orderBy: { product: { productCode: 'asc' as const } } },
+  // B3.3c: the documents made from it.
+  purchaseOrders: { select: { id: true, poNumber: true, status: true, supplier: true }, orderBy: { createdAt: 'asc' as const } },
+  rfqs: { select: { id: true, rfqNumber: true, status: true }, orderBy: { createdAt: 'asc' as const } },
+  transfers: { select: { id: true, transferNumber: true, status: true, fromShop: { select: { shopName: true } } }, orderBy: { createdAt: 'asc' as const } },
 } satisfies Prisma.MaterialRequestInclude;
 
 /** A request can be changed (and sent for approval again) until it is approved. */
@@ -31,7 +38,59 @@ export class MaterialRequestsService {
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
     private readonly reorder: MaterialRequestReorderService,
+    private readonly purchaseOrders: PurchaseOrdersService,
+    private readonly rfqs: RfqsService,
+    private readonly transfers: StockTransfersService,
   ) {}
+
+  /** B3.3c: what is still to order on an approved request, for the purpose a document needs. */
+  private async remaining(user: RequestUser, id: string, purpose: MaterialRequestPurpose) {
+    const request = await this.get(user, id);
+    if (request.status !== MaterialRequestStatus.APPROVED) throw new BadRequestException('Only an approved request with goods still to order can be ordered');
+    if (request.purpose !== purpose) throw new BadRequestException(purpose === MaterialRequestPurpose.PURCHASE ? 'This request asks to move goods from another shop' : 'This request asks to buy the goods');
+    const lines = request.items.map((item) => ({ item, left: item.quantity.minus(item.orderedQuantity) })).filter((l) => l.left.gt(0));
+    if (!lines.length) throw new BadRequestException('Everything on this request has been ordered');
+    const today = (await shopToday(this.prisma, request.shopId)).toISOString().slice(0, 10);
+    return { request, lines, today };
+  }
+
+  /** B3.3c: a draft purchase order from this supplier for what is still to order, at each product's purchase price. */
+  async makePurchaseOrder(user: RequestUser, id: string, supplier: string) {
+    const { request, lines, today } = await this.remaining(user, id, MaterialRequestPurpose.PURCHASE);
+    return this.purchaseOrders.create(user, {
+      poDate: today,
+      shopId: request.shopId,
+      supplier,
+      materialRequestId: request.id,
+      remarks: `From material request ${request.requestNumber}`,
+      items: lines.map(({ item, left }) => ({ productId: item.productId, lineDescription: item.product.description, orderQty: Number(left), rate: Number(item.product.purchasePrice) })),
+    });
+  }
+
+  /** B3.3c: a draft RFQ for what is still to order. It doesn't count as ordered; a purchase order made from it does. */
+  async makeRfq(user: RequestUser, id: string) {
+    const { request, lines, today } = await this.remaining(user, id, MaterialRequestPurpose.PURCHASE);
+    return this.rfqs.create(user, {
+      shopId: request.shopId,
+      rfqDate: today,
+      title: `Prices for material request ${request.requestNumber}`,
+      materialRequestId: request.id,
+      items: lines.map(({ item, left }) => ({ productId: item.productId, description: item.product.description, quantity: Number(left), uom: item.product.uom })),
+    });
+  }
+
+  /** B3.3c: a draft stock transfer from another shop to the request's shop for what is still to move. */
+  async makeTransfer(user: RequestUser, id: string, fromShopId: string) {
+    const { request, lines, today } = await this.remaining(user, id, MaterialRequestPurpose.TRANSFER);
+    return this.transfers.create(user, {
+      fromShopId,
+      toShopId: request.shopId,
+      transferDate: today,
+      materialRequestId: request.id,
+      notes: `From material request ${request.requestNumber}`,
+      items: lines.map(({ item, left }) => ({ productId: item.productId, quantity: Number(left), uom: item.product.uom })),
+    });
+  }
 
   /** B3.3b: checks reorder levels now (as the nightly run does) for one shop, else the person's shops. */
   async reorderCheck(user: RequestUser, shopId?: string) {

@@ -4,7 +4,7 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
-import { CreateMaterialRequestDto, ListMaterialRequestsDto, ReorderCheckDto, SubmitMaterialRequestDto, UpdateMaterialRequestDto } from './dto/material-request.dto';
+import { CreateMaterialRequestDto, ListMaterialRequestsDto, MakePurchaseOrderDto, MakeTransferDto, ReorderCheckDto, SubmitMaterialRequestDto, UpdateMaterialRequestDto } from './dto/material-request.dto';
 import { MaterialRequestsService } from './material-requests.service';
 
 const uuid = new ParseUUIDPipe();
@@ -55,6 +55,27 @@ export class MaterialRequestsController {
   @Post(':id/submit')
   submit(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: SubmitMaterialRequestDto) {
     return this.service.submit(user, id, dto.approverId);
+  }
+
+  /** B3.3c: a draft purchase order for what is still to order (counts against the request). */
+  @RequirePermission('purchase_order:create')
+  @Post(':id/purchase-order')
+  makePurchaseOrder(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: MakePurchaseOrderDto) {
+    return this.service.makePurchaseOrder(user, id, dto.supplier.trim());
+  }
+
+  /** B3.3c: a draft RFQ for what is still to order (a purchase order made from it counts against the request). */
+  @RequirePermission('rfq:write')
+  @Post(':id/rfq')
+  makeRfq(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
+    return this.service.makeRfq(user, id);
+  }
+
+  /** B3.3c: a draft stock transfer from another shop for what is still to move (counts against the request). */
+  @RequirePermission('stock_transfer:create')
+  @Post(':id/transfer')
+  makeTransfer(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: MakeTransferDto) {
+    return this.service.makeTransfer(user, id, dto.fromShopId);
   }
 
   @RequirePermission('shop:write')

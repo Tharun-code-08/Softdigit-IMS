@@ -14,6 +14,7 @@ describe('PurchaseOrdersService withLifecycle', () => {
     {} as any,
     {} as any,
     {} as any,
+    { resolve: jest.fn().mockResolvedValue(null), refresh: jest.fn() } as any,
   );
 
   const withLifecycle = (po: {
@@ -96,6 +97,7 @@ describe('PurchaseOrdersService financial integrity', () => {
     {} as any,
     {} as any,
     {} as any,
+    { resolve: jest.fn().mockResolvedValue(null), refresh: jest.fn() } as any,
   );
 
   const existing = {
@@ -162,6 +164,7 @@ describe('PurchaseOrdersService sendToSupplierSafe', () => {
       {} as any,
       {} as any,
       {} as any,
+      { resolve: jest.fn().mockResolvedValue(null), refresh: jest.fn() } as any,
     );
     jest.spyOn(service, 'sendToSupplier').mockRejectedValue(new BadRequestException('Supplier email is missing'));
 

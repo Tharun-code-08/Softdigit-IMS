@@ -67,7 +67,7 @@ function makeService(tx: ReturnType<typeof buildTx>) {
     postInflow: jest.fn().mockResolvedValue({ movement: { value: new Prisma.Decimal('10.01') } }),
   } as any;
 
-  const service = new StockTransfersService(prisma, stock, numbers, audit, valuation, { post: jest.fn().mockResolvedValue(null) } as never);
+  const service = new StockTransfersService(prisma, stock, numbers, audit, valuation, { post: jest.fn().mockResolvedValue(null) } as never, { resolve: jest.fn().mockResolvedValue(null), refresh: jest.fn() } as any);
   return { service, prisma, tx, stock, audit, numbers, valuation };
 }
 
@@ -411,7 +411,7 @@ function statefulTransfer() {
   const audit = { log: jest.fn(), logTenant: jest.fn(), logPlatform: jest.fn() } as any;
   const service = new StockTransfersService(prisma, stock, { nextShopScopedNumber: jest.fn() } as any, audit, valuation, {
     post: jest.fn().mockResolvedValue(null),
-  } as never);
+  } as never, { resolve: jest.fn().mockResolvedValue(null), refresh: jest.fn() } as any);
   return { service, state, prisma };
 }
 

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { BillingModule } from '../billing/billing.module';
 import { RfqsModule } from '../rfqs/rfqs.module';
+import { MaterialRequestLinksModule } from '../material-requests/links/material-request-links.module';
 import { StockModule } from '../stock/stock.module';
 import { PdfModule } from '../../common/pdf/pdf.module';
 import { CommonPdfModule } from '../../common/pdf/common-pdf.module';
@@ -18,6 +19,7 @@ import { PurchaseOrderPdfService } from './purchase-order-pdf.service';
     StockModule,
     BillingModule,
     RfqsModule,
+    MaterialRequestLinksModule,
     PdfModule,
     CommonPdfModule,
     DocumentEmailModule,

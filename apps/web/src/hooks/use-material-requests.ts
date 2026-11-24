@@ -7,7 +7,7 @@ import { useAuthStore } from '@/store/authStore';
 
 export type MaterialRequestStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'ORDERED' | 'CANCELLED';
 export type MaterialRequestPurpose = 'PURCHASE' | 'TRANSFER';
-export type MaterialRequestLine = { id?: string; productId: string; quantity: string | number; notes?: string | null; product?: { id: string; productCode: string; description: string; uom: string } };
+export type MaterialRequestLine = { id?: string; productId: string; quantity: string | number; orderedQuantity?: string | number; notes?: string | null; product?: { id: string; productCode: string; description: string; uom: string } };
 export type MaterialRequest = {
   id: string;
   requestNumber: string;
@@ -25,6 +25,10 @@ export type MaterialRequest = {
   shop: { id: string; shopNumber: string; shopName: string };
   items?: MaterialRequestLine[];
   _count?: { items: number };
+  /** B3.3c: the documents made from it. */
+  purchaseOrders?: { id: string; poNumber: string; status: string; supplier: string }[];
+  rfqs?: { id: string; rfqNumber: string; status: string }[];
+  transfers?: { id: string; transferNumber: string; status: string; fromShop?: { shopName: string } }[];
 };
 export type MaterialRequestInput = { shopId?: string; purpose: MaterialRequestPurpose; requiredBy?: string; notes?: string; items: { productId: string; quantity: number; notes?: string }[] };
 
@@ -76,4 +80,16 @@ export function useReorderCheck() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['material-requests'] }),
   });
 }
-export const useCancelMaterialRequest =() => useRequestMutation((id: string) => api.post(`/material-requests/${id}/cancel`));
+export const useCancelMaterialRequest = () => useRequestMutation((id: string) => api.post(`/material-requests/${id}/cancel`));
+
+/** B3.3c: documents made from an approved request, for what is still to order. */
+function useMakeDocument<V>(fn: (vars: V) => Promise<unknown>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (vars: V) => apiData<{ id: string; poNumber?: string; rfqNumber?: string; transferNumber?: string }>((await fn(vars)) as never),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['material-requests'] }),
+  });
+}
+export const useMakePurchaseOrder = () => useMakeDocument(({ id, supplier }: { id: string; supplier: string }) => api.post(`/material-requests/${id}/purchase-order`, { supplier }));
+export const useMakeRfq = () => useMakeDocument((id: string) => api.post(`/material-requests/${id}/rfq`));
+export const useMakeTransfer = () => useMakeDocument(({ id, fromShopId }: { id: string; fromShopId: string }) => api.post(`/material-requests/${id}/transfer`, { fromShopId }));

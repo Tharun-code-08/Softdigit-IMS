@@ -28,6 +28,11 @@ class StockTransferLineDto {
 }
 
 export class CreateStockTransferDto {
+  @ApiPropertyOptional({ description: 'B3.3c: the approved material request (to move goods to the destination shop) it fills' })
+  @IsOptional()
+  @IsUUID()
+  materialRequestId?: string;
+
   @ApiProperty()
   @IsUUID()
   fromShopId!: string;

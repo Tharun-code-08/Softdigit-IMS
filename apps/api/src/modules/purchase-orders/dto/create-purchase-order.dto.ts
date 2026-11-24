@@ -44,6 +44,11 @@ export class CreatePurchaseOrderDto {
   @CustomFieldsProperty()
   customFields?: Record<string, unknown>;
 
+  @ApiPropertyOptional({ description: 'B3.3c: the approved material request (to buy, for this shop) the order is made from' })
+  @IsOptional()
+  @IsUUID()
+  materialRequestId?: string;
+
   @ApiPropertyOptional({ description: 'Optional manual PO number (must be unique)' })
   @IsOptional()
   @IsString()

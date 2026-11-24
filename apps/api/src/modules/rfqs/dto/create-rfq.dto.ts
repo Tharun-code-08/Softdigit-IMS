@@ -39,6 +39,11 @@ export class CreateRfqItemDto {
 }
 
 export class CreateRfqDto {
+  @ApiPropertyOptional({ description: 'B3.3c: the approved material request (to buy, for this shop) it asks prices for' })
+  @IsOptional()
+  @IsUUID()
+  materialRequestId?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsUUID()
