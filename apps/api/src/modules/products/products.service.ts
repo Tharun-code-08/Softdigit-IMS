@@ -487,18 +487,29 @@ export class ProductsService {
       stockByProduct.set(productId, map);
     }
 
+    // B3.5a: stock held for confirmed sales orders (dispatch module), in the same shops.
+    const reservedRows = productIds.length
+      ? await this.prisma.stockSummary.findMany({ where: { productId: { in: productIds }, reservedQty: { gt: 0 }, ...(scopedShopIds ? { shopId: { in: scopedShopIds } } : {}) }, select: { productId: true, reservedQty: true } })
+      : [];
+    const reservedByProduct = new Map<string, number>();
+    for (const row of reservedRows) reservedByProduct.set(row.productId, (reservedByProduct.get(row.productId) ?? 0) + Number(row.reservedQty));
+
     return {
       data: products.map((product) => {
         const stockByShop = stockByProduct.get(product.id) ?? {};
         const totalStock = Object.values(stockByShop).reduce((acc, n) => acc + n, 0);
+        // currentStock collapses to "the filtered shop's stock" when a
+        // shop filter is active, otherwise the sum across all plants.
+        const currentStock = shopId ? stockByShop[shopId] ?? 0 : totalStock;
+        const reservedStock = reservedByProduct.get(product.id) ?? 0;
         return {
           ...this.serializeProduct(product),
           ...this.effectiveTax(product, hsnRates),
           stockByShop,
           totalStock,
-          // currentStock collapses to "the filtered shop's stock" when a
-          // shop filter is active, otherwise the sum across all plants.
-          currentStock: shopId ? stockByShop[shopId] ?? 0 : totalStock,
+          currentStock,
+          reservedStock,
+          availableStock: currentStock - reservedStock,
         };
       }),
       meta: {

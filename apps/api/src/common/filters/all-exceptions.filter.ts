@@ -204,6 +204,18 @@ export class AllExceptionsFilter implements ExceptionFilter {
           error: { code: `ACCOUNTING_${ledger[1]}`, message: ledger[2].trim(), requestId },
         });
       }
+      // B3.5a: the stock is there but held for confirmed sales orders.
+      if ((exception.code === 'P0001' || cause.originalCode === 'P0001') && `${exception.message} ${cause.message ?? ''}`.includes('RESERVED_STOCK_DB')) {
+        return response.status(422).json({
+          success: false,
+          error: {
+            code: 'RESERVED_STOCK',
+            message: 'That stock is reserved for confirmed sales orders. Ship against an order, or cancel or close one to release it.',
+            details: [],
+            requestId,
+          },
+        });
+      }
       if (raisedInsufficientStock) {
         return response.status(422).json({
           success: false,

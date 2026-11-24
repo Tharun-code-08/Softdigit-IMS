@@ -10,7 +10,7 @@ const profileState: { profiles: unknown[] } = { profiles: [] };
 const products = [
   { id: 'p-shirt', productCode: 'SHIRT', description: 'Cotton shirt', sellingPrice: 100, gstRate: 18, effectiveGstRate: 18, effectiveCessRate: 0, effectiveCessPerUnit: 0 },
   { id: 'p-cola', productCode: 'COLA', description: 'Cola 1 L', sellingPrice: 50, gstRate: 28, effectiveGstRate: 28, effectiveCessRate: 12, effectiveCessPerUnit: 0 },
-  { id: 'p-rice', productCode: 'RICE', description: 'Loose rice', sellingPrice: 60, gstRate: 0, effectiveGstRate: 0 },
+  { id: 'p-rice', productCode: 'RICE', description: 'Loose rice', sellingPrice: 60, gstRate: 0, effectiveGstRate: 0, reservedStock: 4, availableStock: 6 },
   { id: 'p-tee', productCode: 'TEE', description: 'Tee', sellingPrice: 200, gstRate: 5, effectiveGstRate: 5, effectiveCessRate: 0, effectiveCessPerUnit: 0, isTemplate: true },
 ];
 const productFilters: unknown[] = [];
@@ -102,6 +102,14 @@ describe('PosPage totals', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(post.mock.calls[0][1]).toMatchObject({ lines: [{ productId: 'v-s', quantity: 2 }, { productId: 'v-m', quantity: 1 }] });
+  });
+
+  it('says how much of a product is free and how much is reserved for orders (B3.5a)', () => {
+    renderPage();
+    const tiles = screen.getAllByTestId('pos-reserved');
+    expect(tiles).toHaveLength(1);
+    expect(tiles[0]).toHaveTextContent('6 free · 4 reserved for orders');
+    expect(tiles[0].closest('button')).toHaveTextContent('Loose rice');
   });
 
   it("includes the cess of a product's HSN rate, and charges no GST on an exempt product", () => {

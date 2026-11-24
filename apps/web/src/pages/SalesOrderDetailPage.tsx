@@ -27,6 +27,8 @@ import {
 } from '@/components/ui/table';
 import {
   useSalesOrder,
+  useCancelSalesOrder,
+  useCloseSalesOrder,
   useConfirmSalesOrder,
   useFulfillSalesOrder,
 } from '@/hooks/use-sales-orders';
@@ -92,6 +94,9 @@ export function SalesOrderDetailPage() {
   useDocumentTitleOverride(order?.soNumber);
   const confirmOrder = useConfirmSalesOrder();
   const fulfillOrder = useFulfillSalesOrder();
+  // B3.5a: ending a confirmed order releases the stock it holds.
+  const cancelOrder = useCancelSalesOrder();
+  const closeOrder = useCloseSalesOrder();
   const createInvoice = useCreateInvoice();
   const usable = useModuleUsable();
   const invoicesOn = usable('invoices');
@@ -101,6 +106,8 @@ export function SalesOrderDetailPage() {
 
   const remarks = parseOrderRemarks(order?.remarks);
   const grandTotal = order ? orderGrandTotal(order) : 0;
+  // B3.5a: stock still held for the order (dispatch module).
+  const heldUnits = (order?.stockReservations ?? []).filter((r) => r.status === 'OPEN').reduce((n, r) => n + Number(r.quantity), 0);
   const plantName = order?.shop?.shopName ?? '—';
 
   const onDownloadPdf = async () => {
@@ -132,6 +139,16 @@ export function SalesOrderDetailPage() {
       toast.success(`${order.soNumber} confirmed`);
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, 'Failed to confirm order'));
+    }
+  };
+
+  const onEnd = async (how: 'cancel' | 'close') => {
+    if (!order) return;
+    try {
+      await (how === 'cancel' ? cancelOrder : closeOrder).mutateAsync(order.id);
+      toast.success(how === 'cancel' ? `${order.soNumber} cancelled` : `${order.soNumber} closed short`);
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, how === 'cancel' ? 'Could not cancel the order' : 'Could not close the order'));
     }
   };
 
@@ -275,6 +292,17 @@ export function SalesOrderDetailPage() {
               Fulfill Order
             </Button>
           )}
+          {order.status === 'CONFIRMED' ? (
+            (order.items ?? []).some((item) => Number(item.shippedQty ?? 0) > 0) ? (
+              <Button variant="outline" disabled={closeOrder.isPending} onClick={() => void onEnd('close')} title="What hasn't shipped won't; the stock it holds is released">
+                Close short
+              </Button>
+            ) : (
+              <Button variant="outline" disabled={cancelOrder.isPending} onClick={() => void onEnd('cancel')} title="Cancels the order; the stock it holds is released">
+                Cancel order
+              </Button>
+            )
+          ) : null}
         </PageHeader>
 
         {invoicesOn ? (
@@ -293,6 +321,11 @@ export function SalesOrderDetailPage() {
             value={order.expectedDate ? formatOrderDate(order.expectedDate) : '—'}
           />
         </div>
+        {heldUnits > 0 ? (
+          <p className="text-sm text-muted-foreground" data-testid="so-reserved">
+            {heldUnits} unit{heldUnits === 1 ? '' : 's'} of stock reserved for this order until it ships, or is cancelled or closed.
+          </p>
+        ) : null}
 
         {order.status !== 'DRAFT' && (
           <DocumentEmailHistoryPanel

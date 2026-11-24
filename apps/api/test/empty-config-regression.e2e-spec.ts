@@ -29,7 +29,8 @@ const RECORD = process.env.RECORD_EMPTY_CONFIG_BASELINE === '1';
  * them. Any other difference fails the suite, including one of these fields
  * holding some other value, such as custom fields showing up for this company.
  */
-const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<string, unknown>) => boolean }[] = [
+/** `value` may be a function of the row, for a field that repeats another (B3.5a availableStock). */
+const ADDED_SINCE_BASELINE: { field: string; value: unknown | ((row: Record<string, unknown>) => unknown); on: (row: Record<string, unknown>) => boolean }[] = [
   // Custom fields column (#167). Null until a company defines and fills some.
   { field: 'customFields', value: null, on: () => true },
   // Products gained an owning company (#241).
@@ -113,6 +114,10 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
   { field: 'materialRequestId', value: null, on: (row) => 'poNumber' in row || 'transferNumber' in row },
   // Purchase orders link to a supplier record whose name or code matches (B3.4b). The baseline's supplier text has none.
   { field: 'supplierId', value: null, on: (row) => 'poNumber' in row },
+  // Stock reservations (B3.5a, dispatch module, off here): nothing held, so what's available is what's on hand.
+  { field: 'stockReservations', value: [], on: (row) => 'soNumber' in row },
+  { field: 'reservedStock', value: 0, on: (row) => 'productCode' in row && 'currentStock' in row },
+  { field: 'availableStock', value: (row: Record<string, unknown>) => row.currentStock, on: (row) => 'productCode' in row && 'currentStock' in row },
   // Customers have a group, territory and sales person, and orders and invoices credit a sales person
   // (B2.2). None until a company sets them up.
   { field: 'customerGroupId', value: null, on: (row) => 'customerCode' in row },
@@ -300,7 +305,7 @@ function withoutAddedFields(value: unknown): unknown {
       Object.entries(value as Record<string, unknown>)
         .filter(([key, item]) => {
           const row = value as Record<string, unknown>;
-          return !ADDED_SINCE_BASELINE.some((a) => a.field === key && isDeepStrictEqual(a.value, item) && a.on(row));
+          return !ADDED_SINCE_BASELINE.some((a) => a.field === key && isDeepStrictEqual(typeof a.value === 'function' ? (a.value as (r: Record<string, unknown>) => unknown)(row) : a.value, item) && a.on(row));
         })
         .map(([key, item]) => {
           const row = value as Record<string, unknown>;

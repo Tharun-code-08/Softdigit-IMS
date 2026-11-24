@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PricingModule } from '../pricing/pricing.module';
+import { TenantConfigModule } from '../../common/config/config.module';
 import { StockModule } from '../stock/stock.module';
 import { SalesOrdersController } from './sales-orders.controller';
 import { SalesOrdersService } from './sales-orders.service';
@@ -8,7 +9,7 @@ import { EmailNotificationsModule } from '../email-notifications/email-notificat
 import { DocumentEmailModule } from '../document-email/document-email.module';
 
 @Module({
-  imports: [StockModule, BillingModule, EmailNotificationsModule, DocumentEmailModule, PricingModule],
+  imports: [StockModule, BillingModule, EmailNotificationsModule, DocumentEmailModule, PricingModule, TenantConfigModule],
   controllers: [SalesOrdersController],
   providers: [SalesOrdersService],
   exports: [SalesOrdersService],

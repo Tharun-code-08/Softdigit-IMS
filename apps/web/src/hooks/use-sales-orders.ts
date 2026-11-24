@@ -28,8 +28,12 @@ export type SalesOrderItem = {
   product?: { id: string; productCode?: string; description?: string };
 };
 
+/** B3.5a: stock held for a line (dispatch module): `quantity` is still held, `reservedQuantity` what was reserved. */
+export type SalesOrderReservation = { salesOrderItemId: string; quantity: string | number; reservedQuantity: string | number; status: 'OPEN' | 'RELEASED'; releaseReason: string | null };
+
 export type SalesOrder = {
   customFields?: Record<string, unknown> | null;
+  stockReservations?: SalesOrderReservation[];
   id: string;
   soNumber: string;
   orderDate: string;
@@ -180,6 +184,30 @@ export function useFulfillSalesOrder() {
       const res = await api.post(`/sales-orders/${id}/fulfill`);
       return res.data.data;
     },
+    onSuccess: (_data, id) => {
+      qc.invalidateQueries({ queryKey: keys.all });
+      qc.invalidateQueries({ queryKey: keys.detail(id) });
+    },
+  });
+}
+
+/** B3.5a: cancel a confirmed order nothing has shipped on or been invoiced against (releases its reserved stock). */
+export function useCancelSalesOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => (await api.post(`/sales-orders/${id}/cancel`)).data.data,
+    onSuccess: (_data, id) => {
+      qc.invalidateQueries({ queryKey: keys.all });
+      qc.invalidateQueries({ queryKey: keys.detail(id) });
+    },
+  });
+}
+
+/** B3.5a: close a part-shipped order short (releases the stock still reserved). */
+export function useCloseSalesOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => (await api.post(`/sales-orders/${id}/close`)).data.data,
     onSuccess: (_data, id) => {
       qc.invalidateQueries({ queryKey: keys.all });
       qc.invalidateQueries({ queryKey: keys.detail(id) });

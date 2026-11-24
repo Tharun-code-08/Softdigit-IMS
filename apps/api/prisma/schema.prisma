@@ -624,6 +624,8 @@ model Company {
   landedCostCharges  LandedCostCharge[]
   landedCostLines    LandedCostLine[]
 
+  stockReservations StockReservation[]
+
   @@map("companies")
 }
 
@@ -1010,6 +1012,8 @@ model Shop {
   posShifts         PosShift[]
 
   landedCostVouchers LandedCostVoucher[]
+
+  stockReservations StockReservation[]
 
   @@index([gstRegistrationId])
   @@map("shops")
@@ -1604,6 +1608,8 @@ model Product {
   pricingRules    PricingRule[]
 
   landedCostLines LandedCostLine[]
+
+  stockReservations StockReservation[]
 
   @@unique([companyId, productCode])
   @@index([customFields(ops: JsonbPathOps)], map: "products_custom_fields_idx", type: Gin)
@@ -2461,6 +2467,9 @@ model StockSummary {
   avgCost        Decimal  @default(0) @map("avg_cost") @db.Decimal(14, 4)
   /// Book value of the stock on hand: running sum of stock_ledger.value, kept by the ledger trigger.
   stockValue     Decimal  @default(0) @map("stock_value") @db.Decimal(16, 2)
+  /// B3.5a: open reservations for confirmed sales orders (dispatch module). An outflow may not take current_stock
+  /// below it (the ledger trigger refuses); kept with stock_reservations under the (shop, product) advisory lock.
+  reservedQty    Decimal  @default(0) @map("reserved_qty") @db.Decimal(12, 3)
   lastMovementAt DateTime @map("last_movement_at") @db.Timestamptz(6)
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -3028,6 +3037,8 @@ model SalesOrderHeader {
   customerReturns CustomerReturn[]
   salesQuotation  SalesQuotationHeader?
 
+  stockReservations StockReservation[]
+
   @@unique([shopId, soNumber])
   @@index([shopId, orderDate])
   @@index([customerId])
@@ -3077,6 +3088,8 @@ model SalesOrderItem {
   header    SalesOrderHeader @relation(fields: [soHeaderId], references: [id], onDelete: Cascade)
   priceList PriceList?       @relation("OrderItemPriceList", fields: [priceListId], references: [id], onDelete: SetNull)
   product   Product          @relation(fields: [productId], references: [id])
+
+  stockReservation StockReservation?
 
   @@index([soHeaderId])
   @@map("sales_order_items")
@@ -10004,4 +10017,40 @@ model LandedCostLine {
   @@unique([voucherId, grItemId])
   @@index([companyId])
   @@map("landed_cost_lines")
+}
+
+enum StockReservationStatus {
+  OPEN
+  RELEASED
+}
+
+/// B3.5a: stock held for a confirmed sales order line at its shop (dispatch module). `quantity` is what is still
+/// held: it shrinks as the line is fulfilled, and the rest is released when the order is cancelled or closed short.
+model StockReservation {
+  id               String                 @id @default(uuid()) @db.Uuid
+  companyId        String                 @map("company_id") @db.Uuid
+  shopId           String                 @map("shop_id") @db.Uuid
+  productId        String                 @map("product_id") @db.Uuid
+  salesOrderId     String                 @map("sales_order_id") @db.Uuid
+  salesOrderItemId String                 @unique @map("sales_order_item_id") @db.Uuid
+  /// Still held, in the stock unit.
+  quantity         Decimal                @db.Decimal(12, 3)
+  /// What was reserved at first.
+  reservedQuantity Decimal                @map("reserved_quantity") @db.Decimal(12, 3)
+  status           StockReservationStatus @default(OPEN)
+  releasedAt       DateTime?              @map("released_at") @db.Timestamptz(6)
+  /// FULFILLED, CANCELLED, CLOSED or EXPIRED.
+  releaseReason    String?                @map("release_reason")
+  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company          Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop             Shop                   @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  product          Product                @relation(fields: [productId], references: [id], onDelete: Restrict)
+  salesOrder       SalesOrderHeader       @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  salesOrderItem   SalesOrderItem         @relation(fields: [salesOrderItemId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, status])
+  @@index([shopId, productId, status])
+  @@index([salesOrderId])
+  @@map("stock_reservations")
 }
