@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { convertLine, loadProductUnits, stockUnitCost, type ProductUnitInfo } from './unit-conversion';
+import { convertLine, exactUnitRate, loadProductUnits, stockTerms, stockUnitCost, type ProductUnitInfo } from './unit-conversion';
 
 const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v);
 const pieces: ProductUnitInfo = {
@@ -49,6 +49,23 @@ describe('unit conversion (B3.1b)', () => {
   it('sells a kilogram product by the gram', () => {
     const line = convertLine(kilos, { quantity: 250, uom: 'GMS', rate: 0.4 }, 'Line 1');
     expect([line.quantity, line.rate, line.lineValue].map(String)).toEqual(['0.25', '400', '100']);
+  });
+
+  it('gives sales lines the stock terms with an exact rate (B3.1c), so their amounts are as entered', () => {
+    const box = stockTerms(pieces, { quantity: 1, uom: 'BOX', rate: 100 }, 'Line 1');
+    expect(box.quantity.toString()).toBe('12');
+    expect(box.uom).toBe('pcs');
+    // 100 / 12, unrounded: 12 of them are worth 100.
+    expect(box.rate.mul(12).toDecimalPlaces(2).toString()).toBe('100');
+    expect(box.entry).toEqual({ entryUom: 'BOX', entryFactor: D(12), entryQuantity: D(1), entryRate: D(100) });
+    expect(stockTerms(pieces, { quantity: 3, uom: 'pcs', rate: 10 }, 'Line 1')).toMatchObject({ uom: 'pcs', entry: null });
+    expect(() => stockTerms(pieces, { quantity: 1, uom: 'CTN', rate: 1 }, 'Line 1')).toThrow('not CTN');
+  });
+
+  it("works a stored line's exact rate out from what was entered", () => {
+    const stored = { quantity: D(12), unitPrice: D('8.33'), entryFactor: D(12), entryQuantity: D(1), entryRate: D(100) };
+    expect(exactUnitRate(stored).mul(12).toDecimalPlaces(2).toString()).toBe('100');
+    expect(exactUnitRate({ quantity: D(3), unitPrice: D(10), entryFactor: null }).toString()).toBe('10');
   });
 
   it("loads each product's units and whether its stock unit is whole", async () => {

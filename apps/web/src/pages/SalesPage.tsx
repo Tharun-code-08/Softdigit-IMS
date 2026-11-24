@@ -255,13 +255,16 @@ function orderToForm(order: SalesOrder): OrderFormState {
                   sgstPercent: Number(line.sgstRate ?? 0),
                 }
               : splitTaxRateToPercents(Number(line.taxRate ?? 0));
+            // B3.1c: as entered (2 BOX at 600), not as stocked (24 at 50).
+            const entered = line as { entryUom?: string | null; entryFactor?: number | string | null; entryQuantity?: number | string | null; entryRate?: number | string | null };
             return {
               productId: line.productId,
-              quantity: String(line.quantity),
-              unitPrice: String(line.unitPrice),
+              quantity: String(entered.entryUom ? Number(entered.entryQuantity) : line.quantity),
+              unitPrice: String(entered.entryUom ? Number(entered.entryRate) : line.unitPrice),
               priceManual: true,
               isFree: Boolean((line as { isFree?: boolean }).isFree),
-              uom: line.uom ?? 'pcs',
+              uom: entered.entryUom ?? line.uom ?? 'pcs',
+              uomFactor: entered.entryUom ? Number(entered.entryFactor) || 1 : 1,
               cgstPercent: String(isInter ? 0 : cgstPercent),
               sgstPercent: String(isInter ? 0 : sgstPercent),
               igstPercent: String(
@@ -530,7 +533,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
         sgstPercent: Number(line.sgstPercent),
         igstPercent: Number(line.igstPercent),
         cessRate: Number(line.cessRate || 0),
-        cessPerUnit: Number(line.cessPerUnit || 0),
+        cessPerUnit: Number(line.cessPerUnit || 0) * (line.uomFactor || 1),
         supplyType: gstSupplyType,
       });
       return {
@@ -648,7 +651,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
             sgstPercent: Number(line.sgstPercent),
             igstPercent: Number(line.igstPercent),
             cessRate: Number(line.cessRate || 0),
-            cessPerUnit: Number(line.cessPerUnit || 0),
+            cessPerUnit: Number(line.cessPerUnit || 0) * (line.uomFactor || 1),
             supplyType: gstSupplyType,
           }),
         ),

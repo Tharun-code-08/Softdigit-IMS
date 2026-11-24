@@ -8,12 +8,13 @@ const state: { units: unknown } = { units: null };
 vi.mock('@/hooks/use-units', () => ({ useProductUnits: (id: string | null) => ({ data: id ? state.units : undefined }) }));
 
 /** A line as the receipt form keeps it. */
-function Line({ initial }: { initial: { productId: string; uom: string; quantity: number; rate: number } }) {
-  const [line, setLine] = useState(initial);
+function Line({ initial, defaultFor }: { initial: { productId: string; uom: string; quantity: number; rate: number }; defaultFor?: 'purchase' | 'sales' }) {
+  const [line, setLine] = useState({ ...initial, factor: 1 });
   return (
     <>
-      <LineUnitSelect productId={line.productId} uom={line.uom} quantity={line.quantity} rate={line.rate} label="Unit, line 1" onChange={(uom, rate) => setLine((l) => ({ ...l, uom, rate }))} />
+      <LineUnitSelect productId={line.productId} uom={line.uom} quantity={line.quantity} rate={line.rate} label="Unit, line 1" defaultFor={defaultFor} onChange={(uom, rate, factor) => setLine((l) => ({ ...l, uom, rate, factor }))} />
       <output data-testid="line">{`${line.uom} @ ${line.rate}`}</output>
+      <output data-testid="factor">{line.factor}</output>
       <button type="button" onClick={() => setLine((l) => ({ ...l, productId: 'p1', uom: 'pcs', rate: 50 }))}>Pick product</button>
     </>
   );
@@ -47,5 +48,24 @@ describe('LineUnitSelect (B3.1b)', () => {
     expect(screen.queryByTestId('line-stock-qty')).toBeNull();
     fireEvent.change(screen.getByLabelText('Unit, line 1'), { target: { value: 'BOX' } });
     expect(screen.getByTestId('line')).toHaveTextContent('BOX @ 600');
+  });
+
+  it('starts a sales line in the sales default, and reports how many stock units the unit holds (B3.1c)', () => {
+    const CTN = { id: 'ctn', code: 'CTN', name: 'Cartons', wholeNumber: true, isActive: true };
+    state.units = {
+      productId: 'p1',
+      stockUnit: 'PCS',
+      units: [
+        { uomId: 'box', factor: '12', isPurchaseDefault: true, isSalesDefault: false, uom: BOX },
+        { uomId: 'ctn', factor: '48', isPurchaseDefault: false, isSalesDefault: true, uom: CTN },
+      ],
+    };
+    render(<Line initial={{ productId: '', uom: '', quantity: 1, rate: 0 }} defaultFor="sales" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pick product' }));
+    expect(screen.getByTestId('line')).toHaveTextContent('CTN @ 2400');
+    expect(screen.getByTestId('factor')).toHaveTextContent('48');
+    fireEvent.change(screen.getByLabelText('Unit, line 1'), { target: { value: 'BOX' } });
+    expect(screen.getByTestId('line')).toHaveTextContent('BOX @ 600');
+    expect(screen.getByTestId('factor')).toHaveTextContent('12');
   });
 });

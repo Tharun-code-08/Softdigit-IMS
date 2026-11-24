@@ -54,19 +54,25 @@ export type ConvertedLine = {
 
 const isWhole = (value: Prisma.Decimal) => value.mod(1).eq(0);
 
+export type StockTerms = {
+  /** In the stock unit. */
+  quantity: Prisma.Decimal;
+  uom: string;
+  /** Per stock unit, exactly (not rounded): the entered rate over the factor. */
+  rate: Prisma.Decimal;
+  entry: EntryColumns | null;
+};
+
 /**
- * A document line entered in a unit, in the product's stock unit (B3.1b): 2 BOX at 600 of a product kept in
- * pieces, 12 to a box, is 24 PCS at 50, worth 1,200. A line in the stock unit stays as it is, and so does any
- * line of a product with no other units (whatever unit it names, as before units existed). `at` names the line
- * in messages ("Line 2 (SKU-1)").
+ * A line entered in a unit, in the stock unit's terms (B3.1c): 2 BOX at 600, 12 to a box, is 24 PCS at exactly
+ * 50 (1 BOX at 100 is 12 at 8.333…), so amounts worked out from it are the line's as entered. A line in the
+ * stock unit, or of a product with no other units, stays as it is. The same checks as `convertLine`.
  */
-export function convertLine(info: ProductUnitInfo | undefined, line: EnteredLine, at: string): ConvertedLine {
+export function stockTerms(info: ProductUnitInfo | undefined, line: EnteredLine, at: string): StockTerms {
   const quantity = new Prisma.Decimal(line.quantity);
   const rate = new Prisma.Decimal(line.rate);
   const code = unitCode(line.uom);
-  if (!info || !info.units.size || code === info.stockCode) {
-    return { quantity, uom: line.uom, rate, lineValue: quantity.mul(rate), entry: null };
-  }
+  if (!info || !info.units.size || code === info.stockCode) return { quantity, uom: line.uom, rate, entry: null };
   const unit = info.units.get(code);
   if (!unit) {
     const allowed = [info.stockCode, ...info.units.keys()].join(', ');
@@ -78,14 +84,30 @@ export function convertLine(info: ProductUnitInfo | undefined, line: EnteredLine
   if (info.stockWhole && !isWhole(stockQty)) {
     throw new BadRequestException(`${at}: ${quantity.toString()} ${code} is ${stockQty.toString()} ${info.stockCode}, which is counted in whole numbers`);
   }
-  const lineValue = roundMoney(quantity.mul(rate));
   return {
     quantity: stockQty,
     uom: info.stockUnit,
-    rate: roundMoney(lineValue.div(stockQty)),
-    lineValue,
+    rate: quantity.mul(rate).div(stockQty),
     entry: { entryUom: code, entryFactor: unit.factor, entryQuantity: quantity, entryRate: rate },
   };
+}
+
+/** A stored line's exact rate per stock unit: from what was entered when it was another unit, else its rate. */
+export function exactUnitRate(line: { quantity: Prisma.Decimal; unitPrice: Prisma.Decimal; entryFactor?: Prisma.Decimal | null; entryQuantity?: Prisma.Decimal | null; entryRate?: Prisma.Decimal | null }) {
+  return line.entryFactor && line.entryQuantity && line.entryRate && line.quantity.gt(0) ? line.entryQuantity.mul(line.entryRate).div(line.quantity) : line.unitPrice;
+}
+
+/**
+ * A document line entered in a unit, in the product's stock unit (B3.1b): 2 BOX at 600 of a product kept in
+ * pieces, 12 to a box, is 24 PCS at 50, worth 1,200. A line in the stock unit stays as it is, and so does any
+ * line of a product with no other units (whatever unit it names, as before units existed). `at` names the line
+ * in messages ("Line 2 (SKU-1)").
+ */
+export function convertLine(info: ProductUnitInfo | undefined, line: EnteredLine, at: string): ConvertedLine {
+  const terms = stockTerms(info, line, at);
+  if (!terms.entry) return { quantity: terms.quantity, uom: terms.uom, rate: terms.rate, lineValue: terms.quantity.mul(terms.rate), entry: null };
+  const lineValue = roundMoney(terms.entry.entryQuantity.mul(terms.entry.entryRate));
+  return { quantity: terms.quantity, uom: terms.uom, rate: roundMoney(lineValue.div(terms.quantity)), lineValue, entry: terms.entry };
 }
 
 /**

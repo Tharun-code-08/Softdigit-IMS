@@ -10,8 +10,9 @@ const MAX_RATE = Math.max(...ALLOWED_GST_RATES);
 const MAX_CESS_RATE = 400;
 
 export type SalesOrderLineGstInput = {
-  quantity?: number;
-  unitPrice?: number;
+  quantity?: number | Prisma.Decimal;
+  /** B3.1c: an exact Decimal for a line entered in another unit (1 BOX at 100 is 12 at 8.333…). */
+  unitPrice?: number | Prisma.Decimal;
   discountAmount?: number;
   cgstRate?: number;
   sgstRate?: number;

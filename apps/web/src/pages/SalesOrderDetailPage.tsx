@@ -355,13 +355,20 @@ export function SalesOrderDetailPage() {
                         <TableCell className="text-muted-foreground">{plantName}</TableCell>
                         <TableCell className="text-muted-foreground">—</TableCell>
                         <TableCell className="text-right tabular-nums">
-                          {Number(line.quantity)}
+                          {line.entryUom ? (
+                            <>
+                              {Number(line.entryQuantity)} {line.entryUom}
+                              <span className="block text-[11px] text-muted-foreground">= {Number(line.quantity)} {line.uom}</span>
+                            </>
+                          ) : (
+                            Number(line.quantity)
+                          )}
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
                           {Number(line.shippedQty ?? 0)}
                         </TableCell>
                         <TableCell className="whitespace-nowrap text-right tabular-nums">
-                          {formatOrderAmount(line.unitPrice)}
+                          {formatOrderAmount(line.entryUom ? Number(line.entryRate) : line.unitPrice)}
                         </TableCell>
                         <TableCell className="whitespace-nowrap text-right font-medium tabular-nums text-foreground">
                           {formatOrderAmount(line.lineValue)}

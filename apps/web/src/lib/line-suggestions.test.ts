@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PricedLine } from '@/hooks/use-pricing';
-import { applySuggestions, freeOffers, isOffSuggestion, suggestionRequest } from './line-suggestions';
+import { applySuggestions, freeOffers, isOffSuggestion, lineRate, suggestionRequest } from './line-suggestions';
 
 const s = (key: string, over: Partial<PricedLine> = {}): [string, PricedLine] => [
   key,
@@ -51,5 +51,17 @@ describe('line suggestions', () => {
     expect(freeOffers(lines, suggestions)).toEqual([{ productId: 'rice', quantity: 2 }]);
     expect(freeOffers([...lines, { productId: 'rice', quantity: '1', unitPrice: '0', isFree: true }], suggestions)).toEqual([{ productId: 'rice', quantity: 1 }]);
     expect(freeOffers([...lines, { productId: 'rice', quantity: '2', unitPrice: '0', isFree: true }], suggestions)).toEqual([]);
+  });
+
+  it('asks in stock units and suggests per line unit for a line in another unit (B3.1c)', () => {
+    // 2 boxes of 12: asked about 24, and 90 a piece is 1,080 a box.
+    const box = { productId: 'rice', quantity: '2', unitPrice: '0', uomFactor: 12 };
+    expect(suggestionRequest([box])).toEqual([{ key: '0', productId: 'rice', quantity: 24 }]);
+    const suggestions = new Map([s('0')]);
+    expect(applySuggestions([box], suggestions)).toEqual([{ ...box, unitPrice: '1080.00' }]);
+    expect(isOffSuggestion({ ...box, unitPrice: '1080' }, suggestions.get('0'))).toBe(false);
+    expect(isOffSuggestion({ ...box, unitPrice: '1000' }, suggestions.get('0'))).toBe(true);
+    expect(lineRate(box, 8.33)).toBe(99.96);
+    expect(lineRate({ productId: 'rice', quantity: '1', unitPrice: '0' }, 8.33)).toBe(8.33);
   });
 });
