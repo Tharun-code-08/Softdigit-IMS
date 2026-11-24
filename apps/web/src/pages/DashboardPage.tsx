@@ -120,6 +120,7 @@ const MOVEMENT_LABELS: Record<string, string> = {
   STOCK_TRANSFER_OUT: 'Transfer out',
   STOCK_TRANSFER_IN: 'Transfer in',
   LANDED_COST: 'Landed cost',
+  REVALUATION: 'Revalued',
 };
 
 function formatQty(value: number): string {

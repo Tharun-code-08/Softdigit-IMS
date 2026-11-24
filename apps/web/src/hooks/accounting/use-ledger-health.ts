@@ -84,3 +84,37 @@ export function useRepost() {
 
 /** How many checks of a run found differences. */
 export const issuesOf = (run: Pick<LedgerHealthRun, 'checks'>) => run.checks.filter((c) => !c.ok).length;
+
+/** B3.6: stock revalued after an earlier-dated movement. */
+export type StockRepost = {
+  id: string;
+  shop: { id: string; shopName: string };
+  product: { id: string; productCode: string; description: string };
+  fromDate: string;
+  status: 'PENDING' | 'DONE' | 'FAILED';
+  difference: string | null;
+  error: string | null;
+  processedAt: string | null;
+  createdAt: string;
+};
+
+export function useStockReposts() {
+  const tenant = useTenant();
+  return useQuery({ queryKey: [...accountingKeys.all, 'stock-reposts', tenant], queryFn: async () => unwrap<StockRepost[]>(await api.get('/stock-reposts')) });
+}
+
+export function useRunStockReposts() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => unwrap<{ done: number; failed: number; revalued: number }>(await api.post('/stock-reposts/run')),
+    onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }),
+  });
+}
+
+export function useRetryStockRepost() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => unwrap<{ id: string; retried: boolean }>(await api.post(`/stock-reposts/${id}/retry`)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }),
+  });
+}

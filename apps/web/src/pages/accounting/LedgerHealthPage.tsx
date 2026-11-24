@@ -19,6 +19,9 @@ import {
   useRepost,
   useRepostHistory,
   useRepostPreview,
+  useRetryStockRepost,
+  useRunStockReposts,
+  useStockReposts,
 } from '@/hooks/accounting/use-ledger-health';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
@@ -120,10 +123,12 @@ export function LedgerHealthPage() {
           )}
         </section>
 
-        <div className="space-y-6">
+        {/* min-w-0: the column may shrink below its tables' width, which then scroll inside their own boxes. */}
+        <div className="min-w-0 space-y-6">
           {run ? <RunDetail run={run} canReport={canReport} /> : null}
           <MissingVouchers canRepost={canRun} onPost={setPicked} />
           <RepostPanel canRepost={canRun} picked={picked} onPicked={setPicked} />
+          <StockReposts canRun={canRun} />
         </div>
       </div>
     </div>
@@ -195,6 +200,89 @@ function RunDetail({ run, canReport }: { run: LedgerHealthRun; canReport: boolea
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+const STOCK_REPOST_STATUS = { PENDING: 'Waiting', DONE: 'Done', FAILED: 'Failed' } as const;
+
+/** B3.6: stock revalued after a movement dated before later ones (queued automatically, run every 15 minutes). */
+function StockReposts({ canRun }: { canRun: boolean }) {
+  const { data = [], isLoading, isError } = useStockReposts();
+  const runNow = useRunStockReposts();
+  const retry = useRetryStockRepost();
+  const waiting = data.filter((r) => r.status === 'PENDING').length;
+  const onRun = () =>
+    runNow.mutate(undefined, {
+      onSuccess: (r) => {
+        if (r.failed) toast.warning(`${r.done} revalued, ${r.failed} failed`);
+        else toast.success(r.done ? `${r.done} revalued${r.revalued < r.done ? ` (${r.done - r.revalued} with no change)` : ''}` : 'Nothing was waiting');
+      },
+      onError: (e) => toast.error(getApiErrorMessage(e, 'Could not revalue the stock')),
+    });
+  return (
+    <section className={section} aria-labelledby="stock-reposts-heading">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 id="stock-reposts-heading" className="font-semibold">
+            Stock revaluations
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            When stock is received or issued with a date before later movements, the later issues are costed again in date order. The difference is posted today to Stock In Hand and the accounts the issues were charged to; earlier entries are never changed.
+          </p>
+        </div>
+        {canRun && waiting ? (
+          <Button size="sm" variant="outline" onClick={onRun} disabled={runNow.isPending}>
+            {runNow.isPending ? 'Revaluing…' : `Revalue now (${waiting})`}
+          </Button>
+        ) : null}
+      </div>
+      {isError ? (
+        <p role="alert" className="text-sm text-destructive">
+          Could not load them.
+        </p>
+      ) : isLoading ? (
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      ) : data.length ? (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[36rem] text-sm" data-testid="stock-reposts">
+            <thead className="border-b border-border text-left text-xs text-muted-foreground">
+              <tr>
+                <th className={th}>Product</th>
+                <th className={th}>Shop</th>
+                <th className={th}>From</th>
+                <th className={th}>Status</th>
+                <th className={cn(th, 'text-right')}>Difference</th>
+                <th className={th} />
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((r) => (
+                <tr key={r.id} className="border-b border-border/60 last:border-0">
+                  <td className={td}>
+                    <span className="font-mono text-xs">{r.product.productCode}</span> {r.product.description}
+                  </td>
+                  <td className={td}>{r.shop.shopName}</td>
+                  <td className={td}>{day(r.fromDate)}</td>
+                  <td className={cn(td, r.status === 'FAILED' && 'text-destructive')} title={r.error ?? undefined}>
+                    {STOCK_REPOST_STATUS[r.status]}
+                  </td>
+                  <td className={cn(td, 'text-right tabular-nums')}>{r.difference === null ? '—' : formatAmount(r.difference)}</td>
+                  <td className={cn(td, 'text-right')}>
+                    {canRun && r.status === 'FAILED' ? (
+                      <Button size="sm" variant="ghost" disabled={retry.isPending} onClick={() => retry.mutate(r.id, { onError: (e) => toast.error(getApiErrorMessage(e, 'Could not retry it')) })}>
+                        Retry
+                      </Button>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">None yet: no stock has been posted with an earlier date than later movements.</p>
+      )}
     </section>
   );
 }
