@@ -314,10 +314,12 @@ export class ReportsService {
    */
   async invoiceProductSales(
     user: RequestUser,
-    filters: { group_by?: 'product' | 'category'; shop_id?: string; date_from?: string; date_to?: string; page?: number; limit?: number },
+    filters: { group_by?: 'product' | 'category' | 'template'; shop_id?: string; date_from?: string; date_to?: string; page?: number; limit?: number },
   ) {
     await this.assertReportsAllowed(user);
-    const groupBy = filters.group_by === 'category' ? 'category' : 'product';
+    const groupBy = filters.group_by === 'category' || filters.group_by === 'template' ? filters.group_by : 'product';
+    // B3.2c: by template, a variant's sales count under its template (a plain product stands for itself).
+    const pid = groupBy === 'template' ? Prisma.sql`COALESCE(p.template_id, p.id)` : Prisma.sql`p.id`;
     const page = filters.page ?? 1;
     const limit = filters.limit ?? 50;
     if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 500) {
@@ -336,7 +338,7 @@ export class ReportsService {
     const [countRows, rows, unattributedRows] = await Promise.all([
       this.prisma.$queryRaw<[{ count: bigint }]>(Prisma.sql`
         WITH sold AS (
-          SELECT i.shop_id, p.id product_id, p.product_code, p.description, p.category, i.currency
+          SELECT i.shop_id, ${pid} product_id, p.category, i.currency
           FROM invoice_header i
           JOIN sales_order_header soh ON soh.id=i.sales_order_id AND soh.shop_id=i.shop_id
           JOIN sales_order_items soi ON soi.so_header_id=soh.id
@@ -344,7 +346,7 @@ export class ReportsService {
           WHERE i.shop_id=ANY(${scope}) AND i.status NOT IN ('DRAFT','VOID')
             AND i.invoice_date BETWEEN ${from} AND ${to}
         ), returned AS (
-          SELECT r.shop_id, p.id product_id, p.product_code, p.description, p.category, i.currency
+          SELECT r.shop_id, ${pid} product_id, p.category, i.currency
           FROM customer_returns r
           JOIN customer_return_items ri ON ri.return_id=r.id
           JOIN products p ON p.id=ri.product_id
@@ -353,15 +355,15 @@ export class ReportsService {
             AND r.return_date BETWEEN ${from} AND ${to}
         ), combined AS (
           ${groupBy === 'category'
-            ? Prisma.sql`SELECT DISTINCT category, ''::text product_code, ''::text description, shop_id, currency FROM sold
-              UNION SELECT DISTINCT category, ''::text product_code, ''::text description, shop_id, currency FROM returned`
-            : Prisma.sql`SELECT DISTINCT product_id, product_code, description, category, shop_id, currency FROM sold
-              UNION SELECT DISTINCT product_id, product_code, description, category, shop_id, currency FROM returned`}
+            ? Prisma.sql`SELECT DISTINCT category, shop_id, currency FROM sold
+              UNION SELECT DISTINCT category, shop_id, currency FROM returned`
+            : Prisma.sql`SELECT DISTINCT product_id, shop_id, currency FROM sold
+              UNION SELECT DISTINCT product_id, shop_id, currency FROM returned`}
         ) SELECT COUNT(*)::bigint AS count FROM combined
       `),
       this.prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
         WITH sold AS (
-          SELECT i.shop_id, p.id product_id, p.product_code, p.description, p.category, i.currency,
+          SELECT i.shop_id, ${pid} product_id, i.currency,
             SUM(soi.quantity) units, SUM(soi.quantity*soi.unit_price) gross,
             SUM(soi.discount_amount) discounts, SUM(soi.tax_amount) tax, SUM(soi.line_value) value
           FROM invoice_header i
@@ -370,9 +372,9 @@ export class ReportsService {
           JOIN products p ON p.id=soi.product_id
           WHERE i.shop_id=ANY(${scope}) AND i.status NOT IN ('DRAFT','VOID')
             AND i.invoice_date BETWEEN ${from} AND ${to}
-          GROUP BY i.shop_id,p.id,p.product_code,p.description,p.category,i.currency
+          GROUP BY i.shop_id,${pid},i.currency
         ), returned AS (
-          SELECT r.shop_id, p.id product_id, i.currency,
+          SELECT r.shop_id, ${pid} product_id, i.currency,
             SUM(ri.quantity) units, SUM(ri.line_value) value
           FROM customer_returns r
           JOIN customer_return_items ri ON ri.return_id=r.id
@@ -380,7 +382,7 @@ export class ReportsService {
           JOIN invoice_header i ON i.id=r.invoice_id AND i.shop_id=r.shop_id
           WHERE r.shop_id=ANY(${scope}) AND r.status IN ('POSTED','DONE')
             AND r.return_date BETWEEN ${from} AND ${to}
-          GROUP BY r.shop_id,p.id,i.currency
+          GROUP BY r.shop_id,${pid},i.currency
         ), keys AS (
           SELECT shop_id,product_id,currency FROM sold
           UNION

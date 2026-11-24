@@ -95,6 +95,8 @@ import {
   type PurchaseOrderStatus,
 } from '@/hooks/use-purchase-orders';
 import { useProducts, type Product } from '@/hooks/use-products';
+import { VariantGridDialog } from '@/components/products/VariantGridDialog';
+import { placeVariantLines, type VariantPick } from '@/lib/variant-lines';
 import { useRfqs } from '@/hooks/use-rfqs';
 import { useContracts } from '@/hooks/use-contracts';
 import { useSuppliers, useCreateSupplier } from '@/hooks/use-suppliers';
@@ -945,6 +947,32 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     }
   }
 
+  // B3.2c: variants picked from a template's grid, each at its own purchase price (else the template's).
+  const [variantGrid, setVariantGrid] = useState<{ idx: number; template: Product } | null>(null);
+  function addVariants(idx: number, template: Product, picks: VariantPick[]) {
+    const next = placeVariantLines(form.getValues('items'), idx, picks, {
+      // In the stock unit: a line ordered in another unit (boxes) stays apart.
+      existing: (line, variantId) => line.productId === variantId && !line.uom,
+      add: (line, quantity) => ({ ...line, orderQty: Number(line.orderQty || 0) + quantity }),
+      make: (variant, quantity) => {
+        const p = productMap.get(variant.id) ?? template;
+        return {
+          ...defaultPoLineItem(),
+          productId: variant.id,
+          rfqItemId: resolveRfqItemIdForProduct(variant.id),
+          lineDescription: variant.description,
+          lineCategory: p.category ?? '',
+          currentStock: variant.stock ?? 0,
+          orderQty: quantity,
+          rate: Number(variant.purchasePrice ?? p.purchasePrice ?? 0),
+          taxPercent: (p.taxPreference === 'NON_TAXABLE' ? 0 : '') as number | '',
+        };
+      },
+      empty: defaultPoLineItem,
+    });
+    replace(next);
+  }
+
   // Auto-fill product fields when product selection changes
   function handleProductChange(idx: number, productId: string) {
     const p = productMap.get(productId);
@@ -1786,6 +1814,14 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
           </Button>
         }
       >
+        <VariantGridDialog
+          template={variantGrid?.template ?? null}
+          shopId={selectedDeliveryPlantId || shopId || undefined}
+          onClose={() => setVariantGrid(null)}
+          onAdd={(picks) => {
+            if (variantGrid) addVariants(variantGrid.idx, variantGrid.template, picks);
+          }}
+        />
         {!canAddLineItems && lineItemsHint && (
           <div className="mb-3 rounded-md border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 px-3 py-2 text-xs text-blue-700 dark:text-blue-300">
             {lineItemsHint}
@@ -1848,6 +1884,12 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                                 form.setValue(`items.${idx}.rfqItemId`, undefined, { shouldDirty: true });
                                 return;
                               }
+                              // B3.2c: a template opens its grid (once this list has closed); the variants take this line's place.
+                              const picked = productMap.get(v);
+                              if (picked?.isTemplate) {
+                                window.setTimeout(() => setVariantGrid({ idx, template: picked }), 0);
+                                return;
+                              }
                               f.onChange(v);
                               handleProductChange(idx, v);
                             }}
@@ -1871,6 +1913,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                                 <SelectItem key={p.id} value={p.id}>
                                   <span className="font-medium">{p.productCode}</span>
                                   <span className="ml-1 text-muted-foreground">- {p.description}</span>
+                                  {p.isTemplate ? <span className="ml-1 text-primary">· pick variants</span> : null}
                                 </SelectItem>
                               ))}
                               {filteredProducts.length === 0 && (

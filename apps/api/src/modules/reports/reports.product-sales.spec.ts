@@ -33,4 +33,17 @@ describe('invoice-based product sales boundaries', () => {
       expect.objectContaining({ groupBy: 'category' }),
     );
   });
+
+  it('by template, counts each variant under its template (B3.2c)', async () => {
+    prisma.$queryRaw.mockResolvedValue([]).mockClear();
+    await expect(service.invoiceProductSales(user, { group_by: 'template' })).resolves.toEqual(expect.objectContaining({ groupBy: 'template' }));
+    const sql = prisma.$queryRaw.mock.calls.map(([q]) => (q as { sql: string }).sql);
+    // The count and the rows group sales and returns by the template (else the product itself).
+    expect(sql[0].match(/COALESCE\(p\.template_id, p\.id\)/g)).toHaveLength(2);
+    expect(sql[1].match(/COALESCE\(p\.template_id, p\.id\)/g)).toHaveLength(4);
+    // By product, each variant stands alone.
+    prisma.$queryRaw.mockClear();
+    await service.invoiceProductSales(user, {});
+    expect(prisma.$queryRaw.mock.calls.some(([q]) => (q as { sql: string }).sql.includes('template_id'))).toBe(false);
+  });
 });

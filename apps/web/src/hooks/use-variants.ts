@@ -9,7 +9,7 @@ export type AttributeValue = { id: string; value: string; code: string };
 export type ProductAttribute = { id: string; name: string; values: AttributeValue[] };
 export type VariantValue = { attribute: { id: string; name: string }; value: { id: string; value: string; code: string; sortOrder?: number } };
 /** `stock` (B3.2b): in the shop asked for, else across the person's shops. */
-export type VariantRow = { id: string; productCode: string; description: string; isActive: boolean; sellingPrice: string | number; stock?: number; variantValues: VariantValue[] };
+export type VariantRow = { id: string; productCode: string; description: string; isActive: boolean; sellingPrice: string | number; purchasePrice?: string | number; stock?: number; variantValues: VariantValue[] };
 export type ProductVariants = {
   productId: string;
   isTemplate: boolean;

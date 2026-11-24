@@ -45,6 +45,8 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useCustomers } from '@/hooks/use-customers';
 import { useProducts, type Product } from '@/hooks/use-products';
+import { VariantGridDialog } from '@/components/products/VariantGridDialog';
+import { placeVariantLines, type VariantPick } from '@/lib/variant-lines';
 import { useSuggestedPrices } from '@/hooks/use-suggested-prices';
 import { FreeOffers, SuggestedPrice } from '@/components/pricing/SuggestedPrice';
 import { applySuggestions, freeOffers, isOffSuggestion, lineRate, suggestionRequest } from '@/lib/line-suggestions';
@@ -106,7 +108,8 @@ function extractProductRows(raw: unknown): Product[] {
 function formatProductLabel(product: Product): string {
   const code = product.productCode?.trim() || '—';
   const name = product.description?.trim();
-  return name ? `${code} — ${name}` : code;
+  const label = name ? `${code} — ${name}` : code;
+  return product.isTemplate ? `${label} · pick variants` : label;
 }
 
 type QuoteLine = {
@@ -377,6 +380,24 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
       }),
     );
   };
+
+  const [grid, setGrid] = useState<{ index: number; template: Product } | null>(null);
+  const addVariants = (index: number, picks: VariantPick[]) =>
+    setItems((prev) =>
+      placeVariantLines(prev, index, picks, {
+        existing: (line, variantId) => line.productId === variantId && !line.isFree && (line.uomFactor ?? 1) === 1,
+        add: (line, quantity) => ({ ...line, quantity: String((Number(line.quantity) || 0) + quantity) }),
+        make: (variant, quantity) => ({
+          ...emptyQuoteLine(),
+          productId: variant.id,
+          quantity: String(quantity),
+          unitPrice: String(Number(variant.sellingPrice)),
+          uom: products.find((p) => p.id === variant.id)?.uom || grid?.template.uom || 'UNIT',
+          uomFactor: 1,
+        }),
+        empty: emptyQuoteLine,
+      }),
+    );
 
   const createGrandTotal = useMemo(
     () =>
@@ -686,6 +707,13 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
             + Add item
           </Button>
         </div>
+        <VariantGridDialog
+          template={grid?.template ?? null}
+          onClose={() => setGrid(null)}
+          onAdd={(picks) => {
+            if (grid) addVariants(grid.index, picks);
+          }}
+        />
         <FreeOffers
           offers={offers}
           products={products}
@@ -706,7 +734,12 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
               <Label htmlFor={`quote-line-${index}-product`} className="text-xs text-muted-foreground sm:sr-only">Line {index + 1} product</Label>
               <Select
                 value={item.productId}
-                onValueChange={(v) => updateItemRow(index, 'productId', v)}
+                onValueChange={(v) => {
+                  // B3.2c: a template opens its grid (once this list has closed); the variants take this line's place.
+                  const picked = products.find((p) => p.id === v);
+                  if (picked?.isTemplate) window.setTimeout(() => setGrid({ index, template: picked }), 0);
+                  else updateItemRow(index, 'productId', v);
+                }}
               >
                 <SelectTrigger id={`quote-line-${index}-product`} className="h-8 text-xs">
                   <SelectValue placeholder="Product" />

@@ -59,6 +59,7 @@ describe('EnterpriseReportingService', () => {
   it.each([
     ['product-sales', 'invoiceProductSales'],
     ['category-sales', 'invoiceProductSales'],
+    ['template-sales', 'invoiceProductSales'],
     ['store-comparison', 'storeComparison'],
     ['supplier-outstanding', 'outstanding'],
     ['cash-closing', 'closingHistory'],

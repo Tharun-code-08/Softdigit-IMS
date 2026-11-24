@@ -8,6 +8,38 @@ import { NO_SUGGESTIONS, SuggestedPricesFeed, type PricingContext, type Suggeste
 import { emptyInvoiceLine, estimateInvoice, estimateLine, formatPaise, type InvoiceLineDraft } from '@/lib/invoice-lines';
 import { applySuggestions, freeOffers, isOffSuggestion, lineRate, suggestionRequest } from '@/lib/line-suggestions';
 import { LineUnitSelect } from '@/components/goods-receipts/LineUnitSelect';
+import { VariantGridDialog } from '@/components/products/VariantGridDialog';
+import { placeVariantLines, type VariantPick } from '@/lib/variant-lines';
+
+/**
+ * B3.2c: the lines after picking a template's variants on the line with `key`: each at the variant's price, with
+ * GST left on Auto (the server applies the variant's HSN rate, else its own).
+ */
+export function withInvoiceVariantLines(lines: InvoiceLineDraft[], key: number, template: Product, picks: VariantPick[], products: Product[]): InvoiceLineDraft[] {
+  return placeVariantLines(
+    lines,
+    lines.findIndex((l) => l.key === key),
+    picks,
+    {
+      existing: (line, variantId) => line.productId === variantId && !line.isFree && (line.uomFactor ?? 1) === 1,
+      add: (line, quantity) => ({ ...line, quantity: String((Number(line.quantity) || 0) + quantity) }),
+      make: (variant, quantity) => {
+        const catalog = products.find((p) => p.id === variant.id) ?? template;
+        return {
+          ...emptyInvoiceLine(),
+          productId: variant.id,
+          description: variant.description,
+          quantity: String(quantity),
+          unitPrice: String(Number(variant.sellingPrice)),
+          uom: catalog.uom,
+          uomFactor: 1,
+          productGstRate: catalog.gstRate != null ? String(catalog.gstRate) : '',
+        };
+      },
+      empty: emptyInvoiceLine,
+    },
+  );
+}
 
 const selectClass =
   'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';
@@ -55,8 +87,16 @@ export function InvoiceLinesEditor({
     latest.current.onChange((current) => applySuggestions(current, suggestions) ?? current);
   }, [suggestions]);
   const offers = active ? freeOffers(lines, suggestions) : [];
+  // B3.2c: a template opens its grid; the variants picked take its line's place.
+  const [grid, setGrid] = useState<{ key: number; template: Product } | null>(null);
+  const addVariants = (key: number, template: Product, picks: VariantPick[]) =>
+    onChange((current) => withInvoiceVariantLines(current, key, template, picks, products));
   const pickProduct = (key: number, productId: string) => {
     const product = products.find((p) => p.id === productId);
+    if (product?.isTemplate) {
+      setGrid({ key, template: product });
+      return;
+    }
     set(key, {
       productId,
       description: product?.description ?? '',
@@ -80,6 +120,14 @@ export function InvoiceLinesEditor({
   return (
     <div className="space-y-2">
       {pricing ? <SuggestedPricesFeed ctx={pricing} lines={request} onChange={setPriced} /> : null}
+      <VariantGridDialog
+        template={grid?.template ?? null}
+        shopId={pricing?.shopId}
+        onClose={() => setGrid(null)}
+        onAdd={(picks) => {
+          if (grid) addVariants(grid.key, grid.template, picks);
+        }}
+      />
       <div className="relative overflow-x-auto rounded-lg border border-border">
         <table className="w-full min-w-[52rem] text-sm">
           <thead className="border-b border-border text-left text-xs text-muted-foreground">
@@ -105,6 +153,7 @@ export function InvoiceLinesEditor({
                     {products.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.productCode} · {p.description}
+                        {p.isTemplate ? ' · pick variants' : ''}
                       </option>
                     ))}
                   </select>

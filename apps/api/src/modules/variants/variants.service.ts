@@ -85,7 +85,7 @@ export class VariantsService {
     const [template, variants, own] = await Promise.all([
       product.templateId ? this.prisma.product.findUnique({ where: { id: product.templateId }, select: { id: true, productCode: true, description: true } }) : null,
       product.isTemplate
-        ? this.prisma.product.findMany({ where: { templateId: product.id }, select: { id: true, productCode: true, description: true, isActive: true, sellingPrice: true, variantValues: values }, orderBy: { productCode: 'asc' } })
+        ? this.prisma.product.findMany({ where: { templateId: product.id }, select: { id: true, productCode: true, description: true, isActive: true, sellingPrice: true, purchasePrice: true, variantValues: values }, orderBy: { productCode: 'asc' } })
         : [],
       this.prisma.productVariantValue.findMany({ where: { productId }, ...values }),
     ]);
