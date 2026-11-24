@@ -67,4 +67,13 @@ function useRequestMutation<V>(fn: (vars: V) => Promise<unknown>) {
 export const useCreateMaterialRequest = () => useRequestMutation((input: MaterialRequestInput) => api.post('/material-requests', input));
 export const useUpdateMaterialRequest = () => useRequestMutation(({ id, input }: { id: string; input: MaterialRequestInput }) => api.put(`/material-requests/${id}`, input));
 export const useSubmitMaterialRequest = () => useRequestMutation(({ id, approverId }: { id: string; approverId: string }) => api.post(`/material-requests/${id}/submit`, { approverId }));
-export const useCancelMaterialRequest = () => useRequestMutation((id: string) => api.post(`/material-requests/${id}/cancel`));
+export type ReorderRun = { requests: { id: string; requestNumber: string; shopId: string; lines: number }[]; checked: number; skippedOpen: number };
+/** B3.3b: raises requests now for products at or below their reorder level (as the nightly run does). */
+export function useReorderCheck() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (shopId?: string) => apiData<ReorderRun>(await api.post('/material-requests/reorder-check', undefined, { params: { shop_id: shopId || undefined } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['material-requests'] }),
+  });
+}
+export const useCancelMaterialRequest =() => useRequestMutation((id: string) => api.post(`/material-requests/${id}/cancel`));

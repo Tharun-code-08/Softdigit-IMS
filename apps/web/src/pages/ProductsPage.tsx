@@ -669,6 +669,7 @@ function PlantAssignmentRow({
                 min="0"
                 value={field.value ?? ''}
                 onChange={(e) => field.onChange(e.target.value === '' ? null : Number(e.target.value))}
+                title="When stock here falls to the minimum level, a material request for this quantity is raised (nightly, or with Check reorder levels)"
               />
             )}
           />

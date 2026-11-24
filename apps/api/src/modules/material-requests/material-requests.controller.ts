@@ -4,7 +4,7 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
-import { CreateMaterialRequestDto, ListMaterialRequestsDto, SubmitMaterialRequestDto, UpdateMaterialRequestDto } from './dto/material-request.dto';
+import { CreateMaterialRequestDto, ListMaterialRequestsDto, ReorderCheckDto, SubmitMaterialRequestDto, UpdateMaterialRequestDto } from './dto/material-request.dto';
 import { MaterialRequestsService } from './material-requests.service';
 
 const uuid = new ParseUUIDPipe();
@@ -30,6 +30,13 @@ export class MaterialRequestsController {
   @Get(':id')
   get(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
     return this.service.get(user, id);
+  }
+
+  /** B3.3b: raises requests now for products at or below their reorder level (the nightly check, on demand). */
+  @RequirePermission('shop:write')
+  @Post('reorder-check')
+  reorderCheck(@CurrentUser() user: RequestUser, @Query() query: ReorderCheckDto) {
+    return this.service.reorderCheck(user, query.shop_id);
   }
 
   @RequirePermission('shop:write')
