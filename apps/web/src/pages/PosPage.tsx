@@ -14,7 +14,8 @@ import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
 import { FreeOffers } from '@/components/pricing/SuggestedPrice';
 import { useSuggestedPrices } from '@/hooks/use-suggested-prices';
-import { freeOffers, suggestionRequest } from '@/lib/line-suggestions';
+import { freeOffers, lineRate, suggestionRequest } from '@/lib/line-suggestions';
+import { LineUnitSelect } from '@/components/goods-receipts/LineUnitSelect';
 import { computeOrderGstTotals, computeSalesLineGst, productGstRateToLinePercents } from '@/lib/sales-order-gst';
 import { paymentMethodLabel } from '@/components/payments/PaymentMethodField';
 import { STANDARD_POS_METHODS, usePosProfiles } from '@/hooks/use-pos-profiles';
@@ -24,7 +25,8 @@ import { ShiftPanel } from '@/components/pos/ShiftPanel';
 import { useOpenShifts } from '@/hooks/use-pos-shifts';
 
 /** `isFree`: units a pricing rule gives (B2.1c-2), sold at no charge. */
-type CartLine = { product: Product; quantity: number; discountAmount: number; isFree?: boolean };
+/** `uom`/`uomFactor` (B3.1c-3): the unit the line is sold in (a box of 12), when not the product's stock unit. */
+type CartLine = { product: Product; quantity: number; discountAmount: number; isFree?: boolean; uom?: string; uomFactor?: number };
 
 function money(value: number) {
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(value);
@@ -80,13 +82,19 @@ export function PosPage() {
   const needsShift = !!profile?.requiresShift && !shift;
 
   // B2.1c-2: with pricing on, each line sells at the price the lists and rules suggest (the server charges the same).
-  const drafts = useMemo(() => cart.map((line) => ({ productId: line.product.id, quantity: String(line.quantity), unitPrice: '', isFree: line.isFree })), [cart]);
+  const drafts = useMemo(() => cart.map((line) => ({ productId: line.product.id, quantity: String(line.quantity), unitPrice: '', isFree: line.isFree, uom: line.uom, uomFactor: line.uomFactor })), [cart]);
   const request = useMemo(() => suggestionRequest(drafts), [drafts]);
   const { active: pricingOn, suggestions } = useSuggestedPrices(
     { customerId: customerId === 'walk-in' ? undefined : customerId, shopId: user?.shopId ?? undefined, priceListId: profile?.priceListId ?? undefined },
     request,
   );
-  const priceOf = (line: CartLine, index: number) => (line.isFree ? 0 : (suggestions.get(String(index))?.rate ?? line.product.sellingPrice));
+  // In the line's unit: the lists' rate for it (a box), else the piece rate times the pieces in it.
+  const factorOf = (line: CartLine) => (line.uomFactor && line.uomFactor > 0 ? line.uomFactor : 1);
+  const priceOf = (line: CartLine, index: number) => {
+    if (line.isFree) return 0;
+    const s = suggestions.get(String(index));
+    return s ? lineRate(drafts[index], s) : Math.round(Number(line.product.sellingPrice) * factorOf(line) * 100) / 100;
+  };
   const offers = pricingOn ? freeOffers(drafts, suggestions) : [];
   // GST on top of the price, worked out as the server does (pos.service): the product's effective rate (its HSN
   // code's, else its own) and cess. CGST + SGST or IGST come to the same total, so the counter split is used.
@@ -100,7 +108,8 @@ export function PosPage() {
       sgstPercent: gst.sgstPercent,
       igstPercent: 0,
       cessRate: Number(line.product.effectiveCessRate ?? 0),
-      cessPerUnit: Number(line.product.effectiveCessPerUnit ?? 0),
+      // Cess per unit is per stock unit: a box of 12 pays it 12 times.
+      cessPerUnit: Number(line.product.effectiveCessPerUnit ?? 0) * factorOf(line),
       supplyType: 'INTRA_STATE',
     });
   });
@@ -140,7 +149,7 @@ export function PosPage() {
         shopId: user?.shopId ?? undefined,
         ...(profile ? { posProfileId: profile.id } : {}),
         customerId: customerId === 'walk-in' ? undefined : customerId,
-        lines: cart.map((line) => ({ productId: line.product.id, quantity: line.quantity, ...(line.isFree ? { isFree: true } : { discountAmount: line.discountAmount }) })),
+        lines: cart.map((line) => ({ productId: line.product.id, quantity: line.quantity, ...(factorOf(line) !== 1 && line.uom ? { uom: line.uom } : {}), ...(line.isFree ? { isFree: true } : { discountAmount: line.discountAmount }) })),
         payments: [{ method: paymentMethod, amount: total }],
         idempotencyKey: crypto.randomUUID(),
       });
@@ -153,7 +162,7 @@ export function PosPage() {
         invoiceNumber: invoice?.invoiceNumber ?? '',
         date: new Date().toLocaleString('en-IN'),
         customerName: customerId === 'walk-in' ? null : (customers.data.find((c) => c.id === customerId)?.customerName ?? null),
-        lines: cart.map((line, index) => ({ description: line.product.description, quantity: line.quantity, rate: priceOf(line, index), amount: lineTax[index].taxable, free: line.isFree })),
+        lines: cart.map((line, index) => ({ description: factorOf(line) !== 1 && line.uom ? `${line.product.description} (${line.uom})` : line.product.description, quantity: line.quantity, rate: priceOf(line, index), amount: lineTax[index].taxable, free: line.isFree })),
         beforeTax: totals.subtotalBeforeTax,
         tax: totals.totalTax,
         total,
@@ -174,7 +183,7 @@ export function PosPage() {
     <ShiftPanel shopId={shopId || undefined} profile={profile} shift={shift} canEdit={hasPermission(user, 'shop:write')} />
     <div className="grid gap-6 lg:grid-cols-[1fr_420px]">
       <Card><CardHeader><CardTitle>Products</CardTitle><Input aria-label="Search by product or barcode" placeholder="Search by product or barcode" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus /></CardHeader><CardContent><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{products.data?.items?.map((product) => <button key={product.id} type="button" className="rounded-lg border p-3 text-left transition hover:border-primary hover:bg-accent" onClick={() => add(product)}><p className="font-medium">{product.description}</p><p className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{product.productCode}</span> · GST {product.gstRate ?? 0}%</p><p className="mt-2 font-semibold tabular-nums">{money(product.sellingPrice)}</p></button>)}</div>{products.isLoading && <p className="py-8 text-center text-sm text-muted-foreground">Loading products…</p>}{!products.isLoading && !products.data?.items?.length && <p className="py-8 text-center text-sm text-muted-foreground">No products found.</p>}</CardContent></Card>
-      <Card><CardHeader><CardTitle>Cart</CardTitle></CardHeader><CardContent className="space-y-4">{cart.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">Your cart is empty.</p> : <div className="space-y-3">{cart.map((line, index) => <div key={`${line.product.id}${line.isFree ? ':free' : ''}`} className="flex items-center justify-between gap-3 border-b pb-3"><div className="min-w-0 flex-1"><p className="truncate font-medium">{line.product.description}</p><p className="text-xs text-muted-foreground">{line.isFree ? <span className="font-medium text-emerald-700 dark:text-emerald-400">Free</span> : <>{money(priceOf(line, index))} ×{suggestions.get(String(index))?.appliedRuleIds.length ? <span className="ml-1 text-emerald-700 dark:text-emerald-400">offer</span> : null}</>}</p></div><Input aria-label={`Quantity for ${line.product.description}${line.isFree ? ' (free)' : ''}`} className="w-20 shrink-0 text-right tabular-nums" type="number" min="1" inputMode="numeric" value={line.quantity} onChange={(event) => update(line, Number(event.target.value))} /><p className="w-24 shrink-0 whitespace-nowrap text-right font-medium tabular-nums">{money(lineTax[index].taxable)}</p></div>)}</div>}
+      <Card><CardHeader><CardTitle>Cart</CardTitle></CardHeader><CardContent className="space-y-4">{cart.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">Your cart is empty.</p> : <div className="space-y-3">{cart.map((line, index) => <div key={`${line.product.id}${line.isFree ? ':free' : ''}`} className="flex items-center justify-between gap-3 border-b pb-3"><div className="min-w-0 flex-1"><p className="truncate font-medium">{line.product.description}</p><p className="text-xs text-muted-foreground">{line.isFree ? <span className="font-medium text-emerald-700 dark:text-emerald-400">Free</span> : <>{money(priceOf(line, index))} ×{suggestions.get(String(index))?.appliedRuleIds.length ? <span className="ml-1 text-emerald-700 dark:text-emerald-400">offer</span> : null}</>}</p></div>{line.isFree ? null : <div className="w-20 shrink-0"><LineUnitSelect productId={line.product.id} uom={line.uom ?? line.product.uom ?? ''} quantity={line.quantity} rate={priceOf(line, index)} label={`Unit for ${line.product.description}`} defaultFor="sales" onChange={(uom, _rate, factor) => setCart((items) => items.map((item) => (item === line ? { ...item, uom, uomFactor: factor } : item)))} /></div>}<Input aria-label={`Quantity for ${line.product.description}${line.isFree ? ' (free)' : ''}`} className="w-20 shrink-0 text-right tabular-nums" type="number" min="1" inputMode="numeric" value={line.quantity} onChange={(event) => update(line, Number(event.target.value))} /><p className="w-24 shrink-0 whitespace-nowrap text-right font-medium tabular-nums">{money(lineTax[index].taxable)}</p></div>)}</div>}
         <FreeOffers offers={offers} products={cart.map((line) => line.product)} onAdd={(offer) => addFree(offer.productId, offer.quantity)} />
         <div className="space-y-1 border-t pt-4" data-testid="pos-totals"><div className="flex justify-between text-sm text-muted-foreground"><span>Before tax</span><span className="tabular-nums">{money(totals.subtotalBeforeTax)}</span></div><div className="flex justify-between text-sm text-muted-foreground"><span>GST{totals.totalCess ? ' and cess' : ''}</span><span className="tabular-nums">{money(totals.totalTax)}</span></div><div className="flex justify-between text-lg font-semibold"><span>Total</span><span className="tabular-nums">{money(total)}</span></div></div>
         <div className="space-y-2"><Label htmlFor="pos-customer">Customer</Label><Select value={customerId} onValueChange={setCustomerId}><SelectTrigger id="pos-customer"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="walk-in">Walk-in customer</SelectItem>{customers.data.map((customer) => <SelectItem key={customer.id} value={customer.id}>{customer.customerName}</SelectItem>)}</SelectContent></Select></div>

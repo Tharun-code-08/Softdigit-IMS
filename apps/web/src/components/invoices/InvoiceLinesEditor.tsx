@@ -75,7 +75,7 @@ export function InvoiceLinesEditor({
   const lineTotal = (line: InvoiceLineDraft) => (withoutTax ? estimateLine(line).taxable : estimateLine(line).total);
   const numeric = (v: string) => v.replace(/[^\d.]/g, '');
   // B3.1c-2: a suggestion per stock unit, in the line's unit.
-  const scaled = <S extends { rate: number }>(line: InvoiceLineDraft, s: S | undefined) => (s ? { ...s, rate: lineRate(line, s.rate) } : undefined);
+  const scaled = <S extends { rate: number }>(line: InvoiceLineDraft, s: S | undefined) => (s ? { ...s, rate: lineRate(line, s) } : undefined);
 
   return (
     <div className="space-y-2">

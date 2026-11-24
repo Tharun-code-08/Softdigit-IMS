@@ -13,7 +13,8 @@ import type { PricedLine } from './pricing-engine';
  *   free quantity), or no more than the document already gave free.
  */
 
-export type PricingLineIn = { productId?: string | null; quantity: number; uom?: string | null; unitPrice?: number | null; isFree?: boolean | null };
+/** B3.1c-3: `pricingUom`/`pricingFactor`: the unit a converted line was entered in, and stock units to one. */
+export type PricingLineIn = { productId?: string | null; quantity: number; uom?: string | null; unitPrice?: number | null; isFree?: boolean | null; pricingUom?: string | null; pricingFactor?: number | null };
 
 /** A line as stored on the document before this change. */
 export type StoredLinePricing = {
@@ -106,7 +107,8 @@ export function decideLinePricing(lines: PricingLineIn[], priced: ReadonlyMap<nu
       return;
     }
     const suggestion = engine.rate;
-    const unitPrice = sent ?? suggestion;
+    // A line entered in another unit with no rate sells at its unit's suggestion exactly (1,900 a box is 158.333… a piece).
+    const unitPrice = sent ?? (engine.entryRate !== undefined && line.pricingFactor ? engine.entryRate / line.pricingFactor : suggestion);
     const manual = !same(unitPrice, suggestion);
     if (manual && !canOverride) {
       throw new ForbiddenException({

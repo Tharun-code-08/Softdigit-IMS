@@ -14,7 +14,7 @@ export type PricingContext = { customerId?: string; shopId?: string; date?: stri
  * The suggested rate for each line (by key) from `/pricing/resolve`, asked again a moment after the
  * lines, customer, shop or date change. Empty while the pricing module is off.
  */
-export function useSuggestedPrices(ctx: PricingContext | undefined, lines: { key: string; productId: string; quantity: number }[]) {
+export function useSuggestedPrices(ctx: PricingContext | undefined, lines: { key: string; productId: string; quantity: number; entryUom?: string; factor?: number }[]) {
   const usable = useModuleUsable()('pricing');
   const user = useAuthStore((s) => s.user);
   const enabled = Boolean(ctx) && usable && lines.length > 0;
@@ -55,7 +55,7 @@ export const NO_SUGGESTIONS: SuggestedPrices = { active: false, suggestions: new
  * `useSuggestedPrices` as a component, for editors that are also used where nothing is priced
  * (credit notes): mounted only with a pricing context, so those never touch the query client.
  */
-export function SuggestedPricesFeed({ ctx, lines, onChange }: { ctx: PricingContext; lines: { key: string; productId: string; quantity: number }[]; onChange: (value: SuggestedPrices) => void }) {
+export function SuggestedPricesFeed({ ctx, lines, onChange }: { ctx: PricingContext; lines: { key: string; productId: string; quantity: number; entryUom?: string; factor?: number }[]; onChange: (value: SuggestedPrices) => void }) {
   const value = useSuggestedPrices(ctx, lines);
   useEffect(() => onChange(value), [value, onChange]);
   return null;

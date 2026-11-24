@@ -1,5 +1,7 @@
 import { PosProfilesService } from './pos-profiles.service';
 import { PosShiftsService } from './pos-shifts.service';
+import { enteredRate, toStockLines } from '../units/unit-conversion';
+import { requireCompanyId } from '../../common/utils/shop-scope';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { pricingColumns, NO_PRICING } from '../pricing/line-pricing';
 import { LinePricingService } from '../pricing/line-pricing.service';
@@ -59,12 +61,14 @@ export class PosService {
     }
     const customerId = dto.customerId ?? profile?.defaultCustomerId ?? undefined;
 
+    // B3.1c-3: a line sold in another unit of its product (a box) works in the stock unit (12 pieces).
+    const units = await toStockLines(this.prisma, requireCompanyId(user), dto.lines.map((line) => ({ productId: line.productId, quantity: line.quantity, uom: line.uom, isFree: line.isFree })));
     // B2.1c: with the pricing module on, a sale charges the suggested price (POS never takes a price from the till).
     const pricing = await this.linePricing.priceDocumentLines(
       user,
       // No date: today in the company's time zone, the sale's own date.
       { shopId, customerId: customerId ?? null, date: null, priceListId: profile?.priceListId ?? null },
-      dto.lines.map((line) => ({ productId: line.productId, quantity: line.quantity, isFree: line.isFree })),
+      units.items,
     );
 
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
@@ -113,7 +117,7 @@ export class PosService {
         const gst = forLine(at, () => productGstRateToLinePercents(Number(tax.gstRate), supplyType));
         const computed = forLine(at, () =>
           computeSalesOrderLineTotals({
-            quantity: input.quantity,
+            quantity: units.items[index].quantity,
             unitPrice: priced ?? Number(product.sellingPrice),
             discountAmount: input.discountAmount ?? 0,
             cgstRate: gst.cgstPercent,
@@ -123,7 +127,7 @@ export class PosService {
             cessPerUnit: Number(tax.cessPerUnit),
           }, supplyType),
         );
-        return { product, input, computed, columns };
+        return { product, input, computed, columns, entry: units.entries[index] };
       });
       const total = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.lineValue), new Prisma.Decimal(0)));
       const totalDiscount = roundMoney(lines.reduce((sum, line) => sum.add(line.computed.discountAmount), new Prisma.Decimal(0)));
@@ -170,7 +174,7 @@ export class PosService {
       // discounted), and each must leave stock and be costed separately.
       const items = [] as Prisma.SalesOrderItemGetPayload<object>[];
       for (const line of lines) {
-        items.push(await tx.salesOrderItem.create({ data: { soHeaderId: header.id, productId: line.product.id, quantity: line.computed.quantity, shippedQty: line.computed.quantity, uom: line.product.uom, unitPrice: line.computed.unitPrice, discountAmount: line.computed.discountAmount, cgstRate: line.computed.cgstRate, sgstRate: line.computed.sgstRate, igstRate: line.computed.igstRate, taxRate: line.computed.taxRate, taxAmount: line.computed.taxAmount, cessRate: line.computed.cessRate, cessPerUnit: line.computed.cessPerUnit, cessAmount: line.computed.cessAmount, lineValue: line.computed.lineValue, ...pricingColumns(line.columns), createdById: user.id } }));
+        items.push(await tx.salesOrderItem.create({ data: { ...(line.entry ? { entryUom: line.entry.entryUom, entryFactor: line.entry.entryFactor, entryQuantity: line.entry.entryQuantity, entryRate: line.entry.entryRate ?? enteredRate(line.computed.taxable, line.computed.discountAmount, line.entry.entryQuantity) } : {}), soHeaderId: header.id, productId: line.product.id, quantity: line.computed.quantity, shippedQty: line.computed.quantity, uom: line.product.uom, unitPrice: line.computed.unitPrice, discountAmount: line.computed.discountAmount, cgstRate: line.computed.cgstRate, sgstRate: line.computed.sgstRate, igstRate: line.computed.igstRate, taxRate: line.computed.taxRate, taxAmount: line.computed.taxAmount, cessRate: line.computed.cessRate, cessPerUnit: line.computed.cessPerUnit, cessAmount: line.computed.cessAmount, lineValue: line.computed.lineValue, ...pricingColumns(line.columns), createdById: user.id } }));
       }
       const order = { ...header, items };
 

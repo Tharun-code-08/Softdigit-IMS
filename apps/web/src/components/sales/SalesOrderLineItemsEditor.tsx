@@ -309,7 +309,7 @@ export function SalesOrderLineItemsEditor({
               });
               const product = products.find((p) => p.id === line.productId);
               const suggestion = suggestions.get(String(index));
-              const shown = suggestion ? { ...suggestion, rate: lineRate(line, suggestion.rate) } : undefined;
+              const shown = suggestion ? { ...suggestion, rate: lineRate(line, suggestion) } : undefined;
 
               return (
                 <TableRow key={index}>

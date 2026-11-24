@@ -19,6 +19,8 @@ vi.mock('@/hooks/use-customers', () => ({ useCustomers: () => ({ data: [] }) }))
 vi.mock('@/hooks/use-suggested-prices', () => ({ useSuggestedPrices: () => ({ active: false, suggestions: new Map(), canOverride: true }) }));
 vi.mock('@/hooks/use-pos-profiles', () => ({ STANDARD_POS_METHODS: ['CASH', 'UPI', 'CARD', 'BANK_TRANSFER', 'OTHER'], usePosProfiles: () => ({ data: profileState.profiles }) }));
 vi.mock('@/lib/permissions', () => ({ hasPermission: () => true }));
+const unitState: { units: unknown } = { units: undefined };
+vi.mock('@/hooks/use-units', () => ({ useProductUnits: (id: string | null) => ({ data: id ? unitState.units : undefined }) }));
 const shiftState: { shifts: unknown[] } = { shifts: [] };
 vi.mock('@/hooks/use-pos-shifts', () => ({
   useOpenShifts: () => ({ data: shiftState.shifts, refetch: vi.fn() }),
@@ -58,6 +60,20 @@ describe('PosPage totals', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(post.mock.calls[0][1]).toMatchObject({ payments: [{ method: 'CASH', amount: 236 }], lines: [{ productId: 'p-shirt', quantity: 2 }] });
+  });
+
+  it('sells a line in another unit of its product: a box of 12 shirts at 12 times the price (B3.1c-3)', async () => {
+    unitState.units = { productId: 'p-shirt', stockUnit: 'PCS', units: [{ uomId: 'box', factor: '12', isPurchaseDefault: false, isSalesDefault: false, uom: { id: 'box', code: 'BOX', name: 'Boxes', wholeNumber: true, isActive: true } }] };
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /Cotton shirt/ }));
+    fireEvent.change(screen.getByLabelText('Unit for Cotton shirt'), { target: { value: 'BOX' } });
+    // 100 × 12 = 1,200 before tax, 18% GST on top.
+    expect(within(totals()).getByText('Before tax').nextSibling).toHaveTextContent('1,200');
+    expect(within(totals()).getByText('Total').nextSibling).toHaveTextContent('1,416');
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0][1]).toMatchObject({ payments: [{ method: 'CASH', amount: 1416 }], lines: [{ productId: 'p-shirt', quantity: 1, uom: 'BOX' }] });
+    unitState.units = undefined;
   });
 
   it("includes the cess of a product's HSN rate, and charges no GST on an exempt product", () => {

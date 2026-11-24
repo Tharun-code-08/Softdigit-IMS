@@ -27,6 +27,11 @@ export class PosSaleLineDto {
   @Min(0)
   discountAmount?: number;
 
+  @ApiPropertyOptional({ description: "B3.1c-3: the unit the quantity is in (one of the product's units); empty is its stock unit" })
+  @IsOptional()
+  @IsString()
+  uom?: string;
+
   @ApiPropertyOptional({ description: 'B2.1c: a free line a pricing rule gives (no charge); needs the pricing module' })
   @IsOptional()
   @IsBoolean()
