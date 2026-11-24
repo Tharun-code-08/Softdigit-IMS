@@ -82,8 +82,13 @@ export class BarcodesService {
 
     const barcode = await this.prisma.productBarcode.findUnique({
       where: { companyId_barcode: { companyId, barcode: code } },
-      include: { product: { select: LOOKUP_PRODUCT_SELECT } },
+      include: { product: { select: LOOKUP_PRODUCT_SELECT }, uom: { select: { code: true } } },
     });
+    // B3.1d: a barcode on one of the product's units (a box): one of that unit, with the stock units in it.
+    const unitRow = barcode?.uomId
+      ? await this.prisma.productUom.findUnique({ where: { productId_uomId: { productId: barcode.productId, uomId: barcode.uomId } }, select: { factor: true } })
+      : null;
+    const unit = barcode?.uom && unitRow ? { code: barcode.uom.code, factor: Number(unitRow.factor) } : null;
 
     const product =
       barcode?.product ??
@@ -115,6 +120,7 @@ export class BarcodesService {
       barcode: code,
       duplicate,
       matchedType: barcode?.barcodeType ?? null,
+      unit,
       product,
     };
   }
@@ -124,6 +130,7 @@ export class BarcodesService {
     return this.prisma.productBarcode.findMany({
       where: { productId },
       include: {
+        uom: { select: { id: true, code: true } },
         supplier: {
           select: {
             id: true,
@@ -203,10 +210,13 @@ export class BarcodesService {
     if (!value) {
       throw new BadRequestException('Barcode value is empty or invalid');
     }
+    if (dto.uomId) await this.requireUnit(productId, dto.uomId);
 
     try {
       return await this.prisma.$transaction(async (tx) => {
-        if (dto.isPrimary) {
+        // A unit's barcode is never the product's primary one (that is a stock unit's).
+        const primary = !dto.uomId && (dto.isPrimary ?? false);
+        if (primary) {
           await tx.productBarcode.updateMany({ where: { productId }, data: { isPrimary: false } });
         }
         const created = await tx.productBarcode.create({
@@ -215,8 +225,9 @@ export class BarcodesService {
             companyId,
             barcode: value,
             barcodeType: dto.barcodeType ?? BarcodeType.CODE128,
-            isPrimary: dto.isPrimary ?? false,
+            isPrimary: primary,
             supplierId: dto.supplierId ?? null,
+            uomId: dto.uomId ?? null,
           },
         });
 
@@ -358,25 +369,42 @@ export class BarcodesService {
    * Register the product's own productCode as its INTERNAL barcode so every
    * product is scannable even without a supplier barcode. Idempotent.
    */
-  async generateInternal(user: RequestUser, productId: string) {
+  async generateInternal(user: RequestUser, productId: string, uomId?: string) {
     const companyId = requireCompanyId(user);
     const product = await this.requireProduct(user, productId);
+    // B3.1d: a unit's internal barcode is the product code and the unit (SKU-1-BOX).
+    const unitCode = uomId ? await this.requireUnit(productId, uomId) : null;
 
     const existing = await this.prisma.productBarcode.findFirst({
-      where: { productId, barcodeType: BarcodeType.INTERNAL },
+      where: { productId, barcodeType: BarcodeType.INTERNAL, uomId: uomId ?? null },
     });
     if (existing) return existing;
 
-    const hasPrimary = await this.prisma.productBarcode.count({ where: { productId, isPrimary: true } });
-    return this.prisma.productBarcode.create({
-      data: {
-        productId,
-        companyId,
-        barcode: product.productCode,
-        barcodeType: BarcodeType.INTERNAL,
-        isPrimary: hasPrimary === 0,
-      },
-    });
+    const hasPrimary = unitCode ? 1 : await this.prisma.productBarcode.count({ where: { productId, isPrimary: true } });
+    const value = unitCode ? normalizeBarcode(`${product.productCode}-${unitCode}`) : product.productCode;
+    if (!value) throw new BadRequestException('Could not make a barcode for this unit');
+    try {
+      return await this.prisma.productBarcode.create({
+        data: {
+          productId,
+          companyId,
+          barcode: value,
+          barcodeType: BarcodeType.INTERNAL,
+          isPrimary: hasPrimary === 0,
+          uomId: uomId ?? null,
+        },
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new ConflictException(`The barcode ${value} is already in use`);
+      throw err;
+    }
+  }
+
+  /** B3.1d: the code of one of the product's units (B3.1a), or a refusal. */
+  private async requireUnit(productId: string, uomId: string) {
+    const unit = await this.prisma.productUom.findUnique({ where: { productId_uomId: { productId, uomId } }, select: { uom: { select: { code: true } } } });
+    if (!unit) throw new BadRequestException("The barcode's unit must be one of the product's units");
+    return unit.uom.code;
   }
 
   async remove(user: RequestUser, barcodeId: string) {

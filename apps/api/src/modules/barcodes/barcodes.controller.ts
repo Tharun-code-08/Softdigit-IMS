@@ -5,7 +5,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { BarcodesService } from './barcodes.service';
-import { CreateBarcodeDto } from './dto/create-barcode.dto';
+import { CreateBarcodeDto, GenerateBarcodeDto } from './dto/create-barcode.dto';
 import { LookupBarcodeDto } from './dto/lookup-barcode.dto';
 import { ListBarcodesDto } from './dto/list-barcodes.dto';
 import { UpdateBarcodeDto } from './dto/update-barcode.dto';
@@ -67,8 +67,8 @@ export class BarcodesController {
   @RequirePermission('product:write')
   @Post('products/:productId/generate')
   @ApiOperation({ summary: 'Register the product code as an internal barcode (idempotent)' })
-  generate(@CurrentUser() user: RequestUser, @Param('productId', new ParseUUIDPipe()) productId: string) {
-    return this.barcodes.generateInternal(user, productId);
+  generate(@CurrentUser() user: RequestUser, @Param('productId', new ParseUUIDPipe()) productId: string, @Body() dto: GenerateBarcodeDto = {}) {
+    return this.barcodes.generateInternal(user, productId, dto?.uomId);
   }
 
   @RequirePermission('product:write')

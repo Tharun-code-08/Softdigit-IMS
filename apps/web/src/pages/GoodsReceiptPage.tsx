@@ -555,9 +555,11 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
    * already on a row, fill the first blank row, or append a new one. Returns
    * focus to the scan box implicitly since the input clears itself.
    */
-  const addScannedProduct = (scanned: { id: string; uom?: string; purchasePrice?: number | string }) => {
+  const addScannedProduct = (scanned: { id: string; uom?: string; purchasePrice?: number | string }, unit?: { code: string; factor: number } | null) => {
     const current = form.getValues('items') ?? [];
-    const existingIndex = current.findIndex((item) => item.productId === scanned.id);
+    // B3.1d: a box's barcode adds a box (to a line in boxes), a piece's adds a piece.
+    const sameUnit = (uom: string | undefined) => (unit ? (uom ?? '').trim().toUpperCase() === unit.code : true);
+    const existingIndex = current.findIndex((item) => item.productId === scanned.id && sameUnit(item.uom));
     if (existingIndex >= 0) {
       form.setValue(
         `items.${existingIndex}.quantity`,
@@ -567,8 +569,8 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
       return;
     }
     const catalog = productMap.get(scanned.id);
-    const uom = catalog?.uom ?? scanned.uom ?? '';
-    const purchaseRate = Number(catalog?.purchasePrice ?? scanned.purchasePrice ?? 0) || 0;
+    const uom = unit?.code ?? catalog?.uom ?? scanned.uom ?? '';
+    const purchaseRate = Math.round((Number(catalog?.purchasePrice ?? scanned.purchasePrice ?? 0) || 0) * (unit?.factor ?? 1) * 100) / 100;
     const blankIndex = current.findIndex((item) => !item.productId);
     if (blankIndex >= 0) {
       form.setValue(`items.${blankIndex}.productId`, scanned.id, { shouldDirty: true });
@@ -591,7 +593,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
       if (result.duplicate) return; // server flagged a double-fired scan
       if (result.found) {
         playScanSuccess();
-        addScannedProduct(result.product as BarcodeProduct);
+        addScannedProduct(result.product as BarcodeProduct, result.unit);
         toast.success(`${result.product.productCode} — ${result.product.description}`);
       } else {
         playScanError();
