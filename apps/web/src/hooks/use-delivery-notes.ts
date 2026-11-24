@@ -30,6 +30,15 @@ export type DeliveryNote = {
   _count?: { items: number };
   /** B3.5c: its invoices. */
   invoices?: { id: string; invoiceNumber: string; status: string }[];
+  /** B3.5d: its e-way bills. */
+  ewayBills?: { id: string; ewayBillNumber: string; status: string }[];
+};
+
+/** B3.5d: a pick list: the notes' lines grouped by storage location. */
+export type PickList = {
+  shop: { id: string; shopName: string };
+  notes: { id: string; dnNumber: string; status: DeliveryNoteStatus; customerName: string }[];
+  locations: { location: { id: string; code: string; name: string } | null; lines: { productId: string; productCode: string; description: string; uom: string; quantity: string | number; notes: string[] }[] }[];
 };
 
 export const DELIVERY_NOTE_STATUS_LABEL: Record<DeliveryNoteStatus, string> = { DRAFT: 'Draft', POSTED: 'Delivered', CANCELLED: 'Cancelled' };
@@ -72,3 +81,49 @@ export const useUpdateDeliveryNote = () =>
   useNoteMutation(({ id, items, notes }: { id: string; items: { salesOrderItemId: string; quantity: number }[]; notes?: string }) => api.patch(`/delivery-notes/${id}`, { items, notes }));
 export const usePostDeliveryNote = () => useNoteMutation((id: string) => api.post(`/delivery-notes/${id}/post`));
 export const useCancelDeliveryNote = () => useNoteMutation((id: string) => api.post(`/delivery-notes/${id}/cancel`));
+
+export function usePickList(ids: string[]) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: ['delivery-notes', tenant, 'pick-list', ids],
+    queryFn: async () => apiData<PickList>(await api.get('/delivery-notes/pick-list', { params: { ids: ids.join(',') } })),
+    enabled: ids.length > 0,
+  });
+}
+
+/** B3.5d: a draft e-way bill (delivery challan) for a note. */
+export function useMakeDeliveryEwayBill() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (deliveryNoteId: string) => apiData<{ id: string; ewayBillNumber: string }>(await api.post('/eway-bills/from-delivery-note', { deliveryNoteId })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['delivery-notes'] });
+      void qc.invalidateQueries({ queryKey: ['eway-bills'] });
+    },
+  });
+}
+
+/** B3.5d: the company's reservation expiry, in days (0: never). */
+export function useReservationExpiry(enabled = true) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: ['company-settings', tenant, 'RESERVATION_EXPIRY_DAYS'],
+    queryFn: async () => {
+      try {
+        const row = apiData<{ value: string }>(await api.get('/company-settings/RESERVATION_EXPIRY_DAYS'));
+        return Number(row?.value) || 0;
+      } catch {
+        return 0;
+      }
+    },
+    enabled,
+  });
+}
+
+export function useSetReservationExpiry() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (days: number) => api.put('/company-settings/RESERVATION_EXPIRY_DAYS', { value: String(days) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['company-settings'] }),
+  });
+}

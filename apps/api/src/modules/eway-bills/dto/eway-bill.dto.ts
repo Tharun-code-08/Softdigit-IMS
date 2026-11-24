@@ -219,6 +219,25 @@ export class GenerateFromInvoiceDto {
   @Matches(/^\d{2}$/, { message: 'The port state is a 2-digit GST state code' }) @IsOptional() portStateCode?: string;
 }
 
+// ─── From Delivery Note (B3.5d) ──────────────────────────────────────────────
+
+export class GenerateFromDeliveryNoteDto {
+  @ApiProperty({ description: 'Delivery note whose goods the e-way bill moves (a delivery challan)' })
+  @IsUUID() deliveryNoteId: string;
+
+  @ApiPropertyOptional({ enum: EwayTransportMode, default: 'ROAD' })
+  @IsEnum(EwayTransportMode) @IsOptional() transportMode?: EwayTransportMode;
+
+  @ApiPropertyOptional() @IsString() @IsOptional() transporterGstin?: string;
+  @ApiPropertyOptional() @IsString() @IsOptional() transporterName?: string;
+  @ApiPropertyOptional() @IsString() @IsOptional() transDocNumber?: string;
+  @ApiPropertyOptional() @IsDateString() @IsOptional() transDocDate?: string;
+  @ApiPropertyOptional() @IsString() @IsOptional() vehicleNumber?: string;
+  @ApiPropertyOptional({ enum: EwayVehicleType, default: 'REGULAR' })
+  @IsEnum(EwayVehicleType) @IsOptional() vehicleType?: EwayVehicleType;
+  @ApiPropertyOptional() @IsInt() @Min(0) @IsOptional() distanceKm?: number;
+}
+
 // ─── Record portal number ────────────────────────────────────────────────────
 
 export class RecordEwayBillNumberDto {

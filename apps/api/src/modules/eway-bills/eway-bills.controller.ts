@@ -12,6 +12,7 @@ import {
   CreateEwayBillDto,
   UpdateEwayBillDto,
   GenerateFromInvoiceDto,
+  GenerateFromDeliveryNoteDto,
   CancelEwayBillDto,
   RecordEwayBillNumberDto,
   EwayBillFilterDto,
@@ -86,6 +87,16 @@ export class EwayBillsController {
   @ApiOperation({ summary: 'Create a draft e-way bill' })
   create(@Body() dto: CreateEwayBillDto, @CurrentUser() user: RequestUser) {
     return this.service.create(user, dto);
+  }
+
+  @Post('from-delivery-note')
+  @RequireAnyPermission('shop:write', 'eway_bill:write')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'B3.5d: create a draft e-way bill (delivery challan) from a delivery note' })
+  async createFromDeliveryNote(@Body() dto: GenerateFromDeliveryNoteDto, @CurrentUser() user: RequestUser) {
+    // Delivery notes belong to the dispatch module.
+    if (user.companyId) await this.modules.assertEnabled(user.companyId, user.shopId ?? null, 'dispatch');
+    return this.service.createFromDeliveryNote(user, dto);
   }
 
   @Post('from-invoice')

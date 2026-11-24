@@ -2,9 +2,10 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { toBase } from '../accounting/fx/exchange-rates';
 import { documentRate } from '../accounting/posting/document-fx';
 import { partyGstStateCode, shopGstStateCode } from '../../common/utils/place-of-supply';
+import { linesFromDeliveryNote } from '../invoices/invoice-lines';
 import { isExport } from '../../common/utils/gst-invoice-type';
 import { isGstStateCode } from '../../common/utils/gst-states';
-import { EwayBillStatus, EwayDocumentType, EwaySubType, EwayTransactionType, EwayVehicleType, GstInvoiceType, Prisma } from '@prisma/client';
+import { DeliveryNoteStatus, EwayBillStatus, EwayDocumentType, EwaySubType, EwayTransactionType, EwayVehicleType, GstInvoiceType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, isShopScopedRole, shopIdsForUser } from '../../common/utils/shop-scope';
@@ -12,6 +13,7 @@ import {
   CreateEwayBillDto,
   UpdateEwayBillDto,
   GenerateFromInvoiceDto,
+  GenerateFromDeliveryNoteDto,
   EwayBillFilterDto,
   RecordEwayBillNumberDto,
   EwayBillItemDto,
@@ -272,6 +274,88 @@ export class EwayBillsService {
               // Where the goods go: the invoice's place of supply, else the customer's GST state.
               toStateCode: invoice.placeOfSupply ?? partyGstStateCode(invoice.customer),
             }),
+        transporterGstin: dto.transporterGstin ?? null,
+        transporterName: dto.transporterName ?? null,
+        transportMode: dto.transportMode ?? 'ROAD',
+        transDocNumber: dto.transDocNumber ?? null,
+        transDocDate: dto.transDocDate ? new Date(dto.transDocDate) : null,
+        vehicleNumber: dto.vehicleNumber ?? null,
+        vehicleType: dto.vehicleType ?? EwayVehicleType.REGULAR,
+        distanceKm: dto.distanceKm ?? null,
+        taxableValue: summary.taxableValue,
+        cgstValue: summary.cgst,
+        sgstValue: summary.sgst,
+        igstValue: summary.igst,
+        cessValue: summary.cess,
+        totalValue: summary.total,
+        createdById: user.id,
+        items: { create: lineItems.map(this.mapItem) },
+      },
+      include: { items: true },
+    });
+  }
+
+  /**
+   * B3.5d: a draft e-way bill for a delivery note's goods, as a delivery challan: its lines at the order's prices and
+   * tax (in rupees), from the shop to the customer. One live e-way bill per note.
+   */
+  async createFromDeliveryNote(user: RequestUser, dto: GenerateFromDeliveryNoteDto) {
+    const note = await this.prisma.deliveryNote.findUnique({
+      where: { id: dto.deliveryNoteId },
+      include: {
+        customer: true,
+        shop: { include: { gstRegistration: { select: { gstin: true, stateCode: true, legalName: true, address: true, location: true, pincode: true } } } },
+        salesOrder: { select: { placeOfSupply: true, currency: true, fxRateUsed: true } },
+        ewayBills: { select: { id: true, status: true } },
+      },
+    });
+    if (!note) throw new NotFoundException('Delivery note not found');
+    assertShopScope(user, note.shopId);
+    if (note.status === DeliveryNoteStatus.CANCELLED) throw new BadRequestException(`${note.dnNumber} is cancelled`);
+    if (note.ewayBills.some((b) => b.status !== EwayBillStatus.CANCELLED)) throw new BadRequestException(`${note.dnNumber} already has an e-way bill`);
+
+    const rows = await this.prisma.$transaction((tx) => linesFromDeliveryNote(tx, note.id));
+    // In rupees: an order in another currency at its rate.
+    const rate = note.salesOrder.fxRateUsed && !new Prisma.Decimal(note.salesOrder.fxRateUsed).eq(1) ? new Prisma.Decimal(note.salesOrder.fxRateUsed) : null;
+    const inr = (v: Prisma.Decimal) => (rate ? toBase(v, rate).toNumber() : Number(v));
+    const lineItems: EwayBillItemDto[] = rows.map((row) => ({
+      productId: row.productId ?? undefined,
+      productName: row.description.slice(0, 200),
+      hsnCode: row.hsnCode ?? '',
+      quantity: Number(row.quantity),
+      unit: row.uom,
+      taxableAmount: inr(row.taxableValue),
+      gstRate: Number(row.gstRate),
+      cgst: inr(row.cgstAmount),
+      sgst: inr(row.sgstAmount),
+      igst: inr(row.igstAmount),
+      cess: inr(row.cessAmount),
+      total: inr(row.lineValue),
+    }));
+    const summary = this.summariseItems(lineItems);
+
+    return this.prisma.ewayBill.create({
+      data: {
+        ewayBillNumber: this.draftNumber(),
+        shopId: note.shopId,
+        salesOrderId: note.salesOrderId,
+        deliveryNoteId: note.id,
+        customerId: note.customerId,
+        status: EwayBillStatus.DRAFT,
+        supplyType: 'OUTWARD',
+        subType: EwaySubType.SUPPLY,
+        transactionType: EwayTransactionType.REGULAR,
+        documentType: EwayDocumentType.DELIVERY_CHALLAN,
+        documentNumber: note.dnNumber,
+        documentDate: note.dnDate,
+        ...dispatchFromShop(note.shop),
+        toGstin: note.customer.taxId ?? null,
+        toName: note.customer.customerName,
+        toAddress1: note.customer.street ?? null,
+        toPlace: note.customer.city ?? null,
+        toPincode: note.customer.postalCode ?? null,
+        // Where the goods go: the order's place of supply, else the customer's GST state.
+        toStateCode: note.salesOrder.placeOfSupply ?? partyGstStateCode(note.customer),
         transporterGstin: dto.transporterGstin ?? null,
         transporterName: dto.transporterName ?? null,
         transportMode: dto.transportMode ?? 'ROAD',

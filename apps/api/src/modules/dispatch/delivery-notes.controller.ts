@@ -4,7 +4,7 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
-import { CreateDeliveryNoteDto, ListDeliveryNotesDto, UpdateDeliveryNoteDto } from './dto/delivery-note.dto';
+import { CreateDeliveryNoteDto, ListDeliveryNotesDto, PickListDto, UpdateDeliveryNoteDto } from './dto/delivery-note.dto';
 import { DeliveryNotesService } from './delivery-notes.service';
 
 const uuid = new ParseUUIDPipe();
@@ -21,6 +21,13 @@ export class DeliveryNotesController {
   @Get()
   list(@CurrentUser() user: RequestUser, @Query() query: ListDeliveryNotesDto) {
     return this.service.list(user, query);
+  }
+
+  /** B3.5d: a pick list for one or more notes of a shop (`?ids=a,b`), grouped by storage location. */
+  @RequirePermission('shop:read')
+  @Get('pick-list')
+  pickList(@CurrentUser() user: RequestUser, @Query() query: PickListDto) {
+    return this.service.pickList(user, query.ids);
   }
 
   @RequirePermission('shop:read')

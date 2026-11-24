@@ -12,7 +12,10 @@ import {
   useCancelDeliveryNote,
   useDeliveryNote,
   useDeliveryNotes,
+  useMakeDeliveryEwayBill,
   usePostDeliveryNote,
+  useReservationExpiry,
+  useSetReservationExpiry,
   useUpdateDeliveryNote,
   type DeliveryNote,
   type DeliveryNoteStatus,
@@ -41,7 +44,11 @@ function NoteDetail({ id, canEdit, onClose }: { id: string; canEdit: boolean; on
   // B3.5c: a delivered note is invoiced (once).
   const createInvoice = useCreateInvoice();
   const navigate = useNavigate();
-  const invoicesOn = useModuleUsable()('invoices');
+  const usable = useModuleUsable();
+  const invoicesOn = usable('invoices');
+  // B3.5d: a delivery challan e-way bill, and a pick list.
+  const ewayOn = usable('eway-bills');
+  const makeEway = useMakeDeliveryEwayBill();
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   useEffect(() => {
     if (note) setQuantities(Object.fromEntries((note.items ?? []).map((l) => [l.salesOrderItemId, String(Number(l.quantity))])));
@@ -131,6 +138,40 @@ function NoteDetail({ id, canEdit, onClose }: { id: string; canEdit: boolean; on
             ))}
           </p>
         ) : null}
+        {(note.ewayBills ?? []).length ? (
+          <p data-testid="delivery-note-eway">
+            E-way bill:{' '}
+            {(note.ewayBills ?? []).map((b) => `${b.ewayBillNumber}${b.status === 'CANCELLED' ? ' (cancelled)' : ''}`).join(', ')}{' '}
+            <Link className="text-primary underline" to="/eway-bills">
+              E-way bills
+            </Link>
+          </p>
+        ) : null}
+        {note.status !== 'CANCELLED' ? (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link to={`/delivery-notes/pick-list?ids=${note.id}`}>Pick list</Link>
+            </Button>
+            {canEdit && ewayOn && !(note.ewayBills ?? []).some((b) => b.status !== 'CANCELLED') ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={makeEway.isPending}
+                onClick={() =>
+                  makeEway.mutate(note.id, {
+                    onSuccess: () => {
+                      toast.success(`E-way bill draft made for ${note.dnNumber}`);
+                      navigate('/eway-bills');
+                    },
+                    onError: (e) => toast.error(getApiErrorMessage(e, 'Could not make the e-way bill')),
+                  })
+                }
+              >
+                Make e-way bill
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         {canEdit && invoicesOn && note.status === 'POSTED' && !(note.invoices ?? []).some((inv) => inv.status !== 'VOID') ? (
           <div className="border-t pt-3">
             <Button
@@ -180,6 +221,13 @@ export function DeliveryNotesPage() {
   const record = params.get('record');
   const [status, setStatus] = useState('');
   const list = useDeliveryNotes({ status });
+  const navigate = useNavigate();
+  // B3.5d: notes picked together, and how long reservations last.
+  const [picked, setPicked] = useState<string[]>([]);
+  const canSet = hasPermission(user, 'company:write');
+  const expiry = useReservationExpiry(canSet);
+  const setExpiry = useSetReservationExpiry();
+  const [days, setDays] = useState('');
   const open = (id: string | null) => {
     const next = new URLSearchParams(params);
     if (id) next.set('record', id);
@@ -196,7 +244,7 @@ export function DeliveryNotesPage() {
         ) : (
           <Card>
             <CardContent className="space-y-3 pt-6">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Label htmlFor="dn-status">Status</Label>
                 <select id="dn-status" className={`${fieldClass} w-48`} value={status} onChange={(e) => setStatus(e.target.value)}>
                   <option value="">All</option>
@@ -206,11 +254,17 @@ export function DeliveryNotesPage() {
                     </option>
                   ))}
                 </select>
+                <Button variant="outline" size="sm" className="ml-auto" disabled={!picked.length} onClick={() => navigate(`/delivery-notes/pick-list?ids=${picked.join(',')}`)}>
+                  Pick list{picked.length ? ` (${picked.length})` : ''}
+                </Button>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm" data-testid="delivery-note-list">
                   <thead className="text-left text-xs text-muted-foreground">
                     <tr>
+                      <th className="w-8 py-2 font-medium">
+                        <span className="sr-only">Pick</span>
+                      </th>
                       <th className="py-2 font-medium">Note</th>
                       <th className="py-2 font-medium">Order</th>
                       <th className="py-2 font-medium">Customer</th>
@@ -221,6 +275,17 @@ export function DeliveryNotesPage() {
                   <tbody>
                     {(list.data ?? []).map((n: DeliveryNote) => (
                       <tr key={n.id} className="border-t">
+                        <td className="py-2">
+                          {n.status !== 'CANCELLED' ? (
+                            <input
+                              type="checkbox"
+                              aria-label={`Pick ${n.dnNumber}`}
+                              className="h-4 w-4 accent-primary"
+                              checked={picked.includes(n.id)}
+                              onChange={() => setPicked((p) => (p.includes(n.id) ? p.filter((x) => x !== n.id) : [...p, n.id]))}
+                            />
+                          ) : null}
+                        </td>
                         <td className="py-2">
                           <button type="button" className="font-mono text-primary underline" onClick={() => open(n.id)}>
                             {n.dnNumber}
@@ -238,6 +303,31 @@ export function DeliveryNotesPage() {
                 </table>
                 {!list.isLoading && !list.data?.length ? <p className="py-8 text-center text-sm text-muted-foreground">No delivery notes{status ? ' with this status' : ''}. Make one from a confirmed sales order.</p> : null}
               </div>
+              {canSet ? (
+                <div className="flex flex-wrap items-end gap-2 border-t pt-3" data-testid="reservation-expiry">
+                  <div className="space-y-1">
+                    <Label htmlFor="dn-expiry">Release stock reserved for orders after (days)</Label>
+                    <Input id="dn-expiry" type="number" min="0" className="w-32" placeholder={String(expiry.data ?? 0)} value={days} onChange={(e) => setDays(e.target.value)} />
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={days === '' || setExpiry.isPending}
+                    onClick={() =>
+                      setExpiry.mutate(Math.max(0, Math.floor(Number(days) || 0)), {
+                        onSuccess: () => {
+                          toast.success(Number(days) > 0 ? `Reservations now last ${Math.floor(Number(days))} days` : 'Reservations no longer expire');
+                          setDays('');
+                        },
+                        onError: (e) => toast.error(getApiErrorMessage(e, 'Could not save it')),
+                      })
+                    }
+                  >
+                    Save
+                  </Button>
+                  <p className="text-xs text-muted-foreground">{expiry.data ? `Now: ${expiry.data} days, checked nightly.` : 'Now: never (0).'}</p>
+                </div>
+              ) : null}
             </CardContent>
           </Card>
         )}
