@@ -9,6 +9,11 @@ export type SalesOrderItem = {
   shippedQty?: string | number;
   uom: string;
   unitPrice: string | number;
+  /** B3.1c: as entered, when not in the stock unit (quantity, uom and unitPrice are then the stock unit's). */
+  entryUom?: string | null;
+  entryFactor?: string | number | null;
+  entryQuantity?: string | number | null;
+  entryRate?: string | number | null;
   discountAmount?: string | number;
   cgstRate?: string | number;
   sgstRate?: string | number;

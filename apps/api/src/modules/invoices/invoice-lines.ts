@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { exactUnitRate, type EntryColumns } from '../units/unit-conversion';
 import { pricingColumns, type LinePricing } from '../pricing/line-pricing';
 import { GstInvoiceType, GstSupplyType, Prisma } from '@prisma/client';
 import { EXPORT_PLACE_OF_SUPPLY, isExport, isSez, isZeroRated, underLut } from '../../common/utils/gst-invoice-type';
@@ -50,7 +51,7 @@ export type InvoiceLineRow = {
   lineValue: Prisma.Decimal;
   serviceStartDate?: Date | null;
   serviceEndDate?: Date | null;
-} & Partial<ReturnType<typeof pricingColumns>>;
+} & Partial<ReturnType<typeof pricingColumns>> & Partial<EntryColumns>;
 
 export type InvoiceTotals = {
   totalValue: Prisma.Decimal;
@@ -216,8 +217,9 @@ export async function linesFromSalesOrder(tx: Prisma.TransactionClient, salesOrd
   return so.items.map((item, index) => {
     const computed = computeSalesOrderLineTotals(
       {
-        quantity: Number(item.quantity),
-        unitPrice: Number(item.unitPrice),
+        quantity: item.quantity,
+        // B3.1c: a line entered in another unit is worked out from what was entered, exactly (not 12 × 8.33).
+        unitPrice: exactUnitRate(item),
         discountAmount: Number(item.discountAmount),
         cgstRate: Number(item.cgstRate),
         sgstRate: Number(item.sgstRate),
@@ -251,6 +253,9 @@ export async function linesFromSalesOrder(tx: Prisma.TransactionClient, salesOrd
       pricingRuleIds: item.pricingRuleIds,
       rateManual: item.rateManual,
       isFree: item.isFree,
+      ...(item.entryUom && item.entryFactor && item.entryQuantity && item.entryRate
+        ? { entryUom: item.entryUom, entryFactor: item.entryFactor, entryQuantity: item.entryQuantity, entryRate: item.entryRate }
+        : {}),
     };
   });
 }

@@ -8,7 +8,8 @@ const round = (value: number, places: number) => Math.round(value * 10 ** places
 /**
  * B3.1b: a document line's unit. A product with other units (B3.1a) can be entered in any of them (the server
  * keeps the stock unit's quantity); switching unit rescales the rate, and a newly picked product starts in its
- * purchase default. A product with no other units shows its unit, as before.
+ * purchase default (its sales default on sales documents, B3.1c). A product with no other units shows its unit,
+ * as before. `onChange` gets the unit, its rate and how many stock units it holds.
  */
 export function LineUnitSelect({
   productId,
@@ -16,6 +17,7 @@ export function LineUnitSelect({
   quantity,
   rate,
   label,
+  defaultFor = 'purchase',
   onChange,
 }: {
   productId: string;
@@ -23,7 +25,8 @@ export function LineUnitSelect({
   quantity: number;
   rate: number;
   label: string;
-  onChange: (uom: string, rate: number) => void;
+  defaultFor?: 'purchase' | 'sales';
+  onChange: (uom: string, rate: number, factor: number) => void;
 }) {
   const query = useProductUnits(productId || null);
   const data = query.data && query.data.productId === productId ? query.data : null;
@@ -35,9 +38,9 @@ export function LineUnitSelect({
   useEffect(() => {
     if (!data || considered.current === productId) return;
     considered.current = productId;
-    const preferred = data.units.find((u) => u.isPurchaseDefault);
-    if (preferred && code(uom) === stock) onChange(preferred.uom.code, round(rate * Number(preferred.factor), 2));
-  }, [data, productId, uom, rate, stock, onChange]);
+    const preferred = data.units.find((u) => (defaultFor === 'sales' ? u.isSalesDefault : u.isPurchaseDefault));
+    if (preferred && code(uom) === stock) onChange(preferred.uom.code, round(rate * Number(preferred.factor), 2), Number(preferred.factor));
+  }, [data, productId, uom, rate, stock, onChange, defaultFor]);
 
   if (!data || !data.units.length) {
     return <Input aria-label={label} className="h-8 min-w-14 text-xs bg-muted/50" readOnly value={uom} />;
@@ -52,7 +55,7 @@ export function LineUnitSelect({
         value={current}
         onChange={(event) => {
           const next = event.target.value;
-          onChange(next, round((rate / factor) * factorOf(next), 2));
+          onChange(next, round((rate / factor) * factorOf(next), 2), factorOf(next));
         }}
       >
         <option value={stock}>{stock}</option>

@@ -61,6 +61,8 @@ function makePrisma(tx: any) {
     customer: {
       findUnique: jest.fn().mockResolvedValue({ shopId: 'shop-1' }),
     },
+    // B3.1c: products with no other units, so lines stay as given.
+    product: { findMany: jest.fn().mockResolvedValue([]) },
   } as any;
 }
 

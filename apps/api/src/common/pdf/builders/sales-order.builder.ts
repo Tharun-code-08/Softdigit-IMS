@@ -102,8 +102,9 @@ export async function buildSalesOrderPdfViewModel(
     return {
       description: item.product?.description ?? '—',
       hsnSac: item.product?.hsnCode ?? '—',
-      qty: formatDocumentMoney(Number(item.quantity)),
-      unitPrice: formatDocumentAmount(Number(item.unitPrice)),
+      // B3.1c: a line entered in another unit prints as entered (2 BOX at 600); its amount is the stored one.
+      qty: item.entryUom ? `${formatDocumentMoney(Number(item.entryQuantity))} ${item.entryUom}` : formatDocumentMoney(Number(item.quantity)),
+      unitPrice: formatDocumentAmount(Number(item.entryUom ? item.entryRate : item.unitPrice)),
       cgstPercent: formatGstPercent(cgstRate),
       cgstAmount: formatGstAmount(cgstAmount),
       sgstPercent: formatGstPercent(sgstRate),

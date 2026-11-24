@@ -123,6 +123,11 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
   { field: 'entryFactor', value: null, on: (row) => 'orderQty' in row && 'suggestedQty' in row },
   { field: 'entryQuantity', value: null, on: (row) => 'orderQty' in row && 'suggestedQty' in row },
   { field: 'entryRate', value: null, on: (row) => 'orderQty' in row && 'suggestedQty' in row },
+  // Sales order lines too (B3.1c; invoice lines are in the invoice's items below).
+  { field: 'entryUom', value: null, on: (row) => 'soHeaderId' in row },
+  { field: 'entryFactor', value: null, on: (row) => 'soHeaderId' in row },
+  { field: 'entryQuantity', value: null, on: (row) => 'soHeaderId' in row },
+  { field: 'entryRate', value: null, on: (row) => 'soHeaderId' in row },
   // Sales document lines record the price lists' suggestion (B2.1c). None without the pricing module.
   { field: 'suggestedRate', value: null, on: (row) => 'unitPrice' in row && 'lineValue' in row },
   { field: 'priceListId', value: null, on: (row) => 'unitPrice' in row && 'lineValue' in row },
@@ -188,6 +193,11 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown; on: (row: Record<st
         pricingRuleIds: [],
         rateManual: false,
         isFree: false,
+        // B3.1c: entered in the stock unit.
+        entryUom: null,
+        entryFactor: null,
+        entryQuantity: null,
+        entryRate: null,
       },
     ],
     on: (row) => 'invoiceNumber' in row,

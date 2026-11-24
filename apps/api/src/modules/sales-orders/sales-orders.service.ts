@@ -19,6 +19,7 @@ import { baseCurrencyForShop, normalizeCurrencyCode } from '../../common/utils/b
 import { formatPlaceOfSupply } from '../../common/utils/gst-states';
 import { parsePlaceOfSupply, placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { computeSalesOrderLineTotals } from '../../common/utils/sales-order-gst';
+import { exactUnitRate, loadProductUnits, stockTerms, type EntryColumns } from '../units/unit-conversion';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
@@ -140,6 +141,22 @@ export class SalesOrdersService {
     return { placeOfSupply, supplyType: given.placeOfSupply ? derived : (given.supplyType ?? derived) };
   }
 
+  /**
+   * B3.1c: the lines in the stock unit's terms (2 BOX at 600 is 24 at exactly 50), and what each was entered
+   * as. Pricing, cess per unit and the totals then work in the stock unit; a line without a unit is in it.
+   */
+  private async stockItems<T extends { productId: string; quantity: number; uom?: string; unitPrice: number }>(user: RequestUser, items: T[]) {
+    const units = await loadProductUnits(this.prisma, requireCompanyId(user), items.map((i) => i.productId));
+    const entries: (EntryColumns | null)[] = [];
+    const converted = items.map((item, index) => {
+      const info = units.get(item.productId);
+      const terms = stockTerms(info, { quantity: item.quantity, uom: item.uom?.trim() || info?.stockUnit || 'UNIT', rate: item.unitPrice ?? 0 }, `Line ${index + 1}`);
+      entries.push(terms.entry);
+      return terms.entry ? { ...item, quantity: terms.quantity.toNumber(), uom: terms.uom, unitPrice: terms.rate.toNumber() } : item;
+    });
+    return { items: converted, entries };
+  }
+
   /** `pricing`: each line's rate and pricing columns (B2.1c); none for lines kept from elsewhere. */
   private computeLineTotals(
     items: CreateSalesOrderItemDto[] | undefined,
@@ -224,6 +241,7 @@ export class SalesOrdersService {
       placeOfSupply: parsePlaceOfSupply(dto.placeOfSupply),
       supplyType: dto.gstSupplyType,
     });
+    const { items: stockLines, entries } = await this.stockItems(user, dto.items ?? []);
     const {
       lines,
       total,
@@ -235,9 +253,9 @@ export class SalesOrdersService {
       totalIgst,
       totalCess,
     } = this.computeLineTotals(
-      dto.items,
+      stockLines,
       supplyType,
-      await this.linePricing.priceDocumentLines(user, { shopId, customerId: dto.customerId ?? null, date: orderDate }, dto.items ?? []),
+      await this.linePricing.priceDocumentLines(user, { shopId, customerId: dto.customerId ?? null, date: orderDate }, stockLines),
     );
 
     // Same idempotency contract as PO create: a retried request (or an agent
@@ -299,7 +317,8 @@ export class SalesOrdersService {
           totalCess,
           createdById: user.id,
           items: {
-            create: lines.map((line) => ({
+            create: lines.map((line, i) => ({
+              ...(entries[i] ?? {}),
               productId: line.productId,
               quantity: line.quantity,
               uom: line.uom,
@@ -395,11 +414,12 @@ export class SalesOrdersService {
       supplyType: dto.gstSupplyType ?? (dto.placeOfSupply !== undefined ? undefined : so.gstSupplyType),
       gstinsOnly: dto.placeOfSupply === undefined && !so.placeOfSupply,
     });
-    const items = dto.items ?? so.items.map((line) => ({
+    const given = dto.items ?? so.items.map((line) => ({
       productId: line.productId,
-      quantity: Number(line.quantity),
-      uom: line.uom,
-      unitPrice: Number(line.unitPrice),
+      // As entered (2 BOX at 600), so it converts again to what it was.
+      quantity: Number(line.entryQuantity ?? line.quantity),
+      uom: line.entryUom ?? line.uom,
+      unitPrice: Number(line.entryRate ?? line.unitPrice),
       discountAmount: Number(line.discountAmount),
       taxRate: Number(line.taxRate),
       cgstRate: Number(line.cgstRate ?? 0),
@@ -409,6 +429,7 @@ export class SalesOrdersService {
       cessPerUnit: Number(line.cessPerUnit ?? 0),
       isFree: line.isFree,
     }));
+    const { items, entries } = await this.stockItems(user, given);
     const {
       lines,
       total,
@@ -423,7 +444,7 @@ export class SalesOrdersService {
       items,
       supplyType,
       // Lines kept as they were keep their suggestion and flags (edits never reprice, B2.1c).
-      await this.linePricing.priceDocumentLines(user, { shopId: so.shopId, customerId, date: orderDate }, items, so.items.map(storedPricing)),
+      await this.linePricing.priceDocumentLines(user, { shopId: so.shopId, customerId, date: orderDate }, items, so.items.map((line) => storedPricing({ ...line, unitPrice: exactUnitRate(line) }))),
     );
 
     const updatedSalesPersonId =
@@ -452,7 +473,8 @@ export class SalesOrdersService {
           totalCess,
           updatedById: user.id,
           items: {
-            create: lines.map((line) => ({
+            create: lines.map((line, i) => ({
+              ...(entries[i] ?? {}),
               productId: line.productId,
               quantity: line.quantity,
               uom: line.uom,

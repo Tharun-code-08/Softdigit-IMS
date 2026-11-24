@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FreeOffers, SuggestedPrice } from '@/components/pricing/SuggestedPrice';
 import { NO_SUGGESTIONS, SuggestedPricesFeed, type PricingContext, type SuggestedPrices } from '@/hooks/use-suggested-prices';
-import { applySuggestions, freeOffers, isOffSuggestion, suggestionRequest } from '@/lib/line-suggestions';
+import { applySuggestions, freeOffers, isOffSuggestion, lineRate, suggestionRequest } from '@/lib/line-suggestions';
+import { LineUnitSelect } from '@/components/goods-receipts/LineUnitSelect';
 import { Plus, Trash2 } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -51,6 +52,8 @@ export type SalesLineDraft = {
   priceManual?: boolean;
   /** B2.1c-2: a free line a pricing rule gives (rate 0). */
   isFree?: boolean;
+  /** B3.1c: stock units in the line's unit (12 for a box of 12); 1 or empty in the stock unit. */
+  uomFactor?: number;
 };
 
 export function emptySalesLine(): SalesLineDraft {
@@ -300,10 +303,13 @@ export function SalesOrderLineItemsEditor({
                 sgstPercent: Number(line.sgstPercent),
                 igstPercent: Number(line.igstPercent),
                 cessRate: Number(line.cessRate ?? 0),
-                cessPerUnit: Number(line.cessPerUnit ?? 0),
+                // Cess per unit is per stock unit: a box of 12 pays it 12 times.
+                cessPerUnit: Number(line.cessPerUnit ?? 0) * (line.uomFactor || 1),
                 supplyType,
               });
               const product = products.find((p) => p.id === line.productId);
+              const suggestion = suggestions.get(String(index));
+              const shown = suggestion ? { ...suggestion, rate: lineRate(line, suggestion.rate) } : undefined;
 
               return (
                 <TableRow key={index}>
@@ -320,6 +326,7 @@ export function SalesOrderLineItemsEditor({
                             priceManual: false,
                             isFree: false,
                             uom: p?.uom ?? line.uom,
+                            uomFactor: 1,
                             ...applyProductGstToLine(p, supplyType),
                           }),
                         );
@@ -357,7 +364,15 @@ export function SalesOrderLineItemsEditor({
                     />
                   </TableCell>
                   <TableCell>
-                    <Input aria-label={`Line ${index + 1} unit of measure`} className="h-8 w-16 text-xs" value={line.uom} readOnly />
+                    <LineUnitSelect
+                      productId={line.productId}
+                      uom={line.uom}
+                      quantity={Number(line.quantity) || 0}
+                      rate={Number(line.unitPrice) || 0}
+                      label={`Line ${index + 1} unit of measure`}
+                      defaultFor="sales"
+                      onChange={(uom, rate, factor) => onChange(updateLine(items, index, { uom, unitPrice: String(rate), uomFactor: factor }))}
+                    />
                   </TableCell>
                   <TableCell>
                     {line.isFree ? (
@@ -378,10 +393,10 @@ export function SalesOrderLineItemsEditor({
                           }
                         />
                         <SuggestedPrice
-                          suggestion={suggestions.get(String(index))}
-                          off={isOffSuggestion(line, suggestions.get(String(index)))}
+                          suggestion={shown}
+                          off={isOffSuggestion(line, suggestion)}
                           label={`Line ${index + 1}`}
-                          onUse={() => onChange(updateLine(items, index, { unitPrice: suggestions.get(String(index))!.rate.toFixed(2), priceManual: false }))}
+                          onUse={() => onChange(updateLine(items, index, { unitPrice: shown!.rate.toFixed(2), priceManual: false }))}
                         />
                       </>
                     )}
