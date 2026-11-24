@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
@@ -18,6 +18,8 @@ import {
   type DeliveryNoteStatus,
 } from '@/hooks/use-delivery-notes';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { useCreateInvoice } from '@/hooks/use-invoices';
+import { useModuleUsable } from '@/hooks/use-module-config';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 
@@ -36,6 +38,10 @@ function NoteDetail({ id, canEdit, onClose }: { id: string; canEdit: boolean; on
   const update = useUpdateDeliveryNote();
   const post = usePostDeliveryNote();
   const cancel = useCancelDeliveryNote();
+  // B3.5c: a delivered note is invoiced (once).
+  const createInvoice = useCreateInvoice();
+  const navigate = useNavigate();
+  const invoicesOn = useModuleUsable()('invoices');
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   useEffect(() => {
     if (note) setQuantities(Object.fromEntries((note.items ?? []).map((l) => [l.salesOrderItemId, String(Number(l.quantity))])));
@@ -111,6 +117,41 @@ function NoteDetail({ id, canEdit, onClose }: { id: string; canEdit: boolean; on
           </tbody>
         </table>
         {draft ? <p className="text-muted-foreground">Delivering issues these quantities from stock against the order; lower a quantity to deliver part of a line.</p> : null}
+        {(note.invoices ?? []).length ? (
+          <p data-testid="delivery-note-invoices">
+            Invoiced:{' '}
+            {(note.invoices ?? []).map((inv, i) => (
+              <span key={inv.id}>
+                {i ? ', ' : ''}
+                <Link className="text-primary underline" to={`/invoices/${inv.id}`}>
+                  {inv.invoiceNumber}
+                </Link>
+                {inv.status === 'VOID' ? ' (void)' : ''}
+              </span>
+            ))}
+          </p>
+        ) : null}
+        {canEdit && invoicesOn && note.status === 'POSTED' && !(note.invoices ?? []).some((inv) => inv.status !== 'VOID') ? (
+          <div className="border-t pt-3">
+            <Button
+              disabled={createInvoice.isPending}
+              onClick={() =>
+                createInvoice.mutate(
+                  { shopId: note.shopId, customerId: note.customer.id, deliveryNoteId: note.id },
+                  {
+                    onSuccess: (invoice) => {
+                      toast.success(`Invoice ${invoice.invoiceNumber} made for ${note.dnNumber}`);
+                      navigate(`/invoices/${invoice.id}`);
+                    },
+                    onError: (e) => toast.error(getApiErrorMessage(e, 'Could not invoice it')),
+                  },
+                )
+              }
+            >
+              Create invoice
+            </Button>
+          </div>
+        ) : null}
         {canEdit && draft ? (
           <div className="flex flex-wrap gap-2 border-t pt-3">
             <Button disabled={post.isPending || update.isPending} onClick={() => void deliver()}>

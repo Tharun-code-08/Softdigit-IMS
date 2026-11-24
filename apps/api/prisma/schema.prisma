@@ -3192,7 +3192,12 @@ model InvoiceHeader {
   taxTemplate TaxTemplate? @relation(fields: [taxTemplateId], references: [id], onDelete: SetNull)
   lut         GstLut?      @relation(fields: [lutId], references: [id], onDelete: NoAction)
 
+  /// B3.5c: the delivery note it invoices (its goods, as delivered); one live invoice per note.
+  deliveryNoteId String?       @map("delivery_note_id") @db.Uuid
+  deliveryNote   DeliveryNote? @relation(fields: [deliveryNoteId], references: [id], onDelete: SetNull)
+
   @@unique([shopId, invoiceNumber])
+  @@index([deliveryNoteId])
   @@index([posShiftId])
   @@index([shopId, invoiceDate])
   @@index([shopId, status, invoiceDate])
@@ -10099,6 +10104,8 @@ model DeliveryNote {
   items        DeliveryNoteItem[]
 
   /// Numbers come from a per-shop document series (DLV), so they repeat across shops.
+  invoices InvoiceHeader[]
+
   @@unique([shopId, dnNumber])
   @@index([companyId, status])
   @@index([salesOrderId])

@@ -277,10 +277,13 @@ export function SalesOrderDetailPage() {
               {sendEmail.isPending ? 'Sending…' : 'Email customer'}
             </Button>
           )}
-          <Button variant="outline" onClick={onCreateInvoice} disabled={createInvoice.isPending}>
-            <FileText className="mr-2 h-4 w-4" />
-            Generate Invoice
-          </Button>
+          {/* B3.5c: an order delivered on delivery notes is invoiced note by note. */}
+          {(order.deliveryNotes ?? []).some((n) => n.status === 'POSTED') ? null : (
+            <Button variant="outline" onClick={onCreateInvoice} disabled={createInvoice.isPending}>
+              <FileText className="mr-2 h-4 w-4" />
+              Generate Invoice
+            </Button>
+          )}
           {order.status === 'DRAFT' && (
             <>
               <Button

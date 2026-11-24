@@ -259,3 +259,62 @@ export async function linesFromSalesOrder(tx: Prisma.TransactionClient, salesOrd
     };
   });
 }
+
+/**
+ * B3.5c: an invoice's lines from a delivery note: each line delivered, at its order line's price, tax and pricing,
+ * for the quantity delivered (the order line's discount in proportion). Lines follow the order's line order.
+ */
+export async function linesFromDeliveryNote(tx: Prisma.TransactionClient, deliveryNoteId: string): Promise<InvoiceLineRow[]> {
+  const note = await tx.deliveryNote.findUniqueOrThrow({
+    where: { id: deliveryNoteId },
+    select: {
+      salesOrder: { select: { gstSupplyType: true } },
+      items: { select: { quantity: true, salesOrderItem: { include: { product: { select: { description: true, hsnCode: true } } } } } },
+    },
+  });
+  const lines = [...note.items].sort((a, b) => a.salesOrderItem.createdAt.getTime() - b.salesOrderItem.createdAt.getTime());
+  return lines.map(({ quantity, salesOrderItem: item }, index) => {
+    const share = new Prisma.Decimal(quantity).div(item.quantity);
+    const computed = computeSalesOrderLineTotals(
+      {
+        quantity,
+        unitPrice: exactUnitRate(item),
+        discountAmount: Number(roundMoney(new Prisma.Decimal(item.discountAmount).mul(share))),
+        cgstRate: Number(item.cgstRate),
+        sgstRate: Number(item.sgstRate),
+        igstRate: Number(item.igstRate),
+        cessRate: Number(item.cessRate),
+        cessPerUnit: Number(item.cessPerUnit),
+      },
+      note.salesOrder.gstSupplyType,
+    );
+    return {
+      lineNo: index + 1,
+      productId: item.productId,
+      description: item.product.description,
+      hsnCode: item.product.hsnCode ?? null,
+      quantity: computed.quantity,
+      uom: item.uom,
+      unitPrice: computed.unitPrice,
+      discountAmount: computed.discountAmount,
+      gstRate: new Prisma.Decimal(item.cgstRate).add(item.sgstRate).add(item.igstRate),
+      taxableValue: computed.taxable,
+      cgstAmount: computed.cgstAmount,
+      sgstAmount: computed.sgstAmount,
+      igstAmount: computed.igstAmount,
+      cessRate: computed.cessRate,
+      cessPerUnit: computed.cessPerUnit,
+      cessAmount: computed.cessAmount,
+      lineValue: computed.lineValue,
+      suggestedRate: item.suggestedRate,
+      priceListId: item.priceListId,
+      pricingRuleIds: item.pricingRuleIds,
+      rateManual: item.rateManual,
+      isFree: item.isFree,
+      // In the unit it was ordered in (2 BOX), when that wasn't the stock unit.
+      ...(item.entryUom && item.entryFactor && item.entryRate
+        ? { entryUom: item.entryUom, entryFactor: item.entryFactor, entryQuantity: new Prisma.Decimal(quantity).div(item.entryFactor).toDecimalPlaces(3), entryRate: item.entryRate }
+        : {}),
+    };
+  });
+}

@@ -101,4 +101,15 @@ describe('SalesOrderDetailPage reservations (B3.5a)', () => {
     expect(screen.getByRole('button', { name: 'Fulfill Order' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create delivery note' })).toBeNull();
   });
+
+  it('leaves the whole-order invoice out once the order is delivered on notes (B3.5c)', () => {
+    modules.on = ['dispatch'];
+    state.order = { ...base, deliveryNotes: [{ id: 'dn-1', dnNumber: 'DLV00001', dnDate: '2027-01-17', status: 'POSTED' }] } as SalesOrder;
+    const { unmount } = renderPage();
+    expect(screen.queryByRole('button', { name: 'Generate Invoice' })).toBeNull();
+    unmount();
+    state.order = { ...base, deliveryNotes: [{ id: 'dn-1', dnNumber: 'DLV00001', dnDate: '2027-01-17', status: 'DRAFT' }] } as SalesOrder;
+    renderPage();
+    expect(screen.getByRole('button', { name: 'Generate Invoice' })).toBeInTheDocument();
+  });
 });

@@ -34,7 +34,9 @@ vi.mock('@/lib/permissions', () => ({ hasPermission: () => true }));
 vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'me', companyId: 'c1' } }) }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
-vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
+vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null, useModuleUsable: () => () => true }));
+const createInvoice = vi.fn();
+vi.mock('@/hooks/use-invoices', () => ({ useCreateInvoice: () => ({ mutate: createInvoice, isPending: false }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const renderAt = (url = '/delivery-notes') =>
@@ -82,5 +84,29 @@ describe('DeliveryNotesPage (B3.5b)', () => {
     expect(within(detail).getByTestId('delivery-note-lines')).toHaveTextContent('6 PCS');
     expect(within(detail).queryByRole('button', { name: 'Deliver' })).toBeNull();
     expect(within(detail).queryByRole('button', { name: 'Cancel note' })).toBeNull();
+  });
+
+  it('invoices a delivered note once (B3.5c)', () => {
+    state.one = { ...draft, status: 'POSTED', invoices: [] };
+    const { unmount } = renderAt('/delivery-notes?record=dn-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Create invoice' }));
+    expect(createInvoice).toHaveBeenCalledWith({ shopId: 's1', customerId: 'c1', deliveryNoteId: 'dn-1' }, expect.anything());
+    unmount();
+
+    state.one = { ...draft, status: 'POSTED', invoices: [{ id: 'inv-1', invoiceNumber: 'INV-1', status: 'ISSUED' }] };
+    const { unmount: again } = renderAt('/delivery-notes?record=dn-1');
+    expect(screen.getByRole('link', { name: 'INV-1' })).toHaveAttribute('href', '/invoices/inv-1');
+    expect(screen.queryByRole('button', { name: 'Create invoice' })).toBeNull();
+    again();
+
+    // A voided invoice can be made again; a draft note isn't invoiced.
+    state.one = { ...draft, status: 'POSTED', invoices: [{ id: 'inv-1', invoiceNumber: 'INV-1', status: 'VOID' }] };
+    const { unmount: voided } = renderAt('/delivery-notes?record=dn-1');
+    expect(screen.getByTestId('delivery-note-invoices')).toHaveTextContent('INV-1 (void)');
+    expect(screen.getByRole('button', { name: 'Create invoice' })).toBeInTheDocument();
+    voided();
+    state.one = draft;
+    renderAt('/delivery-notes?record=dn-1');
+    expect(screen.queryByRole('button', { name: 'Create invoice' })).toBeNull();
   });
 });

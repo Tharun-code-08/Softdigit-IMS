@@ -16,6 +16,8 @@ const DETAIL = {
   shop: { select: { id: true, shopNumber: true, shopName: true } },
   customer: { select: { id: true, customerName: true } },
   salesOrder: { select: { id: true, soNumber: true, status: true } },
+  // B3.5c: its invoices.
+  invoices: { select: { id: true, invoiceNumber: true, status: true } },
   items: {
     include: {
       product: { select: { id: true, productCode: true, description: true, uom: true } },

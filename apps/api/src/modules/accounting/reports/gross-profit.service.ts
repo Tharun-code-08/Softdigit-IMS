@@ -90,6 +90,7 @@ export class GrossProfitService {
         invoiceDate: true,
         shopId: true,
         salesOrderId: true,
+        deliveryNoteId: true,
         totalValue: true,
         taxAmount: true,
         fxRateUsed: true,
@@ -103,8 +104,10 @@ export class GrossProfitService {
     });
     if (invoices.length > MAX_INVOICES) throw new BadRequestException(`More than ${MAX_INVOICES} invoices in the range: choose a shorter one`);
 
-    const orderLineIds = invoices.flatMap((inv) => inv.salesOrder?.items.map((i) => i.id) ?? []);
+    const orderLineIds = invoices.flatMap((inv) => (inv.deliveryNoteId ? [] : (inv.salesOrder?.items.map((i) => i.id) ?? [])));
     const shipped = await this.shipped(companyId, orderLineIds);
+    // B3.5c: a delivery note's invoice is costed at what that note took out of stock.
+    const delivered = await this.delivered(companyId, invoices.map((inv) => inv.deliveryNoteId).filter((id): id is string => Boolean(id)));
     const averages = await this.averages(invoices.flatMap((inv) => [...inv.items.map((i) => i.productId), ...(inv.salesOrder?.items.map((i) => i.productId) ?? [])].filter((p): p is string => Boolean(p)).map((p) => ({ shopId: inv.shopId, productId: p }))));
 
     const out: ProfitLine[] = [];
@@ -124,7 +127,12 @@ export class GrossProfitService {
         out.push({ ...base, productId: line.productId, item: line.item, qty: D(line.qty), revenue: money(D(line.taxable).mul(rate)), cost, basis });
       };
       const orderItems = inv.salesOrder?.items ?? [];
-      if (inv.items.length) {
+      if (inv.deliveryNoteId) {
+        // B3.5c: its lines are the delivery note's, not the order's in order: costed by the note's stock movements.
+        for (const item of inv.items) {
+          push({ productId: item.productId, item: label(item.product, item.description), qty: item.quantity, taxable: item.taxableValue, shipped: item.productId ? delivered.get(`${inv.deliveryNoteId}:${item.productId}`) : null });
+        }
+      } else if (inv.items.length) {
         // Lines copied from the sales order keep its order: line n is the order's n-th line (same product).
         for (const item of inv.items) {
           const orderLine = orderItems[item.lineNo - 1];
@@ -158,6 +166,22 @@ export class GrossProfitService {
         AND split_part(l.idempotency_key, ':', 3) = ANY(${orderLineIds}::text[])
       GROUP BY 1`);
     for (const row of rows) out.set(row.line_id, { qty: row.qty, value: row.value ?? 0 });
+    return out;
+  }
+
+  /** B3.5c: what each delivery note took out of stock, per product, by its stock ledger rows (`dn-post:<note>:<line>`). */
+  private async delivered(companyId: string, noteIds: string[]): Promise<Map<string, Shipped>> {
+    const out = new Map<string, Shipped>();
+    if (!noteIds.length) return out;
+    const rows = await this.prisma.$queryRaw<{ note_id: string; product_id: string; qty: Prisma.Decimal; value: Prisma.Decimal | null }[]>(Prisma.sql`
+      SELECT split_part(l.idempotency_key, ':', 2) AS note_id, l.product_id::text AS product_id, sum(l.out_qty) AS qty, sum(coalesce(l.value, 0)) AS value
+      FROM stock_ledger l
+      JOIN shops s ON s.id = l.shop_id
+      WHERE s.company_id = ${companyId}::uuid
+        AND l.idempotency_key LIKE 'dn-post:%'
+        AND split_part(l.idempotency_key, ':', 2) = ANY(${noteIds}::text[])
+      GROUP BY 1, 2`);
+    for (const row of rows) out.set(`${row.note_id}:${row.product_id}`, { qty: row.qty, value: row.value ?? 0 });
     return out;
   }
 
