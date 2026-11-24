@@ -13,6 +13,7 @@ import { MailService, type RfqInviteDeliverySummary } from '../../common/mail/ma
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertCompanyId } from '../../common/utils/assert-company-id';
+import { MaterialRequestLinksService } from '../material-requests/links/material-request-links.service';
 import { shopListWhere } from '../../common/utils/shop-scope';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { CreateRfqDto, CreateRfqItemDto } from './dto/create-rfq.dto';
@@ -42,6 +43,7 @@ export class RfqsService {
     private readonly subscriptions: SubscriptionService,
     private readonly emailNotifications: EmailNotificationsService,
     private readonly audit: AuditService,
+    private readonly materialRequests: MaterialRequestLinksService,
   ) {}
 
   async list(user: RequestUser) {
@@ -100,6 +102,8 @@ export class RfqsService {
       if (!shop) {
         throw new BadRequestException('Invalid shopId');
       }
+      // B3.3c: the material request (to buy, for this shop) it asks prices for.
+      const materialRequestId = await this.materialRequests.resolve(tx, { companyId: user.companyId ?? '', materialRequestId: dto.materialRequestId, purpose: 'PURCHASE', shopId });
 
       const maxAttempts = 3;
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -119,6 +123,7 @@ export class RfqsService {
               title: dto.title,
               notes: dto.notes ?? null,
               shopId,
+              materialRequestId,
               status: DocumentStatus.DRAFT,
               createdById: user.id,
               suppliers: {

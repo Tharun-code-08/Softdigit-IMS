@@ -2000,7 +2000,12 @@ model RfqHeader {
   quotations     SupplierQuotationHeader[]
   purchaseOrders PurchaseOrderHeader[]
 
+  /// B3.3c: the material request it was made from.
+  materialRequestId String?          @map("material_request_id") @db.Uuid
+  materialRequest   MaterialRequest? @relation("RfqMaterialRequest", fields: [materialRequestId], references: [id], onDelete: SetNull)
+
   @@unique([shopId, rfqNumber])
+  @@index([materialRequestId])
   @@index([shopId, rfqDate])
   @@map("rfq_header")
 }
@@ -2335,7 +2340,12 @@ model PurchaseOrderHeader {
   supplierBills         SupplierBillHeader[]
   poCancelVerifications PoCancelVerification[]
 
+  /// B3.3c: the material request it was made from.
+  materialRequestId String?          @map("material_request_id") @db.Uuid
+  materialRequest   MaterialRequest? @relation("PoMaterialRequest", fields: [materialRequestId], references: [id], onDelete: SetNull)
+
   @@unique([shopId, poNumber])
+  @@index([materialRequestId])
   @@index([shopId, poDate])
   @@index([shopId, status])
   @@index([rfqId])
@@ -3881,6 +3891,11 @@ model StockTransferHeader {
   items               StockTransferItem[]
   statusHistory       StockTransferStatusHistory[]
 
+  /// B3.3c: the material request it was made from.
+  materialRequestId String?          @map("material_request_id") @db.Uuid
+  materialRequest   MaterialRequest? @relation("TransferMaterialRequest", fields: [materialRequestId], references: [id], onDelete: SetNull)
+
+  @@index([materialRequestId])
   @@index([fromShopId, transferDate])
   @@index([toShopId, transferDate])
   @@index([status])
@@ -9842,6 +9857,9 @@ model MaterialRequest {
   company            Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
   shop               Shop                   @relation(fields: [shopId], references: [id], onDelete: Restrict)
   items              MaterialRequestItem[]
+  purchaseOrders     PurchaseOrderHeader[]  @relation("PoMaterialRequest")
+  rfqs               RfqHeader[]            @relation("RfqMaterialRequest")
+  transfers          StockTransferHeader[]  @relation("TransferMaterialRequest")
 
   /// Numbers come from a per-shop document series (MR), so they repeat across shops.
   @@unique([shopId, requestNumber])

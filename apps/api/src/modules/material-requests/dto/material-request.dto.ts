@@ -82,3 +82,18 @@ export class ReorderCheckDto {
   @IsUUID()
   shop_id?: string;
 }
+
+/** B3.3c: who the purchase order is to. */
+export class MakePurchaseOrderDto {
+  @ApiProperty()
+  @IsString()
+  @MaxLength(200)
+  supplier!: string;
+}
+
+/** B3.3c: the shop the goods move from. */
+export class MakeTransferDto {
+  @ApiProperty()
+  @IsUUID()
+  fromShopId!: string;
+}

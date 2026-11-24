@@ -3,6 +3,7 @@ import { AuditAction, CostingMethod, DocumentStatus, Prisma, TransactionType } f
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
+import { MaterialRequestLinksService } from '../material-requests/links/material-request-links.service';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, setIdempotentResult } from '../../common/utils/idempotency';
 import { assertNotFuture } from '../../common/utils/date-guards';
@@ -40,6 +41,7 @@ export class StockTransfersService {
     private readonly audit: AuditService,
     private readonly valuation: StockValuationService,
     private readonly stockVouchers: DocumentVoucherService,
+    private readonly materialRequests: MaterialRequestLinksService,
   ) {}
 
   private serializeListRow(row: StockTransferListRow) {
@@ -213,6 +215,8 @@ export class StockTransfersService {
       await this.assertStorageLocation(tx, dto.fromStorageLocationId, dto.fromShopId, 'from');
       await this.assertStorageLocation(tx, dto.toStorageLocationId, dto.toShopId, 'to');
       await assertProductsInShopCompany(tx, dto.fromShopId, dto.items.map((line) => line.productId));
+      // B3.3c: the material request (to move goods to the destination shop) it fills.
+      const materialRequestId = await this.materialRequests.resolve(tx, { companyId: user.companyId ?? '', materialRequestId: dto.materialRequestId, purpose: 'TRANSFER', shopId: dto.toShopId });
 
       const transferNumber = await this.numbers.nextShopScopedNumber(tx, {
         shopId: dto.fromShopId,
@@ -236,6 +240,7 @@ export class StockTransfersService {
           fromStorageLocationId: dto.fromStorageLocationId ?? null,
           toStorageLocationId: dto.toStorageLocationId ?? null,
           notes: dto.notes?.trim(),
+          materialRequestId,
           status: DocumentStatus.DRAFT,
           createdById: user.id,
           items: { create: lines },
@@ -249,6 +254,7 @@ export class StockTransfersService {
         },
       });
 
+      if (materialRequestId) await this.materialRequests.refresh(tx, materialRequestId);
       await this.audit.logTenant(
         user,
         {

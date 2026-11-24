@@ -11,7 +11,7 @@ describe('RfqsService.assertCanCreatePoFromRfq', () => {
       purchaseOrderItem: { findMany: jest.fn() },
       purchaseOrderHeader: { count: jest.fn() },
     };
-    const service = new RfqsService(prisma as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+    const service = new RfqsService(prisma as any, {} as any, {} as any, {} as any, {} as any, {} as any, { resolve: jest.fn().mockResolvedValue(null), refresh: jest.fn() } as any);
     return { service, prisma };
   }
 

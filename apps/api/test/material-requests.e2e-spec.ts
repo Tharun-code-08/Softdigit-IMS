@@ -135,6 +135,66 @@ describe('Material requests (e2e)', () => {
     expect(all[0].id).not.toBe(raised.id);
   });
 
+  it('orders an approved request with purchase orders, an RFQ or a transfer, and keeps count (B3.3c)', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const manager = await addUser(ctx, RoleName.SHOP_MANAGER, 'orders');
+    type Detail = Request & { items: { quantity: string; orderedQuantity: string }[]; purchaseOrders: { id: string; status: string }[]; rfqs: { id: string }[]; transfers: { id: string }[] };
+    const approve = async (body: object) => {
+      const draft = ok<Request>(await api.post('/api/v1/material-requests').send(body));
+      const sent = ok<Request>(await api.post(`/api/v1/material-requests/${draft.id}/submit`).send({ approverId: manager.user.id }));
+      ok(await manager.api.post(`/api/v1/approvals/${sent.approvalId}/approve`).send({}));
+      return draft.id;
+    };
+    const detail = async (id: string) => ok<Detail>(await api.get(`/api/v1/material-requests/${id}`));
+    const buy = await approve({ shopId: ctx.shopId, items: [{ productId: ctx.productId, quantity: 12 }] });
+
+    // An RFQ asks prices; it doesn't count as ordered.
+    const rfq = ok<{ id: string; materialRequestId: string; items: { quantity: string }[] }>(await api.post(`/api/v1/material-requests/${buy}/rfq`));
+    expect(rfq.materialRequestId).toBe(buy);
+    expect(Number(rfq.items[0].quantity)).toBe(12);
+    expect(await detail(buy)).toMatchObject({ status: 'APPROVED', items: [{ orderedQuantity: '0' }] });
+
+    // A purchase order made by hand for 5 counts; the request stays approved with 7 to go.
+    const today = new Date().toISOString().slice(0, 10);
+    const partial = ok<{ id: string; materialRequestId: string }>(
+      await api.post('/api/v1/purchase-orders').send({ poDate: today, shopId: ctx.shopId, supplier: 'Partial Supplier', materialRequestId: buy, items: [{ productId: ctx.productId, orderQty: 5, rate: 10 }] }),
+    );
+    expect(partial.materialRequestId).toBe(buy);
+    expect(await detail(buy)).toMatchObject({ status: 'APPROVED', items: [{ orderedQuantity: '5' }] });
+
+    // "Create purchase order" orders the remaining 7 at the purchase price: now fully ordered.
+    const rest = ok<{ id: string; items: { orderQty: string | number }[] }>(await api.post(`/api/v1/material-requests/${buy}/purchase-order`).send({ supplier: 'Main Supplier' }));
+    expect(Number(rest.items[0].orderQty)).toBe(7);
+    const ordered = await detail(buy);
+    expect(ordered).toMatchObject({ status: 'ORDERED', items: [{ orderedQuantity: '12' }] });
+    expect(ordered.purchaseOrders.map((p) => p.id).sort()).toEqual([partial.id, rest.id].sort());
+    expect(ordered.rfqs.map((r) => r.id)).toEqual([rfq.id]);
+    // Nothing more to order, and a transfer doesn't fit a request to buy.
+    expect((await api.post(`/api/v1/material-requests/${buy}/purchase-order`).send({ supplier: 'X' })).status).toBe(400);
+
+    // Cancelling the first order uncovers 5: the request is approved again.
+    ok(await api.post(`/api/v1/purchase-orders/${partial.id}/cancel`));
+    expect(await detail(buy)).toMatchObject({ status: 'APPROVED', items: [{ orderedQuantity: '7' }] });
+    expect((await api.post(`/api/v1/material-requests/${buy}/transfer`).send({ fromShopId: ctx.shopId })).status).toBe(400);
+
+    // A document can't be linked to a request that isn't approved.
+    const draft = ok<Request>(await api.post('/api/v1/material-requests').send({ shopId: ctx.shopId, items: [{ productId: ctx.productId, quantity: 1 }] }));
+    expect((await api.post('/api/v1/purchase-orders').send({ poDate: today, shopId: ctx.shopId, supplier: 'S', materialRequestId: draft.id, items: [{ productId: ctx.productId, orderQty: 1, rate: 1 }] })).status).toBe(400);
+
+    // A request to move goods to a second shop: a transfer from this shop fills it.
+    const tag = Date.now().toString(36).toUpperCase();
+    const shopB = ok<{ id: string }>(
+      await api.post('/api/v1/shops').send({ shopNumber: `MR-${tag}`.slice(0, 20), shopName: `Store MR ${tag}`, address: 'B Market Street', contactPerson: 'Store B lead', mobile: '+919000000003', email: `mr-b-${tag.toLowerCase()}@e2e.local` }),
+    );
+    const move = await approve({ shopId: shopB.id, purpose: 'TRANSFER', items: [{ productId: ctx.productId, quantity: 4 }] });
+    expect((await api.post(`/api/v1/material-requests/${move}/purchase-order`).send({ supplier: 'X' })).status).toBe(400);
+    const transfer = ok<{ id: string; toShopId: string; materialRequestId: string }>(await api.post(`/api/v1/material-requests/${move}/transfer`).send({ fromShopId: ctx.shopId }));
+    expect(transfer).toMatchObject({ toShopId: shopB.id, materialRequestId: move });
+    expect(await detail(move)).toMatchObject({ status: 'ORDERED', items: [{ orderedQuantity: '4' }], transfers: [{ id: transfer.id }] });
+  });
+
   it("keeps each company's requests to itself, with forced row-level security", async () => {
     if (!E2E_DB_ENABLED) return;
     const a = await seedWorkflowMasterData(app);

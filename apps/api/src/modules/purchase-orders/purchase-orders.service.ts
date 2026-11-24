@@ -21,6 +21,7 @@ import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { AuditService } from '../audit/audit.service';
 import { SubscriptionService } from '../billing/subscription.service';
+import { MaterialRequestLinksService } from '../material-requests/links/material-request-links.service';
 import { RfqsService } from '../rfqs/rfqs.service';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { purchaseOrderDefaults } from '../email-notifications/email-notifications.outbound';
@@ -87,6 +88,7 @@ export class PurchaseOrdersService {
     private readonly emailNotifications: EmailNotificationsService,
     private readonly documentPdf: DocumentPdfService,
     private readonly documentEmail: DocumentEmailService,
+    private readonly materialRequests: MaterialRequestLinksService,
   ) {}
 
   private idempotencyScope(user: RequestUser): string {
@@ -444,6 +446,8 @@ export class PurchaseOrdersService {
       poDate: base.poDate instanceof Date ? base.poDate.toISOString() : base.poDate,
       shopId: base.shopId,
       rfqId: (base as { rfqId?: string | null }).rfqId ?? null,
+      // B3.3c: the material request it was made from.
+      materialRequestId: (base as { materialRequestId?: string | null }).materialRequestId ?? null,
       contractId: base.contractId,
       supplier: base.supplier,
       status: base.status,
@@ -674,6 +678,8 @@ export class PurchaseOrdersService {
         });
         if (exists) throw new BadRequestException('PO number already exists');
       }
+      // B3.3c: the material request it's made from (given, or its RFQ's).
+      const materialRequestId = await this.materialRequests.resolve(tx, { companyId: user.companyId ?? '', materialRequestId: dto.materialRequestId, rfqId: dto.rfqId, purpose: 'PURCHASE', shopId: dto.shopId });
       const { lines, total } = await this.buildPoLineCreates(tx, dto.shopId, user.id, dto.items);
       let created: any = null;
       const maxAttempts = manualNumber ? 1 : 3;
@@ -698,6 +704,7 @@ export class PurchaseOrdersService {
               poDate,
               shopId: dto.shopId,
               rfqId: dto.rfqId ?? null,
+              materialRequestId,
               contractId: dto.contractId ?? null,
               supplier: dto.supplier.trim(),
               remarks: dto.remarks?.trim(),
@@ -725,6 +732,7 @@ export class PurchaseOrdersService {
       if (!created) {
         throw new BadRequestException('Unable to reserve a unique PO number. Please retry.');
       }
+      if (materialRequestId) await this.materialRequests.refresh(tx, materialRequestId);
       await this.audit.logTenant(
         user,
         {
@@ -863,6 +871,8 @@ export class PurchaseOrdersService {
         },
         include: { items: ITEM_WITH_PRODUCT },
       });
+      // B3.3c: changed lines change what its material request has had ordered.
+      if (dto.items && updated.materialRequestId) await this.materialRequests.refresh(tx, updated.materialRequestId);
       await this.audit.logTenant(
         user,
         {
@@ -974,6 +984,8 @@ export class PurchaseOrdersService {
         where: { id },
         include: { items: ITEM_WITH_PRODUCT },
       });
+      // B3.3c: a cancelled order no longer counts against its material request.
+      if (updated.materialRequestId) await this.materialRequests.refresh(tx, updated.materialRequestId);
       await this.audit.log(
         buildStatusTransitionAudit({
           companyId: assertCompanyId(user),
