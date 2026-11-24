@@ -3379,6 +3379,11 @@ model EwayBill {
   invoice InvoiceHeader? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
   items   EwayBillItem[]
 
+  /// B3.5d: the delivery note it moves the goods of (a delivery challan).
+  deliveryNoteId String?       @map("delivery_note_id") @db.Uuid
+  deliveryNote   DeliveryNote? @relation(fields: [deliveryNoteId], references: [id], onDelete: SetNull)
+
+  @@index([deliveryNoteId])
   @@index([shopId, documentDate])
   @@index([shopId, status])
   @@index([invoiceId])
@@ -10105,6 +10110,8 @@ model DeliveryNote {
 
   /// Numbers come from a per-shop document series (DLV), so they repeat across shops.
   invoices InvoiceHeader[]
+
+  ewayBills EwayBill[]
 
   @@unique([shopId, dnNumber])
   @@index([companyId, status])

@@ -18,6 +18,8 @@ const DETAIL = {
   salesOrder: { select: { id: true, soNumber: true, status: true } },
   // B3.5c: its invoices.
   invoices: { select: { id: true, invoiceNumber: true, status: true } },
+  // B3.5d: its e-way bills.
+  ewayBills: { select: { id: true, ewayBillNumber: true, status: true } },
   items: {
     include: {
       product: { select: { id: true, productCode: true, description: true, uom: true } },
@@ -143,6 +145,53 @@ export class DeliveryNotesService {
       await this.audit.logTenant(user, { action: AuditAction.POST, entityType: 'DELIVERY_NOTE', entityId: id, newValues: { dnNumber: note.dnNumber, salesOrderId: so.id, fulfilment } }, tx);
     });
     return this.get(user, id);
+  }
+
+  /**
+   * B3.5d: a pick list for one or more notes of a shop: their lines grouped by where each product is kept at the shop
+   * (its plant's storage location), the same product on several notes added up. Products with no location come last.
+   */
+  async pickList(user: RequestUser, ids: string[]) {
+    requireCompanyId(user);
+    const unique = [...new Set(ids)];
+    if (!unique.length || unique.length > 50) throw new BadRequestException('Pick from 1 to 50 delivery notes');
+    const notes = await this.prisma.deliveryNote.findMany({
+      where: { id: { in: unique } },
+      select: { id: true, dnNumber: true, shopId: true, status: true, customer: { select: { customerName: true } }, shop: { select: { id: true, shopName: true } }, items: { select: { productId: true, quantity: true, uom: true, product: { select: { productCode: true, description: true } } } } },
+    });
+    if (notes.length !== unique.length) throw new NotFoundException('Delivery note not found');
+    const shopIds = [...new Set(notes.map((n) => n.shopId))];
+    if (shopIds.length !== 1) throw new BadRequestException("A pick list is for one shop's delivery notes");
+    assertShopScope(user, shopIds[0]);
+    if (notes.some((n) => n.status === DeliveryNoteStatus.CANCELLED)) throw new BadRequestException('A cancelled delivery note has nothing to pick');
+    const productIds = [...new Set(notes.flatMap((n) => n.items.map((i) => i.productId)))];
+    const plants = await this.prisma.productPlant.findMany({
+      where: { shopId: shopIds[0], productId: { in: productIds } },
+      select: { productId: true, storageLocation: { select: { id: true, code: true, name: true } } },
+    });
+    const locationOf = new Map(plants.map((p) => [p.productId, p.storageLocation]));
+    type Line = { productId: string; productCode: string; description: string; uom: string; quantity: Prisma.Decimal; notes: string[] };
+    const groups = new Map<string, { location: { id: string; code: string; name: string } | null; lines: Map<string, Line> }>();
+    for (const note of notes) {
+      for (const item of note.items) {
+        const location = locationOf.get(item.productId) ?? null;
+        const key = location?.id ?? '';
+        const group = groups.get(key) ?? { location, lines: new Map<string, Line>() };
+        const line = group.lines.get(item.productId) ?? { productId: item.productId, productCode: item.product.productCode, description: item.product.description, uom: item.uom, quantity: new Prisma.Decimal(0), notes: [] };
+        line.quantity = line.quantity.plus(item.quantity);
+        if (!line.notes.includes(note.dnNumber)) line.notes.push(note.dnNumber);
+        group.lines.set(item.productId, line);
+        groups.set(key, group);
+      }
+    }
+    const locations = [...groups.values()]
+      .sort((a, b) => (a.location ? (b.location ? a.location.code.localeCompare(b.location.code, undefined, { numeric: true }) : -1) : 1))
+      .map((g) => ({ location: g.location, lines: [...g.lines.values()].sort((a, b) => a.productCode.localeCompare(b.productCode, undefined, { numeric: true })) }));
+    return {
+      shop: notes[0].shop,
+      notes: notes.map((n) => ({ id: n.id, dnNumber: n.dnNumber, status: n.status, customerName: n.customer.customerName })).sort((a, b) => a.dnNumber.localeCompare(b.dnNumber)),
+      locations,
+    };
   }
 
   /** Cancels a draft; a posted note's goods have left and come back on a return. */

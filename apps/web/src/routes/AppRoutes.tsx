@@ -136,6 +136,7 @@ const StocktakePage = lazyPage(() => import('@/pages/StocktakePage'), 'Stocktake
 const MaterialRequestsPage = lazyPage(() => import('@/pages/MaterialRequestsPage'), 'MaterialRequestsPage');
 const LandedCostsPage = lazyPage(() => import('@/pages/LandedCostsPage'), 'LandedCostsPage');
 const DeliveryNotesPage = lazyPage(() => import('@/pages/DeliveryNotesPage'), 'DeliveryNotesPage');
+const PickListPage = lazyPage(() => import('@/pages/PickListPage'), 'PickListPage');
 const InvoicesPage = lazyPage(() => import('@/pages/InvoicesPage'), 'InvoicesPage');
 const CreditNotesPage = lazyPage(() => import('@/pages/CreditNotesPage'), 'CreditNotesPage');
 const PaymentsPage = lazyPage(() => import('@/pages/PaymentsPage'), 'PaymentsPage');
@@ -617,6 +618,7 @@ export function AppRoutes() {
           <Route path="/material-requests" element={<Protected><MaterialRequestsPage /></Protected>} />
           <Route path="/landed-costs" element={<Protected><LandedCostsPage /></Protected>} />
           <Route path="/delivery-notes" element={<Protected><DeliveryNotesPage /></Protected>} />
+          <Route path="/delivery-notes/pick-list" element={<Protected><PickListPage /></Protected>} />
           <Route path="/supplier-bills" element={<Protected><SupplierBillsPage /></Protected>} />
           <Route path="/supplier-payments" element={<Protected><SupplierPaymentsPage /></Protected>} />
           <Route path="/supplier-bills/:id" element={<Protected><SupplierBillDetailPage /></Protected>} />

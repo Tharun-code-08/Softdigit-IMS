@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsEnum, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
 import { DeliveryNoteStatus } from '@prisma/client';
 
@@ -75,4 +75,15 @@ export class ListDeliveryNotesDto {
   @IsOptional()
   @IsEnum(DeliveryNoteStatus)
   status?: DeliveryNoteStatus;
+}
+
+/** B3.5d: the notes to pick (`?ids=a,b`). */
+export class PickListDto {
+  @ApiProperty({ type: [String], description: 'Comma-separated delivery note ids, of one shop' })
+  @Transform(({ value }) => (Array.isArray(value) ? value : String(value ?? '').split(',')).map((v: string) => v.trim()).filter(Boolean))
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @IsUUID('all', { each: true })
+  ids!: string[];
 }

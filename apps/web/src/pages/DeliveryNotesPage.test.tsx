@@ -7,6 +7,8 @@ import type { DeliveryNote } from '@/hooks/use-delivery-notes';
 const update = vi.fn().mockResolvedValue({});
 const post = vi.fn().mockResolvedValue({});
 const cancel = vi.fn();
+const makeEway = vi.fn();
+const setExpiry = vi.fn();
 const state: { one: DeliveryNote | undefined; list: DeliveryNote[] } = { one: undefined, list: [] };
 const draft: DeliveryNote = {
   id: 'dn-1',
@@ -29,6 +31,9 @@ vi.mock('@/hooks/use-delivery-notes', async (importOriginal) => ({
   useUpdateDeliveryNote: () => ({ mutateAsync: update, isPending: false }),
   usePostDeliveryNote: () => ({ mutateAsync: post, isPending: false }),
   useCancelDeliveryNote: () => ({ mutate: cancel, isPending: false }),
+  useMakeDeliveryEwayBill: () => ({ mutate: makeEway, isPending: false }),
+  useReservationExpiry: () => ({ data: 0 }),
+  useSetReservationExpiry: () => ({ mutate: setExpiry, isPending: false }),
 }));
 vi.mock('@/lib/permissions', () => ({ hasPermission: () => true }));
 vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'me', companyId: 'c1' } }) }));
@@ -108,5 +113,36 @@ describe('DeliveryNotesPage (B3.5b)', () => {
     state.one = draft;
     renderAt('/delivery-notes?record=dn-1');
     expect(screen.queryByRole('button', { name: 'Create invoice' })).toBeNull();
+  });
+
+  it('picks several notes, makes an e-way bill once, and sets the reservation expiry (B3.5d)', () => {
+    const second: DeliveryNote = { ...draft, id: 'dn-2', dnNumber: 'DLV00002' };
+    state.list = [draft, second, { ...draft, id: 'dn-3', dnNumber: 'DLV00003', status: 'CANCELLED' }];
+    state.one = undefined;
+    const { unmount } = renderAt();
+    expect(screen.queryByLabelText('Pick DLV00003')).toBeNull();
+    const pickBtn = screen.getByRole('button', { name: /^Pick list/ });
+    expect(pickBtn).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Pick DLV00001'));
+    fireEvent.click(screen.getByLabelText('Pick DLV00002'));
+    expect(pickBtn).toHaveTextContent('Pick list (2)');
+    expect(pickBtn).toBeEnabled();
+
+    fireEvent.change(screen.getByLabelText('Release stock reserved for orders after (days)'), { target: { value: '7' } });
+    fireEvent.click(within(screen.getByTestId('reservation-expiry')).getByRole('button', { name: 'Save' }));
+    expect(setExpiry).toHaveBeenCalledWith(7, expect.anything());
+    unmount();
+
+    state.one = { ...draft, status: 'POSTED', ewayBills: [] };
+    const { unmount: detail } = renderAt('/delivery-notes?record=dn-1');
+    expect(screen.getByRole('link', { name: 'Pick list' })).toHaveAttribute('href', '/delivery-notes/pick-list?ids=dn-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Make e-way bill' }));
+    expect(makeEway).toHaveBeenCalledWith('dn-1', expect.anything());
+    detail();
+
+    state.one = { ...draft, status: 'POSTED', ewayBills: [{ id: 'e1', ewayBillNumber: 'EWB-1', status: 'DRAFT' }] };
+    renderAt('/delivery-notes?record=dn-1');
+    expect(screen.getByTestId('delivery-note-eway')).toHaveTextContent('EWB-1');
+    expect(screen.queryByRole('button', { name: 'Make e-way bill' })).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import { ConfigDraftService } from '../src/common/config/config-draft.service';
 import { ConfigPublishService } from '../src/common/config/config-publish.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { ReservationExpiryProcessor } from '../src/modules/dispatch/reservation-expiry.jobs';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, grLineItem, todayDateString, unwrap } from './helpers/e2e-http';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
@@ -144,6 +145,49 @@ describe('Delivery notes (e2e)', () => {
     const again = await invoice({ deliveryNoteId: late.id });
     expect(again.status).toBe(409);
     expect(JSON.stringify(again.body)).toMatch(/invoiced as a whole/);
+  });
+
+  it('picks notes by storage location, makes a delivery challan e-way bill, and expires old reservations (B3.5d)', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { ctx, api } = await setUp(true);
+    const a = await confirmedOrder(ctx, 2);
+    const b = await confirmedOrder(ctx, 3);
+    const noteA = ok<Note>(await api.post('/api/v1/delivery-notes').send({ salesOrderId: a.id }));
+    const noteB = ok<Note>(await api.post('/api/v1/delivery-notes').send({ salesOrderId: b.id }));
+
+    // Pick list: both notes, the product's 5 added up under its storage location.
+    type Pick = { notes: { dnNumber: string }[]; locations: { location: { id: string } | null; lines: { productId: string; quantity: string; notes: string[] }[] }[] };
+    const pick = ok<Pick>(await api.get(`/api/v1/delivery-notes/pick-list?ids=${noteA.id},${noteB.id}`));
+    expect(pick.notes.map((n) => n.dnNumber).sort()).toEqual([noteA.dnNumber, noteB.dnNumber].sort());
+    expect(pick.locations).toHaveLength(1);
+    expect(pick.locations[0].location?.id).toBe(ctx.storageLocationId);
+    expect(pick.locations[0].lines).toEqual([expect.objectContaining({ productId: ctx.productId, quantity: '5', notes: [noteA.dnNumber, noteB.dnNumber].sort() })]);
+    expect((await api.get('/api/v1/delivery-notes/pick-list?ids=not-a-uuid')).status).toBe(400);
+
+    // E-way bill from a note: a delivery challan, once.
+    type Eway = { documentType: string; documentNumber: string; deliveryNoteId: string; totalValue: string; items: { quantity: string }[] };
+    const eway = ok<Eway>(await api.post('/api/v1/eway-bills/from-delivery-note').send({ deliveryNoteId: noteA.id, vehicleNumber: 'TN01AB1234', distanceKm: 12 }));
+    expect(eway).toMatchObject({ documentType: 'DELIVERY_CHALLAN', documentNumber: noteA.dnNumber, deliveryNoteId: noteA.id });
+    expect(Number(eway.totalValue)).toBe(100);
+    expect(eway.items.map((i) => Number(i.quantity))).toEqual([2]);
+    expect((await api.post('/api/v1/eway-bills/from-delivery-note').send({ deliveryNoteId: noteA.id })).status).toBe(400);
+    expect(ok<Note & { ewayBills: { id: string }[] }>(await api.get(`/api/v1/delivery-notes/${noteA.id}`)).ewayBills).toHaveLength(1);
+
+    // Reservation expiry: off until set; set to 2 days, the nightly run three days on releases them (orders stay confirmed).
+    const processor = app.get(ReservationExpiryProcessor);
+    const later = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+    await processor.runAll(later);
+    expect((await stock(ctx)).reservedStock).toBe(5);
+    ok(await api.put('/api/v1/company-settings/RESERVATION_EXPIRY_DAYS').send({ value: '2' }));
+    await processor.runAll(new Date());
+    expect((await stock(ctx)).reservedStock).toBe(5);
+    await processor.runAll(later);
+    expect((await stock(ctx)).reservedStock).toBe(0);
+    const expired = ok<Order & { stockReservations: { status: string; releaseReason: string }[] }>(await api.get(`/api/v1/sales-orders/${a.id}`));
+    expect(expired.status).toBe('CONFIRMED');
+    expect(expired.stockReservations).toEqual([expect.objectContaining({ status: 'RELEASED', releaseReason: 'EXPIRED' })]);
+    // Still deliverable from free stock.
+    ok(await api.post(`/api/v1/delivery-notes/${noteA.id}/post`));
   });
 
   it('is not there with the module off, where orders ship as before', async () => {
