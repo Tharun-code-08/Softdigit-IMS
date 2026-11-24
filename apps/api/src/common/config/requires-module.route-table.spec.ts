@@ -53,6 +53,7 @@ const EXEMPT: Record<string, string> = {
   AlertsController: 'stock alerts across modules',
   InventoryLotsController: 'lot data used by receipts, issues and reports',
   InventoryHealthController: 'inventory checks across modules',
+  StockRepostsController: 'stock revaluation after any earlier-dated movement (receipts, issues, transfers, returns), with or without accounting',
   DamagedStockController: 'no registry module yet',
   // Tenant onboarding (E21) configures the modules, so it must stay reachable whatever they are set to.
   OnboardingController: 'tenant setup that turns modules on and off',

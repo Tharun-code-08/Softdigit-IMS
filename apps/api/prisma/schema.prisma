@@ -43,6 +43,8 @@ enum TransactionType {
   STOCK_TRANSFER_IN
   /// B3.4a: a value-only movement (no quantity) adding landed cost to stock on hand.
   LANDED_COST
+  /// B3.6: a value-only adjusting movement posted by a stock repost after an earlier-dated entry.
+  REVALUATION
 }
 
 enum ExpiryTracking {
@@ -625,6 +627,7 @@ model Company {
   landedCostLines    LandedCostLine[]
 
   stockReservations StockReservation[]
+  stockRepostRequests StockRepostRequest[]
 
   deliveryNotes     DeliveryNote[]
   deliveryNoteItems DeliveryNoteItem[]
@@ -1017,6 +1020,7 @@ model Shop {
   landedCostVouchers LandedCostVoucher[]
 
   stockReservations StockReservation[]
+  stockRepostRequests StockRepostRequest[]
 
   deliveryNotes DeliveryNote[]
 
@@ -1615,6 +1619,7 @@ model Product {
   landedCostLines LandedCostLine[]
 
   stockReservations StockReservation[]
+  stockRepostRequests StockRepostRequest[]
 
   deliveryNoteItems DeliveryNoteItem[]
 
@@ -10137,4 +10142,36 @@ model DeliveryNoteItem {
   @@index([companyId])
   @@index([salesOrderItemId])
   @@map("delivery_note_items")
+}
+
+enum StockRepostStatus {
+  PENDING
+  DONE
+  FAILED
+}
+
+/// B3.6: a (shop, product) whose costs need replaying because a movement was posted dated before later ones. Queued by
+/// the stock_ledger trigger trg_stock_ledger_repost (one PENDING per pair, from_date widened); the repost job replays
+/// the pair's movements in date order and posts the value difference as a REVALUATION row and a voucher.
+model StockRepostRequest {
+  id          String            @id @default(uuid()) @db.Uuid
+  companyId   String            @map("company_id") @db.Uuid
+  shopId      String            @map("shop_id") @db.Uuid
+  productId   String            @map("product_id") @db.Uuid
+  /// The earliest date posted out of order.
+  fromDate    DateTime          @map("from_date") @db.Date
+  status      StockRepostStatus @default(PENDING)
+  /// What the stock value changed by (replayed value less book value); 0 when nothing changed.
+  difference  Decimal?          @db.Decimal(16, 2)
+  error       String?
+  processedAt DateTime?         @map("processed_at") @db.Timestamptz(6)
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company     Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop        Shop              @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  product     Product           @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, status])
+  @@index([shopId, productId, status])
+  @@map("stock_repost_requests")
 }

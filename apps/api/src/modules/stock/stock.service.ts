@@ -19,7 +19,8 @@ export type PostMovementPayload = {
    */
   value?: Prisma.Decimal;
   remarks?: string;
-  userId: string;
+  /** Null for a system posting (a scheduled repost). */
+  userId: string | null;
   sourceType?: string;
   sourceId?: string;
   sourceLineId?: string;
