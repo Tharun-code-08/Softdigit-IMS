@@ -46,6 +46,8 @@ export type CreateInvoicePayload = {
   invoiceNumber?: string;
   invoiceDate?: string;
   salesOrderId?: string;
+  /** B3.5c: a delivered delivery note to invoice (its lines as delivered). */
+  deliveryNoteId?: string;
   customerId: string;
   shopId?: string;
   /** Lines; the server works out GST and the total from them. */

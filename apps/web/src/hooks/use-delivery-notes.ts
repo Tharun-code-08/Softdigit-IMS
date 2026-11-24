@@ -28,6 +28,8 @@ export type DeliveryNote = {
   salesOrder: { id: string; soNumber: string; status: string };
   items?: DeliveryNoteLine[];
   _count?: { items: number };
+  /** B3.5c: its invoices. */
+  invoices?: { id: string; invoiceNumber: string; status: string }[];
 };
 
 export const DELIVERY_NOTE_STATUS_LABEL: Record<DeliveryNoteStatus, string> = { DRAFT: 'Draft', POSTED: 'Delivered', CANCELLED: 'Cancelled' };

@@ -106,6 +106,11 @@ export class CreateInvoiceDto {
   @IsUUID()
   salesOrderId?: string;
 
+  @ApiPropertyOptional({ description: 'B3.5c: a delivered delivery note to invoice (its lines as delivered, at its order’s prices); one invoice per note' })
+  @IsOptional()
+  @IsUUID()
+  deliveryNoteId?: string;
+
   @ApiPropertyOptional({ example: 'USD', description: "The invoice's currency (defaults to the sales order's, else the base currency)" })
   @IsOptional()
   @IsString()

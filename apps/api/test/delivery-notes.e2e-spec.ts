@@ -99,6 +99,53 @@ describe('Delivery notes (e2e)', () => {
     expect(ok<Note[]>(await api.get(`/api/v1/delivery-notes?sales_order_id=${so.id}&status=POSTED`)).map((n) => n.id).sort()).toEqual([draft.id, second.id].sort());
   });
 
+  it('invoices each delivered note once, and counts what was delivered in the sales report (B3.5c)', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { ctx, api } = await setUp(true);
+    type Invoice = { id: string; totalValue: string; salesOrderId: string; deliveryNoteId: string | null; items: { quantity: string; unitPrice: string; productId: string }[] };
+    const invoice = (body: object) => api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: ctx.customerId, ...body });
+    const so = await confirmedOrder(ctx, 6);
+    const first = ok<Note>(await api.post('/api/v1/delivery-notes').send({ salesOrderId: so.id, items: [{ salesOrderItemId: so.items[0].id, quantity: 4 }] }));
+    ok(await api.post(`/api/v1/delivery-notes/${first.id}/post`));
+    const second = ok<Note>(await api.post('/api/v1/delivery-notes').send({ salesOrderId: so.id }));
+
+    // A note is invoiced once it's delivered; the order as a whole isn't, once it's delivered on notes.
+    expect((await invoice({ deliveryNoteId: second.id })).status).toBe(400);
+    const whole = await invoice({ salesOrderId: so.id });
+    expect(whole.status).toBe(409);
+    expect(JSON.stringify(whole.body)).toMatch(/invoice each delivered note/);
+
+    // The first note's invoice: its 4 at the order's price.
+    const one = ok<Invoice>(await invoice({ deliveryNoteId: first.id }));
+    expect(one).toMatchObject({ salesOrderId: so.id, deliveryNoteId: first.id, totalValue: '200' });
+    expect(one.items.map((i) => [Number(i.quantity), Number(i.unitPrice), i.productId])).toEqual([[4, 50, ctx.productId]]);
+    expect((await invoice({ deliveryNoteId: first.id })).status).toBe(409);
+
+    ok(await api.post(`/api/v1/delivery-notes/${second.id}/post`));
+    const two = ok<Invoice>(await invoice({ deliveryNoteId: second.id }));
+    expect(two.totalValue).toBe('100');
+    const listed = ok<Note & { invoices: { id: string }[] }>(await api.get(`/api/v1/delivery-notes/${second.id}`));
+    expect(listed.invoices.map((i) => i.id)).toEqual([two.id]);
+
+    // The sales report counts the 6 delivered (two invoices for one order), not the order twice.
+    type Report = { data: { items: { units_sold: string; sales_value: string }[] } };
+    const sales = ok<Report>(await api.get(`/api/v1/reports/enterprise?type=product-sales&shop_id=${ctx.shopId}`)).data;
+    expect(sales.items.map((r) => [Number(r.units_sold), Number(r.sales_value)])).toEqual([[6, 300]]);
+
+    // Voided, a note's invoice can be made again.
+    ok(await api.post(`/api/v1/invoices/${one.id}/void`).send({ reason: 'Wrong date' }));
+    expect(ok<Invoice>(await invoice({ deliveryNoteId: first.id })).totalValue).toBe('200');
+
+    // An order invoiced as a whole before any delivery: its notes aren't invoiced again.
+    const other = await confirmedOrder(ctx, 2);
+    ok(await invoice({ salesOrderId: other.id }));
+    const late = ok<Note>(await api.post('/api/v1/delivery-notes').send({ salesOrderId: other.id }));
+    ok(await api.post(`/api/v1/delivery-notes/${late.id}/post`));
+    const again = await invoice({ deliveryNoteId: late.id });
+    expect(again.status).toBe(409);
+    expect(JSON.stringify(again.body)).toMatch(/invoiced as a whole/);
+  });
+
   it('is not there with the module off, where orders ship as before', async () => {
     if (!E2E_DB_ENABLED) return;
     const { ctx, api } = await setUp(false);

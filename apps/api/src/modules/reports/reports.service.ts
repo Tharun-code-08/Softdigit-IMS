@@ -34,6 +34,28 @@ export function fastMovingPeriod(dateFrom?: string, dateTo?: string, now = new D
   return from <= to ? { from, to } : { from: to, to: from };
 }
 
+/**
+ * The product lines of the invoices issued in a period, for the sales reports: an invoice for a whole sales order
+ * counts the order's lines (its stored lines are the same); an invoice for a delivery note (B3.5c, several per
+ * order) counts its own lines, as delivered. Manual invoices without an order aren't attributed to products.
+ */
+function invoicedLines(scope: Prisma.Sql, from: Date, to: Date) {
+  return Prisma.sql`
+    SELECT i.shop_id, i.currency, soi.product_id, soi.quantity, soi.unit_price, soi.discount_amount, soi.tax_amount, soi.line_value
+    FROM invoice_header i
+    JOIN sales_order_header soh ON soh.id=i.sales_order_id AND soh.shop_id=i.shop_id
+    JOIN sales_order_items soi ON soi.so_header_id=soh.id
+    WHERE i.shop_id=ANY(${scope}) AND i.status NOT IN ('DRAFT','VOID') AND i.delivery_note_id IS NULL
+      AND i.invoice_date BETWEEN ${from} AND ${to}
+    UNION ALL
+    SELECT i.shop_id, i.currency, ii.product_id, ii.quantity, ii.unit_price, ii.discount_amount,
+      ii.cgst_amount + ii.sgst_amount + ii.igst_amount + ii.cess_amount, ii.line_value
+    FROM invoice_header i
+    JOIN invoice_items ii ON ii.invoice_id=i.id
+    WHERE i.shop_id=ANY(${scope}) AND i.status NOT IN ('DRAFT','VOID') AND i.delivery_note_id IS NOT NULL AND ii.product_id IS NOT NULL
+      AND i.invoice_date BETWEEN ${from} AND ${to}`;
+}
+
 @Injectable()
 export class ReportsService {
   constructor(
@@ -334,17 +356,14 @@ export class ReportsService {
     const ids = await this.resolveShopIds(user, filters.shop_id);
     const { from, to } = this.resolveDateRange(filters.date_from, filters.date_to);
     const scope = Prisma.sql`ARRAY[${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}]::uuid[]`;
+    const lines = invoicedLines(scope, from, to);
 
     const [countRows, rows, unattributedRows] = await Promise.all([
       this.prisma.$queryRaw<[{ count: bigint }]>(Prisma.sql`
-        WITH sold AS (
-          SELECT i.shop_id, ${pid} product_id, p.category, i.currency
-          FROM invoice_header i
-          JOIN sales_order_header soh ON soh.id=i.sales_order_id AND soh.shop_id=i.shop_id
-          JOIN sales_order_items soi ON soi.so_header_id=soh.id
-          JOIN products p ON p.id=soi.product_id
-          WHERE i.shop_id=ANY(${scope}) AND i.status NOT IN ('DRAFT','VOID')
-            AND i.invoice_date BETWEEN ${from} AND ${to}
+        WITH lines AS (${lines}), sold AS (
+          SELECT l.shop_id, ${pid} product_id, p.category, l.currency
+          FROM lines l
+          JOIN products p ON p.id=l.product_id
         ), returned AS (
           SELECT r.shop_id, ${pid} product_id, p.category, i.currency
           FROM customer_returns r
@@ -362,17 +381,13 @@ export class ReportsService {
         ) SELECT COUNT(*)::bigint AS count FROM combined
       `),
       this.prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
-        WITH sold AS (
-          SELECT i.shop_id, ${pid} product_id, i.currency,
-            SUM(soi.quantity) units, SUM(soi.quantity*soi.unit_price) gross,
-            SUM(soi.discount_amount) discounts, SUM(soi.tax_amount) tax, SUM(soi.line_value) value
-          FROM invoice_header i
-          JOIN sales_order_header soh ON soh.id=i.sales_order_id AND soh.shop_id=i.shop_id
-          JOIN sales_order_items soi ON soi.so_header_id=soh.id
-          JOIN products p ON p.id=soi.product_id
-          WHERE i.shop_id=ANY(${scope}) AND i.status NOT IN ('DRAFT','VOID')
-            AND i.invoice_date BETWEEN ${from} AND ${to}
-          GROUP BY i.shop_id,${pid},i.currency
+        WITH lines AS (${lines}), sold AS (
+          SELECT l.shop_id, ${pid} product_id, l.currency,
+            SUM(l.quantity) units, SUM(l.quantity*l.unit_price) gross,
+            SUM(l.discount_amount) discounts, SUM(l.tax_amount) tax, SUM(l.line_value) value
+          FROM lines l
+          JOIN products p ON p.id=l.product_id
+          GROUP BY l.shop_id,${pid},l.currency
         ), returned AS (
           SELECT r.shop_id, ${pid} product_id, i.currency,
             SUM(ri.quantity) units, SUM(ri.line_value) value
@@ -467,16 +482,13 @@ export class ReportsService {
         ORDER BY k.day,k.currency
       `),
       this.prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
-        SELECT p.id product_id,p.product_code,p.description,p.category,i.currency,
-          SUM(soi.quantity)::text units_sold,SUM(soi.quantity*soi.unit_price) gross_sales,
-          SUM(soi.line_value) sales_value,SUM(soi.tax_amount) tax_value
-        FROM invoice_header i
-        JOIN sales_order_header soh ON soh.id=i.sales_order_id AND soh.shop_id=i.shop_id
-        JOIN sales_order_items soi ON soi.so_header_id=soh.id
-        JOIN products p ON p.id=soi.product_id
-        WHERE i.shop_id=ANY(${scope}) AND i.status NOT IN ('DRAFT','VOID')
-          AND i.invoice_date BETWEEN ${from} AND ${to}
-        GROUP BY p.id,p.product_code,p.description,p.category,i.currency
+        WITH lines AS (${invoicedLines(scope, from, to)})
+        SELECT p.id product_id,p.product_code,p.description,p.category,l.currency,
+          SUM(l.quantity)::text units_sold,SUM(l.quantity*l.unit_price) gross_sales,
+          SUM(l.line_value) sales_value,SUM(l.tax_amount) tax_value
+        FROM lines l
+        JOIN products p ON p.id=l.product_id
+        GROUP BY p.id,p.product_code,p.description,p.category,l.currency
         ORDER BY sales_value DESC LIMIT 10
       `),
       this.prismOutstandingSafely(user, 'customer', filters.shop_id),

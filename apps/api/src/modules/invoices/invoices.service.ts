@@ -3,7 +3,7 @@ import { toStockLines, withEntries } from '../units/unit-conversion';
 import { assignableNode } from '../crm-groups/crm-nodes';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { LinePricingService } from '../pricing/line-pricing.service';
-import { AuditAction, CreditNoteStatus, DeferredKind, DocumentEmailTrigger, EinvoiceDocumentType, EwayBillStatus, GlPartyType, GstInvoiceType, GstSupplyType, InvoiceKind, InvoiceStatus, PaymentAllocationDocType, Prisma, SalesOrderStatus } from '@prisma/client';
+import { AuditAction, CreditNoteStatus, DeferredKind, DocumentEmailTrigger, EinvoiceDocumentType, EwayBillStatus, GlPartyType, GstInvoiceType, GstSupplyType, InvoiceKind, InvoiceStatus, PaymentAllocationDocType, Prisma, SalesOrderStatus, DeliveryNoteStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
@@ -38,7 +38,7 @@ import { exportDetails, type ExportDetails, INVOICE_TYPE_LABEL, isExport, underL
 import { isValidGstin } from '../../common/utils/gstin';
 import { lutFor } from '../accounting/tax/gst-luts.service';
 import { parsePlaceOfSupply, placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
-import { buildInvoiceLines, linesFromSalesOrder, totalsOf, type InvoiceLineRow, type InvoiceTotals } from './invoice-lines';
+import { buildInvoiceLines, linesFromDeliveryNote, linesFromSalesOrder, totalsOf, type InvoiceLineRow, type InvoiceTotals } from './invoice-lines';
 
 export type InvoiceListQuery = {
   cf?: string;
@@ -190,6 +190,19 @@ export class InvoicesService {
       throw new BadRequestException('Customer must belong to the selected shop');
     }
 
+    // B3.5c: a delivered delivery note is invoiced as part of its order (all the order's rules apply), with the
+    // note's lines as delivered.
+    let deliveryNote: { id: string; dnNumber: string } | null = null;
+    if (dto.deliveryNoteId) {
+      if (dto.items?.length) throw new BadRequestException("A delivery note's invoice takes the note's lines");
+      const note = await this.prisma.deliveryNote.findUnique({ where: { id: dto.deliveryNoteId }, select: { id: true, dnNumber: true, shopId: true, customerId: true, salesOrderId: true, status: true } });
+      if (!note || note.shopId !== shopId) throw new NotFoundException('Delivery note not found');
+      if (note.customerId !== dto.customerId) throw new BadRequestException("The invoice is to the delivery note's customer");
+      if (note.status !== DeliveryNoteStatus.POSTED) throw new BadRequestException(`${note.dnNumber} hasn't been delivered; deliver it first`);
+      if (dto.salesOrderId && dto.salesOrderId !== note.salesOrderId) throw new BadRequestException("The invoice is for the delivery note's order");
+      dto = { ...dto, salesOrderId: note.salesOrderId };
+      deliveryNote = { id: note.id, dnNumber: note.dnNumber };
+    }
     if (dto.items?.length && dto.salesOrderId) {
       throw new BadRequestException('Give either the invoice lines or a sales order, not both');
     }
@@ -320,7 +333,7 @@ export class InvoicesService {
         await tx.$queryRaw`SELECT id FROM sales_order_header WHERE id = ${dto.salesOrderId}::uuid FOR UPDATE`;
         const so = await tx.salesOrderHeader.findUnique({
           where: { id: dto.salesOrderId },
-          include: { invoices: { select: { id: true, status: true } } },
+          include: { invoices: { select: { id: true, status: true, deliveryNoteId: true } } },
         });
         if (!so) throw new NotFoundException('Sales order not found');
         if (so.shopId !== shopId) {
@@ -334,23 +347,36 @@ export class InvoicesService {
             'Cannot invoice a sales order that is DRAFT or CANCELLED',
           );
         }
-        const hasOpenInvoice = so.invoices.some(
-          (inv) => inv.status !== InvoiceStatus.VOID,
-        );
-        if (hasOpenInvoice) {
-          throw new ConflictException('This sales order has already been invoiced');
+        const live = so.invoices.filter((inv) => inv.status !== InvoiceStatus.VOID);
+        if (deliveryNote) {
+          // B3.5c: one invoice per delivered note, unless the order was invoiced as a whole.
+          if (live.some((inv) => !inv.deliveryNoteId)) throw new ConflictException('This sales order has already been invoiced as a whole');
+          if (live.some((inv) => inv.deliveryNoteId === deliveryNote.id)) throw new ConflictException(`${deliveryNote.dnNumber} has already been invoiced`);
+        } else {
+          if (live.length) {
+            throw new ConflictException('This sales order has already been invoiced');
+          }
+          // B3.5c: an order delivered on delivery notes is invoiced note by note.
+          if (await tx.deliveryNote.count({ where: { salesOrderId: so.id, status: DeliveryNoteStatus.POSTED } })) {
+            throw new ConflictException('This order is delivered on delivery notes: invoice each delivered note');
+          }
         }
-        // The invoice carries the order's lines, tax and discount (used by e-way bills and GST reports) and its total.
-        rows = await linesFromSalesOrder(tx, so.id);
-        totals = {
-          totalValue: so.totalValue ? roundMoney(so.totalValue) : totalsOf(rows).totalValue,
-          taxAmount: so.taxAmount,
-          discountAmount: so.discountAmount,
-          totalCgst: so.totalCgst,
-          totalSgst: so.totalSgst,
-          totalIgst: so.totalIgst,
-          totalCess: so.totalCess,
-        };
+        if (deliveryNote) {
+          rows = await linesFromDeliveryNote(tx, deliveryNote.id);
+          totals = totalsOf(rows);
+        } else {
+          // The invoice carries the order's lines, tax and discount (used by e-way bills and GST reports) and its total.
+          rows = await linesFromSalesOrder(tx, so.id);
+          totals = {
+            totalValue: so.totalValue ? roundMoney(so.totalValue) : totalsOf(rows).totalValue,
+            taxAmount: so.taxAmount,
+            discountAmount: so.discountAmount,
+            totalCgst: so.totalCgst,
+            totalSgst: so.totalSgst,
+            totalIgst: so.totalIgst,
+            totalCess: so.totalCess,
+          };
+        }
         orderCurrency = so.currency;
         orderRate = so.fxRateUsed ?? null;
         orderCreatedAt = so.createdAt;
@@ -430,6 +456,7 @@ export class InvoicesService {
           invoiceNumber,
           invoiceDate,
           salesOrderId: dto.salesOrderId ?? null,
+          deliveryNoteId: deliveryNote?.id ?? null,
           kind: debitNote ? InvoiceKind.DEBIT_NOTE : InvoiceKind.INVOICE,
           againstInvoiceId: debitNote ? dto.againstInvoiceId : null,
           customerId: dto.customerId,
