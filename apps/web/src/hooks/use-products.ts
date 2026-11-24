@@ -74,6 +74,10 @@ export type Product = {
   currentStock?: number;
   createdAt: string;
   updatedAt: string;
+  /** B3.2: a template has variants (sizes, colours); orders and the till pick one from its grid. */
+  isTemplate?: boolean;
+  /** B3.2: a variant's template. */
+  templateId?: string;
 };
 
 export type ProductFilters = {
@@ -90,6 +94,8 @@ export type ProductFilters = {
   /** Server-side ordering; omitted means newest first. */
   sortBy?: ProductSortField;
   sortDir?: 'asc' | 'desc';
+  /** B3.2b: leave out variants; their template stands for them. */
+  hideVariants?: boolean;
 };
 
 /** Columns the products list API can order by (ListProductsDto.sort_by). */
@@ -253,6 +259,9 @@ export function normalizeProduct(payload: unknown): Product {
     currentStock: product.currentStock == null ? undefined : normalizeNumber(product.currentStock),
     createdAt: String(product.createdAt ?? ''),
     updatedAt: String(product.updatedAt ?? ''),
+    // B3.2: only when set, so plain products keep their shape.
+    ...(product.isTemplate ? { isTemplate: true } : {}),
+    ...(product.templateId ? { templateId: String(product.templateId) } : {}),
   };
 }
 
@@ -318,6 +327,7 @@ function productListParams(filters: ProductFilters) {
   if (filters.shopId) params.set('shop_id', filters.shopId);
   if (filters.companyCatalog) params.set('company_catalog', 'true');
   if (filters.customFieldFilter) params.set('cf', filters.customFieldFilter);
+  if (filters.hideVariants) params.set('hide_variants', 'true');
   if (filters.sortBy) {
     params.set('sort_by', filters.sortBy);
     params.set('sort_dir', filters.sortDir ?? 'asc');

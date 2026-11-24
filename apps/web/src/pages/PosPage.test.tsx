@@ -11,10 +11,17 @@ const products = [
   { id: 'p-shirt', productCode: 'SHIRT', description: 'Cotton shirt', sellingPrice: 100, gstRate: 18, effectiveGstRate: 18, effectiveCessRate: 0, effectiveCessPerUnit: 0 },
   { id: 'p-cola', productCode: 'COLA', description: 'Cola 1 L', sellingPrice: 50, gstRate: 28, effectiveGstRate: 28, effectiveCessRate: 12, effectiveCessPerUnit: 0 },
   { id: 'p-rice', productCode: 'RICE', description: 'Loose rice', sellingPrice: 60, gstRate: 0, effectiveGstRate: 0 },
+  { id: 'p-tee', productCode: 'TEE', description: 'Tee', sellingPrice: 200, gstRate: 5, effectiveGstRate: 5, effectiveCessRate: 0, effectiveCessPerUnit: 0, isTemplate: true },
 ];
+const productFilters: unknown[] = [];
+const teeVariant = (id: string, size: string, price: string) => ({ id, productCode: `TEE-${size}`, description: `Tee (${size})`, isActive: true, sellingPrice: price, stock: 5, variantValues: [{ attribute: { id: 'size', name: 'Size' }, value: { id: size, value: size, code: size, sortOrder: size === 'S' ? 0 : 1 } }] });
+vi.mock('@/hooks/use-variants', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/use-variants')>()),
+  useProductVariants: () => ({ data: { productId: 'p-tee', isTemplate: true, template: null, values: [], variants: [teeVariant('v-s', 'S', '200'), teeVariant('v-m', 'M', '220')] } }),
+}));
 
 vi.mock('@/api/client', () => ({ api: { post: (...args: unknown[]) => post(...args) } }));
-vi.mock('@/hooks/use-products', () => ({ useProducts: () => ({ data: { items: products }, isLoading: false }) }));
+vi.mock('@/hooks/use-products', () => ({ useProducts: (filters: unknown) => { productFilters.push(filters); return { data: { items: products }, isLoading: false }; } }));
 vi.mock('@/hooks/use-customers', () => ({ useCustomers: () => ({ data: [] }) }));
 vi.mock('@/hooks/use-suggested-prices', () => ({ useSuggestedPrices: () => ({ active: false, suggestions: new Map(), canOverride: true }) }));
 vi.mock('@/hooks/use-pos-profiles', () => ({ STANDARD_POS_METHODS: ['CASH', 'UPI', 'CARD', 'BANK_TRANSFER', 'OTHER'], usePosProfiles: () => ({ data: profileState.profiles }) }));
@@ -74,6 +81,27 @@ describe('PosPage totals', () => {
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(post.mock.calls[0][1]).toMatchObject({ payments: [{ method: 'CASH', amount: 1416 }], lines: [{ productId: 'p-shirt', quantity: 1, uom: 'BOX' }] });
     unitState.units = undefined;
+  });
+
+  it("lists templates without their variants, and sells the sizes picked from a template's grid (B3.2b)", async () => {
+    productFilters.length = 0;
+    renderPage();
+    expect(productFilters.at(-1)).toMatchObject({ hideVariants: true });
+    fireEvent.change(screen.getByLabelText('Search by product or barcode'), { target: { value: 'tee' } });
+    // A search finds variants too.
+    expect(productFilters.at(-1)).toMatchObject({ search: 'tee', hideVariants: false });
+    fireEvent.click(screen.getByRole('button', { name: /^Tee.*Pick a variant/ }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Quantity of Size S'), { target: { value: '2' } });
+    fireEvent.change(within(dialog).getByLabelText('Quantity of Size M'), { target: { value: '1' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // 2 × 200 + 220 = 620 before tax, 5% GST (the template's) on top.
+    expect(within(totals()).getByText('Before tax').nextSibling).toHaveTextContent('620');
+    expect(within(totals()).getByText('Total').nextSibling).toHaveTextContent('651');
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0][1]).toMatchObject({ lines: [{ productId: 'v-s', quantity: 2 }, { productId: 'v-m', quantity: 1 }] });
   });
 
   it("includes the cess of a product's HSN rate, and charges no GST on an exempt product", () => {

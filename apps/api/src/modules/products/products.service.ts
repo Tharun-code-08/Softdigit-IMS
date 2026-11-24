@@ -327,6 +327,23 @@ export class ProductsService {
     return this.stock.buildStockBalanceMap(tx, productIds, shopIds);
   }
 
+  /**
+   * B3.2b: each product's stock in one shop, else across the person's shops (the company's for a
+   * company-wide role), as the product list counts it.
+   */
+  async stockByProduct(user: RequestUser, productIds: string[], shopId?: string) {
+    if (shopId) await verifyShopInTenant(this.prisma, user, shopId);
+    const tenantShopIds = shopIdsForUser(user);
+    const shopIds = shopId ? [shopId] : tenantShopIds && tenantShopIds.length > 0 ? tenantShopIds : undefined;
+    const balances = await this.buildStockBalanceMap(this.prisma, productIds, shopIds);
+    const totals = new Map<string, number>();
+    for (const [key, balance] of balances.entries()) {
+      const productId = key.split(':')[0];
+      totals.set(productId, (totals.get(productId) ?? 0) + balance);
+    }
+    return totals;
+  }
+
   private async getAccessibleShops(
     user: RequestUser,
     tx: Prisma.TransactionClient | PrismaService = this.prisma,
@@ -390,6 +407,8 @@ export class ProductsService {
       stock_status?: ProductStockStatus;
       sort_by?: ProductSortField;
       sort_dir?: SortDirection;
+      /** B3.2b: leave out variants (a template stands for them; the till opens its grid). */
+      hide_variants?: boolean;
     },
   ) {
     const limit = query.limit ? Math.min(500, Math.max(1, query.limit)) : clampTake(query.limit);
@@ -410,6 +429,7 @@ export class ProductsService {
     const where: Prisma.ProductWhereInput = {
       ...(query.category ? { category: query.category } : {}),
       ...(query.is_active !== undefined ? { isActive: query.is_active } : {}),
+      ...(query.hide_variants ? { templateId: null } : {}),
       ...(query.search?.trim()
         ? {
             OR: [

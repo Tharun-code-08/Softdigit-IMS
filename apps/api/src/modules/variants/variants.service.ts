@@ -79,9 +79,9 @@ export class VariantsService {
   }
 
   /** A product's place among variants: a template's variants, or a variant's template and values. */
-  async variants(user: RequestUser, productId: string) {
+  async variants(user: RequestUser, productId: string, shopId?: string) {
     const product = await this.product(user, productId);
-    const values = { select: { attribute: { select: { id: true, name: true } }, value: { select: { id: true, value: true, code: true } } }, orderBy: { attribute: { name: 'asc' as const } } };
+    const values = { select: { attribute: { select: { id: true, name: true } }, value: { select: { id: true, value: true, code: true, sortOrder: true } } }, orderBy: { attribute: { name: 'asc' as const } } };
     const [template, variants, own] = await Promise.all([
       product.templateId ? this.prisma.product.findUnique({ where: { id: product.templateId }, select: { id: true, productCode: true, description: true } }) : null,
       product.isTemplate
@@ -89,7 +89,9 @@ export class VariantsService {
         : [],
       this.prisma.productVariantValue.findMany({ where: { productId }, ...values }),
     ]);
-    return { productId, isTemplate: product.isTemplate, template, values: own, variants };
+    // B3.2b: each variant's stock, for the grid orders and the till pick from.
+    const stock = variants.length ? await this.products.stockByProduct(user, variants.map((v) => v.id), shopId) : new Map<string, number>();
+    return { productId, isTemplate: product.isTemplate, template, values: own, variants: variants.map((v) => ({ ...v, stock: stock.get(v.id) ?? 0 })) };
   }
 
   /** Makes the combinations of these values the template has no variant for yet. */

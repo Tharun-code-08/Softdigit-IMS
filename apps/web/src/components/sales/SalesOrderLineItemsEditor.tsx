@@ -3,6 +3,7 @@ import { FreeOffers, SuggestedPrice } from '@/components/pricing/SuggestedPrice'
 import { NO_SUGGESTIONS, SuggestedPricesFeed, type PricingContext, type SuggestedPrices } from '@/hooks/use-suggested-prices';
 import { applySuggestions, freeOffers, isOffSuggestion, lineRate, suggestionRequest } from '@/lib/line-suggestions';
 import { LineUnitSelect } from '@/components/goods-receipts/LineUnitSelect';
+import { VariantGridDialog, type VariantPick } from '@/components/products/VariantGridDialog';
 import { Plus, Trash2 } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -136,6 +137,42 @@ export function applyProductGstToLine(
   };
 }
 
+/**
+ * B3.2b: the lines after picking a template's variants on line `index`. A variant already on the order (in its
+ * stock unit) gets the quantity added; the others become lines in that line's place, each at the variant's price
+ * with its (else the template's) unit and GST.
+ */
+export function withVariantLines(
+  items: SalesLineDraft[],
+  index: number,
+  template: Product,
+  picks: VariantPick[],
+  products: Product[],
+  supplyType: GstSupplyType,
+): SalesLineDraft[] {
+  let next = [...items];
+  const fresh: SalesLineDraft[] = [];
+  for (const { variant, quantity } of picks) {
+    const existing = next.findIndex((line, i) => i !== index && line.productId === variant.id && !line.isFree && (line.uomFactor ?? 1) === 1);
+    if (existing >= 0) {
+      next = updateLine(next, existing, { quantity: String((Number(next[existing].quantity) || 0) + quantity) });
+      continue;
+    }
+    const catalog = products.find((p) => p.id === variant.id) ?? template;
+    fresh.push({
+      ...emptySalesLine(),
+      productId: variant.id,
+      quantity: String(quantity),
+      unitPrice: String(Number(variant.sellingPrice)),
+      uom: catalog.uom,
+      uomFactor: 1,
+      ...applyProductGstToLine(catalog, supplyType),
+    });
+  }
+  next = [...next.slice(0, index), ...fresh, ...next.slice(index + 1)];
+  return next.length ? next : [emptySalesLine()];
+}
+
 export function SalesOrderLineItemsEditor({
   items,
   products,
@@ -206,6 +243,15 @@ export function SalesOrderLineItemsEditor({
     onChange(next);
   };
 
+  // B3.2b: variants picked from a template's grid. A variant already on the order (in its stock unit) gets the
+  // quantity added; the others become lines in place of the line the template was picked on.
+  const [grid, setGrid] = useState<{ index: number; template: Product } | null>(null);
+  const addVariants = (index: number, template: Product, picks: VariantPick[]) => {
+    const next = withVariantLines(itemsRef.current, index, template, picks, products, supplyType);
+    itemsRef.current = next;
+    onChange(next);
+  };
+
   const handleScan = (code: string) => {
     scanQueue.current = scanQueue.current.then(async () => {
       try {
@@ -261,6 +307,14 @@ export function SalesOrderLineItemsEditor({
         }}
         products={products}
         onAttached={(productId) => addScannedProduct(productId)}
+      />
+      <VariantGridDialog
+        template={grid?.template ?? null}
+        shopId={scanShopId}
+        onClose={() => setGrid(null)}
+        onAdd={(picks) => {
+          if (grid) addVariants(grid.index, grid.template, picks);
+        }}
       />
       <FreeOffers
         offers={offers}
@@ -322,6 +376,12 @@ export function SalesOrderLineItemsEditor({
                       onValueChange={(v) => {
                         if (v === 'none') return;
                         const p = products.find((x) => x.id === v);
+                        // B3.2b: a template opens its grid; the variants picked take this line's place.
+                        if (p?.isTemplate) {
+                          // After the product list has closed, so the two overlays don't overlap.
+                          window.setTimeout(() => setGrid({ index, template: p }), 0);
+                          return;
+                        }
                         onChange(
                           updateLine(items, index, {
                             productId: v,
@@ -344,7 +404,7 @@ export function SalesOrderLineItemsEditor({
                         </SelectItem>
                         {products.map((p) => (
                           <SelectItem key={p.id} value={p.id} className="text-xs">
-                            {p.productCode} — {p.description}
+                            {p.productCode} — {p.description}{p.isTemplate ? ' · pick variants' : ''}
                           </SelectItem>
                         ))}
                       </SelectContent>
