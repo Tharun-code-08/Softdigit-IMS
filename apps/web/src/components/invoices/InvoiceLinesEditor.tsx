@@ -6,7 +6,8 @@ import { Input } from '@/components/ui/input';
 import type { Product } from '@/hooks/use-products';
 import { NO_SUGGESTIONS, SuggestedPricesFeed, type PricingContext, type SuggestedPrices } from '@/hooks/use-suggested-prices';
 import { emptyInvoiceLine, estimateInvoice, estimateLine, formatPaise, type InvoiceLineDraft } from '@/lib/invoice-lines';
-import { applySuggestions, freeOffers, isOffSuggestion, suggestionRequest } from '@/lib/line-suggestions';
+import { applySuggestions, freeOffers, isOffSuggestion, lineRate, suggestionRequest } from '@/lib/line-suggestions';
+import { LineUnitSelect } from '@/components/goods-receipts/LineUnitSelect';
 
 const selectClass =
   'h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40';
@@ -25,6 +26,7 @@ export function InvoiceLinesEditor({
   documentNoun = 'invoice',
   totalLabel = 'Total (estimate)',
   pricing,
+  units = false,
 }: {
   lines: InvoiceLineDraft[];
   /** A state setter: changes are applied to the latest lines, so quick successive edits never overwrite each other. */
@@ -38,6 +40,8 @@ export function InvoiceLinesEditor({
   totalLabel?: string;
   /** B2.1c-2: the document's customer, shop and date, so lines take the suggested price. Left out on credit notes. */
   pricing?: PricingContext;
+  /** B3.1c-2: lines can be in a product's other units (invoices; credit notes stay in the stock unit). */
+  units?: boolean;
 }) {
   const set = (key: number, patch: Partial<InvoiceLineDraft>) => onChange((current) => current.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const request = useMemo(() => suggestionRequest(lines), [lines]);
@@ -59,6 +63,8 @@ export function InvoiceLinesEditor({
       unitPrice: product ? String(product.sellingPrice ?? '') : '',
       priceManual: false,
       isFree: false,
+      uom: product?.uom ?? '',
+      uomFactor: 1,
       // Left blank so the server applies the HSN code's rate (GST setup), else the product's own.
       gstRate: '',
       productGstRate: product?.gstRate != null ? String(product.gstRate) : '',
@@ -68,6 +74,8 @@ export function InvoiceLinesEditor({
   const totals = withoutTax ? { ...estimated, tax: 0, total: estimated.taxable } : estimated;
   const lineTotal = (line: InvoiceLineDraft) => (withoutTax ? estimateLine(line).taxable : estimateLine(line).total);
   const numeric = (v: string) => v.replace(/[^\d.]/g, '');
+  // B3.1c-2: a suggestion per stock unit, in the line's unit.
+  const scaled = <S extends { rate: number }>(line: InvoiceLineDraft, s: S | undefined) => (s ? { ...s, rate: lineRate(line, s.rate) } : undefined);
 
   return (
     <div className="space-y-2">
@@ -78,6 +86,7 @@ export function InvoiceLinesEditor({
             <tr>
               <th className="px-2 py-2 font-medium">Product or description</th>
               <th className="w-20 px-2 py-2 font-medium">Qty</th>
+              {units ? <th className="w-24 px-2 py-2 font-medium">Unit</th> : null}
               <th className="w-28 px-2 py-2 font-medium">Unit price</th>
               <th className="w-24 px-2 py-2 font-medium">Discount</th>
               <th className="w-20 px-2 py-2 font-medium">GST %</th>
@@ -119,6 +128,21 @@ export function InvoiceLinesEditor({
                 <td className="px-2 py-2">
                   <Input aria-label={`Line ${index + 1} quantity`} inputMode="decimal" value={line.quantity} onChange={(e) => set(line.key, { quantity: numeric(e.target.value) })} />
                 </td>
+                {units ? (
+                  <td className="px-2 py-2">
+                    {line.productId ? (
+                      <LineUnitSelect
+                        productId={line.productId}
+                        uom={line.uom || products.find((p) => p.id === line.productId)?.uom || ''}
+                        quantity={Number(line.quantity) || 0}
+                        rate={Number(line.unitPrice) || 0}
+                        label={`Line ${index + 1} unit`}
+                        defaultFor="sales"
+                        onChange={(uom, rate, factor) => set(line.key, { uom, uomFactor: factor, ...(line.unitPrice.trim() !== '' ? { unitPrice: String(rate) } : {}) })}
+                      />
+                    ) : null}
+                  </td>
+                ) : null}
                 <td className="px-2 py-2">
                   {line.isFree ? (
                     <p className="pt-2 text-right text-sm font-medium text-emerald-700 dark:text-emerald-400">Free</p>
@@ -134,10 +158,10 @@ export function InvoiceLinesEditor({
                         onChange={(e) => set(line.key, { unitPrice: numeric(e.target.value), priceManual: true })}
                       />
                       <SuggestedPrice
-                        suggestion={suggestions.get(String(index))}
+                        suggestion={scaled(line, suggestions.get(String(index)))}
                         off={isOffSuggestion(line, suggestions.get(String(index)))}
                         label={`Line ${index + 1}`}
-                        onUse={() => set(line.key, { unitPrice: suggestions.get(String(index))!.rate.toFixed(2), priceManual: false })}
+                        onUse={() => set(line.key, { unitPrice: scaled(line, suggestions.get(String(index)))!.rate.toFixed(2), priceManual: false })}
                       />
                     </>
                   )}

@@ -8,6 +8,10 @@ export type SalesQuotationItem = {
   uom: string;
   unitPrice: string | number;
   lineValue: string | number;
+  /** B3.1c-2: as entered, when not in the stock unit (quantity, uom and unitPrice are then the stock unit's). */
+  entryUom?: string | null;
+  entryQuantity?: string | number | null;
+  entryRate?: string | number | null;
   product?: { id: string; productCode?: string; description?: string };
 };
 

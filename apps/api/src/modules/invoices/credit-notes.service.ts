@@ -1,4 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { toStockLines } from '../units/unit-conversion';
+import { requireCompanyId as companyOf } from '../../common/utils/shop-scope';
 import { AuditAction, CreditNoteStatus, EinvoiceDocumentType, GstInvoiceType, InvoiceStatus, Prisma } from '@prisma/client';
 import { assertBaseCurrencyInvoice } from '../accounting/posting/document-fx';
 import { assertNoLiveDeferral } from '../accounting/deferred/deferred.service';
@@ -96,6 +98,10 @@ export class CreditNotesService {
       assertShopScope(user, shopId);
       // Credit notes follow the invoice's rates; free lines come from pricing rules on sales (B2.1c).
       if (dto.items.some((item) => item.isFree)) throw new BadRequestException('A credit note has no free lines');
+      // B3.1c-2: credit notes are in each product's stock unit (as the invoice's lines are kept).
+      const { entries } = await toStockLines(tx, companyOf(user), dto.items);
+      const inAnotherUnit = entries.findIndex(Boolean);
+      if (inAnotherUnit >= 0) throw new BadRequestException(`Line ${inAnotherUnit + 1}: credit it in the product's stock unit`);
 
       // Against an invoice, credited where the invoice was supplied (an invoice from before places of supply were
       // kept was taxed by GSTINs alone: the over-the-counter rule); without one, where the customer is.

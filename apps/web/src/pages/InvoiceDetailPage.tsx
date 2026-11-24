@@ -108,8 +108,17 @@ function Details({ inv }: { inv: InvoiceDetail }) {
                   <tr key={it.id} className="border-b last:border-0">
                     <td className="px-3 py-2 tabular-nums">{it.lineNo}</td>
                     <td className="px-3 py-2">{it.description}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{num(it.quantity)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{money(it.unitPrice)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {it.entryUom ? (
+                        <>
+                          {num(it.entryQuantity ?? 0)} {it.entryUom}
+                          <span className="block text-[11px] text-muted-foreground">= {num(it.quantity)} {it.uom ?? ''}</span>
+                        </>
+                      ) : (
+                        num(it.quantity)
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">{money(it.entryUom ? (it.entryRate ?? it.unitPrice) : it.unitPrice)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{money(it.taxableValue)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{money(it.lineValue)}</td>
                   </tr>

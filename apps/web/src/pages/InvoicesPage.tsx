@@ -317,6 +317,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
                 servicePeriods={servicePeriods}
                 withoutTax={ownLines && underLut(form.treatment.invoiceType)}
                 pricing={form.customerId ? { customerId: form.customerId, shopId: customerShopId || undefined } : undefined}
+                units
               />
             </>
           )}

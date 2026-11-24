@@ -117,3 +117,37 @@ export function convertLine(info: ProductUnitInfo | undefined, line: EnteredLine
 export function stockUnitCost(line: { quantity: Prisma.Decimal; purchaseRate: Prisma.Decimal; lineValue: Prisma.Decimal; entryFactor?: Prisma.Decimal | null }) {
   return line.entryFactor && line.quantity.gt(0) ? line.lineValue.div(line.quantity) : line.purchaseRate;
 }
+
+/** An entered line's columns; a line entered without a rate takes the one it is priced at (`withEntries`). */
+export type PendingEntry = Omit<EntryColumns, 'entryRate'> & { entryRate: Prisma.Decimal | null };
+
+/**
+ * B3.1c: document lines in their stock unit's terms (2 BOX at 600 is 24 at exactly 50), with what each was
+ * entered as. A line without a product, without a unit, or in its stock unit, is left as it is; a line with no
+ * rate has its quantity converted and is priced per stock unit as before.
+ */
+export async function toStockLines<T extends { productId?: string | null; quantity: number; uom?: string | null; unitPrice?: number | null }>(db: Db, companyId: string, items: T[]) {
+  const units = await loadProductUnits(db, companyId, items.map((i) => i.productId).filter((id): id is string => Boolean(id)));
+  const entries: (PendingEntry | null)[] = [];
+  const converted = items.map((item, index) => {
+    const info = item.productId ? units.get(item.productId) : undefined;
+    const hasRate = item.unitPrice !== undefined && item.unitPrice !== null;
+    const terms = stockTerms(info, { quantity: item.quantity, uom: item.uom?.trim() || info?.stockUnit || '', rate: hasRate ? item.unitPrice! : 0 }, `Line ${index + 1}`);
+    if (!terms.entry) {
+      entries.push(null);
+      return item;
+    }
+    entries.push(hasRate ? terms.entry : { ...terms.entry, entryRate: null });
+    return { ...item, quantity: terms.quantity.toNumber(), uom: terms.uom, ...(hasRate ? { unitPrice: terms.rate.toNumber() } : {}) };
+  });
+  return { items: converted, entries };
+}
+
+/** Lines with their entry columns; a line entered without a rate shows the one it got, in its unit. */
+export function withEntries<R extends { unitPrice: Prisma.Decimal }>(rows: R[], entries: (PendingEntry | null)[]): (R & Partial<EntryColumns>)[] {
+  return rows.map((row, i) => {
+    const entry = entries[i];
+    if (!entry) return row;
+    return { ...row, ...entry, entryRate: entry.entryRate ?? row.unitPrice.mul(entry.entryFactor).toDecimalPlaces(4) };
+  });
+}

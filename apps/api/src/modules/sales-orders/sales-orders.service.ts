@@ -19,7 +19,7 @@ import { baseCurrencyForShop, normalizeCurrencyCode } from '../../common/utils/b
 import { formatPlaceOfSupply } from '../../common/utils/gst-states';
 import { parsePlaceOfSupply, placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { computeSalesOrderLineTotals } from '../../common/utils/sales-order-gst';
-import { exactUnitRate, loadProductUnits, stockTerms, type EntryColumns } from '../units/unit-conversion';
+import { exactUnitRate, toStockLines } from '../units/unit-conversion';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
@@ -145,16 +145,8 @@ export class SalesOrdersService {
    * B3.1c: the lines in the stock unit's terms (2 BOX at 600 is 24 at exactly 50), and what each was entered
    * as. Pricing, cess per unit and the totals then work in the stock unit; a line without a unit is in it.
    */
-  private async stockItems<T extends { productId: string; quantity: number; uom?: string; unitPrice: number }>(user: RequestUser, items: T[]) {
-    const units = await loadProductUnits(this.prisma, requireCompanyId(user), items.map((i) => i.productId));
-    const entries: (EntryColumns | null)[] = [];
-    const converted = items.map((item, index) => {
-      const info = units.get(item.productId);
-      const terms = stockTerms(info, { quantity: item.quantity, uom: item.uom?.trim() || info?.stockUnit || 'UNIT', rate: item.unitPrice ?? 0 }, `Line ${index + 1}`);
-      entries.push(terms.entry);
-      return terms.entry ? { ...item, quantity: terms.quantity.toNumber(), uom: terms.uom, unitPrice: terms.rate.toNumber() } : item;
-    });
-    return { items: converted, entries };
+  private stockItems<T extends { productId: string; quantity: number; uom?: string; unitPrice: number }>(user: RequestUser, items: T[]) {
+    return toStockLines(this.prisma, requireCompanyId(user), items);
   }
 
   /** `pricing`: each line's rate and pricing columns (B2.1c); none for lines kept from elsewhere. */

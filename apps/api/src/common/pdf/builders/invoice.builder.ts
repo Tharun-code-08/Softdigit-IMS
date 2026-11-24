@@ -64,8 +64,9 @@ export async function buildInvoicePdfViewModel(
     return {
       code: item.product?.productCode ?? '—',
       description: [item.description, item.hsnCode ? `HSN: ${item.hsnCode}` : null].filter(Boolean).join(' | '),
-      qty: `${formatDocumentMoney(Number(item.quantity))} ${item.uom}`,
-      unitPrice: formatDocumentCurrency(Number(item.unitPrice), currency),
+      // B3.1c: a line entered in another unit prints as entered (2 BOX at 600); its amounts are the stored ones.
+      qty: item.entryUom ? `${formatDocumentMoney(Number(item.entryQuantity))} ${item.entryUom}` : `${formatDocumentMoney(Number(item.quantity))} ${item.uom}`,
+      unitPrice: formatDocumentCurrency(Number(item.entryUom ? item.entryRate : item.unitPrice), currency),
       extra: `${formatDocumentCurrency(gst, currency)}${rate}`,
       amount: formatDocumentCurrency(Number(item.lineValue), currency),
     };
@@ -83,8 +84,8 @@ export async function buildInvoicePdfViewModel(
               item.product?.description ?? '—',
               hsn ? `HSN: ${hsn}` : null,
             ].filter(Boolean).join(' | '),
-            qty: `${formatDocumentMoney(Number(item.quantity))} ${item.uom}`,
-            unitPrice: formatDocumentCurrency(Number(item.unitPrice), currency),
+            qty: item.entryUom ? `${formatDocumentMoney(Number(item.entryQuantity))} ${item.entryUom}` : `${formatDocumentMoney(Number(item.quantity))} ${item.uom}`,
+            unitPrice: formatDocumentCurrency(Number(item.entryUom ? item.entryRate : item.unitPrice), currency),
             extra: `${formatDocumentCurrency(Number(item.taxAmount), currency)}${taxRatePct}`,
             amount: formatDocumentCurrency(Number(item.lineValue), currency),
           };
