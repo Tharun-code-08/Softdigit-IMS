@@ -1,4 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { exactUnitRate, toStockLines, type PendingEntry } from '../units/unit-conversion';
+import { requireCompanyId } from '../../common/utils/shop-scope';
 import { ConfigService } from '@nestjs/config';
 import { DocumentEmailTrigger, Prisma, SalesOrderStatus, SalesQuotationStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
@@ -34,7 +36,7 @@ export class SalesQuotationsService {
   ) {}
 
   /** `pricing`: each line's rate and pricing columns (B2.1c), from LinePricingService. */
-  private computeLines(items: CreateSalesQuotationDto['items'], pricing: LinePricing[]) {
+  private computeLines(items: CreateSalesQuotationDto['items'], pricing: LinePricing[], entries: (PendingEntry | null)[] = []) {
     let total = new Prisma.Decimal(0);
     const lines = items.map((item, i) => {
       const { unitPrice: priced, ...columns } = pricing[i];
@@ -42,6 +44,7 @@ export class SalesQuotationsService {
       const unitPrice = asMoney(priced ?? item.unitPrice ?? 0);
       const lineValue = roundMoney(quantity.mul(unitPrice));
       total = total.add(lineValue);
+      const entry = entries[i];
       return {
         productId: item.productId,
         quantity,
@@ -49,9 +52,16 @@ export class SalesQuotationsService {
         unitPrice: roundMoney(unitPrice),
         lineValue,
         ...pricingColumns(columns),
+        // B3.1c: what the line was entered as, in another unit of its product.
+        ...(entry ? { ...entry, entryRate: entry.entryRate ?? unitPrice.mul(entry.entryFactor).toDecimalPlaces(4) } : {}),
       };
     });
     return { lines, total: roundMoney(total) };
+  }
+
+  /** B3.1c: the lines in their stock unit's terms (2 BOX at 600 is 24 at exactly 50). */
+  private stockLines(user: RequestUser, items: CreateSalesQuotationDto['items']) {
+    return toStockLines(this.prisma, requireCompanyId(user), items);
   }
 
   private newPortalToken(): string {
@@ -174,8 +184,9 @@ export class SalesQuotationsService {
     await this.subscriptions.assertFeatureForShop(shopId, 'sales_quotations');
 
     const quoteDate = dto.quoteDate ? new Date(dto.quoteDate) : new Date();
-    const pricing = await this.linePricing.priceDocumentLines(user, { shopId, customerId: dto.customerId, date: quoteDate }, dto.items);
-    const { lines, total } = this.computeLines(dto.items, pricing);
+    const sent = await this.stockLines(user, dto.items);
+    const pricing = await this.linePricing.priceDocumentLines(user, { shopId, customerId: dto.customerId, date: quoteDate }, sent.items);
+    const { lines, total } = this.computeLines(sent.items, pricing, sent.entries);
 
     return this.prisma.$transaction(async (tx) => {
       const quoteNumber = await this.numbers.nextConfiguredShopScopedNumber(tx, {
@@ -219,16 +230,18 @@ export class SalesQuotationsService {
       throw new BadRequestException('Only draft or customer-requested quotations can be edited');
     }
 
-    // Lines kept as they were keep their suggestion and flags (edits never reprice, B2.1c).
-    const computed = dto.items?.length
+    // Lines kept as they were keep their suggestion and flags (edits never reprice, B2.1c), matched at their exact rate.
+    const sent = dto.items?.length ? await this.stockLines(user, dto.items) : null;
+    const computed = sent
       ? this.computeLines(
-          dto.items,
+          sent.items,
           await this.linePricing.priceDocumentLines(
             user,
             { shopId: row.shopId, customerId: row.customerId, date: dto.quoteDate ? new Date(dto.quoteDate) : row.quoteDate },
-            dto.items,
-            row.items.map(storedPricing),
+            sent.items,
+            row.items.map((item) => storedPricing({ ...item, unitPrice: exactUnitRate(item) })),
           ),
+          sent.entries,
         )
       : null;
 
@@ -453,6 +466,11 @@ export class SalesQuotationsService {
               pricingRuleIds: item.pricingRuleIds,
               rateManual: item.rateManual,
               isFree: item.isFree,
+              // B3.1c: the line as entered goes with it.
+              entryUom: item.entryUom,
+              entryFactor: item.entryFactor,
+              entryQuantity: item.entryQuantity,
+              entryRate: item.entryRate,
               createdById: user.id,
             })),
           },

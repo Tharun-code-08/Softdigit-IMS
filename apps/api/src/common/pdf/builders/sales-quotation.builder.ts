@@ -36,8 +36,9 @@ export async function buildSalesQuotationPdfViewModel(
   const lines = quote.items.map((item) => ({
     code: item.product?.productCode ?? item.productId.slice(0, 8),
     description: item.product?.description ?? '—',
-    qty: `${formatDocumentMoney(Number(item.quantity))} ${item.uom}`,
-    unitPrice: formatDocumentCurrency(Number(item.unitPrice)),
+    // B3.1c: a line entered in another unit prints as entered (2 BOX at 600).
+    qty: item.entryUom ? `${formatDocumentMoney(Number(item.entryQuantity))} ${item.entryUom}` : `${formatDocumentMoney(Number(item.quantity))} ${item.uom}`,
+    unitPrice: formatDocumentCurrency(Number(item.entryUom ? item.entryRate : item.unitPrice)),
     amount: formatDocumentCurrency(Number(item.lineValue)),
   }));
 

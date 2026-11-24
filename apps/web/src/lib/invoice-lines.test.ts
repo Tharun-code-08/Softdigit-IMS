@@ -15,3 +15,11 @@ describe('invoice lines: service periods (deferred revenue)', () => {
     expect(invoiceLinesProblem([line({ serviceStart: '2026-12-01', serviceEnd: '2026-12-01' })])).toBeNull();
   });
 });
+
+describe('invoice lines: units (B3.1c-2)', () => {
+  it('names the unit only for a product line in another unit', () => {
+    expect(toInvoiceItems([line({ productId: 'p1', uom: 'BOX', uomFactor: 12 })])[0]).toMatchObject({ uom: 'BOX' });
+    expect(toInvoiceItems([line({ productId: 'p1', uom: 'PCS', uomFactor: 1 })])[0]).not.toHaveProperty('uom');
+    expect(toInvoiceItems([line({ uom: 'BOX', uomFactor: 12 })])[0]).not.toHaveProperty('uom');
+  });
+});

@@ -17,6 +17,10 @@ export type InvoiceLineDraft = {
   priceManual?: boolean;
   /** B2.1c-2: a free line a pricing rule gives (rate 0). */
   isFree?: boolean;
+  /** B3.1c-2: the unit the quantity and price are in (one of the product's units); empty is its stock unit. */
+  uom?: string;
+  /** Stock units in that unit (12 for a box of 12). */
+  uomFactor?: number;
 };
 
 /** What the API takes for a line (`POST /invoices` `items`). */
@@ -31,6 +35,7 @@ export type InvoiceLinePayload = {
   serviceStartDate?: string;
   serviceEndDate?: string;
   isFree?: boolean;
+  uom?: string;
 };
 
 let nextKey = 1;
@@ -76,6 +81,8 @@ export function toInvoiceItems(lines: InvoiceLineDraft[]): InvoiceLinePayload[] 
       ...(num(l.gstRate) !== undefined ? { gstRate: num(l.gstRate) } : {}),
       ...(l.serviceStart && l.serviceEnd ? { serviceStartDate: l.serviceStart, serviceEndDate: l.serviceEnd } : {}),
       ...(l.isFree ? { unitPrice: 0, isFree: true } : {}),
+      // B3.1c-2: only a line in another unit names it (a stock-unit line sends what it always did).
+      ...(l.productId && l.uom?.trim() && (l.uomFactor ?? 1) !== 1 ? { uom: l.uom.trim() } : {}),
     }));
 }
 

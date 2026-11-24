@@ -47,7 +47,8 @@ import { useCustomers } from '@/hooks/use-customers';
 import { useProducts, type Product } from '@/hooks/use-products';
 import { useSuggestedPrices } from '@/hooks/use-suggested-prices';
 import { FreeOffers, SuggestedPrice } from '@/components/pricing/SuggestedPrice';
-import { applySuggestions, freeOffers, isOffSuggestion, suggestionRequest } from '@/lib/line-suggestions';
+import { applySuggestions, freeOffers, isOffSuggestion, lineRate, suggestionRequest } from '@/lib/line-suggestions';
+import { LineUnitSelect } from '@/components/goods-receipts/LineUnitSelect';
 import { useShops } from '@/hooks/use-shops';
 import {
   useSalesQuotations,
@@ -117,6 +118,8 @@ type QuoteLine = {
   priceManual?: boolean;
   /** B2.1c-2: a free line a pricing rule gives (rate 0). */
   isFree?: boolean;
+  /** B3.1c-2: stock units in the line's unit (12 for a box of 12). */
+  uomFactor?: number;
 };
 
 const emptyQuoteLine = (): QuoteLine => ({
@@ -363,6 +366,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
             ...row,
             productId: value,
             uom: selected?.uom || row.uom,
+            uomFactor: 1,
             unitPrice: String(selected?.sellingPrice ?? selected?.purchasePrice ?? 0),
             priceManual: false,
             isFree: false,
@@ -551,9 +555,10 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
         label: item.product
           ? `${item.product.productCode} — ${item.product.description}`
           : 'Line item',
-        quantity: Number(item.quantity),
-        uom: item.uom ?? 'UNIT',
-        unitPrice: String(item.unitPrice ?? 0),
+        // B3.1c-2: as entered (2 BOX at 600), not as stocked (24 at 50).
+        quantity: Number(item.entryUom ? item.entryQuantity : item.quantity),
+        uom: item.entryUom ?? item.uom ?? 'UNIT',
+        unitPrice: String(item.entryUom ? item.entryRate : (item.unitPrice ?? 0)),
         isFree: Boolean((item as { isFree?: boolean }).isFree),
       })),
     );
@@ -736,7 +741,15 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
             </div>
             <div className="col-span-3 space-y-1 sm:col-span-2">
               <Label htmlFor={`quote-line-${index}-uom`} className="text-xs text-muted-foreground sm:sr-only">UOM</Label>
-              <Input id={`quote-line-${index}-uom`} className="h-8 text-xs" value={item.uom} readOnly />
+              <LineUnitSelect
+                productId={item.productId}
+                uom={item.uom}
+                quantity={Number(item.quantity) || 0}
+                rate={Number(item.unitPrice) || 0}
+                label={`Line ${index + 1} unit`}
+                defaultFor="sales"
+                onChange={(uom, rate, factor) => setItems((prev) => prev.map((row, i) => (i === index ? { ...row, uom, unitPrice: String(rate), uomFactor: factor } : row)))}
+              />
             </div>
             <div className="col-span-4 space-y-1 sm:col-span-2">
               <Label htmlFor={`quote-line-${index}-price`} className="text-xs text-muted-foreground sm:sr-only">Unit price</Label>
@@ -758,11 +771,11 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                     onChange={(e) => updateItemRow(index, 'unitPrice', e.target.value)}
                   />
                   <SuggestedPrice
-                    suggestion={pricing.suggestions.get(String(index))}
+                    suggestion={(() => { const s = pricing.suggestions.get(String(index)); return s ? { ...s, rate: lineRate(item, s.rate) } : undefined; })()}
                     off={isOffSuggestion(item, pricing.suggestions.get(String(index)))}
                     label={`Line ${index + 1}`}
                     onUse={() =>
-                      setItems((prev) => prev.map((row, i) => (i === index ? { ...row, unitPrice: pricing.suggestions.get(String(index))!.rate.toFixed(2), priceManual: false } : row)))
+                      setItems((prev) => prev.map((row, i) => (i === index ? { ...row, unitPrice: lineRate(row, pricing.suggestions.get(String(index))!.rate).toFixed(2), priceManual: false } : row)))
                     }
                   />
                 </>
@@ -1231,11 +1244,20 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                               </p>
                             </TableCell>
                             <TableCell className="text-right tabular-nums">
-                              {item.quantity}
+                              {item.entryUom ? Number(item.entryQuantity) : item.quantity}
                             </TableCell>
-                            <TableCell className="text-muted-foreground">{item.uom}</TableCell>
+                            <TableCell className="text-muted-foreground">
+                              {item.entryUom ? (
+                                <>
+                                  {item.entryUom}
+                                  <span className="block text-[11px]">= {Number(item.quantity)} {item.uom}</span>
+                                </>
+                              ) : (
+                                item.uom
+                              )}
+                            </TableCell>
                             <TableCell className="text-right tabular-nums">
-                              {formatAmount(item.unitPrice)}
+                              {formatAmount(item.entryUom ? Number(item.entryRate) : item.unitPrice)}
                             </TableCell>
                             <TableCell className="text-right font-medium tabular-nums">
                               {formatAmount(item.lineValue)}

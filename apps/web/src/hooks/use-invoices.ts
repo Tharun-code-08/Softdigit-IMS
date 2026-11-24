@@ -23,7 +23,7 @@ export type Invoice = {
   customer?: { customerName: string };
   salesOrder?: { soNumber: string };
   taxAmount?: string | number;
-  items?: { id: string; lineNo: number; description: string; quantity: string; unitPrice: string; taxableValue: string; lineValue: string }[];
+  items?: { id: string; lineNo: number; description: string; quantity: string; uom?: string; unitPrice: string; taxableValue: string; lineValue: string; entryUom?: string | null; entryQuantity?: string | null; entryRate?: string | null }[];
   /** INVOICE, or DEBIT_NOTE: a further charge on the invoice in againstInvoiceId. */
   kind?: 'INVOICE' | 'DEBIT_NOTE';
   againstInvoiceId?: string | null;

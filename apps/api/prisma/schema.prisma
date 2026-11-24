@@ -2918,6 +2918,12 @@ model SalesQuotationItem {
   pricingRuleIds String[] @default([]) @map("pricing_rule_ids") @db.Uuid
   rateManual     Boolean  @default(false) @map("rate_manual")
   isFree         Boolean  @default(false) @map("is_free")
+  /// B3.1c: the unit the line was entered in when it isn't the stock unit (2 BOX at 600). quantity, uom and
+  /// unitPrice are then the stock unit's (24 PCS at 50); lineValue is the line's as entered. Empty otherwise.
+  entryUom       String?  @map("entry_uom") @db.VarChar(20)
+  entryFactor    Decimal? @map("entry_factor") @db.Decimal(14, 6)
+  entryQuantity  Decimal? @map("entry_quantity") @db.Decimal(12, 3)
+  entryRate      Decimal? @map("entry_rate") @db.Decimal(14, 4)
 
   header  SalesQuotationHeader @relation(fields: [quoteHeaderId], references: [id], onDelete: Cascade)
   priceList PriceList? @relation("QuoteItemPriceList", fields: [priceListId], references: [id], onDelete: SetNull)

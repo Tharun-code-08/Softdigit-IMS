@@ -1,4 +1,5 @@
 import { requireCompanyId } from '../../common/utils/shop-scope';
+import { toStockLines, withEntries } from '../units/unit-conversion';
 import { assignableNode } from '../crm-groups/crm-nodes';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { LinePricingService } from '../pricing/line-pricing.service';
@@ -261,9 +262,11 @@ export class InvoicesService {
     const givenSalesPerson =
       dto.salesPersonId !== undefined ? ((await assignableNode(this.prisma, requireCompanyId(user), 'salesPerson', dto.salesPersonId)) ?? null) : undefined;
 
+    // B3.1c: lines sent in another unit of their product (2 BOX at 600) work in the stock unit (24 at exactly 50).
+    const sent = dto.items?.length ? await toStockLines(this.prisma, requireCompanyId(user), dto.items) : null;
     // B2.1c: lines sent (not copied from a sales order) take the suggested price where none is given.
-    const pricing = dto.items?.length && !dto.salesOrderId
-      ? await this.linePricing.priceDocumentLines(user, { shopId, customerId: dto.customerId, date: invoiceDate }, dto.items)
+    const pricing = sent && !dto.salesOrderId
+      ? await this.linePricing.priceDocumentLines(user, { shopId, customerId: dto.customerId, date: invoiceDate }, sent.items)
       : undefined;
 
     const idempotencyScope = user.companyId
@@ -299,16 +302,17 @@ export class InvoicesService {
       let orderSalesPersonId: string | null = null;
       let supplyType: GstSupplyType | null = null;
       let placeOfSupply: string | null = null;
-      if (dto.items?.length) {
+      if (sent) {
         ({ rows, totals, supplyType, placeOfSupply } = await buildInvoiceLines(tx, {
           shopId,
           customerId: dto.customerId,
-          items: dto.items,
+          items: sent.items,
           placeOfSupply: givenPlace,
           overTheCounter,
           invoiceType,
           pricing,
         }));
+        rows = withEntries(rows, sent.entries);
       }
       if (dto.salesOrderId) {
         // Lock the order row so two concurrent invoice requests for the same

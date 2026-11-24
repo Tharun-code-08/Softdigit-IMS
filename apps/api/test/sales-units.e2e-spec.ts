@@ -88,4 +88,41 @@ describe('Selling in units (e2e)', () => {
     expect(edited.items[0]).toMatchObject({ quantity: '24', unitPrice: '50', entryUom: 'BOX', entryQuantity: '2', entryRate: '600' });
     expect(edited.totalValue).toBe(so.totalValue);
   });
+
+  it('invoices directly in boxes, priced or not, and converts a quotation in boxes into an order as entered (B3.1c-2)', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await setup();
+    const api = authed(app, ctx.token);
+    type InvoiceLine = { quantity: string; unitPrice: string; taxableValue: string; entryUom: string | null; entryQuantity: string | null; entryRate: string | null };
+    const invoice = ok<{ id: string; totalValue: string; items: InvoiceLine[] }>(
+      await api.post('/api/v1/invoices').send({
+        shopId: ctx.shopId,
+        customerId: ctx.customerId,
+        invoiceDate: todayDateString(),
+        items: [
+          { productId: ctx.productId, quantity: 1, uom: 'BOX', unitPrice: 100, gstRate: 18 },
+          // No rate: the product's price a piece (19.99), 12 to the box.
+          { productId: ctx.productId, quantity: 1, uom: 'BOX', gstRate: 0 },
+        ],
+      }),
+    );
+    expect(invoice.items.map((i) => [i.quantity, i.taxableValue, i.entryUom, i.entryQuantity, i.entryRate])).toEqual([
+      ['12', '100', 'BOX', '1', '100'],
+      ['12', '239.88', 'BOX', '1', '239.88'],
+    ]);
+    expect(invoice.totalValue).toBe('357.88');
+    expect((await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: ctx.customerId, invoiceDate: todayDateString(), items: [{ productId: ctx.productId, quantity: 1, uom: 'CTN', unitPrice: 1 }] })).status).toBe(400);
+    // Credit notes stay in the stock unit.
+    const credit = await api.post('/api/v1/credit-notes').send({ shopId: ctx.shopId, customerId: ctx.customerId, reason: 'Damaged', items: [{ productId: ctx.productId, quantity: 1, uom: 'BOX', unitPrice: 100, gstRate: 18 }] });
+    expect(credit.status).toBe(400);
+    expect(JSON.stringify(credit.body)).toContain("credit it in the product's stock unit");
+
+    type QuoteLine = { quantity: string; unitPrice: string; lineValue: string; entryUom: string | null; entryQuantity: string | null; entryRate: string | null };
+    const quote = ok<{ id: string; totalValue: string; items: QuoteLine[] }>(await api.post('/api/v1/sales-quotations').send({ customerId: ctx.customerId, items: [{ productId: ctx.productId, quantity: 1, uom: 'BOX', unitPrice: 100 }] }));
+    expect(quote.items[0]).toMatchObject({ quantity: '12', unitPrice: '8.33', lineValue: '100', entryUom: 'BOX', entryQuantity: '1', entryRate: '100' });
+    await TenantContext.run({ companyId: ctx.companyId, inRLSTx: false, systemAccess: false }, async () => await prisma.salesQuotationHeader.update({ where: { id: quote.id }, data: { status: 'SENT' } }));
+    const converted = ok<{ salesOrderId: string }>(await api.post(`/api/v1/sales-quotations/${quote.id}/convert-to-sales-order`));
+    const order = ok<So>(await api.get(`/api/v1/sales-orders/${converted.salesOrderId}`));
+    expect(order.items[0]).toMatchObject({ quantity: '12', lineValue: '100', entryUom: 'BOX', entryQuantity: '1', entryRate: '100' });
+  });
 });

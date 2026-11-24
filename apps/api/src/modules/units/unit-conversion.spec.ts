@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { convertLine, exactUnitRate, loadProductUnits, stockTerms, stockUnitCost, type ProductUnitInfo } from './unit-conversion';
+import { convertLine, exactUnitRate, loadProductUnits, stockTerms, stockUnitCost, toStockLines, withEntries, type ProductUnitInfo } from './unit-conversion';
 
 const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v);
 const pieces: ProductUnitInfo = {
@@ -78,5 +78,25 @@ describe('unit conversion (B3.1b)', () => {
     expect(units.get('p1')).toMatchObject({ stockUnit: 'pcs', stockCode: 'PCS', stockWhole: true });
     expect(units.get('p1')?.units.get('BOX')?.factor.toString()).toBe('12');
     expect(await loadProductUnits(db, 'c1', [])).toEqual(new Map());
+  });
+
+  it('converts document lines, leaving service lines and lines without a rate priced per stock unit (B3.1c-2)', async () => {
+    const db: any = {
+      product: { findMany: jest.fn().mockResolvedValue([{ id: 'p1', uom: 'pcs', units: [{ factor: D(12), uom: { code: 'BOX', wholeNumber: true } }] }]) },
+      uom: { findMany: jest.fn().mockResolvedValue([{ code: 'PCS' }]) },
+    };
+    const { items, entries } = await toStockLines(db, 'c1', [
+      { productId: 'p1', quantity: 1, uom: 'BOX', unitPrice: 100 },
+      { productId: 'p1', quantity: 2, uom: 'BOX' },
+      { description: 'Freight', quantity: 1, unitPrice: 300 },
+      { productId: 'p1', quantity: 3, unitPrice: 10 },
+    ]);
+    expect(items.map((i) => [i.quantity, i.uom ?? null])).toEqual([[12, 'pcs'], [24, 'pcs'], [1, null], [3, null]]);
+    expect(items[0].unitPrice! * 12).toBeCloseTo(100, 6);
+    expect(items[1].unitPrice).toBeUndefined();
+    expect(entries.map((e) => e?.entryRate?.toString() ?? (e ? 'pending' : null))).toEqual(['100', 'pending', null, null]);
+    // The line priced at 8.5 a piece shows 102 a box.
+    const rows = withEntries([{ unitPrice: D(8.33) }, { unitPrice: D('8.5') }, { unitPrice: D(300) }, { unitPrice: D(10) }], entries);
+    expect(rows.map((r) => [r.entryUom ?? null, r.entryRate?.toString() ?? null])).toEqual([['BOX', '100'], ['BOX', '102'], [null, null], [null, null]]);
   });
 });
