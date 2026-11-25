@@ -119,7 +119,7 @@ export const APP_MANIFEST: AppManifest[] = [
           { id: 'payments', label: 'Customer payments', hint: 'Record money received from customers', path: '/payments', module: 'payments', keywords: ['receipt'], actions: [{ label: 'Record a customer payment', path: '/payments/new' }] },
           { id: 'acc-customers', label: 'Customers', hint: 'People and businesses you sell to', path: '/customers', module: 'customers' },
           { id: 'statements', label: 'Account statements', hint: 'A customer or supplier statement with running balances', path: '/statements', module: 'reports' },
-          { id: 'aging', label: 'Aging', hint: 'What customers and suppliers owe, by how overdue', path: '/accounting/reports/aging', module: 'accounting', keywords: ['outstanding', 'receivables', 'payables'] },
+          { id: 'aging', label: 'Aging', hint: 'What customers and suppliers owe, by how overdue', path: '/aging', module: 'accounting', permission: 'accounting:report', keywords: ['outstanding', 'receivables', 'payables', 'overdue', 'customer aging'] },
           { id: 'collections', label: 'Statements and payment requests', hint: 'Email statements, ask for payment, charge late fees', path: '/accounting/collections', module: 'accounting', keywords: ['dunning', 'late fee'] },
           { id: 'subscriptions', label: 'Customer subscriptions', hint: 'Plans customers pay for every period', path: '/accounting/subscriptions', module: 'accounting', keywords: ['recurring billing'] },
           { id: 'invoice-discounting', label: 'Invoice discounting', hint: 'Invoices pledged to a bank for an advance', path: '/accounting/invoice-discounting', module: 'accounting' },

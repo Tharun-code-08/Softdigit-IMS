@@ -544,9 +544,9 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => "The quarter's TDS return data, and the Form 16A certificates issued.",
   },
   {
-    path: '/accounting/reports/aging',
+    path: '/aging',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'Aging' }],
-    subtitle: () => 'Open invoices and bills by how overdue they are.',
+    subtitle: () => 'What customers and suppliers owe, by how overdue it is.',
   },
   {
     path: '/accounting/reports/party-balances',

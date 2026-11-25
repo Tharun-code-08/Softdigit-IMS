@@ -4,6 +4,7 @@ import { AppLayout } from '@/components/AppLayout';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/shared/page-header';
+import { AcrossLink } from '@/components/reports/AcrossLink';
 import { api } from '@/api/client';
 import { formatRegionalDate } from '@/lib/format-money';
 import { getRegionalFormat } from '@/lib/regional-format';
@@ -292,6 +293,7 @@ export function EnterpriseReportsPage() {
       </>}
     </PageHeader>
     {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</p>}
+    {type === 'gst-summary' && <AcrossLink module="accounting" to="/accounting/gst/registers">GST registers and returns, GSTR-1 and GSTR-3B (Compliance) →</AcrossLink>}
     <Card>
       <CardContent className="flex flex-wrap items-end gap-3 p-4">
         <label className="grid w-full gap-1 text-sm font-medium sm:w-auto">Report

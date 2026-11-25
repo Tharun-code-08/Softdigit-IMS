@@ -123,8 +123,8 @@ export function AccountingWorkspacePage() {
             </div>
           ) : null}
           <div className="grid gap-4 lg:grid-cols-2">
-            {r ? <OverdueList title="Most overdue from customers" items={r.mostOverdue} empty="No customer invoice is overdue." to={accountingOn ? '/accounting/reports/aging' : '/invoices'} /> : null}
-            {p ? <OverdueList title="Most overdue to suppliers" items={p.mostOverdue} empty="No supplier bill is overdue." to={accountingOn ? '/accounting/reports/aging?side=PAYABLE' : '/supplier-bills'} /> : null}
+            {r ? <OverdueList title="Most overdue from customers" items={r.mostOverdue} empty="No customer invoice is overdue." to={accountingOn ? '/aging' : '/invoices'} /> : null}
+            {p ? <OverdueList title="Most overdue to suppliers" items={p.mostOverdue} empty="No supplier bill is overdue." to={accountingOn ? '/aging?side=PAYABLE' : '/supplier-bills'} /> : null}
           </div>
           {!r && !p && !books ? <p className="text-sm text-muted-foreground">Billing and the books are switched off for your company.</p> : null}
         </div>

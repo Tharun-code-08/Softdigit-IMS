@@ -120,7 +120,10 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
         </PageHeader>
         <PaymentEntryBanner />
         {!createOnly && <Card className="surface-1 border-white/10">
-          <CardHeader><CardTitle>Receivables Aging</CardTitle></CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0">
+            <CardTitle>Receivables Aging</CardTitle>
+            <Link to="/aging" className="text-sm font-medium text-primary hover:underline">Full aging →</Link>
+          </CardHeader>
           <CardContent className="grid gap-3 md:grid-cols-3">
             <div className="surface-2 rounded-lg border p-3"><p className="text-xs text-muted-foreground">Current</p><p className="text-lg font-semibold tabular-nums text-foreground">{amount(aging.current)}</p></div>
             <div className="surface-2 rounded-lg border p-3"><p className="text-xs text-muted-foreground">1-30 days overdue</p><p className="text-lg font-semibold tabular-nums text-foreground">{amount(aging.overdue30)}</p></div>

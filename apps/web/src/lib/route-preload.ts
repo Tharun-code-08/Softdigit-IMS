@@ -70,7 +70,7 @@ const importers: Record<string, () => Promise<unknown>> = {
   '/accounting/reports/cash-flow': () => import('@/pages/accounting/CashFlowPage'),
   '/accounting/payment-entries': () => import('@/pages/accounting/PaymentEntriesPage'),
   '/accounting/payment-terms': () => import('@/pages/accounting/PaymentTermsPage'),
-  '/accounting/reports/aging': () => import('@/pages/accounting/AgingPage'),
+  '/aging': () => import('@/pages/AgingHubPage'),
   '/accounting/collections': () => import('@/pages/accounting/CollectionsPage'),
   '/accounting/payment-orders': () => import('@/pages/accounting/PaymentOrdersPage'),
   '/accounting/banking': () => import('@/pages/accounting/BankAccountsPage'),

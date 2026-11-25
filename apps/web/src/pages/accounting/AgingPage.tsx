@@ -1,6 +1,6 @@
 import { DocumentLink } from '@/components/documents/DocumentLink';
 import { Fragment, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,7 +14,18 @@ const cell = 'px-3 py-1.5 text-right tabular-nums';
 
 /** Receivable or payable aging: what each party owes (or is owed) now, by how overdue it is. */
 export function AgingPage() {
-  const [side, setSide] = useState<AgingSide>('RECEIVABLE');
+  const [params, setParams] = useSearchParams();
+  const side: AgingSide = params.get('side') === 'PAYABLE' ? 'PAYABLE' : 'RECEIVABLE';
+  const setSide = (next: AgingSide) =>
+    setParams(
+      (cur) => {
+        const out = new URLSearchParams(cur);
+        if (next === 'PAYABLE') out.set('side', 'PAYABLE');
+        else out.delete('side');
+        return out;
+      },
+      { replace: true },
+    );
   const [basis, setBasis] = useState<AgingBasis>('DUE_DATE');
   const [bucketText, setBucketText] = useState('');
   const [buckets, setBuckets] = useState('');
