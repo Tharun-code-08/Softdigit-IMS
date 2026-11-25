@@ -62,7 +62,7 @@ const PaymentEntriesPage = lazyPage(() => import('@/pages/accounting/PaymentEntr
 const PaymentEntryNewPage = lazyPage(() => import('@/pages/accounting/PaymentEntryNewPage'), 'PaymentEntryNewPage');
 const PaymentEntryPage = lazyPage(() => import('@/pages/accounting/PaymentEntryPage'), 'PaymentEntryPage');
 const PaymentTermsPage = lazyPage(() => import('@/pages/accounting/PaymentTermsPage'), 'PaymentTermsPage');
-const AgingPage = lazyPage(() => import('@/pages/accounting/AgingPage'), 'AgingPage');
+const AgingHubPage = lazyPage(() => import('@/pages/AgingHubPage'), 'AgingHubPage');
 const CollectionsPage = lazyPage(() => import('@/pages/accounting/CollectionsPage'), 'CollectionsPage');
 const PaymentOrdersPage = lazyPage(() => import('@/pages/accounting/PaymentOrdersPage'), 'PaymentOrdersPage');
 const GstSetupPage = lazyPage(() => import('@/pages/accounting/GstSetupPage'), 'GstSetupPage');
@@ -210,6 +210,25 @@ function AccountingPage({ subscription, children }: { subscription: React.Compon
       </TrialFeatureGate>
     </Protected>
   );
+}
+
+/** S16: the Reports page, except its old Customer Aging tab, which is now the one aging page. */
+function ReportsRoute() {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  if (params.get('tab') === 'customer-aging') {
+    // The rest of the query comes along (e.g. ?shopId=, which the aging's store filter reads).
+    params.delete('tab');
+    const rest = params.toString();
+    return <Navigate to={`/aging${rest ? `?${rest}` : ''}`} replace />;
+  }
+  return <ReportsPage />;
+}
+
+/** S16: an old address of a page that moved; the query string (e.g. ?side=PAYABLE) comes along. */
+function RedirectKeepingQuery({ to }: { to: string }) {
+  const { search } = useLocation();
+  return <Navigate to={`${to}${search}`} replace />;
 }
 
 /** `module`: the module the page needs; by default from the URL, `null` for a page that gates itself. */
@@ -665,7 +684,7 @@ export function AppRoutes() {
             element={
               <Protected>
                 <TrialFeatureGate subscription={subscription} feature="reports">
-                  <ReportsPage />
+                  <ReportsRoute />
                 </TrialFeatureGate>
               </Protected>
             }
@@ -697,7 +716,8 @@ export function AppRoutes() {
           <Route path="/accounting/payment-entries/new" element={<AccountingPage subscription={subscription}><PaymentEntryNewPage /></AccountingPage>} />
           <Route path="/accounting/payment-entries/:id" element={<AccountingPage subscription={subscription}><PaymentEntryPage /></AccountingPage>} />
           <Route path="/accounting/payment-terms" element={<AccountingPage subscription={subscription}><PaymentTermsPage /></AccountingPage>} />
-          <Route path="/accounting/reports/aging" element={<AccountingPage subscription={subscription}><AgingPage /></AccountingPage>} />
+          <Route path="/accounting/reports/aging" element={<RedirectKeepingQuery to="/aging" />} />
+          <Route path="/aging" element={<Protected module={null}><AppLayout><AgingHubPage subscription={subscription} /></AppLayout></Protected>} />
           <Route path="/accounting/collections" element={<AccountingPage subscription={subscription}><CollectionsPage /></AccountingPage>} />
           <Route path="/accounting/payment-orders" element={<AccountingPage subscription={subscription}><PaymentOrdersPage /></AccountingPage>} />
           <Route path="/accounting/gst" element={<AccountingPage subscription={subscription}><GstSetupPage /></AccountingPage>} />

@@ -113,7 +113,7 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/accounting/payment-entries': { page: 'Payment Entries', module: 'Accounting' },
   '/accounting/payment-entries/new': { page: 'New Payment Entry', module: 'Accounting' },
   '/accounting/payment-terms': { page: 'Payment Terms', module: 'Accounting' },
-  '/accounting/reports/aging': { page: 'Aging', module: 'Accounting' },
+  '/aging': { page: 'Aging', module: 'Accounting' },
   '/accounting/collections': { page: 'Statements and Payment Requests', module: 'Accounting' },
   '/accounting/payment-orders': { page: 'Payment Orders', module: 'Accounting' },
   '/accounting/banking': { page: 'Bank Accounts', module: 'Accounting' },

@@ -93,6 +93,12 @@ describe('AgingPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Suppliers' }));
     expect(agingArgs).toHaveBeenLastCalledWith(expect.objectContaining({ side: 'PAYABLE' }));
   });
+
+  it('S16: opens on the side the link asks for', () => {
+    renderAt(<AgingPage />, '/aging?side=PAYABLE');
+    expect(agingArgs).toHaveBeenLastCalledWith(expect.objectContaining({ side: 'PAYABLE' }));
+    expect(screen.getByRole('button', { name: 'Suppliers' })).toHaveAttribute('aria-pressed', 'true');
+  });
 });
 
 describe('PartyBalancesPage', () => {

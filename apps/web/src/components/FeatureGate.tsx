@@ -49,7 +49,7 @@ type Props = {
  * (the API then reports the trial's feature flags as false). Paid plans that lapse are
  * read-only through the API instead.
  */
-function planAllows(sub: SubscriptionSnapshot | null | undefined, feature: TrialFeature | undefined) {
+export function planAllows(sub: SubscriptionSnapshot | null | undefined, feature: TrialFeature | undefined) {
   if (!feature || !sub) return true;
   if (sub.plan !== 'TRIAL') return true;
   const flag = (sub.features as Record<string, boolean | undefined> | undefined)?.[feature];
@@ -127,7 +127,7 @@ function GateCard({ title, children }: { title: string; children: React.ReactNod
   );
 }
 
-function UpgradeRequired() {
+export function UpgradeRequired() {
   return (
     <GateCard title="Your trial has ended">
       <p className="mt-2 text-sm text-muted-foreground">

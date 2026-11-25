@@ -1,5 +1,5 @@
 import { useState, useCallback, useMemo, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   BarChart,
   Bar,
@@ -89,8 +89,8 @@ import { computePeriodTrend } from '@/lib/kpi-trend';
 import ActionCenterReport from '@/components/reports/ActionCenterReport';
 import DeadStockReport from '@/components/reports/DeadStockReport';
 import ReorderIntelligenceReport from '@/components/reports/ReorderIntelligenceReport';
-import CustomerAgingReport from '@/components/reports/CustomerAgingReport';
 import ProductProfitabilityReport from '@/components/reports/ProductProfitabilityReport';
+import { AcrossLink } from '@/components/reports/AcrossLink';
 
 const ALL = '_all';
 
@@ -108,7 +108,6 @@ const REPORT_TABS = [
   'action-center',
   'dead-stock',
   'reorder-intelligence',
-  'customer-aging',
   'product-profitability',
 ] as const;
 
@@ -132,7 +131,6 @@ const REPORT_LABELS: Record<ReportTab, string> = {
   'action-center': 'Action Center',
   'dead-stock': 'Dead Stock',
   'reorder-intelligence': 'Reorder Intelligence',
-  'customer-aging': 'Customer Aging',
   'product-profitability': 'Product Profitability',
 };
 
@@ -1855,6 +1853,12 @@ export function ReportsPage() {
           isDeleting={deleteSavedFilter.isPending}
         />
 
+        <p className="mb-2 text-sm text-muted-foreground">
+          What customers owe by how overdue it is:{' '}
+          <Link to="/aging" className="font-medium text-primary hover:underline">
+            Customer aging →
+          </Link>
+        </p>
         <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
           <TabsList className="flex h-auto w-full gap-1 overflow-x-auto pb-1 scrollbar-none [&::-webkit-scrollbar]:hidden">
             <TabsTrigger value="executive-summary" className="shrink-0">Executive Summary</TabsTrigger>
@@ -1871,7 +1875,6 @@ export function ReportsPage() {
             <TabsTrigger value="action-center" className="shrink-0">Action Center</TabsTrigger>
             <TabsTrigger value="dead-stock" className="shrink-0">Dead Stock</TabsTrigger>
             <TabsTrigger value="reorder-intelligence" className="shrink-0">Reorder Intelligence</TabsTrigger>
-            <TabsTrigger value="customer-aging" className="shrink-0">Customer Aging</TabsTrigger>
             <TabsTrigger value="product-profitability" className="shrink-0">Profitability</TabsTrigger>
           </TabsList>
 
@@ -1972,11 +1975,12 @@ export function ReportsPage() {
             )}
           </TabsContent>
 
-          <TabsContent value="customer-aging">
-            <CustomerAgingReport shopId={filters.shopId} />
-          </TabsContent>
-
           <TabsContent value="product-profitability">
+            <div className="mb-4">
+              <AcrossLink module="accounting" to="/accounting/reports/profit-and-loss">
+                Profit and loss from the books (Accounting) →
+              </AcrossLink>
+            </div>
             <ProductProfitabilityReport shopId={filters.shopId} />
           </TabsContent>
         </Tabs>
