@@ -1,15 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import {
-  ArrayMinSize,
-  IsArray,
-  IsDateString,
-  IsOptional,
-  IsString,
-  IsUUID,
-  Min,
-  ValidateNested,
-} from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
 
 
 class StockTransferLineDto {
@@ -25,6 +16,15 @@ class StockTransferLineDto {
   @ApiProperty()
   @IsString()
   uom!: string;
+
+  /** B3.7d: a serialised product's serials, one per unit (serials module). */
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  serialNumbers?: string[];
 }
 
 export class CreateStockTransferDto {
@@ -73,4 +73,28 @@ export class CreateStockTransferDto {
   @ValidateNested({ each: true })
   @Type(() => StockTransferLineDto)
   items!: StockTransferLineDto[];
+}
+
+export class PostTransferSerialsDto {
+  @ApiProperty()
+  @IsUUID()
+  itemId!: string;
+
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  serialNumbers!: string[];
+}
+
+/** B3.7d: posting a draft transfer: the serials of its serialised lines, when the draft has none. */
+export class PostStockTransferDto {
+  @ApiPropertyOptional({ type: [PostTransferSerialsDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => PostTransferSerialsDto)
+  lines?: PostTransferSerialsDto[];
 }

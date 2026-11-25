@@ -8,6 +8,8 @@ export type StockTransferLine = {
   productId: string;
   quantity: number;
   uom: string;
+  /** B3.7d: a serialised product's serials (serials module). */
+  serialNumbers?: string[];
 };
 
 export type StockTransfer = {
@@ -39,7 +41,7 @@ export type CreateStockTransferPayload = {
 };
 
 /** A transfer to post; the key (sent as X-Idempotency-Key) makes a retried post return the posted transfer. */
-export type PostStockTransferInput = string | { id: string; idempotencyKey?: string };
+export type PostStockTransferInput = string | { id: string; idempotencyKey?: string; lines?: { itemId: string; serialNumbers: string[] }[] };
 
 const keys = {
   all: ['stock-transfers'] as const,
@@ -72,10 +74,10 @@ export function usePostStockTransfer() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (input: PostStockTransferInput) => {
-      const { id, idempotencyKey } = typeof input === 'string' ? { id: input, idempotencyKey: undefined } : input;
+      const { id, idempotencyKey, lines } = typeof input === 'string' ? { id: input, idempotencyKey: undefined, lines: undefined } : input;
       const res = await api.post(
         `/stock-transfers/${id}/post`,
-        undefined,
+        lines?.length ? { lines } : undefined,
         idempotencyKey ? { headers: { 'x-idempotency-key': idempotencyKey } } : undefined,
       );
       return res.data.data as StockTransfer;

@@ -239,7 +239,7 @@ export class SerialNumbersService {
       select: { id: true, serial: true, status: true, shopId: true, customerId: true },
     });
     const found = new Map(rows.map((r) => [r.serial.toUpperCase(), r]));
-    const label: Record<SerialNumberStatus, string> = { IN_STOCK: 'in stock', SOLD: 'sold', RETURNED: 'returned to the supplier', SCRAPPED: 'scrapped' };
+    const label: Record<SerialNumberStatus, string> = { IN_STOCK: 'in stock', SOLD: 'sold', RETURNED: 'returned to the supplier', SCRAPPED: 'scrapped', ISSUED: 'issued' };
     for (const serial of serials) {
       const row = found.get(serial.toUpperCase());
       if (!row) throw new BadRequestException(`${what}: serial ${serial} was never received`);
@@ -278,6 +278,118 @@ export class SerialNumbersService {
       });
     }
     return rows.filter((r) => keys.has(r.serial.toUpperCase())).map((r) => r.serial);
+  }
+
+  /**
+   * B3.7d: units a stocktake found (module on): one serial per unit, each new to the product or written off or
+   * issued before (found again). They go in stock at the shop with a FOUND_IN_COUNT event.
+   */
+  async found(
+    tx: Prisma.TransactionClient,
+    args: { companyId: string; shopId: string; productId: string; quantity: Prisma.Decimal | number; serials: readonly string[] | null | undefined; document: { type: string; id: string; number: string }; userId: string | null; label?: string },
+  ): Promise<string[]> {
+    const product = await tx.product.findUnique({ where: { id: args.productId }, select: { isSerialised: true, productCode: true } });
+    if (!product?.isSerialised) return [];
+    const what = `${args.label ? `${args.label} ` : ''}(${product.productCode})`.trim();
+    const qty = new Prisma.Decimal(args.quantity);
+    if (!qty.isInteger()) throw new BadRequestException(`${what}: a serialised product is counted in whole units`);
+    const serials = cleanSerials(args.serials);
+    if (serials.length !== qty.toNumber()) {
+      throw new BadRequestException(`${what}: name the ${qty.toNumber()} serial number${qty.eq(1) ? '' : 's'} found (${serials.length} entered)`);
+    }
+    const keys = new Set<string>();
+    for (const serial of serials) {
+      if (serial.length > MAX_SERIAL_LENGTH) throw new BadRequestException(`${what}: serial ${serial.slice(0, 20)}… is too long`);
+      if (keys.has(serial.toUpperCase())) throw new BadRequestException(`${what}: serial ${serial} is entered twice`);
+      keys.add(serial.toUpperCase());
+    }
+    const existing = await tx.serialNumber.findMany({
+      where: { companyId: args.companyId, productId: args.productId, serial: { in: serials, mode: 'insensitive' } },
+      select: { id: true, serial: true, status: true },
+    });
+    const known = new Map(existing.map((r) => [r.serial.toUpperCase(), r]));
+    const out: string[] = [];
+    for (const serial of serials) {
+      const row = known.get(serial.toUpperCase());
+      if (row && (row.status === SerialNumberStatus.IN_STOCK || row.status === SerialNumberStatus.SOLD)) {
+        throw new BadRequestException(`${what}: serial ${row.serial} is ${row.status === SerialNumberStatus.IN_STOCK ? 'already in stock' : 'sold'}`);
+      }
+      const saved = row
+        ? await tx.serialNumber.update({ where: { id: row.id }, data: { status: SerialNumberStatus.IN_STOCK, shopId: args.shopId, storageLocationId: null, customerId: null, soldOn: null } })
+        : await tx.serialNumber.create({ data: { companyId: args.companyId, productId: args.productId, shopId: args.shopId, serial, status: SerialNumberStatus.IN_STOCK } });
+      await tx.serialNumberEvent.create({
+        data: { companyId: args.companyId, serialNumberId: saved.id, event: 'FOUND_IN_COUNT', status: SerialNumberStatus.IN_STOCK, shopId: args.shopId, documentType: args.document.type, documentId: args.document.id, documentNumber: args.document.number, createdById: args.userId },
+      });
+      out.push(saved.serial);
+    }
+    return out;
+  }
+
+  /**
+   * B3.7d: what a stocktake line means for a serialised product's serials, checked without writing anything (submit
+   * runs it as a check, post runs it again and applies it). Once the named serials move
+   * the shop may not hold more serials in stock than units it will hold after the post: its stock now plus the
+   * counted difference (the count itself when nothing moved since the count's snapshot). When that is fewer than the
+   * serials held, at least the difference must be named missing (each in stock at the shop); otherwise up to the
+   * difference may be named as found (new to the product, or written off or issued before), and units left unnamed
+   * simply have no serial yet (as stock from before the product was serialised has none). The line's serials are a
+   * list of missing ones in the first case, of found ones in the second.
+   * Returns null for products that aren't serialised.
+   */
+  async planCount(
+    tx: Prisma.TransactionClient,
+    args: { companyId: string; shopId: string; productId: string; countedQty: Prisma.Decimal | number; expectedQty?: Prisma.Decimal | number | null; onHand?: Prisma.Decimal | number; serials: readonly string[] | null | undefined; label?: string; product?: { isSerialised: boolean; productCode: string }; tracked?: number },
+  ): Promise<{ missing: string[]; found: string[]; tracked: number } | null> {
+    const product = args.product ?? (await tx.product.findUnique({ where: { id: args.productId }, select: { isSerialised: true, productCode: true } }));
+    if (!product?.isSerialised) return null;
+    const what = `${args.label ? `${args.label} ` : ''}(${product.productCode})`.trim();
+    // A fractional count (legacy stock counted before the product was serialised) is fine: only whole units hold serials.
+    const counted = new Prisma.Decimal(args.countedQty);
+    const tracked = args.tracked ?? (await tx.serialNumber.count({ where: { companyId: args.companyId, shopId: args.shopId, productId: args.productId, status: SerialNumberStatus.IN_STOCK } }));
+    const serials = cleanSerials(args.serials);
+    const keys = new Set<string>();
+    for (const serial of serials) {
+      if (serial.length > MAX_SERIAL_LENGTH) throw new BadRequestException(`${what}: serial ${serial.slice(0, 20)}… is too long`);
+      if (keys.has(serial.toUpperCase())) throw new BadRequestException(`${what}: serial ${serial} is entered twice`);
+      keys.add(serial.toUpperCase());
+    }
+    const rows = serials.length
+      ? await tx.serialNumber.findMany({ where: { companyId: args.companyId, productId: args.productId, serial: { in: serials, mode: 'insensitive' } }, select: { serial: true, status: true, shopId: true } })
+      : [];
+    const known = new Map(rows.map((r) => [r.serial.toUpperCase(), r]));
+    // The stock the shop holds after the post, in whole units (a legacy fraction holds no serial).
+    const expected = new Prisma.Decimal(args.expectedQty ?? counted);
+    const after = new Prisma.Decimal(args.onHand ?? expected).add(counted.sub(expected));
+    const units = Math.max(0, after.floor().toNumber());
+    if (units < tracked) {
+      const least = tracked - units;
+      if (serials.length < least) {
+        throw new BadRequestException(`${what}: ${tracked} held by serial but ${units} will be in stock: name at least ${least} missing serial number${least === 1 ? '' : 's'} (${serials.length} entered)`);
+      }
+      for (const serial of serials) {
+        const row = known.get(serial.toUpperCase());
+        if (!row) throw new BadRequestException(`${what}: serial ${serial} was never received`);
+        if (row.status !== SerialNumberStatus.IN_STOCK || row.shopId !== args.shopId) throw new BadRequestException(`${what}: serial ${row.serial} is not in stock at this shop`);
+      }
+      return { missing: serials, found: [], tracked };
+    }
+    const most = units - tracked;
+    if (serials.length > most) {
+      throw new BadRequestException(`${what}: ${units} will be in stock and ${tracked} already held by serial: at most ${most} serial number${most === 1 ? '' : 's'} can be found (${serials.length} entered)`);
+    }
+    for (const serial of serials) {
+      const row = known.get(serial.toUpperCase());
+      if (row && (row.status === SerialNumberStatus.IN_STOCK || row.status === SerialNumberStatus.SOLD)) {
+        throw new BadRequestException(`${what}: serial ${row.serial} is ${row.status === SerialNumberStatus.IN_STOCK ? 'already in stock' : 'sold'}`);
+      }
+    }
+    return { missing: [], found: serials, tracked };
+  }
+
+  /** Whether serialised products move by serial for this shop's company (module on); its company id, or null. */
+  async companyFor(tx: Prisma.TransactionClient, shopId: string): Promise<string | null> {
+    const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { companyId: true } });
+    return shop?.companyId && (await this.enabled(shop.companyId, shopId)) ? shop.companyId : null;
   }
 
   async list(user: RequestUser, query: ListSerialNumbersDto) {

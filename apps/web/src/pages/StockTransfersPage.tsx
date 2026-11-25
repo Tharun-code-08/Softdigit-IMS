@@ -1,3 +1,5 @@
+import { SerialPicker } from '@/components/serials/SerialPicker';
+import { useModuleUsable } from '@/hooks/use-module-config';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeftRight, Plus, Send } from '@/components/ui/icons';
@@ -28,6 +30,8 @@ import { useProducts, type Product } from '@/hooks/use-products';
 import { useShops } from '@/hooks/use-shops';
 import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
 import { requestKeyFor, type RequestKey } from '@/lib/request-key';
 import { localDateString } from '@/lib/local-date';
 
@@ -55,6 +59,8 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
   const { data: shops = [] } = useShops();
 
   const [fromShopId, setFromShopId] = useState('');
+  // B3.7d: serialised products move by serial.
+  const serialsOn = useModuleUsable()('serials');
   const [toShopId, setToShopId] = useState('');
   const [fromStorageLocationId, setFromStorageLocationId] = useState('');
   const [toStorageLocationId, setToStorageLocationId] = useState('');
@@ -109,7 +115,9 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
       toast.error('From and to plants must differ');
       return;
     }
-    const validLines = lines.filter((l) => l.productId && l.quantity > 0 && l.uom);
+    const validLines = lines
+      .filter((l) => l.productId && l.quantity > 0 && l.uom)
+      .map(({ serialNumbers, ...l }) => (serialsOn && products.find((p) => p.id === l.productId)?.isSerialised ? { ...l, serialNumbers: serialNumbers ?? [] } : l));
     if (validLines.length === 0) {
       toast.error('Add at least one line');
       return;
@@ -138,16 +146,46 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
     }
   };
 
-  const onPost = async (id: string) => {
+  // B3.7d: a draft whose serialised lines have no serials yet (made from a material request, say) asks for them first.
+  const [postSerials, setPostSerials] = useState<{ id: string; transferNumber: string; fromShopId: string; lines: { itemId: string; productId: string; label: string; quantity: number; serialNumbers: string[] }[] } | null>(null);
+  // Opens the serial panel with every serialised line of a draft (`always`, after a failed post), or only when one of
+  // them lacks its serials. What the user typed in the panel before is kept.
+  const openSerials = async (id: string, always: boolean, typed?: { itemId: string; serialNumbers: string[] }[]) => {
+    const detail = apiData<{ id: string; transferNumber: string; fromShopId: string; items: { id: string; productId: string; quantity: number | string; serialNumbers?: string[]; product?: { productCode?: string; description?: string; isSerialised?: boolean } }[] }>(await api.get(`/stock-transfers/${id}`));
+    const lines = detail.items.filter((item) => item.product?.isSerialised);
+    if (!lines.length) return false;
+    if (!always && lines.every((item) => (item.serialNumbers ?? []).length === Number(item.quantity))) return false;
+    const kept = new Map((typed ?? []).map((line) => [line.itemId, line.serialNumbers]));
+    setPostSerials({
+      id,
+      transferNumber: detail.transferNumber,
+      fromShopId: detail.fromShopId,
+      lines: lines.map((item) => ({ itemId: item.id, productId: item.productId, label: `${item.product?.productCode ?? ''} ${item.product?.description ?? ''}`.trim(), quantity: Number(item.quantity), serialNumbers: kept.get(item.id) ?? item.serialNumbers ?? [] })),
+    });
+    return true;
+  };
+  const onPost = async (id: string, lines?: { itemId: string; serialNumbers: string[] }[]) => {
+    if (serialsOn && !lines) {
+      try {
+        if (await openSerials(id, false)) return;
+      } catch (error) {
+        toast.error(getApiErrorMessage(error, 'Could not load the transfer'));
+        return;
+      }
+    }
     const idempotencyKey = postKeysRef.current.get(id) ?? requestKeyFor(null, id).key;
     postKeysRef.current.set(id, idempotencyKey);
     try {
-      await postTransfer.mutateAsync({ id, idempotencyKey });
+      await postTransfer.mutateAsync({ id, idempotencyKey, lines });
       postKeysRef.current.delete(id);
+      setPostSerials(null);
       toast.success('Transfer posted');
       refetch();
     } catch (error) {
       toast.error(getApiErrorMessage(error, 'Failed to post transfer'));
+      // A serial no longer in stock (sold or moved since the draft was made) can be swapped here, on any line. This
+      // also covers a source shop that tracks serials while the user's own shop does not.
+      await openSerials(id, true, lines).catch(() => false);
     }
   };
 
@@ -325,6 +363,17 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                                 updateLine(index, { quantity: Number(e.target.value) })
                               }
                             />
+                            {serialsOn && fromShopId && products.find((p) => p.id === line.productId)?.isSerialised ? (
+                              <SerialPicker
+                                className="mt-1 w-56"
+                                productId={line.productId}
+                                shopId={fromShopId}
+                                quantity={line.quantity}
+                                value={line.serialNumbers ?? []}
+                                onChange={(serialNumbers) => updateLine(index, { serialNumbers })}
+                                label={`Serials moved, line ${index + 1}`}
+                              />
+                            ) : null}
                           </TableCell>
                           <TableCell>
                             <Input
@@ -365,7 +414,40 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
           <CardHeader>
             <CardTitle>Transfers</CardTitle>
           </CardHeader>
-          <CardContent>
+          {postSerials ? (
+          <Card data-testid="transfer-post-serials">
+            <CardHeader>
+              <CardTitle>Serials moving on {postSerials.transferNumber}</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              {postSerials.lines.map((line, index) => (
+                <div key={line.itemId} className="grid gap-2 sm:grid-cols-[14rem_1fr]">
+                  <p>
+                    {line.label}
+                    <span className="block text-xs text-muted-foreground">{line.quantity} to move</span>
+                  </p>
+                  <SerialPicker
+                    productId={line.productId}
+                    shopId={postSerials.fromShopId}
+                    quantity={line.quantity}
+                    value={line.serialNumbers}
+                    onChange={(serialNumbers) => setPostSerials((current) => (current ? { ...current, lines: current.lines.map((row, rowIndex) => (rowIndex === index ? { ...row, serialNumbers } : row)) } : current))}
+                    label={`Serials moving, ${line.label}`}
+                  />
+                </div>
+              ))}
+              <div className="flex gap-2">
+                <Button disabled={postTransfer.isPending} onClick={() => void onPost(postSerials.id, postSerials.lines.map((line) => ({ itemId: line.itemId, serialNumbers: line.serialNumbers })))}>
+                  Post with these serials
+                </Button>
+                <Button variant="ghost" onClick={() => setPostSerials(null)}>
+                  Cancel
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        ) : null}
+        <CardContent>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -405,7 +487,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => onPost(transfer.id)}
+                            onClick={() => void onPost(transfer.id)}
                             disabled={postTransfer.isPending}
                           >
                             <Send className="mr-1 h-3.5 w-3.5" />

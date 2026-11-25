@@ -1,5 +1,6 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { AlertType, AuditAction, DocumentStatus, NotificationModule, NotificationPriority, Prisma, RoleName, TransactionType } from '@prisma/client';
+import { SerialNumbersService, cleanSerials } from '../serials/serial-numbers.service';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { AlertType, AuditAction, DocumentStatus, NotificationModule, NotificationPriority, Prisma, RoleName, SerialNumberStatus, TransactionType } from '@prisma/client';
 import { NotificationService } from '../notifications/services/notification.service';
 import * as Handlebars from 'handlebars';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -26,7 +27,7 @@ import {
   type PostIdempotency,
 } from '../stock/stock-document-guards';
 
-type Line = { productId: string; quantity: number; uom: string };
+type Line = { productId: string; quantity: number; uom: string; serialNumbers?: string[] };
 
 type PostedGoodsIssue = Prisma.GoodsIssueHeaderGetPayload<{
   include: { items: { include: { product: true } }; shop: true };
@@ -50,6 +51,8 @@ export class GoodsIssuesService {
     private readonly notifications: NotificationService,
     private readonly valuation: StockValuationService,
     private readonly stockVouchers: DocumentVoucherService,
+    /** B3.7d: absent in unit tests that build the service by hand. */
+    @Optional() private readonly serials?: SerialNumbersService,
   ) {}
 
   private serializeListRow(row: GoodsIssueListRow) {
@@ -180,6 +183,7 @@ export class GoodsIssuesService {
           quantity: new Prisma.Decimal(line.quantity),
           uom: line.uom,
           availableStockSnapshot: avail,
+          serialNumbers: cleanSerials(line.serialNumbers),
           createdById: user.id,
         });
       }
@@ -273,6 +277,7 @@ export class GoodsIssuesService {
             quantity: new Prisma.Decimal(line.quantity),
             uom: line.uom,
             availableStockSnapshot: avail,
+            serialNumbers: cleanSerials(line.serialNumbers),
             createdById: user.id,
           });
         }
@@ -372,6 +377,33 @@ export class GoodsIssuesService {
         throw new InsufficientStockException('Insufficient stock for posting', failures);
       }
 
+      // B3.7d: a serialised product leaves by serial: sold on a sales issue, scrapped on a damage issue, else issued.
+      const serialsCompany = this.serials ? await this.serials.companyFor(tx, fresh.shopId) : null;
+      if (serialsCompany) {
+        const kind = (fresh.issueType ?? fresh.issueReason ?? '').trim().toLowerCase();
+        const to = kind === 'sales order' ? SerialNumberStatus.SOLD : kind === 'damage' ? SerialNumberStatus.SCRAPPED : SerialNumberStatus.ISSUED;
+        for (const line of fresh.items) {
+          const document = { type: 'GOODS_ISSUE', id: fresh.id, number: fresh.giNumber };
+          // A sales issue is a sale: the sale date and warranty are set as on any other sale (no customer is linked).
+          if (to === SerialNumberStatus.SOLD) {
+            await this.serials!.sell(tx, { companyId: serialsCompany, shopId: fresh.shopId, productId: line.productId, quantity: line.quantity, serials: line.serialNumbers, customerId: null, date: fresh.giDate, document, userId: user.id, label: fresh.giNumber });
+            continue;
+          }
+          await this.serials!.move(tx, {
+            companyId: serialsCompany,
+            productId: line.productId,
+            quantity: line.quantity,
+            serials: line.serialNumbers,
+            from: [SerialNumberStatus.IN_STOCK],
+            fromShopId: fresh.shopId,
+            to: { status: to },
+            event: to === SerialNumberStatus.SCRAPPED ? 'SCRAPPED' : 'ISSUED',
+            document,
+            userId: user.id,
+            label: fresh.giNumber,
+          });
+        }
+      }
       // Issued stock leaves at its cost (average, or FIFO layers consumed).
       const method = await this.valuation.costingMethodFor(tx, fresh.shopId);
       let issuedValue = new Prisma.Decimal(0);

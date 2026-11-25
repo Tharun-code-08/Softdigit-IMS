@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsArray, IsEnum, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsEnum, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 
 export enum StocktakeMode { FULL = 'FULL', CYCLE = 'CYCLE', CATEGORY = 'CATEGORY', PRODUCT = 'PRODUCT' }
 
@@ -38,10 +38,12 @@ export class CreateStocktakeDto {
 }
 
 export class UpdateStocktakeItemDto {
-  @ApiProperty()
+  /** Left out to change only the other fields (e.g. the serials). */
+  @ApiPropertyOptional()
+  @IsOptional()
   @Type(() => Number)
   @Min(0)
-  countedQty!: number;
+  countedQty?: number;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -52,6 +54,15 @@ export class UpdateStocktakeItemDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  /** B3.7d: a serialised product's serials, the ones missing (short) or found (over), one per unit of the difference (serials module). */
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  serialNumbers?: string[];
 }
 
 export class RejectStocktakeDto {

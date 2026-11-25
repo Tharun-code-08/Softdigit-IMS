@@ -1,3 +1,4 @@
+import { SerialsModule } from '../serials/serials.module';
 import { Module, OnModuleInit } from '@nestjs/common';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { StockModule } from '../stock/stock.module';
@@ -9,7 +10,7 @@ import { StocktakeService } from './stocktake.service';
 import { StocktakeApprovalHandler } from './stocktake-approval.handler';
 
 @Module({
-  imports: [PrismaModule, StockModule, AuditModule, ApprovalsModule],
+  imports: [PrismaModule, StockModule, AuditModule, ApprovalsModule, SerialsModule],
   controllers: [StocktakeController],
   providers: [StocktakeService, StocktakeApprovalHandler],
   exports: [StocktakeService],

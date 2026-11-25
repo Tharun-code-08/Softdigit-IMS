@@ -1,5 +1,6 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, CostingMethod, DocumentStatus, Prisma, TransactionType } from '@prisma/client';
+import { SerialNumbersService, cleanSerials } from '../serials/serial-numbers.service';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { AuditAction, CostingMethod, DocumentStatus, Prisma, SerialNumberStatus, TransactionType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
@@ -42,6 +43,8 @@ export class StockTransfersService {
     private readonly valuation: StockValuationService,
     private readonly stockVouchers: DocumentVoucherService,
     private readonly materialRequests: MaterialRequestLinksService,
+    /** B3.7d: absent in unit tests that build the service by hand. */
+    @Optional() private readonly serials?: SerialNumbersService,
   ) {}
 
   private serializeListRow(row: StockTransferListRow) {
@@ -229,6 +232,7 @@ export class StockTransfersService {
         productId: line.productId,
         quantity: new Prisma.Decimal(line.quantity),
         uom: line.uom,
+        serialNumbers: cleanSerials(line.serialNumbers),
       }));
 
       const header = await tx.stockTransferHeader.create({
@@ -299,7 +303,7 @@ export class StockTransfersService {
     return transfer;
   }
 
-  async post(user: RequestUser, id: string, idempotencyKey?: string) {
+  async post(user: RequestUser, id: string, idempotencyKey?: string, serialLines: { itemId: string; serialNumbers: string[] }[] = []) {
     const header = await this.get(user, id);
     // Posting moves stock out of one plant and into the other: both must be the user's.
     assertShopScope(user, header.fromShopId);
@@ -313,7 +317,7 @@ export class StockTransfersService {
     assertNotFuture(header.transferDate);
 
     try {
-      return await this.postInTransaction(user, id, idem);
+      return await this.postInTransaction(user, id, idem, serialLines);
     } catch (error) {
       // Lost the race to a concurrent post carrying the same key: that post committed first.
       if (error instanceof DocumentAlreadyPostedException && (await isReplayedPost(this.prisma, idem))) {
@@ -323,7 +327,7 @@ export class StockTransfersService {
     }
   }
 
-  private async postInTransaction(user: RequestUser, id: string, idem: ReturnType<typeof postIdempotency>) {
+  private async postInTransaction(user: RequestUser, id: string, idem: ReturnType<typeof postIdempotency>, serialLines: { itemId: string; serialNumbers: string[] }[] = []) {
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
       const fresh = await tx.stockTransferHeader.findUnique({
         where: { id },
@@ -331,6 +335,13 @@ export class StockTransfersService {
       });
       if (!fresh || fresh.status !== DocumentStatus.DRAFT) {
         throw new DocumentAlreadyPostedException();
+      }
+      // B3.7d: serials given at post (a draft made without them, e.g. from a material request) are kept on its lines.
+      for (const given of serialLines) {
+        const line = fresh.items.find((item) => item.id === given.itemId);
+        if (!line) throw new BadRequestException('A serial line is not one of this transfer’s lines');
+        line.serialNumbers = cleanSerials(given.serialNumbers);
+        await tx.stockTransferItem.update({ where: { id: line.id }, data: { serialNumbers: line.serialNumbers } });
       }
 
       await this.assertSameCompanyShops(tx, fresh.fromShopId, fresh.toShopId);
@@ -384,7 +395,24 @@ export class StockTransfersService {
 
       let valueOut = new Prisma.Decimal(0);
       let valueIn = new Prisma.Decimal(0);
+      // B3.7d: a serialised product moves by serial, to the destination shop and storage location.
+      const serialsCompany = this.serials ? await this.serials.companyFor(tx, fresh.fromShopId) : null;
       for (const line of fresh.items) {
+        if (serialsCompany) {
+          await this.serials!.move(tx, {
+            companyId: serialsCompany,
+            productId: line.productId,
+            quantity: line.quantity,
+            serials: line.serialNumbers,
+            from: [SerialNumberStatus.IN_STOCK],
+            fromShopId: fresh.fromShopId,
+            to: { status: SerialNumberStatus.IN_STOCK, shopId: fresh.toShopId, storageLocationId: fresh.toStorageLocationId ?? null },
+            event: 'TRANSFERRED',
+            document: { type: 'STOCK_TRANSFER', id: fresh.id, number: fresh.transferNumber },
+            userId: user.id,
+            label: fresh.transferNumber,
+          });
+        }
         const qty = new Prisma.Decimal(line.quantity);
         // Stock leaves the source at its cost and arrives at the destination
         // at that same cost, so both plants' valuation stays right.

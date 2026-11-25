@@ -1,3 +1,5 @@
+import { SerialPicker } from '@/components/serials/SerialPicker';
+import { useModuleUsable } from '@/hooks/use-module-config';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Ban, CheckCircle2, Loader2, Save } from '@/components/ui/icons';
@@ -68,6 +70,9 @@ type LineDraft = {
   batch: string;
   issueQty: string;
   uom: string;
+  /** B3.7d: a serialised product's serials (serials module), and whether it is one (from its product or SO line). */
+  serialNumbers?: string[];
+  isSerialised?: boolean;
 };
 
 function todayISO() {
@@ -89,6 +94,8 @@ export function GoodsIssueCreatePage() {
   const [issueType, setIssueType] = useState<IssueType>('Sales Order');
   const [salesOrderId, setSalesOrderId] = useState('');
   const [shopId, setShopId] = useState(lockedShopId);
+  // B3.7d: serialised products leave by serial.
+  const serialsOn = useModuleUsable()('serials');
   const [giDate, setGiDate] = useState(todayISO);
   const [storageLocationId, setStorageLocationId] = useState('');
   const [notes, setNotes] = useState('');
@@ -162,6 +169,8 @@ export function GoodsIssueCreatePage() {
         // Only what is still unshipped; a fully shipped line defaults to 0.
         issueQty: String(remaining),
         uom: item.uom || 'pcs',
+        // B3.7d: known from the order line even when the product isn't among those loaded for the picker.
+        isSerialised: item.product?.isSerialised,
       };
     });
     setLines(nextLines);
@@ -232,6 +241,7 @@ export function GoodsIssueCreatePage() {
         productId: line.productId,
         quantity: Number(line.issueQty),
         uom: line.uom,
+        ...(serialsOn && (line.isSerialised ?? products.find((p) => p.id === line.productId)?.isSerialised) ? { serialNumbers: line.serialNumbers ?? [] } : {}),
       }))
       .filter((line) => line.productId && line.quantity > 0);
 
@@ -582,6 +592,17 @@ export function GoodsIssueCreatePage() {
                             />
                           )}
                         </div>
+                        {serialsOn && shopId && (line.isSerialised ?? products.find((p) => p.id === line.productId)?.isSerialised) ? (
+                          <SerialPicker
+                            className="mt-1 w-56"
+                            productId={line.productId}
+                            shopId={shopId}
+                            quantity={Number(line.issueQty) || 0}
+                            value={line.serialNumbers ?? []}
+                            onChange={(serialNumbers) => updateLine(index, { serialNumbers })}
+                            label={`Serials issued, line ${index + 1}`}
+                          />
+                        ) : null}
                         <p
                           className={cn(
                             'mt-1 text-xs font-medium tabular-nums',

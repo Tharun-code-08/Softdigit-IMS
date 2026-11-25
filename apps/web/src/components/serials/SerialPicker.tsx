@@ -14,6 +14,7 @@ export function SerialPicker({
   onChange,
   label,
   className,
+  showStock = true,
 }: {
   productId: string;
   shopId: string;
@@ -22,8 +23,10 @@ export function SerialPicker({
   onChange: (serials: string[]) => void;
   label: string;
   className?: string;
+  /** False for serials that are new here (found in a count): no in-stock chips. */
+  showStock?: boolean;
 }) {
-  const inStock = useSerialNumbers({ productId, shopId, status: 'IN_STOCK' }, Boolean(productId && shopId)).data ?? [];
+  const inStock = useSerialNumbers({ productId, shopId, status: 'IN_STOCK' }, showStock && Boolean(productId && shopId)).data ?? [];
   const chosen = new Set(value.map((s) => s.toUpperCase()));
   const toggle = (serial: string) => onChange(chosen.has(serial.toUpperCase()) ? value.filter((s) => s.toUpperCase() !== serial.toUpperCase()) : [...value, serial]);
   const count = value.length;
@@ -33,7 +36,7 @@ export function SerialPicker({
       <p className={cn('text-[11px]', count === quantity ? 'text-muted-foreground' : 'text-amber-700 dark:text-amber-400')}>
         {count} of {quantity} chosen
       </p>
-      {inStock.length ? (
+      {!showStock ? null : inStock.length ? (
         <div className="flex flex-wrap gap-1" aria-label={`In stock for ${label}`}>
           {inStock.slice(0, 30).map((s) => (
             <button
