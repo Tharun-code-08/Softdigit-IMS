@@ -22,6 +22,9 @@ const ALWAYS_WRITABLE = [
   '/api/v1/pdf',
 ];
 
+/** B6.2a: revoking an API key always works, so a leaked key can be stopped without renewing first (creating one does not). */
+const ALWAYS_WRITABLE_PATTERNS = [/^\/api\/v1\/api-access\/keys\/[^/]+\/revoke$/];
+
 /**
  * An expired subscription (after the grace period) makes the organisation
  * read-only: users can sign in and view everything, but creating or changing
@@ -41,6 +44,7 @@ export class SubscriptionWriteGuard implements CanActivate {
     if (!companyId) return true;
     const path = (req.originalUrl ?? req.url ?? '').split('?')[0];
     if (ALWAYS_WRITABLE.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) return true;
+    if (ALWAYS_WRITABLE_PATTERNS.some((pattern) => pattern.test(path))) return true;
 
     const reason = await this.subscriptions.writeBlockReason(companyId);
     if (reason) {

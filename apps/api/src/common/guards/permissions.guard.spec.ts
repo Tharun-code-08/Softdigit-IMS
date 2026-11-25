@@ -84,4 +84,12 @@ describe('PermissionsGuard', () => {
     expect(guard.canActivate(context('open', { params: { shopId: 'shop-b' } }))).toBe(true);
     expect(guard.canActivate(context('undeclared', { params: { shopId: 'shop-b' } }))).toBe(true);
   });
+
+  it('B6.2a: lets an API key through only routes that ask for a permission it holds', () => {
+    const key = { ...owner, permissions: ['stock:read'], apiKeyId: 'k1' };
+    expect(guard.canActivate(context('declared', { user: key }))).toBe(true);
+    expect(() => guard.canActivate(context('undeclared', { user: key }))).toThrow(new ForbiddenException('API keys cannot be used for this request'));
+    expect(() => guard.canActivate(context('declared', { user: { ...key, permissions: [] } }))).toThrow(ForbiddenException);
+    expect(guard.canActivate(context('open', { user: key }))).toBe(true);
+  });
 });

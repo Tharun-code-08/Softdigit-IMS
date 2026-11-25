@@ -58,6 +58,7 @@ export const MODULE_APP: Record<string, 'inventory' | 'accounting' | 'compliance
   companies: 'admin',
   plants: 'admin',
   settings: 'admin',
+  'api-access': 'admin',
   upgrade: 'admin',
   'supplier-bills': 'accounting',
   'supplier-payments': 'accounting',

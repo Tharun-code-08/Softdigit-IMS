@@ -33,6 +33,9 @@ export class PermissionsGuard implements CanActivate {
     // Alternatives win over a list, as below.
     if (user) user.routePermissions = requiredAny?.length ? { all: [], any: requiredAny } : { all: required ?? [], any: [] };
     if (!required?.length && !requiredAny?.length) {
+      // B6.2a: an API key may only call routes that ask for a permission (never self-service routes open to anyone
+      // signed in, such as the person's own profile, sessions or devices, nor role-only routes).
+      if (user?.apiKeyId) throw new ForbiddenException('API keys cannot be used for this request');
       if (user) this.assertShopScope(request, user);
       return true;
     }

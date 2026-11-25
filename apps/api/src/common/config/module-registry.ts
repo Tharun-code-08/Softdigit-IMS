@@ -80,6 +80,7 @@ export const MODULE_KEYS = [
   'approvals',
   'barcode-print',
   'settings',
+  'api-access',
   'upgrade',
 ] as const;
 
@@ -549,6 +550,18 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     sidebarIcon: 'settings',
     inSidebar: false,
     alwaysEnabled: true,
+  }),
+  'api-access': defineModule('api-access', {
+    app: 'admin',
+    label: 'API Access',
+    description: 'API keys for your own systems to call the API as a person, limited to chosen permissions',
+    sidebarSection: 'operations',
+    sidebarPath: '/settings/api-keys',
+    sidebarIcon: 'settings',
+    inSidebar: false,
+    defaultEnabled: false,
+    planGate: 'api',
+    requiredPermission: 'api:manage',
   }),
   upgrade: defineModule('upgrade', {
     app: 'admin',

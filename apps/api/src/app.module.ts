@@ -40,6 +40,7 @@ import { UsersModule } from './modules/users/users.module';
 import { ExportModule } from './modules/export/export.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { SecretVaultModule } from './modules/secret-vault/secret-vault.module';
+import { ApiAccessModule } from './modules/api-access/api-access.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { ShopifyOrdersModule } from './modules/integrations/shopify/shopify-orders.module';
 import { WooCommerceOrdersModule } from './modules/integrations/woocommerce/woocommerce-orders.module';
@@ -212,6 +213,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     FxModule,
     AuditModule,
     SecretVaultModule,
+    ApiAccessModule,
     IntegrationsModule,
     ShopifyOrdersModule,
     WooCommerceOrdersModule,
