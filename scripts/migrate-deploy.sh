@@ -41,7 +41,9 @@ cd "$API_DIR"
 # "Database roles"). MIGRATION_DATABASE_URL, from the environment or apps/api/.env,
 # names the owner; without it migrations use DATABASE_URL, as before.
 if [ -z "${MIGRATION_DATABASE_URL:-}" ] && [ -f .env ]; then
-  MIGRATION_DATABASE_URL="$(grep -E '^MIGRATION_DATABASE_URL=' .env | tail -n 1 | cut -d= -f2- | sed -e "s/^[\"']//" -e "s/[\"']\$//")"
+  # `|| true`: under pipefail, a .env without the line makes grep exit 1 and set -e would end the
+  # deploy here before any migration ran (production deploy, 2026-11-25).
+  MIGRATION_DATABASE_URL="$( { grep -E '^MIGRATION_DATABASE_URL=' .env || true; } | tail -n 1 | cut -d= -f2- | sed -e "s/^[\"']//" -e "s/[\"']\$//")"
 fi
 if [ -n "${MIGRATION_DATABASE_URL:-}" ]; then
   export DATABASE_URL="$MIGRATION_DATABASE_URL"
