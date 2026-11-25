@@ -1,11 +1,18 @@
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
-import type { MeConfig, ModuleBlock } from '@/api/me-config';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CachedMeConfig, MeConfig, ModuleBlock } from '@/api/me-config';
 import { moduleKeyForPath } from '@/lib/module-routes';
 import type { SubscriptionSnapshot } from '@/lib/plans';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
-import { FeatureGate } from './FeatureGate';
+import { FeatureGate, resetConfirmedConfig } from './FeatureGate';
+
+// The gate checks a stored "disabled" with the API once per page load; by default the API agrees with the store.
+const fetchMeConfig = vi.fn<(userId: string, previous: CachedMeConfig | null) => Promise<CachedMeConfig>>();
+vi.mock('@/api/me-config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/me-config')>()),
+  fetchMeConfig: (userId: string, previous: CachedMeConfig | null) => fetchMeConfig(userId, previous),
+}));
 import { TrialFeatureGate } from './TrialFeatureGate';
 
 const user: AuthUser = { id: 'u1', email: 'u@example.com', name: 'U', role: 'OWNER', shopId: null, companyId: 'c1', permissions: [] };
@@ -37,6 +44,9 @@ describe('FeatureGate', () => {
   beforeEach(() => {
     useAuthStore.getState().clear();
     useAuthStore.getState().setSession('tok', user);
+    resetConfirmedConfig();
+    fetchMeConfig.mockReset();
+    fetchMeConfig.mockImplementation(async (_userId, previous) => previous!);
   });
 
   describe('plans: every plan includes every feature', () => {
@@ -63,25 +73,49 @@ describe('FeatureGate', () => {
   });
 
   describe('modules disabled by the organisation config', () => {
-    it('shows "not enabled" with no upgrade prompt', () => {
+    it('shows "not enabled" with no upgrade prompt', async () => {
       withConfig({ contracts: 'config' });
       renderGate(<FeatureGate subscription={pro} feature="contracts">{page}</FeatureGate>);
-      expect(screen.getByText('This module is not enabled for your organisation')).toBeInTheDocument();
+      expect(await screen.findByText('This module is not enabled for your organisation')).toBeInTheDocument();
       expect(screen.getByText(/Agreements has been switched off/)).toBeInTheDocument();
       expect(screen.queryByText('Go to Upgrade')).not.toBeInTheDocument();
       expect(screen.queryByText('Module page')).not.toBeInTheDocument();
     });
 
-    it('gates modules with no plan feature by module key', () => {
+    it('gates modules with no plan feature by module key', async () => {
       withConfig({ 'eway-bills': 'config' });
       renderGate(<FeatureGate module="eway-bills">{page}</FeatureGate>);
-      expect(screen.getByText('This module is not enabled for your organisation')).toBeInTheDocument();
+      expect(await screen.findByText('This module is not enabled for your organisation')).toBeInTheDocument();
     });
 
-    it('links to the role home page, or the tools hub when home is the disabled module', () => {
+    it('checks a stored "disabled" with the API first: a module switched on since then opens', async () => {
+      withConfig({ 'api-access': 'config' });
+      const stale = useAuthStore.getState().meConfig!;
+      const modules = { ...stale.data.modules, 'api-access': { ...stale.data.modules['api-access'], usable: true, blockedBy: null } };
+      fetchMeConfig.mockResolvedValue({ ...stale, etag: '"new"', data: { ...stale.data, modules } });
+      renderGate(<FeatureGate module="api-access">{page}</FeatureGate>);
+      expect(screen.getByText('Loading…')).toBeInTheDocument();
+      expect(screen.queryByText('This module is not enabled for your organisation')).not.toBeInTheDocument();
+      expect(await screen.findByText('Module page')).toBeInTheDocument();
+      expect(fetchMeConfig).toHaveBeenCalledWith('u1', stale);
+      expect(useAuthStore.getState().meConfig?.etag).toBe('"new"');
+    });
+
+    it('checks once per page load, and keeps the stored answer when the check fails', async () => {
+      withConfig({ contracts: 'config' });
+      fetchMeConfig.mockRejectedValue(new Error('offline'));
+      const { unmount } = renderGate(<FeatureGate module="contracts">{page}</FeatureGate>);
+      expect(await screen.findByText('This module is not enabled for your organisation')).toBeInTheDocument();
+      unmount();
+      renderGate(<FeatureGate module="contracts">{page}</FeatureGate>);
+      expect(screen.getByText('This module is not enabled for your organisation')).toBeInTheDocument();
+      expect(fetchMeConfig).toHaveBeenCalledTimes(1);
+    });
+
+    it('links to the role home page, or the tools hub when home is the disabled module', async () => {
       withConfig({ contracts: 'config' }, 'OWNER');
       const { unmount } = renderGate(<FeatureGate module="contracts">{page}</FeatureGate>);
-      expect(screen.getByRole('link', { name: 'Go to your home page' })).toHaveAttribute('href', '/dashboard');
+      expect(await screen.findByRole('link', { name: 'Go to your home page' })).toHaveAttribute('href', '/dashboard');
       unmount();
 
       withConfig({ 'purchase-orders': 'config' }, 'PURCHASE_MANAGER');
@@ -100,13 +134,14 @@ describe('FeatureGate', () => {
     useAuthStore.getState().setMeConfig(null);
     renderGate(<FeatureGate module="contracts">{page}</FeatureGate>);
     expect(screen.getByText('Module page')).toBeInTheDocument();
+    expect(fetchMeConfig).not.toHaveBeenCalled();
   });
 
-  it('TrialFeatureGate is the same component, so existing usages are unchanged', () => {
+  it('TrialFeatureGate is the same component, so existing usages are unchanged', async () => {
     expect(TrialFeatureGate).toBe(FeatureGate);
     withConfig({ invoices: 'config' });
     renderGate(<TrialFeatureGate subscription={pro} feature="invoices">{page}</TrialFeatureGate>);
-    expect(screen.getByText('This module is not enabled for your organisation')).toBeInTheDocument();
+    expect(await screen.findByText('This module is not enabled for your organisation')).toBeInTheDocument();
   });
 });
 

@@ -1,4 +1,7 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { fetchMeConfig } from '@/api/me-config';
+import Loading from '@/components/Loading';
 import { Lock } from '@/components/ui/icons';
 import { useMeConfig } from '@/hooks/use-me-config';
 import { moduleKeyForPath } from '@/lib/module-routes';
@@ -61,13 +64,53 @@ function planAllows(sub: SubscriptionSnapshot | null | undefined, feature: Trial
  */
 export function FeatureGate({ subscription, feature, module, children }: Props) {
   const meConfig = useMeConfig();
+  const key = module ?? (feature ? FEATURE_MODULE[feature] : null);
+  const disabled = Boolean(key && meConfig?.modules[key]?.blockedBy === 'config');
+  const confirmed = useConfirmedConfig(disabled);
   if (!planAllows(subscription, feature)) return <UpgradeRequired />;
 
-  const key = module ?? (feature ? FEATURE_MODULE[feature] : null);
-  if (key && meConfig?.modules[key]?.blockedBy === 'config') {
-    return <ModuleDisabled moduleKey={key} label={meConfig.modules[key].label} />;
+  if (key && disabled) {
+    // The stored config may predate a publish that switched the module on: check once before refusing.
+    if (!confirmed) return <Loading />;
+    return <ModuleDisabled moduleKey={key} label={meConfig!.modules[key].label} />;
   }
   return <>{children}</>;
+}
+
+/** Users whose /me/config this page load has already checked with the API (a reload starts again). */
+const confirmedUsers = new Set<string>();
+
+/** Forget which users were checked (tests). */
+export function resetConfirmedConfig() {
+  confirmedUsers.clear();
+}
+
+/**
+ * The stored /me/config is persisted across reloads and is refreshed by the app layout, which a gated page that
+ * refuses never mounts. So before showing "not enabled", check it once per page load (revalidated by ETag, so an
+ * unchanged config costs a 304) and store the answer. True once checked; a failed check keeps the stored answer.
+ */
+function useConfirmedConfig(needed: boolean): boolean {
+  const userId = useAuthStore((s) => s.user?.id ?? null);
+  const [, setTick] = useState(0);
+  const confirmed = !userId || confirmedUsers.has(userId);
+  useEffect(() => {
+    if (!needed || !userId || confirmedUsers.has(userId)) return;
+    let live = true;
+    void fetchMeConfig(userId, useAuthStore.getState().meConfig)
+      .then((fresh) => {
+        if (useAuthStore.getState().user?.id === userId) useAuthStore.getState().setMeConfig(fresh);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        confirmedUsers.add(userId);
+        if (live) setTick((t) => t + 1);
+      });
+    return () => {
+      live = false;
+    };
+  }, [needed, userId]);
+  return confirmed;
 }
 
 function GateCard({ title, children }: { title: string; children: React.ReactNode }) {
