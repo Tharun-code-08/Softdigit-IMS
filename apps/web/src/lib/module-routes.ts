@@ -32,6 +32,7 @@ const MODULE_BY_SEGMENT: Record<string, string> = {
   'material-requests': 'purchase-orders',
   'landed-costs': 'goods-receipts',
   'delivery-notes': 'dispatch',
+  'serial-numbers': 'serials',
   statements: 'reports',
   stocktakes: 'warehouse',
   'store-closing': 'payments',

@@ -67,6 +67,7 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/landed-costs': { page: 'Landed Costs', module: 'Procurement' },
   '/delivery-notes': { page: 'Delivery Notes', module: 'Sales & Finance' },
   '/delivery-notes/pick-list': { page: 'Pick List', module: 'Sales & Finance' },
+  '/serial-numbers': { page: 'Serial Numbers', module: 'Warehouse' },
   '/purchase-orders/new': { page: 'New Purchase Order', module: 'Procurement' },
   '/supplier-portal': { page: 'Supplier Portal', module: 'Procurement' },
   '/portal': { page: 'Supplier Portal', module: 'Procurement' },

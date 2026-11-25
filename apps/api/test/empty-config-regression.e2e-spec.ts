@@ -110,6 +110,11 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown | ((row: Record<stri
   // Products can be variant templates and variants (B3.2). Neither here.
   { field: 'isTemplate', value: false, on: (row) => 'productCode' in row && 'uom' in row },
   { field: 'templateId', value: null, on: (row) => 'productCode' in row && 'uom' in row },
+  // Products can be serialised, with a warranty (B3.7a, serials module, off here). Neither here.
+  { field: 'isSerialised', value: false, on: (row) => 'productCode' in row && 'uom' in row },
+  { field: 'warrantyMonths', value: null, on: (row) => 'productCode' in row && 'uom' in row },
+  // Goods receipt lines carry a serialised product's serials (B3.7a). None here.
+  { field: 'serialNumbers', value: [], on: (row) => 'grHeaderId' in row && 'purchaseRate' in row },
   // Purchase orders and stock transfers can be made from a material request (B3.3c). Not here.
   { field: 'materialRequestId', value: null, on: (row) => 'poNumber' in row || 'transferNumber' in row },
   // Purchase orders link to a supplier record whose name or code matches (B3.4b). The baseline's supplier text has none.

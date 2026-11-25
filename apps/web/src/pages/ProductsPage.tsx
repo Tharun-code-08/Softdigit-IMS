@@ -67,7 +67,7 @@ import {
 import { useShops } from '@/hooks/use-shops';
 import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { useModuleFields } from '@/hooks/use-module-config';
+import { useModuleFields, useModuleUsable } from '@/hooks/use-module-config';
 import { fieldLabel, missingFieldsMessage, visibleCsvColumns } from '@/lib/module-field-ui';
 import { useTableColumns } from '@/hooks/use-table-columns';
 import { ColumnPicker } from '@/components/shared/column-picker';
@@ -693,6 +693,8 @@ function PlantAssignmentRow({
 }
 
 export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
+  // B3.7a: serial tracking fields, with the serials module on.
+  const serialsOn = useModuleUsable()('serials');
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const lowStockFilter = searchParams.get('filter') === 'low-stock';
@@ -1131,6 +1133,9 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         return;
       }
       const values = formShapeToProductFormValues(rawValues, finalProductCode, productFields.isHidden);
+      const serialFields = serialsOn
+        ? { isSerialised: Boolean(rawValues.isSerialised), warrantyMonths: rawValues.warrantyMonths?.trim() ? Number(rawValues.warrantyMonths) : null }
+        : {};
 
       if (editingProduct) {
         const payload = mapProductFormToPayload({
@@ -1141,6 +1146,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         await updateProduct.mutateAsync({
           id: editingProduct.id,
           ...payload,
+          ...serialFields,
           ...customFieldForm.payload(),
         });
         toast.success('Product updated successfully');
@@ -1154,6 +1160,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         const created = await createProductWithResolvedCode(
           {
             ...payload,
+            ...serialFields,
             ...customFieldForm.payload(),
             productCode: enteredSkuNumber ? finalProductCode : undefined,
           },
@@ -1893,6 +1900,28 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           )}
         />
       </div>
+      {serialsOn ? (
+        <div className="space-y-3 rounded-lg border p-3" data-testid="product-serial-fields">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <Label htmlFor="isSerialised" className="cursor-pointer">
+                Serialised
+              </Label>
+              <p className="text-xs text-muted-foreground">Each unit has its own serial number, entered when it is received</p>
+            </div>
+            <Controller
+              control={form.control}
+              name="isSerialised"
+              render={({ field }) => <Switch id="isSerialised" checked={Boolean(field.value)} onCheckedChange={field.onChange} />}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="warrantyMonths">Warranty (months)</Label>
+            <Input id="warrantyMonths" inputMode="numeric" className="w-32" placeholder="None" {...form.register('warrantyMonths')} />
+            {form.formState.errors.warrantyMonths ? <p className="text-xs text-destructive">{form.formState.errors.warrantyMonths.message}</p> : null}
+          </div>
+        </div>
+      ) : null}
     </div>
   </section>
 

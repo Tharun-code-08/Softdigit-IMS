@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { SerialNumbersService, cleanSerials } from '../serials/serial-numbers.service';
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { AuditAction, CostingMethod, DocumentEmailTrigger, DocumentStatus, Prisma, TransactionType } from '@prisma/client';
 import { NotificationService } from '../notifications/services/notification.service';
 import * as Handlebars from 'handlebars';
@@ -58,6 +59,8 @@ export class GoodsReceiptsService {
     private readonly notifications: NotificationService,
     private readonly outbox: OutboxService,
     private readonly stockVouchers: DocumentVoucherService,
+    /** B3.7a: absent in unit tests that build the service by hand. */
+    @Optional() private readonly serials?: SerialNumbersService,
   ) {}
 
   private async assertStorageLocationsForShop(
@@ -93,6 +96,7 @@ export class GoodsReceiptsService {
       ...(line.entry ?? {}),
       batchNumber: input.batchNumber?.trim() || null,
       serialNumber: input.serialNumber?.trim() || null,
+      serialNumbers: cleanSerials(input.serialNumbers),
       expiryDate: input.expiryDate ? new Date(input.expiryDate) : null,
       storageLocationId: input.storageLocationId ?? null,
       createdById: user.id,
@@ -575,6 +579,11 @@ export class GoodsReceiptsService {
         where: { id: fresh.shopId },
         select: { costingMethod: true, companyId: true },
       });
+      // B3.7a: with the serials module on, each serialised product's units come in with their serials.
+      const serialLines =
+        this.serials && shop?.companyId && (await this.serials.enabled(shop.companyId, fresh.shopId))
+          ? await this.serials.checkReceipt(tx, shop.companyId, fresh.items)
+          : [];
       const method = shop?.costingMethod ?? CostingMethod.AVERAGE;
 
       // Capture before quantities for all products
@@ -656,6 +665,10 @@ export class GoodsReceiptsService {
         }
 
         total = total.add(line.lineValue);
+      }
+
+      for (const { line, serials } of serialLines) {
+        await this.serials!.receive(tx, { companyId: shop!.companyId!, shopId: fresh.shopId, userId: user.id, grId: fresh.id, grNumber: fresh.grNumber, line, serials });
       }
 
       // Atomic state transition guard so concurrent posts on the same GR

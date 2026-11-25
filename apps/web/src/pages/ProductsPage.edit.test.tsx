@@ -8,6 +8,7 @@ import { normalizeProduct, type Product } from '@/hooks/use-products';
 import { ProductsPage } from './ProductsPage';
 
 const updateMutateAsync = vi.fn();
+const modulesOn = { serials: false };
 let listedProducts: Product[] = [];
 
 // Query hooks return the same data object between renders, as react-query does;
@@ -91,6 +92,7 @@ vi.mock('@/hooks/use-table-columns', () => ({
 vi.mock('@/hooks/use-module-config', () => ({
   useModuleFields: () => ({ isHidden: () => false, isRequired: () => false, missing: () => [] }),
   useCustomModuleLabel: () => () => null,
+  useModuleUsable: () => (key: string) => (key === 'serials' ? modulesOn.serials : true),
 }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/components/products/ProductImageUpload', () => ({ ProductImageUpload: () => null }));
@@ -189,6 +191,31 @@ describe('ProductsPage edit product', () => {
     expect(within(sheet).getByLabelText('Min Stock')).toHaveValue(1);
     expect(within(sheet).getByLabelText('Max Stock')).toHaveValue(10);
     expect(within(sheet).getByLabelText('Reorder Qty')).toHaveValue(3);
+  });
+
+  it('marks a product serialised with a warranty when the serials module is on (B3.7a)', async () => {
+    modulesOn.serials = true;
+    try {
+      updateMutateAsync.mockResolvedValue({});
+      const sheet = await openEditSheet();
+      expect(within(sheet).getByTestId('product-serial-fields')).toBeInTheDocument();
+      fireEvent.click(within(sheet).getByRole('switch', { name: 'Serialised' }));
+      fireEvent.change(within(sheet).getByLabelText('Warranty (months)'), { target: { value: '12' } });
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Update Product' }));
+      await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(1));
+      expect(updateMutateAsync).toHaveBeenCalledWith(expect.objectContaining({ id: 'prod-1', isSerialised: true, warrantyMonths: 12 }));
+    } finally {
+      modulesOn.serials = false;
+    }
+  });
+
+  it('shows no serial fields, and sends none, with the serials module off', async () => {
+    updateMutateAsync.mockResolvedValue({});
+    const sheet = await openEditSheet();
+    expect(within(sheet).queryByTestId('product-serial-fields')).toBeNull();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Update Product' }));
+    await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(1));
+    expect(updateMutateAsync.mock.calls[0][0]).not.toHaveProperty('isSerialised');
   });
 
   it('saves an unchanged legacy product once, with its values and plant id, then reports success', async () => {

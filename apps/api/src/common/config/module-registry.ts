@@ -60,6 +60,7 @@ export const MODULE_KEYS = [
   'contracts',
   'purchase-orders',
   'goods-receipts',
+  'serials',
   'returns',
   'supplier-portal',
   'supplier-bills',
@@ -332,6 +333,18 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     dependsOn: ['products'],
     supportsCustomFields: true,
     supportsWorkflows: true,
+  }),
+  // B3.7: off until a company sells goods tracked unit by unit (phones, appliances, tools).
+  serials: defineModule('serials', {
+    label: 'Serial Numbers',
+    description: 'Track each unit of serialised products by its serial number, with its warranty and history',
+    sidebarSection: 'operations',
+    sidebarPath: '/serial-numbers',
+    sidebarIcon: 'warehouseOps',
+    inSidebar: false,
+    defaultEnabled: false,
+    requiredPermission: 'shop:read',
+    dependsOn: ['goods-receipts'],
   }),
   returns: defineModule('returns', {
     label: 'Return Stock',

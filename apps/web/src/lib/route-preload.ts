@@ -36,6 +36,7 @@ const importers: Record<string, () => Promise<unknown>> = {
   '/landed-costs': () => import('@/pages/LandedCostsPage'),
   '/delivery-notes': () => import('@/pages/DeliveryNotesPage'),
   '/delivery-notes/pick-list': () => import('@/pages/PickListPage'),
+  '/serial-numbers': () => import('@/pages/SerialNumbersPage'),
   '/goods-receipts': () => import('@/pages/GoodsReceiptPage'),
   '/returns': () => import('@/pages/ReturnsPage'),
   '/supplier-portal': () => import('@/pages/SupplierPortalPage'),

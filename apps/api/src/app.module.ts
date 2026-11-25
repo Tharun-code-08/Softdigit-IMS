@@ -103,6 +103,7 @@ import { VariantsModule } from './modules/variants/variants.module';
 import { MaterialRequestsModule } from './modules/material-requests/material-requests.module';
 import { LandedCostModule } from './modules/landed-cost/landed-cost.module';
 import { DispatchModule } from './modules/dispatch/dispatch.module';
+import { SerialsModule } from './modules/serials/serials.module';
 import { SupportAccessModule } from './modules/support-access/support-access.module';
 import { RegionalSettingsModule } from './modules/regional-settings/regional-settings.module';
 import { DataImportModule } from './modules/data-import/data-import.module';
@@ -275,6 +276,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     MaterialRequestsModule,
     LandedCostModule,
     DispatchModule,
+    SerialsModule,
     SupportAccessModule,
     RegionalSettingsModule,
     OpeningBalancesModule,

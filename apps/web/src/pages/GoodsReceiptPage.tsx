@@ -29,6 +29,7 @@ import { inOrderedUnit } from '@/lib/po-receipt-units';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useAuthStore } from '@/store/authStore';
 import { useModuleUsable } from '@/hooks/use-module-config';
+import { splitSerials } from '@/hooks/use-serial-numbers';
 import { hasAnyPermission } from '@/lib/permissions';
 import { LinkedDocuments } from '@/components/documents/LinkedDocuments';
 import {
@@ -114,6 +115,8 @@ const grItemSchema = z.object({
   purchaseRate: z.coerce.number().min(0, 'Rate must be 0 or more'),
   batchNumber: z.string().optional(),
   serialNumber: z.string().optional(),
+  /** B3.7a: a serialised product's serials, one per line (serials module). */
+  serialNumbers: z.string().optional(),
   expiryDate: z.string().min(1, 'Expiry date is required'),
   storageLocationId: z.string().min(1, 'Storage location is required'),
 });
@@ -207,6 +210,8 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
   const user = useAuthStore((s) => s.user);
   const usable = useModuleUsable();
   const billsOn = usable('supplier-bills');
+  // B3.7a: serialised products take one serial per unit.
+  const serialsOn = usable('serials');
   const canBill = hasAnyPermission(user, 'billing:write', 'shop:write');
   const shopLocked = isShopOnlyUser(user);
   const shopId = user?.shopId ?? '';
@@ -522,6 +527,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
       purchaseRate: item.entryUom ? Number(item.entryRate) : item.purchaseRate,
       batchNumber: item.batchNumber ?? '',
       serialNumber: item.serialNumber ?? '',
+      serialNumbers: (item.serialNumbers ?? []).join('\n'),
       expiryDate: item.expiryDate?.split('T')[0] ?? todayISO(),
       storageLocationId: item.storageLocationId ?? defaultStorageLocationId,
     }));
@@ -641,6 +647,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
         purchaseRate: item.purchaseRate,
         batchNumber: item.batchNumber?.trim() || undefined,
         serialNumber: item.serialNumber?.trim() || undefined,
+        ...(serialsOn && productMap.get(item.productId)?.isSerialised ? { serialNumbers: splitSerials(item.serialNumbers) } : {}),
         expiryDate: item.expiryDate,
         storageLocationId: item.storageLocationId,
       }));
@@ -1572,12 +1579,26 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                           />
                         </TableCell>
                         <TableCell className="p-1.5">
-                          <Input
-                            aria-label={`Serial number, line ${index + 1}`}
-                            className="h-8 min-w-24 text-xs"
-                            placeholder="Serial no."
-                            {...form.register(`items.${index}.serialNumber`)}
-                          />
+                          {serialsOn && productMap.get(form.watch(`items.${index}.productId`))?.isSerialised ? (
+                            <div className="space-y-0.5">
+                              <Textarea
+                                aria-label={`Serial numbers, line ${index + 1}`}
+                                className="min-h-16 min-w-32 text-xs"
+                                placeholder="One per unit, a line each"
+                                {...form.register(`items.${index}.serialNumbers`)}
+                              />
+                              <p className="text-[11px] text-muted-foreground" data-testid={`serial-count-${index}`}>
+                                {splitSerials(form.watch(`items.${index}.serialNumbers`)).length} of {Number(form.watch(`items.${index}.quantity`)) || 0}
+                              </p>
+                            </div>
+                          ) : (
+                            <Input
+                              aria-label={`Serial number, line ${index + 1}`}
+                              className="h-8 min-w-24 text-xs"
+                              placeholder="Serial no."
+                              {...form.register(`items.${index}.serialNumber`)}
+                            />
+                          )}
                         </TableCell>
                         <TableCell className="p-1.5">
                           <Input

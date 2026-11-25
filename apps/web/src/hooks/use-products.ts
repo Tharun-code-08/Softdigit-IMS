@@ -64,6 +64,10 @@ export type Product = {
   sellingPrice: number;
   /** Maximum retail price (B2.1), when the product has one. */
   mrp?: number | null;
+  /** B3.7a: each unit has its own serial number (serials module). */
+  isSerialised?: boolean;
+  /** B3.7a: warranty a sold unit carries, in months. */
+  warrantyMonths?: number | null;
   imageUrl?: string | null;
   thumbnailUrl?: string | null;
   isActive: boolean;
@@ -128,6 +132,8 @@ export type CreateProductPayload = {
   purchasePrice: number;
   sellingPrice: number;
   mrp?: number | null;
+  isSerialised?: boolean;
+  warrantyMonths?: number | null;
   isActive?: boolean;
   plants: Array<{
     /** Existing assignment being edited (update only). */
@@ -254,6 +260,8 @@ export function normalizeProduct(payload: unknown): Product {
     purchasePrice: normalizeNumber(product.purchasePrice),
     sellingPrice: normalizeNumber(product.sellingPrice),
     mrp: product.mrp == null ? null : normalizeNumber(product.mrp),
+    isSerialised: product.isSerialised === true,
+    warrantyMonths: product.warrantyMonths == null ? null : normalizeNumber(product.warrantyMonths),
     isActive: product.isActive !== false,
     plants,
     specifications,
