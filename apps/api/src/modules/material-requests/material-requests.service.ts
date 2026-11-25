@@ -1,4 +1,6 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { ApprovalService } from '../approvals/services/approval.service';
+
 import { ApprovalStatus, ApprovalType, AuditAction, MaterialRequestPurpose, MaterialRequestStatus, Prisma } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
@@ -41,6 +43,8 @@ export class MaterialRequestsService {
     private readonly purchaseOrders: PurchaseOrdersService,
     private readonly rfqs: RfqsService,
     private readonly transfers: StockTransfersService,
+    /** S17: tells the approver (absent in hand-built unit tests). */
+    @Optional() private readonly approvals?: ApprovalService,
   ) {}
 
   /** B3.3c: what is still to order on an approved request, for the purpose a document needs. */
@@ -205,6 +209,7 @@ export class MaterialRequestsService {
           status: ApprovalStatus.PENDING,
         },
       });
+      await this.approvals?.notifyRequested(tx, approval);
       const updated = await tx.materialRequest.update({
         where: { id },
         data: { status: MaterialRequestStatus.PENDING_APPROVAL, approvalAssigneeId: approverId, approvalId: approval.id, submittedAt: new Date(), decidedById: null, decidedAt: null, rejectionReason: null },

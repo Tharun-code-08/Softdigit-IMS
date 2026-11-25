@@ -118,7 +118,7 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     eventType: 'approval.requested',
     eventVersion: 1,
     ownerModule: 'approvals',
-    producer: 'ApprovalService.createApprovalRequest',
+    producer: 'ApprovalService.notifyRequested (inbox requests, journal and payment entries, material requests, stocktakes)',
     consumers: ['notification-engine', 'tenant-webhooks'],
     classification: EventClassification.OPERATIONAL,
     payloadSchema: {
@@ -135,7 +135,7 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     eventType: 'approval.approved',
     eventVersion: 1,
     ownerModule: 'approvals',
-    producer: 'ApprovalService.approve',
+    producer: 'ApprovalService.notifyDecided (approvals inbox, stocktakes)',
     consumers: ['notification-engine', 'tenant-webhooks'],
     classification: EventClassification.OPERATIONAL,
     payloadSchema: {
@@ -151,7 +151,7 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     eventType: 'approval.rejected',
     eventVersion: 1,
     ownerModule: 'approvals',
-    producer: 'ApprovalService.reject',
+    producer: 'ApprovalService.notifyDecided (approvals inbox, stocktakes)',
     consumers: ['notification-engine', 'tenant-webhooks'],
     classification: EventClassification.OPERATIONAL,
     payloadSchema: {

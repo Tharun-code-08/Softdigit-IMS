@@ -1,4 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { ApprovalService } from '../..//approvals/services/approval.service';
+
 import {
   ApprovalStatus,
   ApprovalType,
@@ -79,6 +81,8 @@ export class PaymentEntryService {
     private readonly numbers: DocumentNumberService,
     private readonly vouchers: DocumentVoucherService,
     private readonly outbox: OutboxService,
+    /** S17: tells the approver (absent in hand-built unit tests). */
+    @Optional() private readonly approvals?: ApprovalService,
   ) {}
 
   // ---------------------------------------------------------------- reads
@@ -211,6 +215,7 @@ export class PaymentEntryService {
         },
       });
       await tx.paymentEntry.update({ where: { id: entry.id }, data: { approvalId: approval.id } });
+      await this.approvals?.notifyRequested(tx, approval);
     } else {
       await this.postAndAllocate(tx, entry, party.name, requested, user.id, user);
     }

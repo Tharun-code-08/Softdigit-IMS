@@ -1,4 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { ApprovalService } from '../..//approvals/services/approval.service';
+
 import {
   ApprovalStatus,
   ApprovalType,
@@ -43,6 +45,8 @@ export class JournalEntryService {
     private readonly ledger: LedgerPostingService,
     private readonly numbers: DocumentNumberService,
     private readonly budgets: BudgetControlService,
+    /** S17: tells the approver (absent in hand-built unit tests). */
+    @Optional() private readonly approvals?: ApprovalService,
   ) {}
 
   list(companyId: string, query: ListJournalEntriesDto) {
@@ -205,6 +209,7 @@ export class JournalEntryService {
           status: ApprovalStatus.PENDING,
         },
       });
+      await this.approvals?.notifyRequested(tx, approval);
       const moved = await tx.journalEntry.updateMany({
         where: { id, status: JournalEntryStatus.DRAFT },
         data: {
