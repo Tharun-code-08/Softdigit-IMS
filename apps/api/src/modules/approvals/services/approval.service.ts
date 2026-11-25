@@ -25,6 +25,8 @@ import { NotificationService } from '../../notifications/services';
 import { AlertType, NotificationPriority, NotificationModule } from '@prisma/client';
 import { AuditService } from '../../audit/audit.service';
 import { ApprovalHandlerRegistry } from './approval-handler.registry';
+import { OutboxService } from '../../../common/event-platform/outbox.service';
+import { Optional } from '@nestjs/common';
 import {
   buildApproveAudit,
   buildRejectAudit,
@@ -44,7 +46,53 @@ export class ApprovalService {
     private readonly notificationService: NotificationService,
     private readonly audit: AuditService,
     private readonly handlers: ApprovalHandlerRegistry,
+    /** S17: approval events (the notification engine tells the approver or requester). Absent in hand-built unit tests. */
+    @Optional() private readonly outbox?: OutboxService,
   ) {}
+
+  /**
+   * S17: tells the approver a request awaits them. Emitted in the caller's transaction (the approval.requested event),
+   * so the notification goes out exactly when the request commits, once, through the notification engine (and to any
+   * webhook subscribed to it). Every place that creates a request calls this.
+   */
+  async notifyRequested(tx: Prisma.TransactionClient, approval: ApprovalEventRow): Promise<void> {
+    if (!this.outbox) return;
+    await this.outbox.emit(tx, {
+      eventType: 'approval.requested',
+      eventVersion: 1,
+      aggregateType: 'ApprovalRequest',
+      aggregateId: approval.id,
+      companyId: approval.companyId,
+      actorId: approval.requestedBy,
+      payload: {
+        approvalId: approval.id,
+        approvalType: approval.approvalType,
+        assignedToUserId: approval.assignedTo,
+        ...(approval.documentNumber ? { documentNumber: approval.documentNumber } : {}),
+        ...(approval.description ? { description: approval.description } : {}),
+      },
+    });
+  }
+
+  /** S17: tells the requester their request was approved or rejected (approval.approved / approval.rejected), in the deciding transaction. */
+  async notifyDecided(tx: Prisma.TransactionClient, approval: ApprovalEventRow, decision: 'APPROVED' | 'REJECTED', opts: { deciderId: string; reason?: string | null }): Promise<void> {
+    if (!this.outbox) return;
+    await this.outbox.emit(tx, {
+      eventType: decision === 'APPROVED' ? 'approval.approved' : 'approval.rejected',
+      eventVersion: 1,
+      aggregateType: 'ApprovalRequest',
+      aggregateId: approval.id,
+      companyId: approval.companyId,
+      actorId: opts.deciderId,
+      payload: {
+        approvalId: approval.id,
+        approvalType: approval.approvalType,
+        requestedByUserId: approval.requestedBy,
+        ...(approval.documentNumber ? { documentNumber: approval.documentNumber } : {}),
+        ...(decision === 'REJECTED' && opts.reason ? { rejectionReason: opts.reason } : {}),
+      },
+    });
+  }
 
   /**
    * Convert Decimal to number for API responses
@@ -83,43 +131,25 @@ export class ApprovalService {
       throw new NotFoundException('Approver user not found');
     }
 
-    // Create approval request
-    const approval = await this.prisma.approvalRequest.create({
-      data: {
-        companyId,
-        requestedBy,
-        assignedTo: dto.assignedTo,
-        approvalType: dto.approvalType,
-        referenceId: dto.referenceId,
-        documentNumber: dto.documentNumber,
-        amount: dto.amount,
-        description: dto.description,
-        requiredAt: dto.requiredAt ? new Date(dto.requiredAt) : undefined,
-        status: ApprovalStatus.PENDING,
-      },
-    });
-
-    // Send notification to approver
-    const notificationType = this.getNotificationTypeForApproval(dto.approvalType);
-    try {
-      await this.notificationService.create(
-        {
-          title: `Approval Required: ${approval.documentNumber || dto.approvalType}`,
-          message: `${dto.description || 'A new approval request requires your attention'}`,
-          type: notificationType,
-          priority: NotificationPriority.HIGH,
-          module: NotificationModule.APPROVAL,
-          userId: dto.assignedTo,
-          referenceType: dto.approvalType,
-          referenceId: approval.id,
-          deepLink: `/approvals/${approval.id}`,
+    // Create the request and tell the approver (S17: the approval.requested event, in the same transaction).
+    const approval = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.approvalRequest.create({
+        data: {
+          companyId,
+          requestedBy,
+          assignedTo: dto.assignedTo,
+          approvalType: dto.approvalType,
+          referenceId: dto.referenceId,
+          documentNumber: dto.documentNumber,
+          amount: dto.amount,
+          description: dto.description,
+          requiredAt: dto.requiredAt ? new Date(dto.requiredAt) : undefined,
+          status: ApprovalStatus.PENDING,
         },
-        requestedBy,
-        companyId,
-      );
-    } catch (error) {
-      this.logger.error(`Failed to send approval notification`, error);
-    }
+      });
+      await this.notifyRequested(tx, created);
+      return created;
+    });
 
     return this.formatApprovalResponse(approval);
   }
@@ -220,6 +250,7 @@ export class ApprovalService {
         .get(approval.approvalType as ApprovalType)
         ?.onApproved?.(tx, { request: approval, approverId, companyId });
       const result = await tx.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } });
+      await this.notifyDecided(tx, result, 'APPROVED', { deciderId: approverId });
 
       await this.audit.log(
         buildApproveAudit({
@@ -239,33 +270,6 @@ export class ApprovalService {
     // Add comment if provided
     if (dto.comment) {
       await this.addComment(approvalId, approverId, companyId, dto.comment);
-    }
-
-    // Send notification to requester
-    const requester = await this.prisma.user.findUnique({
-      where: { id: approval.requestedBy },
-    });
-
-    if (requester) {
-      try {
-        await this.notificationService.create(
-          {
-            title: `Approval Approved: ${approval.documentNumber || approval.approvalType}`,
-            message: `Your approval request has been approved`,
-            type: AlertType.PURCHASE_ORDER_APPROVED,
-            priority: NotificationPriority.NORMAL,
-            module: NotificationModule.APPROVAL,
-            userId: approval.requestedBy,
-            referenceType: approval.approvalType,
-            referenceId: approval.id,
-            deepLink: `/approvals/${approval.id}`,
-          },
-          approverId,
-          companyId,
-        );
-      } catch (error) {
-        this.logger.error(`Failed to send approval notification`, error);
-      }
     }
 
     return this.formatApprovalResponse(updated);
@@ -304,6 +308,7 @@ export class ApprovalService {
         reason: dto.rejectionReason,
       });
       const result = await tx.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } });
+      await this.notifyDecided(tx, result, 'REJECTED', { deciderId: approverId, reason: dto.rejectionReason });
 
       await this.audit.log(
         buildRejectAudit({
@@ -324,27 +329,6 @@ export class ApprovalService {
     // Add comment if provided
     if (dto.comment) {
       await this.addComment(approvalId, approverId, companyId, dto.comment);
-    }
-
-    // Send notification to requester
-    try {
-      await this.notificationService.create(
-        {
-          title: `Approval Rejected: ${approval.documentNumber || approval.approvalType}`,
-          message: `Your approval request has been rejected: ${dto.rejectionReason}`,
-          type: AlertType.PURCHASE_ORDER_REJECTED,
-          priority: NotificationPriority.HIGH,
-          module: NotificationModule.APPROVAL,
-          userId: approval.requestedBy,
-          referenceType: approval.approvalType,
-          referenceId: approval.id,
-          deepLink: `/approvals/${approval.id}`,
-        },
-        approverId,
-        companyId,
-      );
-    } catch (error) {
-      this.logger.error(`Failed to send rejection notification`, error);
     }
 
     return this.formatApprovalResponse(updated);
@@ -579,6 +563,9 @@ export class ApprovalService {
     return typeMap[approvalType] || AlertType.PURCHASE_ORDER_APPROVED;
   }
 }
+
+/** What an approval event needs from a request row. */
+export type ApprovalEventRow = { id: string; companyId: string; requestedBy: string; assignedTo: string; approvalType: string; documentNumber?: string | null; description?: string | null };
 
 /** B6.1a-3: the approvals a person takes part in (requested or assigned), or every one when undefined. */
 export function participantWhere(participantId?: string): { OR?: { requestedBy?: string; assignedTo?: string }[] } {

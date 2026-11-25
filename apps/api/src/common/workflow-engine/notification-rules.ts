@@ -114,6 +114,7 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> =
       message: `${str(p.documentNumber, 'A document')} awaits your approval.`,
       referenceType: 'approval',
       referenceId: uuid(p.approvalId),
+      deepLink: uuid(p.approvalId) ? `/approvals/${uuid(p.approvalId)}` : undefined,
     }),
   },
   'approval.approved': {
@@ -126,6 +127,7 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> =
       message: `${str(p.documentNumber, 'Your request')} was approved.`,
       referenceType: 'approval',
       referenceId: uuid(p.approvalId),
+      deepLink: uuid(p.approvalId) ? `/approvals/${uuid(p.approvalId)}` : undefined,
     }),
   },
   'approval.rejected': {
@@ -140,6 +142,7 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> =
       }.`,
       referenceType: 'approval',
       referenceId: uuid(p.approvalId),
+      deepLink: uuid(p.approvalId) ? `/approvals/${uuid(p.approvalId)}` : undefined,
     }),
   },
   'inventory-lot.expiring': {

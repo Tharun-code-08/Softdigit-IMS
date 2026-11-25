@@ -1,5 +1,7 @@
 import { SerialNumbersService, cleanSerials } from '../serials/serial-numbers.service';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { ApprovalService } from '../approvals/services/approval.service';
+
 import { ApprovalStatus, ApprovalType, AuditAction, Prisma, SerialNumberStatus, StockCountStatus, TransactionType } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope } from '../../common/utils/shop-scope';
@@ -25,6 +27,8 @@ export class StocktakeService {
     private readonly stockVouchers: DocumentVoucherService,
     /** B3.7d: absent in unit tests that build the service by hand. */
     @Optional() private readonly serials?: SerialNumbersService,
+    /** S17: tells the approver and the requester (absent in hand-built unit tests). */
+    @Optional() private readonly approvals?: ApprovalService,
   ) {}
 
   async create(user: RequestUser, dto: CreateStocktakeDto) {
@@ -129,6 +133,7 @@ export class StocktakeService {
     await this.checkSerials(this.prisma as unknown as Prisma.TransactionClient, session);
     return this.prisma.$transaction(async (tx) => {
       const approval = await tx.approvalRequest.create({ data: { companyId: session.companyId, requestedBy: user.id, assignedTo: session.approvalAssigneeId!, approvalType: ApprovalType.INVENTORY_ADJUSTMENT, referenceId: session.id, documentNumber: session.sessionNumber, description: `Stocktake variance approval for ${session.sessionNumber}`, status: ApprovalStatus.PENDING } });
+      await this.approvals?.notifyRequested(tx, approval);
       return tx.stockCountSession.update({ where: { id: sessionId }, data: { status: StockCountStatus.PENDING_APPROVAL, submittedAt: new Date(), approvalId: approval.id }, include: { items: true } });
     });
   }
@@ -143,6 +148,7 @@ export class StocktakeService {
     return this.prisma.$transaction(async (tx) => {
       const approval = await tx.approvalRequest.updateMany({ where: { id: session.approvalId!, assignedTo: user.id, status: ApprovalStatus.PENDING }, data: { status: ApprovalStatus.APPROVED, approvedAt: new Date() } });
       if (approval.count !== 1) throw new ConflictException('Approval was already processed');
+      if (this.approvals) await this.approvals.notifyDecided(tx, await tx.approvalRequest.findUniqueOrThrow({ where: { id: session.approvalId! } }), 'APPROVED', { deciderId: user.id });
       return tx.stockCountSession.update({ where: { id: sessionId }, data: { status: StockCountStatus.APPROVED, approvedById: user.id, approvedAt: new Date() }, include: { items: true } });
     });
   }
@@ -153,6 +159,7 @@ export class StocktakeService {
     return this.prisma.$transaction(async (tx) => {
       const approval = await tx.approvalRequest.updateMany({ where: { id: session.approvalId!, assignedTo: user.id, status: ApprovalStatus.PENDING }, data: { status: ApprovalStatus.REJECTED, rejectionReason: dto.reason, rejectedAt: new Date() } });
       if (approval.count !== 1) throw new ConflictException('Approval was already processed');
+      if (this.approvals) await this.approvals.notifyDecided(tx, await tx.approvalRequest.findUniqueOrThrow({ where: { id: session.approvalId! } }), 'REJECTED', { deciderId: user.id, reason: dto.reason });
       return tx.stockCountSession.update({ where: { id: sessionId }, data: { status: StockCountStatus.REJECTED, rejectedById: user.id, rejectedAt: new Date(), rejectionReason: dto.reason } });
     });
   }
