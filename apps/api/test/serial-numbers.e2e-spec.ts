@@ -185,4 +185,86 @@ describe('Serial numbers (e2e)', () => {
     expect(d1).toMatchObject({ status: 'SOLD', customer: { id: withDispatch.customerId }, warrantyEnd: null });
     expect(ok<Serial>(await dapi.get(`/api/v1/serial-numbers/${d1.id}`)).events!.at(-1)).toMatchObject({ event: 'SOLD', documentNumber: note.dnNumber });
   });
+
+  it('takes serials back on a customer return, sends them to the supplier, and scraps them as damaged (B3.7c)', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    ok(await api.patch(`/api/v1/products/${ctx.productId}`).send({ isSerialised: true, warrantyMonths: 6 }));
+    await enableSerials(ctx);
+    const gr = await receipt(ctx, 6, ['R-1', 'R-2', 'R-3', 'R-4', 'R-5', 'R-6']);
+    expect(gr.post.status).toBeLessThan(300);
+    const byName = async (serial: string) => ok<Serial[]>(await api.get('/api/v1/serial-numbers').query({ q: serial })).find((s) => s.serial === serial)!;
+    const history = async (serial: string) => ok<Serial>(await api.get(`/api/v1/serial-numbers/${(await byName(serial)).id}`));
+
+    // Sell R-1 and R-2 on one order, R-5 and R-6 on two more.
+    const sellOn = async (serialNumbers: string[]) => {
+      const order = ok<{ id: string; soNumber: string; items: { id: string }[] }>(
+        await api.post('/api/v1/sales-orders').send({ shopId: ctx.shopId, orderDate: todayDateString(), customerId: ctx.customerId, items: [{ productId: ctx.productId, quantity: serialNumbers.length, uom: 'PCS', unitPrice: 50, taxRate: 0 }] }),
+      );
+      ok(await api.post(`/api/v1/sales-orders/${order.id}/confirm`));
+      ok(await api.post(`/api/v1/sales-orders/${order.id}/fulfill`).send({ lines: [{ itemId: order.items[0].id, serialNumbers }] }));
+      return order;
+    };
+    const so = await sellOn(['R-1', 'R-2']);
+    const so5 = await sellOn(['R-5']);
+    const so6 = await sellOn(['R-6']);
+
+    // Customer return: one back in stock, one damaged; a serial still in stock can't come back, nor none at all.
+    const customerReturn = (items: object[], order = so) =>
+      api.post('/api/v1/returns/customer').send({ shopId: ctx.shopId, returnDate: todayDateString(), customerId: ctx.customerId, salesOrderId: order.id, reason: 'Serial check', items });
+    const wrong = ok<{ id: string }>(await customerReturn([{ productId: ctx.productId, quantity: 1, unitPrice: 50, serialNumbers: ['R-3'] }], so5));
+    const refused = await api.post(`/api/v1/returns/customer/${wrong.id}/post`);
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(refused.body)).toMatch(/R-3 is in stock/);
+    const noSerial = ok<{ id: string }>(await customerReturn([{ productId: ctx.productId, quantity: 1, unitPrice: 50 }], so6));
+    expect(JSON.stringify((await api.post(`/api/v1/returns/customer/${noSerial.id}/post`)).body)).toMatch(/enter 1 serial number/);
+    const ret = ok<{ id: string; returnNumber: string }>(
+      await customerReturn([
+        { productId: ctx.productId, quantity: 1, unitPrice: 50, condition: 'SELLABLE', serialNumbers: ['r-1'] },
+        { productId: ctx.productId, quantity: 1, unitPrice: 50, condition: 'DAMAGED', serialNumbers: ['R-2'] },
+      ]),
+    );
+    ok(await api.post(`/api/v1/returns/customer/${ret.id}/post`));
+    const r1 = await history('R-1');
+    expect(r1).toMatchObject({ status: 'IN_STOCK', customer: null, soldOn: null });
+    expect(r1.events!.map((e) => e.event)).toEqual(['RECEIVED', 'SOLD', 'RETURNED_BY_CUSTOMER']);
+    expect(r1.events!.at(-1)!.documentNumber).toBe(ret.returnNumber);
+    expect((await history('R-2')).events!.at(-1)).toMatchObject({ event: 'SCRAPPED', status: 'SCRAPPED' });
+    // Back in stock, R-1 can be sold again.
+    const resale = ok<{ id: string; items: { id: string }[] }>(
+      await api.post('/api/v1/sales-orders').send({ shopId: ctx.shopId, orderDate: todayDateString(), customerId: ctx.customerId, items: [{ productId: ctx.productId, quantity: 1, uom: 'PCS', unitPrice: 50, taxRate: 0 }] }),
+    );
+    ok(await api.post(`/api/v1/sales-orders/${resale.id}/confirm`));
+    ok(await api.post(`/api/v1/sales-orders/${resale.id}/fulfill`).send({ lines: [{ itemId: resale.items[0].id, serialNumbers: ['R-1'] }] }));
+    expect((await byName('R-1')).status).toBe('SOLD');
+
+    // Supplier return: R-3 goes back (a sold serial can't); then it can be received again.
+    const grItem = await TenantContext.runWithSystemAccess(() => prisma.goodsReceiptItem.findFirstOrThrow({ where: { grHeaderId: gr.id } }));
+    ok(await api.post('/api/v1/suppliers').send({ supplierCode: `SER-${ctx.companyId.slice(0, 6)}`, supplierName: 'Serial Supplier', email: `serial-${ctx.companyId.slice(0, 6)}@e2e.local`, phone: '+94771234568' }));
+    const supplierReturn = async (serialNumbers: string[]) => {
+      const sr = ok<{ id: string }>(await api.post('/api/v1/returns/supplier').send({ shopId: ctx.shopId, returnDate: todayDateString(), goodsReceiptId: gr.id, items: [{ goodsReceiptItemId: grItem.id, returnQty: 1, reasonCode: 'DAMAGED', serialNumbers }] }));
+      ok(await api.post(`/api/v1/returns/supplier/${sr.id}/submit`));
+      return api.post(`/api/v1/returns/supplier/${sr.id}/acknowledge`);
+    };
+    const soldBack = await supplierReturn(['R-1']);
+    expect(soldBack.status).toBe(400);
+    expect(JSON.stringify(soldBack.body)).toMatch(/R-1 is sold/);
+    expect((await supplierReturn(['R-3'])).status).toBeLessThan(300);
+    expect((await history('R-3')).events!.at(-1)).toMatchObject({ event: 'RETURNED_TO_SUPPLIER', status: 'RETURNED' });
+    expect((await receipt(ctx, 1, ['R-3'])).post.status).toBeLessThan(300);
+    expect((await byName('R-3')).status).toBe('IN_STOCK');
+
+    // Damage register: R-4 is written off; a scrapped serial can't be written off again.
+    const damage = async (serialNumbers: string[]) => {
+      const d = ok<{ id: string; damageNumber: string }>(await api.post('/api/v1/damaged-stock').send({ damageDate: todayDateString(), shopId: ctx.shopId, productId: ctx.productId, damagedQuantity: 1, reason: 'Dropped', serialNumbers }));
+      return { ...d, post: await api.post(`/api/v1/damaged-stock/${d.id}/post`) };
+    };
+    const dm = await damage(['R-4']);
+    expect(dm.post.status).toBeLessThan(300);
+    expect((await history('R-4')).events!.at(-1)).toMatchObject({ event: 'SCRAPPED', documentNumber: dm.damageNumber });
+    const twice = await damage(['R-4']);
+    expect(twice.post.status).toBe(400);
+    expect(JSON.stringify(twice.post.body)).toMatch(/R-4 is scrapped/);
+  });
 });

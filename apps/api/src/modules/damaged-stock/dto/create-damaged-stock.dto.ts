@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsDateString, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsDateString, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 
 export class CreateDamagedStockDto {
   @ApiProperty()
@@ -28,4 +28,13 @@ export class CreateDamagedStockDto {
   @IsOptional()
   @IsString()
   remarks?: string;
+
+  /** B3.7c: a serialised product's serials, one per unit (serials module). */
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  serialNumbers?: string[];
 }
