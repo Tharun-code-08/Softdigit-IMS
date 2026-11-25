@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import type { INestApplication } from '@nestjs/common';
 import { RoleName } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { EventRelayService } from '../src/common/event-platform/event-relay.service';
 import { GraphDunningExecutor } from '../src/common/workflow-engine/graph/graph-dunning-executor.service';
 import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
@@ -113,7 +114,12 @@ describe('Workflow approval step (e2e)', () => {
     expect(await approvals(tenant.companyId, invoice)).toHaveLength(1);
     expect((await thread(tenant.companyId, invoice)).state).toBe('WAITING_APPROVAL');
 
-    // The approver is told, and sees it in their approvals.
+    // The approver is told (through the approval.requested event, once), and sees it in their approvals.
+    expect(await asTenant(tenant.companyId, () => prisma.outboxEvent.count({ where: { aggregateId: request.id, eventType: 'approval.requested' } }))).toBe(1);
+    for (let i = 0; i < 6; i += 1) {
+      await TenantContext.runWithSystemAccess(() => app.get(EventRelayService).tick());
+      if (!(await asTenant(tenant.companyId, () => prisma.outboxEvent.count({ where: { aggregateId: request.id, status: { not: 'ACKNOWLEDGED' } } })))) break;
+    }
     const inbox = await asTenant(tenant.companyId, () => prisma.notification.count({ where: { userId: tenant.user.id, referenceId: request.id } }));
     expect(inbox).toBe(1);
     const pending = unwrap<{ data: { id: string }[] }>((await authed(app, tenant.token).get('/api/v1/approvals').expect(200)).body);

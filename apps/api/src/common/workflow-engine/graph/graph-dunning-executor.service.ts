@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { AlertType, ApprovalStatus, ApprovalType, InvoiceStatus, NotificationModule, NotificationPriority, Prisma, RoleName } from '@prisma/client';
+import { ApprovalStatus, ApprovalType, InvoiceStatus, Prisma, RoleName } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import { OutboxService } from '../../event-platform/outbox.service';
 import { FeatureFlagsService } from '../ops/feature-flags.service';
@@ -155,7 +155,7 @@ export class GraphDunningExecutor {
         daysFromDue: facts.daysFromDue,
       };
 
-      const request = await this.prisma.$transaction(async (tx) => {
+      await this.prisma.$transaction(async (tx) => {
         for (const effect of advance.effects) {
           // Customer-notify actions become dunning messages. Any other action
           // (webhook, crm.update, ...) is handed to the connector runner through
@@ -199,7 +199,7 @@ export class GraphDunningExecutor {
           data: this.parkToThreadData(advance.park, published.version),
         });
         if (advance.park.kind !== 'APPROVAL') return null;
-        return tx.approvalRequest.create({
+        const approval = await tx.approvalRequest.create({
           data: {
             companyId: thread.companyId,
             requestedBy: facts.createdById ?? (approverId as string),
@@ -212,8 +212,24 @@ export class GraphDunningExecutor {
             status: ApprovalStatus.PENDING,
           },
         });
+        // S17: the approver hears of it through approval.requested (the notification engine; webhooks too), once.
+        await this.outbox.emit(tx, {
+          eventType: 'approval.requested',
+          eventVersion: 1,
+          aggregateType: 'ApprovalRequest',
+          aggregateId: approval.id,
+          companyId: approval.companyId,
+          actorId: approval.requestedBy,
+          payload: {
+            approvalId: approval.id,
+            approvalType: approval.approvalType,
+            assignedToUserId: approval.assignedTo,
+            ...(approval.documentNumber ? { documentNumber: approval.documentNumber } : {}),
+            ...(approval.description ? { description: approval.description } : {}),
+          },
+        });
+        return approval;
       });
-      if (request) await this.notifyApprover(request);
 
       threadsAdvanced += 1;
       if (advance.park.kind === 'TERMINAL') resolved += 1;
@@ -271,28 +287,6 @@ export class GraphDunningExecutor {
   }
 
   /** Best effort: the request exists and shows in their approvals either way. */
-  private async notifyApprover(request: { id: string; companyId: string; assignedTo: string; requestedBy: string; documentNumber: string | null; description: string | null }) {
-    try {
-      await this.notifications.create(
-        {
-          title: `Approval required: ${request.documentNumber ?? 'invoice'}`,
-          message: request.description ?? 'A workflow is waiting for your decision',
-          type: AlertType.PURCHASE_ORDER_APPROVED,
-          priority: NotificationPriority.HIGH,
-          module: NotificationModule.APPROVAL,
-          userId: request.assignedTo,
-          referenceType: ApprovalType.INVOICE_DUNNING,
-          referenceId: request.id,
-          deepLink: `/approvals/${request.id}`,
-        },
-        request.requestedBy,
-        request.companyId,
-      );
-    } catch (err) {
-      this.logger.error(`Could not notify approver for ${request.id}: ${(err as Error).message}`);
-    }
-  }
-
   /** Load the live invoice facts a thread's conditions are evaluated against. */
   private async loadFacts(invoiceId: string): Promise<
     | { invoiceNumber: string; balanceDue: number; daysFromDue: number; createdById: string | null; threadFacts: ThreadFacts }

@@ -197,6 +197,22 @@ describe('Webhooks (e2e)', () => {
     await emitStockAlert(rival);
     expect(await asSystem(() => prisma.webhookDelivery.count({ where: { companyId: rival.companyId } }))).toBe(0);
 
+    // An issued invoice reaches an endpoint subscribed to invoice.created, with its number and total.
+    const invoiceHook = ok<WithSecret>(await api.post('/api/v1/api-access/webhooks').send({ url: 'https://hooks.example.test/invoices', events: ['invoice.created'] }));
+    const issued = ok<{ id: string; invoiceNumber: string }>(
+      await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: ctx.customerId, items: [{ description: 'Webhook widget', quantity: 2, unitPrice: 50, gstRate: 0 }] }),
+    );
+    for (let i = 0; i < 6; i += 1) {
+      await asSystem(() => app.get(EventRelayService).tick());
+      if (await asSystem(() => prisma.webhookDelivery.count({ where: { endpointId: invoiceHook.id } }))) break;
+    }
+    sent.length = 0;
+    answer = 200;
+    await deliver();
+    const invoiceSend = sent.find((s) => s.url === 'https://hooks.example.test/invoices');
+    expect(invoiceSend).toBeTruthy();
+    expect(JSON.parse(invoiceSend!.body)).toMatchObject({ type: 'invoice.created', data: { invoiceId: issued.id, invoiceNumber: issued.invoiceNumber, kind: 'INVOICE', source: 'INVOICE', customerId: ctx.customerId, totalValue: 100 } });
+
     // Removed: gone with its log; audited throughout.
     ok(await api.delete(`/api/v1/api-access/webhooks/${other.id}`));
     expect(await asSystem(() => prisma.webhookEndpoint.count({ where: { id: other.id } }))).toBe(0);
