@@ -290,6 +290,27 @@ describe('Receive stock: validation and saving', () => {
     await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(2));
     expect(mocks.post.mock.calls[1][0].idempotencyKey).toBe(mocks.post.mock.calls[0][0].idempotencyKey);
   });
+  it('takes one serial per unit for a serialised product, and saves them with the line (B3.7a)', async () => {
+    const plain = mocks.products;
+    mocks.products = { items: [{ ...plain.items[0], isSerialised: true } as (typeof plain.items)[number]] };
+    try {
+      setReceipts([{ ...draft, items: [{ ...draft.items[0], serialNumbers: ['SN-1'] }] }]);
+      mocks.update.mockResolvedValueOnce(draft);
+      renderAt('/goods-receipts');
+      fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+      const serials = screen.getByLabelText('Serial numbers, line 1');
+      expect(serials).toHaveValue('SN-1');
+      expect(screen.getByTestId('serial-count-0')).toHaveTextContent('1 of 2');
+      expect(screen.queryByLabelText('Serial number, line 1')).toBeNull();
+      fireEvent.change(serials, { target: { value: 'SN-1\n SN-2 \n' } });
+      expect(screen.getByTestId('serial-count-0')).toHaveTextContent('2 of 2');
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Update Draft' })); });
+      await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
+      expect(mocks.update.mock.calls[0][0].items[0].serialNumbers).toEqual(['SN-1', 'SN-2']);
+    } finally {
+      mocks.products = plain;
+    }
+  });
 });
 
 function setReceipts(items: unknown[]) {

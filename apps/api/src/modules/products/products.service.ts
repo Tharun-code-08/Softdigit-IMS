@@ -551,6 +551,8 @@ export class ProductsService {
           purchasePrice: new Prisma.Decimal(dto.purchasePrice),
           sellingPrice: new Prisma.Decimal(dto.sellingPrice),
           mrp: dto.mrp === undefined || dto.mrp === null ? null : new Prisma.Decimal(dto.mrp),
+          isSerialised: dto.isSerialised ?? false,
+          warrantyMonths: dto.warrantyMonths ?? null,
           isActive: dto.isActive ?? true,
           createdById: user.id,
           plants: {
@@ -832,6 +834,9 @@ export class ProductsService {
       if (dto.mrp !== undefined && (dto.mrp === null ? null : Number(dto.mrp)) !== (existing.mrp === null ? null : Number(existing.mrp))) {
         changedFields.mrp = { old: existing.mrp === null ? null : Number(existing.mrp), new: dto.mrp === null ? null : Number(dto.mrp) };
       }
+      if (dto.isSerialised !== undefined && dto.isSerialised !== existing.isSerialised) {
+        changedFields.isSerialised = { old: existing.isSerialised, new: dto.isSerialised };
+      }
       if (dto.isActive !== undefined && dto.isActive !== existing.isActive) {
         changedFields.isActive = { old: existing.isActive, new: dto.isActive };
       }
@@ -855,6 +860,8 @@ export class ProductsService {
           sellingPrice:
             dto.sellingPrice !== undefined ? new Prisma.Decimal(dto.sellingPrice) : undefined,
           mrp: dto.mrp === undefined ? undefined : dto.mrp === null ? null : new Prisma.Decimal(dto.mrp),
+          isSerialised: dto.isSerialised,
+          warrantyMonths: dto.warrantyMonths === undefined ? undefined : dto.warrantyMonths,
           isActive: dto.isActive,
           updatedById: user.id,
         },

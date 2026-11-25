@@ -6,10 +6,12 @@ import {
   IsArray,
   IsBoolean,
   IsEnum,
+  IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
   Min,
   MinLength,
@@ -120,6 +122,21 @@ export class CreateProductDto {
   @Type(() => Number)
   @Min(0)
   mrp?: number | null;
+
+  /** B3.7a: each unit has its own serial number (serials module). */
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  isSerialised?: boolean;
+
+  /** B3.7a: the warranty a sold unit carries, in months; empty when none. */
+  @ApiPropertyOptional({ nullable: true, minimum: 0, maximum: 240 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(240)
+  warrantyMonths?: number | null;
 
   @ApiPropertyOptional({ default: true })
   @IsOptional()

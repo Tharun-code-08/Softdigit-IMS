@@ -633,6 +633,8 @@ model Company {
   deliveryNoteItems DeliveryNoteItem[]
 
   @@map("companies")
+  serialNumbers SerialNumber[]
+  serialNumberEvents SerialNumberEvent[]
 }
 
 model TenantUsageSnapshot {
@@ -1026,6 +1028,7 @@ model Shop {
 
   @@index([gstRegistrationId])
   @@map("shops")
+  serialNumbers SerialNumber[]
 }
 
 model StorageLocation {
@@ -1050,6 +1053,7 @@ model StorageLocation {
   @@unique([shopId, code])
   @@index([shopId, code])
   @@map("storage_locations")
+  serialNumbers SerialNumber[]
 }
 
 model SignupVerification {
@@ -1568,6 +1572,10 @@ model Product {
   thumbnailUrl     String?        @map("thumbnail_url")
   shelfLifeDays    Int?           @map("shelf_life_days")
   expiryTracking   ExpiryTracking @default(OPTIONAL) @map("expiry_tracking")
+  /// B3.7a: each unit carries its own serial number (serials module): required on receipt (and, B3.7b, on sale).
+  isSerialised     Boolean        @default(false) @map("is_serialised")
+  /// B3.7a: the warranty a sold unit carries, in months; its serial's warranty end is set from it.
+  warrantyMonths   Int?           @map("warranty_months")
   isActive         Boolean        @default(true) @map("is_active")
   createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1626,6 +1634,7 @@ model Product {
   @@unique([companyId, productCode])
   @@index([customFields(ops: JsonbPathOps)], map: "products_custom_fields_idx", type: Gin)
   @@map("products")
+  serialNumbers SerialNumber[]
 }
 
 enum BarcodeType {
@@ -2235,6 +2244,8 @@ model GoodsReceiptItem {
   lineValue         Decimal   @map("line_value") @db.Decimal(14, 2)
   batchNumber       String?   @map("batch_number")
   serialNumber      String?   @map("serial_number")
+  /// B3.7a: one serial per unit received for a serialised product (serials module); made into serial_numbers on post.
+  serialNumbers     String[]  @default([]) @map("serial_numbers")
   expiryDate        DateTime? @map("expiry_date") @db.Date
   storageLocationId String?   @map("storage_location_id") @db.Uuid
   /// B3.1b: the unit the line was entered in when it isn't the stock unit (2 BOX at 600). quantity, uom and
@@ -2261,6 +2272,7 @@ model GoodsReceiptItem {
   @@index([productId])
   @@index([storageLocationId])
   @@map("goods_receipt_items")
+  serials         SerialNumber[]
 }
 
 model GoodsIssueHeader {
@@ -10174,4 +10186,64 @@ model StockRepostRequest {
   @@index([companyId, status])
   @@index([shopId, productId, status])
   @@map("stock_repost_requests")
+}
+
+enum SerialNumberStatus {
+  IN_STOCK
+  SOLD
+  /// Sent back to the supplier.
+  RETURNED
+  SCRAPPED
+}
+
+/// B3.7a: one unit of a serialised product (serials module): where it is, its status, the receipt line it came in on
+/// and its warranty end. Serials are unique per product within a company.
+model SerialNumber {
+  id                String             @id @default(uuid()) @db.Uuid
+  companyId         String             @map("company_id") @db.Uuid
+  productId         String             @map("product_id") @db.Uuid
+  shopId            String             @map("shop_id") @db.Uuid
+  storageLocationId String?            @map("storage_location_id") @db.Uuid
+  serial            String             @db.VarChar(100)
+  status            SerialNumberStatus @default(IN_STOCK)
+  grItemId          String?            @map("gr_item_id") @db.Uuid
+  warrantyEnd       DateTime?          @map("warranty_end") @db.Date
+  notes             String?
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  product           Product            @relation(fields: [productId], references: [id], onDelete: Restrict)
+  shop              Shop               @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  storageLocation   StorageLocation?   @relation(fields: [storageLocationId], references: [id], onDelete: SetNull)
+  grItem            GoodsReceiptItem?  @relation(fields: [grItemId], references: [id], onDelete: SetNull)
+  events            SerialNumberEvent[]
+
+  @@unique([companyId, productId, serial])
+  @@index([companyId, status])
+  @@index([shopId, productId, status])
+  @@index([grItemId])
+  @@map("serial_numbers")
+}
+
+/// B3.7a: a serial's history: received, scrapped, warranty changed (and, B3.7b, sold, returned, transferred).
+model SerialNumberEvent {
+  id             String             @id @default(uuid()) @db.Uuid
+  companyId      String             @map("company_id") @db.Uuid
+  serialNumberId String             @map("serial_number_id") @db.Uuid
+  /// RECEIVED, SCRAPPED, WARRANTY_SET…
+  event          String             @db.VarChar(30)
+  /// The serial's status after the event.
+  status         SerialNumberStatus
+  shopId         String?            @map("shop_id") @db.Uuid
+  documentType   String?            @map("document_type") @db.VarChar(40)
+  documentId     String?            @map("document_id") @db.Uuid
+  documentNumber String?            @map("document_number") @db.VarChar(60)
+  notes          String?
+  createdById    String?            @map("created_by") @db.Uuid
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  company        Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  serialNumber   SerialNumber       @relation(fields: [serialNumberId], references: [id], onDelete: Cascade)
+
+  @@index([serialNumberId, createdAt])
+  @@map("serial_number_events")
 }

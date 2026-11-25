@@ -44,6 +44,7 @@ export const APP_MANIFEST: AppManifest[] = [
           { id: 'goods-receipts', label: 'Receive stock', hint: 'Record items arriving from a supplier', path: '/goods-receipts', module: 'goods-receipts', keywords: ['GRN', 'goods receipt'], actions: [{ label: 'New goods receipt', path: '/goods-receipts/new' }] },
           { id: 'landed-costs', label: 'Landed costs', hint: 'Add freight, duty and insurance to the cost of goods received', path: '/landed-costs', module: 'goods-receipts', permission: 'goods_receipt:read', keywords: ['freight', 'duty', 'landed cost', 'LCV'] },
           { id: 'goods-issues', label: 'Send stock', hint: 'Record items leaving your storage', path: '/goods-issues', module: 'goods-issues', permission: 'goods_issue:read', keywords: ['goods issue'], actions: [{ label: 'New goods issue', path: '/goods-issues/new' }] },
+          { id: 'serial-numbers', label: 'Serial numbers', hint: 'Find a unit by its serial: where it is, its warranty and history', path: '/serial-numbers', module: 'serials', permission: 'shop:read', keywords: ['serial', 'IMEI', 'warranty', 'unit'] },
           { id: 'stock-transfers', label: 'Move stock', hint: 'Move items between your locations', path: '/stock-transfers', module: 'stock-transfers', permission: 'stock_transfer:read', keywords: ['transfer'], actions: [{ label: 'New stock transfer', path: '/stock-transfers/new' }] },
         ],
       },

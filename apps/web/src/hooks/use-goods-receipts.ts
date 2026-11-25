@@ -19,6 +19,8 @@ export type GoodsReceiptItem = {
   entryRate?: number | string | null;
   batchNumber?: string | null;
   serialNumber?: string | null;
+  /** B3.7a: one serial per unit of a serialised product. */
+  serialNumbers?: string[];
   expiryDate?: string | null;
   storageLocationId?: string | null;
   product?: {

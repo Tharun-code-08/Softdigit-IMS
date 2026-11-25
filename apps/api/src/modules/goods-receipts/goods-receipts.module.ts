@@ -5,11 +5,12 @@ import { StockModule } from '../stock/stock.module';
 import { EmailNotificationsModule } from '../email-notifications/email-notifications.module';
 import { DocumentEmailModule } from '../document-email/document-email.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { SerialsModule } from '../serials/serials.module';
 import { GoodsReceiptsController } from './goods-receipts.controller';
 import { GoodsReceiptsService } from './goods-receipts.service';
 
 @Module({
-  imports: [StockModule, EmailNotificationsModule, PdfModule, CommonPdfModule, DocumentEmailModule, NotificationsModule],
+  imports: [StockModule, EmailNotificationsModule, PdfModule, CommonPdfModule, DocumentEmailModule, NotificationsModule, SerialsModule],
   controllers: [GoodsReceiptsController],
   providers: [GoodsReceiptsService],
   exports: [GoodsReceiptsService],

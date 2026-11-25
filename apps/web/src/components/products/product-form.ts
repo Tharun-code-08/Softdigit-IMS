@@ -88,6 +88,15 @@ export const productSchema = z.object({
     .transform((v) => normalizeUom(v))
     .pipe(z.string().min(1, 'Unit of measure is required')),
   isActive: z.boolean(),
+  /** B3.7a: each unit has a serial (serials module). */
+  isSerialised: z.boolean().optional().default(false),
+  /** B3.7a: warranty in whole months; blank when none. */
+  warrantyMonths: z
+    .string()
+    .trim()
+    .optional()
+    .default('')
+    .refine((v) => !v || (/^\d+$/.test(v) && Number(v) <= 240), { message: 'Whole months, up to 240' }),
   plants: z.array(productPlantSchema).min(1, 'At least one plant assignment is required'),
   specifications: z.array(productSpecSchema),
 });
@@ -122,6 +131,8 @@ export const productFormDefaults: ProductFormShape = {
   mrp: '',
   uom: 'pcs',
   isActive: true,
+  isSerialised: false,
+  warrantyMonths: '',
   plants: [emptyPlant],
   specifications: [],
 };
@@ -147,6 +158,8 @@ export function productToFormValues(product: Product): ProductFormShape {
     mrp: product.mrp == null ? '' : String(product.mrp),
     uom: normalizeUom(product.uom),
     isActive: product.isActive,
+    isSerialised: product.isSerialised ?? false,
+    warrantyMonths: product.warrantyMonths == null ? '' : String(product.warrantyMonths),
     plants:
       product.plants.length > 0
         ? product.plants.map((plant) => ({
