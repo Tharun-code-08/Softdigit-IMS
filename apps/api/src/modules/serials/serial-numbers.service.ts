@@ -23,11 +23,22 @@ export function lineSerials(line: { serialNumbers?: string[] | null; serialNumbe
   return single.length && new Prisma.Decimal(line.quantity).eq(1) ? single : [];
 }
 
+/** The day `months` after `date` (the last day of a shorter month: 31 Jan + 1 month = 28/29 Feb). */
+export function addMonths(date: Date, months: number): Date {
+  const y = date.getUTCFullYear();
+  const m = date.getUTCMonth() + months;
+  const target = new Date(Date.UTC(y, m, 1));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(date.getUTCDate(), lastDay));
+  return target;
+}
+
 const DETAIL = {
   product: { select: { id: true, productCode: true, description: true, warrantyMonths: true } },
   shop: { select: { id: true, shopName: true } },
   storageLocation: { select: { id: true, code: true, name: true } },
   grItem: { select: { id: true, header: { select: { id: true, grNumber: true, grDate: true, supplierName: true } } } },
+  customer: { select: { id: true, customerName: true } },
 } satisfies Prisma.SerialNumberInclude;
 
 type ReceiptLine = { id: string; productId: string; quantity: Prisma.Decimal; serialNumbers: string[]; serialNumber: string | null; storageLocationId: string | null };
@@ -113,6 +124,79 @@ export class SerialNumbersService {
     }
   }
 
+  /**
+   * B3.7b: sells serialised units (module on): a serialised product's quantity must be whole and come with one
+   * serial per unit, each in stock at the shop. They become SOLD to the customer on the day, with the product's
+   * warranty from then, and a SOLD event naming the document. Returns the serials sold (none for other products).
+   */
+  async sell(
+    tx: Prisma.TransactionClient,
+    args: {
+      companyId: string;
+      shopId: string;
+      productId: string;
+      quantity: Prisma.Decimal | number;
+      serials: readonly string[] | null | undefined;
+      customerId: string | null;
+      date: Date;
+      document: { type: string; id: string; number: string };
+      userId: string | null;
+      label?: string;
+    },
+  ): Promise<string[]> {
+    const product = await tx.product.findUnique({ where: { id: args.productId }, select: { isSerialised: true, productCode: true, warrantyMonths: true } });
+    if (!product?.isSerialised) return [];
+    const what = `${args.label ? `${args.label} ` : ''}(${product.productCode})`.trim();
+    const qty = new Prisma.Decimal(args.quantity);
+    if (!qty.isInteger()) throw new BadRequestException(`${what}: a serialised product is sold in whole units`);
+    const serials = cleanSerials(args.serials);
+    if (serials.length !== qty.toNumber()) {
+      throw new BadRequestException(`${what}: choose ${qty.toNumber()} serial number${qty.eq(1) ? '' : 's'} in stock, one per unit (${serials.length} chosen)`);
+    }
+    const keys = new Set<string>();
+    for (const serial of serials) {
+      if (keys.has(serial.toUpperCase())) throw new BadRequestException(`${what}: serial ${serial} is chosen twice`);
+      keys.add(serial.toUpperCase());
+    }
+    const rows = await tx.serialNumber.findMany({
+      where: { companyId: args.companyId, productId: args.productId, serial: { in: serials, mode: 'insensitive' } },
+      select: { id: true, serial: true, status: true, shopId: true },
+    });
+    const found = new Map(rows.map((r) => [r.serial.toUpperCase(), r]));
+    for (const serial of serials) {
+      const row = found.get(serial.toUpperCase());
+      if (!row) throw new BadRequestException(`${what}: serial ${serial} was never received`);
+      if (row.status !== SerialNumberStatus.IN_STOCK || row.shopId !== args.shopId) {
+        throw new BadRequestException(`${what}: serial ${row.serial} is not in stock at this shop`);
+      }
+    }
+    const warrantyEnd = product.warrantyMonths ? addMonths(args.date, product.warrantyMonths) : null;
+    for (const serial of serials) {
+      const row = found.get(serial.toUpperCase())!;
+      // Guarded on IN_STOCK, so two sales of one serial at once cannot both win.
+      const sold = await tx.serialNumber.updateMany({
+        where: { id: row.id, status: SerialNumberStatus.IN_STOCK },
+        data: { status: SerialNumberStatus.SOLD, customerId: args.customerId, soldOn: args.date, warrantyEnd },
+      });
+      if (sold.count !== 1) throw new BadRequestException(`${what}: serial ${row.serial} was sold meanwhile`);
+      await tx.serialNumberEvent.create({
+        data: {
+          companyId: args.companyId,
+          serialNumberId: row.id,
+          event: 'SOLD',
+          status: SerialNumberStatus.SOLD,
+          shopId: args.shopId,
+          documentType: args.document.type,
+          documentId: args.document.id,
+          documentNumber: args.document.number,
+          notes: warrantyEnd ? `Warranty until ${warrantyEnd.toISOString().slice(0, 10)}` : null,
+          createdById: args.userId,
+        },
+      });
+    }
+    return rows.filter((r) => keys.has(r.serial.toUpperCase())).map((r) => r.serial);
+  }
+
   async list(user: RequestUser, query: ListSerialNumbersDto) {
     const companyId = requireCompanyId(user);
     if (query.shop_id) {
@@ -127,7 +211,7 @@ export class SerialNumbersService {
         ...(query.shop_id ? { shopId: query.shop_id } : scoped?.length ? { shopId: { in: scoped } } : {}),
         ...(query.status ? { status: query.status } : {}),
         ...(query.product_id ? { productId: query.product_id } : {}),
-        ...(q ? { OR: [{ serial: { contains: q, mode: 'insensitive' } }, { product: { productCode: { contains: q, mode: 'insensitive' } } }] } : {}),
+        ...(q ? { OR: [{ serial: { contains: q, mode: 'insensitive' } }, { product: { productCode: { contains: q, mode: 'insensitive' } } }, { customer: { customerName: { contains: q, mode: 'insensitive' } } }] } : {}),
       },
       include: DETAIL,
       orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
@@ -176,6 +260,8 @@ export class SerialNumbersService {
       storageLocation: row.storageLocation,
       receipt: row.grItem ? { id: row.grItem.header.id, grNumber: row.grItem.header.grNumber, grDate: row.grItem.header.grDate.toISOString().slice(0, 10), supplierName: row.grItem.header.supplierName } : null,
       warrantyEnd: row.warrantyEnd?.toISOString().slice(0, 10) ?? null,
+      customer: row.customer,
+      soldOn: row.soldOn?.toISOString().slice(0, 10) ?? null,
       notes: row.notes,
       updatedAt: row.updatedAt.toISOString(),
     };

@@ -11,6 +11,7 @@ const products = [
   { id: 'p-shirt', productCode: 'SHIRT', description: 'Cotton shirt', sellingPrice: 100, gstRate: 18, effectiveGstRate: 18, effectiveCessRate: 0, effectiveCessPerUnit: 0 },
   { id: 'p-cola', productCode: 'COLA', description: 'Cola 1 L', sellingPrice: 50, gstRate: 28, effectiveGstRate: 28, effectiveCessRate: 12, effectiveCessPerUnit: 0 },
   { id: 'p-rice', productCode: 'RICE', description: 'Loose rice', sellingPrice: 60, gstRate: 0, effectiveGstRate: 0, reservedStock: 4, availableStock: 6 },
+  { id: 'p-phone', productCode: 'PHONE', description: 'Phone', sellingPrice: 1000, gstRate: 0, effectiveGstRate: 0, isSerialised: true },
   { id: 'p-tee', productCode: 'TEE', description: 'Tee', sellingPrice: 200, gstRate: 5, effectiveGstRate: 5, effectiveCessRate: 0, effectiveCessPerUnit: 0, isTemplate: true },
 ];
 const productFilters: unknown[] = [];
@@ -38,7 +39,14 @@ vi.mock('@/lib/pos-receipt', () => ({ printReceipt: vi.fn(() => true) }));
 vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1', shopId: 's-1' } }) }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
-vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
+const moduleState = { serials: false };
+vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null, useModuleUsable: () => (key: string) => (key === 'serials' ? moduleState.serials : true) }));
+const inStock = [{ id: 'sn-1', serial: 'PH-1' }, { id: 'sn-2', serial: 'PH-2' }];
+vi.mock('@/hooks/use-serial-numbers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/use-serial-numbers')>()),
+  useSerialNumbers: () => ({ data: inStock }),
+}));
+
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const renderPage = () =>
@@ -149,5 +157,31 @@ describe('PosPage totals', () => {
     expect(screen.getByTestId('pos-shift')).toHaveTextContent('Cash expected ₹618.00');
     fireEvent.click(screen.getByRole('button', { name: /Loose rice/ }));
     expect(screen.getByRole('button', { name: 'Complete sale' })).toBeEnabled();
+  });
+
+  it('sells a serialised product with the serials picked from stock (B3.7b)', async () => {
+    moduleState.serials = true;
+    try {
+      renderPage();
+      fireEvent.click(screen.getByRole('button', { name: /Phone/ }));
+      const picker = screen.getByTestId('serial-picker');
+      expect(picker).toHaveTextContent('0 of 1 chosen');
+      fireEvent.click(within(picker).getByRole('button', { name: 'PH-2' }));
+      expect(picker).toHaveTextContent('1 of 1 chosen');
+      fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+      await waitFor(() => expect(post).toHaveBeenCalled());
+      expect(post.mock.calls[0][1]).toMatchObject({ lines: [{ productId: 'p-phone', quantity: 1, serialNumbers: ['PH-2'] }] });
+    } finally {
+      moduleState.serials = false;
+    }
+  });
+
+  it('asks for no serials with the serials module off', async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /Phone/ }));
+    expect(screen.queryByTestId('serial-picker')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0][1].lines[0]).not.toHaveProperty('serialNumbers');
   });
 });

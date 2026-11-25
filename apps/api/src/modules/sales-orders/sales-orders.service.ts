@@ -1,6 +1,7 @@
+import { SerialNumbersService } from '../serials/serial-numbers.service';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { assignableNode } from '../crm-groups/crm-nodes';
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
   AuditAction,
   CostingMethod,
@@ -70,6 +71,8 @@ export class SalesOrdersService {
     private readonly linePricing: LinePricingService,
     private readonly reservations: StockReservationsService,
     private readonly modules: ModuleAccessService,
+    /** B3.7b: absent in unit tests that build the service by hand. */
+    @Optional() private readonly serials?: SerialNumbersService,
   ) {}
 
   async list(user: RequestUser, query: SalesOrderListQuery = {}) {
@@ -753,7 +756,7 @@ export class SalesOrdersService {
    * Full fulfilment helper: ships every line's remaining quantity in one go.
    * For per-line/partial shipments use `fulfillItem` directly.
    */
-  async fulfill(user: RequestUser, id: string) {
+  async fulfill(user: RequestUser, id: string, serials: Record<string, string[]> = {}) {
     const so = await this.get(user, id);
     if (so.status === SalesOrderStatus.FULFILLED) return so;
     if (so.status !== SalesOrderStatus.CONFIRMED) {
@@ -765,7 +768,7 @@ export class SalesOrdersService {
     for (const item of so.items) {
       const remaining = new Prisma.Decimal(item.quantity).sub(item.shippedQty);
       if (remaining.gt(0)) {
-        await this.fulfillItem(user, id, item.id, remaining);
+        await this.fulfillItem(user, id, item.id, remaining, serials[item.id]);
       }
     }
 
@@ -783,6 +786,7 @@ export class SalesOrdersService {
     soId: string,
     itemId: string,
     qty: Prisma.Decimal | number,
+    serialNumbers?: string[],
   ) {
     const requestedQty = asMoney(qty);
     if (requestedQty.lte(0)) {
@@ -819,6 +823,7 @@ export class SalesOrdersService {
           // Per-shipment idempotency: include the shipped qty before the bump so
           // retries with the same payload short-circuit on the unique index.
           idempotencyKey: `so-fulfill:${so.id}:${item.id}:${item.shippedQty.toString()}`,
+          serialNumbers,
         },
       ], { remarks: 'Sales order fulfillment', sourceType: 'SALES_ORDER', sourceId: so.id });
 
@@ -854,10 +859,13 @@ export class SalesOrdersService {
     tx: Prisma.TransactionClient,
     user: RequestUser,
     so: { id: string; soNumber: string; shopId: string },
-    lines: { itemId: string; quantity: Prisma.Decimal; idempotencyKey: string; expectedShipped?: Prisma.Decimal; sourceLineId?: string }[],
-    opts: { remarks: string; sourceType: string; sourceId: string },
+    lines: { itemId: string; quantity: Prisma.Decimal; idempotencyKey: string; expectedShipped?: Prisma.Decimal; sourceLineId?: string; serialNumbers?: string[] }[],
+    opts: { remarks: string; sourceType: string; sourceId: string; documentNumber?: string },
   ): Promise<FulfillmentStatus> {
     const shop = await tx.shop.findUnique({ where: { id: so.shopId }, select: { costingMethod: true } });
+    // B3.7b: with the serials module on, serialised products ship with their serials.
+    const serialsOn = Boolean(this.serials && user.companyId && (await this.serials.enabled(user.companyId, so.shopId)));
+    const customerId = serialsOn ? ((await tx.salesOrderHeader.findUnique({ where: { id: so.id }, select: { customerId: true } }))?.customerId ?? null) : null;
     const method = shop?.costingMethod ?? CostingMethod.AVERAGE;
     // Shipped today in the shop's own calendar, the date the day's other movements carry.
     const date = await shopToday(tx, so.shopId);
@@ -880,6 +888,21 @@ export class SalesOrdersService {
       }
       // B3.5a: what this line held is released as it ships, so the outflow can take it.
       await this.reservations.consume(tx, item.id, line.quantity);
+      if (serialsOn) {
+        const sold = await this.serials!.sell(tx, {
+          companyId: user.companyId!,
+          shopId: so.shopId,
+          productId: item.productId,
+          quantity: line.quantity,
+          serials: line.serialNumbers,
+          customerId,
+          date,
+          document: { type: opts.sourceType, id: opts.sourceId, number: opts.documentNumber ?? so.soNumber },
+          userId: user.id,
+          label: `${so.soNumber} line`,
+        });
+        if (sold.length) await tx.salesOrderItem.update({ where: { id: item.id }, data: { serialNumbers: { push: sold } } });
+      }
 
       // The ledger row carries the cost consumed (COGS), never the sales
       // price: a product with no cost yet ships at zero cost.

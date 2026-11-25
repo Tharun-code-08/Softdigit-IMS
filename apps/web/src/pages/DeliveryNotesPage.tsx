@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
+import { SerialPicker } from '@/components/serials/SerialPicker';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -50,16 +51,25 @@ function NoteDetail({ id, canEdit, onClose }: { id: string; canEdit: boolean; on
   const ewayOn = usable('eway-bills');
   const makeEway = useMakeDeliveryEwayBill();
   const [quantities, setQuantities] = useState<Record<string, string>>({});
+  // B3.7b: a serialised product's serials, with the serials module on.
+  const serialsOn = usable('serials');
+  const [serials, setSerials] = useState<Record<string, string[]>>({});
   useEffect(() => {
-    if (note) setQuantities(Object.fromEntries((note.items ?? []).map((l) => [l.salesOrderItemId, String(Number(l.quantity))])));
+    if (note) {
+      setQuantities(Object.fromEntries((note.items ?? []).map((l) => [l.salesOrderItemId, String(Number(l.quantity))])));
+      setSerials(Object.fromEntries((note.items ?? []).map((l) => [l.salesOrderItemId, l.serialNumbers ?? []])));
+    }
   }, [note]);
   if (!note) return <p className="text-sm text-muted-foreground">Loading the delivery note…</p>;
   const draft = note.status === 'DRAFT';
-  const changed = (note.items ?? []).some((l) => Number(quantities[l.salesOrderItemId]) !== Number(l.quantity));
+  const serialised = (l: { product?: { isSerialised?: boolean } }) => serialsOn && Boolean(l.product?.isSerialised);
+  const changed = (note.items ?? []).some(
+    (l) => Number(quantities[l.salesOrderItemId]) !== Number(l.quantity) || (serialised(l) && (serials[l.salesOrderItemId] ?? []).join('\n') !== (l.serialNumbers ?? []).join('\n')),
+  );
   const deliver = async () => {
     try {
       if (changed) {
-        await update.mutateAsync({ id: note.id, items: (note.items ?? []).filter((l) => Number(quantities[l.salesOrderItemId]) > 0).map((l) => ({ salesOrderItemId: l.salesOrderItemId, quantity: Number(quantities[l.salesOrderItemId]) })) });
+        await update.mutateAsync({ id: note.id, items: (note.items ?? []).filter((l) => Number(quantities[l.salesOrderItemId]) > 0).map((l) => ({ salesOrderItemId: l.salesOrderItemId, quantity: Number(quantities[l.salesOrderItemId]), ...(serialised(l) ? { serialNumbers: serials[l.salesOrderItemId] ?? [] } : {}) })) });
       }
       await post.mutateAsync(note.id);
       toast.success(`${note.dnNumber} delivered`);
@@ -118,6 +128,21 @@ function NoteDetail({ id, canEdit, onClose }: { id: string; canEdit: boolean; on
                       {Number(l.quantity)} {l.uom}
                     </span>
                   )}
+                  {serialised(l) && draft && canEdit ? (
+                    <SerialPicker
+                      className="ml-auto mt-1 max-w-xs text-left"
+                      productId={l.productId}
+                      shopId={note.shopId}
+                      quantity={Number(quantities[l.salesOrderItemId] ?? 0)}
+                      value={serials[l.salesOrderItemId] ?? []}
+                      onChange={(v) => setSerials({ ...serials, [l.salesOrderItemId]: v })}
+                      label={`Serials of ${l.product?.productCode ?? 'line'}`}
+                    />
+                  ) : (l.serialNumbers ?? []).length ? (
+                    <p className="mt-0.5 font-mono text-[11px] text-muted-foreground" data-testid="delivery-note-serials">
+                      {(l.serialNumbers ?? []).join(', ')}
+                    </p>
+                  ) : null}
                 </td>
               </tr>
             ))}

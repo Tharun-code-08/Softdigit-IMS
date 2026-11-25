@@ -25,7 +25,9 @@ export type SalesOrderItem = {
   cessPerUnit?: string | number;
   cessAmount?: string | number;
   lineValue: string | number;
-  product?: { id: string; productCode?: string; description?: string };
+  product?: { id: string; productCode?: string; description?: string; isSerialised?: boolean };
+  /** B3.7b: the serials this line shipped. */
+  serialNumbers?: string[];
 };
 
 /** B3.5a: stock held for a line (dispatch module): `quantity` is still held, `reservedQuantity` what was reserved. */
@@ -182,13 +184,16 @@ export function useConfirmSalesOrder() {
 export function useFulfillSalesOrder() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
-      const res = await api.post(`/sales-orders/${id}/fulfill`);
+    /** B3.7b: `lines` gives a serialised line's serials. */
+    mutationFn: async (arg: string | { id: string; lines?: { itemId: string; serialNumbers: string[] }[] }) => {
+      const { id, lines } = typeof arg === 'string' ? { id: arg, lines: undefined } : arg;
+      const res = await api.post(`/sales-orders/${id}/fulfill`, lines ? { lines } : {});
       return res.data.data;
     },
-    onSuccess: (_data, id) => {
+    onSuccess: (_data, arg) => {
       qc.invalidateQueries({ queryKey: keys.all });
-      qc.invalidateQueries({ queryKey: keys.detail(id) });
+      qc.invalidateQueries({ queryKey: keys.detail(typeof arg === 'string' ? arg : arg.id) });
+      qc.invalidateQueries({ queryKey: ['serial-numbers'] });
     },
   });
 }

@@ -40,6 +40,12 @@ vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unkno
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null, useModuleUsable: () => () => true }));
+const inStock = [{ id: 'sn-1', serial: 'PH-1' }, { id: 'sn-2', serial: 'PH-2' }];
+vi.mock('@/hooks/use-serial-numbers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/use-serial-numbers')>()),
+  useSerialNumbers: () => ({ data: inStock }),
+}));
+
 const createInvoice = vi.fn();
 vi.mock('@/hooks/use-invoices', () => ({ useCreateInvoice: () => ({ mutate: createInvoice, isPending: false }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -144,5 +150,24 @@ describe('DeliveryNotesPage (B3.5b)', () => {
     renderAt('/delivery-notes?record=dn-1');
     expect(screen.getByTestId('delivery-note-eway')).toHaveTextContent('EWB-1');
     expect(screen.queryByRole('button', { name: 'Make e-way bill' })).toBeNull();
+  });
+
+  it('picks the serials a serialised line delivers, saves them, then delivers (B3.7b)', async () => {
+    state.one = { ...draft, items: [{ ...draft.items![0], quantity: '2', product: { ...draft.items![0].product!, isSerialised: true }, serialNumbers: [] }] };
+    renderAt('/delivery-notes?record=dn-1');
+    const picker = screen.getByTestId('serial-picker');
+    expect(picker).toHaveTextContent('0 of 2 chosen');
+    fireEvent.click(within(picker).getByRole('button', { name: 'PH-1' }));
+    fireEvent.click(within(picker).getByRole('button', { name: 'PH-2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Deliver' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('dn-1'));
+    expect(update).toHaveBeenCalledWith({ id: 'dn-1', items: [{ salesOrderItemId: 'i1', quantity: 2, serialNumbers: ['PH-1', 'PH-2'] }] });
+  });
+
+  it('shows a delivered note’s serials', () => {
+    state.one = { ...draft, status: 'POSTED', items: [{ ...draft.items![0], product: { ...draft.items![0].product!, isSerialised: true }, serialNumbers: ['PH-1', 'PH-2'] }] };
+    renderAt('/delivery-notes?record=dn-1');
+    expect(screen.getByTestId('delivery-note-serials')).toHaveTextContent('PH-1, PH-2');
+    expect(screen.queryByTestId('serial-picker')).toBeNull();
   });
 });

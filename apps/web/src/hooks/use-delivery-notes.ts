@@ -12,7 +12,9 @@ export type DeliveryNoteLine = {
   productId: string;
   quantity: string | number;
   uom: string;
-  product?: { id: string; productCode: string; description: string; uom: string };
+  product?: { id: string; productCode: string; description: string; uom: string; isSerialised?: boolean };
+  /** B3.7b: the serials this line delivers (serialised products). */
+  serialNumbers?: string[];
   salesOrderItem?: { id: string; quantity: string | number; shippedQty: string | number };
 };
 export type DeliveryNote = {
@@ -78,7 +80,7 @@ function useNoteMutation<V>(fn: (vars: V) => Promise<unknown>) {
 /** A draft for what is still to ship on the order (quantities can then be lowered for a partial delivery). */
 export const useCreateDeliveryNote = () => useNoteMutation((salesOrderId: string) => api.post('/delivery-notes', { salesOrderId }));
 export const useUpdateDeliveryNote = () =>
-  useNoteMutation(({ id, items, notes }: { id: string; items: { salesOrderItemId: string; quantity: number }[]; notes?: string }) => api.patch(`/delivery-notes/${id}`, { items, notes }));
+  useNoteMutation(({ id, items, notes }: { id: string; items: { salesOrderItemId: string; quantity: number; serialNumbers?: string[] }[]; notes?: string }) => api.patch(`/delivery-notes/${id}`, { items, notes }));
 export const usePostDeliveryNote = () => useNoteMutation((id: string) => api.post(`/delivery-notes/${id}/post`));
 export const useCancelDeliveryNote = () => useNoteMutation((id: string) => api.post(`/delivery-notes/${id}/cancel`));
 

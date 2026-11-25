@@ -4,7 +4,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { CreateSalesOrderDto } from './dto/create-sales-order.dto';
-import { FulfillSalesOrderItemDto } from './dto/fulfill-sales-order-item.dto';
+import { FulfillSalesOrderDto, FulfillSalesOrderItemDto } from './dto/fulfill-sales-order-item.dto';
 import { ListSalesOrdersDto } from './dto/list-sales-orders.dto';
 import { UpdateSalesOrderDto } from './dto/update-sales-order.dto';
 import { SalesOrdersService } from './sales-orders.service';
@@ -114,8 +114,8 @@ export class SalesOrdersController {
   @ApiResponse({ status: 200, description: 'Sales order with status=FULFILLED.' })
   @ApiResponse({ status: 409, description: 'Already fulfilled or modified concurrently.' })
   @ApiResponse({ status: 422, description: 'Insufficient stock for one or more lines.' })
-  fulfill(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
-    return this.salesOrders.fulfill(user, id);
+  fulfill(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: FulfillSalesOrderDto = {}) {
+    return this.salesOrders.fulfill(user, id, Object.fromEntries((dto?.lines ?? []).map((l) => [l.itemId, l.serialNumbers])));
   }
 
   @RequirePermission('shop:write')
@@ -130,6 +130,6 @@ export class SalesOrdersController {
     @Param('itemId', new ParseUUIDPipe()) itemId: string,
     @Body() dto: FulfillSalesOrderItemDto,
   ) {
-    return this.salesOrders.fulfillItem(user, id, itemId, dto.quantity);
+    return this.salesOrders.fulfillItem(user, id, itemId, dto.quantity, dto.serialNumbers);
   }
 }

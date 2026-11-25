@@ -15,6 +15,8 @@ type Serial = {
   product: { id: string };
   receipt: { grNumber: string } | null;
   warrantyEnd: string | null;
+  customer?: { id: string } | null;
+  soldOn?: string | null;
   events?: { event: string; status: string; documentNumber: string | null }[];
 };
 
@@ -42,8 +44,8 @@ describe('Serial numbers (e2e)', () => {
     return unwrap<T>(res.body);
   };
 
-  async function enableSerials(ctx: WorkflowContext) {
-    await app.get(ConfigDraftService).create({ companyId: ctx.companyId, moduleKey: 'serials', enabled: true, actorId: ctx.user.id });
+  async function enableSerials(ctx: WorkflowContext, also: string[] = []) {
+    for (const moduleKey of ['serials', ...also]) await app.get(ConfigDraftService).create({ companyId: ctx.companyId, moduleKey, enabled: true, actorId: ctx.user.id });
     await app.get(ConfigPublishService).publish({ companyId: ctx.companyId, expectedBaseVersion: 0, actorId: ctx.user.id });
   }
 
@@ -108,5 +110,79 @@ describe('Serial numbers (e2e)', () => {
     expect(ok<Serial[]>(await authed(app, other.token).get('/api/v1/serial-numbers'))).toHaveLength(0);
     const rows = await TenantContext.runWithSystemAccess(() => prisma.serialNumber.count({ where: { companyId: ctx.companyId } }));
     expect(rows).toBe(2);
+  });
+
+  it('sells only serials in stock, one per unit, on a fulfilment, a delivery note and at POS, with the warranty from the sale (B3.7b)', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    ok(await api.patch(`/api/v1/products/${ctx.productId}`).send({ isSerialised: true, warrantyMonths: 12 }));
+    await enableSerials(ctx);
+    expect((await receipt(ctx, 5, ['S-1', 'S-2', 'S-3', 'S-4', 'S-5'])).post.status).toBeLessThan(300);
+    const status = async (serial: string) => ok<Serial[]>(await api.get('/api/v1/serial-numbers').query({ q: serial })).find((s) => s.serial === serial)!;
+    const order = async (quantity: number) => {
+      const so = ok<{ id: string; soNumber: string; items: { id: string }[] }>(
+        await api.post('/api/v1/sales-orders').send({ shopId: ctx.shopId, orderDate: todayDateString(), customerId: ctx.customerId, items: [{ productId: ctx.productId, quantity, uom: 'PCS', unitPrice: 50, taxRate: 0 }] }),
+      );
+      ok(await api.post(`/api/v1/sales-orders/${so.id}/confirm`));
+      return so;
+    };
+
+    // Fulfilling a line: no serials, the wrong count, one not received and one twice are refused; nothing ships.
+    const so = await order(2);
+    const line = so.items[0].id;
+    const none = await api.post(`/api/v1/sales-orders/${so.id}/fulfill`).send({});
+    expect(none.status).toBe(400);
+    expect(JSON.stringify(none.body)).toMatch(/choose 2 serial numbers in stock/);
+    expect((await api.post(`/api/v1/sales-orders/${so.id}/items/${line}/fulfill`).send({ quantity: 2, serialNumbers: ['S-1'] })).status).toBe(400);
+    expect(JSON.stringify((await api.post(`/api/v1/sales-orders/${so.id}/items/${line}/fulfill`).send({ quantity: 2, serialNumbers: ['S-1', 'NOPE'] })).body)).toMatch(/never received/);
+    expect((await api.post(`/api/v1/sales-orders/${so.id}/items/${line}/fulfill`).send({ quantity: 2, serialNumbers: ['S-1', 's-1'] })).status).toBe(400);
+    expect((await status('S-1')).status).toBe('IN_STOCK');
+
+    // With two serials in stock: sold to the order's customer, warranty a year from today.
+    const done = ok<{ status: string; items: { serialNumbers: string[] }[] }>(await api.post(`/api/v1/sales-orders/${so.id}/fulfill`).send({ lines: [{ itemId: line, serialNumbers: ['s-1', 'S-2'] }] }));
+    expect(done.status).toBe('FULFILLED');
+    expect(done.items[0].serialNumbers).toEqual(['S-1', 'S-2']);
+    const sold = await status('S-1');
+    expect(sold).toMatchObject({ status: 'SOLD', customer: { id: ctx.customerId }, soldOn: todayDateString() });
+    const today = new Date(`${todayDateString()}T00:00:00Z`);
+    expect(Number(sold.warrantyEnd!.slice(0, 4))).toBe(today.getUTCFullYear() + 1);
+    const history = ok<Serial>(await api.get(`/api/v1/serial-numbers/${sold.id}`));
+    expect(history.events!.map((e) => e.event)).toEqual(['RECEIVED', 'SOLD']);
+    expect(history.events![1].documentNumber).toBe(so.soNumber);
+
+    // A sold serial can't be sold again.
+    const again = await order(1);
+    expect(JSON.stringify((await api.post(`/api/v1/sales-orders/${again.id}/fulfill`).send({ lines: [{ itemId: again.items[0].id, serialNumbers: ['S-2'] }] })).body)).toMatch(/not in stock/);
+
+    // POS: the serial goes with the sale line.
+    const sale = (serialNumbers: string[] | undefined, amount: number) =>
+      api.post('/api/v1/pos/sales').send({ shopId: ctx.shopId, customerId: ctx.customerId, lines: [{ productId: ctx.productId, quantity: 1, ...(serialNumbers ? { serialNumbers } : {}) }], payments: [{ method: 'CASH', amount }] });
+    const probe = await sale(['S-3'], 0.01);
+    const total = Number(/invoice total \(([\d.]+)\)/.exec(JSON.stringify(probe.body))?.[1]);
+    expect(total).toBeGreaterThan(0);
+    expect(JSON.stringify((await sale(undefined, total)).body)).toMatch(/choose 1 serial number in stock/);
+    const posSale = ok<{ invoice: { invoiceNumber: string } }>(await sale(['S-3'], total));
+    const s3 = ok<Serial>(await api.get(`/api/v1/serial-numbers/${(await status('S-3')).id}`));
+    expect(s3.status).toBe('SOLD');
+    expect(s3.events!.at(-1)).toMatchObject({ event: 'SOLD', documentNumber: posSale.invoice.invoiceNumber });
+
+    // Delivery notes (dispatch module): the draft carries the serials, posting sells them.
+    const withDispatch = await seedWorkflowMasterData(app);
+    const dapi = authed(app, withDispatch.token);
+    ok(await dapi.patch(`/api/v1/products/${withDispatch.productId}`).send({ isSerialised: true }));
+    await enableSerials(withDispatch, ['dispatch']);
+    expect((await receipt(withDispatch, 2, ['D-1', 'D-2'])).post.status).toBeLessThan(300);
+    const dso = ok<{ id: string; items: { id: string }[] }>(
+      await dapi.post('/api/v1/sales-orders').send({ shopId: withDispatch.shopId, orderDate: todayDateString(), customerId: withDispatch.customerId, items: [{ productId: withDispatch.productId, quantity: 2, uom: 'PCS', unitPrice: 50, taxRate: 0 }] }),
+    );
+    ok(await dapi.post(`/api/v1/sales-orders/${dso.id}/confirm`));
+    const note = ok<{ id: string; dnNumber: string }>(await dapi.post('/api/v1/delivery-notes').send({ salesOrderId: dso.id }));
+    expect((await dapi.post(`/api/v1/delivery-notes/${note.id}/post`)).status).toBe(400);
+    ok(await dapi.patch(`/api/v1/delivery-notes/${note.id}`).send({ items: [{ salesOrderItemId: dso.items[0].id, quantity: 2, serialNumbers: ['D-2', 'D-1'] }] }));
+    expect(ok<{ status: string }>(await dapi.post(`/api/v1/delivery-notes/${note.id}/post`)).status).toBe('POSTED');
+    const d1 = ok<Serial[]>(await dapi.get('/api/v1/serial-numbers').query({ q: 'D-1' }))[0];
+    expect(d1).toMatchObject({ status: 'SOLD', customer: { id: withDispatch.customerId }, warrantyEnd: null });
+    expect(ok<Serial>(await dapi.get(`/api/v1/serial-numbers/${d1.id}`)).events!.at(-1)).toMatchObject({ event: 'SOLD', documentNumber: note.dnNumber });
   });
 });
