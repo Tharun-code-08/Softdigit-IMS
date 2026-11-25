@@ -50,7 +50,7 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     eventVersion: 1,
     ownerModule: 'purchase-orders',
     producer: 'PurchaseOrderService.create',
-    consumers: ['notification-engine'],
+    consumers: ['notification-engine', 'tenant-webhooks'],
     classification: EventClassification.OPERATIONAL,
     payloadSchema: {
       purchaseOrderId: UUID,
@@ -68,7 +68,7 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     eventVersion: 1,
     ownerModule: 'goods-receipts',
     producer: 'GoodsReceiptsService.create',
-    consumers: ['notification-engine'],
+    consumers: ['notification-engine', 'tenant-webhooks'],
     classification: EventClassification.OPERATIONAL,
     payloadSchema: {
       goodsReceiptId: UUID,
@@ -86,7 +86,7 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     eventVersion: 1,
     ownerModule: 'goods-issues',
     producer: 'GoodsIssuesService.post',
-    consumers: ['notification-engine'],
+    consumers: ['notification-engine', 'tenant-webhooks'],
     classification: EventClassification.OPERATIONAL,
     payloadSchema: {
       productId: UUID,
@@ -103,7 +103,7 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     eventVersion: 1,
     ownerModule: 'supplier-portal',
     producer: 'SupplierPortalService.submitQuote',
-    consumers: ['notification-engine'],
+    consumers: ['notification-engine', 'tenant-webhooks'],
     classification: EventClassification.OPERATIONAL,
     payloadSchema: {
       quoteNumber: { type: 'string' },
@@ -119,7 +119,7 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     eventVersion: 1,
     ownerModule: 'approvals',
     producer: 'ApprovalService.createApprovalRequest',
-    consumers: ['notification-engine'],
+    consumers: ['notification-engine', 'tenant-webhooks'],
     classification: EventClassification.OPERATIONAL,
     payloadSchema: {
       approvalId: UUID,
@@ -136,7 +136,7 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     eventVersion: 1,
     ownerModule: 'approvals',
     producer: 'ApprovalService.approve',
-    consumers: ['notification-engine'],
+    consumers: ['notification-engine', 'tenant-webhooks'],
     classification: EventClassification.OPERATIONAL,
     payloadSchema: {
       approvalId: UUID,
@@ -152,7 +152,7 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     eventVersion: 1,
     ownerModule: 'approvals',
     producer: 'ApprovalService.reject',
-    consumers: ['notification-engine'],
+    consumers: ['notification-engine', 'tenant-webhooks'],
     classification: EventClassification.OPERATIONAL,
     payloadSchema: {
       approvalId: UUID,
@@ -189,7 +189,7 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     eventVersion: 1,
     ownerModule: 'stock',
     producer: 'ExpiryScanProcessor.scanCompanyExpiry',
-    consumers: ['notification-engine'],
+    consumers: ['notification-engine', 'tenant-webhooks'],
     classification: EventClassification.OPERATIONAL,
     payloadSchema: {
       lotId: UUID,
@@ -211,7 +211,7 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     eventVersion: 1,
     ownerModule: 'stock',
     producer: 'ExpiryScanProcessor.scanCompanyExpiry',
-    consumers: ['notification-engine'],
+    consumers: ['notification-engine', 'tenant-webhooks'],
     classification: EventClassification.OPERATIONAL,
     payloadSchema: {
       lotId: UUID,
@@ -233,7 +233,7 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     eventVersion: 1,
     ownerModule: 'stock',
     producer: 'ExpiryScanProcessor.scanCompanyExpiry',
-    consumers: ['notification-engine'],
+    consumers: ['notification-engine', 'tenant-webhooks'],
     classification: EventClassification.OPERATIONAL,
     payloadSchema: {
       lotId: UUID,
@@ -294,7 +294,7 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     eventVersion: 1,
     ownerModule: 'invoices',
     producer: 'PaymentReceiptsService.record',
-    consumers: ['notification-engine'],
+    consumers: ['notification-engine', 'tenant-webhooks'],
     classification: EventClassification.FINANCIAL,
     payloadSchema: {
       invoiceId: UUID,

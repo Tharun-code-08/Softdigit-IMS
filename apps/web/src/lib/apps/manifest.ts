@@ -312,6 +312,7 @@ export const APP_MANIFEST: AppManifest[] = [
           { id: 'email-log', label: 'Email log', hint: 'Emails sent, failures, and a test email', path: '/settings/email-log', module: 'settings', permission: 'audit_log:read', keywords: ['email', 'mail', 'smtp', 'delivery', 'test email'] },
           { id: 'background-jobs', label: 'Background jobs', hint: 'Failed backups, imports and notifications; run again', path: '/settings/jobs', module: 'settings', permission: 'audit_log:read', keywords: ['jobs', 'queue', 'failed', 'retry', 'health'] },
           { id: 'api-keys', label: 'API keys', hint: 'Keys for your own systems to call the API', path: '/settings/api-keys', module: 'api-access', permission: 'api:manage', keywords: ['api', 'api key', 'token', 'integration', 'developer'] },
+          { id: 'webhooks', label: 'Webhooks', hint: 'Send events to your own systems as they happen', path: '/settings/webhooks', module: 'api-access', permission: 'api:manage', keywords: ['webhook', 'events', 'callback', 'integration', 'developer'] },
           { id: 'security-sessions', label: 'Sessions and security', hint: 'Two-step status and every signed-in device', path: '/settings/security', module: 'settings', permission: 'security:manage', keywords: ['sessions', 'mfa', 'two-step', 'devices', 'sign out'] },
         ],
       },

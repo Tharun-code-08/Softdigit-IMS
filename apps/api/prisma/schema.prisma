@@ -173,6 +173,10 @@ enum AuditAction {
   SECRET_REWRAPPED
   API_KEY_CREATED
   API_KEY_REVOKED
+  WEBHOOK_CREATED
+  WEBHOOK_UPDATED
+  WEBHOOK_DELETED
+  WEBHOOK_SECRET_ROTATED
 
   // Integration connections (#195)
   CONNECTION_CREATED
@@ -554,6 +558,8 @@ model Company {
   gstinLookups                GstinLookup[]
   gstinCheckFailures          GstinCheckFailure[]
   apiKeys                     ApiKey[]
+  webhookEndpoints            WebhookEndpoint[]
+  webhookDeliveries           WebhookDelivery[]
   itemTaxTemplates            ItemTaxTemplate[]
   hsnCodes                    HsnCode[]
   taxCategories               TaxCategory[]
@@ -1356,6 +1362,7 @@ model User {
   salesPersons             SalesPerson[]
   apiKeysCreated           ApiKey[]               @relation("ApiKeyCreator")
   apiKeysRevoked           ApiKey[]               @relation("ApiKeyRevoker")
+  webhookEndpointsCreated  WebhookEndpoint[]
 
   @@index([deletedAt])
   @@map("users")
@@ -10321,4 +10328,72 @@ model ApiKey {
 
   @@index([companyId, revokedAt])
   @@map("api_keys")
+}
+
+enum WebhookDeliveryStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  DEAD
+}
+
+/// B6.2b: an HTTPS endpoint of the company's own system that is sent chosen events as they happen (signed with its
+/// secret). The secret is sealed with the secret vault's envelope encryption (bound to the company and endpoint) and
+/// shown once, when made or rotated.
+model WebhookEndpoint {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId           String    @map("company_id") @db.Uuid
+  url                 String
+  description         String?
+  /// Event types sent (from the webhook catalogue).
+  events              String[]
+  isActive            Boolean   @default(true) @map("is_active")
+  secretKekId         String    @map("secret_kek_id")
+  secretWrappedKey    String    @map("secret_wrapped_key")
+  secretCiphertext    String    @map("secret_ciphertext")
+  /// The secret's first characters, to tell secrets apart (whsec_ + 6).
+  secretHint          String    @map("secret_hint")
+  /// Deliveries in a row that ended DEAD; the endpoint is switched off at the limit.
+  consecutiveFailures Int       @default(0) @map("consecutive_failures")
+  disabledReason      String?   @map("disabled_reason")
+  lastSuccessAt       DateTime? @map("last_success_at") @db.Timestamptz(6)
+  lastFailureAt       DateTime? @map("last_failure_at") @db.Timestamptz(6)
+  createdById         String    @map("created_by_id") @db.Uuid
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company    Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdBy  User              @relation(fields: [createdById], references: [id])
+  deliveries WebhookDelivery[]
+
+  @@index([companyId, isActive])
+  @@map("webhook_endpoints")
+}
+
+/// B6.2b: one event sent (or to be sent) to one endpoint, with its attempts. Unique per endpoint and event, so an event
+/// delivered twice by the outbox is sent once.
+model WebhookDelivery {
+  id             String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId      String                @map("company_id") @db.Uuid
+  endpointId     String                @map("endpoint_id") @db.Uuid
+  eventId        String                @map("event_id")
+  eventType      String                @map("event_type")
+  /// The JSON body sent (the same on every attempt).
+  payload        Json
+  status         WebhookDeliveryStatus @default(PENDING)
+  attempts       Int                   @default(0)
+  nextAttemptAt  DateTime              @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  lastStatusCode Int?                  @map("last_status_code")
+  lastError      String?               @map("last_error")
+  durationMs     Int?                  @map("duration_ms")
+  deliveredAt    DateTime?             @map("delivered_at") @db.Timestamptz(6)
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company  Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  endpoint WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+
+  @@unique([endpointId, eventId])
+  @@index([status, nextAttemptAt])
+  @@index([companyId, createdAt])
+  @@map("webhook_deliveries")
 }
