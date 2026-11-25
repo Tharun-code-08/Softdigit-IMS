@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
-import { CreateStockTransferDto } from './dto/create-stock-transfer.dto';
+import { CreateStockTransferDto, PostStockTransferDto } from './dto/create-stock-transfer.dto';
 import { ListStockTransfersDto } from './dto/list-stock-transfers.dto';
 import { StockTransfersService } from './stock-transfers.service';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
@@ -46,7 +46,8 @@ export class StockTransfersController {
     @CurrentUser() user: RequestUser,
     @Param('id') id: string,
     @Headers('x-idempotency-key') idempotencyKey?: string,
+    @Body() dto: PostStockTransferDto = {},
   ) {
-    return this.service.post(user, id, idempotencyKey);
+    return this.service.post(user, id, idempotencyKey, dto?.lines ?? []);
   }
 }

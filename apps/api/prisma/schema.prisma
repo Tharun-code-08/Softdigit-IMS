@@ -1853,6 +1853,8 @@ model StockCountItem {
   sessionId      String   @map("session_id") @db.Uuid
   productId      String   @map("product_id") @db.Uuid
   countedQty     Decimal  @default(0) @map("counted_qty") @db.Decimal(12, 3)
+  /// B3.7d: a serialised product's variance by serial: the serials missing (short) or found (over).
+  serialNumbers  String[] @default([]) @map("serial_numbers")
   /**
    * On-hand snapshot taken when the session moves to review.
    */
@@ -2311,6 +2313,8 @@ model GoodsIssueItem {
   giHeaderId             String   @map("gi_header_id") @db.Uuid
   productId              String   @map("product_id") @db.Uuid
   quantity               Decimal  @db.Decimal(12, 3)
+  /// B3.7d: the serials issued (serialised products, serials module).
+  serialNumbers          String[] @default([]) @map("serial_numbers")
   uom                    String
   availableStockSnapshot Decimal  @map("available_stock_snapshot") @db.Decimal(12, 3)
   createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -3991,6 +3995,8 @@ model StockTransferItem {
   transferId String  @map("transfer_id") @db.Uuid
   productId  String  @map("product_id") @db.Uuid
   quantity   Decimal @db.Decimal(12, 3)
+  /// B3.7d: the serials moved (serialised products, serials module).
+  serialNumbers String[] @default([]) @map("serial_numbers")
   uom        String
 
   header  StockTransferHeader    @relation(fields: [transferId], references: [id], onDelete: Cascade)
@@ -10205,6 +10211,8 @@ enum SerialNumberStatus {
   /// Sent back to the supplier.
   RETURNED
   SCRAPPED
+  /// B3.7d: issued for use on a goods issue (not sold, not scrapped).
+  ISSUED
 }
 
 /// B3.7a: one unit of a serialised product (serials module): where it is, its status, the receipt line it came in on

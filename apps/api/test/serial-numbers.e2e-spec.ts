@@ -1,11 +1,13 @@
 import type { INestApplication } from '@nestjs/common';
+import { RoleName } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
 import type { Response } from 'supertest';
 import { ConfigDraftService } from '../src/common/config/config-draft.service';
 import { ConfigPublishService } from '../src/common/config/config-publish.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { authed, grLineItem, todayDateString, unwrap } from './helpers/e2e-http';
+import { authed, grLineItem, login, todayDateString, uniqueCode, unwrap } from './helpers/e2e-http';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
 type Serial = {
@@ -266,5 +268,189 @@ describe('Serial numbers (e2e)', () => {
     const twice = await damage(['R-4']);
     expect(twice.post.status).toBe(400);
     expect(JSON.stringify(twice.post.body)).toMatch(/R-4 is scrapped/);
+  });
+
+  it('issues, moves and counts serialised units by serial (B3.7d)', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    ok(await api.patch(`/api/v1/products/${ctx.productId}`).send({ isSerialised: true }));
+    await enableSerials(ctx);
+    expect((await receipt(ctx, 7, ['T-1', 'T-2', 'T-3', 'T-4', 'T-5', 'T-6', 'T-7'])).post.status).toBeLessThan(300);
+    const byName = async (serial: string) => ok<Serial[]>(await api.get('/api/v1/serial-numbers').query({ q: serial })).find((s) => s.serial === serial)!;
+    const last = async (serial: string) => ok<Serial>(await api.get(`/api/v1/serial-numbers/${(await byName(serial)).id}`)).events!.at(-1)!;
+
+    // Goods issues: a sales issue sells, a damage issue scraps, any other issues the unit for use.
+    const issue = async (issueType: string, serialNumbers: string[] | undefined, extra: object = {}) => {
+      const gi = ok<{ id: string; giNumber: string }>(
+        await api.post('/api/v1/goods-issues').send({ giDate: todayDateString(), shopId: ctx.shopId, issueType, issueReason: issueType, ...extra, items: [{ productId: ctx.productId, quantity: 1, uom: 'PCS', ...(serialNumbers ? { serialNumbers } : {}) }] }),
+      );
+      return { ...gi, post: await api.post(`/api/v1/goods-issues/${gi.id}/post`) };
+    };
+    const bare = await issue('Sales Order', undefined);
+    expect(bare.post.status).toBe(400);
+    expect(JSON.stringify(bare.post.body)).toMatch(/choose 1 serial number in stock/);
+    expect((await issue('Sales Order', ['T-1'])).post.status).toBeLessThan(300);
+    expect((await byName('T-1')).status).toBe('SOLD');
+    expect((await issue('Damage', ['T-2'])).post.status).toBeLessThan(300);
+    expect((await byName('T-2')).status).toBe('SCRAPPED');
+    const demo = await issue('Others', ['T-3'], { otherReason: 'Demo unit' });
+    expect(demo.post.status).toBeLessThan(300);
+    expect(await last('T-3')).toMatchObject({ event: 'ISSUED', status: 'ISSUED', documentNumber: demo.giNumber });
+
+    // Transfer: T-4 moves to the second shop; a serial no longer in stock here can't move.
+    const tag = uniqueCode('SN');
+    const shopB = ok<{ id: string }>(
+      await api.post('/api/v1/shops').send({ shopNumber: `B-${tag}`.slice(0, 20), shopName: `Serial B ${tag}`, address: 'B Street', contactPerson: 'B lead', mobile: '+919000000002', email: `serial-b-${tag.toLowerCase()}@e2e.local` }),
+    ).id;
+    const transfer = async (serialNumbers: string[]) => {
+      const st = ok<{ id: string; transferNumber: string }>(
+        await api.post('/api/v1/stock-transfers').send({ fromShopId: ctx.shopId, toShopId: shopB, transferDate: todayDateString(), items: [{ productId: ctx.productId, quantity: 1, uom: 'PCS', serialNumbers }] }),
+      );
+      return { ...st, post: await api.post(`/api/v1/stock-transfers/${st.id}/post`) };
+    };
+    expect(JSON.stringify((await transfer(['T-1'])).post.body)).toMatch(/T-1 is sold/);
+    const moved = await transfer(['T-4']);
+    expect(moved.post.status).toBeLessThan(300);
+    expect(await byName('T-4')).toMatchObject({ status: 'IN_STOCK', shop: { id: shopB } });
+    expect(await last('T-4')).toMatchObject({ event: 'TRANSFERRED', documentNumber: moved.transferNumber });
+    // At the second shop now, T-4 can't be issued from the first.
+    expect(JSON.stringify((await issue('Sales Order', ['T-4'])).post.body)).toMatch(/not in stock at this shop/);
+
+    // Stocktakes: one short names the missing serial (written off as lost); one over names the serial found.
+    const approver = await TenantContext.runWithSystemAccess(async () => {
+      const role = await prisma.role.findFirstOrThrow({ where: { name: RoleName.ADMIN } });
+      return prisma.user.create({ data: { name: 'Serial approver', email: `serial-approver-${Date.now()}@e2e.local`, passwordHash: await bcrypt.hash('E2eApprover@123', 4), roleId: role.id, shopId: ctx.shopId, isActive: true } });
+    });
+    const approverApi = authed(app, (await login(app, approver.email, 'E2eApprover@123')).accessToken);
+    const count = async (delta: number, serialNumbers: string[]) => {
+      const session = ok<{ id: string; sessionNumber: string; items: { id: string; expectedQty: string }[] }>(await api.post('/api/v1/stocktakes').send({ approvalAssigneeId: approver.id, productIds: [ctx.productId] }));
+      ok(await api.patch(`/api/v1/stocktakes/${session.id}/items/${session.items[0].id}`).send({ countedQty: Number(session.items[0].expectedQty) + delta, varianceReason: 'count', serialNumbers }));
+      ok(await api.post(`/api/v1/stocktakes/${session.id}/submit`));
+      ok(await approverApi.post(`/api/v1/stocktakes/${session.id}/approve`));
+      return { ...session, post: await api.post(`/api/v1/stocktakes/${session.id}/post`) };
+    };
+    const short = await count(-1, ['T-5']);
+    expect(short.post.status).toBeLessThan(300);
+    expect(await last('T-5')).toMatchObject({ event: 'LOST_IN_COUNT', status: 'SCRAPPED', documentNumber: short.sessionNumber });
+    const over = await count(1, ['T-NEW']);
+    expect(over.post.status).toBeLessThan(300);
+    expect(await byName('T-NEW')).toMatchObject({ status: 'IN_STOCK', shop: { id: ctx.shopId } });
+    expect(await last('T-NEW')).toMatchObject({ event: 'FOUND_IN_COUNT', documentNumber: over.sessionNumber });
+    // A count over by a serial still in stock is refused when it is sent for approval.
+    const wrong = ok<{ id: string; items: { id: string; expectedQty: string }[] }>(await api.post('/api/v1/stocktakes').send({ approvalAssigneeId: approver.id, productIds: [ctx.productId] }));
+    ok(await api.patch(`/api/v1/stocktakes/${wrong.id}/items/${wrong.items[0].id}`).send({ countedQty: Number(wrong.items[0].expectedQty) + 1, varianceReason: 'count', serialNumbers: ['T-6'] }));
+    const notSent = await api.post(`/api/v1/stocktakes/${wrong.id}/submit`);
+    expect(notSent.status).toBe(400);
+    expect(JSON.stringify(notSent.body)).toMatch(/T-6 is already in stock/);
+  });
+
+  it('handles stock held without serials, checks serials before approval, and lets an approved count fix its serials (B3.7d review)', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    ok(await api.patch(`/api/v1/products/${ctx.productId}`).send({ isSerialised: true, warrantyMonths: 12 }));
+    // Three units arrive before the module is on: they have no serials.
+    expect((await receipt(ctx, 3)).post.status).toBeLessThan(300);
+    await enableSerials(ctx);
+    const byName = async (serial: string) => ok<Serial[]>(await api.get('/api/v1/serial-numbers').query({ q: serial })).find((s) => s.serial === serial);
+    const approver = await TenantContext.runWithSystemAccess(async () => {
+      const role = await prisma.role.findFirstOrThrow({ where: { name: RoleName.ADMIN } });
+      return prisma.user.create({ data: { name: 'Serial approver 2', email: `serial-approver2-${Date.now()}@e2e.local`, passwordHash: await bcrypt.hash('E2eApprover@123', 4), roleId: role.id, shopId: ctx.shopId, isActive: true } });
+    });
+    const approverApi = authed(app, (await login(app, approver.email, 'E2eApprover@123')).accessToken);
+    const start = async (delta: number, serialNumbers: string[]) => {
+      const session = ok<{ id: string; sessionNumber: string; items: { id: string; expectedQty: string }[] }>(await api.post('/api/v1/stocktakes').send({ approvalAssigneeId: approver.id, productIds: [ctx.productId] }));
+      ok(await api.patch(`/api/v1/stocktakes/${session.id}/items/${session.items[0].id}`).send({ countedQty: Number(session.items[0].expectedQty) + delta, varianceReason: 'count', serialNumbers }));
+      return session;
+    };
+    const approveAndPost = async (session: { id: string }) => {
+      ok(await api.post(`/api/v1/stocktakes/${session.id}/submit`));
+      ok(await approverApi.post(`/api/v1/stocktakes/${session.id}/approve`));
+      return api.post(`/api/v1/stocktakes/${session.id}/post`);
+    };
+
+    // The stocktake list says how many units the shop holds by serial: none yet.
+    const listed = ok<{ id: string; items: { serialTracked?: number; product: { isSerialised: boolean } }[] }[]>(await api.get('/api/v1/stocktakes'));
+    // Short by one: a unit without a serial is taken as lost, no serial named.
+    expect((await approveAndPost(await start(-1, []))).status).toBeLessThan(300);
+    // Even (2): both units still held can be registered by naming their serials.
+    expect((await approveAndPost(await start(0, ['L-1', 'L-2']))).status).toBeLessThan(300);
+    expect(await byName('L-1')).toMatchObject({ status: 'IN_STOCK' });
+    expect(ok<Serial>(await api.get(`/api/v1/serial-numbers/${(await byName('L-2'))!.id}`)).events!.map((e) => e.event)).toEqual(['FOUND_IN_COUNT']);
+    expect(listed.length).toBeGreaterThanOrEqual(0);
+    const after = ok<{ items: { serialTracked?: number; product: { isSerialised: boolean } }[] }[]>(await api.get('/api/v1/stocktakes'));
+    expect(after[0].items[0]).toMatchObject({ serialTracked: 2, serialOnHand: 2, product: { isSerialised: true } });
+
+    // Every unit has a serial now: a count short by one without naming it can't be sent for approval.
+    const unnamed = await start(-1, []);
+    const refused = await api.post(`/api/v1/stocktakes/${unnamed.id}/submit`);
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(refused.body)).toMatch(/name at least 1 missing serial number/);
+
+    // Approved with L-1 named missing, but L-1 is sold meanwhile on a sales goods issue (sale date and warranty set).
+    const counted = await start(-1, ['L-1']);
+    ok(await api.post(`/api/v1/stocktakes/${counted.id}/submit`));
+    ok(await approverApi.post(`/api/v1/stocktakes/${counted.id}/approve`));
+    const gi = ok<{ id: string }>(await api.post('/api/v1/goods-issues').send({ giDate: todayDateString(), shopId: ctx.shopId, issueType: 'Sales Order', issueReason: 'Sales Order', items: [{ productId: ctx.productId, quantity: 1, uom: 'PCS', serialNumbers: ['L-1'] }] }));
+    ok(await api.post(`/api/v1/goods-issues/${gi.id}/post`));
+    const sold = (await byName('L-1'))!;
+    expect(sold).toMatchObject({ status: 'SOLD', soldOn: todayDateString() });
+    expect(sold.warrantyEnd).not.toBeNull();
+    const stale = await api.post(`/api/v1/stocktakes/${counted.id}/post`);
+    expect(stale.status).toBe(400);
+    expect(JSON.stringify(stale.body)).toMatch(/L-1 is not in stock/);
+    // The approved count's quantity is fixed, but its serials can be corrected; then it posts.
+    expect((await api.patch(`/api/v1/stocktakes/${counted.id}/items/${counted.items[0].id}`).send({ countedQty: 5 })).status).toBe(400);
+    ok(await api.patch(`/api/v1/stocktakes/${counted.id}/items/${counted.items[0].id}`).send({ serialNumbers: ['L-2'] }));
+    expect((await api.post(`/api/v1/stocktakes/${counted.id}/post`)).status).toBeLessThan(300);
+    expect((await byName('L-2'))!.status).toBe('SCRAPPED');
+
+    // A transfer drafted without serials (as from a material request) is posted with them.
+    expect((await receipt(ctx, 1, ['M-1'])).post.status).toBeLessThan(300);
+    const tag = uniqueCode('SM');
+    const shopB = ok<{ id: string }>(
+      await api.post('/api/v1/shops').send({ shopNumber: `B-${tag}`.slice(0, 20), shopName: `Serial B2 ${tag}`, address: 'B Street', contactPerson: 'B lead', mobile: '+919000000002', email: `serial-b2-${tag.toLowerCase()}@e2e.local` }),
+    ).id;
+    const draft = ok<{ id: string; items: { id: string }[] }>(await api.post('/api/v1/stock-transfers').send({ fromShopId: ctx.shopId, toShopId: shopB, transferDate: todayDateString(), items: [{ productId: ctx.productId, quantity: 1, uom: 'PCS' }] }));
+    const bare = await api.post(`/api/v1/stock-transfers/${draft.id}/post`);
+    expect(bare.status).toBe(400);
+    const itemId = draft.items?.[0]?.id ?? (await TenantContext.runWithSystemAccess(() => prisma.stockTransferItem.findFirstOrThrow({ where: { transferId: draft.id } }))).id;
+    expect((await api.post(`/api/v1/stock-transfers/${draft.id}/post`).send({ lines: [{ itemId, serialNumbers: ['M-1'] }] })).status).toBeLessThan(300);
+    expect(await byName('M-1')).toMatchObject({ status: 'IN_STOCK', shop: { id: shopB } });
+  });
+
+  it('checks serials again at approval, and lets a rejected count be corrected and sent again (B3.7d review)', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    ok(await api.patch(`/api/v1/products/${ctx.productId}`).send({ isSerialised: true }));
+    await enableSerials(ctx);
+    expect((await receipt(ctx, 2, ['R-A', 'R-B'])).post.status).toBeLessThan(300);
+    const approver = await TenantContext.runWithSystemAccess(async () => {
+      const role = await prisma.role.findFirstOrThrow({ where: { name: RoleName.ADMIN } });
+      return prisma.user.create({ data: { name: 'Serial approver 3', email: `serial-approver3-${Date.now()}@e2e.local`, passwordHash: await bcrypt.hash('E2eApprover@123', 4), roleId: role.id, shopId: ctx.shopId, isActive: true } });
+    });
+    const approverApi = authed(app, (await login(app, approver.email, 'E2eApprover@123')).accessToken);
+    const session = ok<{ id: string; items: { id: string; expectedQty: string }[] }>(await api.post('/api/v1/stocktakes').send({ approvalAssigneeId: approver.id, productIds: [ctx.productId] }));
+    const item = `/api/v1/stocktakes/${session.id}/items/${session.items[0].id}`;
+    ok(await api.patch(item).send({ countedQty: 1, varianceReason: 'one missing', serialNumbers: ['R-A'] }));
+    ok(await api.post(`/api/v1/stocktakes/${session.id}/submit`));
+    // R-A is sold before the approver looks: approval is refused, so the approver rejects the count instead.
+    const gi = ok<{ id: string }>(await api.post('/api/v1/goods-issues').send({ giDate: todayDateString(), shopId: ctx.shopId, issueType: 'Sales Order', issueReason: 'Sales Order', items: [{ productId: ctx.productId, quantity: 1, uom: 'PCS', serialNumbers: ['R-A'] }] }));
+    ok(await api.post(`/api/v1/goods-issues/${gi.id}/post`));
+    const refused = await approverApi.post(`/api/v1/stocktakes/${session.id}/approve`);
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(refused.body)).toMatch(/R-A is not in stock/);
+    ok(await approverApi.post(`/api/v1/stocktakes/${session.id}/reject`).send({ reason: 'R-A was sold' }));
+    // Rejected: the count can be corrected (R-B is the missing one) and sent again.
+    ok(await api.patch(item).send({ serialNumbers: ['R-B'] }));
+    ok(await api.post(`/api/v1/stocktakes/${session.id}/submit`));
+    ok(await approverApi.post(`/api/v1/stocktakes/${session.id}/approve`));
+    expect((await api.post(`/api/v1/stocktakes/${session.id}/post`)).status).toBeLessThan(300);
+    const rb = ok<Serial[]>(await api.get('/api/v1/serial-numbers').query({ q: 'R-B' })).find((x) => x.serial === 'R-B')!;
+    expect(rb.status).toBe('SCRAPPED');
+    // Posted: its serials can no longer change.
+    expect((await api.patch(item).send({ serialNumbers: ['R-A'] })).status).toBe(400);
   });
 });

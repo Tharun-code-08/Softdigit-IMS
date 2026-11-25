@@ -5,9 +5,20 @@ import { useAuthStore } from '@/store/authStore';
 
 /** B3.7a: serial numbers of serialised products (`/serial-numbers`, serials module). */
 
-export type SerialStatus = 'IN_STOCK' | 'SOLD' | 'RETURNED' | 'SCRAPPED';
-export const SERIAL_STATUS_LABEL: Record<SerialStatus, string> = { IN_STOCK: 'In stock', SOLD: 'Sold', RETURNED: 'Returned to supplier', SCRAPPED: 'Scrapped' };
-export const SERIAL_EVENT_LABEL: Record<string, string> = { RECEIVED: 'Received', WARRANTY_SET: 'Warranty changed', SOLD: 'Sold', RETURNED: 'Returned', SCRAPPED: 'Scrapped', TRANSFERRED: 'Moved' };
+export type SerialStatus = 'IN_STOCK' | 'SOLD' | 'RETURNED' | 'SCRAPPED' | 'ISSUED';
+export const SERIAL_STATUS_LABEL: Record<SerialStatus, string> = { IN_STOCK: 'In stock', SOLD: 'Sold', RETURNED: 'Returned to supplier', SCRAPPED: 'Scrapped', ISSUED: 'Issued for use' };
+export const SERIAL_EVENT_LABEL: Record<string, string> = {
+  RECEIVED: 'Received',
+  WARRANTY_SET: 'Warranty changed',
+  SOLD: 'Sold',
+  RETURNED_BY_CUSTOMER: 'Returned by the customer',
+  RETURNED_TO_SUPPLIER: 'Returned to the supplier',
+  SCRAPPED: 'Scrapped',
+  ISSUED: 'Issued for use',
+  TRANSFERRED: 'Moved to another shop',
+  LOST_IN_COUNT: 'Missing in a stocktake',
+  FOUND_IN_COUNT: 'Found in a stocktake',
+};
 
 export type SerialNumber = {
   id: string;
@@ -66,4 +77,20 @@ export function useUpdateSerialNumber() {
     mutationFn: async ({ id, ...body }: { id: string; warrantyEnd?: string | null; notes?: string }) => apiData<SerialNumber>(await api.patch(`/serial-numbers/${id}`, body)),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['serial-numbers'] }),
   });
+}
+
+
+/**
+ * B3.7d: the serials a stocktake line of a serialised product asks for, as the API checks them. After the post the
+ * shop holds its stock now plus the counted difference (the count itself when nothing moved since the snapshot); when
+ * that is fewer than the serials held, at least the difference must be named missing, otherwise up to the difference
+ * may be named as found (optional).
+ */
+export function serialNeed(item: { countedQty: number; expectedQty?: number | null; serialTracked?: number; serialOnHand?: number }) {
+  const counted = Number(item.countedQty);
+  const expected = Number(item.expectedQty ?? counted);
+  const after = Math.max(0, Math.floor(Number(item.serialOnHand ?? expected) + counted - expected));
+  const tracked = item.serialTracked ?? 0;
+  if (after < tracked) return { kind: 'missing' as const, need: tracked - after, extra: 0, after };
+  return { kind: 'found' as const, need: 0, extra: after - tracked, after };
 }
