@@ -70,6 +70,10 @@ export function StocktakePage() {
     return run;
   }
   // Saves what is waiting or under way for one session's lines (another session's saves never hold this one up).
+  // Serials still waiting to save, shown over what the server returned.
+  function withPending(sessions: Stocktake[]): Stocktake[] {
+    return sessions.map((session) => ({ ...session, items: session.items.map((item) => { const pending = pendingSerials.current.get(item.id); return pending && pending.sessionId === session.id ? { ...item, serialNumbers: pending.serialNumbers } : item; }) }));
+  }
   async function flushSerials(sessionId: string) {
     const lines = new Set(rows.concat(selected ? [selected] : []).filter((row) => row.id === sessionId).flatMap((row) => row.items.map((item) => item.id)));
     const ids = new Set([...pendingSerials.current.keys(), ...inFlight.current.keys()].filter((itemId) => lines.has(itemId) || pendingSerials.current.get(itemId)?.sessionId === sessionId));
@@ -100,8 +104,8 @@ export function StocktakePage() {
     try {
       await flushSerials(sessionId);
     } catch {
-      // Not saved: show what the server holds now, so the line can be corrected.
-      const fresh: Stocktake[] = apiData(await api.get('/stocktakes').catch(() => ({ data: { data: rows } }))) ?? rows;
+      // Not saved: show what the server holds now, with the edits still waiting to save on top, so the line can be corrected.
+      const fresh: Stocktake[] = withPending(apiData(await api.get('/stocktakes').catch(() => ({ data: { data: rows } }))) ?? rows);
       setRows(fresh);
       setSelected(fresh.find((row) => row.id === sessionId) ?? null);
       setBusy(false);
@@ -115,7 +119,7 @@ export function StocktakePage() {
     } catch (error: any) {
       toast.error(apiMessage(error, `Could not ${path} stocktake`));
       // What the server holds now (serials held, statuses), so the right correction is offered.
-      const fresh: Stocktake[] = apiData(await api.get('/stocktakes').catch(() => ({ data: { data: rows } }))) ?? rows;
+      const fresh: Stocktake[] = withPending(apiData(await api.get('/stocktakes').catch(() => ({ data: { data: rows } }))) ?? rows);
       setRows(fresh);
       setSelected(fresh.find((row) => row.id === sessionId) ?? null);
     } finally {
@@ -133,7 +137,7 @@ export function StocktakePage() {
               <Label htmlFor="stocktake-approver">Approver</Label>
               <Select value={approver} onValueChange={setApprover}>
                 <SelectTrigger id="stocktake-approver"><SelectValue placeholder="Choose approver" /></SelectTrigger>
-                <SelectContent>{(users.data ?? []).filter((entry: any) => entry.id !== user?.id && entry.isActive !== false).map((entry: any) => <SelectItem key={entry.id} value={entry.id}>{entry.name} · {entry.role}</SelectItem>)}</SelectContent>
+                <SelectContent>{(users.data ?? []).filter((entry: any) => entry.id !== user?.id && entry.isActive !== false).map((entry: any) => <SelectItem key={entry.id} value={entry.id}>{entry.name} · {typeof entry.role === 'string' ? entry.role : entry.role?.name}</SelectItem>)}</SelectContent>
               </Select>
             </div>
             <Button disabled={busy} onClick={() => void create()}>Start full count</Button>

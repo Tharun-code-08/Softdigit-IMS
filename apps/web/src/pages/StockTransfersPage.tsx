@@ -151,7 +151,12 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
   // Opens the serial panel with every serialised line of a draft (`always`, after a failed post), or only when one of
   // them lacks its serials. What the user typed in the panel before is kept.
   const openSerials = async (id: string, always: boolean, typed?: { itemId: string; serialNumbers: string[] }[]) => {
-    const detail = apiData<{ id: string; transferNumber: string; fromShopId: string; items: { id: string; productId: string; quantity: number | string; serialNumbers?: string[]; product?: { productCode?: string; description?: string; isSerialised?: boolean } }[] }>(await api.get(`/stock-transfers/${id}`));
+    const detail = apiData<{ id: string; transferNumber: string; fromShopId: string; status: string; items: { id: string; productId: string; quantity: number | string; serialNumbers?: string[]; product?: { productCode?: string; description?: string; isSerialised?: boolean } }[] }>(await api.get(`/stock-transfers/${id}`));
+    // Only a draft can still take serials (one posted meanwhile, by someone else say, is done).
+    if (detail.status !== 'DRAFT') {
+      setPostSerials(null);
+      return false;
+    }
     const lines = detail.items.filter((item) => item.product?.isSerialised);
     if (!lines.length) return false;
     if (!always && lines.every((item) => (item.serialNumbers ?? []).length === Number(item.quantity))) return false;
@@ -183,9 +188,9 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
       refetch();
     } catch (error) {
       toast.error(getApiErrorMessage(error, 'Failed to post transfer'));
-      // A serial no longer in stock (sold or moved since the draft was made) can be swapped here, on any line. This
-      // also covers a source shop that tracks serials while the user's own shop does not.
-      await openSerials(id, true, lines).catch(() => false);
+      // A serial no longer in stock (sold or moved since the draft was made) can be swapped here, on any line. The
+      // source shop may track serials while the user's own shop does not, so a refusal about serials opens it too.
+      if (serialsOn || /serial/i.test(getApiErrorMessage(error, ''))) await openSerials(id, true, lines).catch(() => false);
     }
   };
 

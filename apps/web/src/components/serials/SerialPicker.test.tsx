@@ -48,4 +48,17 @@ describe('SerialPicker (B3.7b–d)', () => {
     expect(screen.queryByRole('button', { name: 'SN-A' })).toBeNull();
     expect(screen.queryByText(/No serials of this product/)).toBeNull();
   });
+
+  it('keeps a new line while typing, so the next serial goes on its own line (as a scanner types them)', () => {
+    render(<Harness />);
+    const box = screen.getByLabelText('Serials') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'X-1\n' } });
+    expect(box.value).toBe('X-1\n');
+    expect(screen.getByTestId('value')).toHaveTextContent('X-1');
+    fireEvent.change(box, { target: { value: 'X-1\nX-2' } });
+    expect(screen.getByTestId('value')).toHaveTextContent('X-1|X-2');
+    // A chip still rewrites the box.
+    fireEvent.click(screen.getByRole('button', { name: 'SN-A' }));
+    expect(box.value).toBe('X-1\nX-2\nSN-A');
+  });
 });

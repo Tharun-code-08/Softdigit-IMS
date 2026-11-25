@@ -11,6 +11,7 @@ const detail = (serialNumbers: string[]) => ({
   id: 'st-1',
   transferNumber: 'ST-0001',
   fromShopId: 's1',
+  status: 'DRAFT',
   items: [
     { id: 'li-1', productId: 'p1', quantity: 1, serialNumbers, product: { productCode: 'PHONE', description: 'Phone', isSerialised: true } },
     { id: 'li-2', productId: 'p2', quantity: 3, serialNumbers: [], product: { productCode: 'TEE', description: 'Tee' } },
@@ -117,5 +118,28 @@ describe('StockTransfersPage posting serials (B3.7d)', () => {
     panel = await screen.findByTestId('transfer-post-serials');
     expect(within(panel).getByLabelText('Serials moving, PHONE Phone')).toHaveValue('PH-1');
     expect(within(panel).getByLabelText('Serials moving, TAB Tablet')).toHaveValue('OLD-1');
+  });
+
+  it('does not open the serials for a transfer already posted, or for a failure unrelated to serials with the module off', async () => {
+    getDetail.mockResolvedValue({ data: { data: { ...detail([]), status: 'POSTED' } } });
+    post.mockRejectedValueOnce({ response: { data: { error: { message: 'Already posted' } } } });
+    const { unmount } = renderList();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Post/ }));
+    });
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(screen.queryByTestId('transfer-post-serials')).toBeNull();
+    unmount();
+
+    modules.serials = false;
+    getDetail.mockClear();
+    post.mockRejectedValueOnce({ response: { data: { error: { message: 'Insufficient stock' } } } });
+    renderList();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Post/ }));
+    });
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(getDetail).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('transfer-post-serials')).toBeNull();
   });
 });

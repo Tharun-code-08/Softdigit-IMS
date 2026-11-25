@@ -117,6 +117,8 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown | ((row: Record<stri
   { field: 'serialNumbers', value: [], on: (row) => 'grHeaderId' in row && 'purchaseRate' in row },
   // Sales order lines carry the serials they shipped (B3.7b). None here.
   { field: 'serialNumbers', value: [], on: (row) => 'soHeaderId' in row && 'shippedQty' in row },
+  // Goods issue and stock transfer lines carry the serials they moved (B3.7d). None here.
+  { field: 'serialNumbers', value: [], on: (row) => ('giHeaderId' in row || 'transferId' in row) && 'quantity' in row },
   // Purchase orders and stock transfers can be made from a material request (B3.3c). Not here.
   { field: 'materialRequestId', value: null, on: (row) => 'poNumber' in row || 'transferNumber' in row },
   // Purchase orders link to a supplier record whose name or code matches (B3.4b). The baseline's supplier text has none.

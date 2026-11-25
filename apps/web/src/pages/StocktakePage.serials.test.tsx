@@ -12,7 +12,7 @@ const phone = (over: Partial<Item> = {}): Item => ({ id: 'i1', productId: 'p1', 
 vi.mock('@/api/client', () => ({
   api: { get: vi.fn(async () => ({ data: { data: [{ id: 'st-1', sessionNumber: 'STK-1', status: state.status, items: state.items }] } })), patch: (...args: unknown[]) => patch(...args), post: vi.fn() },
 }));
-vi.mock('@/hooks/use-users', () => ({ useUsers: () => ({ data: [] }) }));
+vi.mock('@/hooks/use-users', () => ({ useUsers: () => ({ data: [{ id: 'u2', name: 'Ravi', role: { name: 'MANAGER' }, isActive: true }] }) }));
 vi.mock('@/hooks/use-serial-numbers', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/use-serial-numbers')>()),
   useSerialNumbers: () => ({ data: [{ id: 'a', serial: 'PH-1' }] }),
