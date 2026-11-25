@@ -163,32 +163,17 @@ describe('module settings schema', () => {
   });
 });
 
-/** Reads the web app's hand-written SIDEBAR_SECTIONS, which the registry must reproduce. */
-function readWebSidebar(): { id: string; title: string; children: SidebarEntry[] }[] {
-  const source = readFileSync(resolve(WEB_SRC, 'lib/sidebar-navigation.ts'), 'utf8');
-  const sectionIds = Object.fromEntries(
-    [...source.matchAll(/^\s+(\w+): '([a-z-]+)',$/gm)].map(([, name, id]) => [name, id]),
-  );
-  const body = source.slice(source.indexOf('export const SIDEBAR_SECTIONS'));
-  const sections = [...body.matchAll(/id: SidebarSectionId\.(\w+),\s*title: '([^']+)',\s*children: \[([\s\S]*?)\],\s*\}/g)];
-  return sections.map(([, idName, title, children]) => ({
-    id: sectionIds[idName],
-    title,
-    children: [...children.matchAll(/L\('([^']+)', '([^']+)', menuIcons\.(\w+)(?:, (\{.*\}))?\),?\s*$/gm)]
-      .filter(([, , , , extra]) => !extra?.includes('requirePlatformAdmin'))
-      .map(([, label, path, icon, extra = '']) => ({
-        label,
-        path,
-        icon,
-        permission: /permission: '([^']+)'/.exec(extra)?.[1] ?? null,
-        requireOrgAdmin: extra.includes('requireOrgAdmin: true'),
-      })),
-  }));
+/**
+ * The default sidebar the registry must keep deriving: the web app's hand-written SIDEBAR_SECTIONS as they were when
+ * that file was removed (S18; the apps launcher and manifest replaced it), platform admin excluded.
+ */
+function defaultSidebar(): { id: string; title: string; children: SidebarEntry[] }[] {
+  return JSON.parse(readFileSync(resolve(__dirname, 'default-sidebar.fixture.json'), 'utf8'));
 }
 
 describe('deriveSidebar', () => {
-  it("reproduces today's web SIDEBAR_SECTIONS with registry defaults (platform admin excluded)", () => {
-    const web = readWebSidebar();
+  it('derives the default sidebar from registry defaults (platform admin excluded)', () => {
+    const web = defaultSidebar();
     expect(web.length).toBeGreaterThan(0);
     expect(web.flatMap((s) => s.children).length).toBeGreaterThan(20);
     // The web's static sidebar is the fallback for modules every tenant has

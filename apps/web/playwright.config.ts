@@ -29,7 +29,7 @@ export default defineConfig({
     },
     {
       name: 'desktop-chrome',
-      testMatch: /(purchase-orders|reports|enterprise-reports-ret12)\.spec\.ts/,
+      testMatch: /(purchase-orders|reports|enterprise-reports-ret12|app-launcher)\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], storageState: 'e2e/.auth/admin.json' },
       dependencies: ['setup'],
     },

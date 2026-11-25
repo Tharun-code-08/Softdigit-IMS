@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Lock } from '@/components/ui/icons';
 import { useMeConfig } from '@/hooks/use-me-config';
 import { activeLinkIn } from '@/lib/apps/resolve';
@@ -34,15 +34,15 @@ export function ModuleNavigation() {
     return <nav className="erp-module-nav" aria-label={`${group.title} navigation`}>
       {group.id === 'stock'
         ? <span className="erp-module-section">{group.title}</span>
-        : <NavLink to={group.home} ref={onLanding ? activeRef : undefined} aria-current={onLanding ? 'page' : undefined} className={() => onLanding ? 'module-active' : ''} end>{group.title}</NavLink>}
+        : <Link to={group.home} ref={onLanding ? activeRef : undefined} aria-current={onLanding ? 'page' : undefined} className={onLanding ? 'module-active' : ''}>{group.title}</Link>}
       <span className="erp-module-divider" aria-hidden="true" />
       {group.entries.map(entry => {
         const active = entry.id === activeEntry?.id;
-        return <NavLink key={entry.id} to={entry.path} title={entry.locked ? 'Not in your plan' : entry.hint}
+        return <Link key={entry.id} to={entry.path} title={entry.locked ? 'Not in your plan' : entry.hint}
           ref={active ? activeRef : undefined} aria-current={active ? 'page' : undefined}
-          className={() => active ? 'module-active' : ''}>
+          className={active ? 'module-active' : ''}>
           {entry.label}{entry.locked && <Lock size={11} className="ml-1" aria-label="Not in your plan" />}
-        </NavLink>;
+        </Link>;
       })}
     </nav>;
   }
@@ -55,6 +55,6 @@ export function ModuleNavigation() {
   return <nav className="erp-module-nav" aria-label={`${appSection.title} navigation`}>
     <span className="erp-module-section">{appSection.title}</span>
     <span className="erp-module-divider" aria-hidden="true" />
-    {appSection.links.map(item => <NavLink key={item.id} to={item.path} ref={item.id === link?.id ? activeRef : undefined} aria-current={item.id === link?.id ? 'page' : undefined} className={() => item.id === link?.id ? 'module-active' : ''}>{item.label}</NavLink>)}
+    {appSection.links.map(item => <Link key={item.id} to={item.path} ref={item.id === link?.id ? activeRef : undefined} aria-current={item.id === link?.id ? 'page' : undefined} className={item.id === link?.id ? 'module-active' : ''}>{item.label}</Link>)}
   </nav>;
 }
