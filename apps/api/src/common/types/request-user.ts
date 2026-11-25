@@ -33,4 +33,9 @@ export type RequestUser = {
   /** Present only while using an explicitly approved support diagnostic window. */
   supportSessionId?: string;
   supportOperatorId?: string;
+  /**
+   * B6.2a: the request authenticated with this API key, acting as its creator (id, role and shops) with only the
+   * key's permissions. Such a request may only call routes that require a permission.
+   */
+  apiKeyId?: string;
 };

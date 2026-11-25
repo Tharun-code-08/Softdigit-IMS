@@ -25,6 +25,7 @@ export class TenantRlsInterceptor implements NestInterceptor {
       userId: req.user.id,
       shopId: req.user.shopId ?? null,
       supportSessionId: req.user.supportSessionId ?? null,
+      apiKeyId: req.user.apiKeyId ?? null,
     });
 
     return new Observable((subscriber) => {

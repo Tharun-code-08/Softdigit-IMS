@@ -29,6 +29,13 @@ describe('SubscriptionWriteGuard', () => {
     }
   });
 
+  it('B6.2a: lets an API key be revoked on an expired plan, but not created', async () => {
+    const guard = new SubscriptionWriteGuard(blocked as never);
+    await expect(guard.canActivate(ctx('POST', '/api/v1/api-access/keys/7c0e6d2a-1111-4222-8333-944444444444/revoke'))).resolves.toBe(true);
+    await expect(guard.canActivate(ctx('POST', '/api/v1/api-access/keys'))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(guard.canActivate(ctx('POST', '/api/v1/api-access/keys/x/revoke/more'))).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('allows writes on an active plan and for requests without a company', async () => {
     await expect(new SubscriptionWriteGuard(active as never).canActivate(ctx('POST', '/api/v1/products'))).resolves.toBe(true);
     await expect(

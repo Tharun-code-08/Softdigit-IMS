@@ -171,6 +171,8 @@ enum AuditAction {
   SECRET_DELETED
   SECRET_ACCESSED
   SECRET_REWRAPPED
+  API_KEY_CREATED
+  API_KEY_REVOKED
 
   // Integration connections (#195)
   CONNECTION_CREATED
@@ -551,6 +553,7 @@ model Company {
   gspRequests                 GspRequest[]
   gstinLookups                GstinLookup[]
   gstinCheckFailures          GstinCheckFailure[]
+  apiKeys                     ApiKey[]
   itemTaxTemplates            ItemTaxTemplate[]
   hsnCodes                    HsnCode[]
   taxCategories               TaxCategory[]
@@ -1351,6 +1354,8 @@ model User {
   supportSessionsRevoked   SupportSession[]       @relation("SupportSessionRevoker")
   supportSessionActions    SupportSessionAction[]
   salesPersons             SalesPerson[]
+  apiKeysCreated           ApiKey[]               @relation("ApiKeyCreator")
+  apiKeysRevoked           ApiKey[]               @relation("ApiKeyRevoker")
 
   @@index([deletedAt])
   @@map("users")
@@ -10288,4 +10293,32 @@ model SerialNumberEvent {
 
   @@index([serialNumberId, createdAt])
   @@map("serial_number_events")
+}
+
+/// B6.2a: a tenant API key. It acts as the person who created it, limited to the permissions chosen for it (and to what
+/// that person may still do on each request). Only a SHA-256 hash of the key is stored; `prefix` is the visible part
+/// shown in lists. Revoked or expired keys stop working at once; nothing is ever deleted (an audit trail of keys).
+model ApiKey {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId   String    @map("company_id") @db.Uuid
+  name        String
+  /// The key's visible start (sdk_ + 8 characters), unique, for telling keys apart.
+  prefix      String    @unique
+  /// SHA-256 (hex) of the whole key.
+  keyHash     String    @unique @map("key_hash")
+  permissions String[]
+  createdById String    @map("created_by_id") @db.Uuid
+  expiresAt   DateTime? @map("expires_at") @db.Timestamptz(6)
+  lastUsedAt  DateTime? @map("last_used_at") @db.Timestamptz(6)
+  lastUsedIp  String?   @map("last_used_ip")
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedById String?   @map("revoked_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdBy User    @relation("ApiKeyCreator", fields: [createdById], references: [id])
+  revokedBy User?   @relation("ApiKeyRevoker", fields: [revokedById], references: [id])
+
+  @@index([companyId, revokedAt])
+  @@map("api_keys")
 }

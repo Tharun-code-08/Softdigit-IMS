@@ -97,9 +97,15 @@ export class AuditService {
         params.metadata && typeof params.metadata === 'object' && !Array.isArray(params.metadata)
           ? (params.metadata as Record<string, unknown>)
           : undefined;
-      const metadata = redactSensitive(requestId
+      const redacted = redactSensitive(requestId
         ? { ...(baseMetadata ?? {}), requestId, ...(RequestContextStore.get()?.supportSessionId ? { supportSessionId: RequestContextStore.get()?.supportSessionId } : {}) }
         : params.metadata ?? undefined) as Prisma.InputJsonValue | undefined;
+      // B6.2a: the API key that made the change, added after redaction (its name matches the "apikey" secret rule; the
+      // id is not a secret, and the key itself is never in the request context).
+      const apiKeyId = RequestContextStore.get()?.apiKeyId;
+      const metadata = (apiKeyId && (redacted === undefined || (typeof redacted === 'object' && !Array.isArray(redacted)))
+        ? { ...((redacted as Record<string, unknown> | undefined) ?? {}), apiKeyId }
+        : redacted) as Prisma.InputJsonValue | undefined;
 
       // Build data object with conditional fields for proper Prisma typing
       const data: Prisma.AuditLogCreateInput = {
