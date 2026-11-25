@@ -246,6 +246,8 @@ export class MockGstPortalProvider implements GstPortalProvider {
   async lookupGstin(session: GspSession, gstin: string): Promise<GstinDetails> {
     if (session.expiresAt.getTime() < Date.now()) throw new GspError('AUTH-1036', 'The session has expired', true);
     if (!isValidGstin(gstin)) throw new GspError('3028', `The GSTIN ${gstin} is not valid`);
+    // Entity character X: a GSTIN the portal has no record of (as with 9 cancelled and 8 suspended below).
+    if (gstin[12] === 'X') throw new GspError('3001', `The GSTIN ${gstin} is not registered on the GST portal`);
     return mockGstinDetails(gstin);
   }
 

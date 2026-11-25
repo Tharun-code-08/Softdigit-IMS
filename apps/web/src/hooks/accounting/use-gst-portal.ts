@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
@@ -145,5 +145,66 @@ export type GstinLookupResult = {
 export function useGstinLookup() {
   return useMutation({
     mutationFn: async (input: { gstin: string; refresh?: boolean }) => unwrap<GstinLookupResult>(await api.post('/accounting/gst-portal/gstin/lookup', input)),
+  });
+}
+
+export type PartyGstinState = GstinStatus | 'REFUSED' | 'UNCHECKED' | 'INVALID';
+export type PartyGstinFilter = 'problems' | 'unchecked' | 'all';
+/** A customer's or supplier's GSTIN and its status from the last portal check. */
+export type PartyGstinRow = {
+  partyType: 'CUSTOMER' | 'SUPPLIER';
+  partyId: string;
+  partyName: string;
+  partyCode: string;
+  gstin: string;
+  state: PartyGstinState;
+  /** Last answered a week ago or more: the next check asks again. */
+  stale: boolean;
+  legalName: string | null;
+  tradeName: string | null;
+  cancelledOn: string | null;
+  /** When the portal last answered (or refused). */
+  checkedAt: string | null;
+  /** The portal's refusal, for REFUSED. */
+  error: string | null;
+};
+export type PartyGstinReport = {
+  summary: Record<PartyGstinState, number> & { parties: number; gstins: number; due: number; stale: number };
+  /** A GSTIN has verified portal credentials, so GSTINs can be checked. */
+  canCheck: boolean;
+  rows: PartyGstinRow[];
+};
+export type PartyGstinCheckResult = { due: number; checked: number; refused: number; failed: number; remaining: number; stopped: string | null; failures: { gstin: string; message: string }[] };
+
+export function usePartyGstins(filter: PartyGstinFilter) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...accountingKeys.all, 'party-gstins', tenant, filter],
+    queryFn: async () => unwrap<PartyGstinReport>(await api.get('/accounting/gst-portal/party-gstins', { params: { filter } })),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Checks the party GSTINs due (never checked, or over a week ago) on the portal, as the nightly run does. */
+export const useCheckPartyGstins = () =>
+  usePortalMutation(async () => unwrap<PartyGstinCheckResult>(await api.post('/accounting/gst-portal/party-gstins/check', {})));
+
+export type GspUsage = {
+  days: number;
+  since: string;
+  /** The company's time zone the days are counted in. */
+  timeZone: string;
+  totals: { calls: number; failed: number; successRate: number | null; avgMs: number | null };
+  operations: { operation: string; calls: number; failed: number; successRate: number | null; avgMs: number | null }[];
+  byDay: { day: string; calls: number; failed: number }[];
+  byRegistration: { registrationId: string | null; gstin: string | null; calls: number }[];
+  recentFailures: { id: string; operation: string; provider: string; gstin: string | null; errorCode: string | null; errorMessage: string | null; durationMs: number | null; at: string }[];
+};
+
+export function useGspUsage(days: number) {
+  const tenant = useTenant();
+  return useQuery({
+    queryKey: [...accountingKeys.all, 'gsp-usage', tenant, days],
+    queryFn: async () => unwrap<GspUsage>(await api.get('/accounting/gst-portal/usage', { params: { days } })),
   });
 }

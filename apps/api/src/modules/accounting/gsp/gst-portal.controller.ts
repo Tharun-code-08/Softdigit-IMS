@@ -11,6 +11,7 @@ import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { EinvoiceService } from './einvoice.service';
 import { IRN_CANCEL_REASONS, type IrnCancelReason } from './gst-portal.provider';
 import { GstPortalService } from './gst-portal.service';
+import { PARTY_GSTIN_CHECK_LIMIT, PARTY_GSTIN_ON_DEMAND_LIMIT, PartyGstinsService } from './party-gstins.service';
 
 const CANCEL_REASONS = Object.keys(IRN_CANCEL_REASONS) as IrnCancelReason[];
 
@@ -58,6 +59,33 @@ export class GspRequestsQueryDto {
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) take?: number;
 }
 
+export class PartyGstinsQueryDto {
+  @ApiPropertyOptional({ enum: ['problems', 'unchecked', 'all'], description: 'problems: cancelled, suspended, inactive or not a valid GSTIN; unchecked: never checked or checked over a week ago' })
+  @IsOptional()
+  @IsIn(['problems', 'unchecked', 'all'])
+  filter?: 'problems' | 'unchecked' | 'all';
+}
+
+export class PartyGstinsCheckDto {
+  @ApiPropertyOptional({ description: `Most GSTINs to check now (default ${PARTY_GSTIN_ON_DEMAND_LIMIT}, up to ${PARTY_GSTIN_CHECK_LIMIT})` })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(PARTY_GSTIN_CHECK_LIMIT)
+  limit?: number;
+}
+
+export class GspUsageQueryDto {
+  @ApiPropertyOptional({ description: 'Days back from today (1-365, default 30)' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(365)
+  days?: number;
+}
+
 export class EinvoiceListQueryDto {
   @ApiPropertyOptional({ enum: EinvoiceStatus }) @IsOptional() @IsEnum(EinvoiceStatus) status?: EinvoiceStatus;
   @ApiPropertyOptional({ enum: EinvoiceDocumentType }) @IsOptional() @IsEnum(EinvoiceDocumentType) documentType?: EinvoiceDocumentType;
@@ -93,7 +121,10 @@ export class CancelEinvoiceDto {
 @RequiresModule('accounting')
 @Controller('accounting/gst-portal')
 export class GstPortalController {
-  constructor(private readonly portal: GstPortalService) {}
+  constructor(
+    private readonly portal: GstPortalService,
+    private readonly parties: PartyGstinsService,
+  ) {}
 
   @RequirePermission('accounting:read')
   @Get()
@@ -115,6 +146,28 @@ export class GstPortalController {
   @ApiOperation({ summary: 'Calls made to the provider, newest first' })
   requests(@CurrentUser() user: RequestUser, @Query() query: GspRequestsQueryDto) {
     return this.portal.requests(requireCompanyId(user), query);
+  }
+
+  @RequirePermission('accounting:read')
+  @Get('party-gstins')
+  @ApiOperation({ summary: "Every customer's and supplier's GSTIN with its status from the last portal check, and counts by status" })
+  partyGstins(@CurrentUser() user: RequestUser, @Query() query: PartyGstinsQueryDto) {
+    return this.parties.report(requireCompanyId(user), query.filter ?? 'all');
+  }
+
+  @RequirePermission('accounting:tax')
+  @Post('party-gstins/check')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Check on the GST portal the party GSTINs never checked or checked over a week ago (as the nightly run does)' })
+  checkPartyGstins(@CurrentUser() user: RequestUser, @Body() dto: PartyGstinsCheckDto) {
+    return this.parties.checkDue(requireCompanyId(user), { limit: dto.limit });
+  }
+
+  @RequirePermission('accounting:read')
+  @Get('usage')
+  @ApiOperation({ summary: 'GST portal calls over the last days: by operation, by day, by GSTIN, and the latest failures' })
+  usage(@CurrentUser() user: RequestUser, @Query() query: GspUsageQueryDto) {
+    return this.parties.usage(requireCompanyId(user), query.days ?? 30);
   }
 
   @RequirePermission('accounting:tax')

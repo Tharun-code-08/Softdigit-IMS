@@ -1,3 +1,5 @@
+import { CacheModule } from '../../common/cache/cache.module';
+import { TenantConfigModule } from '../../common/config/config.module';
 import { BullModule } from '@nestjs/bullmq';
 import { Module, OnModuleInit } from '@nestjs/common';
 import { EventBus } from '../../common/event-platform/event-bus';
@@ -78,6 +80,8 @@ import { BankAccountsService } from './banking/bank-accounts.service';
 import { BankReconciliationController } from './banking/bank-reconciliation.controller';
 import { BankReconciliationService } from './banking/bank-reconciliation.service';
 import { BANK_AUTO_MATCH_QUEUE, BankAutoMatchProcessor, BankAutoMatchScheduler } from './banking/bank-auto-match.jobs';
+import { PARTY_GSTIN_QUEUE, PartyGstinProcessor, PartyGstinScheduler } from './gsp/party-gstins.jobs';
+import { PartyGstinsService } from './gsp/party-gstins.service';
 import { BankRulesController } from './banking/bank-rules.controller';
 import { BankRulesService } from './banking/bank-rules.service';
 import { BankGuaranteesController } from './banking/bank-guarantees.controller';
@@ -116,6 +120,8 @@ import { YearEndService } from './periods/year-end.service';
 @Module({
   imports: [
     PrismaModule,
+    TenantConfigModule,
+    CacheModule,
     AuditModule,
     ApprovalsModule,
     StockModule,
@@ -127,6 +133,7 @@ import { YearEndService } from './periods/year-end.service';
     BullModule.registerQueue({ name: PERIOD_LOCK_REMINDER_QUEUE }),
     BullModule.registerQueue({ name: EINVOICE_QUEUE }),
     BullModule.registerQueue({ name: BANK_AUTO_MATCH_QUEUE }),
+    BullModule.registerQueue({ name: PARTY_GSTIN_QUEUE }),
     BullModule.registerQueue({ name: DEFERRED_RECOGNITION_QUEUE }),
     BullModule.registerQueue({ name: RECURRING_JOURNALS_QUEUE }),
     BullModule.registerQueue({ name: ASSET_DEPRECIATION_QUEUE }),
@@ -213,6 +220,9 @@ import { YearEndService } from './periods/year-end.service';
     DeferredRecognitionProcessor,
     BankAutoMatchScheduler,
     BankAutoMatchProcessor,
+    PartyGstinsService,
+    PartyGstinScheduler,
+    PartyGstinProcessor,
     EinvoiceRequestedConsumer,
     EinvoiceProcessor,
     PaymentEntryApprovalHandler,
