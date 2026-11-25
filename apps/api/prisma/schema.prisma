@@ -550,6 +550,7 @@ model Company {
   einvoiceDocuments           EinvoiceDocument[]
   gspRequests                 GspRequest[]
   gstinLookups                GstinLookup[]
+  gstinCheckFailures          GstinCheckFailure[]
   itemTaxTemplates            ItemTaxTemplate[]
   hsnCodes                    HsnCode[]
   taxCategories               TaxCategory[]
@@ -9078,6 +9079,23 @@ model BankGuarantee {
   @@unique([companyId, kind, guaranteeNumber])
   @@index([companyId, status, expiryDate])
   @@map("bank_guarantees")
+}
+
+/// B5.3: a party GSTIN the GST portal refused on its last check (not registered, or the portal's own refusal), so the
+/// party GSTIN report shows it as a problem and the bulk check asks again only after a week. Removed when a later check
+/// succeeds.
+model GstinCheckFailure {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  gstin        String
+  errorCode    String?  @map("error_code")
+  errorMessage String   @map("error_message")
+  failedAt     DateTime @default(now()) @map("failed_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, gstin])
+  @@map("gstin_check_failures")
 }
 
 /// A taxpayer's details as the GST portal last reported them (accounting roadmap slice 4.5c), one row per GSTIN.

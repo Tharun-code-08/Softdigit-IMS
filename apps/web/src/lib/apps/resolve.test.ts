@@ -58,6 +58,8 @@ describe('app manifest', () => {
     expect(appForPath('/accounting/gst/registers').link?.id).toBe('gst-registers');
     expect(appForPath('/accounting/gst/gstr-2b').link?.id).toBe('gstr2b');
     expect(appForPath('/accounting/gst/bills-of-entry').link?.id).toBe('bills-of-entry');
+    expect(appForPath('/accounting/gst/parties').link?.id).toBe('party-gstins');
+    expect(appForPath('/accounting/gst/portal-usage').link?.id).toBe('gst-portal-usage');
     expect(appForPath('/accounting/gst').app).toBe('compliance');
     expect(appForPath('/sales/123').app).toBe('inventory');
     expect(appForPath('/settings/usage').link?.id).toBe('usage');
@@ -87,7 +89,7 @@ describe('visibleApps', () => {
     const apps = visibleApps(owner, config(['invoices', 'accounting', 'eway-bills']), 'ACTIVE');
     const accounting = apps.find((a) => a.id === 'accounting')!;
     expect(accounting.sections.map((s) => s.id)).toEqual(['overview', 'receivables', 'payables', 'cash-bank', 'ledger', 'assets-equity', 'planning', 'acc-reports', 'setup']);
-    expect(paths(apps, 'compliance')).toEqual(['/compliance', '/accounting/gst', '/accounting/gst/einvoicing', '/accounting/gst/registers', '/accounting/gst/gstr-2b', '/accounting/gst/bills-of-entry', '/accounting/tds', '/accounting/tds/report', '/accounting/tds/challans', '/accounting/tds/26q', '/eway-bills']);
+    expect(paths(apps, 'compliance')).toEqual(['/compliance', '/accounting/gst', '/accounting/gst/einvoicing', '/accounting/gst/registers', '/accounting/gst/gstr-2b', '/accounting/gst/parties', '/accounting/gst/portal-usage', '/accounting/gst/bills-of-entry', '/accounting/tds', '/accounting/tds/report', '/accounting/tds/challans', '/accounting/tds/26q', '/eway-bills']);
   });
 
   it('hides book-only sections until the books are set up', () => {

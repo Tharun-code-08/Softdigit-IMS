@@ -130,6 +130,8 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/accounting/gst/registers': { page: 'GST Registers', module: 'Accounting' },
   '/accounting/gst/gstr-2b': { page: 'GSTR-2B Reconciliation', module: 'Accounting' },
   '/accounting/gst/bills-of-entry': { page: 'Bills of Entry', module: 'Accounting' },
+  '/accounting/gst/parties': { page: 'Party GSTINs', module: 'Accounting' },
+  '/accounting/gst/portal-usage': { page: 'GST Portal Usage', module: 'Accounting' },
   '/accounting/tds': { page: 'TDS', module: 'Accounting' },
   '/accounting/tds/report': { page: 'TDS Computation', module: 'Accounting' },
   '/accounting/tds/challans': { page: 'TDS Challans', module: 'Accounting' },

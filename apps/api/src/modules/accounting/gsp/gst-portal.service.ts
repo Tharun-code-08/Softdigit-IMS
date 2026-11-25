@@ -307,7 +307,7 @@ export class GstPortalService {
 
   /** A provider's refusal as an API error. */
   refused(error: unknown, prefix: string): HttpException {
-    if (error instanceof GspError) return new BadRequestException(`${prefix}: ${error.message} (${error.code})`);
+    if (error instanceof GspError) return new BadRequestException(`${prefix}: ${error.message} (${error.code})`, { cause: error });
     if (error instanceof HttpException) return error;
     return new BadGatewayException(`${prefix}: the GST portal provider could not be reached (${error instanceof Error ? error.message : String(error)})`);
   }

@@ -514,6 +514,16 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Imported goods: the customs duty, IGST and cess paid at customs.',
   },
   {
+    path: '/accounting/gst/parties',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup', href: '/accounting/gst' }, { label: 'Party GSTINs' }],
+    subtitle: () => 'Customer and supplier GSTINs as the GST portal last reported them.',
+  },
+  {
+    path: '/accounting/gst/portal-usage',
+    buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'GST setup', href: '/accounting/gst' }, { label: 'GST portal usage' }],
+    subtitle: () => 'Calls made to the GST portal through your provider.',
+  },
+  {
     path: '/accounting/tds',
     buildItems: (ctx) => [homeItem(ctx), accountingItem(), { label: 'TDS' }],
     subtitle: () => 'TDS sections, rates and thresholds, and lower deduction certificates.',
