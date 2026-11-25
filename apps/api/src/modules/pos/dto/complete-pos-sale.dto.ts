@@ -1,12 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsBoolean,
   IsOptional,
   IsString,
   IsUUID,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -36,6 +38,15 @@ export class PosSaleLineDto {
   @IsOptional()
   @IsBoolean()
   isFree?: boolean;
+
+  /** B3.7b: a serialised product's serials, one per unit sold (serials module). */
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  serialNumbers?: string[];
 }
 
 export class PosPaymentDto {

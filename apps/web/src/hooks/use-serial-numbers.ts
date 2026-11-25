@@ -18,6 +18,9 @@ export type SerialNumber = {
   storageLocation: { id: string; code: string; name: string } | null;
   receipt: { id: string; grNumber: string; grDate: string; supplierName: string } | null;
   warrantyEnd: string | null;
+  /** B3.7b: who it was sold to, and when. */
+  customer?: { id: string; customerName: string } | null;
+  soldOn?: string | null;
   notes: string | null;
   updatedAt: string;
   events?: { id: string; event: string; status: SerialStatus; documentType: string | null; documentId: string | null; documentNumber: string | null; notes: string | null; createdAt: string }[];
@@ -33,15 +36,18 @@ export function splitSerials(text: string | undefined | null): string[] {
 
 const useTenant = () => useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
 
-export function useSerialNumbers(filters: { q?: string; status?: string; productId?: string }) {
+export function useSerialNumbers(filters: { q?: string; status?: string; productId?: string; shopId?: string }, enabled = true) {
   const tenant = useTenant();
   return useQuery({
     queryKey: ['serial-numbers', tenant, 'list', filters],
     queryFn: async () =>
       apiData<SerialNumber[]>(
-        await api.get('/serial-numbers', { params: { q: filters.q || undefined, status: filters.status || undefined, product_id: filters.productId || undefined } }),
+        await api.get('/serial-numbers', {
+          params: { q: filters.q || undefined, status: filters.status || undefined, product_id: filters.productId || undefined, shop_id: filters.shopId || undefined },
+        }),
       ),
     placeholderData: keepPreviousData,
+    enabled,
   });
 }
 

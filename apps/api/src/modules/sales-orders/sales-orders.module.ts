@@ -7,9 +7,10 @@ import { SalesOrdersService } from './sales-orders.service';
 import { BillingModule } from '../billing/billing.module';
 import { EmailNotificationsModule } from '../email-notifications/email-notifications.module';
 import { DocumentEmailModule } from '../document-email/document-email.module';
+import { SerialsModule } from '../serials/serials.module';
 
 @Module({
-  imports: [StockModule, BillingModule, EmailNotificationsModule, DocumentEmailModule, PricingModule, TenantConfigModule],
+  imports: [StockModule, BillingModule, EmailNotificationsModule, DocumentEmailModule, PricingModule, TenantConfigModule, SerialsModule],
   controllers: [SalesOrdersController],
   providers: [SalesOrdersService],
   exports: [SalesOrdersService],

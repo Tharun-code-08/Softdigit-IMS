@@ -2,7 +2,8 @@ import { PosProfilesService } from './pos-profiles.service';
 import { PosShiftsService } from './pos-shifts.service';
 import { enteredRate, toStockLines } from '../units/unit-conversion';
 import { requireCompanyId } from '../../common/utils/shop-scope';
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { SerialNumbersService } from '../serials/serial-numbers.service';
 import { pricingColumns, NO_PRICING } from '../pricing/line-pricing';
 import { LinePricingService } from '../pricing/line-pricing.service';
 import { AuditAction, CostingMethod, EinvoiceDocumentType, InvoiceStatus, Prisma, SalesOrderStatus, TransactionType } from '@prisma/client';
@@ -42,6 +43,8 @@ export class PosService {
     private readonly linePricing: LinePricingService,
     private readonly profiles: PosProfilesService,
     private readonly shifts: PosShiftsService,
+    /** B3.7b: absent in unit tests that build the service by hand. */
+    @Optional() private readonly serials?: SerialNumbersService,
   ) {}
 
   async completeSale(user: RequestUser, dto: CompletePosSaleDto) {
@@ -179,10 +182,16 @@ export class PosService {
       const order = { ...header, items };
 
       const costingMethod = shop.costingMethod ?? CostingMethod.AVERAGE;
+      // B3.7b: with the serials module on, serialised products leave with their serials.
+      const serialsOn = Boolean(this.serials && shop.companyId && (await this.serials.enabled(shop.companyId, shopId)));
       let costOfSale = new Prisma.Decimal(0);
       for (let i = 0; i < lines.length; i += 1) {
         const line = lines[i];
         const item = items[i];
+        if (serialsOn) {
+          const sold = await this.serials!.sell(tx, { companyId: shop.companyId!, shopId, productId: line.product.id, quantity: line.computed.quantity, serials: dto.lines[i].serialNumbers, customerId: customer.id, date: saleDate, document: { type: 'POS_SALE', id: order.id, number: invoiceNumber }, userId: user.id, label: `Line ${i + 1}` });
+          if (sold.length) await tx.salesOrderItem.update({ where: { id: item.id }, data: { serialNumbers: sold } });
+        }
         // Stock leaves at cost (COGS); a product with no cost yet goes out at zero, never at the selling price.
         const out = await this.valuation.postOutflow(tx, { type: TransactionType.GOODS_ISSUE, ref: soNumber, date: saleDate, shopId, productId: line.product.id, qty: line.computed.quantity, method: costingMethod, remarks: 'POS sale', sourceType: 'POS_SALE', sourceId: order.id, sourceLineId: item.id, idempotencyKey: `pos:${order.id}:${item.id}`, userId: user.id });
         costOfSale = costOfSale.add(out.movement.value ?? 0);

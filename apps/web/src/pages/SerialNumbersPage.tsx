@@ -60,6 +60,15 @@ function SerialDetail({ id, canEdit, onClose }: { id: string; canEdit: boolean; 
               {serial.storageLocation ? ` · ${serial.storageLocation.name || serial.storageLocation.code}` : ''}
             </dd>
           </div>
+          {serial.customer ? (
+            <div>
+              <dt className="text-xs text-muted-foreground">Sold to</dt>
+              <dd>
+                {serial.customer.customerName}
+                {serial.soldOn ? ` · ${day(serial.soldOn)}` : ''}
+              </dd>
+            </div>
+          ) : null}
           <div>
             <dt className="text-xs text-muted-foreground">Received on</dt>
             <dd>
@@ -126,7 +135,7 @@ export function SerialNumbersPage() {
         <Card>
           <CardContent className="space-y-4 pt-6">
             <div className="flex flex-wrap items-center gap-2">
-              <Input aria-label="Search serial numbers" placeholder="Serial or product code" className="w-64" value={q} onChange={(e) => setQ(e.target.value)} />
+              <Input aria-label="Search serial numbers" placeholder="Serial, product code or customer" className="w-64" value={q} onChange={(e) => setQ(e.target.value)} />
               <select aria-label="Status" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={status} onChange={(e) => setStatus(e.target.value)}>
                 <option value="">All</option>
                 {STATUSES.map((s) => (
@@ -145,6 +154,7 @@ export function SerialNumbersPage() {
                     <th className="py-2 font-medium">Where</th>
                     <th className="py-2 font-medium">Status</th>
                     <th className="py-2 font-medium">Received</th>
+                    <th className="py-2 font-medium">Sold to</th>
                     <th className="py-2 font-medium">Warranty until</th>
                   </tr>
                 </thead>
@@ -162,6 +172,7 @@ export function SerialNumbersPage() {
                       <td className="py-2">{s.shop.shopName}</td>
                       <td className="py-2">{SERIAL_STATUS_LABEL[s.status]}</td>
                       <td className="py-2">{s.receipt ? `${s.receipt.grNumber} · ${day(s.receipt.grDate)}` : '—'}</td>
+                      <td className="py-2">{s.customer ? s.customer.customerName : '—'}</td>
                       <td className="py-2">{s.warrantyEnd ? day(s.warrantyEnd) : '—'}</td>
                     </tr>
                   ))}

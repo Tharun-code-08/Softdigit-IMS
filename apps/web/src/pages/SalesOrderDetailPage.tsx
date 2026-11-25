@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -39,6 +40,7 @@ import { useDocumentEmailHistory } from '@/hooks/use-document-email-history';
 import { useSendDocumentEmail } from '@/hooks/use-document-send';
 import { DocumentEmailHistoryPanel } from '@/components/shared/DocumentEmailHistoryPanel';
 import { PageHeader } from '@/components/shared';
+import { SerialPicker } from '@/components/serials/SerialPicker';
 import { downloadDocumentPdf } from '@/lib/document-pdf';
 import { cn } from '@/lib/cn';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -103,6 +105,10 @@ export function SalesOrderDetailPage() {
   const invoicesOn = usable('invoices');
   // B3.5b: with Dispatch on, goods leave on delivery notes made from the order.
   const dispatchOn = usable('dispatch');
+  // B3.7b: serialised lines ship with their serials, chosen before fulfilling.
+  const serialsOn = usable('serials');
+  const [picking, setPicking] = useState(false);
+  const [lineSerials, setLineSerials] = useState<Record<string, string[]>>({});
   const createNote = useCreateDeliveryNote();
   const queryClient = useQueryClient();
   const sendEmail = useSendDocumentEmail('sales-order');
@@ -167,10 +173,16 @@ export function SalesOrderDetailPage() {
     }
   };
 
+  const serialLines = (order?.items ?? []).filter((item) => serialsOn && item.product?.isSerialised && Number(item.quantity) - Number(item.shippedQty ?? 0) > 0);
   const onFulfill = async () => {
     if (!order) return;
+    if (serialLines.length && !picking) {
+      setPicking(true);
+      return;
+    }
     try {
-      await fulfillOrder.mutateAsync(order.id);
+      await fulfillOrder.mutateAsync(serialLines.length ? { id: order.id, lines: serialLines.map((item) => ({ itemId: item.id!, serialNumbers: lineSerials[item.id!] ?? [] })) } : order.id);
+      setPicking(false);
       toast.success(`${order.soNumber} fulfilled`);
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, 'Failed to fulfill order'));
@@ -312,7 +324,7 @@ export function SalesOrderDetailPage() {
               disabled={fulfillOrder.isPending}
               onClick={onFulfill}
             >
-              Fulfill Order
+              {picking ? 'Fulfill with these serials' : 'Fulfill Order'}
             </Button>
           )}
           {order.status === 'CONFIRMED' ? (
@@ -327,6 +339,38 @@ export function SalesOrderDetailPage() {
             )
           ) : null}
         </PageHeader>
+
+        {picking && serialLines.length ? (
+          <Card data-testid="fulfil-serials">
+            <CardContent className="space-y-3 p-4 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-medium">Choose the serial numbers that leave with this order</p>
+                <Button variant="ghost" size="sm" onClick={() => setPicking(false)}>
+                  Cancel
+                </Button>
+              </div>
+              {serialLines.map((item) => {
+                const left = Number(item.quantity) - Number(item.shippedQty ?? 0);
+                return (
+                  <div key={item.id} className="grid gap-2 sm:grid-cols-[14rem_1fr]">
+                    <p>
+                      <span className="font-mono text-xs">{item.product?.productCode}</span> {item.product?.description}
+                      <span className="block text-xs text-muted-foreground">{left} to ship</span>
+                    </p>
+                    <SerialPicker
+                      productId={item.productId}
+                      shopId={order.shopId}
+                      quantity={left}
+                      value={lineSerials[item.id!] ?? []}
+                      onChange={(v) => setLineSerials({ ...lineSerials, [item.id!]: v })}
+                      label={`Serials of ${item.product?.productCode ?? 'line'}`}
+                    />
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
+        ) : null}
 
         {dispatchOn && order.deliveryNotes?.length ? (
           <LinkedDocuments

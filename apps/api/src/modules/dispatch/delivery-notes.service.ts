@@ -1,3 +1,4 @@
+import { cleanSerials } from '../serials/serial-numbers.service';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, DeliveryNoteStatus, Prisma, SalesOrderStatus } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
@@ -22,7 +23,7 @@ const DETAIL = {
   ewayBills: { select: { id: true, ewayBillNumber: true, status: true } },
   items: {
     include: {
-      product: { select: { id: true, productCode: true, description: true, uom: true } },
+      product: { select: { id: true, productCode: true, description: true, uom: true, isSerialised: true } },
       salesOrderItem: { select: { id: true, quantity: true, shippedQty: true } },
     },
   },
@@ -92,7 +93,7 @@ export class DeliveryNotesService {
           dnDate,
           notes: dto.notes?.trim() || null,
           createdById: user.id,
-          items: { create: lines.map((l) => ({ companyId, salesOrderItemId: l.item.id, productId: l.item.productId, quantity: l.quantity, uom: l.item.uom })) },
+          items: { create: lines.map((l) => ({ companyId, salesOrderItemId: l.item.id, productId: l.item.productId, quantity: l.quantity, uom: l.item.uom, serialNumbers: l.serialNumbers })) },
         },
       });
       await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'DELIVERY_NOTE', entityId: note.id, newValues: { dnNumber, salesOrderId: so.id, lines: lines.length } }, tx);
@@ -113,7 +114,7 @@ export class DeliveryNotesService {
       await tx.deliveryNoteItem.deleteMany({ where: { deliveryNoteId: id } });
       await tx.deliveryNote.update({
         where: { id },
-        data: { notes: dto.notes?.trim() || null, items: { create: lines.map((l) => ({ companyId, salesOrderItemId: l.item.id, productId: l.item.productId, quantity: l.quantity, uom: l.item.uom })) } },
+        data: { notes: dto.notes?.trim() || null, items: { create: lines.map((l) => ({ companyId, salesOrderItemId: l.item.id, productId: l.item.productId, quantity: l.quantity, uom: l.item.uom, serialNumbers: l.serialNumbers })) } },
       });
       await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'DELIVERY_NOTE', entityId: id, newValues: { lines: lines.length } }, tx);
     });
@@ -139,8 +140,8 @@ export class DeliveryNotesService {
         tx,
         user,
         so,
-        note.items.map((item) => ({ itemId: item.salesOrderItemId, quantity: new Prisma.Decimal(item.quantity), idempotencyKey: `dn-post:${id}:${item.id}`, sourceLineId: item.id })),
-        { remarks: `Delivery note ${note.dnNumber}`, sourceType: 'DELIVERY_NOTE', sourceId: id },
+        note.items.map((item) => ({ itemId: item.salesOrderItemId, quantity: new Prisma.Decimal(item.quantity), idempotencyKey: `dn-post:${id}:${item.id}`, sourceLineId: item.id, serialNumbers: item.serialNumbers })),
+        { remarks: `Delivery note ${note.dnNumber}`, sourceType: 'DELIVERY_NOTE', sourceId: id, documentNumber: note.dnNumber },
       );
       await this.audit.logTenant(user, { action: AuditAction.POST, entityType: 'DELIVERY_NOTE', entityId: id, newValues: { dnNumber: note.dnNumber, salesOrderId: so.id, fulfilment } }, tx);
     });
@@ -214,7 +215,7 @@ export class DeliveryNotesService {
       if (!line) throw new BadRequestException('Every line must be one of the order’s lines');
       const quantity = new Prisma.Decimal(w.quantity);
       if (quantity.gt(line.left)) throw new BadRequestException(`Only ${Prisma.Decimal.max(line.left, 0).toString()} is still to ship on a line`);
-      return { item: line.item, quantity };
+      return { item: line.item, quantity, serialNumbers: cleanSerials(w.serialNumbers) };
     });
   }
 }

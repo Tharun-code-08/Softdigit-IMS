@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SalesOrderDetailPage } from './SalesOrderDetailPage';
 import type { SalesOrder } from '@/hooks/use-sales-orders';
 
 const cancel = vi.fn().mockResolvedValue({});
+const fulfil = vi.fn().mockResolvedValue({});
 const close = vi.fn().mockResolvedValue({});
 const state: { order: SalesOrder | undefined } = { order: undefined };
 const base = {
@@ -25,9 +26,14 @@ vi.mock('@/hooks/use-sales-orders', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/use-sales-orders')>()),
   useSalesOrder: () => ({ data: state.order, isLoading: false, isError: false }),
   useConfirmSalesOrder: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useFulfillSalesOrder: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useFulfillSalesOrder: () => ({ mutateAsync: fulfil, isPending: false }),
   useCancelSalesOrder: () => ({ mutateAsync: cancel, isPending: false }),
   useCloseSalesOrder: () => ({ mutateAsync: close, isPending: false }),
+}));
+const inStock = [{ id: 'sn-1', serial: 'PH-1' }, { id: 'sn-2', serial: 'PH-2' }];
+vi.mock('@/hooks/use-serial-numbers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/use-serial-numbers')>()),
+  useSerialNumbers: () => ({ data: inStock }),
 }));
 vi.mock('@/hooks/use-invoices', () => ({ useCreateInvoice: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
 vi.mock('@/hooks/use-custom-fields', () => ({ useCustomFields: () => [] }));
@@ -111,5 +117,26 @@ describe('SalesOrderDetailPage reservations (B3.5a)', () => {
     state.order = { ...base, deliveryNotes: [{ id: 'dn-1', dnNumber: 'DLV00001', dnDate: '2027-01-17', status: 'DRAFT' }] } as SalesOrder;
     renderPage();
     expect(screen.getByRole('button', { name: 'Generate Invoice' })).toBeInTheDocument();
+  });
+
+  it('asks for the serials of a serialised line before fulfilling, and sends them (B3.7b)', async () => {
+    modules.on = ['serials'];
+    state.order = { ...base, stockReservations: [], items: [{ ...base.items![0], quantity: '1', product: { id: 'p1', productCode: 'PHONE', description: 'Phone', isSerialised: true } }] } as SalesOrder;
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Fulfill Order' }));
+    expect(fulfil).not.toHaveBeenCalled();
+    const panel = screen.getByTestId('fulfil-serials');
+    fireEvent.click(within(panel).getByRole('button', { name: 'PH-1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fulfill with these serials' }));
+    await waitFor(() => expect(fulfil).toHaveBeenCalledWith({ id: 'so-1', lines: [{ itemId: 'i1', serialNumbers: ['PH-1'] }] }));
+  });
+
+  it('fulfils straight away with no serialised lines', async () => {
+    modules.on = ['serials'];
+    state.order = { ...base, stockReservations: [] } as SalesOrder;
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Fulfill Order' }));
+    await waitFor(() => expect(fulfil).toHaveBeenCalledWith('so-1'));
+    expect(screen.queryByTestId('fulfil-serials')).toBeNull();
   });
 });
