@@ -115,10 +115,6 @@ export const menuIcons = {
 
 export type MenuIconKey = keyof typeof menuIcons;
 
-export function getIcon(key: MenuIconKey) {
-  return menuIcons[key];
-}
-
 // Runtime duplicate guard (dev only)
 if (import.meta.env.DEV) {
   const icons = Object.values(menuIcons);
@@ -132,39 +128,3 @@ if (import.meta.env.DEV) {
     );
   }
 }
-
-export const iconColors = {
-  dashboard: 'text-indigo-600 dark:text-indigo-400',
-  companies: 'text-violet-600 dark:text-violet-400',
-  plants: 'text-orange-600 dark:text-orange-400',
-  storageLocations: 'text-amber-600 dark:text-amber-400',
-  products: 'text-cyan-600 dark:text-cyan-400',
-  pricing: 'text-lime-600 dark:text-lime-400',
-  suppliers: 'text-emerald-600 dark:text-emerald-400',
-  customers: 'text-pink-600 dark:text-pink-400',
-  customerGroups: 'text-rose-600 dark:text-rose-400',
-  rfqs: 'text-blue-600 dark:text-blue-400',
-  contracts: 'text-red-600 dark:text-red-400',
-  purchaseOrders: 'text-teal-600 dark:text-teal-400',
-  goodsReceipt: 'text-green-600 dark:text-green-400',
-  goodsReturns: 'text-rose-600 dark:text-rose-400',
-  supplierPortal: 'text-sky-600 dark:text-sky-400',
-  supplierBills: 'text-lime-600 dark:text-lime-400',
-  supplierPayments: 'text-yellow-600 dark:text-yellow-400',
-  salesQuotations: 'text-fuchsia-600 dark:text-fuchsia-400',
-  sales: 'text-green-600 dark:text-green-400',
-  goodsIssue: 'text-red-600 dark:text-red-400',
-  invoices: 'text-blue-600 dark:text-blue-400',
-  ewayBills: 'text-purple-600 dark:text-purple-400',
-  payments: 'text-amber-600 dark:text-amber-400',
-  accounting: 'text-teal-600 dark:text-teal-400',
-  stockTransfers: 'text-slate-600 dark:text-slate-400',
-  warehouseOps: 'text-cyan-600 dark:text-cyan-400',
-  reports: 'text-indigo-600 dark:text-indigo-400',
-  notifications: 'text-red-600 dark:text-red-400',
-  approvals: 'text-emerald-600 dark:text-emerald-400',
-  upgrade: 'text-yellow-600 dark:text-yellow-400',
-  platformAdmin: 'text-pink-600 dark:text-pink-400',
-  printLabels: 'text-teal-600 dark:text-teal-400',
-  settings: 'text-muted-foreground',
-} as const;

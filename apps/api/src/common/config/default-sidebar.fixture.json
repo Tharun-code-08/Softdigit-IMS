@@ -1,0 +1,200 @@
+[
+  {
+    "id": "overview",
+    "title": "Overview",
+    "children": [
+      {
+        "label": "Dashboard",
+        "path": "/dashboard",
+        "icon": "dashboard",
+        "permission": null,
+        "requireOrgAdmin": true
+      }
+    ]
+  },
+  {
+    "id": "master-data",
+    "title": "Catalog & contacts",
+    "children": [
+      {
+        "label": "Storage Locations",
+        "path": "/storage-locations",
+        "icon": "storageLocations",
+        "permission": "storage_location:read",
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "Products",
+        "path": "/products",
+        "icon": "products",
+        "permission": "product:read",
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "Suppliers",
+        "path": "/suppliers",
+        "icon": "suppliers",
+        "permission": "supplier:read",
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "Customers",
+        "path": "/customers",
+        "icon": "customers",
+        "permission": "shop:read",
+        "requireOrgAdmin": false
+      }
+    ]
+  },
+  {
+    "id": "procurement",
+    "title": "Purchasing",
+    "children": [
+      {
+        "label": "Quote Requests",
+        "path": "/rfqs",
+        "icon": "rfqs",
+        "permission": "rfq:read",
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "Contracts",
+        "path": "/contracts",
+        "icon": "contracts",
+        "permission": "contract:read",
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "Purchase Orders",
+        "path": "/purchase-orders",
+        "icon": "purchaseOrders",
+        "permission": "purchase_order:read",
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "Receive Stock",
+        "path": "/goods-receipts",
+        "icon": "goodsReceipt",
+        "permission": null,
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "Return Stock",
+        "path": "/returns",
+        "icon": "goodsReturns",
+        "permission": "shop:read",
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "Supplier Portal",
+        "path": "/supplier-portal",
+        "icon": "supplierPortal",
+        "permission": "supplier:read",
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "Supplier Bills",
+        "path": "/supplier-bills",
+        "icon": "supplierBills",
+        "permission": "shop:read",
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "Supplier Payments",
+        "path": "/supplier-payments",
+        "icon": "supplierPayments",
+        "permission": "shop:read",
+        "requireOrgAdmin": false
+      }
+    ]
+  },
+  {
+    "id": "sales-finance",
+    "title": "Sales & billing",
+    "children": [
+      {
+        "label": "Sales Quotations",
+        "path": "/quotations",
+        "icon": "salesQuotations",
+        "permission": "shop:read",
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "Sales Orders",
+        "path": "/sales",
+        "icon": "sales",
+        "permission": "shop:read",
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "Send Stock",
+        "path": "/goods-issues",
+        "icon": "goodsIssue",
+        "permission": "goods_issue:read",
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "Invoices",
+        "path": "/invoices",
+        "icon": "invoices",
+        "permission": "shop:read",
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "E-Way Bills",
+        "path": "/eway-bills",
+        "icon": "ewayBills",
+        "permission": "shop:read",
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "Payments",
+        "path": "/payments",
+        "icon": "payments",
+        "permission": "shop:read",
+        "requireOrgAdmin": false
+      }
+    ]
+  },
+  {
+    "id": "operations",
+    "title": "Inventory & tools",
+    "children": [
+      {
+        "label": "Stock Transfers",
+        "path": "/stock-transfers",
+        "icon": "stockTransfers",
+        "permission": "stock_transfer:read",
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "Warehouse",
+        "path": "/warehouse",
+        "icon": "warehouseOps",
+        "permission": "report:view",
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "Reports",
+        "path": "/reports",
+        "icon": "reports",
+        "permission": "report:view",
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "Approvals",
+        "path": "/approvals",
+        "icon": "approvals",
+        "permission": "shop:read",
+        "requireOrgAdmin": false
+      },
+      {
+        "label": "Print Labels",
+        "path": "/barcode-print",
+        "icon": "printLabels",
+        "permission": null,
+        "requireOrgAdmin": false
+      }
+    ]
+  }
+]
