@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { skipFirstRunTour } from './helpers';
 
 /**
  * RET-12 - enterprise store-wise consolidated reports page: consolidated
@@ -7,6 +8,7 @@ import { test, expect } from '@playwright/test';
  */
 test.describe('enterprise consolidated reports (RET-12)', () => {
   test.beforeEach(async ({ page }) => {
+    await skipFirstRunTour(page);
     await page.goto('/reports/enterprise');
     await expect(page.getByRole('heading', { level: 1, name: 'Enterprise reports' })).toBeVisible({ timeout: 30_000 });
   });

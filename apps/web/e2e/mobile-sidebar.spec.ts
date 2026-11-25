@@ -25,7 +25,8 @@ test.describe('mobile sidebar', () => {
     await nav.getByRole('link', { name: 'Buying', exact: true }).click();
     await expect(page).toHaveURL(/\/tools\?section=buying$/);
     await expect(sidebar).toHaveAttribute('aria-hidden', 'true');
-    await page.getByRole('link', { name: /^Receive stock/ }).click();
+    // The tool tile (the section tabs in the header link there too).
+    await page.locator('a.tool-link[data-tool-id="goods-receipts"]').click();
     await expect(page).toHaveURL(/\/goods-receipts$/);
   });
 

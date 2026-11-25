@@ -62,6 +62,22 @@ export async function installAuthRefreshStub(page: Page) {
   });
 }
 
+/**
+ * Marks the first-run tour as seen for the signed-in e2e user, before the app loads, so its welcome dialog never
+ * covers the page in a fresh test browser (the key is the one lib/walkthrough.ts reads).
+ */
+export async function skipFirstRunTour(page: Page) {
+  const userId = readE2eSession()?.user?.id;
+  if (typeof userId !== 'string') return;
+  await page.addInitScript((id) => {
+    try {
+      window.localStorage.setItem(`softdigit:walkthrough:v1:${id}`, 'done');
+    } catch {
+      // storage blocked: the tour stays closed anyway
+    }
+  }, userId);
+}
+
 /** Wait until auth bootstrap finished and the app shell top bar is visible. */
 export async function waitForAppShell(page: Page) {
   await expect(page).not.toHaveURL(/\/login(?:\?|$)/, { timeout: 30_000 });
@@ -71,6 +87,8 @@ export async function waitForAppShell(page: Page) {
 
 export async function gotoAuthed(page: Page, path: string) {
   await installAuthRefreshStub(page);
+  // The first-run tour opens for anyone this browser has not seen, and covers the page.
+  await skipFirstRunTour(page);
   await page.goto(path, { waitUntil: 'domcontentloaded' });
   await waitForAppShell(page);
 }
