@@ -3,6 +3,8 @@ import { PosShiftsService } from './pos-shifts.service';
 import { enteredRate, toStockLines } from '../units/unit-conversion';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { OutboxService } from '../../common/event-platform/outbox.service';
+import { invoiceCreatedEvent } from '../invoices/invoice-created-event';
 import { SerialNumbersService } from '../serials/serial-numbers.service';
 import { pricingColumns, NO_PRICING } from '../pricing/line-pricing';
 import { LinePricingService } from '../pricing/line-pricing.service';
@@ -45,6 +47,8 @@ export class PosService {
     private readonly shifts: PosShiftsService,
     /** B3.7b: absent in unit tests that build the service by hand. */
     @Optional() private readonly serials?: SerialNumbersService,
+    /** invoice.created for webhooks; absent in hand-built unit tests. */
+    @Optional() private readonly outbox?: OutboxService,
   ) {}
 
   async completeSale(user: RequestUser, dto: CompletePosSaleDto) {
@@ -215,6 +219,7 @@ export class PosService {
       // The tax template the rules pick for the sale (as its GST was charged): its accounts take the tax.
       const tax = await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, partyStateCode: placeOfSupply, supply: supplyType });
       const invoice = await tx.invoiceHeader.create({ data: { invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, salesPersonId: customer.salesPersonId, posShiftId: shift?.id ?? null, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalCgst, totalSgst, totalIgst, totalCess, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', taxTemplateId: tax.templateId, placeOfSupply, createdById: user.id } });
+      await this.outbox?.emit(tx, invoiceCreatedEvent(invoice, requireCompanyId(user), 'POS'));
       const payments = [] as Array<{ id: string; receiptNumber: string; amount: Prisma.Decimal; method: string | null }>;
       for (let i = 0; i < dto.payments.length; i += 1) {
         const payment = dto.payments[i];

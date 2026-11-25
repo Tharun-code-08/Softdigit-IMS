@@ -1,7 +1,9 @@
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { toStockLines, withEntries } from '../units/unit-conversion';
 import { assignableNode } from '../crm-groups/crm-nodes';
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { OutboxService } from '../../common/event-platform/outbox.service';
+import { invoiceCreatedEvent } from './invoice-created-event';
 import { LinePricingService } from '../pricing/line-pricing.service';
 import { AuditAction, CreditNoteStatus, DeferredKind, DocumentEmailTrigger, EinvoiceDocumentType, EwayBillStatus, GlPartyType, GstInvoiceType, GstSupplyType, InvoiceKind, InvoiceStatus, PaymentAllocationDocType, Prisma, SalesOrderStatus, DeliveryNoteStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -69,6 +71,8 @@ export class InvoicesService {
     private readonly einvoices: EinvoiceRequestService,
     private readonly deferred: DeferredService,
     private readonly linePricing: LinePricingService,
+    /** invoice.created for webhooks; absent in hand-built unit tests. */
+    @Optional() private readonly outbox?: OutboxService,
   ) {}
 
   async list(user: RequestUser, query: InvoiceListQuery = {}) {
@@ -496,6 +500,7 @@ export class InvoicesService {
         where: { id: header.id },
         include: { customer: true, salesOrder: true, payments: true, items: { orderBy: { lineNo: 'asc' } } },
       });
+      await this.outbox?.emit(tx, invoiceCreatedEvent(invoice, requireCompanyId(user), 'INVOICE'));
 
       // Books active: Dr Debtors (customer) / Cr Output GST on its tax template's accounts / Cr Sales, on the invoice date.
       // A service line's value goes to Deferred Revenue instead.
