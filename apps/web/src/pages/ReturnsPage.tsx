@@ -43,6 +43,8 @@ import {
 } from '@/hooks/use-returns';
 import { csvDate, csvMoney, exportModuleCsv } from '@/lib/module-csv';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { useModuleUsable } from '@/hooks/use-module-config';
+import { SerialPicker } from '@/components/serials/SerialPicker';
 import { supplierReturnGstNote } from '@/lib/supplier-return-gst';
 
 type DraftLine = {
@@ -54,6 +56,10 @@ type DraftLine = {
   enabled: boolean;
   returnQty: string;
   reasonCode: SupplierReturnReasonCode;
+  /** B3.7c: a serialised product goes back by serial (serials module). */
+  productId: string;
+  isSerialised: boolean;
+  serialNumbers: string[];
 };
 
 type DraftForm = {
@@ -175,6 +181,9 @@ function buildLinesFromGoodsReceipt(gr: GoodsReceipt, existing?: SupplierReturn)
       enabled: Boolean(match),
       returnQty: match ? String(match.quantity ?? 0) : '',
       reasonCode: match?.reasonCode ?? 'DAMAGED',
+      productId: item.productId,
+      isSerialised: Boolean(item.product?.isSerialised),
+      serialNumbers: match?.serialNumbers ?? [],
     };
   });
 }
@@ -183,6 +192,8 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
   const navigate = useNavigate();
   const user = useAuthStore((state) => state.user);
   const shopId = user?.shopId ?? undefined;
+  // B3.7c: serialised products go back by serial.
+  const serialsOn = useModuleUsable()('serials');
   const [searchParams] = useSearchParams();
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingReturn, setEditingReturn] = useState<SupplierReturn | null>(null);
@@ -289,6 +300,9 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
               enabled: true,
               returnQty: String(item.quantity ?? 0),
               reasonCode: item.reasonCode ?? 'DAMAGED',
+              productId: item.productId,
+              isSerialised: Boolean(item.product?.isSerialised),
+              serialNumbers: item.serialNumbers ?? [],
             })),
     });
     setEditorOpen(true);
@@ -321,6 +335,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
         goodsReceiptItemId: line.goodsReceiptItemId,
         returnQty: Number(line.returnQty),
         reasonCode: line.reasonCode,
+        ...(serialsOn && line.isSerialised ? { serialNumbers: line.serialNumbers } : {}),
       })),
     };
 
@@ -532,6 +547,19 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                       }
                       className="w-28 text-right"
                     />
+                    {serialsOn && item.isSerialised && item.enabled ? (
+                      <SerialPicker
+                        className="ml-auto mt-1 w-56 text-left"
+                        productId={item.productId}
+                        shopId={postedGoodsReceipts.find((gr) => gr.id === form.goodsReceiptId)?.shopId ?? shopId ?? ''}
+                        quantity={Number(item.returnQty) || 0}
+                        value={item.serialNumbers}
+                        onChange={(serialNumbers) =>
+                          setForm((prev) => ({ ...prev, items: prev.items.map((line, lineIndex) => (lineIndex === index ? { ...line, serialNumbers } : line)) }))
+                        }
+                        label={`Serials returned for ${item.productCode || `line ${index + 1}`}`}
+                      />
+                    ) : null}
                   </TableCell>
                   <TableCell>
                     <Select
@@ -789,6 +817,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                             <p className="text-xs text-muted-foreground">
                               {item.product?.description ?? item.goodsReceiptItem?.product?.description ?? '—'}
                             </p>
+                            {(item.serialNumbers ?? []).length ? <p className="font-mono text-[11px] text-muted-foreground">{(item.serialNumbers ?? []).join(', ')}</p> : null}
                           </TableCell>
                           <TableCell className="text-right tabular-nums">{String(item.grnQuantity ?? item.goodsReceiptItem?.quantity ?? 0)}</TableCell>
                           <TableCell className="text-right tabular-nums">{String(item.quantity)}</TableCell>

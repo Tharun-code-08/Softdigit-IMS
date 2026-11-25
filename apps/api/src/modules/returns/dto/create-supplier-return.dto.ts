@@ -1,17 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import {
-  ArrayMinSize,
-  IsArray,
-  IsEmail,
-  IsEnum,
-  IsDateString,
-  IsOptional,
-  IsString,
-  IsUUID,
-  Min,
-  ValidateNested,
-} from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsEmail, IsEnum, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
 import { SupplierReturnReasonCode } from '@prisma/client';
 
 export class CreateSupplierReturnItemDto {
@@ -27,6 +16,15 @@ export class CreateSupplierReturnItemDto {
   @ApiProperty({ enum: SupplierReturnReasonCode })
   @IsEnum(SupplierReturnReasonCode)
   reasonCode!: SupplierReturnReasonCode;
+
+  /** B3.7c: a serialised product's serials, one per unit (serials module). */
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  serialNumbers?: string[];
 }
 
 export class CreateSupplierReturnDto {

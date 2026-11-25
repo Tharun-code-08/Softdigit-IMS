@@ -1,4 +1,6 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { SerialNumberStatus } from '@prisma/client';
+import { SerialNumbersService, cleanSerials } from '../serials/serial-numbers.service';
 import { AuditAction, DocumentStatus, Prisma, TransactionType } from '@prisma/client';
 import * as Handlebars from 'handlebars';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -23,6 +25,8 @@ export class DamagedStockService {
     private readonly audit: AuditService,
     private readonly valuation: StockValuationService,
     private readonly stockVouchers: DocumentVoucherService,
+    /** B3.7c: absent in unit tests that build the service by hand. */
+    @Optional() private readonly serials?: SerialNumbersService,
   ) {}
 
   private async available(tx: Prisma.TransactionClient, shopId: string, productId: string) {
@@ -52,7 +56,7 @@ export class DamagedStockService {
 
   async create(
     user: RequestUser,
-    dto: { damageDate: string; shopId: string; productId: string; damagedQuantity: number; reason: string; remarks?: string },
+    dto: { damageDate: string; shopId: string; productId: string; damagedQuantity: number; reason: string; remarks?: string; serialNumbers?: string[] },
   ) {
     assertShopScope(user, dto.shopId);
     const damageDate = new Date(dto.damageDate);
@@ -88,6 +92,7 @@ export class DamagedStockService {
           damagedQuantity: new Prisma.Decimal(dto.damagedQuantity),
           reason: dto.reason.trim(),
           remarks: dto.remarks?.trim(),
+          serialNumbers: cleanSerials(dto.serialNumbers),
           status: DocumentStatus.DRAFT,
           createdById: user.id,
         },
@@ -109,7 +114,7 @@ export class DamagedStockService {
   async update(
     user: RequestUser,
     id: string,
-    dto: Partial<{ damageDate: string; shopId: string; productId: string; damagedQuantity: number; reason: string; remarks?: string }>,
+    dto: Partial<{ damageDate: string; shopId: string; productId: string; damagedQuantity: number; reason: string; remarks?: string; serialNumbers?: string[] }>,
   ) {
     const existing = await this.get(user, id);
     if (existing.status !== DocumentStatus.DRAFT) throw new BadRequestException('Only DRAFT can be edited');
@@ -146,6 +151,7 @@ export class DamagedStockService {
           damagedQuantity: dto.damagedQuantity !== undefined ? new Prisma.Decimal(dto.damagedQuantity) : undefined,
           reason: dto.reason?.trim(),
           remarks: dto.remarks?.trim(),
+          serialNumbers: dto.serialNumbers === undefined ? undefined : cleanSerials(dto.serialNumbers),
           updatedById: user.id,
         },
         include: { product: true, shop: true },
@@ -185,6 +191,25 @@ export class DamagedStockService {
         throw new DocumentAlreadyPostedException();
       }
 
+      // B3.7c: a serialised product is written off by serial.
+      if (this.serials) {
+        const shop = await tx.shop.findUnique({ where: { id: fresh.shopId }, select: { companyId: true } });
+        if (shop?.companyId && (await this.serials.enabled(shop.companyId, fresh.shopId))) {
+          await this.serials.move(tx, {
+            companyId: shop.companyId,
+            productId: fresh.productId,
+            quantity: fresh.damagedQuantity,
+            serials: fresh.serialNumbers,
+            from: [SerialNumberStatus.IN_STOCK],
+            fromShopId: fresh.shopId,
+            to: { status: SerialNumberStatus.SCRAPPED },
+            event: 'SCRAPPED',
+            document: { type: 'DAMAGED_STOCK', id: fresh.id, number: fresh.damageNumber },
+            userId: user.id,
+            label: fresh.damageNumber,
+          });
+        }
+      }
       // Written-off stock leaves at its cost (consumes FIFO layers too).
       const out = await this.valuation.postOutflow(tx, {
         type: TransactionType.DAMAGE,

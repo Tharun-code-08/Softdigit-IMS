@@ -26,6 +26,7 @@ export type GoodsReceiptItem = {
   product?: {
     description: string;
     productCode: string;
+    isSerialised?: boolean;
   } | null;
 };
 

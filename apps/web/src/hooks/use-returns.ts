@@ -30,10 +30,13 @@ export type SupplierReturnItem = {
   unitCost: string | number;
   lineValue: string | number;
   reasonCode?: SupplierReturnReasonCode | null;
+  /** B3.7c: the serials sent back (serialised products). */
+  serialNumbers?: string[];
   product?: {
     id: string;
     productCode?: string;
     description?: string;
+    isSerialised?: boolean;
   } | null;
   goodsReceiptItem?: {
     id: string;
@@ -105,6 +108,7 @@ export type CreateSupplierReturnPayload = {
     goodsReceiptItemId: string;
     returnQty: number;
     reasonCode: SupplierReturnReasonCode;
+    serialNumbers?: string[];
   }>;
 };
 

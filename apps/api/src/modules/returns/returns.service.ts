@@ -1,5 +1,7 @@
 import { ModuleAccessService } from '../../common/config/module-access.service';
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { SerialNumberStatus } from '@prisma/client';
+import { SerialNumbersService, cleanSerials } from '../serials/serial-numbers.service';
 import { ConfigService } from '@nestjs/config';
 import {
   AuditAction,
@@ -156,7 +158,16 @@ export class ReturnsService {
     private readonly outbox: OutboxService,
     private readonly stockVouchers: DocumentVoucherService,
     private readonly einvoices: EinvoiceRequestService,
+    /** B3.7c: absent in unit tests that build the service by hand. */
+    @Optional() private readonly serials?: SerialNumbersService,
   ) {}
+
+  /** B3.7c: whether serialised products move by serial for this shop's company (serials module). */
+  private async serialsCompany(tx: Prisma.TransactionClient, shopId: string): Promise<string | null> {
+    if (!this.serials) return null;
+    const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { companyId: true } });
+    return shop?.companyId && (await this.serials.enabled(shop.companyId, shopId)) ? shop.companyId : null;
+  }
 
   // -- Customer returns -----------------------------------------------------
 
@@ -311,6 +322,7 @@ export class ReturnsService {
         cessAmount: t.cessAmount,
         lineValue: t.lineValue,
         condition: it.condition ?? ReturnCondition.SELLABLE,
+        serialNumbers: cleanSerials(it.serialNumbers),
       };
     });
 
@@ -399,7 +411,25 @@ export class ReturnsService {
 
       let returnedValue = new Prisma.Decimal(0);
       let writtenOffValue = new Prisma.Decimal(0);
+      // B3.7c: a serialised product's units come back by serial: sellable ones into stock, damaged ones scrapped.
+      const serialsCompany = await this.serialsCompany(tx, ret.shopId);
       for (const line of ret.items) {
+        if (serialsCompany) {
+          const damaged = line.condition === ReturnCondition.DAMAGED;
+          await this.serials!.move(tx, {
+            companyId: serialsCompany,
+            productId: line.productId,
+            quantity: line.quantity,
+            serials: line.serialNumbers,
+            from: [SerialNumberStatus.SOLD],
+            customerId: ret.customerId,
+            to: damaged ? { status: SerialNumberStatus.SCRAPPED, shopId: ret.shopId } : { status: SerialNumberStatus.IN_STOCK, shopId: ret.shopId, storageLocationId: null, clearSale: true },
+            event: damaged ? 'SCRAPPED' : 'RETURNED_BY_CUSTOMER',
+            document: { type: 'CUSTOMER_RETURN', id: ret.id, number: ret.returnNumber },
+            userId: user.id,
+            label: 'A returned line',
+          });
+        }
         // Returned goods come back at what they cost, not at the selling price.
         const unitCost = await this.returnUnitCost(tx, ret.shopId, line.productId);
         const back = await this.valuation.postInflow(tx, {
@@ -816,6 +846,7 @@ export class ReturnsService {
         unitCost: roundMoney(unitCost),
         lineValue,
         reasonCode: item.reasonCode,
+        serialNumbers: cleanSerials(item.serialNumbers),
       };
     });
 
@@ -898,6 +929,7 @@ export class ReturnsService {
         goodsReceiptItemId: item.goodsReceiptItemId ?? '',
         returnQty: Number(item.quantity),
         reasonCode: item.reasonCode ?? SupplierReturnReasonCode.DAMAGED,
+        serialNumbers: item.serialNumbers,
       }));
 
     const resolvedGoodsReceiptId = dto.goodsReceiptId ?? existing.goodsReceiptId;
@@ -1222,7 +1254,24 @@ export class ReturnsService {
     const method = shop?.costingMethod ?? CostingMethod.AVERAGE;
 
     let stockValue = new Prisma.Decimal(0);
+    // B3.7c: a serialised product goes back by serial.
+    const serialsCompany = await this.serialsCompany(tx, ret.shopId);
     for (const line of ret.items) {
+      if (serialsCompany) {
+        await this.serials!.move(tx, {
+          companyId: serialsCompany,
+          productId: line.productId,
+          quantity: line.quantity,
+          serials: line.serialNumbers,
+          from: [SerialNumberStatus.IN_STOCK],
+          fromShopId: ret.shopId,
+          to: { status: SerialNumberStatus.RETURNED },
+          event: 'RETURNED_TO_SUPPLIER',
+          document: { type: 'SUPPLIER_RETURN', id: ret.id, number: ret.returnNumber },
+          userId,
+          label: 'A return line',
+        });
+      }
       // Leaves at the cost it carries in stock; any difference from the
       // supplier's price is a purchase variance, not a stock value.
       const out = await this.valuation.postOutflow(tx, {

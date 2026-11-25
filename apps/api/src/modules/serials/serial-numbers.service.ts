@@ -197,6 +197,89 @@ export class SerialNumbersService {
     return rows.filter((r) => keys.has(r.serial.toUpperCase())).map((r) => r.serial);
   }
 
+  /**
+   * B3.7c: moves serialised units for a return or a write-off (module on): one serial per unit (a whole quantity),
+   * each in one of the `from` statuses (and at `fromShopId`, when given), into the `to` status, with an event naming
+   * the document. Returns the serials moved (none for other products).
+   */
+  async move(
+    tx: Prisma.TransactionClient,
+    args: {
+      companyId: string;
+      productId: string;
+      quantity: Prisma.Decimal | number;
+      serials: readonly string[] | null | undefined;
+      from: SerialNumberStatus[];
+      fromShopId?: string;
+      /** Refuse a serial sold to someone else (a customer return). */
+      customerId?: string | null;
+      to: { status: SerialNumberStatus; shopId?: string; storageLocationId?: string | null; clearSale?: boolean };
+      event: string;
+      document: { type: string; id: string; number: string };
+      userId: string | null;
+      label?: string;
+    },
+  ): Promise<string[]> {
+    const product = await tx.product.findUnique({ where: { id: args.productId }, select: { isSerialised: true, productCode: true } });
+    if (!product?.isSerialised) return [];
+    const what = `${args.label ? `${args.label} ` : ''}(${product.productCode})`.trim();
+    const qty = new Prisma.Decimal(args.quantity);
+    if (!qty.isInteger()) throw new BadRequestException(`${what}: a serialised product moves in whole units`);
+    const serials = cleanSerials(args.serials);
+    if (serials.length !== qty.toNumber()) {
+      throw new BadRequestException(`${what}: enter ${qty.toNumber()} serial number${qty.eq(1) ? '' : 's'}, one per unit (${serials.length} entered)`);
+    }
+    const keys = new Set<string>();
+    for (const serial of serials) {
+      if (keys.has(serial.toUpperCase())) throw new BadRequestException(`${what}: serial ${serial} is entered twice`);
+      keys.add(serial.toUpperCase());
+    }
+    const rows = await tx.serialNumber.findMany({
+      where: { companyId: args.companyId, productId: args.productId, serial: { in: serials, mode: 'insensitive' } },
+      select: { id: true, serial: true, status: true, shopId: true, customerId: true },
+    });
+    const found = new Map(rows.map((r) => [r.serial.toUpperCase(), r]));
+    const label: Record<SerialNumberStatus, string> = { IN_STOCK: 'in stock', SOLD: 'sold', RETURNED: 'returned to the supplier', SCRAPPED: 'scrapped' };
+    for (const serial of serials) {
+      const row = found.get(serial.toUpperCase());
+      if (!row) throw new BadRequestException(`${what}: serial ${serial} was never received`);
+      if (!args.from.includes(row.status)) throw new BadRequestException(`${what}: serial ${row.serial} is ${label[row.status]}`);
+      if (args.fromShopId && row.status === SerialNumberStatus.IN_STOCK && row.shopId !== args.fromShopId) {
+        throw new BadRequestException(`${what}: serial ${row.serial} is in stock at another shop`);
+      }
+      if (args.customerId && row.customerId && row.customerId !== args.customerId) {
+        throw new BadRequestException(`${what}: serial ${row.serial} was sold to another customer`);
+      }
+    }
+    for (const serial of serials) {
+      const row = found.get(serial.toUpperCase())!;
+      const moved = await tx.serialNumber.updateMany({
+        where: { id: row.id, status: row.status },
+        data: {
+          status: args.to.status,
+          ...(args.to.shopId ? { shopId: args.to.shopId } : {}),
+          ...(args.to.storageLocationId !== undefined ? { storageLocationId: args.to.storageLocationId } : {}),
+          ...(args.to.clearSale ? { customerId: null, soldOn: null } : {}),
+        },
+      });
+      if (moved.count !== 1) throw new BadRequestException(`${what}: serial ${row.serial} changed meanwhile`);
+      await tx.serialNumberEvent.create({
+        data: {
+          companyId: args.companyId,
+          serialNumberId: row.id,
+          event: args.event,
+          status: args.to.status,
+          shopId: args.to.shopId ?? row.shopId,
+          documentType: args.document.type,
+          documentId: args.document.id,
+          documentNumber: args.document.number,
+          createdById: args.userId,
+        },
+      });
+    }
+    return rows.filter((r) => keys.has(r.serial.toUpperCase())).map((r) => r.serial);
+  }
+
   async list(user: RequestUser, query: ListSerialNumbersDto) {
     const companyId = requireCompanyId(user);
     if (query.shop_id) {
