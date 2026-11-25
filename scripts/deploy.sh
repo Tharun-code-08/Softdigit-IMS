@@ -235,7 +235,11 @@ echo "✓ Dependencies installed"
 # Step 3: Build
 CURRENT_STEP="npm-build"
 echo -e "\n${GREEN}Building...${NC}"
-npm run build --quiet
+# The api's nest build needs about 2.4GB of heap (2.2GB runs out of memory; measured 2026-11-25), more
+# than Node's default on this 3.9GB server, and turbo builds api, web and admin side by side. Build one
+# package at a time with a bigger heap. NODE_OPTIONS is set for this command only, so the PM2 restart
+# below (--update-env) does not hand the larger heap to the running app.
+NODE_OPTIONS="--max-old-space-size=${BUILD_HEAP_MB:-3072}" npm run build --quiet -- --concurrency=1
 echo "✓ Build complete"
 
 # Step 4: Migrate database
