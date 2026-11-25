@@ -175,6 +175,7 @@ const SupportAccessPage = lazyPage(() => import('@/pages/SupportAccessPage'), 'S
 const RegionalSettingsPage = lazyPage(() => import('@/pages/RegionalSettingsPage'), 'RegionalSettingsPage');
 const SecuritySessionsPage = lazyPage(() => import('@/pages/SecuritySessionsPage'), 'SecuritySessionsPage');
 const ApiKeysPage = lazyPage(() => import('@/pages/ApiKeysPage'), 'ApiKeysPage');
+const WebhooksPage = lazyPage(() => import('@/pages/WebhooksPage'), 'WebhooksPage');
 const AuditLogPage = lazyPage(() => import('@/pages/AuditLogPage'), 'AuditLogPage');
 const EmailLogPage = lazyPage(() => import('@/pages/EmailLogPage'), 'EmailLogPage');
 const BackgroundJobsPage = lazyPage(() => import('@/pages/BackgroundJobsPage'), 'BackgroundJobsPage');
@@ -733,6 +734,7 @@ export function AppRoutes() {
           <Route path="/settings/regional" element={<Protected><PermissionOnly permission="settings:write"><RegionalSettingsPage /></PermissionOnly></Protected>} />
           <Route path="/settings/security" element={<Protected><PermissionOnly permission="security:manage"><SecuritySessionsPage /></PermissionOnly></Protected>} />
           <Route path="/settings/api-keys" element={<Protected module="api-access"><PermissionOnly permission="api:manage"><ApiKeysPage /></PermissionOnly></Protected>} />
+          <Route path="/settings/webhooks" element={<Protected module="api-access"><PermissionOnly permission="api:manage"><WebhooksPage /></PermissionOnly></Protected>} />
           <Route path="/settings/audit" element={<Protected><PermissionOnly permission="audit_log:read"><AuditLogPage /></PermissionOnly></Protected>} />
           <Route path="/settings/email-log" element={<Protected><PermissionOnly permission="audit_log:read"><EmailLogPage /></PermissionOnly></Protected>} />
           <Route path="/settings/jobs" element={<Protected><PermissionOnly permission="audit_log:read"><BackgroundJobsPage /></PermissionOnly></Protected>} />

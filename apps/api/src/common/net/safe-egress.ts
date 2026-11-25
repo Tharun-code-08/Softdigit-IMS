@@ -20,7 +20,7 @@ export class EgressBlockedError extends Error {
 }
 
 export type EgressPolicy = {
-  /** Exact host names, or `*.example.com` for any subdomain of example.com. Empty blocks everything. */
+  /** Exact host names, or `*.example.com` for any subdomain of example.com, or `*` for any public host. Empty blocks everything. */
   readonly allowedHosts: readonly string[];
   readonly timeoutMs: number;
   readonly maxBodyBytes: number;
@@ -96,8 +96,9 @@ export function isBlockedAddress(address: string): boolean {
 }
 
 function hostAllowed(host: string, allowedHosts: readonly string[]): boolean {
+  // '*' (B6.2b tenant webhooks): any public host; the other checks (no IPs or local names, public addresses only) still apply.
   return allowedHosts.some((entry) =>
-    entry.startsWith('*.') ? host.endsWith(entry.slice(1)) && host.length > entry.length - 1 : host === entry,
+    entry === '*' || (entry.startsWith('*.') ? host.endsWith(entry.slice(1)) && host.length > entry.length - 1 : host === entry),
   );
 }
 

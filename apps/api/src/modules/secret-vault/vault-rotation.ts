@@ -2,7 +2,7 @@ import { AuditAction, type PrismaClient } from '@prisma/client';
 import { rewrapSecret, VaultUnavailableError, type Keyring } from './vault-crypto';
 
 /** What the rotation reads and writes: the CLI passes a bare PrismaClient, the service its PrismaService. */
-export type RotationDb = Pick<PrismaClient, 'tenantSecret' | 'auditLog'>;
+export type RotationDb = Pick<PrismaClient, 'tenantSecret' | 'auditLog'> & Partial<Pick<PrismaClient, 'webhookEndpoint'>>;
 
 export interface RewrapResult {
   /** Secrets now sealed under the active key. */
@@ -70,11 +70,66 @@ export async function rewrapStaleSecrets(db: RotationDb, keyring: Keyring, compa
       });
     }
   }
+  // B6.2b: webhook signing secrets are sealed the same way (company + "webhook:<id>"), on their endpoint rows.
+  if (db.webhookEndpoint) {
+    const webhooks = await rewrapWebhookSecrets(db as RotationDb & Pick<PrismaClient, 'webhookEndpoint'>, keyring, companyId);
+    rewrapped += webhooks.rewrapped;
+    changedMeanwhile += webhooks.changedMeanwhile;
+    failed.push(...webhooks.failed);
+  }
   return { rewrapped, changedMeanwhile, failed };
 }
 
-/** How many secrets each master key holds: an old key can be removed once it holds none. */
-export async function secretsByKey(db: Pick<PrismaClient, 'tenantSecret'>): Promise<Record<string, number>> {
+/** Re-seals webhook endpoint signing secrets not under the active key (written only if the row still has the key it was read with). */
+async function rewrapWebhookSecrets(db: Pick<PrismaClient, 'webhookEndpoint' | 'auditLog'>, keyring: Keyring, companyId?: string): Promise<RewrapResult> {
+  let rewrapped = 0;
+  let changedMeanwhile = 0;
+  const failed: RewrapResult['failed'][number][] = [];
+  const skip = new Set<string>();
+  for (;;) {
+    const rows = await db.webhookEndpoint.findMany({
+      where: { secretKekId: { not: keyring.activeId }, ...(companyId ? { companyId } : {}), ...(skip.size ? { id: { notIn: [...skip] } } : {}) },
+      select: { id: true, companyId: true, secretKekId: true, secretWrappedKey: true, secretCiphertext: true },
+      orderBy: { id: 'asc' },
+      take: BATCH,
+    });
+    if (!rows.length) break;
+    for (const row of rows) {
+      const name = `webhook:${row.id}`;
+      let sealed;
+      try {
+        sealed = rewrapSecret(keyring, row.companyId, name, { kekId: row.secretKekId, wrappedKey: row.secretWrappedKey, ciphertext: row.secretCiphertext });
+      } catch (err) {
+        skip.add(row.id);
+        failed.push({ companyId: row.companyId, name, kekId: row.secretKekId, reason: err instanceof VaultUnavailableError ? err.message : 'it does not open with its key (corrupt or moved)' });
+        continue;
+      }
+      const { count } = await db.webhookEndpoint.updateMany({
+        where: { id: row.id, secretKekId: row.secretKekId, secretCiphertext: row.secretCiphertext },
+        data: { secretKekId: sealed.kekId, secretWrappedKey: sealed.wrappedKey, secretCiphertext: sealed.ciphertext },
+      });
+      if (!count) {
+        // The secret was rotated meanwhile (sealed under the active key then).
+        skip.add(row.id);
+        changedMeanwhile += 1;
+        continue;
+      }
+      rewrapped += 1;
+      await db.auditLog.create({
+        data: { companyId: row.companyId, action: AuditAction.SECRET_REWRAPPED, entityType: 'WebhookEndpoint', entityId: row.id, newValues: { name, fromKey: row.secretKekId, toKey: keyring.activeId }, reason: 'vault master key rotation' },
+      });
+    }
+  }
+  return { rewrapped, changedMeanwhile, failed };
+}
+
+/** How many secrets each master key holds (vault secrets and webhook signing secrets): an old key can be removed once it holds none. */
+export async function secretsByKey(db: Pick<PrismaClient, 'tenantSecret'> & Partial<Pick<PrismaClient, 'webhookEndpoint'>>): Promise<Record<string, number>> {
   const groups = await db.tenantSecret.groupBy({ by: ['kekId'], _count: { _all: true }, orderBy: { kekId: 'asc' } });
-  return Object.fromEntries(groups.map((g) => [g.kekId, g._count._all]));
+  const counts: Record<string, number> = Object.fromEntries(groups.map((g) => [g.kekId, g._count._all]));
+  if (db.webhookEndpoint) {
+    const webhooks = await db.webhookEndpoint.groupBy({ by: ['secretKekId'], _count: { _all: true }, orderBy: { secretKekId: 'asc' } });
+    for (const g of webhooks) counts[g.secretKekId] = (counts[g.secretKekId] ?? 0) + g._count._all;
+  }
+  return counts;
 }
