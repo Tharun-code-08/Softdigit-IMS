@@ -13,7 +13,9 @@ describe('start route', () => {
     expect(startRoute('t', {})).toBe('/(app)/(tabs)');
   });
   it('any pending stage → finish setting up', () => {
-    for (const stage of ['PROFILE', 'PLAN', 'SECURITY', 'COMPANY']) {
+    expect(startRoute('t', { onboardingStage: 'PROFILE' })).toBe('/welcome/about');
+    expect(startRoute('t', { onboardingStage: 'PLAN' })).toBe('/welcome/plan');
+    for (const stage of ['SECURITY', 'COMPANY']) {
       expect(startRoute('t', { onboardingStage: stage })).toBe('/finish-setup');
       expect(needsSetup({ onboardingStage: stage })).toBe(true);
     }

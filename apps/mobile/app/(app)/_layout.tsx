@@ -1,4 +1,4 @@
-import { Redirect, Stack } from 'expo-router';
+import { Redirect, Stack, type Href } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useAuthStore } from '@/store/authStore';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
@@ -9,13 +9,15 @@ import { useQueryLifecycle } from '@/lib/query-lifecycle';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { ReadOnlyBanner } from '@/components/ReadOnlyBanner';
 import { sectionRootOptions } from '@/components/HeaderButtons';
-import { needsSetup } from '@/lib/auth/start-route';
+import { needsSetup, setupRoute } from '@/lib/auth/start-route';
 import { useAppLockNotices } from '@/hooks/use-app-lock-notices';
+import { useAddNumberPrompt } from '@/hooks/use-add-number-prompt';
 
 function NotificationInitializer() {
   useNotificationSetup();
   useNotificationListener();
   useAppLockNotices();
+  useAddNumberPrompt();
   return null;
 }
 
@@ -29,7 +31,7 @@ export default function AppLayout() {
   }
   // A set-up step is pending: the server refuses the workspace until it is done.
   if (needsSetup(user)) {
-    return <Redirect href="/finish-setup" />;
+    return <Redirect href={setupRoute(user?.onboardingStage) as Href} />;
   }
 
   return (

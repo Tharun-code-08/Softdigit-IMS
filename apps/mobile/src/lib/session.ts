@@ -141,6 +141,35 @@ export async function verifyPhoneEmailCode(ticket: string, code: string): Promis
   await storeSignedInSession(res.data);
 }
 
+/**
+ * Creating an account in the phone app (mobile roadmap A6/P4): email first, then the number.
+ * The account exists only after both codes; the last step signs in (at the survey step).
+ */
+export type SignupStarted = { ticket: string; emailMasked: string; expiresAt: string; testMode: boolean };
+export async function signupStart(input: { name: string; email: string; marketingOptIn: boolean }): Promise<SignupStarted> {
+  const res = await api.post('/auth/mobile/signup/start', { ...input, agreedToTerms: true });
+  const data = unwrapData<Partial<SignupStarted>>(res.data);
+  if (!data?.ticket) throw new Error('Unexpected response');
+  return { ticket: data.ticket, emailMasked: String(data.emailMasked ?? ''), expiresAt: String(data.expiresAt ?? ''), testMode: data.testMode === true };
+}
+
+export async function signupVerifyEmail(ticket: string, code: string): Promise<void> {
+  await api.post('/auth/mobile/signup/email/verify', { ticket, code });
+}
+
+export type SignupPhoneSent = { phoneTicket: string; phoneMasked: string; expiresAt: string; testMode: boolean };
+export async function signupStartPhone(ticket: string, phoneDigits: string): Promise<SignupPhoneSent> {
+  const res = await api.post('/auth/mobile/signup/phone/start', { ticket, phone: phoneDigits });
+  const data = unwrapData<Partial<SignupPhoneSent>>(res.data);
+  if (!data?.phoneTicket) throw new Error('Unexpected response');
+  return { phoneTicket: data.phoneTicket, phoneMasked: String(data.phoneMasked ?? ''), expiresAt: String(data.expiresAt ?? ''), testMode: data.testMode === true };
+}
+
+export async function signupVerifyPhone(ticket: string, phoneTicket: string, code: string): Promise<void> {
+  const res = await api.post('/auth/mobile/signup/phone/verify', { ticket, phoneTicket, code });
+  await storeSignedInSession(res.data);
+}
+
 /** Settings › Mobile number: the account's number (masked) and whether one can be added. */
 export type PhoneStatus = { phone: string | null; canAdd: boolean; testMode: boolean };
 export async function getPhoneStatus(): Promise<PhoneStatus> {

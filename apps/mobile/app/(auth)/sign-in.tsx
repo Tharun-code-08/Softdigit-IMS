@@ -123,6 +123,9 @@ export default function SignInScreen() {
                 ) : null}
                 <Button label="Send code" size="lg" onPress={() => void onSendCode()} loading={sending} />
                 <Muted style={styles.help}>{NUMBER_HELP}</Muted>
+                <Pressable onPress={() => router.push('/(auth)/create-account' as Href)} hitSlop={8} accessibilityRole="link" style={styles.forgot} testID="sign-in-create-account">
+                  <Text style={styles.link}>New to SoftdigitIMS? Create an account</Text>
+                </Pressable>
               </View>
               <View style={styles.divider} accessibilityRole="text">
                 <View style={styles.rule} />

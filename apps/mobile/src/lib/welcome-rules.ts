@@ -1,0 +1,73 @@
+/**
+ * Sign-up set-up rules (mobile roadmap P4/P6), with no React Native imports so they run in Node
+ * tests. The server holds the real rules; these keep obviously wrong input off the network and
+ * decide which trial button the plan screen shows.
+ */
+
+/** The optional "about you" answers (the same choices as the website). */
+export const JOB_ROLES = [
+  { value: 'owner', label: 'Owner' },
+  { value: 'founder', label: 'Founder' },
+  { value: 'manager', label: 'Manager' },
+  { value: 'admin', label: 'Administrator' },
+  { value: 'accountant', label: 'Accountant' },
+  { value: 'employee', label: 'Employee' },
+  { value: 'other', label: 'Other' },
+] as const;
+export const BUSINESS_SIZES = [
+  { value: '1-5', label: '1–5 people' },
+  { value: '6-20', label: '6–20' },
+  { value: '21-50', label: '21–50' },
+  { value: '51-200', label: '51–200' },
+  { value: '200+', label: 'More than 200' },
+] as const;
+export type WelcomeAnswers = { jobRole?: string; businessSize?: string };
+
+export function nameProblem(name: string): string | null {
+  const clean = name.trim();
+  if (!clean) return 'Enter your name.';
+  if (clean.length > 100) return 'Use 100 characters or fewer.';
+  return null;
+}
+
+export function emailProblem(email: string): string | null {
+  const clean = email.trim();
+  if (!clean) return 'Enter your email address.';
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean) ? null : 'Enter a valid email address.';
+}
+
+export type WelcomePlan = {
+  stage: string;
+  firstName: string;
+  trial: { available: boolean; eligible: boolean; method: 'phone' | 'google' | null; phoneVerified: boolean; phoneMasked: string | null };
+};
+
+export function parseWelcomePlan(raw: unknown): WelcomePlan {
+  const d = (raw ?? {}) as Record<string, unknown>;
+  const t = (d.trial ?? {}) as Record<string, unknown>;
+  const method = t.method === 'phone' || t.method === 'google' ? t.method : null;
+  return {
+    stage: String(d.stage ?? ''),
+    firstName: String(d.firstName ?? ''),
+    trial: {
+      available: t.available === true,
+      eligible: t.eligible === true,
+      method,
+      phoneVerified: t.phoneVerified === true,
+      phoneMasked: typeof t.phoneMasked === 'string' ? t.phoneMasked : null,
+    },
+  };
+}
+
+/**
+ * Which free-trial path the plan screen offers: the number proved at sign-up (no second code),
+ * the linked Google account, or none in the app (the website handles a fresh text-message code
+ * and paid plans until those come to the phone).
+ */
+export type TrialPath = 'verified-number' | 'google' | 'website' | 'used';
+export function trialPath(plan: WelcomePlan): TrialPath {
+  if (!plan.trial.eligible) return 'used';
+  if (plan.trial.phoneVerified) return 'verified-number';
+  if (plan.trial.method === 'google') return 'google';
+  return 'website';
+}
