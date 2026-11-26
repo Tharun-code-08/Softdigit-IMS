@@ -84,6 +84,7 @@ import { isAdminUser, isShopOnlyUser, productListShopId } from '@/lib/shop-scope
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/input-group';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
@@ -1780,11 +1781,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     <div className="grid gap-4 sm:grid-cols-2">
       <div className="space-y-2">
         <Label htmlFor="sellingPrice">Selling Price *</Label>
-        <Input
+        <MoneyInput
           id="sellingPrice"
-          type="number"
-          step="0.01"
-          min="0"
           {...form.register('sellingPrice')}
         />
         {form.formState.errors.sellingPrice && (
@@ -1795,11 +1793,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
       </div>
       <div className="space-y-2">
         <Label htmlFor="mrp">MRP</Label>
-        <Input
+        <MoneyInput
           id="mrp"
-          type="number"
-          step="0.01"
-          min="0"
           placeholder="Printed on the pack, if any"
           {...form.register('mrp')}
         />
@@ -1811,11 +1806,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
       </div>
       <div className="space-y-2">
         <Label htmlFor="purchasePrice">Cost Price *</Label>
-        <Input
+        <MoneyInput
           id="purchasePrice"
-          type="number"
-          step="0.01"
-          min="0"
           {...form.register('purchasePrice')}
         />
         {form.formState.errors.purchasePrice && (

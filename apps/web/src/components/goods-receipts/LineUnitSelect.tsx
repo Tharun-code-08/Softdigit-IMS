@@ -43,7 +43,7 @@ export function LineUnitSelect({
   }, [data, productId, uom, rate, stock, onChange, defaultFor]);
 
   if (!data || !data.units.length) {
-    return <Input aria-label={label} className="h-8 min-w-14 text-xs bg-muted/50" readOnly value={uom} />;
+    return <Input aria-label={label} className="h-9 min-w-14" readOnly value={uom} />;
   }
   const current = code(uom) === stock || data.units.some((u) => u.uom.code === code(uom)) ? code(uom) : stock;
   const factor = factorOf(current);
@@ -51,7 +51,7 @@ export function LineUnitSelect({
     <div className="min-w-20 space-y-0.5">
       <select
         aria-label={label}
-        className="h-8 w-full rounded-md border border-input bg-background px-1.5 text-xs"
+        className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
         value={current}
         onChange={(event) => {
           const next = event.target.value;

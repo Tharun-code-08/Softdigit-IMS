@@ -11,7 +11,7 @@ import {
 import { FormSection, FormGrid } from '@/components/shared';
 import { FOB_OPTIONS, SHIP_VIA_OPTIONS, SHIPPING_TERMS_OPTIONS } from '@/lib/po-form-options';
 
-const trigger = 'h-8 text-xs';
+const trigger = '';
 
 type Props = {
   form: UseFormReturn<any>;
@@ -25,7 +25,7 @@ export function PoLogisticsTaxFields({ form }: Props) {
     >
       <FormGrid cols={3}>
         <div className="space-y-1">
-          <Label htmlFor="po-ship-via" className="text-xs">Ship via</Label>
+          <Label htmlFor="po-ship-via">Ship via</Label>
           <Controller
             control={form.control}
             name="shipVia"
@@ -47,7 +47,7 @@ export function PoLogisticsTaxFields({ form }: Props) {
         </div>
 
         <div className="space-y-1">
-          <Label htmlFor="po-fob" className="text-xs">F.O.B.</Label>
+          <Label htmlFor="po-fob">F.O.B.</Label>
           <Controller
             control={form.control}
             name="fob"
@@ -69,7 +69,7 @@ export function PoLogisticsTaxFields({ form }: Props) {
         </div>
 
         <div className="space-y-1 sm:col-span-2 lg:col-span-1">
-          <Label htmlFor="po-shipping-terms" className="text-xs">Shipping terms</Label>
+          <Label htmlFor="po-shipping-terms">Shipping terms</Label>
           <Controller
             control={form.control}
             name="shippingTerms"

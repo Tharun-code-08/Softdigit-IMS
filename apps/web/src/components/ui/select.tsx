@@ -3,6 +3,7 @@ import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown, ChevronUp } from "@/components/ui/icons";
 
 import { cn } from "@/lib/cn";
+import { fieldSize, fieldSurface } from "@/lib/field-styles";
 
 const Select = SelectPrimitive.Root;
 
@@ -17,7 +18,11 @@ const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      "flex h-9 w-full items-center justify-between whitespace-nowrap rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs ring-offset-background placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-ring/35 disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-destructive gap-2 [&>span]:min-w-0 [&>span]:truncate [&>span]:text-left",
+      "flex w-full items-center justify-between gap-2 whitespace-nowrap text-left [&>span]:min-w-0 [&>span]:truncate [&>span]:text-left data-[placeholder]:text-muted-foreground/80",
+      fieldSize,
+      fieldSurface,
+      // A clicked dropdown is focused without :focus-visible; focused or open, it gets the same blue edge.
+      "focus:outline-hidden focus:border-[hsl(var(--field-focus))] focus:ring-[3px] focus:ring-[hsl(var(--field-focus)/0.15)] data-[state=open]:border-[hsl(var(--field-focus))]",
       className
     )}
     {...props}
