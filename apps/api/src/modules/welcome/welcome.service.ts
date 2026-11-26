@@ -16,7 +16,7 @@ import { hashOAuthValue } from '../auth/google-identity.service';
 import type { LoginContext } from '../auth/auth.service';
 import { OnboardingBillingService } from '../billing/onboarding-billing.service';
 import { LifecycleOrchestratorService } from '../subscription-lifecycle/lifecycle-orchestrator.service';
-import { TrialStartDto, TrialVerifyDto, WelcomeCheckoutDto, WelcomeProfileDto } from './dto/welcome.dto';
+import { TrialGoogleDto, TrialStartDto, TrialVerifyDto, WelcomeCheckoutDto, WelcomeProfileDto } from './dto/welcome.dto';
 
 const CHECKOUT_WINDOW_MS = 24 * 3600_000;
 const OPEN_CHECKOUT = ['CHECKOUT_PENDING', 'PAYMENT_PENDING'] as const;
@@ -87,16 +87,18 @@ export class WelcomeService {
   async snapshot(actor: RequestUser) {
     return this.system(async () => {
       const user = await this.loadUser(actor.id);
-      const [claim, checkout, preselect] = await Promise.all([
+      const [claim, checkout, preselect, google] = await Promise.all([
         this.prisma.trialClaim.findUnique({ where: { userId: user.id } }),
         this.openCheckout(user.id),
         this.prisma.signupIntent.findFirst({ where: { userId: user.id, purpose: SignupPurpose.SIGNUP, amountPaise: 0 }, orderBy: { createdAt: 'desc' }, select: { plan: true, billingCycle: true } }),
+        this.googleAccount(user.id),
       ]);
       const hadTrial = Boolean(claim || user.workspace?.company.trialStartsAt || user.workspace?.company.paidActivatedAt);
+      const method = this.trialMethod(Boolean(google));
       return {
         stage: user.onboardingStage,
         firstName: user.name.split(/\s+/)[0] || user.name,
-        trial: { available: this.otp.available(), testMode: this.otp.isTestMode(), eligible: !hadTrial },
+        trial: { available: method !== null, method, testMode: method === 'phone' && this.otp.isTestMode(), eligible: !hadTrial },
         preselect: preselect && preselect.plan !== SubscriptionPlan.TRIAL ? { plan: preselect.plan.toLowerCase(), billing: preselect.billingCycle.toLowerCase() } : null,
         pendingCheckout: checkout ? { plan: checkout.plan.toLowerCase(), billing: checkout.billingCycle.toLowerCase(), amountPaise: checkout.amountPaise, status: checkout.status, hasOrder: Boolean(checkout.orderId) } : null,
       };
@@ -108,6 +110,20 @@ export class WelcomeService {
       where: { userId, purpose: SignupPurpose.SIGNUP, amountPaise: { gt: 0 }, status: { in: [...OPEN_CHECKOUT] }, expiresAt: { gt: new Date() } },
       orderBy: { createdAt: 'desc' },
     });
+  }
+
+  private googleAccount(userId: string) {
+    return this.prisma.oAuthAccount.findUnique({ where: { userId_provider: { userId, provider: 'google' } }, select: { providerSubject: true } });
+  }
+
+  /**
+   * How a trial is proven: a verified phone when an SMS provider is configured (the stronger
+   * check), otherwise the verified Google account the person signed up with. One trial per
+   * phone and one per Google account: both are unique in trial_claims.
+   */
+  private trialMethod(hasGoogle: boolean): 'phone' | 'google' | null {
+    if (this.otp.available()) return 'phone';
+    return hasGoogle ? 'google' : null;
   }
 
   private trialPhone(mobile: string) {
@@ -144,27 +160,61 @@ export class WelcomeService {
     const done = await this.system(async () => this.prisma.trialClaim.findUnique({ where: { userId: actor.id } }));
     if (done) return { stage: OnboardingStage.DONE, companyId: done.companyId };
     await this.otp.verifyVerification(actor.id, phone, 'TRIAL', dto.code);
+    return this.claimTrial(actor, { phoneE164: phone }, dto.marketingOptIn === true, ctx);
+  }
+
+  /**
+   * Trial without an SMS provider: the verified Google account the person signed up with is
+   * the proof, so each Google account gets one trial (unique in trial_claims). Refused when a
+   * phone check is available, and for accounts that never linked Google. Repeating the call
+   * after success creates nothing.
+   */
+  async googleTrial(actor: RequestUser, dto: TrialGoogleDto, ctx: LoginContext) {
+    const [done, google] = await this.system(async () => Promise.all([
+      this.prisma.trialClaim.findUnique({ where: { userId: actor.id } }),
+      this.googleAccount(actor.id),
+    ]));
+    if (done) return { stage: OnboardingStage.DONE, companyId: done.companyId };
+    if (this.otp.available()) throw new BadRequestException('Verify your mobile number to start the free trial.');
+    await verifyTurnstile(this.config, dto.turnstileToken);
+    if (!google) throw new ForbiddenException('Sign in with Google to start the free trial, or choose Pro or Plus.');
+    return this.claimTrial(actor, { googleSubject: google.providerSubject }, dto.marketingOptIn === true, ctx);
+  }
+
+  /**
+   * The workspace and the trial in one transaction. The trial_claims row (unique phone or
+   * Google account, user and company) makes the database refuse a second trial even when two
+   * requests race.
+   */
+  private async claimTrial(actor: RequestUser, proof: { phoneE164: string } | { googleSubject: string }, marketingOptIn: boolean, ctx: LoginContext) {
+    const phone = 'phoneE164' in proof ? proof.phoneE164 : null;
     const now = new Date();
     const result = await this.system(async () => {
       try {
         return await this.prisma.$transaction(async tx => {
           await tx.$queryRaw`SELECT id FROM users WHERE id = ${actor.id}::uuid FOR UPDATE`;
+          // A concurrent request that won the lock already started this user's trial: same answer.
+          const claimed = await tx.trialClaim.findUnique({ where: { userId: actor.id } });
+          if (claimed) return { companyId: claimed.companyId, alreadyClaimed: true as const };
           const user = await this.loadUser(actor.id, tx);
           this.assertCreator(user);
           this.assertStage(user, OnboardingStage.PROFILE, OnboardingStage.PLAN);
           const trial = { subscriptionPlan: SubscriptionPlan.TRIAL, subscriptionStatus: SubscriptionStatus.ACTIVE, billingCycle: null, trialStartsAt: now, trialEndsAt: trialEndDate(now), subscriptionEndsAt: null };
           const company = await this.ensureWorkspace(tx, user, trial);
-          await tx.trialClaim.create({ data: { phoneE164: phone, userId: user.id, companyId: company.id } });
-          await tx.shop.updateMany({ where: { companyId: company.id, mobile: '' }, data: { mobile: phone } });
-          await this.recordConsent(tx, user.id, dto.marketingOptIn === true, ctx);
+          await tx.trialClaim.create({ data: { ...proof, userId: user.id, companyId: company.id } });
+          if (phone) await tx.shop.updateMany({ where: { companyId: company.id, mobile: '' }, data: { mobile: phone } });
+          await this.recordConsent(tx, user.id, marketingOptIn, ctx);
           await tx.user.update({ where: { id: user.id }, data: { onboardingStage: OnboardingStage.DONE, onboardingRequired: false } });
           return { companyId: company.id, companyName: company.companyName, email: user.email };
         });
       } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException('This phone number has already been used for a free trial.');
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          throw new ConflictException(phone ? 'This phone number has already been used for a free trial.' : 'This Google account has already been used for a free trial. Choose Pro or Plus to continue.');
+        }
         throw error;
       }
     });
+    if ('alreadyClaimed' in result) return { stage: OnboardingStage.DONE, companyId: result.companyId };
     await this.lifecycle.onTrialStarted({ companyId: result.companyId, ownerEmail: result.email, companyName: result.companyName })
       .catch(() => this.logger.warn('Trial welcome could not be queued.'));
     return { stage: OnboardingStage.DONE, companyId: result.companyId };

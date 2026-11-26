@@ -19,7 +19,8 @@ type Paid = 'pro' | 'plus';
 type PlanSnapshot = {
   stage: string;
   firstName: string;
-  trial: { available: boolean; testMode: boolean; eligible: boolean };
+  /** method: how the trial is proven. 'google' (no SMS provider) needs no phone step. */
+  trial: { available: boolean; method?: 'phone' | 'google' | null; testMode: boolean; eligible: boolean };
   preselect: { plan: Paid; billing: BillingInterval } | null;
   pendingCheckout: { plan: Paid; billing: BillingInterval; amountPaise: number; status: string; hasOrder: boolean } | null;
 };
@@ -96,6 +97,18 @@ export function ChoosePlanPage() {
     if (needConsent()) return;
     void run('Starting your free trial…', async () => {
       await api.post('/welcome/trial/verify', { mobile, code, agreedToTerms: true, marketingOptIn: marketing });
+      await enterWorkspace();
+    });
+  };
+
+  const startGoogleTrial = () => {
+    if (needConsent()) return;
+    void run('Starting your free trial…', async () => {
+      try {
+        await api.post('/welcome/trial/google', { agreedToTerms: true, marketingOptIn: marketing, turnstileToken: turnstileToken || undefined });
+      } finally {
+        setTurnstileReset((n) => n + 1);
+      }
       await enterWorkspace();
     });
   };
@@ -190,7 +203,14 @@ export function ChoosePlanPage() {
       ))}
     </div>
 
-    {trialOpen && trialState === 'open' && <section aria-label="Start your free trial" className="mt-5 space-y-4 rounded-xl border border-border p-4">
+    {trialOpen && trialState === 'open' && trial?.method === 'google' && <section aria-label="Start your free trial" className="mt-5 space-y-4 rounded-xl border border-border p-4">
+      <h2 className="font-semibold">Start your {TRIAL_DAYS}-day free trial</h2>
+      <p className="text-sm text-muted-foreground">Your Google account verifies the trial: one free trial per Google account. No payment details needed.</p>
+      <TurnstileField siteKey={siteKey} onToken={setTurnstileToken} resetKey={turnstileReset} />
+      <Button disabled={disabled || (Boolean(siteKey) && !turnstileToken)} onClick={startGoogleTrial}>Start free trial</Button>
+    </section>}
+
+    {trialOpen && trialState === 'open' && trial?.method !== 'google' && <section aria-label="Start your free trial" className="mt-5 space-y-4 rounded-xl border border-border p-4">
       <h2 className="font-semibold">Verify your mobile number to start the trial</h2>
       {trial?.testMode && <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">Test mode: no message is sent. Use the code 000000.</p>}
       {!codeSentTo ? <>
