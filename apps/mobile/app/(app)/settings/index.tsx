@@ -4,6 +4,8 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import Constants from 'expo-constants';
 import { useAuthStore } from '@/store/authStore';
+import { useLockStore } from '@/store/lockStore';
+import { lockActive } from '@/lib/auth/app-lock-rules';
 import { logoutSession, switchWorkspace } from '@/lib/session';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
@@ -14,6 +16,9 @@ import { confirmAlert } from '@/components/ConfirmSheet';
 
 export default function SettingsScreen() {
   const user = useAuthStore((s) => s.user);
+  const lockOn = useLockStore((s) => lockActive(s.settings, s.canLock));
+  const lockAfter = useLockStore((s) => s.settings.lockAfterMinutes);
+  const canLock = useLockStore((s) => s.canLock);
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
   const workspaces = user?.workspaces ?? [];
 
@@ -95,6 +100,13 @@ export default function SettingsScreen() {
             title="Notifications"
             subtitle="What to be told about, and how often"
             onPress={() => router.push('/settings/notifications' as Href)}
+          />
+          <ListRow
+            left={<IconCircle name="lock-closed-outline" tone={lockOn ? 'success' : 'default'} size={36} />}
+            title="App lock"
+            subtitle={lockOn ? `Locks after ${lockAfter} minute${lockAfter === 1 ? '' : 's'} away` : canLock ? 'Off' : 'Needs a screen lock on this phone'}
+            right={<Badge label={lockOn ? 'On' : 'Off'} tone={lockOn ? 'success' : 'default'} />}
+            onPress={() => router.push('/settings/app-lock' as Href)}
           />
           <ListRow
             left={<IconCircle name="phone-portrait-outline" tone="default" size={36} />}

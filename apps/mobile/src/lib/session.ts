@@ -4,6 +4,8 @@ import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { clearLocalSession } from '@/lib/session-cleanup';
 import { useAccessStore } from '@/store/accessStore';
 import { cleanUpLegacySignIn } from '@/lib/auth/legacy-cleanup';
+import { initAppLock } from '@/lib/auth/app-lock';
+import { useLockStore } from '@/store/lockStore';
 import { clearQueryCache } from '@/lib/query-client';
 import { warehouseQueue } from '@/lib/warehouse-queue';
 import { unregisterCurrentDevice } from '@/lib/device-info';
@@ -30,8 +32,12 @@ export function bootstrapSession(): Promise<void> {
 async function runBootstrap(): Promise<void> {
   // Once per install: the saved password of the old biometric sign-in and "remember me".
   await cleanUpLegacySignIn();
+  // Before the first refresh: it tells the server whether this phone can lock (X-App-Lock).
+  await initAppLock();
   const { accessToken, refreshToken, userJson } = await loadSession();
   if (!accessToken || !refreshToken || !userJson) {
+    // Nobody signed in: nothing to lock.
+    useLockStore.getState().unlock();
     useAuthStore.getState().setInitialized(true);
     return;
   }
@@ -67,6 +73,8 @@ async function storeSignedInSession(payload: unknown): Promise<void> {
   if (!auth) throw new Error('Unexpected login response');
   useAuthStore.getState().setSession(auth.accessToken, auth.refreshToken, auth.user);
   useAccessStore.getState().setSignedOutReason(null);
+  // The person just proved who they are: the app opens unlocked.
+  useLockStore.getState().unlock();
   applyAccessToken(auth.accessToken);
   await saveSession(auth.accessToken, auth.refreshToken, JSON.stringify(auth.user));
   // Device + push registration runs from useNotificationSetup once the

@@ -57,7 +57,14 @@ describe('app-session rules', () => {
     const app = { 'x-client': 'mobile-app', 'x-device-id': 'dev-1234-abcd', 'x-client-capabilities': 'onboarding, other, onboarding' };
 
     it('reads the phone app headers', () => {
-      expect(readNativeClient(app)).toEqual({ client: MOBILE_APP_CLIENT, deviceId: 'dev-1234-abcd', deviceName: null, capabilities: ['onboarding'] });
+      expect(readNativeClient(app)).toEqual({ client: MOBILE_APP_CLIENT, deviceId: 'dev-1234-abcd', deviceName: null, capabilities: ['onboarding'], appLockOff: false });
+    });
+
+    it('reads X-App-Lock: off only from the phone app', () => {
+      expect(readNativeClient({ ...app, 'x-app-lock': 'off' }).appLockOff).toBe(true);
+      expect(readNativeClient({ ...app, 'x-app-lock': 'on' }).appLockOff).toBe(false);
+      expect(readNativeClient({ 'x-app-lock': 'off' }).appLockOff).toBe(false);
+      expect(readNativeClient({ ...app, 'x-app-lock': 'off', origin: 'https://x.example' }).appLockOff).toBe(false);
     });
 
     it('ignores them on browser requests', () => {
@@ -66,7 +73,7 @@ describe('app-session rules', () => {
     });
 
     it('the installed app and desktop (no X-Client) keep the old rules but may name the device', () => {
-      expect(readNativeClient({}, 'Pixel 8')).toEqual({ client: null, deviceId: null, deviceName: 'Pixel 8', capabilities: [] });
+      expect(readNativeClient({}, 'Pixel 8')).toEqual({ client: null, deviceId: null, deviceName: 'Pixel 8', capabilities: [], appLockOff: false });
     });
 
     it('without a valid device id the request keeps the old rules', () => {

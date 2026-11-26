@@ -85,6 +85,8 @@ export type LoginContext = {
   deviceName?: string | null;
   /** What the native client can handle (e.g. the set-up screens). */
   capabilities?: ClientCapability[];
+  /** The phone app cannot lock itself: the workspace idle timeout applies to its session. */
+  appLockOff?: boolean;
 };
 
 @Injectable()
@@ -568,8 +570,10 @@ export class AuthService {
     const policy = await this.sessionPolicy(activeCompanyId);
     const idleFor = inactiveMs(session.lastSeenAt, ctx.idleMs);
     // The phone app locks itself after time away instead of being signed out; its session
-    // still ends after MOBILE_REFRESH_EXPIRES without use (the sliding expiry above).
-    if (!isApp && policy.idleTimeoutHours > 0 && idleFor > policy.idleTimeoutHours * 3600_000) {
+    // still ends after MOBILE_REFRESH_EXPIRES without use (the sliding expiry above). When it
+    // cannot lock (lock off, no screen lock: X-App-Lock: off) the idle timeout applies as on the web.
+    const idleRuleApplies = !isApp || ctx.appLockOff === true;
+    if (idleRuleApplies && policy.idleTimeoutHours > 0 && idleFor > policy.idleTimeoutHours * 3600_000) {
       await this.prisma.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
       throw new UnauthorizedException(`Signed out after ${policy.idleTimeoutHours} hours without activity. Please sign in again.`);
     }

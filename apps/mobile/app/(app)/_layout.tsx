@@ -10,10 +10,12 @@ import { OfflineBanner } from '@/components/OfflineBanner';
 import { ReadOnlyBanner } from '@/components/ReadOnlyBanner';
 import { sectionRootOptions } from '@/components/HeaderButtons';
 import { needsSetup } from '@/lib/auth/start-route';
+import { useAppLockNotices } from '@/hooks/use-app-lock-notices';
 
 function NotificationInitializer() {
   useNotificationSetup();
   useNotificationListener();
+  useAppLockNotices();
   return null;
 }
 

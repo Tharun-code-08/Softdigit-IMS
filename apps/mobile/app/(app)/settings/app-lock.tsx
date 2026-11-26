@@ -1,0 +1,90 @@
+import { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Badge, Card, IconCircle, ListRow, Muted, Screen, Subtitle, colors } from '@/components/ui';
+import { promptUnlock, saveLockSettings, unlockMethods } from '@/lib/auth/app-lock';
+import { LOCK_AFTER_CHOICES, lockActive, unlockMessage, type LockAfterMinutes } from '@/lib/auth/app-lock-rules';
+import { useLockStore } from '@/store/lockStore';
+import { spacing } from '@/theme';
+
+/** Settings › App lock: on/off and how long the app may stay in the background. */
+export default function AppLockScreen() {
+  const settings = useLockStore((s) => s.settings);
+  const canLock = useLockStore((s) => s.canLock);
+  const [methods, setMethods] = useState('');
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    void unlockMethods().then(setMethods);
+  }, [canLock]);
+
+  const active = lockActive(settings, canLock);
+
+  const toggle = async (next: boolean) => {
+    setMessage(null);
+    if (!next) {
+      // Turning the lock off needs the same proof as unlocking.
+      const result = await promptUnlock('Confirm it is you to turn off the app lock');
+      if (!result.success) {
+        setMessage(unlockMessage(result));
+        return;
+      }
+    }
+    await saveLockSettings({ ...settings, enabled: next });
+  };
+
+  const choose = (minutes: LockAfterMinutes) => void saveLockSettings({ ...settings, lockAfterMinutes: minutes });
+
+  return (
+    <Screen>
+      <ScrollView contentContainerStyle={styles.body}>
+        <Card style={styles.row}>
+          <IconCircle name="lock-closed-outline" tone={active ? 'success' : 'default'} size={40} />
+          <View style={styles.text}>
+            <Text style={styles.title}>App lock</Text>
+            <Muted>{canLock ? methods : 'This phone has no screen lock, so the app cannot lock itself.'}</Muted>
+          </View>
+          <Switch
+            value={settings.enabled}
+            onValueChange={(v) => void toggle(v)}
+            disabled={!canLock}
+            accessibilityLabel="App lock"
+            trackColor={{ true: colors.primary, false: colors.border }}
+          />
+        </Card>
+        {message ? <Text style={styles.message}>{message}</Text> : null}
+
+        {active ? (
+          <>
+            <Subtitle>Lock after</Subtitle>
+            <View style={styles.group}>
+              {LOCK_AFTER_CHOICES.map((minutes) => (
+                <ListRow
+                  key={minutes}
+                  title={`${minutes} minute${minutes === 1 ? '' : 's'} away`}
+                  right={settings.lockAfterMinutes === minutes ? <Badge label="Selected" tone="primary" /> : undefined}
+                  onPress={() => choose(minutes)}
+                />
+              ))}
+            </View>
+            <Muted>The app always locks when it is opened again after being closed.</Muted>
+          </>
+        ) : (
+          <Muted>
+            {canLock
+              ? 'With the lock off, you are signed out after your workspace’s idle time, as on the website.'
+              : 'Set a PIN, pattern or fingerprint in your phone settings to use the app lock. Until then you are signed out after your workspace’s idle time.'}
+          </Muted>
+        )}
+      </ScrollView>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  body: { gap: spacing.md, paddingBottom: spacing.xl },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  text: { flex: 1, gap: spacing.xs },
+  title: { fontSize: 16, fontWeight: '600', color: colors.text },
+  group: { gap: 0 },
+  message: { color: colors.dangerSolid, fontSize: 14 },
+});
