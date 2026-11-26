@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { OnboardingStage } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
@@ -38,6 +38,8 @@ import { PasswordResetLinkTokenDto } from './dto/password-reset-link-token.dto';
 import { CompletePasswordResetLinkDto } from './dto/complete-password-reset-link.dto';
 import { CompletePasswordResetOtpDto } from './dto/complete-password-reset-otp.dto';
 import { MfaEnrollVerifyDto } from './dto/mfa-enroll-verify.dto';
+import { PhoneStartDto, PhoneVerifyDto } from './dto/phone-code.dto';
+import { PhoneSignInService } from './phone-sign-in.service';
 import { MfaLoginVerifyDto } from './dto/mfa-login-verify.dto';
 import { MfaSettingsVerifyDto } from './dto/mfa-settings-verify.dto';
 import { holdsPermission } from '../../common/auth/permission-catalog';
@@ -57,6 +59,7 @@ export class AuthController {
     private readonly config: ConfigService,
     private readonly loginLockout: LoginLockoutService,
     private readonly googleOnboarding: GoogleOnboardingService,
+    private readonly phoneSignIn: PhoneSignInService,
   ) {}
 
   private cookieName() {
@@ -359,6 +362,44 @@ export class AuthController {
       refreshToken: result.refreshCookieValue,
       user: result.user,
     };
+  }
+
+  /** Number sign-in is for the phone app only (X-Client: mobile-app with a device id). */
+  private phoneAppCtx(req: Request) {
+    const ctx = this.mobileCtx(req);
+    if (ctx.client !== 'mobile-app' || !ctx.deviceId) {
+      throw new BadRequestException('Signing in with a mobile number works in the SoftdigitIMS phone app.');
+    }
+    return ctx;
+  }
+
+  @Public()
+  @Get('mobile/sign-in-options')
+  @ApiOperation({ summary: 'Phone app: which ways to sign in are available (number sign-in only while text messages are on)' })
+  mobileSignInOptions() {
+    return this.phoneSignIn.options();
+  }
+
+  @Public()
+  @SystemAccess('Finds the account by its verified mobile number before any tenant context exists')
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @Post('mobile/phone/start')
+  @ApiOperation({ summary: 'Phone app: send a sign-in code to the account’s mobile number; returns a ticket (same answer for every number)' })
+  async mobilePhoneStart(@Req() req: Request, @Body() dto: PhoneStartDto) {
+    const ctx = this.phoneAppCtx(req);
+    return this.phoneSignIn.start(dto.phone, { deviceId: ctx.deviceId, ip: ctx.ip });
+  }
+
+  @Public()
+  @SystemAccess('Signs a user in by a phone code before any tenant context exists')
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @Post('mobile/phone/verify')
+  @ApiOperation({ summary: 'Phone app: sign in with the code; returns tokens, or an authenticator challenge when two-step is on' })
+  async mobilePhoneVerify(@Req() req: Request, @Body() dto: PhoneVerifyDto) {
+    const ctx = this.phoneAppCtx(req);
+    const result = await this.phoneSignIn.verify(dto.ticket, dto.code, ctx);
+    if (result.mfaRequired) return result;
+    return this.mobileAuthResponse(result, ctx);
   }
 
   @Public()

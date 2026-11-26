@@ -17,11 +17,12 @@ import { JwtStrategy } from './strategies/jwt.strategy';
 import { OtpModule } from '@/common/otp/otp.module';
 import { PhoneNumberController } from './phone-number.controller';
 import { PhoneNumberService } from './phone-number.service';
+import { PhoneSignInService } from './phone-sign-in.service';
 
 @Module({
   imports: [PassportModule, BillingModule, SubscriptionLifecycleModule, CacheModule, OtpModule],
   controllers: [AuthController, GoogleOnboardingController, PhoneNumberController],
-  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService],
+  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService],
   exports: [AuthService, InviteService, MfaService, PasswordResetService],
 })
 export class AuthModule {}
