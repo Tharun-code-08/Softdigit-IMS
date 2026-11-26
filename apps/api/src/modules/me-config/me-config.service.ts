@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { RoleName } from '@prisma/client';
+import { RoleName, SubscriptionPlan } from '@prisma/client';
 import { createHash } from 'crypto';
 import { ConfigResolverService, requireTenantCompanyId } from '../../common/config/config-resolver.service';
 import {
@@ -50,7 +50,8 @@ export type MeConfigResponse = {
   version: number;
   modules: Record<
     ModuleKey,
-    { usable: boolean; blockedBy: ModuleBlock | null; label: string; app: ModuleApp; alsoInApps: AppId[]; config: ModuleSettings & { customFields?: MeCustomField[] } }
+    // requiredPlan: the lowest plan that includes a module blocked by the plan (absent otherwise).
+    { usable: boolean; blockedBy: ModuleBlock | null; requiredPlan?: 'PRO' | 'PLUS'; label: string; app: ModuleApp; alsoInApps: AppId[]; config: ModuleSettings & { customFields?: MeCustomField[] } }
   >;
   /**
    * The launcher's apps, in order. An app is usable when this user can open at least one
@@ -120,6 +121,9 @@ export class MeConfigService {
       modules[key] = {
         usable,
         blockedBy,
+        ...(blockedBy === 'plan' && mod.planGate
+          ? { requiredPlan: planAllowsFeature(SubscriptionPlan.PRO, mod.planGate) ? ('PRO' as const) : ('PLUS' as const) }
+          : {}),
         label: resolved.config.label ?? mod.label,
         app: mod.app,
         alsoInApps: [...mod.alsoInApps],

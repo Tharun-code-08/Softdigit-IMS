@@ -4,12 +4,15 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 import { CompletePosSaleDto } from './dto/complete-pos-sale.dto';
 import { PosService } from './pos.service';
 
 @ApiTags('pos')
 @ApiBearerAuth()
 @RequiresModule('invoices')
+// The point of sale starts at Pro; reads stay open so a company that downgrades still sees its sales.
+@RequiresPlanFeature('pos')
 @Controller('pos')
 export class PosController {
   constructor(private readonly pos: PosService) {}

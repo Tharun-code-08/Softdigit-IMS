@@ -21,9 +21,9 @@ export const PLAN_CATALOG = {
       { label: '100 SKUs', included: true },
       { label: 'Stock, purchasing, sales and invoicing', included: true },
       { label: 'Reports and accounting', included: true },
+      { label: 'POS and e-way bills', included: false },
       { label: 'Contracts and supplier portal', included: false },
-      { label: 'Integrations', included: false },
-      { label: 'Backups', included: false },
+      { label: 'Integrations and backups', included: false },
     ],
     cta: 'Try now for Free',
   },
@@ -39,10 +39,11 @@ export const PLAN_CATALOG = {
       { label: '2 warehouses', included: true },
       { label: '2,000 SKUs', included: true },
       { label: 'Everything in Trial', included: true },
+      { label: 'POS and e-way bills', included: true },
       { label: 'Contracts and supplier portal', included: true },
-      { label: '1 integration', included: true },
-      { label: 'Backups', included: true },
-      { label: 'API access and audit logs', included: false },
+      { label: 'Price lists, customer groups, serial numbers', included: true },
+      { label: '1 integration and backups', included: true },
+      { label: 'Dispatch, API access and audit logs', included: false },
     ],
     cta: 'Get Pro',
   },
@@ -59,6 +60,7 @@ export const PLAN_CATALOG = {
       { label: '5,000 SKUs', included: true },
       { label: 'Everything in Pro', included: true },
       { label: '3 integrations', included: true },
+      { label: 'Dispatch: pick lists and delivery notes', included: true },
       { label: 'API keys and webhooks', included: true },
       { label: 'Audit logs + RBAC', included: true },
       { label: 'Priority support', included: true },
@@ -74,8 +76,8 @@ export const UPGRADE_HIGHLIGHTS = [
     accent: 'emerald',
   },
   {
-    title: 'Pro: suppliers, integrations and backups',
-    body: 'Pro adds supplier contracts, the supplier portal, one integration and backups of your data.',
+    title: 'Pro: the counter, suppliers and backups',
+    body: 'Pro adds the point of sale, e-way bills, supplier contracts and the supplier portal, price lists, serial numbers, one integration and backups of your data.',
     accent: 'blue',
   },
   {
@@ -84,8 +86,8 @@ export const UPGRADE_HIGHLIGHTS = [
     accent: 'violet',
   },
   {
-    title: 'Plus: API access and audit',
-    body: 'API keys, outbound webhooks, audit logs and role-based access control are only on Plus.',
+    title: 'Plus: dispatch, API access and audit',
+    body: 'Dispatch with pick lists and delivery notes, API keys, outbound webhooks, audit logs and role-based access control are only on Plus.',
     accent: 'amber',
   },
 ] as const;
@@ -128,6 +130,7 @@ export type SubscriptionSnapshot = {
     payments?: boolean;
     supplierPortal?: boolean;
     accounting?: boolean;
+    pos?: boolean;
     integrations: boolean;
     api: boolean;
     vendorPortal: boolean;

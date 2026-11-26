@@ -12,6 +12,7 @@ const FEATURE_LABELS: Partial<Record<PlanFeature, string>> = {
   integrations: 'Integrations',
   audit_rbac: 'Audit logging',
   supplier_portal: 'The supplier portal',
+  pos: 'The point of sale',
 };
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);

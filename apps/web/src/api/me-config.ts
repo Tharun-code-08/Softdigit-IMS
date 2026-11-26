@@ -37,6 +37,8 @@ export type MeConfig = {
       usable: boolean;
       /** Why it is not usable; only `plan` warrants an upgrade prompt. Absent from older APIs. */
       blockedBy?: ModuleBlock | null;
+      /** The lowest plan that includes a module blocked by the plan. Absent otherwise, and from older APIs. */
+      requiredPlan?: 'PRO' | 'PLUS';
       label: string;
       /** The app its pages belong to, and other apps that show some of them. Absent from older APIs. */
       app?: ModuleApp;

@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
@@ -13,6 +14,8 @@ const uuid = new ParseUUIDPipe();
 @ApiTags('pos')
 @ApiBearerAuth()
 @RequiresModule('invoices')
+// The point of sale starts at Pro; reads stay open so a company that downgrades still sees its sales.
+@RequiresPlanFeature('pos')
 @Controller('pos/profiles')
 export class PosProfilesController {
   constructor(private readonly profiles: PosProfilesService) {}

@@ -33,6 +33,20 @@ class ConnectionsLikeController {
 class AuditLikeController {
   write() {}
 }
+// The point of sale: an invoicing controller that names its own feature.
+@RequiresModule('invoices')
+@RequiresPlanFeature('pos')
+class PosLikeController {
+  write() {}
+}
+@RequiresModule('dispatch')
+class DispatchController {
+  write() {}
+}
+@RequiresModule('eway-bills')
+class EwayController {
+  write() {}
+}
 
 function ctx(cls: new () => object, method: string, companyId: string | null = 'c1', type = 'http'): ExecutionContext {
   return {
@@ -104,6 +118,34 @@ describe('PlanFeatureGuard', () => {
       });
     }
     await expect(setup(SubscriptionPlan.PLUS).guard.canActivate(ctx(AuditLikeController, 'GET'))).resolves.toBe(true);
+  });
+
+  it('gates the point of sale, e-way bills and dispatch by plan', async () => {
+    // The named feature wins over the module: invoicing is on the trial, the point of sale is not.
+    const trial = setup(SubscriptionPlan.TRIAL);
+    const pos = await trial.guard.canActivate(ctx(PosLikeController, 'POST')).catch((e: unknown) => e);
+    expect((pos as ForbiddenException).getResponse()).toEqual({
+      code: 'PLAN_FEATURE_REQUIRED',
+      message: 'The point of sale requires a paid plan. Upgrade from Settings → Upgrade.',
+      details: { feature: 'pos', module: 'invoices' },
+    });
+    await expect(trial.guard.canActivate(ctx(PosLikeController, 'GET'))).resolves.toBe(true);
+    const eway = await trial.guard.canActivate(ctx(EwayController, 'POST')).catch((e: unknown) => e);
+    expect((eway as ForbiddenException).getResponse()).toMatchObject({
+      message: 'E-Way Bills requires a paid plan. Upgrade from Settings → Upgrade.',
+      details: { feature: 'eway_bills', module: 'eway-bills' },
+    });
+    for (const cls of [PosLikeController, EwayController]) {
+      await expect(setup(SubscriptionPlan.PRO).guard.canActivate(ctx(cls, 'POST'))).resolves.toBe(true);
+    }
+
+    // Dispatch is only on Plus.
+    const dispatch = await setup(SubscriptionPlan.PRO).guard.canActivate(ctx(DispatchController, 'POST')).catch((e: unknown) => e);
+    expect((dispatch as ForbiddenException).getResponse()).toMatchObject({
+      message: 'Dispatch requires the Plus plan. Upgrade from Settings → Upgrade.',
+      details: { feature: 'dispatch', module: 'dispatch' },
+    });
+    await expect(setup(SubscriptionPlan.PLUS).guard.canActivate(ctx(DispatchController, 'POST'))).resolves.toBe(true);
   });
 
   it('allows writes when the plan includes the feature', async () => {
