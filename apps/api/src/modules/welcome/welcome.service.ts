@@ -169,14 +169,14 @@ export class WelcomeService {
    * phone check is available, and for accounts that never linked Google. Repeating the call
    * after success creates nothing.
    */
-  async googleTrial(actor: RequestUser, dto: TrialGoogleDto, ctx: LoginContext) {
+  async googleTrial(actor: RequestUser, dto: TrialGoogleDto, ctx: LoginContext, opts: { skipCaptcha?: boolean } = {}) {
     const [done, google] = await this.system(async () => Promise.all([
       this.prisma.trialClaim.findUnique({ where: { userId: actor.id } }),
       this.googleAccount(actor.id),
     ]));
     if (done) return { stage: OnboardingStage.DONE, companyId: done.companyId };
     if (this.otp.available()) throw new BadRequestException('Verify your mobile number to start the free trial.');
-    await verifyTurnstile(this.config, dto.turnstileToken);
+    if (!opts.skipCaptcha) await verifyTurnstile(this.config, dto.turnstileToken);
     if (!google) throw new ForbiddenException('Sign in with Google to start the free trial, or choose Pro or Plus.');
     return this.claimTrial(actor, { googleSubject: google.providerSubject }, dto.marketingOptIn === true, ctx);
   }

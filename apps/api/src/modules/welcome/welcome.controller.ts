@@ -1,11 +1,12 @@
 import { Body, Controller, Get, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { OnboardingStage } from '@prisma/client';
 import type { Request } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AllowDuringOnboarding } from '../../common/decorators/onboarding-stage.decorator';
-import { CsrfGuard } from '../../common/guards/csrf.guard';
+import { isNativeBearerRequest, NativeOrCsrfGuard } from '../../common/guards/csrf.guard';
 import type { RequestUser } from '../../common/types/request-user';
 import { VerifyPaymentDto } from '../billing/dto/billing.dto';
 import { TrialGoogleDto, TrialStartDto, TrialVerifyDto, WelcomeCheckoutDto, WelcomeProfileDto } from './dto/welcome.dto';
@@ -21,12 +22,12 @@ const WELCOME_STAGES = [OnboardingStage.PROFILE, OnboardingStage.PLAN];
 @ApiBearerAuth()
 @Controller('welcome')
 export class WelcomeController {
-  constructor(private readonly welcome: WelcomeService) {}
+  constructor(private readonly welcome: WelcomeService, private readonly config: ConfigService) {}
 
   private ctx(req: Request) { return { ip: req.ip, userAgent: req.headers['user-agent'] ?? null }; }
 
   @AllowDuringOnboarding(...WELCOME_STAGES)
-  @Put('profile') @UseGuards(CsrfGuard)
+  @Put('profile') @UseGuards(NativeOrCsrfGuard)
   @ApiOperation({ summary: 'Save the optional "about you" answers (or skip) and go to the plan step' })
   saveProfile(@CurrentUser() user: RequestUser, @Body() dto: WelcomeProfileDto) { return this.welcome.saveProfile(user, dto); }
 
@@ -36,35 +37,40 @@ export class WelcomeController {
   snapshot(@CurrentUser() user: RequestUser) { return this.welcome.snapshot(user); }
 
   @AllowDuringOnboarding(...WELCOME_STAGES)
-  @Post('trial/start') @UseGuards(CsrfGuard)
+  @Post('trial/start') @UseGuards(NativeOrCsrfGuard)
   @Throttle({ auth: { ttl: 60_000, limit: 5 } })
   @ApiOperation({ summary: 'Free trial: captcha and eligibility, then a code to the mobile number' })
   startTrial(@CurrentUser() user: RequestUser, @Body() dto: TrialStartDto) { return this.welcome.startTrial(user, dto); }
 
   @AllowDuringOnboarding(...WELCOME_STAGES)
-  @Post('trial/verify') @UseGuards(CsrfGuard)
+  @Post('trial/verify') @UseGuards(NativeOrCsrfGuard)
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @ApiOperation({ summary: 'Free trial: verify the code, create the workspace and start the trial' })
   verifyTrial(@CurrentUser() user: RequestUser, @Body() dto: TrialVerifyDto, @Req() req: Request) { return this.welcome.verifyTrial(user, dto, this.ctx(req)); }
 
   @AllowDuringOnboarding(...WELCOME_STAGES)
-  @Post('trial/google') @UseGuards(CsrfGuard)
+  @Post('trial/google') @UseGuards(NativeOrCsrfGuard)
   @Throttle({ auth: { ttl: 60_000, limit: 5 } })
   @ApiOperation({ summary: 'Free trial without SMS: the linked Google account is the proof (one trial per Google account)' })
-  googleTrial(@CurrentUser() user: RequestUser, @Body() dto: TrialGoogleDto, @Req() req: Request) { return this.welcome.googleTrial(user, dto, this.ctx(req)); }
+  googleTrial(@CurrentUser() user: RequestUser, @Body() dto: TrialGoogleDto, @Req() req: Request) {
+    // The phone app cannot show the browser captcha. It sends no SMS here and is bounded by one
+    // trial per Google account, so a native bearer request skips it; browsers keep it.
+    const native = isNativeBearerRequest(req, this.config.get<string>('REFRESH_COOKIE_NAME', 'session_id'));
+    return this.welcome.googleTrial(user, dto, this.ctx(req), { skipCaptcha: native });
+  }
 
   @AllowDuringOnboarding(...WELCOME_STAGES)
-  @Post('checkout') @UseGuards(CsrfGuard)
+  @Post('checkout') @UseGuards(NativeOrCsrfGuard)
   @ApiOperation({ summary: 'Pro or Plus: suspended workspace, consent and a Razorpay order (resumed if open)' })
   checkout(@CurrentUser() user: RequestUser, @Body() dto: WelcomeCheckoutDto, @Req() req: Request) { return this.welcome.checkout(user, dto, this.ctx(req)); }
 
   @AllowDuringOnboarding(...WELCOME_STAGES)
-  @Post('payment/verify') @UseGuards(CsrfGuard)
+  @Post('payment/verify') @UseGuards(NativeOrCsrfGuard)
   @ApiOperation({ summary: 'Verify the Razorpay payment server-side; idempotent with the webhook' })
   verifyPayment(@CurrentUser() user: RequestUser, @Body() dto: VerifyPaymentDto) { return this.welcome.verifyPayment(user, dto.razorpay_order_id, dto.razorpay_payment_id, dto.razorpay_signature); }
 
   @AllowDuringOnboarding(...WELCOME_STAGES)
-  @Post('checkout/cancel') @UseGuards(CsrfGuard)
+  @Post('checkout/cancel') @UseGuards(NativeOrCsrfGuard)
   @ApiOperation({ summary: 'Drop an unpaid checkout to choose a different plan' })
   cancelCheckout(@CurrentUser() user: RequestUser) { return this.welcome.cancelCheckout(user); }
 }

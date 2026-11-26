@@ -1,7 +1,7 @@
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
-import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME, CsrfGuard } from './csrf.guard';
+import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME, CsrfGuard, isNativeBearerRequest, NativeOrCsrfGuard } from './csrf.guard';
 
 function fakeContext(request: Partial<Request>): ExecutionContext {
   const req = {
@@ -65,5 +65,36 @@ describe('CsrfGuard', () => {
       cookies: { [CSRF_COOKIE_NAME]: 'tok-123' },
     });
     expect(guard.canActivate(ctx)).toBe(true);
+  });
+});
+
+describe('NativeOrCsrfGuard', () => {
+  const guard = new NativeOrCsrfGuard(configWith('http://localhost:5173'));
+  const bearer = { authorization: 'Bearer abc.def.ghi' };
+
+  it('lets a native bearer request through without the CSRF pair', () => {
+    expect(guard.canActivate(fakeContext({ headers: bearer }))).toBe(true);
+  });
+
+  it('a browser request (Origin or Referer) still needs the CSRF pair', () => {
+    expect(() => guard.canActivate(fakeContext({ headers: { ...bearer, origin: 'http://localhost:5173' } }))).toThrow(/CSRF/);
+    expect(() => guard.canActivate(fakeContext({ headers: { ...bearer, referer: 'http://localhost:5173/x' } }))).toThrow(/CSRF/);
+    expect(() => guard.canActivate(fakeContext({ headers: { ...bearer, origin: 'https://evil.example' } }))).toThrow(/Origin/);
+  });
+
+  it('any session or CSRF cookie means a browser: the CSRF pair is required', () => {
+    expect(() => guard.canActivate(fakeContext({ headers: bearer, cookies: { session_id: 'x' } }))).toThrow(/CSRF/);
+    expect(() => guard.canActivate(fakeContext({ headers: bearer, signedCookies: { session_id: 'x' } }))).toThrow(/CSRF/);
+    expect(() => guard.canActivate(fakeContext({ headers: { ...bearer, [CSRF_HEADER_NAME]: 'no' }, cookies: { [CSRF_COOKIE_NAME]: 'tok' } }))).toThrow(/Invalid CSRF/);
+  });
+
+  it('no bearer token: the CSRF pair is required', () => {
+    expect(() => guard.canActivate(fakeContext({ headers: {} }))).toThrow(/CSRF/);
+    expect(() => guard.canActivate(fakeContext({ headers: { authorization: 'Basic xyz' } }))).toThrow(/CSRF/);
+  });
+
+  it('isNativeBearerRequest honours a custom refresh cookie name', () => {
+    expect(isNativeBearerRequest({ headers: bearer, cookies: { rt: '1' } } as never, 'rt')).toBe(false);
+    expect(isNativeBearerRequest({ headers: bearer, cookies: { other: '1' } } as never, 'rt')).toBe(true);
   });
 });
