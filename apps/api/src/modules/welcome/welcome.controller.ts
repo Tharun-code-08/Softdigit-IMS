@@ -8,7 +8,7 @@ import { AllowDuringOnboarding } from '../../common/decorators/onboarding-stage.
 import { CsrfGuard } from '../../common/guards/csrf.guard';
 import type { RequestUser } from '../../common/types/request-user';
 import { VerifyPaymentDto } from '../billing/dto/billing.dto';
-import { TrialStartDto, TrialVerifyDto, WelcomeCheckoutDto, WelcomeProfileDto } from './dto/welcome.dto';
+import { TrialGoogleDto, TrialStartDto, TrialVerifyDto, WelcomeCheckoutDto, WelcomeProfileDto } from './dto/welcome.dto';
 import { WelcomeService } from './welcome.service';
 
 const WELCOME_STAGES = [OnboardingStage.PROFILE, OnboardingStage.PLAN];
@@ -46,6 +46,12 @@ export class WelcomeController {
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @ApiOperation({ summary: 'Free trial: verify the code, create the workspace and start the trial' })
   verifyTrial(@CurrentUser() user: RequestUser, @Body() dto: TrialVerifyDto, @Req() req: Request) { return this.welcome.verifyTrial(user, dto, this.ctx(req)); }
+
+  @AllowDuringOnboarding(...WELCOME_STAGES)
+  @Post('trial/google') @UseGuards(CsrfGuard)
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @ApiOperation({ summary: 'Free trial without SMS: the linked Google account is the proof (one trial per Google account)' })
+  googleTrial(@CurrentUser() user: RequestUser, @Body() dto: TrialGoogleDto, @Req() req: Request) { return this.welcome.googleTrial(user, dto, this.ctx(req)); }
 
   @AllowDuringOnboarding(...WELCOME_STAGES)
   @Post('checkout') @UseGuards(CsrfGuard)

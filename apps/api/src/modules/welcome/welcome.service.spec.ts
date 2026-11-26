@@ -24,6 +24,7 @@ function setup(user = userRow(), otpAvailable = true) {
     company: { create: jest.fn().mockResolvedValue({ id: 'c1', companyName: "Asha's Workspace" }), update: jest.fn(), findUnique: jest.fn().mockResolvedValue(null) },
     shop: { create: jest.fn().mockResolvedValue({ id: 's1' }), updateMany: jest.fn() },
     userConsent: { create: jest.fn() },
+    oAuthAccount: { findUnique: jest.fn().mockResolvedValue(null) },
     $queryRaw: jest.fn(),
     $transaction: jest.fn(),
   };
@@ -134,6 +135,78 @@ describe('Welcome: free trial', () => {
     otp.verifyVerification.mockRejectedValue(new Error('That code is not correct.'));
     await expect(service.verifyTrial(actor, verify, ctx)).rejects.toThrow('not correct');
     expect(prisma.company.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('Welcome: free trial proven by the Google account (no SMS provider)', () => {
+  const linkGoogle = (prisma: ReturnType<typeof setup>['prisma'], subject = 'google-sub-1') => prisma.oAuthAccount.findUnique.mockResolvedValue({ providerSubject: subject });
+  const dto = { agreedToTerms: true as const, marketingOptIn: true };
+
+  it('the plan snapshot offers the trial by Google when no OTP provider is configured', async () => {
+    const { service, prisma } = setup(userRow(), false);
+    linkGoogle(prisma);
+    await expect(service.snapshot(actor)).resolves.toMatchObject({ trial: { available: true, method: 'google', testMode: false, eligible: true } });
+  });
+  it('a phone check, when configured, stays the method (the stronger proof)', async () => {
+    const { service, prisma } = setup(userRow(), true);
+    linkGoogle(prisma);
+    await expect(service.snapshot(actor)).resolves.toMatchObject({ trial: { available: true, method: 'phone' } });
+  });
+  it('creates the workspace, a claim keyed by the Google account, the consent, and finishes onboarding', async () => {
+    const { service, prisma, otp, lifecycle } = setup(userRow(), false);
+    linkGoogle(prisma);
+    await expect(service.googleTrial(actor, dto, ctx)).resolves.toEqual({ stage: 'DONE', companyId: 'c1' });
+    expect(prisma.trialClaim.create).toHaveBeenCalledWith({ data: { googleSubject: 'google-sub-1', userId: 'u1', companyId: 'c1' } });
+    expect(prisma.company.create.mock.calls[0][0].data).toMatchObject({ subscriptionPlan: 'TRIAL', subscriptionStatus: 'ACTIVE' });
+    expect(prisma.shop.updateMany).not.toHaveBeenCalled();
+    expect(prisma.userConsent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: 'u1', marketingOptIn: true }) });
+    expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { onboardingStage: 'DONE', onboardingRequired: false } });
+    expect(otp.verifyVerification).not.toHaveBeenCalled();
+    expect(lifecycle.onTrialStarted).toHaveBeenCalled();
+  });
+  it('is refused for an account with no linked Google account', async () => {
+    const { service, prisma } = setup(userRow(), false);
+    await expect(service.googleTrial(actor, dto, ctx)).rejects.toThrow('Sign in with Google');
+    expect(prisma.trialClaim.create).not.toHaveBeenCalled();
+  });
+  it('is refused while a phone check is configured', async () => {
+    const { service, prisma } = setup(userRow(), true);
+    linkGoogle(prisma);
+    await expect(service.googleTrial(actor, dto, ctx)).rejects.toThrow('mobile number');
+    expect(prisma.trialClaim.create).not.toHaveBeenCalled();
+  });
+  it('a Google account that already claimed a trial is refused by the database claim', async () => {
+    const { service, prisma } = setup(userRow(), false);
+    linkGoogle(prisma);
+    prisma.trialClaim.create.mockRejectedValue(new Prisma.PrismaClientKnownRequestError('dup', { code: 'P2002', clientVersion: 'test' }));
+    await expect(service.googleTrial(actor, dto, ctx)).rejects.toThrow('This Google account has already been used for a free trial');
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+  it('repeating the call after success creates nothing', async () => {
+    const { service, prisma } = setup(userRow(), false);
+    linkGoogle(prisma);
+    prisma.trialClaim.findUnique.mockResolvedValue({ userId: 'u1', companyId: 'c1' });
+    await expect(service.googleTrial(actor, dto, ctx)).resolves.toEqual({ stage: 'DONE', companyId: 'c1' });
+    expect(prisma.trialClaim.create).not.toHaveBeenCalled();
+  });
+  it('a double submit: the request that waited on the lock gets the same success, and nothing is created twice', async () => {
+    const { service, prisma, lifecycle } = setup(userRow(), false);
+    linkGoogle(prisma);
+    prisma.trialClaim.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ userId: 'u1', companyId: 'c1' });
+    await expect(service.googleTrial(actor, dto, ctx)).resolves.toEqual({ stage: 'DONE', companyId: 'c1' });
+    expect(prisma.trialClaim.create).not.toHaveBeenCalled();
+    expect(lifecycle.onTrialStarted).not.toHaveBeenCalled();
+  });
+  it('a retry after success still succeeds once an SMS provider is configured', async () => {
+    const { service, prisma } = setup(userRow(), true);
+    prisma.trialClaim.findUnique.mockResolvedValue({ userId: 'u1', companyId: 'c1' });
+    await expect(service.googleTrial(actor, dto, ctx)).resolves.toEqual({ stage: 'DONE', companyId: 'c1' });
+  });
+  it('only the workspace creator can start it', async () => {
+    const { service, prisma } = setup(userRow({ role: { name: 'STAFF' } }), false);
+    linkGoogle(prisma);
+    await expect(service.googleTrial(actor, dto, ctx)).rejects.toThrow('administrator');
+    expect(prisma.trialClaim.create).not.toHaveBeenCalled();
   });
 });
 

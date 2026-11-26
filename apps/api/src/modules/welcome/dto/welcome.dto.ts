@@ -19,6 +19,13 @@ export class TrialStartDto {
   @IsOptional() @IsString() @MaxLength(4096) turnstileToken?: string;
 }
 
+/** Trial proven by the signed-in user's linked Google account (no SMS provider configured). */
+export class TrialGoogleDto {
+  @Equals(true) agreedToTerms!: boolean;
+  @IsOptional() @IsBoolean() marketingOptIn?: boolean;
+  @IsOptional() @IsString() @MaxLength(4096) turnstileToken?: string;
+}
+
 export class TrialVerifyDto {
   @IsString() @Length(8, 20) mobile!: string;
   @Matches(/^\d{6}$/) code!: string;
