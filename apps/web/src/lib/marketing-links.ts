@@ -32,3 +32,14 @@ export function resolveAuthHref(href: string): string {
   }
   return href;
 }
+
+const MARKETING_ORIGIN = import.meta.env.VITE_MARKETING_URL?.trim() || 'https://softdigitconsulting.com';
+
+/**
+ * Where "home" is from the sign-in pages. A production app build redirects "/" to /login (AppRoutes),
+ * so a same-origin "/" link there leads straight back to the sign-in page: point at the marketing
+ * site instead. Development builds render the landing page at "/", so "/" works there.
+ */
+export function marketingHomeHref(isDev: boolean = import.meta.env.DEV): string {
+  return isDev ? '/' : MARKETING_ORIGIN;
+}

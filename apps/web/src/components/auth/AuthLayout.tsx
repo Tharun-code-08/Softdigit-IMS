@@ -3,6 +3,7 @@ import { FONT_SANS } from '@/lib/typography';
 import { Link } from 'react-router-dom';
 import { BrandLogoMark } from '@/components/BrandLogo';
 import { ArrowLeft, ShieldCheck } from '@/components/ui/icons';
+import { marketingHomeHref } from '@/lib/marketing-links';
 
 /** Shared presentation only: forms keep their existing authentication handlers. */
 export function AuthLayout({ children, headline = 'Your business.\nConnected.', description = 'Inventory, purchasing and sales. One clear workspace to keep your operations moving.', wide = false, full = false }: {
@@ -12,7 +13,7 @@ export function AuthLayout({ children, headline = 'Your business.\nConnected.', 
 }) {
   return <div className={`erp-auth ${wide ? 'erp-auth-wide' : ''} ${full ? 'erp-auth-full' : ''}`}>
     <section className="erp-auth-brand" aria-label="About SoftdigitIMS">
-      <Link to="/" className="erp-auth-logo" aria-label="SoftdigitIMS home"><BrandLogoMark size={34} /><span>SoftdigitIMS</span><small>BUSINESS WORKSPACE</small></Link>
+      <a href={marketingHomeHref()} className="erp-auth-logo" aria-label="SoftdigitIMS home"><BrandLogoMark size={34} /><span>SoftdigitIMS</span><small>BUSINESS WORKSPACE</small></a>
       <div className="erp-auth-story">
         <span className="auth-eyebrow">A CLEARER WAY TO WORK</span>
         <div className="auth-headline">{headline}</div><p>{description}</p>
@@ -35,7 +36,7 @@ export function AuthLayout({ children, headline = 'Your business.\nConnected.', 
     </section>
     <main className="erp-auth-main">
       <div className="auth-mobile-brand"><BrandLogoMark size={28} /><strong>SoftdigitIMS</strong></div>
-      <Link to="/" className="auth-back min-h-6"><ArrowLeft size={15} aria-hidden="true" />Back to home</Link>
+      <a href={marketingHomeHref()} className="auth-back min-h-6"><ArrowLeft size={15} aria-hidden="true" />Back to home</a>
       <div className="erp-auth-form">{children}</div>
       <footer className="auth-legal"><span className="inline-flex min-h-6 items-center">© {new Date().getFullYear()} SoftdigitIMS</span><Link to="/privacy" className="inline-flex min-h-6 items-center">Privacy</Link><Link to="/terms" className="inline-flex min-h-6 items-center">Terms</Link></footer>
     </main>
