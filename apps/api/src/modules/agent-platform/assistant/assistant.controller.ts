@@ -7,6 +7,13 @@ import { AuthenticatedOnly } from '@/common/decorators/authenticated-only.decora
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import type { RequestUser } from '@/common/types/request-user';
 import { AiOrchestratorService, IN_APP_HISTORY_LIMIT, type InAppReply } from '../ai/ai-orchestrator.service';
+import {
+  AssistantGuardService,
+  GUARD_COOLDOWN_REPLY,
+  GUARD_REFUSAL,
+  detectInjection,
+  normalizeUserText,
+} from './assistant-guard';
 
 export class AssistantTurnDto {
   @ApiProperty({ enum: ['user', 'assistant'] })
@@ -17,6 +24,12 @@ export class AssistantTurnDto {
   @IsString()
   @MaxLength(4_000)
   text!: string;
+
+  @ApiPropertyOptional({ description: 'Signature the API returned with this reply (assistant turns only)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  sig?: string;
 }
 
 export class AssistantChatDto {
@@ -35,16 +48,23 @@ export class AssistantChatDto {
   history?: AssistantTurnDto[];
 }
 
+export type AssistantChatReply = InAppReply & { sig?: string };
+
 /**
  * The AI assistant panel in the web app. It answers as the signed-in user: tools are
  * filtered by their permissions and scoped to their company, and it only reads data.
+ * Guardrails (assistant-guard.ts) screen the message and the history before the model
+ * sees them; replies come back signed so the panel cannot pass off its own text as one.
  */
 @ApiTags('agent-platform/assistant')
 @ApiBearerAuth()
 @Controller('assistant')
 @AuthenticatedOnly('Any signed-in user may ask; every tool re-checks the user\'s own permissions and company scope')
 export class AssistantController {
-  constructor(private readonly orchestrator: AiOrchestratorService) {}
+  constructor(
+    private readonly orchestrator: AiOrchestratorService,
+    private readonly guard: AssistantGuardService,
+  ) {}
 
   @Get('status')
   @ApiOperation({ summary: 'Whether the AI assistant is set up and answering' })
@@ -56,10 +76,22 @@ export class AssistantController {
   @HttpCode(200)
   @Throttle({ global: { ttl: 60_000, limit: 20 } })
   @ApiOperation({ summary: 'Ask the AI assistant a question about your business or the app' })
-  async chat(@CurrentUser() user: RequestUser, @Body() dto: AssistantChatDto): Promise<InAppReply> {
+  async chat(@CurrentUser() user: RequestUser, @Body() dto: AssistantChatDto): Promise<AssistantChatReply> {
     if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
-    const message = dto.message.trim();
+    const message = normalizeUserText(dto.message);
     if (!message) throw new ForbiddenException('Ask a question to get an answer.');
-    return this.orchestrator.respondInApp(user, dto.history ?? [], message);
+
+    if (this.guard.inCooldown(user.id)) return { status: 'blocked', reply: GUARD_COOLDOWN_REPLY };
+    const rule = detectInjection(message);
+    if (rule) {
+      const paused = this.guard.strike(user.id, user.companyId, rule);
+      return { status: 'blocked', reply: paused ? GUARD_COOLDOWN_REPLY : GUARD_REFUSAL };
+    }
+
+    const history = this.guard.trustedHistory(user.id, dto.history ?? []);
+    const result = await this.orchestrator.respondInApp(user, history, message);
+    if (result.status === 'blocked') this.guard.strike(user.id, user.companyId, 'model-declined');
+    // Only real answers are signed: they are the only replies worth sending back as history.
+    return result.status === 'ok' ? { ...result, sig: this.guard.sign(user.id, result.reply) } : result;
   }
 }

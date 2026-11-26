@@ -3,10 +3,15 @@
  * Data (not behavior) — unknown models simply meter at 0 cost until added.
  * Source: DeepSeek pricing (cache-miss input rate) as of late 2025 — verify
  * at https://api-docs.deepseek.com/quick_start/pricing when rates change.
+ * Claude: Anthropic list prices (uncached input) as of November 2026.
  */
 const COST_CENTS_PER_MTOK: Record<string, { input: number; output: number }> = {
   'deepseek-chat': { input: 28, output: 42 },
   'deepseek-reasoner': { input: 28, output: 42 },
+  'claude-opus-5-5': { input: 400, output: 2_000 },
+  'claude-sonnet-5-5': { input: 200, output: 1_000 },
+  'claude-haiku-5-5': { input: 10, output: 50 },
+  'claude-fable-5-2': { input: 800, output: 4_000 },
 };
 
 export function estimateCostCents(

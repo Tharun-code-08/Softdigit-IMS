@@ -12,7 +12,7 @@ import { SalesOrdersService } from '@/modules/sales-orders/sales-orders.service'
 import { ShopsService } from '@/modules/shops/shops.service';
 import { SuppliersService } from '@/modules/suppliers/suppliers.service';
 import { ToolRegistry } from '../tool-registry';
-import { accessibleShopIds } from '@/common/utils/shop-scope';
+import { accessibleShopIds, assertShopScope } from '@/common/utils/shop-scope';
 
 /** Pick only known keys, tolerating absent ones — keeps tool output compact. */
 function pick(source: unknown, keys: string[]): Record<string, unknown> {
@@ -42,6 +42,8 @@ const PRODUCT_KEYS = [
 function defaultShopId(user: RequestUser, requested?: unknown): string {
   const shopId = (typeof requested === 'string' && requested) || user.shopId || accessibleShopIds(user)[0];
   if (!shopId) throw new Error('No warehouse/shop is accessible for this account');
+  // The model picks the store from what the user typed: check it here too, not only in the service.
+  assertShopScope(user, shopId);
   return shopId;
 }
 

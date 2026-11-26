@@ -43,7 +43,7 @@ export class AiSettingsService {
         : {};
     const defaultModel = this.config.getOrThrow<string>('AI_MODEL');
     return {
-      provider: row?.provider ?? 'deepseek',
+      provider: row?.provider ?? this.config.get<string>('AI_PROVIDER') ?? 'deepseek',
       models: {
         intent: row?.intentModel ?? defaultModel,
         reasoning: row?.reasoningModel ?? defaultModel,

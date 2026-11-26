@@ -78,7 +78,7 @@ export function AiAssistant() {
     add({ role: 'user', text });
     try {
       const result = await ask.mutateAsync({ question: text, history });
-      add({ role: 'assistant', text: result.reply });
+      add({ role: 'assistant', text: result.reply, ...(result.sig ? { sig: result.sig } : {}) });
     } catch (err) {
       setFailed({ message: getApiErrorMessage(err, 'The assistant could not answer. Check your connection and try again.'), question: text });
     }

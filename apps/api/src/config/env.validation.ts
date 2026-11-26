@@ -104,8 +104,12 @@ export const envValidationSchema = Joi.object({
   // env-only (AI_PROVIDER selects the implementation behind the DI token).
   // Key optional (assistant degrades gracefully); the model id is config, never
   // hardcoded — override per tenant in ai_settings, or globally here.
-  AI_PROVIDER: Joi.string().valid('deepseek', 'fireworks', 'openai').default('deepseek'),
+  AI_PROVIDER: Joi.string().valid('deepseek', 'fireworks', 'openai', 'anthropic').default('deepseek'),
   AI_API_KEY: Joi.string().trim().empty('').optional(),
+  /** Claude key for AI_PROVIDER=anthropic (AI_API_KEY is used when this is unset). */
+  ANTHROPIC_API_KEY: Joi.string().trim().empty('').optional(),
+  /** Claude effort level (low | medium | high | xhigh | max); unset = the model's default. */
+  AI_EFFORT: Joi.string().trim().lowercase().valid('low', 'medium', 'high', 'xhigh', 'max').empty('').optional(),
   AI_BASE_URL: Joi.string().uri().optional(),
   AI_MODEL: Joi.string().trim().default('deepseek-chat'),
   AI_REQUEST_TIMEOUT_MS: Joi.number().integer().min(5_000).max(300_000).default(60_000),
