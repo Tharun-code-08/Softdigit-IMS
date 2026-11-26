@@ -47,7 +47,16 @@ export function AppLockGate({ children }: { children: ReactNode }) {
   if (showLock && !firstUnlockDone) return <LockScreen />;
   return (
     <>
-      {children}
+      {/* While locked, screen readers must not reach the screens underneath (Android ignores
+          accessibilityViewIsModal on the lock screen, so the screens are hidden here). */}
+      <View
+        style={styles.fill}
+        collapsable={false}
+        importantForAccessibility={showLock ? 'no-hide-descendants' : 'auto'}
+        accessibilityElementsHidden={showLock}
+      >
+        {children}
+      </View>
       {showLock ? (
         <View style={StyleSheet.absoluteFill}>
           <LockScreen />
@@ -56,3 +65,5 @@ export function AppLockGate({ children }: { children: ReactNode }) {
     </>
   );
 }
+
+const styles = StyleSheet.create({ fill: { flex: 1 } });
