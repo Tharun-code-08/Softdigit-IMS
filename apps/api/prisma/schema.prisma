@@ -1307,6 +1307,9 @@ model User {
   mfaEnrolledAt       DateTime?           @map("mfa_enrolled_at") @db.Timestamptz(6)
   mfaSecretEncrypted  String?             @map("mfa_secret_encrypted")
   passwordChangedAt   DateTime?           @map("password_changed_at") @db.Timestamptz(6)
+  /// The person's own verified mobile number (E.164), used to sign in to the phone app. One account per number.
+  phoneE164           String?             @unique @map("phone_e164") @db.VarChar(20)
+  phoneVerifiedAt     DateTime?           @map("phone_verified_at") @db.Timestamptz(6)
   refreshTokenHash    String?             @map("refresh_token_hash")
   failedLoginCount    Int                 @default(0) @map("failed_login_count")
   lockedUntil         DateTime?           @map("locked_until") @db.Timestamptz(6)
@@ -1490,9 +1493,14 @@ model SignupSurvey {
 
 enum PhoneVerificationPurpose {
   TRIAL
+  /// Signing in to the phone app with the account's verified number.
+  SIGN_IN
+  /// Adding a number to the signed-in account.
+  LINK
 }
 
-/// One phone OTP challenge, bound to a user, phone, purpose and expiry.
+/// One phone OTP challenge, bound to a user, phone, purpose and expiry. SIGN_IN and LINK
+/// challenges are found by a single-use ticket (only its hash is stored) and are consumed once.
 model PhoneVerification {
   id          String                   @id @default(uuid()) @db.Uuid
   userId      String                   @map("user_id") @db.Uuid
@@ -1505,10 +1513,18 @@ model PhoneVerification {
   sentAt      DateTime                 @default(now()) @map("sent_at") @db.Timestamptz(6)
   expiresAt   DateTime                 @map("expires_at") @db.Timestamptz(6)
   verifiedAt  DateTime?                @map("verified_at") @db.Timestamptz(6)
+  ticketHash  String?                  @unique @map("ticket_hash")
+  consumedAt  DateTime?                @map("consumed_at") @db.Timestamptz(6)
+  /// Who asked for the code, for the send limits: the app's device id and the network address.
+  deviceId    String?                  @map("device_id") @db.VarChar(128)
+  ip          String?                  @db.VarChar(64)
   user        User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, purpose, sentAt])
   @@index([phoneE164, sentAt])
+  @@index([deviceId, sentAt])
+  @@index([ip, sentAt])
+  @@index([sentAt])
   @@map("phone_verifications")
 }
 

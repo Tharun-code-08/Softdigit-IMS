@@ -86,6 +86,10 @@ export const envValidationSchema = Joi.object({
   // no provider the trial is unavailable. The dummy provider is refused in production.
   OTP_PROVIDER: Joi.string().trim().lowercase().valid('dummy').empty('').optional(),
   OTP_DUMMY_CODE: Joi.string().pattern(/^\d{6}$/).empty('').optional(),
+  // Most text-message codes sent in any 24 hours (all purposes); 0 pauses them.
+  OTP_DAILY_SMS_CAP: Joi.number().integer().min(0).empty('').optional(),
+  // Kill switch: true turns every text-message code off (sign-in, adding a number, the trial).
+  OTP_SMS_DISABLED: Joi.string().trim().lowercase().valid('true', 'false').empty('').optional(),
 
   // Phase 2 observability knobs.
   SLOW_QUERY_MS: Joi.number().integer().min(50).default(200),

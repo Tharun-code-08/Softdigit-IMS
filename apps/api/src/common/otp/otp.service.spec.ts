@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { DummyOtpProvider } from './dummy-otp.provider';
-import { OTP_MAX_ATTEMPTS, OtpService } from './otp.service';
+import { createHash } from 'crypto';
+import { CHALLENGE_LIMITS, OTP_MAX_ATTEMPTS, OtpService } from './otp.service';
 import { otpProviderProblem } from '../../config/env.validation';
 
 const PHONE = '+919876543210';
@@ -13,6 +14,7 @@ function setup(config: Record<string, unknown> = { OTP_PROVIDER: 'dummy', NODE_E
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       create: jest.fn(),
       update: jest.fn(),
+      findUnique: jest.fn().mockResolvedValue(null),
     },
   };
   return { service: new OtpService(prisma as never, new ConfigService(config)), prisma };
@@ -98,6 +100,118 @@ describe('OtpService', () => {
       prisma.phoneVerification.findFirst.mockResolvedValue(await challenge({ verifiedAt: new Date() }));
       await expect(service.verifyVerification('u1', PHONE, 'TRIAL', 'anything')).resolves.toBe('pv1');
       expect(prisma.phoneVerification.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('sign-in and add-a-number codes', () => {
+    const requester = { deviceId: 'device-1', ip: '10.0.0.1' };
+    const start = (service: OtpService, extra = {}) => service.startChallenge({ userId: 'u1', phoneE164: PHONE, purpose: 'SIGN_IN', requester, ...extra });
+
+    it('returns a ticket and stores only its hash, with who asked', async () => {
+      const { service, prisma } = setup();
+      const { ticket } = await start(service);
+      expect(ticket).toMatch(/^[A-Za-z0-9_-]{40,}$/);
+      const data = prisma.phoneVerification.create.mock.calls[0][0].data;
+      expect(data).toMatchObject({ userId: 'u1', phoneE164: PHONE, purpose: 'SIGN_IN', deviceId: 'device-1', ip: '10.0.0.1' });
+      expect(data.ticketHash).toBe(createHash('sha256').update(ticket).digest('hex'));
+      expect(JSON.stringify(data)).not.toContain(ticket);
+    });
+
+    it('never cancels another live sign-in code for the same number', async () => {
+      const { service, prisma } = setup();
+      await start(service);
+      expect(prisma.phoneVerification.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('a new add-a-number code replaces the account’s earlier one', async () => {
+      const { service, prisma } = setup();
+      await start(service, { purpose: 'LINK' });
+      expect(prisma.phoneVerification.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ userId: 'u1', purpose: 'LINK', consumedAt: null }) }));
+    });
+
+    it.each([
+      ['device, 10 minutes', 0],
+      ['device, day', 1],
+      ['network, 10 minutes', 2],
+      ['network, day', 3],
+    ])('limits whoever asks (%s)', async (_label, index) => {
+      const { service, prisma } = setup();
+      const limits = [CHALLENGE_LIMITS.device.perTenMinutes, CHALLENGE_LIMITS.device.perDay, CHALLENGE_LIMITS.ip.perTenMinutes, CHALLENGE_LIMITS.ip.perDay];
+      prisma.phoneVerification.count.mockImplementation(async () => 0);
+      for (let i = 0; i < 4; i++) prisma.phoneVerification.count.mockResolvedValueOnce(i === index ? limits[i] : 0);
+      await expect(start(service)).rejects.toThrow('from this phone');
+      expect(prisma.phoneVerification.create).not.toHaveBeenCalled();
+    });
+
+    it('caps codes per number, except for a phone the account already trusts', async () => {
+      const { service, prisma } = setup();
+      prisma.phoneVerification.count.mockImplementation(async (args: { where: { phoneE164?: string } }) => (args.where.phoneE164 ? CHALLENGE_LIMITS.numberPerHour : 0));
+      await expect(start(service)).rejects.toThrow('sent to this number');
+      await expect(start(service, { trusted: true })).resolves.toHaveProperty('ticket');
+    });
+
+    it('pauses every code once the daily cap is reached, and on the kill switch', async () => {
+      const capped = setup({ OTP_PROVIDER: 'dummy', NODE_ENV: 'test', OTP_DAILY_SMS_CAP: 0 });
+      await expect(start(capped.service)).rejects.toThrow('paused');
+      await expect(capped.service.sendVerification('u1', PHONE, 'TRIAL')).rejects.toThrow('paused');
+      const off = setup({ OTP_PROVIDER: 'dummy', NODE_ENV: 'test', OTP_SMS_DISABLED: 'true' });
+      expect(off.service.available()).toBe(false);
+      await expect(start(off.service)).rejects.toThrow('not available');
+    });
+
+    describe('verify', () => {
+      const live = async (overrides = {}) => {
+        const sent = await new DummyOtpProvider('test', '000000').send(PHONE, 'SIGN_IN');
+        return { id: 'pv2', userId: 'u1', phoneE164: PHONE, purpose: 'SIGN_IN', codeHash: sent.codeHash, providerRef: null, attempts: 0,
+          verifiedAt: null, consumedAt: null, expiresAt: new Date(Date.now() + 60_000), ...overrides };
+      };
+
+      it('accepts the right code once and consumes it', async () => {
+        const { service, prisma } = setup();
+        prisma.phoneVerification.findUnique.mockResolvedValue(await live());
+        await expect(service.verifyChallenge('ticket-1', 'SIGN_IN', '000000')).resolves.toEqual({ id: 'pv2', userId: 'u1', phoneE164: PHONE });
+        expect(prisma.phoneVerification.findUnique).toHaveBeenCalledWith({ where: { ticketHash: createHash('sha256').update('ticket-1').digest('hex') } });
+        expect(prisma.phoneVerification.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'pv2', consumedAt: null }), data: expect.objectContaining({ consumedAt: expect.any(Date) }) }));
+      });
+
+      it.each([
+        ['already used', { consumedAt: new Date() }],
+        ['expired', { expiresAt: new Date(Date.now() - 1) }],
+        ['for another purpose', { purpose: 'LINK' }],
+      ])('refuses a code that is %s', async (_label, overrides) => {
+        const { service, prisma } = setup();
+        prisma.phoneVerification.findUnique.mockResolvedValue(await live(overrides));
+        await expect(service.verifyChallenge('ticket-1', 'SIGN_IN', '000000')).rejects.toThrow('expired');
+      });
+
+      it('treats another account’s ticket as unknown, without counting a try', async () => {
+        const { service, prisma } = setup();
+        prisma.phoneVerification.findUnique.mockResolvedValue(await live());
+        await expect(service.verifyChallenge('ticket-1', 'SIGN_IN', '000000', 'someone-else')).rejects.toThrow('expired');
+        expect(prisma.phoneVerification.updateMany).not.toHaveBeenCalled();
+        await expect(service.verifyChallenge('ticket-1', 'SIGN_IN', '000000', 'u1')).resolves.toHaveProperty('userId', 'u1');
+      });
+
+      it('refuses an unknown ticket and a wrong code', async () => {
+        const { service, prisma } = setup();
+        await expect(service.verifyChallenge('nope', 'SIGN_IN', '000000')).rejects.toThrow('expired');
+        prisma.phoneVerification.findUnique.mockResolvedValue(await live());
+        await expect(service.verifyChallenge('ticket-1', 'SIGN_IN', '123456')).rejects.toThrow('not correct');
+      });
+
+      it('loses the race to a parallel use of the same code', async () => {
+        const { service, prisma } = setup();
+        prisma.phoneVerification.findUnique.mockResolvedValue(await live());
+        prisma.phoneVerification.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+        await expect(service.verifyChallenge('ticket-1', 'SIGN_IN', '000000')).rejects.toThrow('expired');
+      });
+
+      it(`stops after ${OTP_MAX_ATTEMPTS} attempts`, async () => {
+        const { service, prisma } = setup();
+        prisma.phoneVerification.findUnique.mockResolvedValue(await live({ attempts: OTP_MAX_ATTEMPTS }));
+        prisma.phoneVerification.updateMany.mockResolvedValue({ count: 0 });
+        await expect(service.verifyChallenge('ticket-1', 'SIGN_IN', '000000')).rejects.toThrow('Too many attempts');
+      });
     });
   });
 });

@@ -215,9 +215,24 @@ export class WelcomeService {
       }
     });
     if ('alreadyClaimed' in result) return { stage: OnboardingStage.DONE, companyId: result.companyId };
+    if (phone) await this.addTrialNumber(actor.id, phone);
     await this.lifecycle.onTrialStarted({ companyId: result.companyId, ownerEmail: result.email, companyName: result.companyName })
       .catch(() => this.logger.warn('Trial welcome could not be queued.'));
     return { stage: OnboardingStage.DONE, companyId: result.companyId };
+  }
+
+  /**
+   * The number just proved by SMS for the trial becomes the account's number, so the person can
+   * sign in to the phone app with it. Skipped when the account already has a number or another
+   * account uses this one (one account per number); never fails the trial.
+   */
+  private async addTrialNumber(userId: string, phone: string): Promise<void> {
+    try {
+      await this.system(async () => this.prisma.user.updateMany({ where: { id: userId, phoneE164: null }, data: { phoneE164: phone, phoneVerifiedAt: new Date() } }));
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return;
+      this.logger.warn('The trial number could not be added to the account.');
+    }
   }
 
   /**
