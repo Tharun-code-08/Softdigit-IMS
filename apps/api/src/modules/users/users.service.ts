@@ -639,6 +639,12 @@ export class UsersService {
         omit: USER_SECRET_FIELDS,
       }));
     });
+    if (dto.password) {
+      // Remembered phones (platform data, system access only): number sign-ins ask for the emailed code again.
+      await TenantContext.runWithSystemAccess(() =>
+        this.prisma.trustedAppDevice.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: passwordChangedAt ?? new Date() } }),
+      );
+    }
 
     if (updated.roleId !== existing.roleId || updated.isActive !== existing.isActive) {
       await this.invalidateWhatsAppAuthCache(id);

@@ -44,7 +44,7 @@ describe('AuthController login MFA flow', () => {
     };
     const passwordReset = { requestReset: jest.fn(), previewMagicLink: jest.fn(), completeMagicLink: jest.fn(), completeOtp: jest.fn() };
     const loginLockout = makeLoginLockout();
-    const controller = new AuthController(auth as never, invite as never, mfa as never, passwordReset as never, makeConfig(), loginLockout as never, {} as any, {} as never);
+    const controller = new AuthController(auth as never, invite as never, mfa as never, passwordReset as never, makeConfig(), loginLockout as never, {} as any, {} as never, {} as never);
     const req = { ip: '127.0.0.1', headers: { 'user-agent': 'jest' }, cookies: {}, signedCookies: {} } as never;
     const res = { cookie: jest.fn(), clearCookie: jest.fn() } as never;
     const result = await controller.login(req, { email: 'owner@example.com', password: 'pw' } as never, res);
@@ -64,7 +64,7 @@ describe('AuthController login MFA flow', () => {
     const mfa = { verifyTrustedDevice: jest.fn().mockResolvedValue(true), createLoginChallenge: jest.fn(), verifyLogin: jest.fn() };
     const passwordReset = { requestReset: jest.fn(), previewMagicLink: jest.fn(), completeMagicLink: jest.fn(), completeOtp: jest.fn() };
     const loginLockout = makeLoginLockout();
-    const controller = new AuthController(auth as never, invite as never, mfa as never, passwordReset as never, makeConfig(), loginLockout as never, {} as any, {} as never);
+    const controller = new AuthController(auth as never, invite as never, mfa as never, passwordReset as never, makeConfig(), loginLockout as never, {} as any, {} as never, {} as never);
     const req = { ip: '127.0.0.1', headers: { 'user-agent': 'jest' }, cookies: { remember_me: 'trusted-token', cookie_consent: JSON.stringify({ functional: true, decided: true }) }, signedCookies: {} } as never;
     const res = { cookie: jest.fn(), clearCookie: jest.fn() } as never;
     const result = await controller.login(req, { email: 'owner@example.com', password: 'pw' } as never, res);
@@ -83,7 +83,7 @@ describe('AuthController login MFA flow', () => {
     const mfa = { verifyTrustedDevice: jest.fn().mockResolvedValue(false), createLoginChallenge: jest.fn().mockResolvedValue({ mfaRequired: true, challengeToken: 'challenge-token' }), verifyLogin: jest.fn() };
     const passwordReset = { requestReset: jest.fn(), previewMagicLink: jest.fn(), completeMagicLink: jest.fn(), completeOtp: jest.fn() };
     const loginLockout = makeLoginLockout();
-    const controller = new AuthController(auth as never, invite as never, mfa as never, passwordReset as never, makeConfig(), loginLockout as never, {} as any, {} as never);
+    const controller = new AuthController(auth as never, invite as never, mfa as never, passwordReset as never, makeConfig(), loginLockout as never, {} as any, {} as never, {} as never);
     const req = { ip: '127.0.0.1', headers: { 'user-agent': 'jest' }, cookies: { remember_me: 'trusted-token' }, signedCookies: {} } as never;
     const res = { cookie: jest.fn(), clearCookie: jest.fn() } as never;
     await controller.login(req, { email: 'owner@example.com', password: 'pw' } as never, res);
@@ -105,7 +105,7 @@ describe('AuthController native-client MFA verify', () => {
       verifyLogin: jest.fn().mockResolvedValue({ accessToken: 'access-token', refreshCookieValue: 'refresh-token', user: { id: 'user-1' } }),
     };
     const passwordReset = { requestReset: jest.fn(), previewMagicLink: jest.fn(), completeMagicLink: jest.fn(), completeOtp: jest.fn() };
-    const controller = new AuthController(auth as never, invite as never, mfa as never, passwordReset as never, makeConfig(), makeLoginLockout() as never, {} as any, {} as never);
+    const controller = new AuthController(auth as never, invite as never, mfa as never, passwordReset as never, makeConfig(), makeLoginLockout() as never, {} as any, {} as never, {} as never);
     const req = { ip: '127.0.0.1', headers: { 'user-agent': 'tauri' }, cookies: {}, signedCookies: {} } as never;
 
     const result = await controller.mobileMfaLoginVerify(req, { challengeToken: 'challenge-token', code: '123456', rememberDevice: true } as never);

@@ -11,6 +11,7 @@ import { createHash, randomBytes, randomInt } from 'crypto';
 import { request } from 'undici';
 import { MailService } from '../../common/mail/mail.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import { TenantContext } from '../../common/tenant/tenant-context';
 import { AuthService, type LoginContext } from './auth.service';
 import { MfaService } from './mfa.service';
 import { CompletePasswordResetLinkDto } from './dto/complete-password-reset-link.dto';
@@ -169,6 +170,10 @@ export class PasswordResetService {
       await tx.authChallenge.updateMany({ where: { userId, consumedAt: null }, data: { consumedAt: passwordChangedAt } });
       await tx.trustedMfaDevice.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: passwordChangedAt } });
     });
+    // Remembered phones (platform data, system access only): number sign-ins ask for the emailed code again.
+    await TenantContext.runWithSystemAccess(() =>
+      this.prisma.trustedAppDevice.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: passwordChangedAt } }),
+    );
   }
 
   async requestReset(dto: RequestPasswordResetDto, ctx: LoginContext = {}) {

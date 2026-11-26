@@ -11,7 +11,7 @@ import { CreateUserDto } from '../users/dto/create-user.dto';
 
 function service(prisma: Record<string, unknown>) {
   const svc = Object.create(AuthService.prototype) as AuthService;
-  (svc as unknown as { prisma: unknown }).prisma = prisma;
+  (svc as unknown as { prisma: unknown }).prisma = { trustedAppDevice: { updateMany: jest.fn() }, ...prisma };
   return svc;
 }
 

@@ -18,11 +18,12 @@ import { OtpModule } from '@/common/otp/otp.module';
 import { PhoneNumberController } from './phone-number.controller';
 import { PhoneNumberService } from './phone-number.service';
 import { PhoneSignInService } from './phone-sign-in.service';
+import { DeviceTrustService } from './device-trust.service';
 
 @Module({
   imports: [PassportModule, BillingModule, SubscriptionLifecycleModule, CacheModule, OtpModule],
   controllers: [AuthController, GoogleOnboardingController, PhoneNumberController],
-  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService],
+  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, DeviceTrustService],
   exports: [AuthService, InviteService, MfaService, PasswordResetService],
 })
 export class AuthModule {}

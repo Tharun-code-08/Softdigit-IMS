@@ -40,6 +40,7 @@ import { CompletePasswordResetOtpDto } from './dto/complete-password-reset-otp.d
 import { MfaEnrollVerifyDto } from './dto/mfa-enroll-verify.dto';
 import { PhoneStartDto, PhoneVerifyDto } from './dto/phone-code.dto';
 import { PhoneSignInService } from './phone-sign-in.service';
+import { DeviceTrustService } from './device-trust.service';
 import { MfaLoginVerifyDto } from './dto/mfa-login-verify.dto';
 import { MfaSettingsVerifyDto } from './dto/mfa-settings-verify.dto';
 import { holdsPermission } from '../../common/auth/permission-catalog';
@@ -60,7 +61,26 @@ export class AuthController {
     private readonly loginLockout: LoginLockoutService,
     private readonly googleOnboarding: GoogleOnboardingService,
     private readonly phoneSignIn: PhoneSignInService,
+    private readonly deviceTrust: DeviceTrustService,
   ) {}
+
+  /** The phone's remembered-device token (mobile roadmap A5), if it sent one. */
+  private deviceToken(req: { headers: Record<string, unknown> }): string | null {
+    const raw = req.headers['x-device-token'];
+    return typeof raw === 'string' && raw.length <= 200 ? raw : null;
+  }
+
+  /**
+   * Tokens for a full sign-in. The phone app (X-Client: mobile-app with a device id) also gets
+   * a device token, so this phone is remembered for later number sign-ins.
+   */
+  private async signedIn(result: { accessToken: string; refreshCookieValue: string; user: unknown }, ctx: LoginContext, req: { headers: Record<string, unknown> }) {
+    const body = this.mobileAuthResponse(result, ctx);
+    const userId = (result.user as { id?: string } | null)?.id;
+    if (ctx.client !== 'mobile-app' || !ctx.deviceId || !userId) return body;
+    const deviceToken = await this.deviceTrust.remember(userId, ctx.deviceId, ctx.deviceName, this.deviceToken(req));
+    return { ...body, deviceToken };
+  }
 
   private cookieName() {
     return this.config.get<string>('REFRESH_COOKIE_NAME', 'session_id');
@@ -387,19 +407,30 @@ export class AuthController {
   @ApiOperation({ summary: 'Phone app: send a sign-in code to the account’s mobile number; returns a ticket (same answer for every number)' })
   async mobilePhoneStart(@Req() req: Request, @Body() dto: PhoneStartDto) {
     const ctx = this.phoneAppCtx(req);
-    return this.phoneSignIn.start(dto.phone, { deviceId: ctx.deviceId, ip: ctx.ip });
+    return this.phoneSignIn.start(dto.phone, { deviceId: ctx.deviceId, ip: ctx.ip }, this.deviceToken(req as never));
   }
 
   @Public()
   @SystemAccess('Signs a user in by a phone code before any tenant context exists')
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @Post('mobile/phone/verify')
-  @ApiOperation({ summary: 'Phone app: sign in with the code; returns tokens, or an authenticator challenge when two-step is on' })
+  @ApiOperation({ summary: 'Phone app: sign in with the code; returns tokens, an authenticator challenge (two-step on), or an emailed-code step (a phone the account does not remember)' })
   async mobilePhoneVerify(@Req() req: Request, @Body() dto: PhoneVerifyDto) {
     const ctx = this.phoneAppCtx(req);
-    const result = await this.phoneSignIn.verify(dto.ticket, dto.code, ctx);
-    if (result.mfaRequired) return result;
-    return this.mobileAuthResponse(result, ctx);
+    const result = await this.phoneSignIn.verify(dto.ticket, dto.code, ctx, this.deviceToken(req as never));
+    if ('emailCodeRequired' in result || result.mfaRequired) return result;
+    return this.signedIn(result, ctx, req as never);
+  }
+
+  @Public()
+  @SystemAccess('Signs a user in by the code emailed for a new phone before any tenant context exists')
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @Post('mobile/phone/email/verify')
+  @ApiOperation({ summary: 'Phone app: finish a number sign-in on a new phone with the code sent to the account email' })
+  async mobilePhoneEmailVerify(@Req() req: Request, @Body() dto: PhoneVerifyDto) {
+    const ctx = this.phoneAppCtx(req);
+    const result = await this.phoneSignIn.verifyEmailCode(dto.ticket, dto.code, ctx);
+    return this.signedIn(result, ctx, req as never);
   }
 
   @Public()
@@ -422,7 +453,7 @@ export class AuthController {
         return this.mfa.createLoginChallenge(user.id, user.email, ctx);
       }
       const result = await this.auth.issueSessionForUser(user.id, ctx);
-      return this.mobileAuthResponse(result, ctx);
+      return await this.signedIn(result, ctx, req as never);
     } catch (error) {
       await this.loginLockout.recordFailedAttempt(dto.email);
       throw error;
@@ -455,7 +486,7 @@ export class AuthController {
   async mobileMfaLoginVerify(@Req() req: Request, @Body() dto: MfaLoginVerifyDto) {
     const ctx = this.mobileCtx(req);
     const result = await this.mfa.verifyLogin({ ...dto, rememberDevice: false }, ctx);
-    return this.mobileAuthResponse(result, ctx);
+    return this.signedIn(result, ctx, req as never);
   }
 
   @AllowDuringOnboarding()

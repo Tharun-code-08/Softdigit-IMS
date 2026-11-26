@@ -545,6 +545,7 @@ export class AuthService {
         where: { userId: session.userId, revokedAt: null },
         data: { revokedAt: new Date() },
       });
+      await this.forgetPhones(session.userId);
       throw new UnauthorizedException('Invalid refresh token');
     }
 
@@ -684,7 +685,7 @@ export class AuthService {
   async revokeSession(actor: { id: string; companyId: string | null; isAdmin: boolean }, sessionId: string) {
     const session = await this.prisma.session.findUnique({
       where: { id: sessionId },
-      select: { userId: true, activeCompanyId: true },
+      select: { userId: true, activeCompanyId: true, client: true, deviceId: true },
     });
     if (!session) throw new NotFoundException('Session not found');
     if (session.userId !== actor.id) {
@@ -698,7 +699,17 @@ export class AuthService {
       where: { id: sessionId },
       data: { revokedAt: new Date() },
     });
+    // A phone signed out from elsewhere (e.g. lost) is forgotten too: its next number sign-in
+    // asks for the code sent to the account's email.
+    if (session.client === MOBILE_APP_CLIENT && session.deviceId) await this.forgetPhones(session.userId, session.deviceId);
     return { ok: true };
+  }
+
+  /** Forgets remembered phones (mobile roadmap A5): all of the person's, or one device. */
+  private async forgetPhones(userId: string, deviceId?: string) {
+    await TenantContext.runWithSystemAccess(() =>
+      this.prisma.trustedAppDevice.updateMany({ where: { userId, revokedAt: null, ...(deviceId ? { deviceId } : {}) }, data: { revokedAt: new Date() } }),
+    );
   }
 
   /**
@@ -719,6 +730,7 @@ export class AuthService {
       where: { userId, revokedAt: null, OR: [{ activeCompanyId: companyId }, ...(legacy ? [{ activeCompanyId: null }] : [])] },
       data: { revokedAt: new Date() },
     });
+    await this.forgetPhones(userId);
     return { revoked: result.count };
   }
 
@@ -940,6 +952,8 @@ export class AuthService {
         data: { revokedAt: passwordChangedAt },
       }),
     ]);
+    // Remembered phones too: a number sign-in on any of them asks for the emailed code again.
+    await this.forgetPhones(userId);
     return { ok: true, passwordChangedAt };
   }
 
