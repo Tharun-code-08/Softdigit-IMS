@@ -488,7 +488,7 @@ export function AppRoutes() {
             path="/pos"
             element={
               <Protected>
-                <TrialFeatureGate subscription={subscription} feature="invoices">
+                <TrialFeatureGate subscription={subscription} feature="pos">
                   <PosPage />
                 </TrialFeatureGate>
               </Protected>
@@ -498,7 +498,7 @@ export function AppRoutes() {
             path="/pos/profiles"
             element={
               <Protected>
-                <TrialFeatureGate subscription={subscription} feature="invoices">
+                <TrialFeatureGate subscription={subscription} feature="pos">
                   <PosProfilesPage />
                 </TrialFeatureGate>
               </Protected>
@@ -508,7 +508,7 @@ export function AppRoutes() {
             path="/pos/day-summary"
             element={
               <Protected>
-                <TrialFeatureGate subscription={subscription} feature="invoices">
+                <TrialFeatureGate subscription={subscription} feature="pos">
                   <PosDaySummaryPage />
                 </TrialFeatureGate>
               </Protected>

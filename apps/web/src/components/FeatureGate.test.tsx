@@ -77,6 +77,49 @@ describe('FeatureGate', () => {
     });
   });
 
+  describe('modules the plan does not include', () => {
+    /** Marks `key` as blocked by the plan in the stored config, needing `requiredPlan`. */
+    const planBlocked = (key: string, requiredPlan: 'PRO' | 'PLUS') => {
+      withConfig({ [key]: 'plan' });
+      const stored = useAuthStore.getState().meConfig!;
+      const modules = { ...stored.data.modules, [key]: { ...stored.data.modules[key], requiredPlan } };
+      useAuthStore.getState().setMeConfig({ ...stored, data: { ...stored.data, modules } });
+    };
+
+    it('shows an upgrade prompt naming Plus for a module only Plus has', async () => {
+      planBlocked('dispatch', 'PLUS');
+      renderGate(<FeatureGate subscription={pro} module="dispatch">{page}</FeatureGate>);
+      expect(await screen.findByText('Upgrade to access this feature')).toBeInTheDocument();
+      expect(screen.getByText(/part of the Plus plan/)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Go to Upgrade' })).toHaveAttribute('href', '/upgrade');
+      expect(screen.queryByText('Module page')).not.toBeInTheDocument();
+    });
+
+    it('names Pro for a module that starts at Pro', async () => {
+      planBlocked('eway-bills', 'PRO');
+      renderGate(<FeatureGate subscription={trial({ invoices: true })} module="eway-bills">{page}</FeatureGate>);
+      expect(await screen.findByText(/starts at the Pro plan/)).toBeInTheDocument();
+    });
+
+    it('checks a stored plan block with the API first, so the page opens straight after an upgrade', async () => {
+      planBlocked('dispatch', 'PLUS');
+      const stale = useAuthStore.getState().meConfig!;
+      const modules = { ...stale.data.modules, dispatch: { ...stale.data.modules.dispatch, usable: true, blockedBy: null, requiredPlan: undefined } };
+      fetchMeConfig.mockResolvedValue({ ...stale, etag: '"upgraded"', data: { ...stale.data, modules } });
+      renderGate(<FeatureGate module="dispatch">{page}</FeatureGate>);
+      expect(screen.getByText('Loading…')).toBeInTheDocument();
+      expect(await screen.findByText('Module page')).toBeInTheDocument();
+    });
+
+    it('gates the point of sale by its own flag: invoicing is on the trial, the till is not', () => {
+      renderGate(<FeatureGate subscription={trial({ invoices: true, pos: false })} feature="pos">{page}</FeatureGate>);
+      expect(screen.getByText('Upgrade to access this feature')).toBeInTheDocument();
+      const { unmount } = renderGate(<FeatureGate subscription={pro} feature="pos">{page}</FeatureGate>);
+      expect(screen.getByText('Module page')).toBeInTheDocument();
+      unmount();
+    });
+  });
+
   describe('modules disabled by the organisation config', () => {
     it('shows "not enabled" with no upgrade prompt', async () => {
       withConfig({ contracts: 'config' });
@@ -129,8 +172,8 @@ describe('FeatureGate', () => {
     });
   });
 
-  it('leaves everything else to existing checks: usable, permission, role, plan-by-config, no config loaded', () => {
-    for (const blockedBy of [null, 'permission', 'role', 'plan'] as const) {
+  it('leaves everything else to existing checks: usable, permission, role, no config loaded', () => {
+    for (const blockedBy of [null, 'permission', 'role'] as const) {
       withConfig({ contracts: blockedBy });
       const { unmount } = renderGate(<FeatureGate subscription={pro} module="contracts">{page}</FeatureGate>);
       expect(screen.getByText('Module page')).toBeInTheDocument();

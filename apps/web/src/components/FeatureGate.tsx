@@ -19,7 +19,8 @@ export type TrialFeature =
   | 'invoices'
   | 'payments'
   | 'supplierPortal'
-  | 'accounting';
+  | 'accounting'
+  | 'pos';
 
 /** Plan feature flag -> module registry key. */
 const FEATURE_MODULE: Record<TrialFeature, string> = {
@@ -33,6 +34,8 @@ const FEATURE_MODULE: Record<TrialFeature, string> = {
   payments: 'payments',
   supplierPortal: 'supplier-portal',
   accounting: 'accounting',
+  // The point of sale has no module of its own: its pages belong to invoicing.
+  pos: 'invoices',
 };
 
 type Props = {
@@ -58,21 +61,26 @@ export function planAllows(sub: SubscriptionSnapshot | null | undefined, feature
 }
 
 /**
- * Gates a module page. Plan gating is unchanged (subscription flags, upgrade prompt).
- * On top of that, a module the organisation's published config switched off shows a
- * "not enabled" message with no upgrade prompt, since paying would not help.
+ * Gates a module page. A plan that does not include the feature or module gets an upgrade
+ * prompt naming the plan that does. A module the organisation's published config switched
+ * off shows a "not enabled" message with no upgrade prompt, since paying would not help.
  * Missing permissions are left to the existing route and API checks.
  */
 export function FeatureGate({ subscription, feature, module, children }: Props) {
   const meConfig = useMeConfig();
   const key = module ?? (feature ? FEATURE_MODULE[feature] : null);
-  const disabled = Boolean(key && meConfig?.modules[key]?.blockedBy === 'config');
-  const confirmed = useConfirmedConfig(disabled);
-  if (!planAllows(subscription, feature)) return <UpgradeRequired trialEnded={Boolean(subscription?.isTrialExpired)} />;
+  const entry = key ? meConfig?.modules[key] : undefined;
+  const disabled = entry?.blockedBy === 'config';
+  const planBlocked = entry?.blockedBy === 'plan';
+  const confirmed = useConfirmedConfig(disabled || planBlocked);
+  if (!planAllows(subscription, feature)) {
+    return <UpgradeRequired trialEnded={Boolean(subscription?.isTrialExpired)} requiredPlan={planBlocked ? entry?.requiredPlan : undefined} />;
+  }
 
-  if (key && disabled) {
-    // The stored config may predate a publish that switched the module on: check once before refusing.
+  if (key && (disabled || planBlocked)) {
+    // The stored config may predate a publish that switched the module on, or an upgrade: check once before refusing.
     if (!confirmed) return <Loading />;
+    if (planBlocked) return <UpgradeRequired requiredPlan={entry?.requiredPlan} />;
     return <ModuleDisabled moduleKey={key} label={meConfig!.modules[key].label} />;
   }
   return <>{children}</>;
@@ -128,15 +136,18 @@ function GateCard({ title, children }: { title: string; children: React.ReactNod
   );
 }
 
-/** The subscribe prompt: for a trial that has ended, or for a feature the trial does not include. */
-export function UpgradeRequired({ trialEnded = false }: { trialEnded?: boolean }) {
+/** The subscribe prompt: for a trial that has ended, or for a feature the current plan does not include. */
+export function UpgradeRequired({ trialEnded = false, requiredPlan }: { trialEnded?: boolean; requiredPlan?: 'PRO' | 'PLUS' }) {
+  const body = trialEnded
+    ? 'Subscribe to keep using this feature, with all your existing data.'
+    : requiredPlan === 'PLUS'
+      ? 'This feature is part of the Plus plan. Upgrade to unlock it and keep all your existing data.'
+      : requiredPlan === 'PRO'
+        ? 'This feature starts at the Pro plan. Subscribe to unlock it and keep all your existing data.'
+        : 'This feature is not part of the trial. Subscribe to unlock it and keep all your existing data.';
   return (
     <GateCard title={trialEnded ? 'Your trial has ended' : 'Upgrade to access this feature'}>
-      <p className="mt-2 text-sm text-muted-foreground">
-        {trialEnded
-          ? 'Subscribe to keep using this feature, with all your existing data.'
-          : 'This feature is not part of the trial. Subscribe to unlock it and keep all your existing data.'}
-      </p>
+      <p className="mt-2 text-sm text-muted-foreground">{body}</p>
       <Link
         to="/upgrade"
         className="mt-4 inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-sm hover:bg-primary/90"

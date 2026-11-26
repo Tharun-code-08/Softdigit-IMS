@@ -1,9 +1,10 @@
 # Trial / Pro / Plus: detailed split
 
-Status: the **config part is implemented** (section 10, step 1): the limits in sections 1 and 2 and
-the gates that already had a key. Rows marked "New gate key" or "new code" are still proposals,
-so until they ship those features follow the nearest existing gate (for example reports can be
-exported on the trial, and backups on Pro can be scheduled).
+Status: steps 1 and 2 of section 10 are implemented: the limits in sections 1 and 2, the gates
+that already had a key, and new gates for the point of sale, e-way bills, price lists, customer
+groups, serial numbers and dispatch. Rows still marked "New gate key" or "new code" are
+proposals, so until they ship those features follow the nearest existing gate (for example
+reports can be exported on the trial, and backups on Pro can be scheduled).
 
 Numbers marked **(set)** were given by the product owner; the rest are suggestions to confirm.
 
@@ -47,12 +48,12 @@ All config (`IMPORT_LIMITS`). A trial must be able to onboard, so every import t
 | Warehouse view, stocktake | Yes | Yes | Yes | None needed |
 | Print labels (barcodes) | Yes | Yes | Yes | None needed |
 | Notifications | Yes | Yes | Yes | None needed |
-| Price lists and pricing rules | No | Yes | Yes | New gate key |
-| Customer groups, territories, sales persons | No | Yes | Yes | New gate key |
-| Serial numbers | No | Yes | Yes | New gate key |
-| Dispatch (reserve, pick, deliver) | No | No | Yes | New gate key |
-| Approvals and workflows | No | No | Yes | New gate key |
-| POS | No | Yes | Yes | New gate key |
+| Price lists and pricing rules | No | Yes | Yes | `pricing` |
+| Customer groups, territories, sales persons | No | Yes | Yes | `customer_groups` |
+| Serial numbers | No | Yes | Yes | `serials` |
+| Dispatch (reserve, pick, deliver) | No | No | Yes | `dispatch` |
+| Approvals and workflows | No | No | Yes | Not gated yet: see section 10 |
+| POS | No | Yes | Yes | `pos` |
 
 ## 4. Purchasing
 
@@ -71,14 +72,14 @@ All config (`IMPORT_LIMITS`). A trial must be able to onboard, so every import t
 | Sales orders | Yes | Yes | Yes | `sales_orders` |
 | Invoices and credit notes | 25 documents | Yes | Yes | `invoices`; the cap is new code |
 | Customer payments | 25 documents | Yes | Yes | `payments`; the cap is new code |
-| E-way bills | No | Yes | Yes | New gate key |
+| E-way bills | No | Yes | Yes | `eway_bills` |
 
 ## 6. Reports
 
 | Item | Trial | Pro | Plus | Gate today |
 |---|---|---|---|---|
 | Standard stock, sales and finance reports | View only | Yes | Yes | `reports` |
-| Export (CSV / PDF) | No | Yes | Yes | New gate key |
+| Export (CSV / PDF) | No | Yes | Yes | Not gated yet: see section 10 |
 | Enterprise reports | No | No | Yes | New gate key |
 
 ## 7. Accounting
@@ -135,7 +136,10 @@ The module has one on/off gate (`accounting`). Every sub-feature row below is ne
 ## 10. Work needed
 
 1. **Config only (done):** limits, import limits and the 15 existing gate keys in `apps/api/src/common/plans/plan-config.ts`, mirrored in `apps/web/src/lib/plans.ts` and the pricing cards. The seeded development company is on Plus so the demo data (3 shops, 4 users) fits.
-2. **New gate keys (small):** pricing, customer groups, serials, dispatch, approvals, POS, e-way bills, report export, enterprise reports, form studio / extensions.
+2. **New gate keys (done):** the point of sale, e-way bills, price lists, customer groups and serial numbers start at Pro; dispatch is Plus only. A plan gate refuses writes and keeps reads open, so a company that downgrades still sees what it made. The web app shows an upgrade prompt naming the plan that includes the module.
+   - **Approvals are not gated.** Stocktakes, material requests, journal entries and payment entries raise approval requests; refusing approve or reject on Trial and Pro would leave those documents stuck. Gating approvals needs a rule for what a plan without them does instead (skip the approval step), which is a behaviour change to decide first.
+   - **Report export is not gated.** Only one export runs on the server; the rest are built in the browser by three helpers used across about 18 pages, and list exports (products, suppliers) share them. It needs its own slice and a decision on whether list exports count.
+   - Still open: enterprise reports, form studio / extensions.
 3. **New code (larger):** accounting sub-feature gates, trial document caps, bank-account and custom-field caps, manual vs scheduled backups.
 4. **Tests:** unit and e2e specs that now expect "every plan has everything" (plan-config, plan-feature guard, plan-limit race, module registry).
 

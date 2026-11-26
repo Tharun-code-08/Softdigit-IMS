@@ -57,6 +57,7 @@ export type SubscriptionSnapshot = {
     auditRbac: boolean;
     backups: boolean;
     accounting: boolean;
+    pos: boolean;
   };
 };
 
@@ -158,6 +159,7 @@ export class SubscriptionService {
         auditRbac: allows('audit_rbac'),
         backups: allows('backups'),
         accounting: allows('accounting'),
+        pos: allows('pos'),
       },
     };
   }

@@ -13,6 +13,11 @@ const EXPLICIT: Record<string, PlanFeatureRequirement> = {
   ConnectionsController: { feature: 'integrations', reads: false },
   ConnectorExecutionsController: { feature: 'integrations', reads: false },
   IntegrationSyncsController: { feature: 'integrations', reads: false },
+  // The point of sale lives in the invoicing module but starts at Pro.
+  PosController: { feature: 'pos', reads: false },
+  PosDaySummaryController: { feature: 'pos', reads: false },
+  PosProfilesController: { feature: 'pos', reads: false },
+  PosShiftsController: { feature: 'pos', reads: false },
   SecretVaultController: { feature: 'integrations', reads: false },
 };
 

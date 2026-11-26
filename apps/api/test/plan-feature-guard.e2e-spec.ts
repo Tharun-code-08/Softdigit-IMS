@@ -76,8 +76,24 @@ describe('PlanFeatureGuard (e2e)', () => {
       .send({ supplierCode: `PG-${Date.now()}`.slice(0, 30), supplierName: 'Still allowed' })
       .expect(201);
 
-    // The other company keeps its plan: the same empty contract gets as far as validation.
-    expect((await authed(app, b.token).post('/api/v1/contracts').send({})).status).toBe(400);
+    // The point of sale and e-way bills start at Pro: reads stay open, writes are refused.
+    const till = await apiA.post('/api/v1/pos/sales').send({});
+    expect(till.status).toBe(403);
+    expect(till.body.error).toMatchObject({
+      code: 'PLAN_FEATURE_REQUIRED',
+      message: 'The point of sale requires a paid plan. Upgrade from Settings → Upgrade.',
+      details: { feature: 'pos', module: 'invoices' },
+    });
+    const eway = await apiA.post('/api/v1/eway-bills').send({});
+    expect(eway.status).toBe(403);
+    expect(eway.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', details: { feature: 'eway_bills', module: 'eway-bills' } });
+    await apiA.get('/api/v1/eway-bills').expect(200);
+
+    // The other company keeps its plan: the same empty requests get as far as validation.
+    const apiB = authed(app, b.token);
+    expect((await apiB.post('/api/v1/contracts').send({})).status).toBe(400);
+    expect((await apiB.post('/api/v1/pos/sales').send({})).status).toBe(400);
+    expect((await apiB.post('/api/v1/eway-bills').send({})).status).toBe(400);
   });
 
   it('integrations need a paid plan; Pro has one connection and Plus three (#240)', async () => {

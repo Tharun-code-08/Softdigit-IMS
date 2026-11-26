@@ -59,7 +59,7 @@ describe('PLAN_CATALOG', () => {
   // The numbers enforced by PLAN_LIMITS in the API's plan-config.ts.
   it('states each plan’s user, warehouse and SKU limits', () => {
     expect(labels('trial', true)).toEqual(expect.arrayContaining(['1 user', '1 warehouse', '100 SKUs']));
-    expect(labels('pro', true)).toEqual(expect.arrayContaining(['Up to 3 users', '2 warehouses', '2,000 SKUs', '1 integration']));
+    expect(labels('pro', true)).toEqual(expect.arrayContaining(['Up to 3 users', '2 warehouses', '2,000 SKUs', '1 integration and backups']));
     expect(labels('plus', true)).toEqual(expect.arrayContaining(['Up to 5 users', '5 warehouses', '5,000 SKUs', '3 integrations']));
   });
 
@@ -68,10 +68,11 @@ describe('PLAN_CATALOG', () => {
     expect(everything.join(' | ')).not.toMatch(/unlimited|no limits?/i);
   });
 
-  it('shows what each plan leaves out: the trial has no supplier portal, integrations or backups; Pro no API access or audit logs', () => {
-    expect(labels('trial', false)).toEqual(['Contracts and supplier portal', 'Integrations', 'Backups']);
-    expect(labels('pro', false)).toEqual(['API access and audit logs']);
-    expect(labels('pro', true)).toEqual(expect.arrayContaining(['Contracts and supplier portal', 'Backups']));
+  it('shows what each plan leaves out: the trial has no POS, supplier portal, integrations or backups; Pro no dispatch, API access or audit logs', () => {
+    expect(labels('trial', false)).toEqual(['POS and e-way bills', 'Contracts and supplier portal', 'Integrations and backups']);
+    expect(labels('pro', false)).toEqual(['Dispatch, API access and audit logs']);
+    expect(labels('pro', true)).toEqual(expect.arrayContaining(['POS and e-way bills', 'Contracts and supplier portal', 'Price lists, customer groups, serial numbers', '1 integration and backups']));
+    expect(labels('plus', true)).toEqual(expect.arrayContaining(['Dispatch: pick lists and delivery notes', 'API keys and webhooks']));
     expect(labels('plus', false)).toEqual([]);
   });
 

@@ -4,6 +4,7 @@ import { IMPORT_LIMITS, PLAN_LIMITS, planAllowsFeature, planNeededFor, type Plan
 const ALL_FEATURES: PlanFeature[] = [
   'reports', 'purchase_orders', 'integrations', 'api', 'vendor_portal', 'audit_rbac', 'rfqs', 'contracts',
   'sales_orders', 'sales_quotations', 'invoices', 'payments', 'supplier_portal', 'backups', 'accounting',
+  'pricing', 'customer_groups', 'serials', 'dispatch', 'eway_bills', 'pos',
 ];
 const allowed = (plan: SubscriptionPlan) => ALL_FEATURES.filter((feature) => planAllowsFeature(plan, feature)).sort();
 
@@ -12,8 +13,12 @@ describe('planAllowsFeature', () => {
     expect(allowed(SubscriptionPlan.PLUS)).toEqual([...ALL_FEATURES].sort());
   });
 
-  it('blocks only API access and audit logs + RBAC on Pro', () => {
-    expect(ALL_FEATURES.filter((feature) => !planAllowsFeature(SubscriptionPlan.PRO, feature)).sort()).toEqual(['api', 'audit_rbac']);
+  it('blocks only API access, audit logs + RBAC and dispatch on Pro', () => {
+    expect(ALL_FEATURES.filter((feature) => !planAllowsFeature(SubscriptionPlan.PRO, feature)).sort()).toEqual(['api', 'audit_rbac', 'dispatch']);
+    // The counter, e-way bills, price lists, customer groups and serial numbers start at Pro.
+    for (const feature of ['pos', 'eway_bills', 'pricing', 'customer_groups', 'serials'] as const) {
+      expect(planAllowsFeature(SubscriptionPlan.PRO, feature)).toBe(true);
+    }
     // The vendor portal is the supplier portal: one feature, on Pro and Plus.
     expect(planAllowsFeature(SubscriptionPlan.PRO, 'supplier_portal')).toBe(true);
     expect(planAllowsFeature(SubscriptionPlan.PRO, 'vendor_portal')).toBe(true);
@@ -23,7 +28,7 @@ describe('planAllowsFeature', () => {
     expect(allowed(SubscriptionPlan.TRIAL)).toEqual(
       ['accounting', 'invoices', 'payments', 'purchase_orders', 'reports', 'rfqs', 'sales_orders', 'sales_quotations'],
     );
-    for (const feature of ['contracts', 'supplier_portal', 'vendor_portal', 'integrations', 'backups', 'api', 'audit_rbac'] as const) {
+    for (const feature of ['contracts', 'supplier_portal', 'vendor_portal', 'integrations', 'backups', 'api', 'audit_rbac', 'pos', 'eway_bills', 'pricing', 'customer_groups', 'serials', 'dispatch'] as const) {
       expect(planAllowsFeature(SubscriptionPlan.TRIAL, feature)).toBe(false);
     }
   });
@@ -72,5 +77,7 @@ describe('planNeededFor', () => {
     expect(planNeededFor('supplier_portal')).toBe('a paid plan');
     expect(planNeededFor('audit_rbac')).toBe('the Plus plan');
     expect(planNeededFor('api')).toBe('the Plus plan');
+    expect(planNeededFor('pos')).toBe('a paid plan');
+    expect(planNeededFor('dispatch')).toBe('the Plus plan');
   });
 });

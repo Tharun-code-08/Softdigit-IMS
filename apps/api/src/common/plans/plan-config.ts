@@ -130,15 +130,22 @@ export type PlanFeature =
   | 'payments'
   | 'supplier_portal'
   | 'backups'
-  | 'accounting';
+  | 'accounting'
+  | 'pricing'
+  | 'customer_groups'
+  | 'serials'
+  | 'dispatch'
+  | 'eway_bills'
+  | 'pos';
 
 /**
  * What each plan includes. supplier_portal and vendor_portal are one feature: the
  * portal suppliers quote through. api covers tenant API keys and outbound webhooks.
  *
  * Trial: the core buying, selling and bookkeeping flows, so a company can try the
- * product end to end. Pro adds contracts, the supplier portal, integrations and
- * backups. Plus adds API access, audit logs and RBAC.
+ * product end to end. Pro adds contracts, the supplier portal, integrations, backups,
+ * the point of sale, e-way bills, price lists, customer groups and serial numbers.
+ * Plus adds dispatch (delivery notes), API access, audit logs and RBAC.
  */
 const TRIAL_FEATURES: ReadonlySet<PlanFeature> = new Set([
   'reports',
@@ -151,7 +158,7 @@ const TRIAL_FEATURES: ReadonlySet<PlanFeature> = new Set([
   'accounting',
 ]);
 
-const PLUS_ONLY: ReadonlySet<PlanFeature> = new Set(['api', 'audit_rbac']);
+const PLUS_ONLY: ReadonlySet<PlanFeature> = new Set(['api', 'audit_rbac', 'dispatch']);
 
 export function planAllowsFeature(plan: SubscriptionPlan, feature: PlanFeature): boolean {
   if (plan === SubscriptionPlan.PLUS) return true;
