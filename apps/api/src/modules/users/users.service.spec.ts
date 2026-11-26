@@ -169,6 +169,7 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
       trustedMfaDevice: { updateMany: jest.fn() },
     };
     const prisma = {
+      trustedAppDevice: { updateMany: jest.fn() },
       user: { findFirst: jest.fn().mockResolvedValue(row), findUniqueOrThrow: jest.fn().mockResolvedValue({ isActive: row.isActive }), count: jest.fn().mockResolvedValue(1), update: jest.fn() },
       // The person's most recently used membership (pointerCompany in the fixture).
       companyMembership: { findFirst: jest.fn().mockResolvedValue({ companyId: row.shop.companyId }) },
@@ -236,6 +237,7 @@ describe('UsersService email and password of a shared account (multi-workspace)'
       trustedMfaDevice: { updateMany: jest.fn() },
     };
     const prisma = {
+      trustedAppDevice: { updateMany: jest.fn() },
       user: { findFirst: jest.fn().mockImplementation(({ where }) => (where.email ? null : row)), findUniqueOrThrow: jest.fn().mockResolvedValue({ isActive: opts.accountActive ?? true }), count: jest.fn().mockResolvedValue(1), update: jest.fn() },
       companyMembership: { findFirst: jest.fn().mockResolvedValue({ companyId: 'co-1' }), count: jest.fn().mockResolvedValue(opts.otherCompanies ?? 0) },
       systemSetting: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },

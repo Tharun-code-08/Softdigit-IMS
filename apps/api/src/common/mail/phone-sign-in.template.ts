@@ -1,0 +1,67 @@
+import { wrapBusinessEmailHtml } from './email-layout.template';
+import { escapeHtml } from './escape-html';
+
+/** The code emailed when a mobile number signs in on a phone the account does not remember. */
+export type NewPhoneCodeEmail = { userName: string; code: string; deviceName: string; expiresMinutes: number };
+
+export function newPhoneCodeSubject(): string {
+  return 'Your sign-in code - SoftdigitIMS';
+}
+
+export function newPhoneCodeText(c: NewPhoneCodeEmail): string {
+  return [
+    `Hello ${c.userName},`,
+    '',
+    `Your mobile number is being used to sign in to the SoftdigitIMS app on a new phone (${c.deviceName}).`,
+    '',
+    `Your code is: ${c.code}`,
+    '',
+    `It expires in ${c.expiresMinutes} minutes and works once. After this, that phone is remembered.`,
+    '',
+    'If this was not you, do not share the code. Change your password and sign the phone out in Settings › Sessions on the website.',
+  ].join('\n');
+}
+
+export function newPhoneCodeHtml(c: NewPhoneCodeEmail): string {
+  return wrapBusinessEmailHtml({
+    title: 'Sign-in code',
+    subtitle: 'A new phone is signing in with your number',
+    bodyHtml: `
+      <p style="margin:0 0 12px;">Hello ${escapeHtml(c.userName)},</p>
+      <p style="margin:0 0 16px;">Your mobile number is being used to sign in to the SoftdigitIMS app on a new phone (${escapeHtml(c.deviceName)}).</p>
+      <p style="margin:0 0 8px;">Your code is:</p>
+      <p style="margin:0 0 16px;font-size:28px;font-weight:700;letter-spacing:6px;">${escapeHtml(c.code)}</p>
+      <p style="margin:0 0 12px;">It expires in ${escapeHtml(c.expiresMinutes)} minutes and works once. After this, that phone is remembered.</p>
+      <p style="margin:0;color:#64748b;">If this was not you, do not share the code. Change your password and sign the phone out in Settings › Sessions on the website.</p>`,
+  });
+}
+
+/** Sent after a mobile number signs in on a phone the account did not remember. */
+export type NewPhoneSignInEmail = { userName: string; deviceName: string; when: string };
+
+export function newPhoneSignInSubject(): string {
+  return 'New sign-in to your SoftdigitIMS account';
+}
+
+export function newPhoneSignInText(c: NewPhoneSignInEmail): string {
+  return [
+    `Hello ${c.userName},`,
+    '',
+    `Your mobile number was used to sign in to the SoftdigitIMS app on ${c.deviceName} (${c.when}).`,
+    '',
+    'If this was you, there is nothing to do.',
+    'If not, change your password and sign that phone out in Settings › Sessions on the website.',
+  ].join('\n');
+}
+
+export function newPhoneSignInHtml(c: NewPhoneSignInEmail): string {
+  return wrapBusinessEmailHtml({
+    title: 'New sign-in',
+    subtitle: c.deviceName,
+    bodyHtml: `
+      <p style="margin:0 0 12px;">Hello ${escapeHtml(c.userName)},</p>
+      <p style="margin:0 0 12px;">Your mobile number was used to sign in to the SoftdigitIMS app on <strong>${escapeHtml(c.deviceName)}</strong> (${escapeHtml(c.when)}).</p>
+      <p style="margin:0 0 12px;">If this was you, there is nothing to do.</p>
+      <p style="margin:0;color:#64748b;">If not, change your password and sign that phone out in Settings › Sessions on the website.</p>`,
+  });
+}

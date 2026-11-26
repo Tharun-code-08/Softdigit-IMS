@@ -1,27 +1,59 @@
-import { Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { AuthChallengePurpose } from '@prisma/client';
+import { createHash, randomBytes, randomInt } from 'crypto';
+import { MailService } from '../../common/mail/mail.service';
+import {
+  newPhoneCodeHtml, newPhoneCodeSubject, newPhoneCodeText,
+  newPhoneSignInHtml, newPhoneSignInSubject, newPhoneSignInText,
+} from '../../common/mail/phone-sign-in.template';
 import { OtpService, type OtpRequester } from '../../common/otp/otp.service';
 import { maskPhone } from '../../common/otp/phone';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthService, type LoginContext } from './auth.service';
+import { DeviceTrustService } from './device-trust.service';
 import { MfaService } from './mfa.service';
 import { signInPhone } from './phone-number.service';
 
+export const EMAIL_CODE_TTL_MS = 10 * 60_000;
+export const EMAIL_CODE_MAX_ATTEMPTS = 5;
+const EXPIRED = 'This code has expired. Sign in with your number again.';
+
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+
+/** "as•••@example.com": enough to recognise the mailbox. */
+export function maskEmail(email: string): string {
+  const [local, domain] = email.split('@');
+  if (!domain) return '•••';
+  return `${local.slice(0, Math.min(2, local.length))}•••@${domain}`;
+}
+
+type SignInUser = { id: string; email: string; name: string; mfaEnabled: boolean };
+
 /**
- * Signing in to the phone app with the account's verified mobile number (mobile roadmap A4).
+ * Signing in to the phone app with the account's verified mobile number (mobile roadmap A4/A5).
+ *
  * Every number gets the same answer: a code goes only to a number an active account uses, and
  * any other number gets a placeholder that behaves the same way (limits, expiry, wrong-code
  * messages) without sending anything, so nobody can find out which numbers have accounts and
- * strangers cannot run up SMS costs. Two-step follows the Google rule: an account with an
- * authenticator is asked for its code; nobody is forced to set one up by a number sign-in.
+ * strangers cannot run up SMS costs.
+ *
+ * After the SMS code: an account with an authenticator is asked for it (as for Google; it also
+ * stands in for the new-phone email code). Otherwise a phone the account remembers signs in
+ * straight away, and any other phone first needs a code sent to the account's email. A number
+ * sign-in on a phone the account did not remember is reported to the account's email.
  */
 @Injectable()
 export class PhoneSignInService {
+  private readonly logger = new Logger(PhoneSignInService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly otp: OtpService,
     private readonly auth: AuthService,
     private readonly mfa: MfaService,
+    private readonly devices: DeviceTrustService,
+    private readonly mail: MailService,
   ) {}
 
   /** What the sign-in screen offers; number sign-in only while a text-message provider is on. */
@@ -29,26 +61,112 @@ export class PhoneSignInService {
     return { phone: this.otp.available(), testMode: this.otp.isTestMode() };
   }
 
-  async start(rawPhone: string, requester: OtpRequester) {
+  async start(rawPhone: string, requester: OtpRequester, deviceToken?: string | null) {
     const phone = signInPhone(rawPhone);
     if (!this.otp.available()) throw new ServiceUnavailableException('Signing in with a mobile number is not available yet. Sign in with Google or your email.');
     const user = await TenantContext.runWithSystemAccess(() =>
       this.prisma.user.findUnique({ where: { phoneE164: phone }, select: { id: true, isActive: true, deletedAt: true } }),
     );
     const userId = user?.isActive && !user.deletedAt ? user.id : null;
-    const sent = await this.otp.startChallenge({ userId, phoneE164: phone, purpose: 'SIGN_IN', requester });
+    // A phone the account remembers is never blocked by the per-number cap (someone else asking
+    // for codes to this number cannot lock its owner out).
+    const trusted = userId ? await this.devices.isTrusted(userId, requester.deviceId, deviceToken) : false;
+    const sent = await this.otp.startChallenge({ userId, phoneE164: phone, purpose: 'SIGN_IN', requester, trusted });
     return { ticket: sent.ticket, phoneMasked: maskPhone(phone), expiresAt: sent.expiresAt.toISOString(), testMode: this.otp.isTestMode() };
   }
 
-  async verify(ticket: string, code: string, ctx: LoginContext) {
+  async verify(ticket: string, code: string, ctx: LoginContext, deviceToken?: string | null) {
     const challenge = await this.otp.verifyChallenge(ticket, 'SIGN_IN', code);
     const user = await TenantContext.runWithSystemAccess(() => this.prisma.user.findUnique({ where: { id: challenge.userId } }));
     // The number may have been removed or the account closed since the code was sent.
     if (!user?.isActive || user.deletedAt || user.phoneE164 !== challenge.phoneE164) {
       throw new UnauthorizedException('This number can no longer be used to sign in. Sign in with Google or your email.');
     }
-    if (user.mfaEnabled) return this.mfa.createLoginChallenge(user.id, user.email, ctx);
-    const result = await this.auth.issueSessionForUser(user.id, { ...ctx, method: 'phone' });
+    const trusted = await this.devices.isTrusted(user.id, ctx.deviceId, deviceToken);
+    if (user.mfaEnabled) {
+      if (!trusted) await this.notifyNewPhone(user, ctx);
+      return this.mfa.createLoginChallenge(user.id, user.email, ctx);
+    }
+    if (trusted) return this.signIn(user.id, ctx);
+    return this.sendEmailCode(user, ctx);
+  }
+
+  /** The new-phone step: the code sent to the account's email, then the session. */
+  async verifyEmailCode(ticket: string, code: string, ctx: LoginContext) {
+    if (!ticket || !/^\d{6}$/.test(code ?? '')) throw new BadRequestException('That code is not correct.');
+    const challenge = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.authChallenge.findFirst({ where: { tokenHash: sha256(ticket), purpose: AuthChallengePurpose.PHONE_SIGN_IN_EMAIL } }),
+    );
+    if (!challenge || challenge.consumedAt || challenge.expiresAt.getTime() <= Date.now() || challenge.deviceId !== (ctx.deviceId ?? null)) {
+      throw new BadRequestException(EXPIRED);
+    }
+    // Count the try before checking, so parallel guesses cannot exceed the limit.
+    const reserved = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.authChallenge.updateMany({ where: { id: challenge.id, consumedAt: null, attemptCount: { lt: EMAIL_CODE_MAX_ATTEMPTS } }, data: { attemptCount: { increment: 1 } } }),
+    );
+    if (!reserved.count) throw new BadRequestException('Too many attempts. Sign in with your number again.');
+    if (challenge.codeHash !== sha256(`${ticket}:${code}`)) {
+      const left = EMAIL_CODE_MAX_ATTEMPTS - challenge.attemptCount - 1;
+      throw new BadRequestException(left > 0 ? 'That code is not correct.' : 'That code is not correct. Sign in with your number again.');
+    }
+    const now = new Date();
+    const consumed = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.authChallenge.updateMany({ where: { id: challenge.id, consumedAt: null, expiresAt: { gt: now } }, data: { consumedAt: now } }),
+    );
+    if (!consumed.count) throw new BadRequestException(EXPIRED);
+    const user = await TenantContext.runWithSystemAccess(() => this.prisma.user.findUnique({ where: { id: challenge.userId } }));
+    if (!user?.isActive || user.deletedAt || !user.phoneE164) {
+      throw new UnauthorizedException('This number can no longer be used to sign in. Sign in with Google or your email.');
+    }
+    await this.notifyNewPhone(user, ctx);
+    return this.signIn(user.id, ctx);
+  }
+
+  private async signIn(userId: string, ctx: LoginContext) {
+    const result = await this.auth.issueSessionForUser(userId, { ...ctx, method: 'phone' });
     return { ...result, mfaRequired: false as const };
+  }
+
+  private async sendEmailCode(user: SignInUser, ctx: LoginContext) {
+    const testCode = this.otp.testCode();
+    // Outside local test mode the code can only reach the person by email.
+    if (!testCode && !this.mail.isConfigured()) {
+      throw new ServiceUnavailableException('We could not email your sign-in code. Sign in with Google or your email and password.');
+    }
+    const ticket = randomBytes(32).toString('base64url');
+    const code = testCode ?? String(randomInt(0, 1_000_000)).padStart(6, '0');
+    const expiresAt = new Date(Date.now() + EMAIL_CODE_TTL_MS);
+    await TenantContext.runWithSystemAccess(async () => {
+      // Only the newest emailed code for this person works.
+      await this.prisma.authChallenge.updateMany({
+        where: { userId: user.id, purpose: AuthChallengePurpose.PHONE_SIGN_IN_EMAIL, consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+      await this.prisma.authChallenge.create({ data: {
+        userId: user.id, purpose: AuthChallengePurpose.PHONE_SIGN_IN_EMAIL, tokenHash: sha256(ticket), codeHash: sha256(`${ticket}:${code}`),
+        deviceId: ctx.deviceId ?? null, expiresAt, requestedIp: ctx.ip ?? null, requestedUserAgent: ctx.userAgent?.slice(0, 512) ?? null,
+      } });
+    });
+    if (this.mail.isConfigured()) {
+      const content = { userName: user.name, code, deviceName: ctx.deviceName || 'a phone', expiresMinutes: EMAIL_CODE_TTL_MS / 60_000 };
+      try {
+        await this.mail.sendPlatformMail({ to: user.email, subject: newPhoneCodeSubject(), text: newPhoneCodeText(content), html: newPhoneCodeHtml(content) });
+      } catch {
+        if (!testCode) throw new ServiceUnavailableException('We could not email your sign-in code. Sign in with Google or your email and password.');
+      }
+    }
+    return { emailCodeRequired: true as const, ticket, emailMasked: maskEmail(user.email), expiresAt: expiresAt.toISOString(), testMode: Boolean(testCode) };
+  }
+
+  /** Best effort: a failed notice never blocks the sign-in. */
+  private async notifyNewPhone(user: SignInUser, ctx: LoginContext) {
+    if (!this.mail.isConfigured()) return;
+    const content = {
+      userName: user.name,
+      deviceName: ctx.deviceName || 'a phone',
+      when: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }),
+    };
+    await this.mail.sendPlatformMail({ to: user.email, subject: newPhoneSignInSubject(), text: newPhoneSignInText(content), html: newPhoneSignInHtml(content) })
+      .catch(() => this.logger.warn('The new sign-in notice could not be sent.'));
   }
 }

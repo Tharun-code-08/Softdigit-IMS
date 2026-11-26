@@ -46,6 +46,7 @@ const EXPIRED = 'This code has expired. Request a new one.';
 export class OtpService {
   private readonly provider: OtpProvider | null;
   private readonly dailyCap: number;
+  private readonly dummyCode: string | undefined;
   private readonly logger = new Logger(OtpService.name);
 
   constructor(private readonly prisma: PrismaService, config: ConfigService) {
@@ -55,6 +56,7 @@ export class OtpService {
     const disabled = String(config.get('OTP_SMS_DISABLED') ?? '').trim().toLowerCase() === 'true';
     // Unknown or unset: no provider, so phone verification (and the trial) is unavailable.
     this.provider = !disabled && name === 'dummy' && nodeEnv !== 'production' ? new DummyOtpProvider(nodeEnv, config.get<string>('OTP_DUMMY_CODE')) : null;
+    this.dummyCode = config.get<string>('OTP_DUMMY_CODE');
     const cap = Number(config.get('OTP_DAILY_SMS_CAP'));
     this.dailyCap = Number.isInteger(cap) && cap >= 0 ? cap : DEFAULT_DAILY_SMS_CAP;
   }
@@ -173,6 +175,12 @@ export class OtpService {
   /** True only for the local test provider, so the page can say which code to use. */
   isTestMode(): boolean {
     return this.provider?.name === 'dummy';
+  }
+
+  /** The fixed local test code (OTP_DUMMY_CODE, default 000000); null outside test mode. */
+  testCode(): string | null {
+    if (!this.isTestMode()) return null;
+    return /^\d{6}$/.test(this.dummyCode ?? '') ? this.dummyCode! : '000000';
   }
 
   private requireProvider(): OtpProvider {
