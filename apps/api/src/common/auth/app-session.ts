@@ -78,7 +78,7 @@ export function cleanDeviceName(raw: string | undefined | null): string | null {
   } catch {
     // not encoded: keep as sent
   }
-  const cleaned = text.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+  const cleaned = text.replace(/\p{Cc}+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
   return cleaned || null;
 }
 
