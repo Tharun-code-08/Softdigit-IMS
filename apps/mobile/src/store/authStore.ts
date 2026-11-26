@@ -26,6 +26,8 @@ export type AuthUser = {
   companyId?: string | null;
   /** Every workspace the person is an active member of (from the server). */
   workspaces?: Workspace[];
+  /** Sign-up / set-up step (PROFILE, PLAN, SECURITY, DONE); anything but DONE limits the session. */
+  onboardingStage?: string | null;
 };
 
 type AuthState = {
@@ -35,6 +37,8 @@ type AuthState = {
   initialized: boolean;
   setSession: (accessToken: string, refreshToken: string, user: AuthUser) => void;
   setInitialized: (initialized: boolean) => void;
+  /** The server said the person is at this set-up stage (ONBOARDING_INCOMPLETE). */
+  setOnboardingStage: (stage: string) => void;
   clear: () => void;
 };
 
@@ -46,5 +50,6 @@ export const useAuthStore = create<AuthState>((set) => ({
   setSession: (accessToken, refreshToken, user) =>
     set({ accessToken, refreshToken, user, initialized: true }),
   setInitialized: (initialized) => set({ initialized }),
+  setOnboardingStage: (stage) => set((state) => (state.user ? { user: { ...state.user, onboardingStage: stage } } : {})),
   clear: () => set({ accessToken: null, refreshToken: null, user: null, initialized: true }),
 }));

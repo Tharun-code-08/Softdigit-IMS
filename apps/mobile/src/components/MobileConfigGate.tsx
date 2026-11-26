@@ -3,6 +3,7 @@ import { usePathname } from 'expo-router';
 import { routeModule, useMobileConfig } from '@/hooks/use-mobile-config';
 import { syncWarehouseQueue } from '@/lib/warehouse-queue';
 import { EmptyState, Screen } from '@/components/ui';
+import { moduleBlockedMessage, type ModuleBlock } from '@/lib/auth/access-state';
 
 export function MobileConfigGate({ children }: { children: ReactNode }) {
   const query = useMobileConfig();
@@ -18,7 +19,10 @@ export function MobileConfigGate({ children }: { children: ReactNode }) {
 
   if (!module) return <>{children}</>;
   if (response && [401, 403].includes(response.status ?? 0)) return <Blocked />;
-  if (query.data) return query.data.modules[module]?.usable ? <>{children}</> : <Blocked />;
+  if (query.data) {
+    const entry = query.data.modules[module];
+    return entry?.usable ? <>{children}</> : <Blocked module={entry} />;
+  }
   if (query.isPending && query.fetchStatus === 'fetching') {
     return (
       <Screen>
@@ -32,10 +36,14 @@ export function MobileConfigGate({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function Blocked() {
+function Blocked({ module }: { module?: ModuleBlock }) {
   return (
     <Screen>
-      <EmptyState icon="lock-closed-outline" message="This module is not available for your account." />
+      <EmptyState
+        icon={module?.blockedBy === 'plan' ? 'rocket-outline' : 'lock-closed-outline'}
+        title={module?.blockedBy === 'plan' ? 'Upgrade to use this' : undefined}
+        message={moduleBlockedMessage(module)}
+      />
     </Screen>
   );
 }

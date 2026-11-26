@@ -71,6 +71,7 @@ export default function RootLayout() {
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
             <Stack.Screen name="index" />
             <Stack.Screen name="(auth)/login" />
+            <Stack.Screen name="finish-setup" />
             <Stack.Screen name="(app)" />
           </Stack>
         </ErrorBoundary>

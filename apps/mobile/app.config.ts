@@ -85,6 +85,8 @@ const config: ExpoConfig = {
   },
   extra: {
     apiUrl,
+    // The website, for steps the app sends people to (finish sign-up, two-step set-up).
+    webUrl: process.env.EXPO_PUBLIC_WEB_URL ?? apiUrl,
     eas: {
       projectId: '4b48c460-018d-41ec-bd1b-29e0a752bbff',
     },

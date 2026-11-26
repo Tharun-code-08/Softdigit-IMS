@@ -9,6 +9,7 @@ import { getApiOrigin, testApiConnection } from '@/api/client';
 import { completeMfaLogin, loginWithCredentials, type MfaChallenge } from '@/lib/session';
 import { isChallengeExpired, parseMfaFactor } from '@/lib/mfa';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { useAccessStore } from '@/store/accessStore';
 import { radius, spacing, typography } from '@/theme';
 import * as SecureStore from 'expo-secure-store';
 import { Ionicons } from '@expo/vector-icons';
@@ -36,6 +37,7 @@ export default function LoginScreen() {
   const [useBackupCode, setUseBackupCode] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const emailRef = useRef<TextInput>(null);
+  const signedOutReason = useAccessStore((s) => s.signedOutReason);
   const passwordRef = useRef<TextInput>(null);
 
   // Load remember me data and check for biometric on mount
@@ -60,14 +62,15 @@ export default function LoginScreen() {
               setAttemptingBiometric(false);
               return;
             }
-            router.replace('/(app)/(tabs)');
+            router.replace('/');
             return;
           } catch (err) {
             // A rejected sign-in means the stored password is out of date:
             // forget it so it is not replayed on every visit. Network errors
             // keep it for the next attempt. Either way, show the manual form.
             const status = (err as { response?: { status?: number } }).response?.status;
-            if (status === 400 || status === 401 || status === 403) {
+            // 403 is an account state (no workspace, set-up pending), not a wrong password.
+            if (status === 400 || status === 401) {
               await disableBiometric();
             }
           }
@@ -158,7 +161,9 @@ export default function LoginScreen() {
       // Only a rejected login counts towards the local lockout; a network
       // error, timeout, 429 or server error is not a wrong password.
       const status = (err as { response?: { status?: number } }).response?.status;
-      if (status !== 400 && status !== 401 && status !== 403) {
+      // 403 is an account state (no workspace, two-step to set up on the web), not a wrong
+      // password: show the server's message without counting it towards the lockout.
+      if (status !== 400 && status !== 401) {
         Alert.alert('Login failed', getApiErrorMessage(err, 'Could not reach the server. Try again.'));
         return;
       }
@@ -199,7 +204,7 @@ export default function LoginScreen() {
     if (!fromBiometric && biometricAvailable && !(await isBiometricEnabled())) {
       setShowBiometricSetup(true);
     } else {
-      router.replace('/(app)/(tabs)');
+      router.replace('/');
     }
   }
 
@@ -241,7 +246,7 @@ export default function LoginScreen() {
 
   function onBiometricSetupComplete() {
     setShowBiometricSetup(false);
-    router.replace('/(app)/(tabs)');
+    router.replace('/');
   }
 
   function onForgotPassword() {
@@ -339,6 +344,7 @@ export default function LoginScreen() {
               <AppLogo height={64} />
               <Text style={loginStyles.welcome}>Welcome back</Text>
               <Muted style={loginStyles.tagline}>Sign in to manage stock, receipts and issues.</Muted>
+              {signedOutReason ? <Muted style={loginStyles.tagline}>{signedOutReason}</Muted> : null}
             </View>
             <View style={loginStyles.formCard}>
               <Input

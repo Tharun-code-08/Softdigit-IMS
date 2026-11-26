@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import { accessStateFromError, moduleBlockedMessage } from './access-state';
+import { buildClientHeaders } from './client-headers';
+import { needsSetup, setupCopy, startRoute } from './start-route';
+
+describe('start route', () => {
+  it('no session → sign in', () => {
+    expect(startRoute(null, { onboardingStage: 'DONE' })).toBe('/(auth)/login');
+    expect(startRoute('t', null)).toBe('/(auth)/login');
+  });
+  it('finished set-up (or an older server without a stage) → the app', () => {
+    expect(startRoute('t', { onboardingStage: 'DONE' })).toBe('/(app)/(tabs)');
+    expect(startRoute('t', {})).toBe('/(app)/(tabs)');
+  });
+  it('any pending stage → finish setting up', () => {
+    for (const stage of ['PROFILE', 'PLAN', 'SECURITY', 'COMPANY']) {
+      expect(startRoute('t', { onboardingStage: stage })).toBe('/finish-setup');
+      expect(needsSetup({ onboardingStage: stage })).toBe(true);
+    }
+  });
+  it('plain words per stage', () => {
+    expect(setupCopy('SECURITY').title).toMatch(/two-step/);
+    expect(setupCopy('PLAN').message).toMatch(/free trial/);
+    expect(setupCopy('SETUP').title).toMatch(/website/);
+  });
+});
+
+describe('access state from server errors', () => {
+  it('reads the code from the error envelope or the top level', () => {
+    expect(accessStateFromError(403, { error: { code: 'NO_WORKSPACE' } })?.kind).toBe('no-workspace');
+    expect(accessStateFromError(403, { code: 'NO_WORKSPACE' })?.kind).toBe('no-workspace');
+  });
+  it('carries the onboarding stage', () => {
+    expect(accessStateFromError(403, { error: { code: 'ONBOARDING_INCOMPLETE', details: { stage: 'PLAN' } } })).toEqual({ kind: 'onboarding', stage: 'PLAN' });
+    expect(accessStateFromError(403, { code: 'ONBOARDING_INCOMPLETE', details: { stage: 'SECURITY' } })).toEqual({ kind: 'onboarding', stage: 'SECURITY' });
+  });
+  it('read-only plan', () => {
+    expect(accessStateFromError(403, { error: { code: 'SUBSCRIPTION_READ_ONLY' } })?.kind).toBe('read-only');
+  });
+  it('ignores everything else', () => {
+    expect(accessStateFromError(401, { error: { code: 'NO_WORKSPACE' } })).toBeNull();
+    expect(accessStateFromError(403, { error: { code: 'MODULE_DISABLED' } })).toBeNull();
+    expect(accessStateFromError(403, 'Forbidden')).toBeNull();
+    expect(accessStateFromError(403, null)).toBeNull();
+  });
+});
+
+describe('blocked module messages', () => {
+  it('names the plan that includes it', () => {
+    expect(moduleBlockedMessage({ usable: false, blockedBy: 'plan', requiredPlan: 'PLUS', label: 'Dispatch' })).toBe('Dispatch is part of the Plus plan. Upgrade on the website to use it.');
+    expect(moduleBlockedMessage({ usable: false, blockedBy: 'plan', requiredPlan: 'PRO', label: 'Serial numbers' })).toContain('Pro plan');
+  });
+  it('config, role and unknown reasons', () => {
+    expect(moduleBlockedMessage({ usable: false, blockedBy: 'config', label: 'Pricing' })).toMatch(/switched off/);
+    expect(moduleBlockedMessage({ usable: false, blockedBy: 'permission', label: 'Reports' })).toMatch(/Your role does not include Reports/);
+    expect(moduleBlockedMessage(undefined)).toBe('This module is not available for your account.');
+  });
+});
+
+describe('client headers', () => {
+  it('always names the app and the device', () => {
+    expect(buildClientHeaders({ deviceId: 'abc-123-def' })).toEqual({ 'X-Client': 'mobile-app', 'X-Device-Id': 'abc-123-def' });
+  });
+  it('encodes the device name and lists capabilities', () => {
+    expect(buildClientHeaders({ deviceId: 'abc-123-def', deviceName: 'Tharun’s Pixel', capabilities: ['onboarding'] })).toEqual({
+      'X-Client': 'mobile-app',
+      'X-Device-Id': 'abc-123-def',
+      'X-Device-Name': 'Tharun%E2%80%99s%20Pixel',
+      'X-Client-Capabilities': 'onboarding',
+    });
+  });
+  it('drops an empty device name', () => {
+    expect(buildClientHeaders({ deviceId: 'abc-123-def', deviceName: '  ' })).not.toHaveProperty('X-Device-Name');
+  });
+});
