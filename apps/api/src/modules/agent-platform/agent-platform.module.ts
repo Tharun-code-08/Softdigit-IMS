@@ -18,6 +18,7 @@ import { AiOrchestratorService } from './ai/ai-orchestrator.service';
 import type { AiProvider } from './ai/provider/ai-provider.interface';
 import { AI_PROVIDER } from './ai/provider/ai-provider.token';
 import { DeepSeekProvider } from './ai/provider/deepseek.provider';
+import { AnthropicProvider } from './ai/provider/anthropic.provider';
 import { ReadToolsService } from './ai/tools/read/read-tools.service';
 import { CatalogWriteToolsService } from './ai/tools/write/catalog-write-tools.service';
 import { GoodsReceiptWriteToolsService } from './ai/tools/write/goods-receipt-write-tools.service';
@@ -38,6 +39,7 @@ import { UsageLimitService } from './ai/usage/usage-limit.service';
 import { WhatsAppWebhookController } from './channels/whatsapp/whatsapp-webhook.controller';
 import { AiSettingsController } from './settings/ai-settings.controller';
 import { AssistantController } from './assistant/assistant.controller';
+import { AssistantGuardService } from './assistant/assistant-guard';
 import { WhatsAppAdapter } from './channels/whatsapp/whatsapp.adapter';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ConversationProcessor } from './conversation/conversation.processor';
@@ -113,11 +115,13 @@ import { SummarizationService } from './ai/summarization.service';
     NotificationProcessor,
     PlatformHealthService,
     DeepSeekProvider,
+    AnthropicProvider,
     {
       provide: AI_PROVIDER,
-      inject: [ConfigService, DeepSeekProvider],
-      useFactory: (config: ConfigService, deepseek: DeepSeekProvider): AiProvider => {
+      inject: [ConfigService, DeepSeekProvider, AnthropicProvider],
+      useFactory: (config: ConfigService, deepseek: DeepSeekProvider, anthropic: AnthropicProvider): AiProvider => {
         const provider = config.get<string>('AI_PROVIDER') ?? 'deepseek';
+        if (provider === 'anthropic') return anthropic;
         // All OpenAI-compatible providers share the same client implementation.
         // Adding a new compatible provider = add to env.validation.ts whitelist
         // + add an entry here pointing to its client. No application code changes.
@@ -133,6 +137,7 @@ import { SummarizationService } from './ai/summarization.service';
     AiSettingsService,
     UsageLimitService,
     AiOrchestratorService,
+    AssistantGuardService,
     NotificationPrefsService,
     NotificationCommandService,
     SummarizationService,

@@ -13,7 +13,7 @@ class UpdateAiSettingsDto {
   @ApiPropertyOptional({ example: 'deepseek' })
   @IsOptional()
   @IsString()
-  @IsIn(['deepseek'])
+  @IsIn(['deepseek', 'anthropic'])
   provider?: string;
 
   @ApiPropertyOptional()

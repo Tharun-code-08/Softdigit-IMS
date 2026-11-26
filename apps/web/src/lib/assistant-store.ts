@@ -8,7 +8,10 @@ function load(): AssistantTurn[] {
     const raw = sessionStorage.getItem(STORAGE_KEY);
     const parsed = raw ? (JSON.parse(raw) as unknown) : [];
     return Array.isArray(parsed)
-      ? parsed.filter((t): t is AssistantTurn => !!t && (t.role === 'user' || t.role === 'assistant') && typeof t.text === 'string').slice(-50)
+      ? parsed
+          .filter((t): t is AssistantTurn => !!t && (t.role === 'user' || t.role === 'assistant') && typeof t.text === 'string')
+          .map((t) => ({ role: t.role, text: t.text, ...(typeof t.sig === 'string' ? { sig: t.sig } : {}) }))
+          .slice(-50)
       : [];
   } catch {
     return [];

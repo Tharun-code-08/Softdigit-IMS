@@ -33,7 +33,7 @@ describe('AiAssistant', () => {
   });
 
   it('asks a question and shows the answer, sending the earlier turns', async () => {
-    mocks.ask.mockResolvedValueOnce({ status: 'ok', reply: 'You have **3** low-stock items:\n- Sugar\n- Tea' });
+    mocks.ask.mockResolvedValueOnce({ status: 'ok', reply: 'You have **3** low-stock items:\n- Sugar\n- Tea', sig: 'signed-1' });
     mocks.ask.mockResolvedValueOnce({ status: 'ok', reply: 'Sugar has 4 left.' });
     renderAssistant();
     openPanel();
@@ -48,7 +48,7 @@ describe('AiAssistant', () => {
     expect(await panel().findByText('Sugar has 4 left.')).toBeInTheDocument();
     expect(mocks.ask).toHaveBeenLastCalledWith('And sugar?', [
       { role: 'user', text: 'What is low on stock?' },
-      { role: 'assistant', text: 'You have **3** low-stock items:\n- Sugar\n- Tea' },
+      { role: 'assistant', text: 'You have **3** low-stock items:\n- Sugar\n- Tea', sig: 'signed-1' },
     ]);
   });
 

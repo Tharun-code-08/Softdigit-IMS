@@ -73,7 +73,12 @@ export class DeepSeekProvider implements AiProvider {
       },
     }));
     const messages: WireMessage[] = [
-      { role: 'system', content: request.system },
+      {
+        role: 'system',
+        content: request.operatorNote ? `${request.system}
+
+${request.operatorNote}` : request.system,
+      },
       ...request.history.map((turn) => ({ role: turn.role, content: turn.text })),
       { role: 'user', content: request.userMessage },
     ];

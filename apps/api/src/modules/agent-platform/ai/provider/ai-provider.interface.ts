@@ -41,6 +41,12 @@ export type AiConversationRequest = {
   tools: AiToolDef[];
   executeTool: (call: AiToolCall) => Promise<AiToolResult>;
   maxToolRounds: number;
+  /**
+   * Operator rules restated after the user's message. Providers with an operator
+   * channel (a system message inside the conversation) send it there, so it outranks
+   * the user's text and tool results; others add it to the end of the system prompt.
+   */
+  operatorNote?: string;
 };
 
 export type AiConversationResult = {
