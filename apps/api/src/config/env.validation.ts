@@ -11,6 +11,9 @@ export const envValidationSchema = Joi.object({
 
   JWT_ACCESS_EXPIRES: Joi.string().default('15m'),
   JWT_REFRESH_EXPIRES: Joi.string().default('7d'),
+  // Phone-app sessions (common/auth/app-session.ts): sliding lifetime and its hard cap.
+  MOBILE_REFRESH_EXPIRES: Joi.string().pattern(/^\d+[mhd]$/).default('60d'),
+  MOBILE_SESSION_MAX_AGE: Joi.string().pattern(/^\d+[mhd]$/).default('180d'),
   REFRESH_COOKIE_NAME: Joi.string().default('session_id'),
   AUTH_COOKIE_SAME_SITE: Joi.string().valid('lax', 'strict', 'none').optional(),
 

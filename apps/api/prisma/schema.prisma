@@ -1539,14 +1539,20 @@ model Session {
   lastSeenAt      DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
   revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(6)
   expiresAt       DateTime? @map("expires_at") @db.Timestamptz(6)
-  /// 'password' or 'google': refresh applies the same security policy as the sign-in did.
+  /// 'password', 'google' or 'phone': refresh applies the same security policy as the sign-in did.
   authMethod      String    @default("password") @map("auth_method") @db.VarChar(20)
   /// The company this session works in (multi-workspace accounts). Null until the person has one.
   activeCompanyId String?   @map("active_company_id") @db.Uuid
+  /// 'mobile-app' for the new phone app (sliding lifetime, no idle sign-out, one per device);
+  /// null for the website, the desktop app and older phone apps (common/auth/app-session.ts).
+  client          String?   @db.VarChar(16)
+  /// The phone app's device id (X-Device-Id); refreshes must come from the same device.
+  deviceId        String?   @map("device_id") @db.VarChar(128)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, revokedAt])
+  @@index([userId, deviceId])
   @@index([expiresAt])
   @@map("sessions")
 }

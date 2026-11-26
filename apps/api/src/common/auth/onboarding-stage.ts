@@ -58,8 +58,19 @@ export function securityStageUpdate(
   return { onboardingStage: OnboardingStage.SECURITY, securityReturnStage: user.onboardingStage };
 }
 
-/** How a session was signed in. Stored on the session so refresh applies the same policy. */
-export type SignInMethod = 'password' | 'google';
+/**
+ * How a session was signed in. Stored on the session so refresh applies the same policy.
+ * `phone` (mobile number + SMS code, phone app only) follows the Google rule: the user chose
+ * that an authenticator is asked for only when the person turned two-step on.
+ */
+export type SignInMethod = 'password' | 'google' | 'phone';
+
+const SIGN_IN_METHODS: readonly SignInMethod[] = ['password', 'google', 'phone'];
+
+/** The method stored on a session row; anything unknown counts as a password sign-in. */
+export function storedSignInMethod(raw: string | null | undefined): SignInMethod {
+  return SIGN_IN_METHODS.includes(raw as SignInMethod) ? (raw as SignInMethod) : 'password';
+}
 
 /**
  * The security stage update for a sign-in or refresh. Password sessions keep the

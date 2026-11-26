@@ -6,6 +6,7 @@ import {
   securityStageUpdate,
   securityStageUpdateFor,
   stageAfterSecurity,
+  storedSignInMethod,
 } from './onboarding-stage';
 
 const DEFAULT = undefined;
@@ -76,5 +77,20 @@ describe('Google sessions and the authenticator rule', () => {
   it('leaves an enrolled user alone either way', () => {
     expect(securityStageUpdateFor(user(RoleName.OWNER, true), 'google', DEFAULT)).toBeNull();
     expect(securityStageUpdateFor(user(RoleName.OWNER, true), 'password', DEFAULT)).toBeNull();
+  });
+});
+
+describe('mobile-number sessions follow the Google rule', () => {
+  it('never force enrollment and return a parked user', () => {
+    expect(securityStageUpdateFor(user(RoleName.OWNER, false), 'phone', DEFAULT)).toBeNull();
+    expect(securityStageUpdateFor({ ...user(RoleName.ADMIN, false, OnboardingStage.SECURITY), securityReturnStage: OnboardingStage.DONE }, 'phone', DEFAULT))
+      .toEqual({ onboardingStage: OnboardingStage.DONE, securityReturnStage: null });
+  });
+  it('a stored method is read back; anything unknown is a password sign-in', () => {
+    expect(storedSignInMethod('phone')).toBe('phone');
+    expect(storedSignInMethod('google')).toBe('google');
+    expect(storedSignInMethod('password')).toBe('password');
+    expect(storedSignInMethod('sms')).toBe('password');
+    expect(storedSignInMethod(null)).toBe('password');
   });
 });

@@ -11,7 +11,17 @@ import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
 import { AuditAction, MembershipStatus, OnboardingStage, RoleName } from '@prisma/client';
 import { lastUsedCompanyId, markLastUsed, memberOf, roleInCompany } from '../../common/auth/company-members';
-import { mfaRecommendedFor, mfaRequiredFor, securityStageUpdateFor, type SignInMethod } from '../../common/auth/onboarding-stage';
+import { mfaRecommendedFor, mfaRequiredFor, securityStageUpdateFor, storedSignInMethod, type SignInMethod } from '../../common/auth/onboarding-stage';
+import {
+  appSessionExpiry,
+  appSessionLimits,
+  DEFAULT_MOBILE_REFRESH_EXPIRES,
+  DEFAULT_MOBILE_SESSION_MAX_AGE,
+  MOBILE_APP_CLIENT,
+  secondsUntil,
+  type ClientCapability,
+  type SessionClient,
+} from '../../common/auth/app-session';
 import {
   IDLE_TIMEOUT_KEY,
   MAX_SESSIONS_KEY,
@@ -69,6 +79,12 @@ export type LoginContext = {
   idleMs?: number;
   /** How the user signed in; Google sessions skip forced authenticator enrollment. */
   method?: SignInMethod;
+  /** 'mobile-app' when the new phone app signs in or refreshes (common/auth/app-session.ts). */
+  client?: SessionClient | null;
+  /** Shown in the device list. */
+  deviceName?: string | null;
+  /** What the native client can handle (e.g. the set-up screens). */
+  capabilities?: ClientCapability[];
 };
 
 @Injectable()
@@ -287,15 +303,31 @@ export class AuthService {
   private async issueSession(userId: string, ctx: LoginContext, activeCompanyId: string | null = null) {
     const refreshId = randomUUID();
     const refreshHash = await bcrypt.hash(refreshId, this.bcryptRounds());
+    const now = new Date();
+    // The new phone app (always with a device id): sliding lifetime, one session per device.
+    const app = ctx.client === MOBILE_APP_CLIENT && ctx.deviceId ? { deviceId: ctx.deviceId } : null;
+    const expiresAt = app ? appSessionExpiry(now, now, this.appSessionLimits()) : new Date(now.getTime() + this.refreshTtlMs());
+    if (app) {
+      // Signing in again on the same phone ends that phone's previous session.
+      await this.prisma.session.updateMany({
+        where: { userId, client: MOBILE_APP_CLIENT, deviceId: app.deviceId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+    }
     const session = await this.prisma.session.create({
       data: {
         userId,
         refreshHash,
         ip: ctx.ip ?? null,
         userAgent: ctx.userAgent?.slice(0, 512) ?? null,
-        expiresAt: new Date(Date.now() + this.refreshTtlMs()),
+        deviceName: ctx.deviceName ?? null,
+        createdAt: now,
+        lastSeenAt: now,
+        expiresAt,
         authMethod: ctx.method ?? 'password',
         activeCompanyId,
+        client: app ? MOBILE_APP_CLIENT : null,
+        deviceId: app?.deviceId ?? null,
       },
     });
     await this.enforceSessionLimit(userId, session.id, activeCompanyId);
@@ -303,10 +335,18 @@ export class AuthService {
       { sub: userId, sid: session.id, refreshId } satisfies RefreshPayload,
       {
         secret: this.config.getOrThrow<string>('REFRESH_SECRET'),
-        expiresIn: this.refreshTtl(),
+        expiresIn: app ? secondsUntil(expiresAt, now) : this.refreshTtl(),
       },
     );
     return { sessionId: session.id, refreshToken };
+  }
+
+  /** Phone-app session lifetime: MOBILE_REFRESH_EXPIRES (60d) sliding, MOBILE_SESSION_MAX_AGE (180d) cap. */
+  private appSessionLimits() {
+    return appSessionLimits({
+      refresh: this.config.get<string>('MOBILE_REFRESH_EXPIRES', DEFAULT_MOBILE_REFRESH_EXPIRES),
+      maxAge: this.config.get<string>('MOBILE_SESSION_MAX_AGE', DEFAULT_MOBILE_SESSION_MAX_AGE),
+    });
   }
 
   async validateCredentials(
@@ -513,13 +553,23 @@ export class AuthService {
       throw new UnauthorizedException('Invalid refresh token');
     }
 
+    // A phone-app session refreshes only from its own device; a copied token used elsewhere
+    // (or without the app headers) ends the session.
+    const isApp = session.client === MOBILE_APP_CLIENT;
+    if (isApp && (!ctx.deviceId || ctx.deviceId !== session.deviceId)) {
+      await this.prisma.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
     // The session's active company; a session without one (opened before the person had a
     // workspace) takes their last-used one.
     const activeCompanyId = session.activeCompanyId ?? (await this.lastUsedCompany(user.id));
-    await this.applySecurityPolicy({ ...user, role: await this.roleForPolicy(user, activeCompanyId) }, session.authMethod === 'google' ? 'google' : 'password', user);
+    await this.applySecurityPolicy({ ...user, role: await this.roleForPolicy(user, activeCompanyId) }, storedSignInMethod(session.authMethod), user);
     const policy = await this.sessionPolicy(activeCompanyId);
     const idleFor = inactiveMs(session.lastSeenAt, ctx.idleMs);
-    if (policy.idleTimeoutHours > 0 && idleFor > policy.idleTimeoutHours * 3600_000) {
+    // The phone app locks itself after time away instead of being signed out; its session
+    // still ends after MOBILE_REFRESH_EXPIRES without use (the sliding expiry above).
+    if (!isApp && policy.idleTimeoutHours > 0 && idleFor > policy.idleTimeoutHours * 3600_000) {
       await this.prisma.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
       throw new UnauthorizedException(`Signed out after ${policy.idleTimeoutHours} hours without activity. Please sign in again.`);
     }
@@ -528,9 +578,13 @@ export class AuthService {
     // OLD hash. Replays of the old cookie observe count=0 and are rejected.
     const newRefreshId = randomUUID();
     const newRefreshHash = await bcrypt.hash(newRefreshId, this.bcryptRounds());
+    const now = new Date();
+    // Phone app: each refresh moves the end date forward, never past the maximum age.
+    const appExpiresAt = isApp ? appSessionExpiry(session.createdAt, now, this.appSessionLimits()) : null;
     const rotated = await this.prisma.session.updateMany({
       where: { id: session.id, refreshHash: session.refreshHash, revokedAt: null },
       data: {
+        ...(appExpiresAt ? { expiresAt: appExpiresAt } : {}),
         refreshHash: newRefreshHash,
         // The last real activity: now, less what the browser reports as idle.
         lastSeenAt: new Date(Date.now() - (ctx.idleMs ?? 0)),
@@ -561,7 +615,7 @@ export class AuthService {
       { sub: user.id, sid: session.id, refreshId: newRefreshId } satisfies RefreshPayload,
       {
         secret: this.config.getOrThrow<string>('REFRESH_SECRET'),
-        expiresIn: this.refreshTtl(),
+        expiresIn: appExpiresAt ? secondsUntil(appExpiresAt, now) : this.refreshTtl(),
       },
     );
 
@@ -608,6 +662,8 @@ export class AuthService {
         id: true,
         ip: true,
         userAgent: true,
+        deviceName: true,
+        client: true,
         createdAt: true,
         lastSeenAt: true,
         expiresAt: true,

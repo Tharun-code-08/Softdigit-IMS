@@ -1,0 +1,195 @@
+import { randomUUID } from 'crypto';
+import type { INestApplication } from '@nestjs/common';
+import { BillingCycle, OnboardingStage, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
+import request = require('supertest');
+import { PrismaService } from '../src/prisma/prisma.service';
+import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
+import { deleteTestCompanies } from './helpers/delete-test-companies';
+import { unwrap } from './helpers/e2e-http';
+
+type MobileAuth = { accessToken: string; refreshToken: string; user: { onboardingStage?: string } };
+
+const DAY = 24 * 3600_000;
+const MINUTE = 60_000;
+
+/**
+ * Mobile roadmap A1 over real HTTP: sessions of the new phone app (X-Client: mobile-app +
+ * X-Device-Id) slide 60 days from each refresh inside a 180-day maximum, ignore the workspace
+ * idle timeout, are one per device and refresh only from that device. Everything else (the
+ * installed app, the desktop app, browsers) keeps the old rules. Rotation and reuse detection
+ * are unchanged.
+ */
+describe('Mobile session rules (e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let userId: string;
+  const created: string[] = [];
+  const password = 'Ms-Mobile-Pass-2026!';
+  const email = `ms-person-${randomUUID().slice(0, 8)}@e2e.local`;
+  const previousRoles = process.env.MFA_REQUIRED_ROLES;
+  jest.setTimeout(120_000);
+
+  const appHeaders = (deviceId: string, extra: Record<string, string> = {}) => ({ 'X-Client': 'mobile-app', 'X-Device-Id': deviceId, ...extra });
+  const http = () => request(app.getHttpServer());
+  const body = (res: request.Response) => unwrap<MobileAuth>(res.body) as MobileAuth;
+  const login = (headers: Record<string, string> = {}, extra: Record<string, unknown> = {}) =>
+    http().post('/api/v1/auth/mobile/login').set(headers).send({ email, password, ...extra });
+  const refresh = (refreshToken: string, headers: Record<string, string> = {}) =>
+    http().post('/api/v1/auth/mobile/refresh').set(headers).send({ refreshToken });
+  const sidOf = (refreshToken: string): string => JSON.parse(Buffer.from(refreshToken.split('.')[1], 'base64url').toString()).sid;
+  const expOf = (refreshToken: string): number => JSON.parse(Buffer.from(refreshToken.split('.')[1], 'base64url').toString()).exp * 1000;
+  const sessionOf = (refreshToken: string) => prisma.session.findUniqueOrThrow({ where: { id: sidOf(refreshToken) } });
+  const near = (actual: number, expected: number) => expect(Math.abs(actual - expected)).toBeLessThan(2 * MINUTE);
+
+  beforeAll(async () => {
+    if (!E2E_DB_ENABLED) return;
+    process.env.MFA_REQUIRED_ROLES = '';
+    app = await createE2eApp();
+    prisma = app.get(PrismaService);
+    const tag = randomUUID().slice(0, 6).toUpperCase();
+    const company = await prisma.company.create({ data: { companyCode: `MS${tag}`, companyName: `Mobile sessions ${tag}`, subscriptionPlan: SubscriptionPlan.PLUS, subscriptionStatus: SubscriptionStatus.ACTIVE, billingCycle: BillingCycle.YEARLY, subscriptionEndsAt: new Date(Date.now() + 30 * DAY) } });
+    created.push(company.id);
+    const shop = await prisma.shop.create({ data: { companyId: company.id, shopNumber: `MS-${tag}`, shopName: `Shop ${tag}`, address: 'n/a', contactPerson: 'n/a', mobile: '0000000000', email: `ms-${tag.toLowerCase()}@e2e.local` } });
+    const owner = await prisma.role.findFirstOrThrow({ where: { name: RoleName.OWNER } });
+    const person = await prisma.user.create({ data: { name: 'Mobile sessions person', email, passwordHash: await bcrypt.hash(password, 4), roleId: owner.id, shopId: shop.id } });
+    userId = person.id;
+  });
+
+  afterEach(async () => {
+    if (!app) return;
+    process.env.MFA_REQUIRED_ROLES = '';
+    await prisma.user.update({ where: { id: userId }, data: { onboardingStage: OnboardingStage.DONE, securityReturnStage: null } });
+  });
+
+  afterAll(async () => {
+    if (previousRoles === undefined) delete process.env.MFA_REQUIRED_ROLES;
+    else process.env.MFA_REQUIRED_ROLES = previousRoles;
+    if (!app) return;
+    await prisma.session.deleteMany({ where: { userId } });
+    await prisma.companyMembership.deleteMany({ where: { companyId: { in: created } } });
+    await deleteTestCompanies(prisma, created);
+    await app.close();
+  });
+
+  it('a phone-app sign-in records the app, the device and its name, and ends 60 days out', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const auth = body(await login(appHeaders('device-aaaa-0001', { 'X-Device-Name': 'Pixel%208' })).expect(201));
+    const session = await sessionOf(auth.refreshToken);
+    expect(session).toMatchObject({ client: 'mobile-app', deviceId: 'device-aaaa-0001', deviceName: 'Pixel 8' });
+    near(session.expiresAt!.getTime(), Date.now() + 60 * DAY);
+    near(expOf(auth.refreshToken), session.expiresAt!.getTime());
+
+    const list = unwrap<{ sessions: Array<{ id: string; client: string | null; deviceName: string | null }> }>(
+      (await http().get('/api/v1/auth/sessions').set('Authorization', `Bearer ${auth.accessToken}`).expect(200)).body,
+    );
+    expect(list.sessions.find((s) => s.id === session.id)).toMatchObject({ client: 'mobile-app', deviceName: 'Pixel 8' });
+  });
+
+  it('each refresh moves the end date to 60 days from now', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const headers = appHeaders('device-aaaa-0002');
+    const auth = body(await login(headers).expect(201));
+    await prisma.session.update({ where: { id: sidOf(auth.refreshToken) }, data: { createdAt: new Date(Date.now() - 10 * DAY), expiresAt: new Date(Date.now() + DAY) } });
+    const refreshed = body(await refresh(auth.refreshToken, headers).expect(201));
+    const session = await sessionOf(refreshed.refreshToken);
+    near(session.expiresAt!.getTime(), Date.now() + 60 * DAY);
+    near(expOf(refreshed.refreshToken), session.expiresAt!.getTime());
+  });
+
+  it('never past 180 days from the sign-in', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const headers = appHeaders('device-aaaa-0003');
+    const auth = body(await login(headers).expect(201));
+    const signedIn = new Date(Date.now() - 150 * DAY);
+    await prisma.session.update({ where: { id: sidOf(auth.refreshToken) }, data: { createdAt: signedIn } });
+    const refreshed = body(await refresh(auth.refreshToken, headers).expect(201));
+    near((await sessionOf(refreshed.refreshToken)).expiresAt!.getTime(), signedIn.getTime() + 180 * DAY);
+  });
+
+  it('60 days without use ends it', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const headers = appHeaders('device-aaaa-0004');
+    const auth = body(await login(headers).expect(201));
+    await prisma.session.update({ where: { id: sidOf(auth.refreshToken) }, data: { expiresAt: new Date(Date.now() - MINUTE) } });
+    await refresh(auth.refreshToken, headers).expect(401);
+  });
+
+  it('the workspace idle timeout does not sign the phone app out, but still signs the old app out', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const headers = appHeaders('device-aaaa-0005');
+    const phone = body(await login(headers).expect(201));
+    const old = body(await login().expect(201));
+    const longAgo = new Date(Date.now() - 13 * 3600_000); // default idle timeout: 12 hours
+    await prisma.session.updateMany({ where: { id: { in: [sidOf(phone.refreshToken), sidOf(old.refreshToken)] } }, data: { lastSeenAt: longAgo } });
+    await refresh(phone.refreshToken, headers).expect(201);
+    const refused = await refresh(old.refreshToken).expect(401);
+    expect(JSON.stringify(refused.body)).toContain('without activity');
+  });
+
+  it('signing in again on the same phone ends that phone’s old session only', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const first = body(await login(appHeaders('device-aaaa-0006')).expect(201));
+    const other = body(await login(appHeaders('device-bbbb-0006')).expect(201));
+    const again = body(await login(appHeaders('device-aaaa-0006')).expect(201));
+    expect((await sessionOf(first.refreshToken)).revokedAt).not.toBeNull();
+    expect((await sessionOf(other.refreshToken)).revokedAt).toBeNull();
+    expect((await sessionOf(again.refreshToken)).revokedAt).toBeNull();
+  });
+
+  it('a refresh from another device, or without the app headers, ends the session', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = body(await login(appHeaders('device-aaaa-0007')).expect(201));
+    await refresh(a.refreshToken, appHeaders('device-zzzz-0007')).expect(401);
+    expect((await sessionOf(a.refreshToken)).revokedAt).not.toBeNull();
+
+    const b = body(await login(appHeaders('device-aaaa-0008')).expect(201));
+    await refresh(b.refreshToken).expect(401);
+    expect((await sessionOf(b.refreshToken)).revokedAt).not.toBeNull();
+  });
+
+  it('the installed app and the desktop app (no X-Client) keep a fixed 7-day session', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const auth = body(await login({}, { deviceName: 'Office PC' }).expect(201));
+    const session = await sessionOf(auth.refreshToken);
+    expect(session).toMatchObject({ client: null, deviceId: null, deviceName: 'Office PC' });
+    near(session.expiresAt!.getTime(), Date.now() + 7 * DAY);
+    const refreshed = body(await refresh(auth.refreshToken).expect(201));
+    expect((await sessionOf(refreshed.refreshToken)).expiresAt!.getTime()).toBe(session.expiresAt!.getTime());
+  });
+
+  it('the app headers are ignored on a browser request', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const auth = body(await login(appHeaders('device-aaaa-0009', { Origin: 'http://127.0.0.1:5200' })).expect(201));
+    expect(await sessionOf(auth.refreshToken)).toMatchObject({ client: null, deviceId: null });
+  });
+
+  it('rotation is unchanged: an old token reused signs out every session of the person', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const headers = appHeaders('device-aaaa-0010');
+    const auth = body(await login(headers).expect(201));
+    const elsewhere = body(await login(appHeaders('device-bbbb-0010')).expect(201));
+    const refreshed = body(await refresh(auth.refreshToken, headers).expect(201));
+    expect(refreshed.refreshToken).not.toBe(auth.refreshToken);
+    await refresh(auth.refreshToken, headers).expect(401);
+    expect((await sessionOf(refreshed.refreshToken)).revokedAt).not.toBeNull();
+    expect((await sessionOf(elsewhere.refreshToken)).revokedAt).not.toBeNull();
+  });
+
+  it('two-step set-up: older apps get the message, an app that can set it up gets a set-up-only session', async () => {
+    if (!E2E_DB_ENABLED) return;
+    process.env.MFA_REQUIRED_ROLES = 'OWNER';
+    const refused = await login(appHeaders('device-aaaa-0011')).expect(403);
+    expect(JSON.stringify(refused.body)).toContain('ONBOARDING_INCOMPLETE');
+
+    const auth = body(await login(appHeaders('device-aaaa-0011', { 'X-Client-Capabilities': 'onboarding' })).expect(201));
+    expect(auth.user.onboardingStage).toBe(OnboardingStage.SECURITY);
+    const bearer = { Authorization: `Bearer ${auth.accessToken}` };
+    await http().get('/api/v1/auth/mfa/status').set(bearer).expect(200);
+    const blocked = await http().get('/api/v1/shops').set(bearer).expect(403);
+    expect(JSON.stringify(blocked.body)).toContain('ONBOARDING_INCOMPLETE');
+    // Its refresh keeps working while set-up is pending; without the capability it does not.
+    const refreshed = body(await refresh(auth.refreshToken, appHeaders('device-aaaa-0011', { 'X-Client-Capabilities': 'onboarding' })).expect(201));
+    await refresh(refreshed.refreshToken, appHeaders('device-aaaa-0011')).expect(403);
+  });
+});
