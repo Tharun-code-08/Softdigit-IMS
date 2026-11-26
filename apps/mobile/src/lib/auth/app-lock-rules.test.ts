@@ -4,6 +4,7 @@ import {
   DEFAULT_LOCK_SETTINGS,
   lockActive,
   parseLockSettings,
+  previewShouldHide,
   shouldLockOnReturn,
   unlockMessage,
   unlockMethodsLabel,
@@ -60,5 +61,14 @@ describe('unlock messages and labels', () => {
     expect(unlockMethodsLabel({ fingerprint: true, face: false, iris: false }, 3)).toBe('Fingerprint, phone PIN or pattern');
     expect(unlockMethodsLabel({ fingerprint: false, face: false, iris: false }, 1)).toBe('Phone PIN or pattern');
     expect(unlockMethodsLabel({ fingerprint: false, face: false, iris: false }, 0)).toBe('No screen lock on this phone');
+  });
+});
+
+describe('recent-apps picture', () => {
+  it('is hidden only for a signed-in app whose lock is on', () => {
+    expect(previewShouldHide({ signedIn: true, ready: true, active: true })).toBe(true);
+    expect(previewShouldHide({ signedIn: true, ready: true, active: false })).toBe(false);
+    expect(previewShouldHide({ signedIn: false, ready: true, active: true })).toBe(false);
+    expect(previewShouldHide({ signedIn: true, ready: false, active: true })).toBe(false);
   });
 });

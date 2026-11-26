@@ -19,7 +19,7 @@ export function useAppLockNotices() {
       void saveLockSettings({ ...settings, introSeen: true });
       confirmAlert(
         'App lock is on',
-        `The app locks after ${settings.lockAfterMinutes} minute${settings.lockAfterMinutes === 1 ? '' : 's'} away. Unlock it with your fingerprint, face or phone PIN. Change this in Settings › App lock.`,
+        `The app locks after ${settings.lockAfterMinutes} minute${settings.lockAfterMinutes === 1 ? '' : 's'} away. Unlock it with your fingerprint, face or phone PIN. Its picture in recent apps is hidden, and on Android screenshots of the app are blocked. Change this in Settings › App lock.`,
         [{ text: 'OK' }],
       );
     } else if (!canLock && !settings.noScreenLockWarned) {
