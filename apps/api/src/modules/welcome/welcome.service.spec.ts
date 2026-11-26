@@ -164,6 +164,14 @@ describe('Welcome: free trial proven by the Google account (no SMS provider)', (
     expect(otp.verifyVerification).not.toHaveBeenCalled();
     expect(lifecycle.onTrialStarted).toHaveBeenCalled();
   });
+  it('with a captcha configured, a browser call needs its token; the phone app (skipCaptcha) does not', async () => {
+    const { service, prisma } = setup(userRow(), false);
+    (service as unknown as { config: ConfigService }).config = new ConfigService({ TERMS_VERSION: '2.0', PRIVACY_POLICY_VERSION: '2.1', TURNSTILE_SECRET_KEY: 'secret' });
+    linkGoogle(prisma);
+    await expect(service.googleTrial(actor, dto, ctx)).rejects.toThrow('Captcha');
+    expect(prisma.trialClaim.create).not.toHaveBeenCalled();
+    await expect(service.googleTrial(actor, dto, ctx, { skipCaptcha: true })).resolves.toEqual({ stage: 'DONE', companyId: 'c1' });
+  });
   it('is refused for an account with no linked Google account', async () => {
     const { service, prisma } = setup(userRow(), false);
     await expect(service.googleTrial(actor, dto, ctx)).rejects.toThrow('Sign in with Google');

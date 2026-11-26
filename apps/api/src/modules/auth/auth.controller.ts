@@ -10,7 +10,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { AllowDuringOnboarding } from '../../common/decorators/onboarding-stage.decorator';
 import { SystemAccess } from '../../common/decorators/system-access.decorator';
-import { CSRF_COOKIE_NAME, CsrfGuard, SameOriginGuard } from '../../common/guards/csrf.guard';
+import { CSRF_COOKIE_NAME, CsrfGuard, NativeOrCsrfGuard, SameOriginGuard } from '../../common/guards/csrf.guard';
 import { LoginLockoutService } from '../../common/guards/login-rate-limit.guard';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
@@ -643,7 +643,8 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
-  @UseGuards(CsrfGuard)
+  // NativeOrCsrfGuard: the phone app signs its other devices out with its bearer token.
+  @UseGuards(NativeOrCsrfGuard)
   @Delete('sessions/:id')
   @ApiOperation({ summary: 'Revoke a specific refresh session (self or admin)' })
   async revokeSession(

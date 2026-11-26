@@ -103,4 +103,45 @@ export class SameOriginGuard implements CanActivate {
   }
 }
 
+/**
+ * A native client (the phone app) calling a signed-in route: no Origin or Referer, a bearer
+ * token, and no session or CSRF cookie. Such a request cannot be forged by another site: CSRF
+ * rides on cookies a browser attaches by itself, and these requests carry none; their only
+ * credential is the Authorization header, which a page on another site cannot set without
+ * already holding the token.
+ */
+export function isNativeBearerRequest(
+  req: Pick<Request, 'headers'> & { cookies?: Record<string, unknown>; signedCookies?: Record<string, unknown> },
+  refreshCookieName: string,
+): boolean {
+  const { origin, referer, authorization } = req.headers;
+  if (origin || referer) return false;
+  if (typeof authorization !== 'string' || !/^Bearer\s+\S+/i.test(authorization)) return false;
+  for (const jar of [req.cookies, req.signedCookies]) {
+    if (jar && (jar[refreshCookieName] !== undefined || jar[CSRF_COOKIE_NAME] !== undefined)) return false;
+  }
+  return true;
+}
+
+/**
+ * For signed-in routes the phone app needs (onboarding, signing a device out): a native bearer
+ * request passes (see isNativeBearerRequest); everything else, browsers included, goes through
+ * the double-submit check of CsrfGuard exactly as before. Runs after the global JWT guard, so
+ * the bearer token has already been verified. Not for routes that read the refresh cookie.
+ */
+@Injectable()
+export class NativeOrCsrfGuard implements CanActivate {
+  private readonly csrf: CsrfGuard;
+
+  constructor(private readonly config: ConfigService) {
+    this.csrf = new CsrfGuard(config);
+  }
+
+  canActivate(context: ExecutionContext): boolean {
+    const req = context.switchToHttp().getRequest<Request & { signedCookies?: Record<string, string> }>();
+    if (isNativeBearerRequest(req, this.config.get<string>('REFRESH_COOKIE_NAME', 'session_id'))) return true;
+    return this.csrf.canActivate(context);
+  }
+}
+
 export { CSRF_COOKIE_NAME, CSRF_HEADER_NAME, isAllowedOrigin };
