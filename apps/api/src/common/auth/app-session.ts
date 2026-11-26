@@ -1,0 +1,104 @@
+/**
+ * Phone-app sessions (mobile roadmap slice A1).
+ *
+ * The new phone app says who it is with `X-Client: mobile-app` and its device id with
+ * `X-Device-Id`. Its sessions differ from browser and desktop ones:
+ * - the end date slides: every refresh moves it to MOBILE_REFRESH_EXPIRES from now (60 days),
+ *   never past MOBILE_SESSION_MAX_AGE from the sign-in (180 days);
+ * - the workspace idle timeout does not sign it out (the app locks itself instead);
+ * - one live session per device: signing in again on that phone ends the old one;
+ * - a refresh must come from the same device.
+ *
+ * Requests without the header (the installed app, the desktop app, the website) keep the old
+ * rules. The header is ignored when the request carries an Origin or Referer: browsers send
+ * those, the native app does not.
+ */
+
+export const MOBILE_APP_CLIENT = 'mobile-app';
+export type SessionClient = typeof MOBILE_APP_CLIENT;
+
+/** What the new app can handle; `onboarding` = it can show the set-up screens (two-step, plan). */
+export type ClientCapability = 'onboarding';
+
+export const DEFAULT_MOBILE_REFRESH_EXPIRES = '60d';
+export const DEFAULT_MOBILE_SESSION_MAX_AGE = '180d';
+
+const DAY_MS = 24 * 3600_000;
+
+/** `30m`, `12h` or `60d` in milliseconds; the fallback for anything else. */
+export function durationMs(raw: string | undefined | null, fallbackMs: number): number {
+  const match = /^(\d+)([mhd])$/.exec((raw ?? '').trim());
+  if (!match) return fallbackMs;
+  const n = Number(match[1]);
+  const unit = match[2] === 'm' ? 60_000 : match[2] === 'h' ? 3600_000 : DAY_MS;
+  return n > 0 ? n * unit : fallbackMs;
+}
+
+export type AppSessionLimits = { slideMs: number; maxAgeMs: number };
+
+export function appSessionLimits(env: { refresh?: string | null; maxAge?: string | null }): AppSessionLimits {
+  const slideMs = durationMs(env.refresh, 60 * DAY_MS);
+  const maxAgeMs = durationMs(env.maxAge, 180 * DAY_MS);
+  // A max age shorter than the slide would make the slide meaningless: the max age wins.
+  return { slideMs: Math.min(slideMs, maxAgeMs), maxAgeMs };
+}
+
+/** When a phone-app session ends if it is refreshed (or created) at `now`. */
+export function appSessionExpiry(createdAt: Date, now: Date, limits: AppSessionLimits): Date {
+  return new Date(Math.min(now.getTime() + limits.slideMs, createdAt.getTime() + limits.maxAgeMs));
+}
+
+/** Whole seconds from `now` until `expiresAt`, at least 1 (for the refresh token's own expiry). */
+export function secondsUntil(expiresAt: Date, now: Date): number {
+  return Math.max(1, Math.floor((expiresAt.getTime() - now.getTime()) / 1000));
+}
+
+export type NativeClientInfo = {
+  client: SessionClient | null;
+  deviceId: string | null;
+  deviceName: string | null;
+  capabilities: ClientCapability[];
+};
+
+type HeaderBag = Record<string, string | string[] | undefined>;
+
+const header = (headers: HeaderBag, name: string): string | undefined => {
+  const value = headers[name];
+  return Array.isArray(value) ? value[0] : value;
+};
+
+const DEVICE_ID = /^[A-Za-z0-9._:-]{8,128}$/;
+
+/** Device names are shown in the device list: printable, single line, at most 100 characters. */
+export function cleanDeviceName(raw: string | undefined | null): string | null {
+  if (!raw) return null;
+  let text = raw;
+  try {
+    text = decodeURIComponent(raw);
+  } catch {
+    // not encoded: keep as sent
+  }
+  const cleaned = text.replace(/\p{Cc}+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+  return cleaned || null;
+}
+
+/**
+ * Reads the native-client headers. Everything is null/empty for browser requests (Origin or
+ * Referer present) and for clients that do not send `X-Client: mobile-app`, except the device
+ * name, which any native sign-in may give (body `deviceName` or `X-Device-Name`).
+ */
+export function readNativeClient(headers: HeaderBag, bodyDeviceName?: string | null): NativeClientInfo {
+  const fromBrowser = Boolean(header(headers, 'origin') || header(headers, 'referer'));
+  const deviceName = cleanDeviceName(bodyDeviceName ?? header(headers, 'x-device-name'));
+  if (fromBrowser) return { client: null, deviceId: null, deviceName: null, capabilities: [] };
+  const isApp = header(headers, 'x-client')?.trim().toLowerCase() === MOBILE_APP_CLIENT;
+  if (!isApp) return { client: null, deviceId: null, deviceName, capabilities: [] };
+  const rawDevice = header(headers, 'x-device-id')?.trim();
+  // The app rules need a device: without a valid id the request keeps the old rules.
+  if (!rawDevice || !DEVICE_ID.test(rawDevice)) return { client: null, deviceId: null, deviceName, capabilities: [] };
+  const capabilities = (header(headers, 'x-client-capabilities') ?? '')
+    .split(',')
+    .map((c) => c.trim().toLowerCase())
+    .filter((c): c is ClientCapability => c === 'onboarding');
+  return { client: MOBILE_APP_CLIENT, deviceId: rawDevice, deviceName, capabilities: [...new Set(capabilities)] };
+}

@@ -28,6 +28,8 @@ import { UpdatePasswordDto } from './dto/update-password.dto';
 import { SessionPolicyDto } from './dto/session-policy.dto';
 import { MobileSwitchWorkspaceDto, SwitchWorkspaceDto } from './dto/switch-workspace.dto';
 import { parseIdleMs } from '../../common/auth/session-policy';
+import { readNativeClient } from '../../common/auth/app-session';
+import type { LoginContext } from './auth.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { InviteTokenDto } from './dto/invite-token.dto';
 import { InviteAcceptDto } from './dto/invite-accept.dto';
@@ -321,16 +323,30 @@ export class AuthController {
     };
   }
 
-  private mobileAuthResponse(result: {
-    accessToken: string;
-    refreshCookieValue: string;
-    user: unknown;
-  }) {
-    // The apps have no enrollment screen: an owner/admin who still has to set up
-    // two-step verification does it in the web app first. Their tokens are not
-    // handed out, so older app versions show this message instead of a session
-    // that every request would refuse.
-    if ((result.user as { onboardingStage?: string } | null)?.onboardingStage === 'SECURITY') {
+  /**
+   * Context for the native routes (`auth/mobile/*`): adds the phone app's client, device and
+   * capabilities (common/auth/app-session.ts). Requests without `X-Client: mobile-app` (the
+   * installed app, the desktop app) get the old rules; only the device name is kept for them.
+   */
+  private mobileCtx(req: any, bodyDeviceName?: string | null): LoginContext {
+    return { ...this.loginCtx(req), ...readNativeClient(req.headers ?? {}, bodyDeviceName) };
+  }
+
+  private mobileAuthResponse(
+    result: {
+      accessToken: string;
+      refreshCookieValue: string;
+      user: unknown;
+    },
+    ctx: LoginContext = {},
+  ) {
+    // Older apps have no enrollment screen: an owner/admin who still has to set up two-step
+    // verification does it in the web app first, so their tokens are not handed out and those
+    // apps show this message instead of a session that every request would refuse. A phone app
+    // that can show the set-up screens (X-Client-Capabilities: onboarding) gets the session;
+    // OnboardingAccessGuard limits it to the set-up routes until two-step is on.
+    const canSetUp = ctx.capabilities?.includes('onboarding') ?? false;
+    if (!canSetUp && (result.user as { onboardingStage?: string } | null)?.onboardingStage === 'SECURITY') {
       throw new ForbiddenException({
         statusCode: 403,
         code: 'ONBOARDING_INCOMPLETE',
@@ -356,7 +372,7 @@ export class AuthController {
   })
   @ApiResponse({ status: 201, description: 'Login successful.' })
   async mobileLogin(@Req() req: RequestContextRequest, @Body() dto: LoginDto) {
-    const ctx = this.loginCtx(req);
+    const ctx = this.mobileCtx(req, dto.deviceName);
     await this.loginLockout.assertNotLocked(dto.email);
     try {
       const user = await this.auth.validateCredentials(dto, ctx);
@@ -365,7 +381,7 @@ export class AuthController {
         return this.mfa.createLoginChallenge(user.id, user.email, ctx);
       }
       const result = await this.auth.issueSessionForUser(user.id, ctx);
-      return this.mobileAuthResponse(result);
+      return this.mobileAuthResponse(result, ctx);
     } catch (error) {
       await this.loginLockout.recordFailedAttempt(dto.email);
       throw error;
@@ -381,8 +397,9 @@ export class AuthController {
     description: 'Accepts refresh token in JSON body. No CSRF cookie required.',
   })
   async mobileRefresh(@Req() req: Request, @Body() dto: MobileRefreshDto) {
-    const result = await this.auth.refreshFromToken(dto.refreshToken, { ...this.loginCtx(req), idleMs: dto.idleMs });
-    return this.mobileAuthResponse(result);
+    const ctx = { ...this.mobileCtx(req), idleMs: dto.idleMs };
+    const result = await this.auth.refreshFromToken(dto.refreshToken, ctx);
+    return this.mobileAuthResponse(result, ctx);
   }
 
   @Public()
@@ -395,8 +412,9 @@ export class AuthController {
       'Same as mfa/login/verify but returns the refresh token in the JSON body instead of cookies. Remember-device is not offered to native clients.',
   })
   async mobileMfaLoginVerify(@Req() req: Request, @Body() dto: MfaLoginVerifyDto) {
-    const result = await this.mfa.verifyLogin({ ...dto, rememberDevice: false }, this.loginCtx(req));
-    return this.mobileAuthResponse(result);
+    const ctx = this.mobileCtx(req);
+    const result = await this.mfa.verifyLogin({ ...dto, rememberDevice: false }, ctx);
+    return this.mobileAuthResponse(result, ctx);
   }
 
   @AllowDuringOnboarding()
@@ -502,8 +520,9 @@ export class AuthController {
   @Post('mobile/workspaces/switch')
   @ApiOperation({ summary: 'Apps: switch to another workspace; refresh token in the body, new tokens returned' })
   async mobileSwitchWorkspace(@CurrentUser() user: RequestUser, @Body() dto: MobileSwitchWorkspaceDto, @Req() req: Request) {
-    const result = await this.auth.switchWorkspace(dto.refreshToken, user, dto.companyId, this.loginCtx(req));
-    return this.mobileAuthResponse(result);
+    const ctx = this.mobileCtx(req);
+    const result = await this.auth.switchWorkspace(dto.refreshToken, user, dto.companyId, ctx);
+    return this.mobileAuthResponse(result, ctx);
   }
 
   @ApiBearerAuth()

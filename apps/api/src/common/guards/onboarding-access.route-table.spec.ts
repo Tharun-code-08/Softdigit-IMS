@@ -20,6 +20,7 @@ const OPEN_DURING_ONBOARDING = [
   "modules/welcome/welcome.controller.ts @Get('plan')",
   "modules/welcome/welcome.controller.ts @Post('trial/start')",
   "modules/welcome/welcome.controller.ts @Post('trial/verify')",
+  "modules/welcome/welcome.controller.ts @Post('trial/google')",
   "modules/welcome/welcome.controller.ts @Post('checkout')",
   "modules/welcome/welcome.controller.ts @Post('payment/verify')",
   "modules/welcome/welcome.controller.ts @Post('checkout/cancel')",
