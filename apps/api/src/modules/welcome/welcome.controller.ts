@@ -9,7 +9,7 @@ import { AllowDuringOnboarding } from '../../common/decorators/onboarding-stage.
 import { isNativeBearerRequest, NativeOrCsrfGuard } from '../../common/guards/csrf.guard';
 import type { RequestUser } from '../../common/types/request-user';
 import { VerifyPaymentDto } from '../billing/dto/billing.dto';
-import { TrialGoogleDto, TrialStartDto, TrialVerifyDto, WelcomeCheckoutDto, WelcomeProfileDto } from './dto/welcome.dto';
+import { TrialGoogleDto, TrialStartDto, TrialVerifiedPhoneDto, TrialVerifyDto, WelcomeCheckoutDto, WelcomeProfileDto } from './dto/welcome.dto';
 import { WelcomeService } from './welcome.service';
 
 const WELCOME_STAGES = [OnboardingStage.PROFILE, OnboardingStage.PLAN];
@@ -48,6 +48,13 @@ export class WelcomeController {
   @ApiOperation({ summary: 'Free trial: verify the code, create the workspace and start the trial' })
   verifyTrial(@CurrentUser() user: RequestUser, @Body() dto: TrialVerifyDto, @Req() req: Request) { return this.welcome.verifyTrial(user, dto, this.ctx(req)); }
 
+  @AllowDuringOnboarding(...WELCOME_STAGES)
+  @Post('trial/verified-phone') @UseGuards(NativeOrCsrfGuard)
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @ApiOperation({ summary: 'Free trial with the number the account already verified (no second code): one trial per number' })
+  verifiedPhoneTrial(@CurrentUser() user: RequestUser, @Body() dto: TrialVerifiedPhoneDto, @Req() req: Request) {
+    return this.welcome.verifiedPhoneTrial(user, dto, this.ctx(req));
+  }
   @AllowDuringOnboarding(...WELCOME_STAGES)
   @Post('trial/google') @UseGuards(NativeOrCsrfGuard)
   @Throttle({ auth: { ttl: 60_000, limit: 5 } })

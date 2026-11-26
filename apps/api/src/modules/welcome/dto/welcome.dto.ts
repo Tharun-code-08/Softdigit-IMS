@@ -26,6 +26,12 @@ export class TrialGoogleDto {
   @IsOptional() @IsString() @MaxLength(4096) turnstileToken?: string;
 }
 
+/** Free trial with the number the account already verified (phone app sign-up, Settings). */
+export class TrialVerifiedPhoneDto {
+  @Equals(true) agreedToTerms!: boolean;
+  @IsOptional() @IsBoolean() marketingOptIn?: boolean;
+}
+
 export class TrialVerifyDto {
   @IsString() @Length(8, 20) mobile!: string;
   @Matches(/^\d{6}$/) code!: string;

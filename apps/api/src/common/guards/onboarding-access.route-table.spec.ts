@@ -21,6 +21,8 @@ const OPEN_DURING_ONBOARDING = [
   "modules/welcome/welcome.controller.ts @Post('trial/start')",
   "modules/welcome/welcome.controller.ts @Post('trial/verify')",
   "modules/welcome/welcome.controller.ts @Post('trial/google')",
+  // Free trial with the number already verified at phone app sign-up (mobile roadmap P6).
+  "modules/welcome/welcome.controller.ts @Post('trial/verified-phone')",
   "modules/welcome/welcome.controller.ts @Post('checkout')",
   "modules/welcome/welcome.controller.ts @Post('payment/verify')",
   "modules/welcome/welcome.controller.ts @Post('checkout/cancel')",

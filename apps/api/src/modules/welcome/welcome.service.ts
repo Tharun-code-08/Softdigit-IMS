@@ -16,7 +16,7 @@ import { hashOAuthValue } from '../auth/google-identity.service';
 import type { LoginContext } from '../auth/auth.service';
 import { OnboardingBillingService } from '../billing/onboarding-billing.service';
 import { LifecycleOrchestratorService } from '../subscription-lifecycle/lifecycle-orchestrator.service';
-import { TrialGoogleDto, TrialStartDto, TrialVerifyDto, WelcomeCheckoutDto, WelcomeProfileDto } from './dto/welcome.dto';
+import { TrialGoogleDto, TrialStartDto, TrialVerifiedPhoneDto, TrialVerifyDto, WelcomeCheckoutDto, WelcomeProfileDto } from './dto/welcome.dto';
 
 const CHECKOUT_WINDOW_MS = 24 * 3600_000;
 const OPEN_CHECKOUT = ['CHECKOUT_PENDING', 'PAYMENT_PENDING'] as const;
@@ -95,10 +95,16 @@ export class WelcomeService {
       ]);
       const hadTrial = Boolean(claim || user.workspace?.company.trialStartsAt || user.workspace?.company.paidActivatedAt);
       const method = this.trialMethod(Boolean(google));
+      // A number the account already proved (phone app sign-up, Settings) is enough for the trial:
+      // no second code (POST welcome/trial/verified-phone). Older clients keep using `method`.
+      const phoneVerified = Boolean(user.phoneE164 && user.phoneVerifiedAt);
       return {
         stage: user.onboardingStage,
         firstName: user.name.split(/\s+/)[0] || user.name,
-        trial: { available: method !== null, method, testMode: method === 'phone' && this.otp.isTestMode(), eligible: !hadTrial },
+        trial: {
+          available: method !== null || phoneVerified, method, testMode: method === 'phone' && this.otp.isTestMode(), eligible: !hadTrial,
+          phoneVerified, phoneMasked: phoneVerified ? maskPhone(user.phoneE164!) : null,
+        },
         preselect: preselect && preselect.plan !== SubscriptionPlan.TRIAL ? { plan: preselect.plan.toLowerCase(), billing: preselect.billingCycle.toLowerCase() } : null,
         pendingCheckout: checkout ? { plan: checkout.plan.toLowerCase(), billing: checkout.billingCycle.toLowerCase(), amountPaise: checkout.amountPaise, status: checkout.status, hasOrder: Boolean(checkout.orderId) } : null,
       };
@@ -161,6 +167,23 @@ export class WelcomeService {
     if (done) return { stage: OnboardingStage.DONE, companyId: done.companyId };
     await this.otp.verifyVerification(actor.id, phone, 'TRIAL', dto.code);
     return this.claimTrial(actor, { phoneE164: phone }, dto.marketingOptIn === true, ctx);
+  }
+
+  /**
+   * Trial with the number the account already verified (mobile roadmap P6): the same one-trial-
+   * per-number rule as a fresh code (trial_claims.phone_e164 is unique), without sending one.
+   * Repeating the call after success creates nothing.
+   */
+  async verifiedPhoneTrial(actor: RequestUser, dto: TrialVerifiedPhoneDto, ctx: LoginContext) {
+    const [done, user] = await this.system(async () => Promise.all([
+      this.prisma.trialClaim.findUnique({ where: { userId: actor.id } }),
+      this.prisma.user.findUnique({ where: { id: actor.id }, select: { phoneE164: true, phoneVerifiedAt: true } }),
+    ]));
+    if (done) return { stage: OnboardingStage.DONE, companyId: done.companyId };
+    if (!user?.phoneE164 || !user.phoneVerifiedAt) throw new BadRequestException('Verify your mobile number to start the free trial.');
+    const used = await this.system(async () => this.prisma.trialClaim.findUnique({ where: { phoneE164: user.phoneE164! } }));
+    if (used) throw new ConflictException('This phone number has already been used for a free trial.');
+    return this.claimTrial(actor, { phoneE164: user.phoneE164 }, dto.marketingOptIn === true, ctx);
   }
 
   /**

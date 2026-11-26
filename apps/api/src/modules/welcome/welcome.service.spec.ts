@@ -290,3 +290,34 @@ describe('Welcome: never takes over a company the person merely joined (multi-wo
     expect(billing.checkout).not.toHaveBeenCalled();
   });
 });
+
+describe('Welcome: free trial with a number the account already verified (mobile P6)', () => {
+  const dto = { agreedToTerms: true as const };
+  const verified = { phoneE164: '+919876543210', phoneVerifiedAt: new Date() };
+
+  it('the plan snapshot says the number is verified (and offers the trial even without SMS)', async () => {
+    const { service } = setup(userRow(verified), false);
+    await expect(service.snapshot(actor)).resolves.toMatchObject({ trial: { available: true, phoneVerified: true, phoneMasked: '+91••••••3210', method: null } });
+    const plain = setup(userRow(), true);
+    await expect(plain.service.snapshot(actor)).resolves.toMatchObject({ trial: { phoneVerified: false, phoneMasked: null, method: 'phone' } });
+  });
+
+  it('starts the trial with that number as the proof, without sending a code', async () => {
+    const { service, prisma, otp } = setup(userRow(verified));
+    prisma.user.findUnique.mockImplementation(async (args: { select?: unknown }) => (args.select ? verified : userRow(verified)));
+    await expect(service.verifiedPhoneTrial(actor, dto, ctx)).resolves.toEqual({ stage: 'DONE', companyId: 'c1' });
+    expect(prisma.trialClaim.create).toHaveBeenCalledWith({ data: { phoneE164: '+919876543210', userId: 'u1', companyId: 'c1' } });
+    expect(otp.sendVerification).not.toHaveBeenCalled();
+  });
+
+  it('refuses an account with no verified number, and a number already used for a trial', async () => {
+    const none = setup(userRow());
+    none.prisma.user.findUnique.mockImplementation(async (args: { select?: unknown }) => (args.select ? { phoneE164: null, phoneVerifiedAt: null } : userRow()));
+    await expect(none.service.verifiedPhoneTrial(actor, dto, ctx)).rejects.toThrow('Verify your mobile number');
+    const used = setup(userRow(verified));
+    used.prisma.user.findUnique.mockImplementation(async (args: { select?: unknown }) => (args.select ? verified : userRow(verified)));
+    used.prisma.trialClaim.findUnique.mockImplementation(async (args: { where: { phoneE164?: string } }) => (args.where.phoneE164 ? { userId: 'other' } : null));
+    await expect(used.service.verifiedPhoneTrial(actor, dto, ctx)).rejects.toThrow('already been used for a free trial');
+    expect(used.prisma.company.create).not.toHaveBeenCalled();
+  });
+});
