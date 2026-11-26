@@ -11,6 +11,7 @@ import { colors, isDark } from '@/theme';
 import { ConfirmHost } from '@/components/ConfirmSheet';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ToastHost } from '@/components/Toast';
+import { AppLockGate } from '@/components/AppLockGate';
 import { installGlobalErrorHandlers } from '@/lib/error-reporting';
 
 // Before anything renders, so errors during startup are captured too.
@@ -68,12 +69,15 @@ export default function RootLayout() {
         <StatusBar style={isDark ? "light" : "dark"} />
         {/* Catches render errors on the sign-in screens and anything the (app) boundary misses. */}
         <ErrorBoundary>
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
-            <Stack.Screen name="index" />
-            <Stack.Screen name="(auth)" />
-            <Stack.Screen name="finish-setup" />
-            <Stack.Screen name="(app)" />
-          </Stack>
+          {/* The app lock covers every signed-in screen (not the sign-in screens). */}
+          <AppLockGate>
+            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
+              <Stack.Screen name="index" />
+              <Stack.Screen name="(auth)" />
+              <Stack.Screen name="finish-setup" />
+              <Stack.Screen name="(app)" />
+            </Stack>
+          </AppLockGate>
         </ErrorBoundary>
         <ConfirmHost />
         <ToastHost />

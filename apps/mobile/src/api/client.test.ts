@@ -16,6 +16,8 @@ vi.mock('@/lib/auth/client-identity', () => ({
 import { api, refreshSessionOnce } from './client';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { useAccessStore } from '@/store/accessStore';
+import { useLockStore } from '@/store/lockStore';
+import { DEFAULT_LOCK_SETTINGS } from '@/lib/auth/app-lock-rules';
 
 const user: AuthUser = { id: 'u1', email: 'u@example.test', name: 'U', role: 'OWNER', shopId: null, permissions: [] };
 
@@ -23,13 +25,14 @@ type Handler = (config: InternalAxiosRequestConfig) => { status: number; data?: 
 
 /** Replaces the HTTP layer; non-2xx and network results reject the way axios does. */
 function serve(handler: Handler) {
-  const calls: { url: string; auth?: string; client?: string; device?: string }[] = [];
+  const calls: { url: string; auth?: string; client?: string; device?: string; lock?: string }[] = [];
   const adapter: AxiosAdapter = async (config) => {
     calls.push({
       url: config.url ?? '',
       auth: config.headers?.Authorization as string | undefined,
       client: config.headers?.['X-Client'] as string | undefined,
       device: config.headers?.['X-Device-Id'] as string | undefined,
+      lock: config.headers?.['X-App-Lock'] as string | undefined,
     });
     const result = handler(config);
     if (result === 'network') throw new AxiosError('Network Error', 'ERR_NETWORK', config);
@@ -178,6 +181,17 @@ describe('phone-app identity and account states', () => {
       ['/auth/mobile/refresh', 'mobile-app', 'device-test-0001'],
       ['/products', 'mobile-app', 'device-test-0001'],
     ]);
+  });
+
+  it('tells the server on refresh whether this phone can lock (X-App-Lock)', async () => {
+    const calls = serve(() => ({ status: 200, data: refreshed }));
+    useLockStore.setState({ canLock: true, settings: { ...DEFAULT_LOCK_SETTINGS, enabled: true } });
+    await refreshSessionOnce();
+    useLockStore.setState({ canLock: true, settings: { ...DEFAULT_LOCK_SETTINGS, enabled: false } });
+    await refreshSessionOnce();
+    useLockStore.setState({ canLock: false, settings: { ...DEFAULT_LOCK_SETTINGS, enabled: true } });
+    await refreshSessionOnce();
+    expect(calls.map((c) => c.lock)).toEqual(['on', 'off', 'off']);
   });
 
   it('NO_WORKSPACE signs out and keeps the reason for the sign-in screen', async () => {

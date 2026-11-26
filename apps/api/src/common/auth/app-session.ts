@@ -8,6 +8,8 @@
  * - the workspace idle timeout does not sign it out (the app locks itself instead);
  * - one live session per device: signing in again on that phone ends the old one;
  * - a refresh must come from the same device.
+ * When the app cannot lock (lock turned off, or the phone has no screen lock) it says
+ * `X-App-Lock: off` on refresh, and the workspace idle timeout applies again (mobile P2).
  *
  * Requests without the header (the installed app, the desktop app, the website) keep the old
  * rules. The header is ignored when the request carries an Origin or Referer: browsers send
@@ -58,6 +60,8 @@ export type NativeClientInfo = {
   deviceId: string | null;
   deviceName: string | null;
   capabilities: ClientCapability[];
+  /** The phone app reported that it cannot lock itself (`X-App-Lock: off`). */
+  appLockOff: boolean;
 };
 
 type HeaderBag = Record<string, string | string[] | undefined>;
@@ -90,15 +94,16 @@ export function cleanDeviceName(raw: string | undefined | null): string | null {
 export function readNativeClient(headers: HeaderBag, bodyDeviceName?: string | null): NativeClientInfo {
   const fromBrowser = Boolean(header(headers, 'origin') || header(headers, 'referer'));
   const deviceName = cleanDeviceName(bodyDeviceName ?? header(headers, 'x-device-name'));
-  if (fromBrowser) return { client: null, deviceId: null, deviceName: null, capabilities: [] };
+  if (fromBrowser) return { client: null, deviceId: null, deviceName: null, capabilities: [], appLockOff: false };
   const isApp = header(headers, 'x-client')?.trim().toLowerCase() === MOBILE_APP_CLIENT;
-  if (!isApp) return { client: null, deviceId: null, deviceName, capabilities: [] };
+  if (!isApp) return { client: null, deviceId: null, deviceName, capabilities: [], appLockOff: false };
   const rawDevice = header(headers, 'x-device-id')?.trim();
   // The app rules need a device: without a valid id the request keeps the old rules.
-  if (!rawDevice || !DEVICE_ID.test(rawDevice)) return { client: null, deviceId: null, deviceName, capabilities: [] };
+  if (!rawDevice || !DEVICE_ID.test(rawDevice)) return { client: null, deviceId: null, deviceName, capabilities: [], appLockOff: false };
   const capabilities = (header(headers, 'x-client-capabilities') ?? '')
     .split(',')
     .map((c) => c.trim().toLowerCase())
     .filter((c): c is ClientCapability => c === 'onboarding');
-  return { client: MOBILE_APP_CLIENT, deviceId: rawDevice, deviceName, capabilities: [...new Set(capabilities)] };
+  const appLockOff = header(headers, 'x-app-lock')?.trim().toLowerCase() === 'off';
+  return { client: MOBILE_APP_CLIENT, deviceId: rawDevice, deviceName, capabilities: [...new Set(capabilities)], appLockOff };
 }

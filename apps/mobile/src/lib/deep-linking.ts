@@ -33,12 +33,12 @@ export function getDeepLinkFromNotification(data: Record<string, string>): DeepL
     TRANSFER_COMPLETED: '/warehouses',
 
     // RFQ notifications
-    RFQ_CREATED: '/(app)/(tabs)/notifications',
-    RFQ_RESPONSE: '/(app)/(tabs)/notifications',
+    RFQ_CREATED: '/(app)/notifications',
+    RFQ_RESPONSE: '/(app)/notifications',
 
     // Quotation notifications
-    QUOTATION_APPROVED: '/(app)/(tabs)/notifications',
-    QUOTATION_REJECTED: '/(app)/(tabs)/notifications',
+    QUOTATION_APPROVED: '/(app)/notifications',
+    QUOTATION_REJECTED: '/(app)/notifications',
 
     // Inventory notifications
     INVENTORY_ADJUSTED: `/products/${entityId}`,

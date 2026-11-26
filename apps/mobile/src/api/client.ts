@@ -6,6 +6,7 @@ import { clearLocalSession } from '@/lib/session-cleanup';
 import { clientIdentityHeaders } from '@/lib/auth/client-identity';
 import { accessStateFromError } from '@/lib/auth/access-state';
 import { useAccessStore } from '@/store/accessStore';
+import { currentAppLockHeader } from '@/store/lockStore';
 
 export function getApiOrigin(): string {
   const configured =
@@ -158,6 +159,8 @@ api.interceptors.request.use(async (config) => {
   headers['x-request-id'] = requestId;
   // The phone-app identity on every request: the server binds the session to this device.
   Object.assign(headers, await clientIdentityHeaders());
+  // Whether this phone locks itself; when it cannot, the server applies the idle sign-out (P2).
+  headers['X-App-Lock'] = currentAppLockHeader();
   const token = useAuthStore.getState().accessToken;
   if (token) {
     headers.Authorization = `Bearer ${token}`;

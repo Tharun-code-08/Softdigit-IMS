@@ -127,6 +127,18 @@ describe('Mobile session rules (e2e)', () => {
     expect(JSON.stringify(refused.body)).toContain('without activity');
   });
 
+  it('a phone app that cannot lock (X-App-Lock: off) is signed out by the idle timeout; with the lock on it is not', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const headers = appHeaders('device-aaaa-0012');
+    const unlocked = body(await login(headers).expect(201));
+    const locked = body(await login(appHeaders('device-bbbb-0012')).expect(201));
+    const longAgo = new Date(Date.now() - 13 * 3600_000);
+    await prisma.session.updateMany({ where: { id: { in: [sidOf(unlocked.refreshToken), sidOf(locked.refreshToken)] } }, data: { lastSeenAt: longAgo } });
+    const refused = await refresh(unlocked.refreshToken, { ...headers, 'X-App-Lock': 'off' }).expect(401);
+    expect(JSON.stringify(refused.body)).toContain('without activity');
+    await refresh(locked.refreshToken, appHeaders('device-bbbb-0012', { 'X-App-Lock': 'on' })).expect(201);
+  });
+
   it('signing in again on the same phone ends that phone’s old session only', async () => {
     if (!E2E_DB_ENABLED) return;
     const first = body(await login(appHeaders('device-aaaa-0006')).expect(201));
