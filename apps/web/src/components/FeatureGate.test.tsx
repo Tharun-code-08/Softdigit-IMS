@@ -148,6 +148,20 @@ describe('FeatureGate', () => {
     });
   });
 
+  describe('Plus-only pages', () => {
+    it('names Plus for enterprise reports and form studio on Pro, and opens them on Plus', () => {
+      const proWithout = { plan: 'PRO', features: { reports: true, enterpriseReports: false, customization: false } } as unknown as SubscriptionSnapshot;
+      for (const feature of ['enterpriseReports', 'customization'] as const) {
+        const { unmount } = renderGate(<FeatureGate subscription={proWithout} feature={feature}>{page}</FeatureGate>);
+        expect(screen.getByText(/part of the Plus plan/)).toBeInTheDocument();
+        unmount();
+      }
+      const plus = { plan: 'PLUS', features: { enterpriseReports: true, customization: true } } as unknown as SubscriptionSnapshot;
+      renderGate(<FeatureGate subscription={plus} feature="enterpriseReports">{page}</FeatureGate>);
+      expect(screen.getByText('Module page')).toBeInTheDocument();
+    });
+  });
+
   describe('modules disabled by the organisation config', () => {
     it('shows "not enabled" with no upgrade prompt', async () => {
       withConfig({ contracts: 'config' });

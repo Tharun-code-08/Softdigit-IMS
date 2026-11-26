@@ -36,6 +36,11 @@ const EXPLICIT: Record<string, PlanFeatureRequirement> = {
   FinancialAnalysisController: { feature: 'accounting_advanced', reads: true },
   StatementTemplatesController: { feature: 'accounting_advanced', reads: true },
   'GstPortalController.setEinvoicing': { feature: 'accounting_advanced', reads: false },
+  // Plus only: enterprise reports (reading is the feature) and customization.
+  'ReportsController.enterpriseReport': { feature: 'enterprise_reports', reads: true },
+  'ReportsController.enterpriseExport': { feature: 'enterprise_reports', reads: true },
+  FormStudioController: { feature: 'customization', reads: false },
+  ExtensionsController: { feature: 'customization', reads: false },
   AuditController: { feature: 'audit_rbac', reads: true },
   ConnectionsController: { feature: 'integrations', reads: false },
   ConnectorExecutionsController: { feature: 'integrations', reads: false },

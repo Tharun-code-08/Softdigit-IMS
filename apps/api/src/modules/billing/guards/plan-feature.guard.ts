@@ -16,6 +16,8 @@ const FEATURE_LABELS: Partial<Record<PlanFeature, string>> = {
   pos: 'The point of sale',
   accounting_standard: 'This accounting feature',
   accounting_advanced: 'This accounting feature',
+  enterprise_reports: 'Enterprise reports',
+  customization: 'Customization',
 };
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);

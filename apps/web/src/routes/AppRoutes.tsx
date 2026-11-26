@@ -748,7 +748,7 @@ export function AppRoutes() {
           <Route path="/accounting/modes-of-payment" element={<AccountingPage subscription={subscription}><ModesOfPaymentPage /></AccountingPage>} />
           <Route path="/accounting/opening-balances" element={<AccountingPage subscription={subscription}><OpeningBalancesPage /></AccountingPage>} />
           <Route path="/accounting/opening-invoices" element={<AccountingPage subscription={subscription}><OpeningInvoicesPage /></AccountingPage>} />
-          <Route path="/reports/enterprise" element={<Protected><TrialFeatureGate subscription={subscription} feature="reports"><EnterpriseReportsPage /></TrialFeatureGate></Protected>} />
+          <Route path="/reports/enterprise" element={<Protected><TrialFeatureGate subscription={subscription} feature="enterpriseReports"><EnterpriseReportsPage /></TrialFeatureGate></Protected>} />
           <Route path="/workflow-engine" element={<Protected><PermissionOnly permission="settings:read"><WorkflowEnginePage /></PermissionOnly></Protected>} />
           <Route path="/settings" element={<Protected><SettingsPage /></Protected>} />
           {/* Tenant extension screens (#196): the API authorises every screen and record. */}
@@ -764,7 +764,7 @@ export function AppRoutes() {
           <Route path="/settings/dashboard-builder" element={<Protected><PermissionOnly permission="settings:write"><DashboardBuilderPage /></PermissionOnly></Protected>} />
           <Route path="/settings/document-templates" element={<Protected><PermissionOnly permission="settings:write"><DocumentDesignerPage /></PermissionOnly></Protected>} />
           <Route path="/settings/industry-templates" element={<Protected><PermissionOnly permission="settings:write"><IndustryTemplatesPage /></PermissionOnly></Protected>} />
-          <Route path="/settings/form-studio" element={<Protected><PermissionOnly permission="settings:write"><FormStudioPage /></PermissionOnly></Protected>} />
+          <Route path="/settings/form-studio" element={<Protected><PermissionOnly permission="settings:write"><TrialFeatureGate subscription={subscription} feature="customization"><FormStudioPage /></TrialFeatureGate></PermissionOnly></Protected>} />
           <Route path="/settings/usage" element={<Protected><PermissionOnly permission="settings:read"><TenantUsagePage /></PermissionOnly></Protected>} />
           <Route path="/settings/support-access" element={<Protected><SupportAccessPage /></Protected>} />
           {/* Tenant onboarding and data imports (E21). The API enforces every permission; these only route. */}

@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { CustomFieldDefinition, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { customFieldPiiIssues } from './config-pii';
@@ -12,6 +12,7 @@ import {
   updateCustomFieldSchema,
 } from './custom-fields';
 import type { ModuleKey } from './module-registry';
+import { CUSTOM_FIELDS_PER_MODULE } from '../plans/plan-config';
 
 type Raw = Pick<Prisma.TransactionClient, '$queryRawUnsafe'>;
 
@@ -189,6 +190,16 @@ export class CustomFieldService {
           message: `This module already has ${active} active custom fields; the limit is ${MAX_CUSTOM_FIELDS_PER_MODULE}. Archive one first`,
         },
       ]);
+    }
+    // The plan's own cap. Fields over it (made on a higher plan) stay; only adding is refused.
+    const plan = (await this.prisma.company.findUnique({ where: { id: companyId }, select: { subscriptionPlan: true } }))?.subscriptionPlan;
+    const limit = plan ? CUSTOM_FIELDS_PER_MODULE[plan] : MAX_CUSTOM_FIELDS_PER_MODULE;
+    if (active >= limit) {
+      throw new ForbiddenException({
+        code: 'PLAN_LIMIT_REACHED',
+        message: `Your plan allows ${limit} active custom fields per module, and this one has ${active}. Archive one or upgrade to add more.`,
+        details: { limit, plan, moduleKey },
+      });
     }
   }
 

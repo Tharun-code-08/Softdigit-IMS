@@ -43,7 +43,7 @@ export const PLAN_CATALOG = {
       { label: 'Contracts and supplier portal', included: true },
       { label: 'Price lists, customer groups, serial numbers', included: true },
       { label: 'Banking, TDS and GSTR-2B accounting', included: true },
-      { label: '1 integration and backups', included: true },
+      { label: '1 integration and manual backups', included: true },
       { label: 'Dispatch, advanced accounting, API and audit logs', included: false },
     ],
     cta: 'Get Pro',
@@ -63,6 +63,8 @@ export const PLAN_CATALOG = {
       { label: '3 integrations', included: true },
       { label: 'Dispatch: pick lists and delivery notes', included: true },
       { label: 'Budgets, fixed assets, multi-currency, e-invoicing', included: true },
+      { label: 'Enterprise reports, form studio, extensions', included: true },
+      { label: 'Scheduled and Google Drive backups', included: true },
       { label: 'API keys and webhooks', included: true },
       { label: 'Audit logs + RBAC', included: true },
       { label: 'Priority support', included: true },
@@ -135,6 +137,9 @@ export type SubscriptionSnapshot = {
     pos?: boolean;
     accountingStandard?: boolean;
     accountingAdvanced?: boolean;
+    enterpriseReports?: boolean;
+    customization?: boolean;
+    backupAutomation?: boolean;
     integrations: boolean;
     api: boolean;
     vendorPortal: boolean;

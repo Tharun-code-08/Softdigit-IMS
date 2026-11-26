@@ -133,7 +133,9 @@ export class BackupService {
   }
 
   async buildGoogleConnectUrl(user: RequestUser) {
-    await this.assertBackupAccess(user);
+    const companyId = await this.assertBackupAccess(user);
+    // Backups to Google Drive are Plus only.
+    await this.subscriptions.assertFeature(companyId, 'backup_automation');
     if (!this.googleDrive.isConfigured()) {
       throw new BadRequestException('Google Drive OAuth is not configured on the server');
     }
@@ -224,6 +226,8 @@ export class BackupService {
 
   async createBackupJob(user: RequestUser, provider: BackupProvider = BackupProvider.MANUAL) {
     const companyId = await this.assertBackupAccess(user);
+    // Backups to Google Drive are Plus only; downloading or emailing one is on every plan with backups.
+    if (provider === BackupProvider.GOOGLE_DRIVE) await this.subscriptions.assertFeature(companyId, 'backup_automation');
     try { this.tenantBackup.assertEncryptionReady(); } catch { throw new BadRequestException('Backup encryption keys are not configured correctly'); }
     if (provider === BackupProvider.GOOGLE_DRIVE) {
       if (!this.googleDrive.isConfigured()) {
@@ -501,6 +505,8 @@ export class BackupService {
 
   async updateSchedule(user: RequestUser, schedule: BackupSchedule): Promise<BackupSchedule> {
     const companyId = await this.assertBackupAccess(user);
+    // Scheduling is Plus only; switching a schedule off is always allowed.
+    if (schedule.frequency !== 'off') await this.subscriptions.assertFeature(companyId, 'backup_automation');
     if (schedule.frequency !== 'off') {
       try {
         this.tenantBackup.assertEncryptionReady();
@@ -548,6 +554,8 @@ export class BackupService {
     if (!backupDue(schedule.frequency, last?.createdAt ?? null, now)) return null;
     try {
       await this.subscriptions.assertFeature(companyId, 'backups');
+      // A schedule saved on Plus stops running after a move to a lower plan.
+      await this.subscriptions.assertFeature(companyId, 'backup_automation');
       this.tenantBackup.assertEncryptionReady();
     } catch (err) {
       this.logger.warn(`Scheduled backup skipped for company ${companyId}: ${err instanceof Error ? err.message : String(err)}`);

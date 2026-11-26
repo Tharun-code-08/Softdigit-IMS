@@ -140,6 +140,27 @@ describe('PlanFeatureGuard (e2e)', () => {
     expect((await api.post('/api/v1/accounting/budgets').send({})).status).toBe(400);
   });
 
+  it('enterprise reports, form studio and extension management are Plus only', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const t = await seedWorkflowMasterData(app);
+    const api = authed(app, t.token);
+    const report = () => api.get('/api/v1/reports/enterprise').query({ type: 'overview', shop_id: t.shopId });
+    await report().expect(200);
+
+    await setPlan(t.companyId, SubscriptionPlan.PRO);
+    const refused = await report();
+    expect(refused.status).toBe(403);
+    expect(refused.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', message: 'Enterprise reports requires the Plus plan. Upgrade from Settings → Upgrade.', details: { feature: 'enterprise_reports' } });
+    // Standard reports stay on Pro.
+    await api.get('/api/v1/reports/analytics/overview').query({ shop_id: t.shopId }).expect(200);
+    const forms = await api.post('/api/v1/forms').send({});
+    expect(forms.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', details: { feature: 'customization' } });
+    const extensions = await api.post('/api/v1/settings/extensions').send({});
+    expect(extensions.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', details: { feature: 'customization' } });
+    // Reading what is installed stays open after a downgrade.
+    await api.get('/api/v1/settings/extensions').expect(200);
+  });
+
   it('integrations need a paid plan; Pro has one connection and Plus three (#240)', async () => {
     if (!E2E_DB_ENABLED) return;
     const t = await seedWorkflowMasterData(app);

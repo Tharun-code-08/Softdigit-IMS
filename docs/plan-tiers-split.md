@@ -1,9 +1,7 @@
 # Trial / Pro / Plus: detailed split
 
-Status: the limits (sections 1 and 2), the module gates, and the accounting split with the
-trial's document caps (section 7) are implemented. Rows still marked "new code" or "Not gated
-yet" are proposals; until they ship those features follow the nearest existing gate (for
-example reports can be exported on the trial, and backups on Pro can be scheduled).
+Status: everything in this document is implemented except approvals and report export, which
+need a product decision first (section 10), and support priority, which is not in code.
 
 Numbers marked **(set)** were given by the product owner; the rest are suggestions to confirm.
 
@@ -17,8 +15,8 @@ Prices stay as they are: Trial free for 7 days, Pro ₹399/month (₹349 yearly)
 | Warehouses / shops | 1 | 2 | 5 | Config (`maxWarehouses`) |
 | SKUs | 100 | 2,000 | 5,000 **(set)** | Config (`maxSkus`); a SKU is an active product in one shop, so a product stocked in two shops counts twice |
 | Integration connections | 0 | 1 | 3 | Config (`maxIntegrations`) |
-| Bank accounts | 1 | 2 | 5 | New code |
-| Custom fields per module | 5 | 20 | 100 | New code (one cap of 100 today) |
+| Bank accounts | 1 | No cap | No cap | trial cap (section 7) |
+| Custom fields per module | 5 | 20 | 100 | `CUSTOM_FIELDS_PER_MODULE`; fields over the cap after a downgrade stay |
 
 Plus is capped on everything; no plan is unlimited **(set)**.
 
@@ -79,7 +77,7 @@ All config (`IMPORT_LIMITS`). A trial must be able to onboard, so every import t
 |---|---|---|---|---|
 | Standard stock, sales and finance reports | View only | Yes | Yes | `reports` |
 | Export (CSV / PDF) | No | Yes | Yes | Not gated yet: see section 10 |
-| Enterprise reports | No | No | Yes | New gate key |
+| Enterprise reports | No | No | Yes | `enterprise_reports` (reads too) |
 
 ## 7. Accounting
 
@@ -128,8 +126,8 @@ still part of the report-export slice.
 | Audit logs + custom roles (RBAC) | No | No | Yes | `audit_rbac` |
 | API access (API keys, outbound webhooks) | No | No | Yes | `api` |
 | Integrations | No | 1 | 3 | `integrations` + limit |
-| Backups | No | Manual | Scheduled + Google Drive | `backups`; manual vs scheduled is new code |
-| Form studio, extensions | No | No | Yes | New gate key |
+| Backups | No | Manual (download or email) | Scheduled + Google Drive | `backups`, `backup_automation`; a schedule saved on Plus stops running after a downgrade |
+| Form studio, extensions | No | No | Yes | `customization`; installed extensions keep running on any plan |
 | Web, mobile and desktop apps | Yes | Yes | Yes | None needed |
 | Support | Standard | Standard | Priority | Not in code |
 
@@ -147,8 +145,8 @@ still part of the report-export slice.
 2. **New gate keys (done):** the point of sale, e-way bills, price lists, customer groups and serial numbers start at Pro; dispatch is Plus only. A plan gate refuses writes and keeps reads open, so a company that downgrades still sees what it made. The web app shows an upgrade prompt naming the plan that includes the module.
    - **Approvals are not gated.** Stocktakes, material requests, journal entries and payment entries raise approval requests; refusing approve or reject on Trial and Pro would leave those documents stuck. Gating approvals needs a rule for what a plan without them does instead (skip the approval step), which is a behaviour change to decide first.
    - **Report export is not gated.** Only one export runs on the server; the rest are built in the browser by three helpers used across about 18 pages, and list exports (products, suppliers) share them. It needs its own slice and a decision on whether list exports count.
-   - Still open: enterprise reports, form studio / extensions.
-3. **New code (larger):** accounting sub-feature gates and trial document caps (done). Still open: custom-field caps, manual vs scheduled backups, report export, approvals.
+   - Enterprise reports, form studio and extension management: done (Plus only).
+3. **New code (larger):** accounting sub-feature gates, trial document caps, custom-field caps and manual vs scheduled backups (done). Still open: report export and approvals, both waiting on a decision.
 4. **Tests:** unit and e2e specs that now expect "every plan has everything" (plan-config, plan-feature guard, plan-limit race, module registry).
 
 ## 11. Open decisions

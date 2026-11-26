@@ -1,10 +1,11 @@
 import { SubscriptionPlan } from '@prisma/client';
-import { IMPORT_LIMITS, PLAN_LIMITS, TRIAL_DOCUMENT_CAPS, planAllowsFeature, planNeededFor, type PlanFeature } from './plan-config';
+import { CUSTOM_FIELDS_PER_MODULE, IMPORT_LIMITS, PLAN_LIMITS, TRIAL_DOCUMENT_CAPS, planAllowsFeature, planNeededFor, type PlanFeature } from './plan-config';
 
 const ALL_FEATURES: PlanFeature[] = [
   'reports', 'purchase_orders', 'integrations', 'api', 'vendor_portal', 'audit_rbac', 'rfqs', 'contracts',
   'sales_orders', 'sales_quotations', 'invoices', 'payments', 'supplier_portal', 'backups', 'accounting',
   'pricing', 'customer_groups', 'serials', 'dispatch', 'eway_bills', 'pos', 'accounting_standard', 'accounting_advanced',
+  'enterprise_reports', 'customization', 'backup_automation',
 ];
 const allowed = (plan: SubscriptionPlan) => ALL_FEATURES.filter((feature) => planAllowsFeature(plan, feature)).sort();
 
@@ -13,8 +14,8 @@ describe('planAllowsFeature', () => {
     expect(allowed(SubscriptionPlan.PLUS)).toEqual([...ALL_FEATURES].sort());
   });
 
-  it('blocks only API access, audit logs + RBAC, dispatch and advanced accounting on Pro', () => {
-    expect(ALL_FEATURES.filter((feature) => !planAllowsFeature(SubscriptionPlan.PRO, feature)).sort()).toEqual(['accounting_advanced', 'api', 'audit_rbac', 'dispatch']);
+  it('blocks only the Plus features on Pro', () => {
+    expect(ALL_FEATURES.filter((feature) => !planAllowsFeature(SubscriptionPlan.PRO, feature)).sort()).toEqual(['accounting_advanced', 'api', 'audit_rbac', 'backup_automation', 'customization', 'dispatch', 'enterprise_reports']);
     // The counter, e-way bills, price lists, customer groups and serial numbers start at Pro.
     for (const feature of ['pos', 'eway_bills', 'pricing', 'customer_groups', 'serials'] as const) {
       expect(planAllowsFeature(SubscriptionPlan.PRO, feature)).toBe(true);
@@ -28,7 +29,7 @@ describe('planAllowsFeature', () => {
     expect(allowed(SubscriptionPlan.TRIAL)).toEqual(
       ['accounting', 'invoices', 'payments', 'purchase_orders', 'reports', 'rfqs', 'sales_orders', 'sales_quotations'],
     );
-    for (const feature of ['contracts', 'supplier_portal', 'vendor_portal', 'integrations', 'backups', 'api', 'audit_rbac', 'pos', 'eway_bills', 'pricing', 'customer_groups', 'serials', 'dispatch', 'accounting_standard', 'accounting_advanced'] as const) {
+    for (const feature of ['contracts', 'supplier_portal', 'vendor_portal', 'integrations', 'backups', 'api', 'audit_rbac', 'pos', 'eway_bills', 'pricing', 'customer_groups', 'serials', 'dispatch', 'accounting_standard', 'accounting_advanced', 'enterprise_reports', 'customization', 'backup_automation'] as const) {
       expect(planAllowsFeature(SubscriptionPlan.TRIAL, feature)).toBe(false);
     }
   });
@@ -94,5 +95,11 @@ describe('TRIAL_DOCUMENT_CAPS', () => {
       bank_accounts: 1,
       fiscal_years: 1,
     });
+  });
+});
+
+describe('CUSTOM_FIELDS_PER_MODULE', () => {
+  it('grows with the plan, up to the platform cap on Plus', () => {
+    expect(CUSTOM_FIELDS_PER_MODULE).toEqual({ TRIAL: 5, PRO: 20, PLUS: 100 });
   });
 });

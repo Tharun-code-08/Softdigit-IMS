@@ -61,6 +61,9 @@ export type SubscriptionSnapshot = {
     pos: boolean;
     accountingStandard: boolean;
     accountingAdvanced: boolean;
+    enterpriseReports: boolean;
+    customization: boolean;
+    backupAutomation: boolean;
   };
 };
 
@@ -165,6 +168,9 @@ export class SubscriptionService {
         pos: allows('pos'),
         accountingStandard: allows('accounting_standard'),
         accountingAdvanced: allows('accounting_advanced'),
+        enterpriseReports: allows('enterprise_reports'),
+        customization: allows('customization'),
+        backupAutomation: allows('backup_automation'),
       },
     };
   }
