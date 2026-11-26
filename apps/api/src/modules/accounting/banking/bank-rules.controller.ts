@@ -9,6 +9,7 @@ import { RequirePermission } from '../../../common/decorators/require-permission
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { BankRulesService } from './bank-rules.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 export class BankRuleConditionsDto {
   @ApiPropertyOptional({ nullable: true, description: "One bank account's statements; left out or null for every bank account" })
@@ -60,6 +61,8 @@ export class UpdateBankRuleDto extends PartialType(BankRuleDto) {}
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Pro and Plus: the everyday accounting a trial does not include. Reads stay open after a downgrade.
+@RequiresPlanFeature('accounting_standard')
 @Controller('accounting/bank-rules')
 export class BankRulesController {
   constructor(private readonly rules: BankRulesService) {}

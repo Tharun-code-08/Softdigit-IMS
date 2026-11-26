@@ -7,6 +7,7 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { CancelJournalEntryDto, ListJournalEntriesDto, SaveJournalEntryDto, SubmitJournalEntryDto } from './dto/journal-entry.dto';
 import { JournalEntryService } from './journal-entry.service';
+import { TrialDocumentCap } from '../../billing/decorators/trial-document-cap.decorator';
 
 /** Reading needs accounting:read; making, submitting and cancelling entries needs accounting:post. */
 @ApiTags('accounting')
@@ -38,6 +39,7 @@ export class JournalEntriesController {
   }
 
   @RequirePermission('accounting:post')
+  @TrialDocumentCap('journal_entries')
   @Post()
   @ApiOperation({ summary: 'Save a draft journal entry (numbered JV-<fiscal year>-NNNNN)' })
   create(@CurrentUser() user: RequestUser, @Body() dto: SaveJournalEntryDto) {

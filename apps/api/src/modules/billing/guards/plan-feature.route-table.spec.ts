@@ -9,6 +9,33 @@ import { REQUIRES_PLAN_FEATURE_KEY, type PlanFeatureRequirement } from '../decor
  * change to this list.
  */
 const EXPLICIT: Record<string, PlanFeatureRequirement> = {
+  // Accounting a trial does not include (Pro and Plus).
+  BankReconciliationController: { feature: 'accounting_standard', reads: false },
+  BankRulesController: { feature: 'accounting_standard', reads: false },
+  ChequesController: { feature: 'accounting_standard', reads: false },
+  TdsController: { feature: 'accounting_standard', reads: false },
+  TdsChallansController: { feature: 'accounting_standard', reads: false },
+  Gstr2bController: { feature: 'accounting_standard', reads: false },
+  BillsOfEntryController: { feature: 'accounting_standard', reads: false },
+  CollectionsController: { feature: 'accounting_standard', reads: false },
+  LateFeesController: { feature: 'accounting_standard', reads: false },
+  'AccountingReportsController.cashFlow': { feature: 'accounting_standard', reads: true },
+  // Advanced accounting (Plus only).
+  RecurringJournalsController: { feature: 'accounting_advanced', reads: false },
+  BudgetsController: { feature: 'accounting_advanced', reads: false },
+  AssetsController: { feature: 'accounting_advanced', reads: false },
+  DeferredController: { feature: 'accounting_advanced', reads: false },
+  FxRevaluationController: { feature: 'accounting_advanced', reads: false },
+  ExchangeRatesController: { feature: 'accounting_advanced', reads: false },
+  BankGuaranteesController: { feature: 'accounting_advanced', reads: false },
+  PaymentOrdersController: { feature: 'accounting_advanced', reads: false },
+  InvoiceDiscountingController: { feature: 'accounting_advanced', reads: false },
+  ShareRegisterController: { feature: 'accounting_advanced', reads: false },
+  CustomerSubscriptionsController: { feature: 'accounting_advanced', reads: false },
+  EinvoicesController: { feature: 'accounting_advanced', reads: false },
+  FinancialAnalysisController: { feature: 'accounting_advanced', reads: true },
+  StatementTemplatesController: { feature: 'accounting_advanced', reads: true },
+  'GstPortalController.setEinvoicing': { feature: 'accounting_advanced', reads: false },
   AuditController: { feature: 'audit_rbac', reads: true },
   ConnectionsController: { feature: 'integrations', reads: false },
   ConnectorExecutionsController: { feature: 'integrations', reads: false },

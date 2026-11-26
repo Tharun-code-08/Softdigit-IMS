@@ -7,11 +7,14 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { SaveRecurringJournalDto } from './dto/recurring-journal.dto';
 import { RecurringJournalsService } from './recurring-journals.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 /** Recurring journals (accounting roadmap 6.6): reading needs accounting:read; making and running them, accounting:post. */
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Plus only: advanced accounting. Reads stay open after a downgrade.
+@RequiresPlanFeature('accounting_advanced')
 @Controller('accounting/recurring-journals')
 export class RecurringJournalsController {
   constructor(private readonly recurring: RecurringJournalsService) {}

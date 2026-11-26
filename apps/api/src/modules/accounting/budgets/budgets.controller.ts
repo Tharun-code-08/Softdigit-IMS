@@ -8,6 +8,7 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { BudgetsService } from './budgets.service';
 import { BudgetListQueryDto, BudgetVarianceQueryDto, CancelBudgetDto, SaveBudgetDto, SaveDistributionDto } from './dto/budget.dto';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 /**
  * Budgets and monthly distributions (accounting roadmap 6.5). Reading needs accounting:read, the variance report
@@ -16,6 +17,8 @@ import { BudgetListQueryDto, BudgetVarianceQueryDto, CancelBudgetDto, SaveBudget
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Plus only: advanced accounting. Reads stay open after a downgrade.
+@RequiresPlanFeature('accounting_advanced')
 @Controller('accounting')
 export class BudgetsController {
   constructor(private readonly budgets: BudgetsService) {}

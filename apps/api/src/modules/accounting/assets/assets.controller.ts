@@ -8,6 +8,7 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { AssetsService } from './assets.service';
 import { CancelFixedAssetDto, DisposeFixedAssetDto, FixedAssetListQueryDto, IncomeTaxDepreciationQueryDto, SaveAssetCategoryDto, SaveFixedAssetDto } from './dto/asset.dto';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 /**
  * Fixed assets (accounting roadmap 7.1a). Reading needs accounting:read; the register and depreciation, accounting:post;
@@ -16,6 +17,8 @@ import { CancelFixedAssetDto, DisposeFixedAssetDto, FixedAssetListQueryDto, Inco
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Plus only: advanced accounting. Reads stay open after a downgrade.
+@RequiresPlanFeature('accounting_advanced')
 @Controller('accounting')
 export class AssetsController {
   constructor(private readonly assets: AssetsService) {}

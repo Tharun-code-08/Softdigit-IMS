@@ -9,6 +9,7 @@ import { RequirePermission } from '../../../common/decorators/require-permission
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { BankGuaranteesService } from './bank-guarantees.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 export class BankGuaranteeDto {
   @ApiProperty({ enum: BankGuaranteeKind, description: 'GIVEN: issued by your bank for someone; RECEIVED: issued in your favour' }) @IsEnum(BankGuaranteeKind) kind!: BankGuaranteeKind;
@@ -47,6 +48,8 @@ export class BankGuaranteesQueryDto {
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Plus only: advanced accounting. Reads stay open after a downgrade.
+@RequiresPlanFeature('accounting_advanced')
 @Controller('accounting/bank-guarantees')
 export class BankGuaranteesController {
   constructor(private readonly guarantees: BankGuaranteesService) {}

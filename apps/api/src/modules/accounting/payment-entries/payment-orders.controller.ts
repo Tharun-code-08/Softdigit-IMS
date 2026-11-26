@@ -9,6 +9,7 @@ import { RequiresModule } from '../../../common/config/requires-module.decorator
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { MAX_ORDER_LINES, PaymentOrdersService } from './payment-orders.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 export class PaymentOrderLineDto {
   @ApiProperty()
@@ -77,6 +78,8 @@ export class PayableBillsQueryDto {
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Plus only: advanced accounting. Reads stay open after a downgrade.
+@RequiresPlanFeature('accounting_advanced')
 @Controller('accounting/payment-orders')
 export class PaymentOrdersController {
   constructor(private readonly orders: PaymentOrdersService) {}

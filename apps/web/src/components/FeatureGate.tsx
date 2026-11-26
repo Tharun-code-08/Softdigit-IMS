@@ -20,7 +20,9 @@ export type TrialFeature =
   | 'payments'
   | 'supplierPortal'
   | 'accounting'
-  | 'pos';
+  | 'pos'
+  | 'accountingStandard'
+  | 'accountingAdvanced';
 
 /** Plan feature flag -> module registry key. */
 const FEATURE_MODULE: Record<TrialFeature, string> = {
@@ -36,7 +38,13 @@ const FEATURE_MODULE: Record<TrialFeature, string> = {
   accounting: 'accounting',
   // The point of sale has no module of its own: its pages belong to invoicing.
   pos: 'invoices',
+  // Parts of the accounting module, by plan.
+  accountingStandard: 'accounting',
+  accountingAdvanced: 'accounting',
 };
+
+/** Features only Plus includes; the rest of the gated features start at Pro. */
+const PLUS_FEATURES: ReadonlySet<TrialFeature> = new Set(['accountingAdvanced']);
 
 type Props = {
   subscription?: SubscriptionSnapshot | null;
@@ -48,16 +56,15 @@ type Props = {
 };
 
 /**
- * Whether the plan includes the feature. The API decides (its subscription snapshot carries
- * one flag per feature, false once a trial has ended); only the trial is checked here because
- * every feature routed through this gate is on both paid plans.
+ * Whether the plan includes the feature. The API decides: its subscription snapshot carries one
+ * flag per feature (false once a trial has ended). On a trial a missing flag means no; on a paid
+ * plan it means yes, so a feature an older API does not report stays open there.
  */
 export function planAllows(sub: SubscriptionSnapshot | null | undefined, feature: TrialFeature | undefined) {
   if (!feature || !sub) return true;
-  if (sub.plan !== 'TRIAL') return true;
-  const flags = sub.features ?? {};
-  // If backend omitted the specific flag, default to false for trial.
-  return Boolean((flags as Record<string, boolean | undefined>)[feature]);
+  const flag = (sub.features as Record<string, boolean | undefined> | undefined)?.[feature];
+  if (sub.plan !== 'TRIAL') return flag ?? true;
+  return Boolean(flag);
 }
 
 /**
@@ -74,7 +81,8 @@ export function FeatureGate({ subscription, feature, module, children }: Props) 
   const planBlocked = entry?.blockedBy === 'plan';
   const confirmed = useConfirmedConfig(disabled || planBlocked);
   if (!planAllows(subscription, feature)) {
-    return <UpgradeRequired trialEnded={Boolean(subscription?.isTrialExpired)} requiredPlan={planBlocked ? entry?.requiredPlan : undefined} />;
+    const required = feature && PLUS_FEATURES.has(feature) ? 'PLUS' : planBlocked ? entry?.requiredPlan : feature && subscription?.plan === 'TRIAL' ? undefined : 'PRO';
+    return <UpgradeRequired trialEnded={Boolean(subscription?.isTrialExpired)} requiredPlan={required} />;
   }
 
   if (key && (disabled || planBlocked)) {

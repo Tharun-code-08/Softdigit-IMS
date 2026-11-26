@@ -8,6 +8,7 @@ import { RequiresModule } from '../../../common/config/requires-module.decorator
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { LateFeesService } from './late-fees.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 export class LateFeePreviewDto {
   @ApiPropertyOptional({ description: "Only this shop's invoices" })
@@ -36,6 +37,8 @@ export class ChargeLateFeesDto {
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Pro and Plus: the everyday accounting a trial does not include. Reads stay open after a downgrade.
+@RequiresPlanFeature('accounting_standard')
 @Controller('accounting/late-fees')
 export class LateFeesController {
   constructor(private readonly lateFees: LateFeesService) {}

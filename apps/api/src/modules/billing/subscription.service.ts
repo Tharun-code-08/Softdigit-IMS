@@ -19,6 +19,7 @@ import {
   subscriptionEndDate,
   trialEndDate,
   getTrialDays,
+  type TrialDocumentKind,
 } from '../../common/plans/plan-config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
@@ -58,6 +59,8 @@ export type SubscriptionSnapshot = {
     backups: boolean;
     accounting: boolean;
     pos: boolean;
+    accountingStandard: boolean;
+    accountingAdvanced: boolean;
   };
 };
 
@@ -160,6 +163,8 @@ export class SubscriptionService {
         backups: allows('backups'),
         accounting: allows('accounting'),
         pos: allows('pos'),
+        accountingStandard: allows('accounting_standard'),
+        accountingAdvanced: allows('accounting_advanced'),
       },
     };
   }
@@ -235,6 +240,35 @@ export class SubscriptionService {
     const plan = company?.subscriptionPlan ?? null;
     this.planCache.set(companyId, { at: Date.now(), plan });
     return plan;
+  }
+
+  /**
+   * How many documents of `kind` the company has made, for the trial's document caps
+   * (TRIAL_DOCUMENT_CAPS). Opening documents and journal entries made by tools are not
+   * counted. Runs in the company's own context, like currentPlan.
+   */
+  async trialDocumentCount(companyId: string, kind: TrialDocumentKind): Promise<number> {
+    return TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => {
+      const shop = { shop: { companyId } };
+      switch (kind) {
+        case 'invoices':
+          return (await this.prisma.invoiceHeader.count({ where: { ...shop, isOpening: false } })) + (await this.prisma.creditNote.count({ where: shop }));
+        case 'supplier_bills':
+          return this.prisma.supplierBillHeader.count({ where: { ...shop, isOpening: false } });
+        case 'payments':
+          return (
+            (await this.prisma.paymentReceipt.count({ where: shop })) +
+            (await this.prisma.supplierPayment.count({ where: shop })) +
+            (await this.prisma.paymentEntry.count({ where: { companyId } }))
+          );
+        case 'journal_entries':
+          return this.prisma.journalEntry.count({ where: { companyId, generatedBy: null } });
+        case 'bank_accounts':
+          return this.prisma.companyBankAccount.count({ where: { companyId } });
+        case 'fiscal_years':
+          return this.prisma.fiscalYear.count({ where: { companyId } });
+      }
+    });
   }
 
   async assertActiveSubscription(companyId: string, tx?: Prisma.TransactionClient): Promise<void> {

@@ -8,6 +8,7 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { RecordShareEntryDto, ReverseShareEntryDto, SaveShareholderDto, SaveShareTypeDto, ShareBalanceQueryDto, ShareLedgerQueryDto } from './dto/share-register.dto';
 import { ShareRegisterService } from './share-register.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 /**
  * The share register (accounting roadmap 7.3): reading needs accounting:read, the CSVs accounting:report, and every
@@ -16,6 +17,8 @@ import { ShareRegisterService } from './share-register.service';
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Plus only: advanced accounting. Reads stay open after a downgrade.
+@RequiresPlanFeature('accounting_advanced')
 @Controller('accounting')
 export class ShareRegisterController {
   constructor(private readonly shares: ShareRegisterService) {}

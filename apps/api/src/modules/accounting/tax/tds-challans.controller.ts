@@ -10,6 +10,7 @@ import { RequirePermission } from '../../../common/decorators/require-permission
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { TdsChallansService } from './tds-challans.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 const money = { maxDecimalPlaces: 2 } as const;
 
@@ -88,6 +89,8 @@ export class Form16aDto {
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Pro and Plus: the everyday accounting a trial does not include. Reads stay open after a downgrade.
+@RequiresPlanFeature('accounting_standard')
 @Controller('accounting/tds')
 export class TdsChallansController {
   constructor(private readonly challans: TdsChallansService) {}

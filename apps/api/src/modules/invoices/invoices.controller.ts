@@ -12,6 +12,7 @@ import { ModuleFields, ModuleFieldsWrite } from '../../common/config/module-fiel
 import { CustomFieldsWrite } from '../../common/config/custom-field-values';
 import { CustomFieldsFilter } from '../../common/config/custom-field-values';
 import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
+import { TrialDocumentCap } from '../billing/decorators/trial-document-cap.decorator';
 
 @ApiTags('invoices')
 @ApiBearerAuth()
@@ -32,6 +33,7 @@ export class InvoicesController {
   @RequireAnyPermission('shop:write', 'billing:write')
   @ModuleFieldsWrite('create')
   @CustomFieldsWrite('create')
+  @TrialDocumentCap('invoices')
   @Post()
   @ApiOperation({ summary: 'Create an invoice (optionally linked to a sales order)' })
   @ApiResponse({ status: 409, description: 'Sales order has already been invoiced.' })

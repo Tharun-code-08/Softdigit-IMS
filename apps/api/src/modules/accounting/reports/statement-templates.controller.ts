@@ -8,11 +8,14 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { RunStatementQueryDto, SaveStatementTemplateDto } from './dto/statement-template.dto';
 import { StatementTemplatesService } from './statement-templates.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 /** Custom financial statements (accounting roadmap 8.1c): designing and running them needs accounting:report. */
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Plus only. These are reports, so reading them is the feature.
+@RequiresPlanFeature('accounting_advanced', { reads: true })
 @Controller('accounting/statement-templates')
 export class StatementTemplatesController {
   constructor(private readonly templates: StatementTemplatesService) {}

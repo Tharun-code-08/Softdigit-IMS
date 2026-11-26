@@ -12,6 +12,7 @@ import { EinvoiceService } from './einvoice.service';
 import { IRN_CANCEL_REASONS, type IrnCancelReason } from './gst-portal.provider';
 import { GstPortalService } from './gst-portal.service';
 import { PARTY_GSTIN_CHECK_LIMIT, PARTY_GSTIN_ON_DEMAND_LIMIT, PartyGstinsService } from './party-gstins.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 const CANCEL_REASONS = Object.keys(IRN_CANCEL_REASONS) as IrnCancelReason[];
 
@@ -200,6 +201,7 @@ export class GstPortalController {
   }
 
   @RequirePermission('accounting:tax')
+  @RequiresPlanFeature('accounting_advanced')
   @Patch('registrations/:id/einvoicing')
   @ApiOperation({ summary: 'Switch e-invoicing on (once the credentials verify and the seller details are complete) or off' })
   setEinvoicing(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: EinvoicingDto) {
@@ -211,6 +213,8 @@ export class GstPortalController {
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Plus only: e-invoicing. The portal set-up itself stays open, since e-way bills use its credentials.
+@RequiresPlanFeature('accounting_advanced')
 @Controller('accounting/einvoices')
 export class EinvoicesController {
   constructor(private readonly einvoices: EinvoiceService) {}

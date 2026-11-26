@@ -199,13 +199,15 @@ const ChoosePlanPage = lazyPage(() => import('@/pages/onboarding/ChoosePlanPage'
 const AppLayout = lazyPage(() => import('@/components/AppLayout'), 'AppLayout');
 
 /**
- * An accounting page: signed in, on a plan with accounting, and inside the app shell (header, navigation, toasts),
+ * An accounting page: signed in, on a plan with that part of accounting, and inside the app shell (header, navigation, toasts),
  * which other modules' pages render themselves.
  */
-function AccountingPage({ subscription, children }: { subscription: React.ComponentProps<typeof TrialFeatureGate>['subscription']; children: React.ReactNode }) {
+function AccountingPage({ subscription, tier, children }: { subscription: React.ComponentProps<typeof TrialFeatureGate>['subscription']; tier?: 'standard' | 'advanced'; children: React.ReactNode }) {
+  // tier: a part of the books a trial does not include (standard, Pro and Plus) or only Plus has (advanced).
+  const feature = tier === 'advanced' ? 'accountingAdvanced' : tier === 'standard' ? 'accountingStandard' : 'accounting';
   return (
     <Protected>
-      <TrialFeatureGate subscription={subscription} feature="accounting">
+      <TrialFeatureGate subscription={subscription} feature={feature}>
         <AppLayout>{children}</AppLayout>
       </TrialFeatureGate>
     </Protected>
@@ -696,51 +698,51 @@ export function AppRoutes() {
           <Route path="/accounting/chart" element={<AccountingPage subscription={subscription}><ChartOfAccountsPage /></AccountingPage>} />
           <Route path="/accounting/fiscal-years" element={<AccountingPage subscription={subscription}><FiscalYearsPage /></AccountingPage>} />
           <Route path="/accounting/journals" element={<AccountingPage subscription={subscription}><JournalEntriesPage /></AccountingPage>} />
-          <Route path="/accounting/recurring-journals" element={<AccountingPage subscription={subscription}><RecurringJournalsPage /></AccountingPage>} />
-          <Route path="/accounting/assets" element={<AccountingPage subscription={subscription}><FixedAssetsPage /></AccountingPage>} />
-          <Route path="/accounting/subscriptions" element={<AccountingPage subscription={subscription}><CustomerSubscriptionsPage /></AccountingPage>} />
-          <Route path="/accounting/shares" element={<AccountingPage subscription={subscription}><ShareRegisterPage /></AccountingPage>} />
-          <Route path="/accounting/invoice-discounting" element={<AccountingPage subscription={subscription}><InvoiceDiscountingPage /></AccountingPage>} />
-          <Route path="/accounting/reports/analysis" element={<AccountingPage subscription={subscription}><FinancialAnalysisPage /></AccountingPage>} />
-          <Route path="/accounting/reports/custom-statements" element={<AccountingPage subscription={subscription}><CustomStatementsPage /></AccountingPage>} />
+          <Route path="/accounting/recurring-journals" element={<AccountingPage subscription={subscription} tier="advanced"><RecurringJournalsPage /></AccountingPage>} />
+          <Route path="/accounting/assets" element={<AccountingPage subscription={subscription} tier="advanced"><FixedAssetsPage /></AccountingPage>} />
+          <Route path="/accounting/subscriptions" element={<AccountingPage subscription={subscription} tier="advanced"><CustomerSubscriptionsPage /></AccountingPage>} />
+          <Route path="/accounting/shares" element={<AccountingPage subscription={subscription} tier="advanced"><ShareRegisterPage /></AccountingPage>} />
+          <Route path="/accounting/invoice-discounting" element={<AccountingPage subscription={subscription} tier="advanced"><InvoiceDiscountingPage /></AccountingPage>} />
+          <Route path="/accounting/reports/analysis" element={<AccountingPage subscription={subscription} tier="advanced"><FinancialAnalysisPage /></AccountingPage>} />
+          <Route path="/accounting/reports/custom-statements" element={<AccountingPage subscription={subscription} tier="advanced"><CustomStatementsPage /></AccountingPage>} />
           <Route path="/accounting/health" element={<AccountingPage subscription={subscription}><LedgerHealthPage /></AccountingPage>} />
-          <Route path="/accounting/reports/income-tax-depreciation" element={<AccountingPage subscription={subscription}><IncomeTaxDepreciationPage /></AccountingPage>} />
+          <Route path="/accounting/reports/income-tax-depreciation" element={<AccountingPage subscription={subscription} tier="advanced"><IncomeTaxDepreciationPage /></AccountingPage>} />
           <Route path="/accounting/journals/new" element={<AccountingPage subscription={subscription}><JournalEntryPage /></AccountingPage>} />
           <Route path="/accounting/journals/:id" element={<AccountingPage subscription={subscription}><JournalEntryPage /></AccountingPage>} />
           <Route path="/accounting/reports/trial-balance" element={<AccountingPage subscription={subscription}><TrialBalancePage /></AccountingPage>} />
           <Route path="/accounting/reports/general-ledger" element={<AccountingPage subscription={subscription}><GeneralLedgerPage /></AccountingPage>} />
           <Route path="/accounting/reports/profit-and-loss" element={<AccountingPage subscription={subscription}><ProfitAndLossPage /></AccountingPage>} />
           <Route path="/accounting/reports/balance-sheet" element={<AccountingPage subscription={subscription}><BalanceSheetPage /></AccountingPage>} />
-          <Route path="/accounting/reports/cash-flow" element={<AccountingPage subscription={subscription}><CashFlowPage /></AccountingPage>} />
+          <Route path="/accounting/reports/cash-flow" element={<AccountingPage subscription={subscription} tier="standard"><CashFlowPage /></AccountingPage>} />
           <Route path="/accounting/payment-entries" element={<AccountingPage subscription={subscription}><PaymentEntriesPage /></AccountingPage>} />
           <Route path="/accounting/payment-entries/new" element={<AccountingPage subscription={subscription}><PaymentEntryNewPage /></AccountingPage>} />
           <Route path="/accounting/payment-entries/:id" element={<AccountingPage subscription={subscription}><PaymentEntryPage /></AccountingPage>} />
           <Route path="/accounting/payment-terms" element={<AccountingPage subscription={subscription}><PaymentTermsPage /></AccountingPage>} />
           <Route path="/accounting/reports/aging" element={<RedirectKeepingQuery to="/aging" />} />
           <Route path="/aging" element={<Protected module={null}><AppLayout><AgingHubPage subscription={subscription} /></AppLayout></Protected>} />
-          <Route path="/accounting/collections" element={<AccountingPage subscription={subscription}><CollectionsPage /></AccountingPage>} />
-          <Route path="/accounting/payment-orders" element={<AccountingPage subscription={subscription}><PaymentOrdersPage /></AccountingPage>} />
+          <Route path="/accounting/collections" element={<AccountingPage subscription={subscription} tier="standard"><CollectionsPage /></AccountingPage>} />
+          <Route path="/accounting/payment-orders" element={<AccountingPage subscription={subscription} tier="advanced"><PaymentOrdersPage /></AccountingPage>} />
           <Route path="/accounting/gst" element={<AccountingPage subscription={subscription}><GstSetupPage /></AccountingPage>} />
-          <Route path="/accounting/gst/einvoicing" element={<AccountingPage subscription={subscription}><EinvoicingPage /></AccountingPage>} />
+          <Route path="/accounting/gst/einvoicing" element={<AccountingPage subscription={subscription} tier="advanced"><EinvoicingPage /></AccountingPage>} />
           <Route path="/accounting/banking" element={<AccountingPage subscription={subscription}><BankAccountsPage /></AccountingPage>} />
-          <Route path="/accounting/banking/reconcile" element={<AccountingPage subscription={subscription}><BankReconciliationPage /></AccountingPage>} />
-          <Route path="/accounting/banking/rules" element={<AccountingPage subscription={subscription}><BankRulesPage /></AccountingPage>} />
-          <Route path="/accounting/reports/bank-clearance" element={<AccountingPage subscription={subscription}><BankClearancePage /></AccountingPage>} />
-          <Route path="/accounting/banking/cheques" element={<AccountingPage subscription={subscription}><ChequesPage /></AccountingPage>} />
-          <Route path="/accounting/banking/guarantees" element={<AccountingPage subscription={subscription}><BankGuaranteesPage /></AccountingPage>} />
-          <Route path="/accounting/exchange-rates" element={<AccountingPage subscription={subscription}><ExchangeRatesPage /></AccountingPage>} />
-          <Route path="/accounting/deferred" element={<AccountingPage subscription={subscription}><DeferredPage /></AccountingPage>} />
-          <Route path="/accounting/budgets" element={<AccountingPage subscription={subscription}><BudgetsPage /></AccountingPage>} />
-          <Route path="/accounting/reports/budget-variance" element={<AccountingPage subscription={subscription}><BudgetVariancePage /></AccountingPage>} />
+          <Route path="/accounting/banking/reconcile" element={<AccountingPage subscription={subscription} tier="standard"><BankReconciliationPage /></AccountingPage>} />
+          <Route path="/accounting/banking/rules" element={<AccountingPage subscription={subscription} tier="standard"><BankRulesPage /></AccountingPage>} />
+          <Route path="/accounting/reports/bank-clearance" element={<AccountingPage subscription={subscription} tier="standard"><BankClearancePage /></AccountingPage>} />
+          <Route path="/accounting/banking/cheques" element={<AccountingPage subscription={subscription} tier="standard"><ChequesPage /></AccountingPage>} />
+          <Route path="/accounting/banking/guarantees" element={<AccountingPage subscription={subscription} tier="advanced"><BankGuaranteesPage /></AccountingPage>} />
+          <Route path="/accounting/exchange-rates" element={<AccountingPage subscription={subscription} tier="advanced"><ExchangeRatesPage /></AccountingPage>} />
+          <Route path="/accounting/deferred" element={<AccountingPage subscription={subscription} tier="advanced"><DeferredPage /></AccountingPage>} />
+          <Route path="/accounting/budgets" element={<AccountingPage subscription={subscription} tier="advanced"><BudgetsPage /></AccountingPage>} />
+          <Route path="/accounting/reports/budget-variance" element={<AccountingPage subscription={subscription} tier="advanced"><BudgetVariancePage /></AccountingPage>} />
           <Route path="/accounting/gst/registers" element={<AccountingPage subscription={subscription}><GstRegistersPage /></AccountingPage>} />
-          <Route path="/accounting/gst/gstr-2b" element={<AccountingPage subscription={subscription}><Gstr2bPage /></AccountingPage>} />
-          <Route path="/accounting/gst/bills-of-entry" element={<AccountingPage subscription={subscription}><BillsOfEntryPage /></AccountingPage>} />
+          <Route path="/accounting/gst/gstr-2b" element={<AccountingPage subscription={subscription} tier="standard"><Gstr2bPage /></AccountingPage>} />
+          <Route path="/accounting/gst/bills-of-entry" element={<AccountingPage subscription={subscription} tier="standard"><BillsOfEntryPage /></AccountingPage>} />
           <Route path="/accounting/gst/parties" element={<AccountingPage subscription={subscription}><PartyGstinsPage /></AccountingPage>} />
           <Route path="/accounting/gst/portal-usage" element={<AccountingPage subscription={subscription}><GspUsagePage /></AccountingPage>} />
-          <Route path="/accounting/tds" element={<AccountingPage subscription={subscription}><TdsSetupPage /></AccountingPage>} />
-          <Route path="/accounting/tds/report" element={<AccountingPage subscription={subscription}><TdsReportPage /></AccountingPage>} />
-          <Route path="/accounting/tds/challans" element={<AccountingPage subscription={subscription}><TdsChallansPage /></AccountingPage>} />
-          <Route path="/accounting/tds/26q" element={<AccountingPage subscription={subscription}><Form26qPage /></AccountingPage>} />
+          <Route path="/accounting/tds" element={<AccountingPage subscription={subscription} tier="standard"><TdsSetupPage /></AccountingPage>} />
+          <Route path="/accounting/tds/report" element={<AccountingPage subscription={subscription} tier="standard"><TdsReportPage /></AccountingPage>} />
+          <Route path="/accounting/tds/challans" element={<AccountingPage subscription={subscription} tier="standard"><TdsChallansPage /></AccountingPage>} />
+          <Route path="/accounting/tds/26q" element={<AccountingPage subscription={subscription} tier="standard"><Form26qPage /></AccountingPage>} />
           <Route path="/accounting/reports/party-balances" element={<AccountingPage subscription={subscription}><PartyBalancesPage /></AccountingPage>} />
           <Route path="/accounting/reports/party-ledger" element={<AccountingPage subscription={subscription}><PartyLedgerPage /></AccountingPage>} />
           <Route path="/accounting/modes-of-payment" element={<AccountingPage subscription={subscription}><ModesOfPaymentPage /></AccountingPage>} />

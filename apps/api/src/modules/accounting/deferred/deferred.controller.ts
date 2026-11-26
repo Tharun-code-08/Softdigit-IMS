@@ -10,6 +10,7 @@ import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../../commo
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { DeferredService } from './deferred.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 export class DeferredListQueryDto {
   @ApiPropertyOptional({ enum: DeferredKind }) @IsOptional() @IsEnum(DeferredKind) kind?: DeferredKind;
@@ -24,6 +25,8 @@ export class DeferredProcessDto {
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Plus only: advanced accounting. Reads stay open after a downgrade.
+@RequiresPlanFeature('accounting_advanced')
 @Controller('accounting/deferred')
 export class DeferredController {
   constructor(

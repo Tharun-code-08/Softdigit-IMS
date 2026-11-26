@@ -9,6 +9,7 @@ import { RequiresModule } from '../../../common/config/requires-module.decorator
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { CollectionsService } from './collections.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 export class StatementPeriodDto {
   @ApiPropertyOptional({ example: '2026-10-01', description: 'Defaults to the first of this month' })
@@ -68,6 +69,8 @@ export class ListPaymentRequestsDto {
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Pro and Plus: the everyday accounting a trial does not include. Reads stay open after a downgrade.
+@RequiresPlanFeature('accounting_standard')
 @Controller('accounting')
 export class CollectionsController {
   constructor(private readonly collections: CollectionsService) {}

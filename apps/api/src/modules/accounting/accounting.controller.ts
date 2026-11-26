@@ -14,6 +14,7 @@ import { AccountingSetupService } from './core/accounting-setup.service';
 import { AccountingStatusService } from './core/accounting-status.service';
 import { CreateFiscalYearDto, SetPeriodStatusDto, SetUpBooksDto, UpdateBooksSettingsDto } from './core/dto/set-up-books.dto';
 import { FiscalYearService } from './periods/fiscal-year.service';
+import { TrialDocumentCap } from '../billing/decorators/trial-document-cap.decorator';
 
 /**
  * Books administration (set-up, chart edits, fiscal years, period locks) needs
@@ -97,6 +98,7 @@ export class AccountingController {
   }
 
   @RequirePermission('accounting:close')
+  @TrialDocumentCap('fiscal_years')
   @Post('fiscal-years')
   @ApiOperation({ summary: 'Add a fiscal year (by default the one after the latest) with its periods' })
   createFiscalYear(@CurrentUser() user: RequestUser, @Body() dto: CreateFiscalYearDto) {

@@ -7,11 +7,14 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { CancelInvoiceDiscountingDto, OpenInvoicesQueryDto, SaveInvoiceDiscountingDto, SettleInvoiceDiscountingDto } from './dto/invoice-discounting.dto';
 import { InvoiceDiscountingService } from './invoice-discounting.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 /** Invoice discounting (accounting roadmap 7.4): reading needs accounting:read; everything else, accounting:bank. */
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Plus only: advanced accounting. Reads stay open after a downgrade.
+@RequiresPlanFeature('accounting_advanced')
 @Controller('accounting/invoice-discountings')
 export class InvoiceDiscountingController {
   constructor(private readonly discounting: InvoiceDiscountingService) {}

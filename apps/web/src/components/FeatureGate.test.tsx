@@ -120,6 +120,34 @@ describe('FeatureGate', () => {
     });
   });
 
+  describe('parts of accounting by plan', () => {
+    it('keeps advanced accounting for Plus, naming Plus on Pro and on the trial', () => {
+      const proWithout = { plan: 'PRO', features: { accounting: true, accountingStandard: true, accountingAdvanced: false } } as unknown as SubscriptionSnapshot;
+      const first = renderGate(<FeatureGate subscription={proWithout} feature="accountingAdvanced">{page}</FeatureGate>);
+      expect(screen.getByText(/part of the Plus plan/)).toBeInTheDocument();
+      first.unmount();
+      const second = renderGate(<FeatureGate subscription={trial({ accounting: true })} feature="accountingAdvanced">{page}</FeatureGate>);
+      expect(screen.getByText(/part of the Plus plan/)).toBeInTheDocument();
+      second.unmount();
+      const plus = { plan: 'PLUS', features: { accountingAdvanced: true } } as unknown as SubscriptionSnapshot;
+      renderGate(<FeatureGate subscription={plus} feature="accountingAdvanced">{page}</FeatureGate>);
+      expect(screen.getByText('Module page')).toBeInTheDocument();
+    });
+
+    it('opens everyday accounting on Pro but not on the trial', () => {
+      const first = renderGate(<FeatureGate subscription={trial({ accounting: true, accountingStandard: false })} feature="accountingStandard">{page}</FeatureGate>);
+      expect(screen.getByText(/not part of the trial/)).toBeInTheDocument();
+      first.unmount();
+      renderGate(<FeatureGate subscription={{ plan: 'PRO', features: { accountingStandard: true } } as unknown as SubscriptionSnapshot} feature="accountingStandard">{page}</FeatureGate>);
+      expect(screen.getByText('Module page')).toBeInTheDocument();
+    });
+
+    it('leaves a paid plan through when an older API does not report the flag', () => {
+      renderGate(<FeatureGate subscription={pro} feature="accountingAdvanced">{page}</FeatureGate>);
+      expect(screen.getByText('Module page')).toBeInTheDocument();
+    });
+  });
+
   describe('modules disabled by the organisation config', () => {
     it('shows "not enabled" with no upgrade prompt', async () => {
       withConfig({ contracts: 'config' });

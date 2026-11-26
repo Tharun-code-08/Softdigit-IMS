@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { SubscriptionPlan } from '@prisma/client';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import { RequiresPlanFeature } from '../decorators/requires-plan-feature.decorator';
+import { TrialDocumentCap } from '../decorators/trial-document-cap.decorator';
 import type { SubscriptionService } from '../subscription.service';
 import { PlanFeatureGuard } from './plan-feature.guard';
 
@@ -39,6 +40,16 @@ class AuditLikeController {
 class PosLikeController {
   write() {}
 }
+@RequiresModule('invoices')
+class InvoicesLikeController {
+  @TrialDocumentCap('invoices')
+  write() {}
+}
+@RequiresModule('accounting')
+@RequiresPlanFeature('accounting_advanced')
+class BudgetsLikeController {
+  write() {}
+}
 @RequiresModule('dispatch')
 class DispatchController {
   write() {}
@@ -57,8 +68,8 @@ function ctx(cls: new () => object, method: string, companyId: string | null = '
   } as unknown as ExecutionContext;
 }
 
-function setup(plan: SubscriptionPlan | null) {
-  const subscriptions = { currentPlan: jest.fn().mockResolvedValue(plan) };
+function setup(plan: SubscriptionPlan | null, documents = 0) {
+  const subscriptions = { currentPlan: jest.fn().mockResolvedValue(plan), trialDocumentCount: jest.fn().mockResolvedValue(documents) };
   return { guard: new PlanFeatureGuard(new Reflector(), subscriptions as unknown as SubscriptionService), subscriptions };
 }
 
@@ -146,6 +157,33 @@ describe('PlanFeatureGuard', () => {
       details: { feature: 'dispatch', module: 'dispatch' },
     });
     await expect(setup(SubscriptionPlan.PLUS).guard.canActivate(ctx(DispatchController, 'POST'))).resolves.toBe(true);
+  });
+
+  it('caps the documents a trial creates, and nothing on a paid plan', async () => {
+    await expect(setup(SubscriptionPlan.TRIAL, 24).guard.canActivate(ctx(InvoicesLikeController, 'POST'))).resolves.toBe(true);
+    const full = setup(SubscriptionPlan.TRIAL, 25);
+    const refused = await full.guard.canActivate(ctx(InvoicesLikeController, 'POST')).catch((e: unknown) => e);
+    expect((refused as ForbiddenException).getResponse()).toEqual({
+      code: 'PLAN_LIMIT_REACHED',
+      message: 'The trial allows up to 25 invoices and credit notes. Subscribe to add more.',
+      details: { limit: 25, plan: 'TRIAL', document: 'invoices' },
+    });
+    expect(full.subscriptions.trialDocumentCount).toHaveBeenCalledWith('c1', 'invoices');
+    // Reads are never capped, and paid plans are not counted at all.
+    await expect(full.guard.canActivate(ctx(InvoicesLikeController, 'GET'))).resolves.toBe(true);
+    const pro = setup(SubscriptionPlan.PRO, 500);
+    await expect(pro.guard.canActivate(ctx(InvoicesLikeController, 'POST'))).resolves.toBe(true);
+    expect(pro.subscriptions.trialDocumentCount).not.toHaveBeenCalled();
+  });
+
+  it('keeps advanced accounting for Plus', async () => {
+    const refused = await setup(SubscriptionPlan.PRO).guard.canActivate(ctx(BudgetsLikeController, 'POST')).catch((e: unknown) => e);
+    expect((refused as ForbiddenException).getResponse()).toMatchObject({
+      code: 'PLAN_FEATURE_REQUIRED',
+      message: 'This accounting feature requires the Plus plan. Upgrade from Settings → Upgrade.',
+      details: { feature: 'accounting_advanced', module: 'accounting' },
+    });
+    await expect(setup(SubscriptionPlan.PLUS).guard.canActivate(ctx(BudgetsLikeController, 'POST'))).resolves.toBe(true);
   });
 
   it('allows writes when the plan includes the feature', async () => {

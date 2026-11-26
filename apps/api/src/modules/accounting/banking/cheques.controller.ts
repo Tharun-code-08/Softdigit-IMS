@@ -10,6 +10,7 @@ import { RequirePermission } from '../../../common/decorators/require-permission
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { ChequePrintService } from './cheque-print.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 class ChequePointDto {
   @ApiProperty({ description: 'Millimetres from the left edge' }) @IsNumber() @Min(0) @Max(300) x!: number;
@@ -69,6 +70,8 @@ export class PrintChequeDto {
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Pro and Plus: the everyday accounting a trial does not include. Reads stay open after a downgrade.
+@RequiresPlanFeature('accounting_standard')
 @Controller('accounting/cheque-templates')
 export class ChequesController {
   constructor(private readonly cheques: ChequePrintService) {}
