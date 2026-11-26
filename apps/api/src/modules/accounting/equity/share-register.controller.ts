@@ -87,6 +87,8 @@ export class ShareRegisterController {
   }
 
   @RequirePermission('accounting:report')
+  // Downloading a report starts at Pro; the trial reads it on screen.
+  @RequiresPlanFeature('report_export', { reads: true })
   @Get('share-transfers/csv')
   @ApiOperation({ summary: 'The share ledger as CSV' })
   async ledgerCsv(@CurrentUser() user: RequestUser, @Query() query: ShareLedgerQueryDto, @Res() res: Response) {
@@ -117,6 +119,8 @@ export class ShareRegisterController {
   }
 
   @RequirePermission('accounting:report')
+  // Downloading a report starts at Pro; the trial reads it on screen.
+  @RequiresPlanFeature('report_export', { reads: true })
   @Get('share-balance/csv')
   @ApiOperation({ summary: 'The share balance as CSV' })
   async balanceCsv(@CurrentUser() user: RequestUser, @Query() query: ShareBalanceQueryDto, @Res() res: Response) {

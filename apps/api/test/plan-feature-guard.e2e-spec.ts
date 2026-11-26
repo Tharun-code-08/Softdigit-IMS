@@ -128,10 +128,17 @@ describe('PlanFeatureGuard (e2e)', () => {
     expect(second.status).toBe(403);
     expect(second.body.error).toMatchObject({ code: 'PLAN_LIMIT_REACHED', message: 'The trial allows up to 1 bank account. Subscribe to add more.' });
 
+    // Report downloads start at Pro: the GST register shows on screen but its CSV is refused.
+    const csv = await api.get('/api/v1/accounting/gst-reports/sales-register/csv');
+    expect(csv.status).toBe(403);
+    expect(csv.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', message: 'Downloading reports requires a paid plan. Upgrade from Settings → Upgrade.', details: { feature: 'report_export' } });
+    await api.get('/api/v1/accounting/gst-reports/sales-register').expect(200);
+
     // Pro: no document caps, everyday accounting open, advanced accounting still refused.
     await setPlan(t.companyId, SubscriptionPlan.PRO);
     await api.post('/api/v1/accounting/bank-accounts').send({ bankName: 'HDFC Bank', accountNumber: '000401234999', ifsc: 'HDFC0000004', kind: 'SAVINGS' }).expect(201);
     await api.get('/api/v1/accounting/reports/cash-flow').expect(200);
+    await api.get('/api/v1/accounting/gst-reports/sales-register/csv').expect(200);
     expect((await api.post('/api/v1/accounting/bank-rules').send({})).status).toBe(400);
     expect((await api.post('/api/v1/accounting/budgets').send({})).status).toBe(403);
 

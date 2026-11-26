@@ -5,7 +5,7 @@ const ALL_FEATURES: PlanFeature[] = [
   'reports', 'purchase_orders', 'integrations', 'api', 'vendor_portal', 'audit_rbac', 'rfqs', 'contracts',
   'sales_orders', 'sales_quotations', 'invoices', 'payments', 'supplier_portal', 'backups', 'accounting',
   'pricing', 'customer_groups', 'serials', 'dispatch', 'eway_bills', 'pos', 'accounting_standard', 'accounting_advanced',
-  'enterprise_reports', 'customization', 'backup_automation',
+  'enterprise_reports', 'customization', 'backup_automation', 'report_export',
 ];
 const allowed = (plan: SubscriptionPlan) => ALL_FEATURES.filter((feature) => planAllowsFeature(plan, feature)).sort();
 
@@ -29,7 +29,7 @@ describe('planAllowsFeature', () => {
     expect(allowed(SubscriptionPlan.TRIAL)).toEqual(
       ['accounting', 'invoices', 'payments', 'purchase_orders', 'reports', 'rfqs', 'sales_orders', 'sales_quotations'],
     );
-    for (const feature of ['contracts', 'supplier_portal', 'vendor_portal', 'integrations', 'backups', 'api', 'audit_rbac', 'pos', 'eway_bills', 'pricing', 'customer_groups', 'serials', 'dispatch', 'accounting_standard', 'accounting_advanced', 'enterprise_reports', 'customization', 'backup_automation'] as const) {
+    for (const feature of ['contracts', 'supplier_portal', 'vendor_portal', 'integrations', 'backups', 'api', 'audit_rbac', 'pos', 'eway_bills', 'pricing', 'customer_groups', 'serials', 'dispatch', 'accounting_standard', 'accounting_advanced', 'enterprise_reports', 'customization', 'backup_automation', 'report_export'] as const) {
       expect(planAllowsFeature(SubscriptionPlan.TRIAL, feature)).toBe(false);
     }
   });
@@ -82,6 +82,7 @@ describe('planNeededFor', () => {
     expect(planNeededFor('dispatch')).toBe('the Plus plan');
     expect(planNeededFor('accounting_standard')).toBe('a paid plan');
     expect(planNeededFor('accounting_advanced')).toBe('the Plus plan');
+    expect(planNeededFor('report_export')).toBe('a paid plan');
   });
 });
 

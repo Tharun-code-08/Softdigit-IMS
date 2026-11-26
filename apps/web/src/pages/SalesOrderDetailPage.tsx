@@ -230,7 +230,7 @@ export function SalesOrderDetailPage() {
       ],
     );
     if (ok) toast.success('Sales order exported');
-    else toast.error('No sales order lines to export');
+    else if (ok === false) toast.error('No sales order lines to export');
   };
 
   if (isLoading) {

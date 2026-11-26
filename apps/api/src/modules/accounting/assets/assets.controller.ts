@@ -88,6 +88,8 @@ export class AssetsController {
   }
 
   @RequirePermission('accounting:report')
+  // Downloading a report starts at Pro; the trial reads it on screen.
+  @RequiresPlanFeature('report_export', { reads: true })
   @Get('assets/income-tax-depreciation/csv')
   @ApiOperation({ summary: 'The Income Tax depreciation report as CSV' })
   async incomeTaxDepreciationCsv(@CurrentUser() user: RequestUser, @Query() query: IncomeTaxDepreciationQueryDto, @Res() res: Response) {

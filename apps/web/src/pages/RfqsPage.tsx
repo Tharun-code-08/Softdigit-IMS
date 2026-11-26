@@ -250,7 +250,7 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
       { header: 'Contracts', value: (rfq) => contractsByRfq.get(rfq.id) ?? 0 },
     ]);
     if (ok) toast.success('RFQ CSV exported');
-    else toast.error('No RFQs to export');
+    else if (ok === false) toast.error('No RFQs to export');
   };
 
   useEffect(() => {

@@ -1,7 +1,6 @@
 # Trial / Pro / Plus: detailed split
 
-Status: everything in this document is implemented except report export, which needs a product
-decision first (section 10), and support priority, which is not in code.
+Status: everything in this document is implemented except support priority, which is not in code.
 
 Numbers marked **(set)** were given by the product owner; the rest are suggestions to confirm.
 
@@ -75,8 +74,8 @@ All config (`IMPORT_LIMITS`). A trial must be able to onboard, so every import t
 
 | Item | Trial | Pro | Plus | Gate today |
 |---|---|---|---|---|
-| Standard stock, sales and finance reports | View only | Yes | Yes | `reports` |
-| Export (CSV / PDF) | No | Yes | Yes | Not gated yet: see section 10 |
+| Standard stock, sales and finance reports | On screen only | Yes | Yes | `reports` |
+| Export (CSV / PDF) | No | Yes | Yes | `report_export` (decided 2026-11-26) |
 | Enterprise reports | No | No | Yes | `enterprise_reports` (reads too) |
 
 ## 7. Accounting
@@ -144,9 +143,9 @@ still part of the report-export slice.
 1. **Config only (done):** limits, import limits and the 15 existing gate keys in `apps/api/src/common/plans/plan-config.ts`, mirrored in `apps/web/src/lib/plans.ts` and the pricing cards. The seeded development company is on Plus so the demo data (3 shops, 4 users) fits.
 2. **New gate keys (done):** the point of sale, e-way bills, price lists, customer groups and serial numbers start at Pro; dispatch is Plus only. A plan gate refuses writes and keeps reads open, so a company that downgrades still sees what it made. The web app shows an upgrade prompt naming the plan that includes the module.
    - **Approvals stay on every plan** (decided 2026-11-26). Stocktakes, material requests, journal entries and payment entries raise approval requests, and gating them would have meant skipping the approval step on Trial and Pro.
-   - **Report export is not gated.** Only one export runs on the server; the rest are built in the browser by three helpers used across about 18 pages, and list exports (products, suppliers) share them. It needs its own slice and a decision on whether list exports count.
+   - **Report export starts at Pro** (decided 2026-11-26): the trial sees every report and list on screen but cannot download them. In the browser every list and report CSV goes through one check (`lib/export-gate`), which shows why instead of downloading; on the server the report CSVs a trial could reach are gated by `report_export`. Documents (invoice, credit note, PO, e-way bill and statement PDFs), backups, import templates and import results stay downloadable on every plan.
    - Enterprise reports, form studio and extension management: done (Plus only).
-3. **New code (larger):** accounting sub-feature gates, trial document caps, custom-field caps and manual vs scheduled backups (done). Still open: report export, waiting on a decision.
+3. **New code (larger):** accounting sub-feature gates, trial document caps, custom-field caps and manual vs scheduled backups (done). Report export: done (section 10, below).
 4. **Tests:** unit and e2e specs that now expect "every plan has everything" (plan-config, plan-feature guard, plan-limit race, module registry).
 
 ## 11. Open decisions

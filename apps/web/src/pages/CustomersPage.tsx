@@ -68,6 +68,7 @@ import { getDuplicateRecordDetails, toastDuplicateRecordError } from '@/lib/dupl
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { formErrorMessage, parseApiFieldErrors } from '@/lib/field-errors';
 import { resolvePreferredOrgId, syncPreferredOrgId } from '@/lib/cookie-consent';
+import { checkExportAllowed } from '@/lib/export-gate';
 
 type StatusFilter = 'all' | 'active' | 'inactive';
 
@@ -607,6 +608,7 @@ function CustomersListView() {
   }
 
   function onExportCsv() {
+    if (!checkExportAllowed()) return;
     const columns: CsvColumn<Customer>[] = [
       { header: 'Code', value: (r) => r.customerCode },
       { header: 'Name', value: (r) => r.customerName },

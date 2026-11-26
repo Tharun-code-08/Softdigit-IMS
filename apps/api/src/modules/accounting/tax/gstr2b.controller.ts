@@ -90,6 +90,8 @@ export class Gstr2bController {
   }
 
   @RequirePermission('accounting:report')
+  // Downloading a report starts at Pro; the trial reads it on screen.
+  @RequiresPlanFeature('report_export', { reads: true })
   @Get(':id/csv')
   @ApiOperation({ summary: 'The reconciliation as CSV' })
   async csv(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Res() res: Response) {

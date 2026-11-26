@@ -669,7 +669,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       { header: 'Remarks', field: 'remarks', value: (po) => po.remarks ?? '' },
     ], poFields.isHidden));
     if (ok) toast.success('Purchase orders exported');
-    else toast.error('No purchase orders to export');
+    else if (ok === false) toast.error('No purchase orders to export');
   }, [poFields.isHidden, filteredPoList, productMap, rfqMap]);
 
   const handleExportPoDetail = useCallback(
@@ -721,7 +721,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         { header: 'Remarks', field: 'remarks', value: ({ po: current }) => current.remarks ?? '' },
       ], poFields.isHidden));
       if (ok) toast.success('Purchase order exported');
-      else toast.error('No PO lines to export');
+      else if (ok === false) toast.error('No PO lines to export');
     },
     [poFields.isHidden, productMap, rfqMap],
   );

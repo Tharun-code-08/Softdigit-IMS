@@ -8,6 +8,7 @@ import { RequirePermission } from '../../../common/decorators/require-permission
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { GstRegistersService } from './gst-registers.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 export class GstReportQueryDto {
   @ApiPropertyOptional({ example: '2026-11-01', description: 'Defaults to the start of this month' })
@@ -94,6 +95,8 @@ export class GstRegistersController {
   }
 
   @RequirePermission('accounting:report')
+  // Downloading a report starts at Pro; the trial reads it on screen.
+  @RequiresPlanFeature('report_export', { reads: true })
   @Get('sales-register/csv')
   @ApiOperation({ summary: 'The sales register as CSV' })
   async salesCsv(@CurrentUser() user: RequestUser, @Query() query: GstRegisterQueryDto, @Res() res: Response) {
@@ -108,6 +111,8 @@ export class GstRegistersController {
   }
 
   @RequirePermission('accounting:report')
+  // Downloading a report starts at Pro; the trial reads it on screen.
+  @RequiresPlanFeature('report_export', { reads: true })
   @Get('purchase-register/csv')
   @ApiOperation({ summary: 'The purchase register as CSV' })
   async purchasesCsv(@CurrentUser() user: RequestUser, @Query() query: GstRegisterQueryDto, @Res() res: Response) {
@@ -122,6 +127,8 @@ export class GstRegistersController {
   }
 
   @RequirePermission('accounting:report')
+  // Downloading a report starts at Pro; the trial reads it on screen.
+  @RequiresPlanFeature('report_export', { reads: true })
   @Get('hsn-summary/csv')
   @ApiOperation({ summary: 'The HSN summary as CSV' })
   async hsnCsv(@CurrentUser() user: RequestUser, @Query() query: HsnSummaryQueryDto, @Res() res: Response) {

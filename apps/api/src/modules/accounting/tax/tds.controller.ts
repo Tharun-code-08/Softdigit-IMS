@@ -181,6 +181,8 @@ export class TdsController {
   }
 
   @RequirePermission('accounting:report')
+  // Downloading a report starts at Pro; the trial reads it on screen.
+  @RequiresPlanFeature('report_export', { reads: true })
   @Get('report/csv')
   @ApiOperation({ summary: "The TDS computation report's rows as CSV" })
   async reportCsv(@CurrentUser() user: RequestUser, @Query() query: TdsReportQueryDto, @Res() res: Response) {

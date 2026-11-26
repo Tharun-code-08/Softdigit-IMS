@@ -7,6 +7,7 @@ import { RequiresModule } from '../../../common/config/requires-module.decorator
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { LedgerHealthService } from './ledger-health.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 /** The ledger health check: recent runs need accounting:read; running it now needs accounting:close. */
 @ApiTags('accounting')
@@ -39,6 +40,8 @@ export class LedgerHealthController {
   }
 
   @RequirePermission('accounting:report')
+  // Downloading a report starts at Pro; the trial reads it on screen.
+  @RequiresPlanFeature('report_export', { reads: true })
   @Get(':id/csv')
   @ApiOperation({ summary: "A run's differences as CSV" })
   async csv(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {

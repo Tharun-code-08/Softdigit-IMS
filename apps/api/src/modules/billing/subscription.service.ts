@@ -64,6 +64,7 @@ export type SubscriptionSnapshot = {
     enterpriseReports: boolean;
     customization: boolean;
     backupAutomation: boolean;
+    reportExport: boolean;
   };
 };
 
@@ -171,6 +172,7 @@ export class SubscriptionService {
         enterpriseReports: allows('enterprise_reports'),
         customization: allows('customization'),
         backupAutomation: allows('backup_automation'),
+        reportExport: allows('report_export'),
       },
     };
   }

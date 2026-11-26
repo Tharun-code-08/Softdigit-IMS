@@ -490,7 +490,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
       { header: 'Remarks', value: (row) => row.remarks ?? '' },
     ]);
     if (ok) toast.success('Goods receipts exported');
-    else toast.error('No goods receipts to export');
+    else if (ok === false) toast.error('No goods receipts to export');
   };
 
   const handleExportReceiptDetail = (gr: GoodsReceipt) => {
@@ -512,7 +512,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
       { header: 'Remarks', value: ({ gr: current }) => current.remarks ?? '' },
     ]);
     if (ok) toast.success('Goods receipt exported');
-    else toast.error('No GR lines to export');
+    else if (ok === false) toast.error('No GR lines to export');
   };
 
   const openEdit = (gr: GoodsReceipt) => {

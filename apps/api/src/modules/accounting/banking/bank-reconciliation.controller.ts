@@ -93,6 +93,8 @@ export class BankReconciliationController {
   }
 
   @RequirePermission('accounting:report')
+  // Downloading a report starts at Pro; the trial reads it on screen.
+  @RequiresPlanFeature('report_export', { reads: true })
   @Get('accounts/:id/clearance/csv')
   @ApiOperation({ summary: 'The bank clearance summary as CSV' })
   async clearanceCsv(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Query() query: ClearanceQueryDto, @Res() res: Response) {
