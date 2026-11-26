@@ -46,6 +46,11 @@ vi.mock('@/hooks/use-products', () => ({ useProducts: () => ({ data: [] }) }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 
+let accountingOn = false;
+vi.mock('@/hooks/use-module-config', () => ({
+  useModuleUsable: () => (key: string) => key !== 'accounting' || accountingOn,
+}));
+
 let permissions: string[] = ['report:view', 'report:export'];
 let role = 'ADMIN';
 vi.mock('@/store/authStore', () => ({
@@ -65,6 +70,7 @@ function renderAt(path: string) {
 }
 
 beforeEach(() => {
+  accountingOn = false;
   permissions = ['report:view', 'report:export'];
   role = 'ADMIN';
   vi.clearAllMocks();
@@ -124,5 +130,25 @@ describe('ReportsPage', () => {
   it('starts from the store in the link (dashboard drill-down)', () => {
     renderAt('/reports?tab=low-stock&shopId=shop-1');
     expect(lowStockArgs).toHaveBeenLastCalledWith(expect.objectContaining({ shopId: 'shop-1' }));
+  });
+
+  it('groups the reports by job, with related pages linked in their group', () => {
+    renderAt('/reports');
+    const tablist = screen.getByRole('tablist');
+    for (const group of ['Overview', 'Stock', 'Buying', 'Selling']) expect(tablist).toHaveTextContent(group);
+    expect(screen.getByRole('tab', { name: 'GR Register' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Customer aging/ })).toHaveAttribute('href', '/aging');
+    expect(screen.getByRole('link', { name: /Enterprise reports/ })).toHaveAttribute('href', '/reports/enterprise');
+  });
+
+  it('links the GR Register to the Purchase register for tax on receipts, when Accounting is on', () => {
+    accountingOn = true;
+    renderAt('/reports?tab=gr-register');
+    expect(screen.getByRole('link', { name: /Purchase register/ })).toHaveAttribute('href', '/accounting/gst/registers?tab=purchases');
+  });
+
+  it('leaves the Purchase register link out while Accounting is off', () => {
+    renderAt('/reports?tab=gr-register');
+    expect(screen.queryByRole('link', { name: /Purchase register/ })).not.toBeInTheDocument();
   });
 });

@@ -57,6 +57,7 @@ import {
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { DashboardInsightsPanel } from '@/components/dashboard/DashboardInsightsPanel';
 import { DashboardQuickActions } from '@/components/dashboard/DashboardQuickActions';
+import { DashboardRecentDocuments } from '@/components/dashboard/DashboardRecentDocuments';
 import {
   DASHBOARD_PERIODS,
   DASHBOARD_PERIOD_LABELS,
@@ -149,6 +150,9 @@ type ReorderSuggestion = {
   hasPriorOrder: boolean;
   lastPoNumber: string | null;
 };
+
+/** Rows the dashboard lists show; each links to its full page. */
+const DASHBOARD_LIST_ROWS = 5;
 
 export function DashboardPage() {
   const navigate = useNavigate();
@@ -521,106 +525,42 @@ export function DashboardPage() {
         </div>
 
         {widgetVisible('attention') && <DashboardInsightsPanel dashboard={dashboard} shopId={dashboardShopId} isLoading={isLoading} />}
-        {/* Recent activity: stacked until the main column can fit both tables without clipping the status badges. */}
-        <div className="grid gap-4 2xl:grid-cols-2">
-          {widgetVisible('receipts') && <Card interactive className="surface-1">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-semibold text-foreground">
-                Recent Goods Receipts
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {isLoading ? (
-                <TableSkeleton />
-              ) : !dashboard?.recentGoodsReceipts?.length ? (
-                <p className="text-sm text-muted-foreground py-8 text-center">
-                  No recent goods receipts.
-                </p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>GR Number</TableHead>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Supplier</TableHead>
-                      <TableHead className="text-right">Value</TableHead>
-                      <TableHead>Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {dashboard.recentGoodsReceipts.map((gr, index) => (
-                      <TableRow
-                        key={gr.id}
-                        className="motion-fade-up"
-                        style={{ animationDelay: `${Math.min(index, 4) * 50}ms` }}
-                      >
-                        <TableCell className="whitespace-nowrap font-medium">
-                          {gr.grNumber}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          {formatRegionalDate(gr.grDate)}
-                        </TableCell>
-                        <TableCell className="max-w-[220px] truncate" title={gr.supplier}>{gr.supplier}</TableCell>
-                        <TableCell className="whitespace-nowrap text-right tabular-nums">
-                          {formatAmount(gr.totalValue ?? 0)}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          <StatusBadge status={gr.status} />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>}
-
-          {widgetVisible('issues') && <Card interactive className="surface-1">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-semibold text-foreground">Recent Goods Issues</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {isLoading ? (
-                <TableSkeleton />
-              ) : !dashboard?.recentGoodsIssues?.length ? (
-                <p className="text-sm text-muted-foreground py-8 text-center">
-                  No recent goods issues.
-                </p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>GI Number</TableHead>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Reason</TableHead>
-                      <TableHead>Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {dashboard.recentGoodsIssues.map((gi, index) => (
-                      <TableRow
-                        key={gi.id}
-                        className="motion-fade-up"
-                        style={{ animationDelay: `${Math.min(index, 4) * 50}ms` }}
-                      >
-                        <TableCell className="whitespace-nowrap font-medium">
-                          {gi.giNumber}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          {formatRegionalDate(gi.giDate)}
-                        </TableCell>
-                        <TableCell>{gi.issueReason}</TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          <StatusBadge status={gi.status} />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>}
-        </div>
+        {/* Recent activity: the newest few receipts and issues, side by side once there is room. */}
+        {(widgetVisible('receipts') || widgetVisible('issues')) && (
+          <div className="grid gap-4 xl:grid-cols-2">
+            {widgetVisible('receipts') && (
+              <DashboardRecentDocuments
+                title="Recent Goods Receipts"
+                isLoading={isLoading}
+                emptyText="No recent goods receipts."
+                viewAllHref={usable('/goods-receipts') ? '/goods-receipts' : undefined}
+                rows={dashboard?.recentGoodsReceipts?.map((gr) => ({
+                  id: gr.id,
+                  number: gr.grNumber,
+                  date: formatRegionalDate(gr.grDate),
+                  detail: gr.supplier,
+                  amount: formatAmount(gr.totalValue ?? 0),
+                  status: gr.status,
+                }))}
+              />
+            )}
+            {widgetVisible('issues') && (
+              <DashboardRecentDocuments
+                title="Recent Goods Issues"
+                isLoading={isLoading}
+                emptyText="No recent goods issues."
+                viewAllHref={usable('/goods-issues') ? '/goods-issues' : undefined}
+                rows={dashboard?.recentGoodsIssues?.map((gi) => ({
+                  id: gi.id,
+                  number: gi.giNumber,
+                  date: formatRegionalDate(gi.giDate),
+                  detail: gi.issueReason,
+                  status: gi.status,
+                }))}
+              />
+            )}
+          </div>
+        )}
 
         {/* Recent sales and stock movements, from invoices and the stock ledger */}
         <div className="grid gap-4 lg:grid-cols-2">
@@ -635,12 +575,11 @@ export function DashboardPage() {
               {isLoading ? (
                 <TableSkeleton />
               ) : !dashboard?.recentSales?.length ? (
-                <div className="chart-empty">
-                  <ReceiptText />
-                  <strong>No sales yet</strong>
-                  <span>Billed invoices for the selected plant will appear here.</span>
+                <div className="flex items-center gap-3 py-4 text-xs text-muted-foreground">
+                  <ReceiptText className="h-5 w-5 shrink-0" aria-hidden />
+                  <p className="min-w-0 flex-1"><strong className="block font-medium text-foreground">No sales yet</strong>Billed invoices for the selected plant will appear here.</p>
                   {usable('/pos') && (
-                    <Button variant="outline" size="sm" onClick={() => navigate('/pos')}>Create sale</Button>
+                    <Button variant="outline" size="sm" className="shrink-0" onClick={() => navigate('/pos')}>Create sale</Button>
                   )}
                 </div>
               ) : (
@@ -655,7 +594,7 @@ export function DashboardPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {dashboard.recentSales.map((sale) => (
+                    {dashboard.recentSales.slice(0, DASHBOARD_LIST_ROWS).map((sale) => (
                       <TableRow
                         key={sale.id}
                         className="cursor-pointer hover:bg-muted/50"
@@ -691,10 +630,9 @@ export function DashboardPage() {
               {isLoading ? (
                 <TableSkeleton />
               ) : !dashboard?.recentStockMovements?.length ? (
-                <div className="chart-empty">
-                  <ArrowRightLeft />
-                  <strong>No stock movements yet</strong>
-                  <span>Receipts, issues, transfers and adjustments will appear here.</span>
+                <div className="flex items-center gap-3 py-4 text-xs text-muted-foreground">
+                  <ArrowRightLeft className="h-5 w-5 shrink-0" aria-hidden />
+                  <p className="min-w-0 flex-1"><strong className="block font-medium text-foreground">No stock movements yet</strong>Receipts, issues, transfers and adjustments will appear here.</p>
                 </div>
               ) : (
                 <Table aria-label="Recent stock movements">
@@ -708,7 +646,7 @@ export function DashboardPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {dashboard.recentStockMovements.map((move) => (
+                    {dashboard.recentStockMovements.slice(0, DASHBOARD_LIST_ROWS).map((move) => (
                       <TableRow key={move.id}>
                         <TableCell>{new Date(move.date).toLocaleDateString()}</TableCell>
                         <TableCell>
@@ -776,7 +714,7 @@ export function DashboardPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {topProducts.map((p, index) => (
+                  {topProducts.slice(0, DASHBOARD_LIST_ROWS).map((p, index) => (
                     <TableRow
                       key={`${p.id}-${p.shopId ?? index}`}
                       className="cursor-pointer hover:bg-muted/50"
@@ -810,14 +748,22 @@ export function DashboardPage() {
 
         {/* Low stock alerts */}
         {widgetVisible('low-stock') && <Card className="surface-1">
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
-              <TrendingDown className="h-4 w-4 text-amber-500" />
-              Low Stock Alerts
-            </CardTitle>
-            <p className="text-xs text-muted-foreground font-normal">
-              Click a row to start a purchase order with your last supplier and suggested qty.
-            </p>
+          <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0 pb-2">
+            <div className="space-y-1">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <TrendingDown className="h-4 w-4 text-amber-500" />
+                Low Stock Alerts
+              </CardTitle>
+              <p className="text-xs text-muted-foreground font-normal">
+                Click a row to start a purchase order with your last supplier and suggested qty.
+              </p>
+            </div>
+            {usable(lowStockReportPath) && (dashboard?.lowStockProducts?.length ?? 0) > DASHBOARD_LIST_ROWS && (
+              <Button variant="outline" size="sm" className="shrink-0" onClick={() => navigate(lowStockReportPath)}>
+                View all
+                <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+              </Button>
+            )}
           </CardHeader>
           <CardContent>
             {isLoading ? (
@@ -840,7 +786,7 @@ export function DashboardPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {dashboard.lowStockProducts.map((p) => {
+                  {dashboard.lowStockProducts.slice(0, DASHBOARD_LIST_ROWS).map((p) => {
                     const isCritical =
                       p.currentStock === 0 ||
                       (p.minStockLevel > 0 && p.currentStock < 0.25 * p.minStockLevel);
@@ -885,19 +831,6 @@ export function DashboardPage() {
             <h2>Keep things moving</h2><p>Your most-used inventory actions, a click away.</p>
             <DashboardQuickActions usable={usable} onNavigate={navigate} />
           </section>
-          <section className="context-panel">
-            <h2>Needs your attention</h2>
-            {isLoading ? <Skeleton className="mt-4 h-16 w-full" /> : isError ? <p>Attention summary is unavailable. Retry loading the dashboard.</p> : <>
-              <div className="context-actions">
-                {usable(lowStockReportPath) && <button onClick={() => navigate(lowStockReportPath)}><AlertTriangle /><span>{dashboard?.lowStockCount ?? 0} low-stock {(dashboard?.lowStockCount ?? 0) === 1 ? 'item' : 'items'}</span></button>}
-                {usable(lowStockReportPath) && (dashboard?.outOfStockCount ?? 0) > 0 && <button onClick={() => navigate(lowStockReportPath)}><Ban /><span>{dashboard?.outOfStockCount ?? 0} out-of-stock {(dashboard?.outOfStockCount ?? 0) === 1 ? 'item' : 'items'}</span></button>}
-                {usable('/purchase-orders') && <button onClick={() => navigate('/purchase-orders')}><ClipboardList /><span>{dashboard?.kpiContext?.pendingPurchaseOrders ?? 0} purchase {(dashboard?.kpiContext?.pendingPurchaseOrders ?? 0) === 1 ? 'order' : 'orders'} awaiting receipt</span></button>}
-                {usable('/sales') && <button onClick={() => navigate('/sales')}><ArrowRight /><span>{dashboard?.kpiContext?.pendingSalesOrders ?? 0} sales {(dashboard?.kpiContext?.pendingSalesOrders ?? 0) === 1 ? 'order' : 'orders'} to fulfil</span></button>}
-              </div>
-              <p>Based on the selected plant and your current access.</p>
-            </>}
-          </section>
-          <section className="context-panel context-note"><h2>One source of truth.</h2><p>Follow every movement from purchase to receipt, stock to sale. Your workspace stays connected.</p><button onClick={() => navigate('/help')}>Explore the workspace guide</button></section>
         </aside>
         </div>
         </>}

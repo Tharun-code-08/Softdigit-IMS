@@ -1379,9 +1379,10 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       onSubmit={submitDraft}
       className={cn(createOnly ? 'space-y-5' : 'mt-6 space-y-5')}
     >
+      <FormSection title="Order Details & Delivery">
+        <FormGrid cols={4}>
       {!editingPO && (
-        <FormSection title="Order Source" hint="Choose how this PO is created">
-          <FormGrid cols={3}>
+        <>
             <div className="space-y-1">
               <Label htmlFor="po-type" className="text-xs">PO Type</Label>
               <Select value={sourceType} onValueChange={(v: 'DIRECT' | 'RFQ' | 'CONTRACT') => setSourceType(v)}>
@@ -1492,12 +1493,8 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                 </Select>
               </div>
             )}
-          </FormGrid>
-        </FormSection>
+        </>
       )}
-
-      <FormSection title="Order Details & Delivery">
-        <FormGrid cols={3}>
           <div className="space-y-1">
             <Label htmlFor="po-delivery-plant" className="text-xs">Delivery Plant *</Label>
             <Controller
@@ -1590,18 +1587,16 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               <p className="text-xs text-destructive">{form.formState.errors.supplier.message}</p>
             )}
           </div>
-        </FormGrid>
-        <FormGrid cols={4}>
           <div className="space-y-1">
             <Label htmlFor="poDate" className="text-xs">PO Date</Label>
             <Input
               id="poDate"
               type="date"
               max={todayDateString()}
+              title="Date the order is issued (today or earlier)"
               className="h-8 text-xs"
               {...form.register('poDate')}
             />
-            <p className="text-xs text-muted-foreground">Date the order is issued (today or earlier)</p>
             {form.formState.errors.poDate && (
               <p className="text-xs text-destructive">{form.formState.errors.poDate.message}</p>
             )}
@@ -1676,7 +1671,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               )}
             />
           </div>
-          <div className="space-y-1 sm:col-span-2 lg:col-span-4">
+          <div className="space-y-1 sm:col-span-2 lg:col-span-2">
             <p className="text-xs font-medium leading-none">PO numbering</p>
             <div className="flex flex-wrap items-center gap-2">
               <label className="inline-flex min-h-8 cursor-pointer items-center gap-2 text-xs">
@@ -1700,7 +1695,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             </div>
             <p className="text-xs text-muted-foreground">Leave unchecked to auto-generate.</p>
           </div>
-          <div className="space-y-1 sm:col-span-2 lg:col-span-4">
+          <div className="space-y-1 sm:col-span-2 lg:col-span-2">
             <Label htmlFor="po-delivery-address" className="text-xs">Delivery address</Label>
             <p id="po-delivery-address-hint" className="text-xs text-muted-foreground">
               From selected plant
@@ -1836,18 +1831,18 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
 
         {/* Items table */}
         <div className="relative overflow-x-auto rounded-md border">
-          <Table className="table-fixed w-full min-w-[760px]">
+          <Table className="table-fixed w-full min-w-[760px] [&_td]:align-top">
             <TableHeader>
               <TableRow>
-                <TableHead className="w-[22%]">Product</TableHead>
-                <TableHead className="w-[8%] text-right">Stock</TableHead>
-                <TableHead className="w-[18%]">Description</TableHead>
+                <TableHead className="w-[24%]">Product</TableHead>
+                <TableHead className="w-[7%] text-right">Stock</TableHead>
+                <TableHead className="w-[20%]">Description</TableHead>
                 <TableHead className="w-[10%] text-right">Order Qty</TableHead>
                 <TableHead className="w-[8%]">UOM</TableHead>
                 <TableHead className="w-[11%] text-right">Rate</TableHead>
-                <TableHead className="w-[8%] text-right">Tax %</TableHead>
-                <TableHead className="w-[12%] text-right">Gross Line Total</TableHead>
-                <TableHead className="w-[7%]"><span className="sr-only">Remove</span></TableHead>
+                <TableHead className="w-[7%] text-right">Tax %</TableHead>
+                <TableHead className="w-[13%] text-right">Line Total</TableHead>
+                <TableHead className="w-10"><span className="sr-only">Remove</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1934,13 +1929,9 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
 
                     {/* Current Stock (read-only) */}
                     <TableCell className="text-right">
-                      <Input
-                        readOnly
-                        tabIndex={-1}
-                        aria-label={`Stock, line ${idx + 1}`}
-                        className="h-8 w-full bg-muted text-right text-xs"
-                        value={String(numPo(row.currentStock))}
-                      />
+                      <span className="block py-2 text-xs tabular-nums text-muted-foreground" aria-label={`Stock, line ${idx + 1}`}>
+                        {numPo(row.currentStock)}
+                      </span>
                     </TableCell>
 
                     {/* Description (editable) */}
@@ -2142,7 +2133,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       <CustomFieldsSection form={customFieldForm} />
 
       {!createOnly && (
-        <div className="flex items-center gap-3 border-t border-border pt-4">
+        <div className="sticky bottom-0 -mx-6 -mb-6 flex items-center justify-end gap-3 border-t border-border bg-background px-6 py-3">
           {poActionButtons}
         </div>
       )}
@@ -2546,7 +2537,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
           }
         }}
       >
-        <SheetContent side="right" className="w-full overflow-y-auto border-l sm:max-w-3xl">
+        <SheetContent side="right" className="w-full overflow-y-auto border-l sm:max-w-5xl">
           <SheetHeader>
             <SheetTitle>Edit Purchase Order</SheetTitle>
             <SheetDescription>
@@ -2608,19 +2599,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             <LoadingSkeleton rows={4} columns={4} />
           ) : detailPO ? (
             <div className="space-y-4">
-              <P2PFlowTimeline title="P2P progress" steps={lifecycleSteps(detailPO as PurchaseOrder)} />
-              {usable('supplier-bills') ? (
-                <LinkedDocuments
-                  title="Supplier bills"
-                  documents={detailPoBills.map((b) => ({ id: b.id, number: b.billNumber, to: `/supplier-bills/${b.id}`, date: b.billDate, status: b.status, amount: b.totalValue }))}
-                />
-              ) : null}
-              <DocumentEmailHistoryPanel
-                summary={emailHistoryQuery.data?.summary}
-                history={emailHistoryQuery.data?.history}
-                isLoading={emailHistoryQuery.isLoading}
-              />
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-4 rounded-lg border border-border bg-muted/30 p-3 sm:grid-cols-4">
                 <div>
                   <p className="text-xs text-muted-foreground">PO Date</p>
                   <p className="font-medium">{formatRegionalDate(detailPO.poDate)}</p>
@@ -2638,6 +2617,18 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                   <p className="font-bold">{formatCurrency(detailTotals?.grossTotal ?? detailPO.totalValue)}</p>
                 </div>
               </div>
+              <P2PFlowTimeline title="P2P progress" steps={lifecycleSteps(detailPO as PurchaseOrder)} />
+              {usable('supplier-bills') ? (
+                <LinkedDocuments
+                  title="Supplier bills"
+                  documents={detailPoBills.map((b) => ({ id: b.id, number: b.billNumber, to: `/supplier-bills/${b.id}`, date: b.billDate, status: b.status, amount: b.totalValue }))}
+                />
+              ) : null}
+              <DocumentEmailHistoryPanel
+                summary={emailHistoryQuery.data?.summary}
+                history={emailHistoryQuery.data?.history}
+                isLoading={emailHistoryQuery.isLoading}
+              />
 
               <CustomFieldValuesList fields={customFieldFilters.fields} values={detailPO.customFields} />
 
