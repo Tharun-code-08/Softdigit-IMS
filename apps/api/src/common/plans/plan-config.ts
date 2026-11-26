@@ -24,17 +24,19 @@ export function getTrialNurtureDays(): number {
 export const TRIAL_DAYS = getTrialDays();
 
 /**
- * Every plan includes every feature with the same limits: plans differ only in price
- * and billing (Trial is free while it lasts). Quotas per plan; null is unlimited.
- * Integration connections stay under MAX_CONNECTIONS_PER_COMPANY, the abuse guard.
+ * Per-plan quotas; null would be unlimited, but every plan has a cap. Seats are the
+ * company's active members, warehouses are its shops, SKUs are active product-plant rows,
+ * and maxIntegrations counts integration connections (#240), on top of
+ * MAX_CONNECTIONS_PER_COMPANY, the abuse guard. A cap only refuses new additions: a
+ * company already over it keeps what it has.
  */
-const UNLIMITED = { maxUsers: null as number | null, maxWarehouses: null as number | null, maxSkus: null as number | null, maxIntegrations: null as number | null };
+export type PlanLimits = { maxUsers: number | null; maxWarehouses: number | null; maxSkus: number | null; maxIntegrations: number | null };
 
-export const PLAN_LIMITS = {
-  TRIAL: UNLIMITED,
-  PRO: UNLIMITED,
-  PLUS: UNLIMITED,
-} as const;
+export const PLAN_LIMITS: Readonly<Record<SubscriptionPlan, PlanLimits>> = {
+  TRIAL: { maxUsers: 1, maxWarehouses: 1, maxSkus: 100, maxIntegrations: 0 },
+  PRO: { maxUsers: 3, maxWarehouses: 2, maxSkus: 2_000, maxIntegrations: 1 },
+  PLUS: { maxUsers: 5, maxWarehouses: 5, maxSkus: 5_000, maxIntegrations: 3 },
+};
 
 /**
  * Data import quotas per plan (E21). Enforced by ImportQuotaService on the
@@ -54,13 +56,11 @@ export type ImportLimits = {
 
 const ALL_IMPORT_DOMAINS = ['PRODUCTS', 'SUPPLIERS', 'CUSTOMERS', 'OPENING_STOCK', 'OPENING_BALANCES'] as const;
 
-/** The same import limits on every plan (the former Plus limits); they protect the server, not a plan tier. */
-const IMPORT_LIMITS_ALL_PLANS: ImportLimits = { maxFileBytes: 25 * 1024 * 1024, maxRowsPerImport: 50_000, maxImportsPerMonth: 1_000, maxConcurrentImports: 5, domains: ALL_IMPORT_DOMAINS, templates: true };
-
 export const IMPORT_LIMITS: Record<SubscriptionPlan, ImportLimits> = {
-  TRIAL: IMPORT_LIMITS_ALL_PLANS,
-  PRO: IMPORT_LIMITS_ALL_PLANS,
-  PLUS: IMPORT_LIMITS_ALL_PLANS,
+  // A trial must be able to onboard, so every domain is open, at a small scale.
+  TRIAL: { maxFileBytes: 2 * 1024 * 1024, maxRowsPerImport: 500, maxImportsPerMonth: 10, maxConcurrentImports: 1, domains: ALL_IMPORT_DOMAINS, templates: true },
+  PRO: { maxFileBytes: 10 * 1024 * 1024, maxRowsPerImport: 5_000, maxImportsPerMonth: 100, maxConcurrentImports: 3, domains: ALL_IMPORT_DOMAINS, templates: true },
+  PLUS: { maxFileBytes: 25 * 1024 * 1024, maxRowsPerImport: 20_000, maxImportsPerMonth: 500, maxConcurrentImports: 5, domains: ALL_IMPORT_DOMAINS, templates: true },
 };
 
 export const PLAN_PRICING = {
@@ -133,17 +133,33 @@ export type PlanFeature =
   | 'accounting';
 
 /**
- * Every plan includes every feature, so no feature is refused because of the plan.
- * Access still needs an active subscription: an ended trial or an expired paid plan
- * is read-only (SubscriptionService.writeBlockReason / assertActiveSubscription).
- * Kept as a function so the module registry, PlanFeatureGuard and the config
- * services keep one place to ask.
+ * What each plan includes. supplier_portal and vendor_portal are one feature: the
+ * portal suppliers quote through. api covers tenant API keys and outbound webhooks.
+ *
+ * Trial: the core buying, selling and bookkeeping flows, so a company can try the
+ * product end to end. Pro adds contracts, the supplier portal, integrations and
+ * backups. Plus adds API access, audit logs and RBAC.
  */
-export function planAllowsFeature(_plan: SubscriptionPlan, _feature: PlanFeature): boolean {
-  return true;
+const TRIAL_FEATURES: ReadonlySet<PlanFeature> = new Set([
+  'reports',
+  'purchase_orders',
+  'rfqs',
+  'sales_orders',
+  'sales_quotations',
+  'invoices',
+  'payments',
+  'accounting',
+]);
+
+const PLUS_ONLY: ReadonlySet<PlanFeature> = new Set(['api', 'audit_rbac']);
+
+export function planAllowsFeature(plan: SubscriptionPlan, feature: PlanFeature): boolean {
+  if (plan === SubscriptionPlan.PLUS) return true;
+  if (plan === SubscriptionPlan.PRO) return !PLUS_ONLY.has(feature);
+  return TRIAL_FEATURES.has(feature);
 }
 
-/** What a refusal of `feature` would ask for. With every feature on every plan nothing is refused by plan. */
-export function planNeededFor(_feature: PlanFeature): 'a paid plan' {
-  return 'a paid plan';
+/** What a refusal of `feature` asks for: any paid plan, or Plus when Pro does not have it either. */
+export function planNeededFor(feature: PlanFeature): 'a paid plan' | 'the Plus plan' {
+  return planAllowsFeature(SubscriptionPlan.PRO, feature) ? 'a paid plan' : 'the Plus plan';
 }

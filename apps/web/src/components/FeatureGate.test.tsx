@@ -17,8 +17,6 @@ import { TrialFeatureGate } from './TrialFeatureGate';
 
 const user: AuthUser = { id: 'u1', email: 'u@example.com', name: 'U', role: 'OWNER', shopId: null, companyId: 'c1', permissions: [] };
 const trial = (features: Record<string, boolean> = {}, isTrialExpired = false) => ({ plan: 'TRIAL', features, isTrialExpired }) as unknown as SubscriptionSnapshot;
-/** An ended trial: the API reports its feature flags as false. */
-const endedTrial = () => trial({ purchaseOrders: false }, true);
 const pro = { plan: 'PRO', features: {} } as unknown as SubscriptionSnapshot;
 
 function withConfig(modules: Record<string, ModuleBlock | null>, role = 'OWNER') {
@@ -49,26 +47,33 @@ describe('FeatureGate', () => {
     fetchMeConfig.mockImplementation(async (_userId, previous) => previous!);
   });
 
-  describe('plans: every plan includes every feature', () => {
-    it('shows the subscribe prompt only when the trial has ended', () => {
-      renderGate(<FeatureGate subscription={endedTrial()} feature="purchaseOrders">{page}</FeatureGate>);
+  describe('plan gating', () => {
+    it('shows the upgrade prompt on TRIAL for a feature the trial does not include', () => {
+      renderGate(<FeatureGate subscription={trial({ purchaseOrders: true, contracts: false })} feature="contracts">{page}</FeatureGate>);
+      expect(screen.getByText('Upgrade to access this feature')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Go to Upgrade' })).toHaveAttribute('href', '/upgrade');
+      expect(screen.queryByText('Module page')).not.toBeInTheDocument();
+    });
+
+    it('says the trial has ended once it has (the API then reports every flag as false)', () => {
+      renderGate(<FeatureGate subscription={trial({ purchaseOrders: false }, true)} feature="purchaseOrders">{page}</FeatureGate>);
       expect(screen.getByText('Your trial has ended')).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Go to Upgrade' })).toHaveAttribute('href', '/upgrade');
       expect(screen.queryByText('Module page')).not.toBeInTheDocument();
     });
 
-    it('lets a running trial through, with or without the flag, and paid plans and unknown subscriptions always', () => {
-      for (const subscription of [trial(), trial({ purchaseOrders: true }), pro, null, undefined]) {
+    it('lets TRIAL through when the flag is on, and paid plans and unknown subscriptions always', () => {
+      for (const subscription of [trial({ purchaseOrders: true }), pro, null, undefined]) {
         const { unmount } = renderGate(<FeatureGate subscription={subscription} feature="purchaseOrders">{page}</FeatureGate>);
         expect(screen.getByText('Module page')).toBeInTheDocument();
         unmount();
       }
     });
 
-    it('keeps the subscribe prompt for an ended trial when the config also disables the module', () => {
+    it('keeps the plan prompt when the config also disables the module', () => {
       withConfig({ 'purchase-orders': 'config' });
-      renderGate(<FeatureGate subscription={endedTrial()} feature="purchaseOrders">{page}</FeatureGate>);
-      expect(screen.getByText('Your trial has ended')).toBeInTheDocument();
+      renderGate(<FeatureGate subscription={trial()} feature="purchaseOrders">{page}</FeatureGate>);
+      expect(screen.getByText('Upgrade to access this feature')).toBeInTheDocument();
     });
   });
 

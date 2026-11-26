@@ -488,10 +488,8 @@ describeDb('Data imports (e2e)', () => {
   });
 
   describe('quotas, permissions and tenant isolation', () => {
-    it('enforces file size and concurrency limits, and a monthly limit that failed validation does not use', async () => {
-      // Every plan has the same (large) import limits, so a per-company override narrows them here.
+    it('enforces plan file size and concurrency limits, and a monthly limit that failed validation does not use', async () => {
       const trial = await seedTenant(SubscriptionPlan.TRIAL);
-      await sys(() => prisma.systemSetting.upsert({ where: { key: importLimitsOverrideKey(trial.companyId) }, create: { key: importLimitsOverrideKey(trial.companyId), value: { maxFileBytes: 2 * 1024 * 1024, maxConcurrentImports: 1 } }, update: { value: { maxFileBytes: 2 * 1024 * 1024, maxConcurrentImports: 1 } } }));
       const big = Buffer.from('SKU,Name\n' + 'x'.repeat(2 * 1024 * 1024 + 10) + ',y\n');
       const tooBig = await upload(trial.api, 'PRODUCTS', big, 'big.csv');
       expect(tooBig.status).toBe(429);

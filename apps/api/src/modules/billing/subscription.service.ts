@@ -302,7 +302,7 @@ export class SubscriptionService {
       where: { ...memberOf(companyId), deletedAt: null },
     });
     if (count >= max) {
-      throw new ForbiddenException(`Your plan allows up to ${max} users. Upgrade to add more.`);
+      throw new ForbiddenException(`Your plan allows ${max === 1 ? 'only 1 user' : `up to ${max} users`}. Upgrade to add more.`);
     }
   }
 
@@ -317,7 +317,7 @@ export class SubscriptionService {
     await this.lockLimit(tx, 'warehouses', companyId);
     const count = await (tx ?? this.prisma).shop.count({ where: { companyId } });
     if (count >= max) {
-      throw new ForbiddenException(`Your plan allows up to ${max} warehouse(s). Upgrade to add more.`);
+      throw new ForbiddenException(`Your plan allows ${max === 1 ? 'only 1 warehouse' : `up to ${max} warehouses`}. Upgrade to add more.`);
     }
   }
 

@@ -45,15 +45,16 @@ type Props = {
 };
 
 /**
- * Every plan includes every feature, so the only refusal left is a trial that has ended
- * (the API then reports the trial's feature flags as false). Paid plans that lapse are
- * read-only through the API instead.
+ * Whether the plan includes the feature. The API decides (its subscription snapshot carries
+ * one flag per feature, false once a trial has ended); only the trial is checked here because
+ * every feature routed through this gate is on both paid plans.
  */
 export function planAllows(sub: SubscriptionSnapshot | null | undefined, feature: TrialFeature | undefined) {
   if (!feature || !sub) return true;
   if (sub.plan !== 'TRIAL') return true;
-  const flag = (sub.features as Record<string, boolean | undefined> | undefined)?.[feature];
-  return flag ?? !sub.isTrialExpired;
+  const flags = sub.features ?? {};
+  // If backend omitted the specific flag, default to false for trial.
+  return Boolean((flags as Record<string, boolean | undefined>)[feature]);
 }
 
 /**
@@ -67,7 +68,7 @@ export function FeatureGate({ subscription, feature, module, children }: Props) 
   const key = module ?? (feature ? FEATURE_MODULE[feature] : null);
   const disabled = Boolean(key && meConfig?.modules[key]?.blockedBy === 'config');
   const confirmed = useConfirmedConfig(disabled);
-  if (!planAllows(subscription, feature)) return <UpgradeRequired />;
+  if (!planAllows(subscription, feature)) return <UpgradeRequired trialEnded={Boolean(subscription?.isTrialExpired)} />;
 
   if (key && disabled) {
     // The stored config may predate a publish that switched the module on: check once before refusing.
@@ -127,11 +128,14 @@ function GateCard({ title, children }: { title: string; children: React.ReactNod
   );
 }
 
-export function UpgradeRequired() {
+/** The subscribe prompt: for a trial that has ended, or for a feature the trial does not include. */
+export function UpgradeRequired({ trialEnded = false }: { trialEnded?: boolean }) {
   return (
-    <GateCard title="Your trial has ended">
+    <GateCard title={trialEnded ? 'Your trial has ended' : 'Upgrade to access this feature'}>
       <p className="mt-2 text-sm text-muted-foreground">
-        Every plan includes this feature. Subscribe to keep using it, with all your existing data.
+        {trialEnded
+          ? 'Subscribe to keep using this feature, with all your existing data.'
+          : 'This feature is not part of the trial. Subscribe to unlock it and keep all your existing data.'}
       </p>
       <Link
         to="/upgrade"

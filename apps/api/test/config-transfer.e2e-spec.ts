@@ -241,14 +241,15 @@ describe('Config export, import and templates (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     const ctx = await newCompany();
     await prisma.company.update({ where: { id: ctx.companyId }, data: { subscriptionPlan: 'TRIAL' } });
-    const imported = await applyTemplate(ctx.companyId, 'wholesale');
-    const expected = Object.entries(BUSINESS_TEMPLATES.find((t) => t.key === 'wholesale')!.configuration.modules)
+    // Manufacturing switches contracts on, which the trial does not include.
+    const imported = await applyTemplate(ctx.companyId, 'manufacturing');
+    const expected = Object.entries(BUSINESS_TEMPLATES.find((t) => t.key === 'manufacturing')!.configuration.modules)
       .filter(([moduleKey, mod]) => {
         const gate = MODULE_REGISTRY[moduleKey as ModuleKey].planGate;
         return mod.enabled && gate !== null && !planAllowsFeature('TRIAL', gate);
       })
       .map(([moduleKey]) => moduleKey);
-    expect(expected.length).toBeGreaterThan(0);
+    expect(expected).toEqual(['contracts']);
     expect(imported.planLocked).toEqual(expected);
   });
 

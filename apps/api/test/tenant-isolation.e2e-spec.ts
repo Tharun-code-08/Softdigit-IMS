@@ -185,12 +185,15 @@ describe('Tenant config isolation (e2e)', () => {
 
   it('a module enabled in config but blocked by plan or permission stays blocked', async () => {
     if (!E2E_DB_ENABLED) return;
-    // B is on TRIAL; purchase orders are enabled in its config (the default).
+    // B is on TRIAL; the supplier portal is enabled in its config (the default) but starts at Pro.
     const bConfig = await asTenant(b, () => resolver.resolve());
-    expect(bConfig.modules['purchase-orders'].enabled).toBe(true);
+    expect(bConfig.modules['supplier-portal'].enabled).toBe(true);
     const everything = new Set(['purchase_order:read', 'product:read', 'supplier:read', 'report:view']);
-    expect(registry.isUsable('purchase-orders', bConfig, SubscriptionPlan.TRIAL, everything)).toBe(false);
-    expect(registry.isUsable('reports', bConfig, SubscriptionPlan.TRIAL, everything)).toBe(false);
+    expect(registry.isUsable('supplier-portal', bConfig, SubscriptionPlan.TRIAL, everything)).toBe(false);
+    expect(registry.isUsable('supplier-portal', bConfig, SubscriptionPlan.PRO, everything)).toBe(true);
+    // Purchase orders and reports are part of the trial.
+    expect(registry.isUsable('purchase-orders', bConfig, SubscriptionPlan.TRIAL, everything)).toBe(true);
+    expect(registry.isUsable('reports', bConfig, SubscriptionPlan.TRIAL, everything)).toBe(true);
 
     const aConfig = await asTenant(a, () => resolver.resolve());
     expect(registry.isUsable('purchase-orders', aConfig, SubscriptionPlan.PLUS, everything)).toBe(true);

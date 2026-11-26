@@ -4,22 +4,9 @@ export type BillingInterval = 'monthly' | 'yearly';
 export const TRIAL_DAYS = 7;
 
 /**
- * Every plan includes every feature with no limits; plans differ only in price and
- * billing. Mirrors PLAN_LIMITS and planAllowsFeature in the API's plan-config.ts.
+ * What the pricing cards say each plan includes. Mirrors PLAN_LIMITS and
+ * planAllowsFeature in the API's plan-config.ts, which is what is enforced.
  */
-export const ALL_PLAN_FEATURES = [
-  { label: 'Unlimited users', included: true },
-  { label: 'Unlimited warehouses', included: true },
-  { label: 'Unlimited SKUs', included: true },
-  { label: 'Full stock management', included: true },
-  { label: 'Purchasing, sales and invoicing', included: true },
-  { label: 'Reports & advanced analytics', included: true },
-  { label: 'Unlimited integrations', included: true },
-  { label: 'Supplier portal', included: true },
-  { label: 'Audit logs + RBAC', included: true },
-  { label: 'Backups', included: true },
-] as const;
-
 export const PLAN_CATALOG = {
   trial: {
     id: 'trial' as const,
@@ -28,7 +15,16 @@ export const PLAN_CATALOG = {
     accent: 'blue',
     monthlyDisplay: 0,
     originalMonthly: null as number | null,
-    features: ALL_PLAN_FEATURES,
+    features: [
+      { label: '1 user', included: true },
+      { label: '1 warehouse', included: true },
+      { label: '100 SKUs', included: true },
+      { label: 'Stock, purchasing, sales and invoicing', included: true },
+      { label: 'Reports and accounting', included: true },
+      { label: 'Contracts and supplier portal', included: false },
+      { label: 'Integrations', included: false },
+      { label: 'Backups', included: false },
+    ],
     cta: 'Try now for Free',
   },
   pro: {
@@ -38,7 +34,16 @@ export const PLAN_CATALOG = {
     accent: 'emerald',
     monthlyDisplay: 399,
     originalMonthly: 499,
-    features: ALL_PLAN_FEATURES,
+    features: [
+      { label: 'Up to 3 users', included: true },
+      { label: '2 warehouses', included: true },
+      { label: '2,000 SKUs', included: true },
+      { label: 'Everything in Trial', included: true },
+      { label: 'Contracts and supplier portal', included: true },
+      { label: '1 integration', included: true },
+      { label: 'Backups', included: true },
+      { label: 'API access and audit logs', included: false },
+    ],
     cta: 'Get Pro',
   },
   plus: {
@@ -48,30 +53,39 @@ export const PLAN_CATALOG = {
     accent: 'violet',
     monthlyDisplay: 599,
     originalMonthly: 699,
-    features: ALL_PLAN_FEATURES,
+    features: [
+      { label: 'Up to 5 users', included: true },
+      { label: '5 warehouses', included: true },
+      { label: '5,000 SKUs', included: true },
+      { label: 'Everything in Pro', included: true },
+      { label: '3 integrations', included: true },
+      { label: 'API keys and webhooks', included: true },
+      { label: 'Audit logs + RBAC', included: true },
+      { label: 'Priority support', included: true },
+    ],
     cta: 'Get Plus',
   },
 } as const;
 
 export const UPGRADE_HIGHLIGHTS = [
   {
-    title: 'Every feature on every plan',
-    body: 'Trial, Pro and Plus include the same features: stock, purchasing, sales, invoicing, reports, integrations, the supplier portal, audit logs and backups.',
+    title: 'Pro: room for a team',
+    body: 'The trial is for one person, one warehouse and 100 SKUs. Pro gives you 3 users, 2 warehouses and 2,000 SKUs.',
     accent: 'emerald',
   },
   {
-    title: 'No limits on any plan',
-    body: 'Unlimited users, warehouses, SKUs and integrations, whichever plan you are on.',
-    accent: 'violet',
-  },
-  {
-    title: 'Start free',
-    body: 'The trial is free for 7 days with everything included. Subscribe when you are ready to keep your workspace and data.',
+    title: 'Pro: suppliers, integrations and backups',
+    body: 'Pro adds supplier contracts, the supplier portal, one integration and backups of your data.',
     accent: 'blue',
   },
   {
-    title: 'Choose how you pay',
-    body: 'Pick the plan and billing that suit you, monthly or yearly. Switching plans never adds or removes features.',
+    title: 'Plus: more people and more sites',
+    body: 'Plus raises the limits to 5 users, 5 warehouses, 5,000 SKUs and 3 integrations.',
+    accent: 'violet',
+  },
+  {
+    title: 'Plus: API access and audit',
+    body: 'API keys, outbound webhooks, audit logs and role-based access control are only on Plus.',
     accent: 'amber',
   },
 ] as const;
@@ -122,10 +136,10 @@ export type SubscriptionSnapshot = {
   };
 };
 
-/** Backups come with every plan; the API turns the flag off only when the subscription is not active. */
 export function backupsAllowed(sub: SubscriptionSnapshot | null | undefined): boolean {
   if (!sub) return false;
-  return Boolean(sub.features?.backups ?? true);
+  if (sub.plan === 'TRIAL') return false;
+  return Boolean(sub.features?.backups ?? (sub.plan === 'PRO' || sub.plan === 'PLUS'));
 }
 
 export function planDisplayName(plan: SubscriptionSnapshot['plan']) {

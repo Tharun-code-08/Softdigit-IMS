@@ -1,43 +1,76 @@
 import { SubscriptionPlan } from '@prisma/client';
-import { IMPORT_LIMITS, PLAN_LIMITS, planAllowsFeature, type PlanFeature } from './plan-config';
+import { IMPORT_LIMITS, PLAN_LIMITS, planAllowsFeature, planNeededFor, type PlanFeature } from './plan-config';
 
-const PLANS = [SubscriptionPlan.TRIAL, SubscriptionPlan.PRO, SubscriptionPlan.PLUS];
-const FEATURES: PlanFeature[] = [
-  'reports',
-  'purchase_orders',
-  'integrations',
-  'api',
-  'vendor_portal',
-  'audit_rbac',
-  'rfqs',
-  'contracts',
-  'sales_orders',
-  'sales_quotations',
-  'invoices',
-  'payments',
-  'supplier_portal',
-  'backups',
-  'accounting',
+const ALL_FEATURES: PlanFeature[] = [
+  'reports', 'purchase_orders', 'integrations', 'api', 'vendor_portal', 'audit_rbac', 'rfqs', 'contracts',
+  'sales_orders', 'sales_quotations', 'invoices', 'payments', 'supplier_portal', 'backups', 'accounting',
 ];
+const allowed = (plan: SubscriptionPlan) => ALL_FEATURES.filter((feature) => planAllowsFeature(plan, feature)).sort();
 
-describe('every plan includes every feature', () => {
-  it.each(PLANS)('allows every feature on %s', (plan) => {
-    for (const feature of FEATURES) expect(planAllowsFeature(plan, feature)).toBe(true);
+describe('planAllowsFeature', () => {
+  it('allows all features on Plus', () => {
+    expect(allowed(SubscriptionPlan.PLUS)).toEqual([...ALL_FEATURES].sort());
+  });
+
+  it('blocks only API access and audit logs + RBAC on Pro', () => {
+    expect(ALL_FEATURES.filter((feature) => !planAllowsFeature(SubscriptionPlan.PRO, feature)).sort()).toEqual(['api', 'audit_rbac']);
+    // The vendor portal is the supplier portal: one feature, on Pro and Plus.
+    expect(planAllowsFeature(SubscriptionPlan.PRO, 'supplier_portal')).toBe(true);
+    expect(planAllowsFeature(SubscriptionPlan.PRO, 'vendor_portal')).toBe(true);
+  });
+
+  it('gives Trial the core buying, selling and bookkeeping flows and nothing else', () => {
+    expect(allowed(SubscriptionPlan.TRIAL)).toEqual(
+      ['accounting', 'invoices', 'payments', 'purchase_orders', 'reports', 'rfqs', 'sales_orders', 'sales_quotations'],
+    );
+    for (const feature of ['contracts', 'supplier_portal', 'vendor_portal', 'integrations', 'backups', 'api', 'audit_rbac'] as const) {
+      expect(planAllowsFeature(SubscriptionPlan.TRIAL, feature)).toBe(false);
+    }
+  });
+
+  it('never gives a lower plan a feature the next plan lacks', () => {
+    for (const feature of ALL_FEATURES) {
+      if (planAllowsFeature(SubscriptionPlan.TRIAL, feature)) expect(planAllowsFeature(SubscriptionPlan.PRO, feature)).toBe(true);
+      if (planAllowsFeature(SubscriptionPlan.PRO, feature)) expect(planAllowsFeature(SubscriptionPlan.PLUS, feature)).toBe(true);
+    }
   });
 });
 
 describe('PLAN_LIMITS', () => {
-  it.each(PLANS)('gives %s unlimited users, warehouses, SKUs and integrations', (plan) => {
-    expect(PLAN_LIMITS[plan]).toEqual({ maxUsers: null, maxWarehouses: null, maxSkus: null, maxIntegrations: null });
+  it('caps every plan: Trial 1 user, Pro 3, Plus 5', () => {
+    expect(PLAN_LIMITS.TRIAL).toEqual({ maxUsers: 1, maxWarehouses: 1, maxSkus: 100, maxIntegrations: 0 });
+    expect(PLAN_LIMITS.PRO).toEqual({ maxUsers: 3, maxWarehouses: 2, maxSkus: 2_000, maxIntegrations: 1 });
+    expect(PLAN_LIMITS.PLUS).toEqual({ maxUsers: 5, maxWarehouses: 5, maxSkus: 5_000, maxIntegrations: 3 });
+  });
+
+  it('has no unlimited quota, and each plan allows at least as much as the one below', () => {
+    for (const key of ['maxUsers', 'maxWarehouses', 'maxSkus', 'maxIntegrations'] as const) {
+      const [trial, pro, plus] = [PLAN_LIMITS.TRIAL[key], PLAN_LIMITS.PRO[key], PLAN_LIMITS.PLUS[key]];
+      expect([trial, pro, plus].every((value) => typeof value === 'number')).toBe(true);
+      expect(trial!).toBeLessThanOrEqual(pro!);
+      expect(pro!).toBeLessThan(plus!);
+    }
   });
 });
 
 describe('IMPORT_LIMITS', () => {
-  it('gives every plan the same import limits, with every domain and templates', () => {
-    expect(IMPORT_LIMITS.TRIAL).toEqual(IMPORT_LIMITS.PLUS);
-    expect(IMPORT_LIMITS.PRO).toEqual(IMPORT_LIMITS.PLUS);
-    expect(IMPORT_LIMITS.TRIAL.domains).toEqual(['PRODUCTS', 'SUPPLIERS', 'CUSTOMERS', 'OPENING_STOCK', 'OPENING_BALANCES']);
-    expect(IMPORT_LIMITS.TRIAL.templates).toBe(true);
-    expect(IMPORT_LIMITS.TRIAL.maxRowsPerImport).toBe(50_000);
+  it('grows with the plan and keeps every import domain open, so a trial can onboard', () => {
+    expect([IMPORT_LIMITS.TRIAL.maxRowsPerImport, IMPORT_LIMITS.PRO.maxRowsPerImport, IMPORT_LIMITS.PLUS.maxRowsPerImport]).toEqual([500, 5_000, 20_000]);
+    expect([IMPORT_LIMITS.TRIAL.maxImportsPerMonth, IMPORT_LIMITS.PRO.maxImportsPerMonth, IMPORT_LIMITS.PLUS.maxImportsPerMonth]).toEqual([10, 100, 500]);
+    expect([IMPORT_LIMITS.TRIAL.maxConcurrentImports, IMPORT_LIMITS.PRO.maxConcurrentImports, IMPORT_LIMITS.PLUS.maxConcurrentImports]).toEqual([1, 3, 5]);
+    for (const limits of Object.values(IMPORT_LIMITS)) {
+      expect(limits.domains).toHaveLength(5);
+      expect(limits.templates).toBe(true);
+    }
+  });
+});
+
+describe('planNeededFor', () => {
+  it('asks for any paid plan when Pro has the feature, and for Plus when only Plus has it', () => {
+    expect(planNeededFor('contracts')).toBe('a paid plan');
+    expect(planNeededFor('integrations')).toBe('a paid plan');
+    expect(planNeededFor('supplier_portal')).toBe('a paid plan');
+    expect(planNeededFor('audit_rbac')).toBe('the Plus plan');
+    expect(planNeededFor('api')).toBe('the Plus plan');
   });
 });
