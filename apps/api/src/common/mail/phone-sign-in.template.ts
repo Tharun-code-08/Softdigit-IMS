@@ -65,3 +65,38 @@ export function newPhoneSignInHtml(c: NewPhoneSignInEmail): string {
       <p style="margin:0;color:#64748b;">If not, change your password and sign that phone out in Settings › Sessions on the website.</p>`,
   });
 }
+
+/** The code emailed when someone creates an account in the phone app (mobile roadmap A6). */
+export type SignupCodeEmail = { userName: string; code: string; expiresMinutes: number };
+
+export function signupCodeSubject(): string {
+  return 'Confirm your email - SoftdigitIMS';
+}
+
+export function signupCodeText(c: SignupCodeEmail): string {
+  return [
+    `Hello ${c.userName},`,
+    '',
+    'You are creating a SoftdigitIMS account in the phone app with this email address.',
+    '',
+    `Your code is: ${c.code}`,
+    '',
+    `It expires in ${c.expiresMinutes} minutes and works once.`,
+    '',
+    'If this was not you, ignore this email. No account is created without this code.',
+  ].join('\n');
+}
+
+export function signupCodeHtml(c: SignupCodeEmail): string {
+  return wrapBusinessEmailHtml({
+    title: 'Confirm your email',
+    subtitle: 'Creating your SoftdigitIMS account',
+    bodyHtml: `
+      <p style="margin:0 0 12px;">Hello ${escapeHtml(c.userName)},</p>
+      <p style="margin:0 0 16px;">You are creating a SoftdigitIMS account in the phone app with this email address.</p>
+      <p style="margin:0 0 8px;">Your code is:</p>
+      <p style="margin:0 0 16px;font-size:28px;font-weight:700;letter-spacing:6px;">${escapeHtml(c.code)}</p>
+      <p style="margin:0 0 12px;">It expires in ${escapeHtml(c.expiresMinutes)} minutes and works once.</p>
+      <p style="margin:0;color:#64748b;">If this was not you, ignore this email. No account is created without this code.</p>`,
+  });
+}

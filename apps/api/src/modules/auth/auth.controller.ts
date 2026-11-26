@@ -41,6 +41,8 @@ import { MfaEnrollVerifyDto } from './dto/mfa-enroll-verify.dto';
 import { PhoneStartDto, PhoneVerifyDto } from './dto/phone-code.dto';
 import { PhoneSignInService } from './phone-sign-in.service';
 import { DeviceTrustService } from './device-trust.service';
+import { MobileSignupService } from './mobile-signup.service';
+import { MobileSignupCodeDto, MobileSignupPhoneStartDto, MobileSignupPhoneVerifyDto, MobileSignupStartDto } from './dto/mobile-signup.dto';
 import { MfaLoginVerifyDto } from './dto/mfa-login-verify.dto';
 import { MfaSettingsVerifyDto } from './dto/mfa-settings-verify.dto';
 import { holdsPermission } from '../../common/auth/permission-catalog';
@@ -62,6 +64,7 @@ export class AuthController {
     private readonly googleOnboarding: GoogleOnboardingService,
     private readonly phoneSignIn: PhoneSignInService,
     private readonly deviceTrust: DeviceTrustService,
+    private readonly mobileSignup: MobileSignupService,
   ) {}
 
   /** The phone's remembered-device token (mobile roadmap A5), if it sent one. */
@@ -430,6 +433,45 @@ export class AuthController {
   async mobilePhoneEmailVerify(@Req() req: Request, @Body() dto: PhoneVerifyDto) {
     const ctx = this.phoneAppCtx(req);
     const result = await this.phoneSignIn.verifyEmailCode(dto.ticket, dto.code, ctx);
+    return this.signedIn(result, ctx, req as never);
+  }
+
+  @Public()
+  @SystemAccess('Starts a phone app sign-up before any account or tenant context exists')
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @Post('mobile/signup/start')
+  @ApiOperation({ summary: 'Phone app sign-up, step 1: name, email and the terms; a code goes to the email' })
+  async mobileSignupStart(@Req() req: Request, @Body() dto: MobileSignupStartDto) {
+    const ctx = this.phoneAppCtx(req);
+    return this.mobileSignup.start(dto, { deviceId: ctx.deviceId, ip: ctx.ip });
+  }
+
+  @Public()
+  @SystemAccess('Checks a phone app sign-up email code before any account or tenant context exists')
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @Post('mobile/signup/email/verify')
+  @ApiOperation({ summary: 'Phone app sign-up, step 2: the emailed code' })
+  async mobileSignupEmailVerify(@Req() req: Request, @Body() dto: MobileSignupCodeDto) {
+    return this.mobileSignup.verifyEmail(dto.ticket, dto.code, this.phoneAppCtx(req));
+  }
+
+  @Public()
+  @SystemAccess('Sends a phone app sign-up text-message code before any account or tenant context exists')
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @Post('mobile/signup/phone/start')
+  @ApiOperation({ summary: 'Phone app sign-up, step 3: a text-message code to the number (after the email is proved)' })
+  async mobileSignupPhoneStart(@Req() req: Request, @Body() dto: MobileSignupPhoneStartDto) {
+    return this.mobileSignup.startPhone(dto.ticket, dto.phone, this.phoneAppCtx(req));
+  }
+
+  @Public()
+  @SystemAccess('Creates the phone app account once its email and number are proved')
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @Post('mobile/signup/phone/verify')
+  @ApiOperation({ summary: 'Phone app sign-up, step 4: the text-message code; creates the account and signs in' })
+  async mobileSignupPhoneVerify(@Req() req: Request, @Body() dto: MobileSignupPhoneVerifyDto) {
+    const ctx = this.phoneAppCtx(req);
+    const result = await this.mobileSignup.verifyPhone(dto.ticket, dto.phoneTicket, dto.code, ctx);
     return this.signedIn(result, ctx, req as never);
   }
 

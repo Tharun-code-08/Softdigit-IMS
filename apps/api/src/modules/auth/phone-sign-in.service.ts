@@ -77,7 +77,9 @@ export class PhoneSignInService {
 
   async verify(ticket: string, code: string, ctx: LoginContext, deviceToken?: string | null) {
     const challenge = await this.otp.verifyChallenge(ticket, 'SIGN_IN', code);
-    const user = await TenantContext.runWithSystemAccess(() => this.prisma.user.findUnique({ where: { id: challenge.userId } }));
+    const userId = challenge.userId;
+    if (!userId) throw new UnauthorizedException('This number can no longer be used to sign in. Sign in with Google or your email.');
+    const user = await TenantContext.runWithSystemAccess(() => this.prisma.user.findUnique({ where: { id: userId } }));
     // The number may have been removed or the account closed since the code was sent.
     if (!user?.isActive || user.deletedAt || user.phoneE164 !== challenge.phoneE164) {
       throw new UnauthorizedException('This number can no longer be used to sign in. Sign in with Google or your email.');
