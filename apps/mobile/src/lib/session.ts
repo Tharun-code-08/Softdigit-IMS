@@ -3,9 +3,9 @@ import { clearSession, loadSession, saveSession } from '@/lib/secure-storage';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { clearLocalSession } from '@/lib/session-cleanup';
 import { useAccessStore } from '@/store/accessStore';
+import { cleanUpLegacySignIn } from '@/lib/auth/legacy-cleanup';
 import { clearQueryCache } from '@/lib/query-client';
 import { warehouseQueue } from '@/lib/warehouse-queue';
-import { disableBiometric } from '@/lib/biometric';
 import { unregisterCurrentDevice } from '@/lib/device-info';
 import { extractMfaChallenge, type MfaChallenge, type MfaFactor } from '@/lib/mfa';
 
@@ -28,6 +28,8 @@ export function bootstrapSession(): Promise<void> {
 }
 
 async function runBootstrap(): Promise<void> {
+  // Once per install: the saved password of the old biometric sign-in and "remember me".
+  await cleanUpLegacySignIn();
   const { accessToken, refreshToken, userJson } = await loadSession();
   if (!accessToken || !refreshToken || !userJson) {
     useAuthStore.getState().setInitialized(true);
@@ -71,12 +73,9 @@ async function storeSignedInSession(payload: unknown): Promise<void> {
   // authenticated app shell mounts (it needs a push token).
 }
 
-export async function loginWithCredentials(
-  email: string,
-  password: string,
-  companyCode?: string,
-): Promise<LoginResult> {
-  const res = await api.post('/auth/mobile/login', { email, password, companyCode });
+/** Email + password sign-in. The server opens the workspace used last (switch in Settings). */
+export async function loginWithCredentials(email: string, password: string): Promise<LoginResult> {
+  const res = await api.post('/auth/mobile/login', { email, password });
   const challenge = extractMfaChallenge(res.data);
   if (challenge) return { status: 'mfa-required', challenge };
   await storeSignedInSession(res.data);
@@ -127,7 +126,4 @@ export async function logoutSession(): Promise<void> {
   applyAccessToken(null);
   // Cached company data and notifications belong to the user signing out.
   await clearLocalSession();
-  // A deliberate sign-out also forgets the biometric sign-in, so the next
-  // person on a shared handset cannot use it to get back into this account.
-  await disableBiometric();
 }

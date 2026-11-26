@@ -1,7 +1,6 @@
 import { humanizeCode } from '@/lib/format';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { disableBiometric, isBiometricEnabled } from '@/lib/biometric';
 import { router, type Href } from 'expo-router';
 import Constants from 'expo-constants';
 import { useAuthStore } from '@/store/authStore';
@@ -15,17 +14,6 @@ import { confirmAlert } from '@/components/ConfirmSheet';
 
 export default function SettingsScreen() {
   const user = useAuthStore((s) => s.user);
-  const [biometricOn, setBiometricOn] = useState(false);
-
-  useEffect(() => {
-    void isBiometricEnabled().then(setBiometricOn);
-  }, []);
-
-  async function handleDisableBiometric() {
-    await disableBiometric();
-    setBiometricOn(false);
-  }
-
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
   const workspaces = user?.workspaces ?? [];
 
@@ -57,7 +45,7 @@ export default function SettingsScreen() {
         style: 'destructive',
         onPress: async () => {
           await logoutSession();
-          router.replace('/(auth)/login');
+          router.replace('/(auth)/sign-in');
         },
       },
     ]);
@@ -113,13 +101,6 @@ export default function SettingsScreen() {
             title="Active devices"
             subtitle="Phones signed in to your account"
             onPress={() => router.push('/settings/devices' as Href)}
-          />
-          <ListRow
-            left={<IconCircle name="finger-print-outline" tone={biometricOn ? 'success' : 'default'} size={36} />}
-            title="Biometric sign-in"
-            subtitle={biometricOn ? 'On. Tap to turn off.' : 'Off. You can turn it on the next time you sign in.'}
-            right={<Badge label={biometricOn ? 'On' : 'Off'} tone={biometricOn ? 'success' : 'default'} />}
-            onPress={biometricOn ? handleDisableBiometric : undefined}
           />
           {hasPermission(user, 'product:read') ? (
             <ListRow

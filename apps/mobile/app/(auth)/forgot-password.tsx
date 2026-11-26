@@ -1,137 +1,124 @@
-import { useState, useRef } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View, Alert } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
-import { Button, Input, Screen, Muted } from '@/components/ui';
+import { useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { Button, Input, Muted, Screen, Title, colors } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
 import { api } from '@/api/client';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { newPasswordProblem } from '@/lib/auth/sign-in-rules';
 import { spacing } from '@/theme';
 
-type ForgotPasswordStep = 'email' | 'reset' | 'success';
+type Step = 'email' | 'reset' | 'success';
 
+/** Reset a forgotten password with a 6-digit code sent by email. */
 export default function ForgotPasswordScreen() {
   const params = useLocalSearchParams<{ email?: string }>();
-  const [step, setStep] = useState<ForgotPasswordStep>('email');
+  const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState(params.email ?? '');
-  const [resetToken, setResetToken] = useState('');
+  const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const passwordRef = useRef<TextInput>(null);
   const confirmRef = useRef<TextInput>(null);
 
-  async function onRequestReset() {
-    if (!email.trim()) {
-      Alert.alert('Email required', 'Enter your email address.');
+  const backToSignIn = () => router.replace('/(auth)/sign-in' as Href);
+
+  async function onRequestCode() {
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
+      setError('Enter the email you sign in with.');
       return;
     }
+    setError(null);
     setLoading(true);
     try {
       await api.post('/auth/password-reset/request', { email: email.trim(), method: 'otp' });
-      Alert.alert(
-        'Check your email',
-        'If an account exists with this email, you will receive a 6-digit reset code.'
-      );
       setStep('reset');
     } catch (err) {
-      Alert.alert('Error', getApiErrorMessage(err, 'Could not process request.'));
+      setError(getApiErrorMessage(err, 'Could not send the code. Try again.'));
     } finally {
       setLoading(false);
     }
   }
 
-  async function onResetPassword() {
-    if (!/^\d{6}$/.test(resetToken.trim())) {
-      Alert.alert('Code required', 'Enter the 6-digit code from the reset email.');
+  async function onReset() {
+    if (!/^\d{6}$/.test(code.trim())) {
+      setError('Enter the 6-digit code from the email.');
       return;
     }
-    if (!newPassword || !confirmPassword) {
-      Alert.alert('Passwords required', 'Enter and confirm your new password.');
+    const problem = newPasswordProblem(newPassword, confirmPassword);
+    if (problem) {
+      setError(problem);
       return;
     }
-    if (newPassword !== confirmPassword) {
-      Alert.alert('Passwords do not match', 'Please try again.');
-      return;
-    }
-    // Same rules as the API: 10+ characters with a letter, a number and a symbol.
-    if (newPassword.length < 10 || !/^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z0-9]).+$/.test(newPassword)) {
-      Alert.alert(
-        'Password too weak',
-        'Use at least 10 characters, including a letter, a number and a symbol.',
-      );
-      return;
-    }
+    setError(null);
     setLoading(true);
     try {
-      await api.post('/auth/password-reset/otp/complete', {
-        email: email.trim(),
-        otp: resetToken.trim(),
-        newPassword,
-      });
+      await api.post('/auth/password-reset/otp/complete', { email: email.trim(), otp: code.trim(), newPassword });
       setStep('success');
     } catch (err) {
-      Alert.alert('Error', getApiErrorMessage(err, 'Could not reset password.'));
+      setError(getApiErrorMessage(err, 'Could not reset the password. Try again.'));
     } finally {
       setLoading(false);
     }
-  }
-
-  function onBackToLogin() {
-    router.replace('/(auth)/login');
   }
 
   return (
     <Screen style={{ justifyContent: 'center' }}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-          <View style={{ alignItems: 'center', marginBottom: spacing.xl }}>
+          <View style={styles.brand}>
             <AppLogo height={56} />
           </View>
 
           {step === 'email' && (
             <>
-              <Text style={{ fontSize: 18, fontWeight: 'bold', marginBottom: spacing.lg, textAlign: 'center' }}>
-                Reset Password
-              </Text>
-              <Muted style={{ textAlign: 'center', marginBottom: spacing.lg }}>
-                Enter your email to receive a 6-digit reset code.
-              </Muted>
+              <Title style={styles.center}>Reset your password</Title>
+              <Muted style={[styles.center, styles.gap]}>We will email you a 6-digit code.</Muted>
               <Input
+                label="Email"
                 autoCapitalize="none"
                 autoComplete="email"
                 textContentType="emailAddress"
                 keyboardType="email-address"
                 returnKeyType="done"
-                placeholder="Email"
+                placeholder="you@company.com"
                 value={email}
                 onChangeText={setEmail}
-                onSubmitEditing={onRequestReset}
+                onSubmitEditing={() => void onRequestCode()}
               />
-              <Button label="Send reset code" onPress={onRequestReset} loading={loading} />
-              <Button label="Back to login" variant="secondary" onPress={onBackToLogin} />
+              {error ? <Text style={styles.error}>{error}</Text> : null}
+              <Button label="Send code" onPress={() => void onRequestCode()} loading={loading} />
+              <Button label="Back to sign in" variant="ghost" onPress={backToSignIn} />
             </>
           )}
 
           {step === 'reset' && (
             <>
-              <Text style={{ fontSize: 18, fontWeight: 'bold', marginBottom: spacing.lg, textAlign: 'center' }}>
-                Enter Reset Code
-              </Text>
-              <Muted style={{ textAlign: 'center', marginBottom: spacing.lg }}>
-                Check your email for the reset code.
+              <Title style={styles.center}>Enter the code</Title>
+              <Muted style={[styles.center, styles.gap]}>
+                {`If ${email.trim()} has an account, a 6-digit code is on its way. It works for 10 minutes.`}
               </Muted>
               <Input
+                label="Code"
                 placeholder="6-digit code"
+                keyboardType="number-pad"
+                textContentType="oneTimeCode"
+                autoComplete="one-time-code"
+                maxLength={6}
                 returnKeyType="next"
-                value={resetToken}
-                onChangeText={setResetToken}
+                value={code}
+                onChangeText={setCode}
                 onSubmitEditing={() => passwordRef.current?.focus()}
                 blurOnSubmit={false}
               />
               <Input
                 ref={passwordRef}
-                placeholder="New password"
+                label="New password"
+                placeholder="At least 10 characters"
                 secureToggle
+                textContentType="newPassword"
                 returnKeyType="next"
                 value={newPassword}
                 onChangeText={setNewPassword}
@@ -140,27 +127,26 @@ export default function ForgotPasswordScreen() {
               />
               <Input
                 ref={confirmRef}
-                placeholder="Confirm password"
+                label="Confirm new password"
+                placeholder="Type it again"
                 secureToggle
+                textContentType="newPassword"
                 returnKeyType="done"
                 value={confirmPassword}
                 onChangeText={setConfirmPassword}
-                onSubmitEditing={onResetPassword}
+                onSubmitEditing={() => void onReset()}
               />
-              <Button label="Reset password" onPress={onResetPassword} loading={loading} />
-              <Button label="Back to login" variant="secondary" onPress={onBackToLogin} />
+              {error ? <Text style={styles.error}>{error}</Text> : null}
+              <Button label="Set new password" onPress={() => void onReset()} loading={loading} />
+              <Button label="Send a new code" variant="ghost" onPress={() => { setStep('email'); setCode(''); setError(null); }} />
             </>
           )}
 
           {step === 'success' && (
             <>
-              <Text style={{ fontSize: 18, fontWeight: 'bold', marginBottom: spacing.lg, textAlign: 'center' }}>
-                Password reset successful!
-              </Text>
-              <Muted style={{ textAlign: 'center', marginBottom: spacing.lg }}>
-                Your password has been updated. You can now log in with your new password.
-              </Muted>
-              <Button label="Back to login" onPress={onBackToLogin} />
+              <Title style={styles.center}>Password changed</Title>
+              <Muted style={[styles.center, styles.gap]}>Sign in with your new password. Other devices signed in to this account have been signed out.</Muted>
+              <Button label="Sign in" onPress={backToSignIn} />
             </>
           )}
         </ScrollView>
@@ -168,3 +154,10 @@ export default function ForgotPasswordScreen() {
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  brand: { alignItems: 'center', marginBottom: spacing.xl },
+  center: { textAlign: 'center' },
+  gap: { marginTop: spacing.sm, marginBottom: spacing.lg },
+  error: { color: colors.dangerSolid, fontSize: 14, marginBottom: spacing.sm },
+});

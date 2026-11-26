@@ -4,7 +4,7 @@
  * must set up two-step first) and refuses everything else until then. Until the phone has its
  * own set-up screens (P6, P12), an unfinished stage opens a "finish setting up" screen.
  */
-export type StartRoute = '/(auth)/login' | '/(app)/(tabs)' | '/finish-setup';
+export type StartRoute = '/(auth)/sign-in' | '/(app)/(tabs)' | '/finish-setup';
 
 export type StartUser = { onboardingStage?: string | null } | null | undefined;
 
@@ -15,7 +15,7 @@ export function needsSetup(user: StartUser): boolean {
 }
 
 export function startRoute(accessToken: string | null | undefined, user: StartUser): StartRoute {
-  if (!accessToken || !user) return '/(auth)/login';
+  if (!accessToken || !user) return '/(auth)/sign-in';
   return needsSetup(user) ? '/finish-setup' : '/(app)/(tabs)';
 }
 
