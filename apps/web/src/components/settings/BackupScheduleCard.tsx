@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -17,7 +18,8 @@ function when(iso: string | null | undefined) {
  * Scheduled backups (B1.3): daily or weekly, keeping the newest N. They are encrypted
  * like every backup and stored on the server; backups taken by hand are never pruned.
  */
-export function BackupScheduleCard({ status }: { status: BackupStatus }) {
+/** automationAllowed: scheduled backups are Plus only; on other plans the card says so instead of offering a schedule. */
+export function BackupScheduleCard({ status, automationAllowed = true }: { status: BackupStatus; automationAllowed?: boolean }) {
   const save = useUpdateBackupSchedule();
   const [frequency, setFrequency] = useState<BackupFrequency>('off');
   const [keep, setKeep] = useState('7');
@@ -28,6 +30,21 @@ export function BackupScheduleCard({ status }: { status: BackupStatus }) {
     setKeep(String(schedule.keep));
   }, [schedule]);
   if (!schedule) return null;
+  if (!automationAllowed) {
+    return (
+      <Card data-testid="backup-schedule">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Scheduled backups</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm text-muted-foreground">
+          <p>Daily or weekly backups, and backups to Google Drive, are part of the Plus plan. You can still create a backup by hand below.</p>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/upgrade">Upgrade to Plus</Link>
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
 
   const last = status.lastScheduled;
   const keepNumber = Number(keep);

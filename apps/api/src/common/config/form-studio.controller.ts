@@ -6,11 +6,14 @@ import type { RequestUser } from '../types/request-user';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { RolesGuard } from '../guards/roles.guard';
 import { FormStudioService } from './form-studio.service';
+import { RequiresPlanFeature } from '../../modules/billing/decorators/requires-plan-feature.decorator';
 
 @ApiTags('tenant forms')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
 @RequirePermission('settings:read')
+// Plus only: designing forms. Reading the published forms stays open.
+@RequiresPlanFeature('customization')
 @Controller('forms')
 export class FormStudioController {
   constructor(private readonly forms: FormStudioService) {}

@@ -35,8 +35,9 @@ describe('custom field cap per module', () => {
 
   describe('CustomFieldService', () => {
     const body = { moduleKey: 'products', fieldKey: 'grade', label: 'Grade', fieldType: 'text' };
-    const build = (active: number) => {
+    const build = (active: number, plan: 'TRIAL' | 'PRO' | 'PLUS' = 'PLUS') => {
       const db = {
+        company: { findUnique: jest.fn().mockResolvedValue({ subscriptionPlan: plan }) },
         customFieldDefinition: {
           count: jest.fn().mockResolvedValue(active),
           create: jest.fn().mockResolvedValue({ id: 'new' }),
@@ -53,6 +54,17 @@ describe('custom field cap per module', () => {
       expect(db.customFieldDefinition.count).toHaveBeenCalledWith({
         where: { companyId: 'co-1', moduleKey: 'products', archivedAt: null },
       });
+    });
+
+    it('caps each plan: 5 fields a module on the trial, 20 on Pro', async () => {
+      for (const [plan, limit] of [['TRIAL', 5], ['PRO', 20]] as const) {
+        await expect(build(limit - 1, plan).service.create('co-1', body)).resolves.toEqual({ id: 'new' });
+        const { db, service } = build(limit, plan);
+        await expect(service.create('co-1', body)).rejects.toMatchObject({
+          response: { code: 'PLAN_LIMIT_REACHED', details: { limit, plan, moduleKey: 'products' } },
+        });
+        expect(db.customFieldDefinition.create).not.toHaveBeenCalled();
+      }
     });
 
     it('refuses to create a field once the module is full', async () => {

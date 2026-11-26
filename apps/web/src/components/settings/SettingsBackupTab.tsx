@@ -53,6 +53,8 @@ export function SettingsBackupTab() {
   const [searchParams, setSearchParams] = useSearchParams();
   const subQuery = useSubscription();
   const allowed = backupsAllowed(subQuery.data);
+  // Scheduled and Google Drive backups are Plus only; an older API that does not say leaves them on.
+  const automationAllowed = subQuery.data?.features?.backupAutomation ?? true;
   const statusQuery = useBackupStatus(allowed);
   const artifactsQuery = useBackupArtifacts(allowed);
   const createBackup = useCreateBackupJob();
@@ -80,7 +82,7 @@ export function SettingsBackupTab() {
   const totalBackups = status?.totalBackups ?? artifacts.length;
   const storageUsed =
     status?.totalStorageBytes != null ? Number(status.totalStorageBytes) : undefined;
-  const driveAvailable = Boolean(status?.googleDriveConfigured && status?.googleDriveConnected);
+  const driveAvailable = automationAllowed && Boolean(status?.googleDriveConfigured && status?.googleDriveConnected);
   const driveSetupNeeded = !status?.googleDriveConfigured || !status?.googleDriveConnected;
   const emailAvailable = Boolean(status?.emailDeliveryConfigured);
 
@@ -281,7 +283,7 @@ export function SettingsBackupTab() {
         </Card>
       </div>
 
-      {statusQuery.data ? <BackupScheduleCard status={statusQuery.data} /> : null}
+      {statusQuery.data ? <BackupScheduleCard status={statusQuery.data} automationAllowed={automationAllowed} /> : null}
 
       <Card>
         <CardHeader className="pb-3">
@@ -369,11 +371,11 @@ export function SettingsBackupTab() {
                     driveAvailable ? 'bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300'
                   }`}
                 >
-                  {driveAvailable ? 'Free' : 'Setup needed'}
+                  {!automationAllowed ? 'Plus plan' : driveAvailable ? 'Free' : 'Setup needed'}
                 </span>
               </div>
               <p className="mt-1 text-xs text-muted-foreground">Requires Google OAuth connect.</p>
-              {driveSetupNeeded ? (
+              {automationAllowed && driveSetupNeeded ? (
                 <div className="mt-1 space-y-1 text-[11px] text-amber-700 dark:text-amber-300">
                   <p>Connect Google Drive to enable.</p>
                   {status?.googleDriveConfigMissing?.length ? (

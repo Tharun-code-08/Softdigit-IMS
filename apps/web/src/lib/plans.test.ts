@@ -59,7 +59,7 @@ describe('PLAN_CATALOG', () => {
   // The numbers enforced by PLAN_LIMITS in the API's plan-config.ts.
   it('states each plan’s user, warehouse and SKU limits', () => {
     expect(labels('trial', true)).toEqual(expect.arrayContaining(['1 user', '1 warehouse', '100 SKUs']));
-    expect(labels('pro', true)).toEqual(expect.arrayContaining(['Up to 3 users', '2 warehouses', '2,000 SKUs', '1 integration and backups']));
+    expect(labels('pro', true)).toEqual(expect.arrayContaining(['Up to 3 users', '2 warehouses', '2,000 SKUs', '1 integration and manual backups']));
     expect(labels('plus', true)).toEqual(expect.arrayContaining(['Up to 5 users', '5 warehouses', '5,000 SKUs', '3 integrations']));
   });
 
@@ -73,7 +73,8 @@ describe('PLAN_CATALOG', () => {
     expect(labels('pro', false)).toEqual(['Dispatch, advanced accounting, API and audit logs']);
     expect(labels('pro', true)).toContain('Banking, TDS and GSTR-2B accounting');
     expect(labels('plus', true)).toContain('Budgets, fixed assets, multi-currency, e-invoicing');
-    expect(labels('pro', true)).toEqual(expect.arrayContaining(['POS and e-way bills', 'Contracts and supplier portal', 'Price lists, customer groups, serial numbers', '1 integration and backups']));
+    expect(labels('plus', true)).toEqual(expect.arrayContaining(['Enterprise reports, form studio, extensions', 'Scheduled and Google Drive backups']));
+    expect(labels('pro', true)).toEqual(expect.arrayContaining(['POS and e-way bills', 'Contracts and supplier portal', 'Price lists, customer groups, serial numbers', '1 integration and manual backups']));
     expect(labels('plus', true)).toEqual(expect.arrayContaining(['Dispatch: pick lists and delivery notes', 'API keys and webhooks']));
     expect(labels('plus', false)).toEqual([]);
   });

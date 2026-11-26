@@ -9,6 +9,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { ExtensionAuditQueryDto, ExtensionManifestDto, RollbackExtensionDto } from './dto/extensions.dto';
 import { ExtensionLifecycleService } from './extension-lifecycle.service';
 import { extensionIdPipe } from './extension-params';
+import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 
 /**
  * Tenant extension management (#196): the company's own owners and admins, for
@@ -19,6 +20,9 @@ import { extensionIdPipe } from './extension-params';
 @RequiresModule('settings')
 @UseGuards(RolesGuard)
 @RequirePermission('settings:read')
+// Plus only: installing and changing extensions. Installed extensions keep running on any plan
+// (ExtensionRuntimeController is not gated), so a downgrade breaks nothing.
+@RequiresPlanFeature('customization')
 @Controller('settings/extensions')
 export class ExtensionsController {
   constructor(private readonly lifecycle: ExtensionLifecycleService) {}

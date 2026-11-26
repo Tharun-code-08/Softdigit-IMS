@@ -138,7 +138,10 @@ export type PlanFeature =
   | 'eway_bills'
   | 'pos'
   | 'accounting_standard'
-  | 'accounting_advanced';
+  | 'accounting_advanced'
+  | 'enterprise_reports'
+  | 'customization'
+  | 'backup_automation';
 
 /**
  * What each plan includes. supplier_portal and vendor_portal are one feature: the
@@ -166,7 +169,11 @@ const TRIAL_FEATURES: ReadonlySet<PlanFeature> = new Set([
   'accounting',
 ]);
 
-const PLUS_ONLY: ReadonlySet<PlanFeature> = new Set(['api', 'audit_rbac', 'dispatch', 'accounting_advanced']);
+/**
+ * Also Plus only: enterprise reports, customization (form studio and managing extensions)
+ * and backup automation (scheduled backups and Google Drive; Pro backs up by hand).
+ */
+const PLUS_ONLY: ReadonlySet<PlanFeature> = new Set(['api', 'audit_rbac', 'dispatch', 'accounting_advanced', 'enterprise_reports', 'customization', 'backup_automation']);
 
 export function planAllowsFeature(plan: SubscriptionPlan, feature: PlanFeature): boolean {
   if (plan === SubscriptionPlan.PLUS) return true;
@@ -195,3 +202,13 @@ export const TRIAL_DOCUMENT_CAPS = {
 } as const;
 
 export type TrialDocumentKind = keyof typeof TRIAL_DOCUMENT_CAPS;
+
+/**
+ * Active custom fields a module may have, per plan. Plus has the platform's own cap
+ * (MAX_CUSTOM_FIELDS_PER_MODULE), which publish and import enforce on every plan.
+ */
+export const CUSTOM_FIELDS_PER_MODULE: Readonly<Record<SubscriptionPlan, number>> = {
+  TRIAL: 5,
+  PRO: 20,
+  PLUS: 100,
+};

@@ -11,6 +11,7 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { EnterpriseReportingService } from './enterprise-reporting.service';
 import { GstSummaryService } from './gst-summary.service';
 import { normalizeExportPayload, toCsv, toExcel, toPdf } from './report-export';
+import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 
 @ApiTags('reports')
 @ApiBearerAuth()
@@ -23,6 +24,8 @@ export class ReportsController {
     private readonly gst: GstSummaryService,
   ) {}
 
+  // Plus only, reading included: the report is the feature.
+  @RequiresPlanFeature('enterprise_reports', { reads: true })
   @RequirePermission('report:view')
   @Get('enterprise')
   enterpriseReport(
@@ -47,6 +50,8 @@ export class ReportsController {
   }
 
   /** Downloading a report is its own permission (report:export), on top of viewing it. */
+  // Plus only, reading included: the report is the feature.
+  @RequiresPlanFeature('enterprise_reports', { reads: true })
   @RequirePermission('report:view', 'report:export')
   @Get('enterprise/export')
   async enterpriseExport(

@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -37,6 +38,19 @@ describe('Scheduled backups card', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('encryption is not set up');
     await user.selectOptions(screen.getByLabelText('How often'), 'weekly');
     expect(screen.getByRole('button', { name: 'Save schedule' })).toBeDisabled();
+  });
+
+  it('offers Plus instead of a schedule on a plan without backup automation', () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <BackupScheduleCard status={{ ...base, schedule: { frequency: 'off', keep: 7 }, lastScheduled: null }} automationAllowed={false} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText(/part of the Plus plan/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Upgrade to Plus' })).toHaveAttribute('href', '/upgrade');
+    expect(screen.queryByLabelText('How often')).not.toBeInTheDocument();
   });
 
   it('shows nothing for an older server without schedules', () => {
