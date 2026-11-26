@@ -272,10 +272,10 @@ export function PricingSection({ variant = 'landing', currentPlan, onPaidUpgrade
 
         {active && active !== 'trial' ? null : <Reveal delay={100} className="mt-14">
           <h3 className="text-center text-2xl font-semibold text-slate-900 dark:text-foreground">
-            Every plan includes everything
+            Why upgrade from Trial?
           </h3>
           <p className="mt-2 text-center text-slate-600 dark:text-slate-400">
-            Plans differ only in price and billing, never in features or limits
+            Key advantages of paid plans over the free trial
           </p>
           <div className="mt-8 grid gap-4 md:grid-cols-2">
             {UPGRADE_HIGHLIGHTS.map((item) => (

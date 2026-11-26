@@ -175,20 +175,22 @@ describe('GET /me/config and PUT /me/preferences (e2e)', () => {
     expect(viewer.body.apps.find((x) => x.id === 'admin')).toEqual({ id: 'admin', title: 'Admin', usable: false });
   });
 
-  it('applies the published config: disabled modules hidden, labels renamed, nothing locked by the plan', async () => {
+  it('applies the published config: disabled modules hidden, labels renamed, plan-gated links locked', async () => {
     if (!E2E_DB_ENABLED) return;
     const { body } = await getConfig(b.ownerEmail);
     expect(body.version).toBe(1);
     const links = body.sidebar.flatMap((s) => s.children);
     expect(links.map((l) => l.key)).not.toContain('contracts');
     expect(body.modules.contracts).toMatchObject({ usable: false, blockedBy: 'config' });
-    // TRIAL includes every feature: plan-gated modules are usable and their links are not locked.
+    // TRIAL includes invoicing and purchase orders: usable, and their links are not locked.
     expect(links.find((l) => l.key === 'invoices')).toMatchObject({ label: 'Billing Desk', locked: false });
     expect(body.modules.invoices).toMatchObject({ label: 'Billing Desk', usable: true, blockedBy: null });
     expect(links.find((l) => l.key === 'purchase-orders')).toMatchObject({ locked: false });
     expect(body.modules['purchase-orders']).toMatchObject({ usable: true, blockedBy: null, config: { mandatoryFields: ['remarks'] } });
+    // The supplier portal starts at Pro: still listed (behind an upgrade prompt) but not usable.
+    expect(links.find((l) => l.key === 'supplier-portal')).toMatchObject({ locked: true });
+    expect(body.modules['supplier-portal']).toMatchObject({ usable: false, blockedBy: 'plan' });
     expect(links.find((l) => l.key === 'products')).toMatchObject({ locked: false });
-    expect(Object.values(body.modules).some((m) => (m as { blockedBy: string | null }).blockedBy === 'plan')).toBe(false);
   });
 
   it("never includes another company's data", async () => {

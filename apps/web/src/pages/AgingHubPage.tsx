@@ -115,7 +115,7 @@ export function AgingHubPage({ subscription }: { subscription?: SubscriptionSnap
   if (source === 'loading') return <div className="h-48 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading aging" />;
   if (source === 'books') return <AgingPage />;
   if (source === 'documents') return <DocumentsAging accountingUsable={accountingUsable} />;
-  if (source === 'trial-ended') return <UpgradeRequired />;
+  if (source === 'trial-ended') return <UpgradeRequired trialEnded />;
   if (source === 'error') {
     return (
       <div className="space-y-4">

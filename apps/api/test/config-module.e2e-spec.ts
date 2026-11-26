@@ -10,6 +10,7 @@ import { UserPreferenceService } from '../src/common/config/user-preference.serv
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
+import { MODULE_KEYS } from '../src/common/config/module-registry';
 
 /**
  * Boots the real AppModule with TenantConfigModule registered and drives the
@@ -73,7 +74,7 @@ describe('TenantConfigModule in AppModule (e2e)', () => {
 
   it('boots with every config provider available', () => {
     if (!enabled) return;
-    expect(app.get(ModuleRegistryService).all()).toHaveLength(30);
+    expect(app.get(ModuleRegistryService).all()).toHaveLength(MODULE_KEYS.length);
   });
 
   it('draft edits are validated, revision-checked, and only go live on publish', async () => {

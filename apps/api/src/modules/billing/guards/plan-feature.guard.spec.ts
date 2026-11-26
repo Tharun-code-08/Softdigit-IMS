@@ -1,4 +1,4 @@
-import { ExecutionContext } from '@nestjs/common';
+import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { SubscriptionPlan } from '@prisma/client';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
@@ -8,6 +8,14 @@ import { PlanFeatureGuard } from './plan-feature.guard';
 
 @RequiresModule('purchase-orders')
 class PoController {
+  write() {}
+}
+@RequiresModule('contracts')
+class ContractsController {
+  write() {}
+}
+@RequiresModule('api-access')
+class ApiAccessController {
   write() {}
 }
 @RequiresModule('products')
@@ -41,36 +49,70 @@ function setup(plan: SubscriptionPlan | null) {
 }
 
 describe('PlanFeatureGuard', () => {
-  it('lets writes to every plan-gated module through on every plan: plans no longer differ in features', async () => {
-    for (const plan of [SubscriptionPlan.TRIAL, SubscriptionPlan.PRO, SubscriptionPlan.PLUS]) {
-      const { guard } = setup(plan);
-      for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {
-        await expect(guard.canActivate(ctx(PoController, method))).resolves.toBe(true);
-      }
+  it('refuses writes to a plan-gated module the plan does not include', async () => {
+    const { guard } = setup(SubscriptionPlan.TRIAL);
+    for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {
+      const error = await guard.canActivate(ctx(ContractsController, method)).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ForbiddenException);
+      expect((error as ForbiddenException).getResponse()).toMatchObject({
+        code: 'PLAN_FEATURE_REQUIRED',
+        // A feature Pro has: any paid plan will do.
+        message: 'Contracts requires a paid plan. Upgrade from Settings → Upgrade.',
+        details: { feature: 'contracts', module: 'contracts' },
+      });
     }
+    // A feature only Plus has names Plus, on the trial and on Pro alike.
+    for (const plan of [SubscriptionPlan.TRIAL, SubscriptionPlan.PRO]) {
+      const error = await setup(plan).guard.canActivate(ctx(ApiAccessController, 'POST')).catch((e: unknown) => e);
+      expect((error as ForbiddenException).getResponse()).toMatchObject({
+        code: 'PLAN_FEATURE_REQUIRED',
+        message: 'API Access requires the Plus plan. Upgrade from Settings → Upgrade.',
+        details: { feature: 'api', module: 'api-access' },
+      });
+    }
+    await expect(setup(SubscriptionPlan.PLUS).guard.canActivate(ctx(ApiAccessController, 'POST'))).resolves.toBe(true);
   });
 
   it('lets reads through on any plan, so downgraded companies keep their documents', async () => {
     const { guard, subscriptions } = setup(SubscriptionPlan.TRIAL);
     for (const method of ['GET', 'HEAD', 'OPTIONS']) {
-      await expect(guard.canActivate(ctx(PoController, method))).resolves.toBe(true);
+      await expect(guard.canActivate(ctx(ContractsController, method))).resolves.toBe(true);
     }
     expect(subscriptions.currentPlan).not.toHaveBeenCalled();
   });
 
-  it('lets routes outside the module registry through on every plan, whatever feature they name (#240)', async () => {
-    for (const plan of [SubscriptionPlan.TRIAL, SubscriptionPlan.PRO, SubscriptionPlan.PLUS]) {
-      const { guard } = setup(plan);
-      for (const method of ['GET', 'PUT']) {
-        await expect(guard.canActivate(ctx(ConnectionsLikeController, method))).resolves.toBe(true);
-        await expect(guard.canActivate(ctx(AuditLikeController, method))).resolves.toBe(true);
-      }
+  it('gates a route outside the module registry by the feature it names (#240)', async () => {
+    // integrations: writes only, so a downgraded company still sees its connections.
+    const trial = setup(SubscriptionPlan.TRIAL);
+    const error = await trial.guard.canActivate(ctx(ConnectionsLikeController, 'PUT')).catch((e: unknown) => e);
+    expect((error as ForbiddenException).getResponse()).toEqual({
+      code: 'PLAN_FEATURE_REQUIRED',
+      message: 'Integrations requires a paid plan. Upgrade from Settings → Upgrade.',
+      details: { feature: 'integrations' },
+    });
+    await expect(trial.guard.canActivate(ctx(ConnectionsLikeController, 'GET'))).resolves.toBe(true);
+    await expect(setup(SubscriptionPlan.PRO).guard.canActivate(ctx(ConnectionsLikeController, 'PUT'))).resolves.toBe(true);
+
+    // audit_rbac: reading is the feature, so reads are gated too; Pro does not have it, Plus does.
+    const pro = setup(SubscriptionPlan.PRO);
+    for (const method of ['GET', 'POST']) {
+      const refused = await pro.guard.canActivate(ctx(AuditLikeController, method)).catch((e: unknown) => e);
+      expect((refused as ForbiddenException).getResponse()).toMatchObject({
+        code: 'PLAN_FEATURE_REQUIRED',
+        message: 'Audit logging requires the Plus plan. Upgrade from Settings → Upgrade.',
+        details: { feature: 'audit_rbac' },
+      });
     }
+    await expect(setup(SubscriptionPlan.PLUS).guard.canActivate(ctx(AuditLikeController, 'GET'))).resolves.toBe(true);
   });
 
   it('allows writes when the plan includes the feature', async () => {
-    for (const plan of [SubscriptionPlan.PRO, SubscriptionPlan.PLUS]) {
+    // Purchase orders are on every plan; contracts start at Pro.
+    for (const plan of [SubscriptionPlan.TRIAL, SubscriptionPlan.PRO, SubscriptionPlan.PLUS]) {
       await expect(setup(plan).guard.canActivate(ctx(PoController, 'POST'))).resolves.toBe(true);
+    }
+    for (const plan of [SubscriptionPlan.PRO, SubscriptionPlan.PLUS]) {
+      await expect(setup(plan).guard.canActivate(ctx(ContractsController, 'POST'))).resolves.toBe(true);
     }
   });
 
@@ -78,12 +120,12 @@ describe('PlanFeatureGuard', () => {
     const { guard, subscriptions } = setup(SubscriptionPlan.TRIAL);
     await expect(guard.canActivate(ctx(ProductsController, 'POST'))).resolves.toBe(true);
     await expect(guard.canActivate(ctx(OpenController, 'POST'))).resolves.toBe(true);
-    await expect(guard.canActivate(ctx(PoController, 'POST', null))).resolves.toBe(true);
-    await expect(guard.canActivate(ctx(PoController, 'POST', 'c1', 'rpc'))).resolves.toBe(true);
+    await expect(guard.canActivate(ctx(ContractsController, 'POST', null))).resolves.toBe(true);
+    await expect(guard.canActivate(ctx(ContractsController, 'POST', 'c1', 'rpc'))).resolves.toBe(true);
     expect(subscriptions.currentPlan).not.toHaveBeenCalled();
   });
 
   it('lets an unknown company through (other guards and services handle it)', async () => {
-    await expect(setup(null).guard.canActivate(ctx(PoController, 'POST'))).resolves.toBe(true);
+    await expect(setup(null).guard.canActivate(ctx(ContractsController, 'POST'))).resolves.toBe(true);
   });
 });

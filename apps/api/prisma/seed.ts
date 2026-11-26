@@ -237,7 +237,7 @@ async function main() {
     const e2eSubscription =
       process.env.NODE_ENV === 'test' || process.env.CI === 'true'
         ? {
-            subscriptionPlan: SubscriptionPlan.PRO,
+            subscriptionPlan: SubscriptionPlan.PLUS,
             subscriptionStatus: SubscriptionStatus.ACTIVE,
             trialEndsAt: new Date('2099-12-31T23:59:59.999Z'),
             subscriptionEndsAt: new Date('2099-12-31T23:59:59.999Z'),
