@@ -10,6 +10,9 @@ import { clearQueryCache } from '@/lib/query-client';
 import { warehouseQueue } from '@/lib/warehouse-queue';
 import { unregisterCurrentDevice } from '@/lib/device-info';
 import { extractMfaChallenge, type MfaChallenge, type MfaFactor } from '@/lib/mfa';
+import { deviceTokenHeaders, setDeviceToken } from '@/lib/auth/device-token';
+import { extractCodeSent, extractDeviceToken, extractEmailStep, type CodeSent, type EmailStep } from '@/lib/auth/phone-sign-in-rules';
+import { unwrapData } from '@/lib/envelope';
 
 export type { MfaChallenge } from '@/lib/mfa';
 
@@ -67,12 +70,16 @@ async function runBootstrap(): Promise<void> {
 }
 
 export type LoginResult = { status: 'signed-in' } | { status: 'mfa-required'; challenge: MfaChallenge };
+export type PhoneSignInResult = LoginResult | { status: 'email-code'; step: EmailStep };
 
 async function storeSignedInSession(payload: unknown): Promise<void> {
   const auth = extractMobileAuthPayload(payload);
   if (!auth) throw new Error('Unexpected login response');
   useAuthStore.getState().setSession(auth.accessToken, auth.refreshToken, auth.user);
   useAccessStore.getState().setSignedOutReason(null);
+  // The server remembers this phone after a full sign-in (number sign-ins skip the email code).
+  const deviceToken = extractDeviceToken(payload);
+  if (deviceToken) await setDeviceToken(deviceToken);
   // The person just proved who they are: the app opens unlocked.
   useLockStore.getState().unlock();
   applyAccessToken(auth.accessToken);
@@ -83,7 +90,7 @@ async function storeSignedInSession(payload: unknown): Promise<void> {
 
 /** Email + password sign-in. The server opens the workspace used last (switch in Settings). */
 export async function loginWithCredentials(email: string, password: string): Promise<LoginResult> {
-  const res = await api.post('/auth/mobile/login', { email, password });
+  const res = await api.post('/auth/mobile/login', { email, password }, { headers: await deviceTokenHeaders() });
   const challenge = extractMfaChallenge(res.data);
   if (challenge) return { status: 'mfa-required', challenge };
   await storeSignedInSession(res.data);
@@ -98,8 +105,60 @@ export async function completeMfaLogin(
   challengeToken: string,
   factor: MfaFactor,
 ): Promise<void> {
-  const res = await api.post('/auth/mobile/mfa/login/verify', { challengeToken, ...factor });
+  const res = await api.post('/auth/mobile/mfa/login/verify', { challengeToken, ...factor }, { headers: await deviceTokenHeaders() });
   await storeSignedInSession(res.data);
+}
+
+/** Whether this server offers number sign-in (only while text messages are switched on). */
+export async function getSignInOptions(): Promise<{ phone: boolean; testMode: boolean }> {
+  const res = await api.get('/auth/mobile/sign-in-options');
+  const data = unwrapData<{ phone?: boolean; testMode?: boolean }>(res.data);
+  return { phone: data?.phone === true, testMode: data?.testMode === true };
+}
+
+/** Sends a sign-in code to the number (the server answers the same for every number). */
+export async function startPhoneSignIn(phoneDigits: string): Promise<CodeSent> {
+  const res = await api.post('/auth/mobile/phone/start', { phone: phoneDigits }, { headers: await deviceTokenHeaders() });
+  const sent = extractCodeSent(res.data);
+  if (!sent) throw new Error('Unexpected response');
+  return sent;
+}
+
+/** The SMS code: signed in, two-step needed, or (on a phone not remembered) the emailed code. */
+export async function verifyPhoneSignIn(ticket: string, code: string): Promise<PhoneSignInResult> {
+  const res = await api.post('/auth/mobile/phone/verify', { ticket, code }, { headers: await deviceTokenHeaders() });
+  const challenge = extractMfaChallenge(res.data);
+  if (challenge) return { status: 'mfa-required', challenge };
+  const step = extractEmailStep(res.data);
+  if (step) return { status: 'email-code', step };
+  await storeSignedInSession(res.data);
+  return { status: 'signed-in' };
+}
+
+/** The code sent to the account's email for a new phone. */
+export async function verifyPhoneEmailCode(ticket: string, code: string): Promise<void> {
+  const res = await api.post('/auth/mobile/phone/email/verify', { ticket, code });
+  await storeSignedInSession(res.data);
+}
+
+/** Settings › Mobile number: the account's number (masked) and whether one can be added. */
+export type PhoneStatus = { phone: string | null; canAdd: boolean; testMode: boolean };
+export async function getPhoneStatus(): Promise<PhoneStatus> {
+  const res = await api.get('/me/phone');
+  const data = unwrapData<Partial<PhoneStatus>>(res.data);
+  return { phone: typeof data?.phone === 'string' ? data.phone : null, canAdd: data?.canAdd === true, testMode: data?.testMode === true };
+}
+
+export async function startAddPhone(phoneDigits: string): Promise<CodeSent> {
+  const res = await api.post('/me/phone/start', { phone: phoneDigits });
+  const sent = extractCodeSent(res.data);
+  if (!sent) throw new Error('Unexpected response');
+  return sent;
+}
+
+export async function verifyAddPhone(ticket: string, code: string): Promise<string> {
+  const res = await api.post('/me/phone/verify', { ticket, code });
+  return String(unwrapData<{ phone?: string }>(res.data)?.phone ?? '');
 }
 
 /**

@@ -14,6 +14,7 @@ vi.mock('@/lib/query-client', () => ({ clearQueryCache: h.clearQueryCache }));
 vi.mock('@/lib/warehouse-queue', () => ({ warehouseQueue: { list: async () => h.queue } }));
 vi.mock('@/lib/auth/legacy-cleanup', () => ({ cleanUpLegacySignIn: vi.fn() }));
 vi.mock('@/lib/auth/app-lock', () => ({ initAppLock: vi.fn() }));
+vi.mock('@/lib/auth/device-token', () => ({ deviceTokenHeaders: async () => ({}), setDeviceToken: vi.fn() }));
 vi.mock('@/lib/device-info', () => ({ unregisterCurrentDevice: vi.fn() }));
 vi.mock('@/lib/mfa', () => ({ extractMfaChallenge: () => null }));
 

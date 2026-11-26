@@ -15,6 +15,7 @@ export default function SettingsLayout() {
       <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Settings' }} />
       <Stack.Screen name="devices" options={{ title: 'Active devices' }} />
       <Stack.Screen name="app-lock" options={{ title: 'App lock' }} />
+      <Stack.Screen name="phone" options={{ title: 'Mobile number' }} />
       <Stack.Screen name="notifications" options={{ title: 'Notification preferences' }} />
     </Stack>
   );
