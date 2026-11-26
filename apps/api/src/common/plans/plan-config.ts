@@ -136,7 +136,9 @@ export type PlanFeature =
   | 'serials'
   | 'dispatch'
   | 'eway_bills'
-  | 'pos';
+  | 'pos'
+  | 'accounting_standard'
+  | 'accounting_advanced';
 
 /**
  * What each plan includes. supplier_portal and vendor_portal are one feature: the
@@ -145,7 +147,13 @@ export type PlanFeature =
  * Trial: the core buying, selling and bookkeeping flows, so a company can try the
  * product end to end. Pro adds contracts, the supplier portal, integrations, backups,
  * the point of sale, e-way bills, price lists, customer groups and serial numbers.
- * Plus adds dispatch (delivery notes), API access, audit logs and RBAC.
+ * Pro also adds the everyday accounting a trial lacks (accounting_standard: bank
+ * reconciliation and rules, cheques, TDS, GSTR-2B, bills of entry, collections, the cash
+ * flow statement).
+ * Plus adds dispatch (delivery notes), API access, audit logs and RBAC, and advanced
+ * accounting (accounting_advanced: recurring journals, budgets, fixed assets, deferrals,
+ * multi-currency, bank guarantees, payment orders, invoice discounting, shares, customer
+ * subscriptions, e-invoicing, analysis and custom statements).
  */
 const TRIAL_FEATURES: ReadonlySet<PlanFeature> = new Set([
   'reports',
@@ -158,7 +166,7 @@ const TRIAL_FEATURES: ReadonlySet<PlanFeature> = new Set([
   'accounting',
 ]);
 
-const PLUS_ONLY: ReadonlySet<PlanFeature> = new Set(['api', 'audit_rbac', 'dispatch']);
+const PLUS_ONLY: ReadonlySet<PlanFeature> = new Set(['api', 'audit_rbac', 'dispatch', 'accounting_advanced']);
 
 export function planAllowsFeature(plan: SubscriptionPlan, feature: PlanFeature): boolean {
   if (plan === SubscriptionPlan.PLUS) return true;
@@ -170,3 +178,20 @@ export function planAllowsFeature(plan: SubscriptionPlan, feature: PlanFeature):
 export function planNeededFor(feature: PlanFeature): 'a paid plan' | 'the Plus plan' {
   return planAllowsFeature(SubscriptionPlan.PRO, feature) ? 'a paid plan' : 'the Plus plan';
 }
+
+/**
+ * Documents a trial may create, by kind: enough to try the books end to end. Paid plans
+ * have no document caps. Counted per company, opening documents and entries made by the
+ * opening-balance tools excluded. Enforced by PlanFeatureGuard on routes tagged
+ * @TrialDocumentCap.
+ */
+export const TRIAL_DOCUMENT_CAPS = {
+  invoices: { limit: 25, label: 'invoices and credit notes' },
+  supplier_bills: { limit: 25, label: 'supplier bills' },
+  payments: { limit: 25, label: 'payments' },
+  journal_entries: { limit: 10, label: 'journal entries' },
+  bank_accounts: { limit: 1, label: 'bank account' },
+  fiscal_years: { limit: 1, label: 'fiscal year' },
+} as const;
+
+export type TrialDocumentKind = keyof typeof TRIAL_DOCUMENT_CAPS;

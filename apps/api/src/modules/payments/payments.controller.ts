@@ -10,6 +10,7 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { listPaymentModes } from '../../common/finance/payment-modes';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
+import { TrialDocumentCap } from '../billing/decorators/trial-document-cap.decorator';
 
 @ApiTags('payments')
 @ApiBearerAuth()
@@ -44,6 +45,7 @@ export class PaymentsController {
   }
 
   @RequireAnyPermission('shop:write', 'billing:write')
+  @TrialDocumentCap('payments')
   @Post()
   @ApiOperation({ summary: 'Record a payment against an invoice (idempotent)' })
   @ApiHeader({

@@ -12,6 +12,7 @@ import { FinancialStatementsService } from './financial-statements.service';
 import { PERIODICITIES, type Periodicity } from './statement-builders';
 import type { AgingBasis } from './aging-rules';
 import { type AgingSide, PartyReportsService } from './party-reports.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 export class ReportRangeDto {
   @ApiPropertyOptional({ example: '2026-04-01', description: 'Defaults to the start of the current fiscal year' })
@@ -146,6 +147,8 @@ export class AccountingReportsController {
   }
 
   @RequirePermission('accounting:report')
+  // Pro and Plus: the cash flow statement is not part of the trial.
+  @RequiresPlanFeature('accounting_standard', { reads: true })
   @Get('cash-flow')
   @ApiOperation({ summary: 'Cash flow (indirect method): operating, investing and financing activities' })
   cashFlow(@CurrentUser() user: RequestUser, @Query() query: ReportRangeDto) {

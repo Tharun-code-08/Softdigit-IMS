@@ -11,6 +11,7 @@ import { ReportRangeDto } from './accounting-reports.controller';
 import { type BranchStatementKind, type Dimension, FinancialAnalysisService } from './financial-analysis.service';
 import type { GroupBy } from './gross-profit';
 import { GrossProfitService } from './gross-profit.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 export class ProfitabilityQueryDto extends ReportRangeDto {
   @ApiPropertyOptional({ enum: ['SHOP', 'COST_CENTER'], default: 'SHOP' })
@@ -44,6 +45,8 @@ const sendCsv = (res: Response, file: { filename: string; content: string }) => 
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Plus only. These are reports, so reading them is the feature.
+@RequiresPlanFeature('accounting_advanced', { reads: true })
 @Controller('accounting/reports')
 export class FinancialAnalysisController {
   constructor(

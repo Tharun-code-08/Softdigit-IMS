@@ -7,6 +7,7 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { CustomerSubscriptionsService } from './customer-subscriptions.service';
 import { CancelCustomerSubscriptionDto, SaveBillingPlanDto, SaveCustomerSubscriptionDto } from './dto/customer-subscription.dto';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 /**
  * Customer subscriptions (accounting roadmap 7.2): reading needs accounting:read; subscriptions and billing them,
@@ -15,6 +16,8 @@ import { CancelCustomerSubscriptionDto, SaveBillingPlanDto, SaveCustomerSubscrip
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Plus only: advanced accounting. Reads stay open after a downgrade.
+@RequiresPlanFeature('accounting_advanced')
 @Controller('accounting')
 export class CustomerSubscriptionsController {
   constructor(private readonly subscriptions: CustomerSubscriptionsService) {}

@@ -20,7 +20,7 @@ export const PLAN_CATALOG = {
       { label: '1 warehouse', included: true },
       { label: '100 SKUs', included: true },
       { label: 'Stock, purchasing, sales and invoicing', included: true },
-      { label: 'Reports and accounting', included: true },
+      { label: 'Reports and core accounting (25 invoices, 25 bills)', included: true },
       { label: 'POS and e-way bills', included: false },
       { label: 'Contracts and supplier portal', included: false },
       { label: 'Integrations and backups', included: false },
@@ -42,8 +42,9 @@ export const PLAN_CATALOG = {
       { label: 'POS and e-way bills', included: true },
       { label: 'Contracts and supplier portal', included: true },
       { label: 'Price lists, customer groups, serial numbers', included: true },
+      { label: 'Banking, TDS and GSTR-2B accounting', included: true },
       { label: '1 integration and backups', included: true },
-      { label: 'Dispatch, API access and audit logs', included: false },
+      { label: 'Dispatch, advanced accounting, API and audit logs', included: false },
     ],
     cta: 'Get Pro',
   },
@@ -61,6 +62,7 @@ export const PLAN_CATALOG = {
       { label: 'Everything in Pro', included: true },
       { label: '3 integrations', included: true },
       { label: 'Dispatch: pick lists and delivery notes', included: true },
+      { label: 'Budgets, fixed assets, multi-currency, e-invoicing', included: true },
       { label: 'API keys and webhooks', included: true },
       { label: 'Audit logs + RBAC', included: true },
       { label: 'Priority support', included: true },
@@ -76,8 +78,8 @@ export const UPGRADE_HIGHLIGHTS = [
     accent: 'emerald',
   },
   {
-    title: 'Pro: the counter, suppliers and backups',
-    body: 'Pro adds the point of sale, e-way bills, supplier contracts and the supplier portal, price lists, serial numbers, one integration and backups of your data.',
+    title: 'Pro: the counter, suppliers, banking and backups',
+    body: 'Pro removes the trial’s document caps and adds the point of sale, e-way bills, supplier contracts and the supplier portal, price lists, serial numbers, bank reconciliation, TDS and GSTR-2B, one integration and backups of your data.',
     accent: 'blue',
   },
   {
@@ -86,8 +88,8 @@ export const UPGRADE_HIGHLIGHTS = [
     accent: 'violet',
   },
   {
-    title: 'Plus: dispatch, API access and audit',
-    body: 'Dispatch with pick lists and delivery notes, API keys, outbound webhooks, audit logs and role-based access control are only on Plus.',
+    title: 'Plus: dispatch, advanced accounting, API and audit',
+    body: 'Dispatch with pick lists and delivery notes, budgets, fixed assets, multi-currency and e-invoicing, API keys, outbound webhooks, audit logs and role-based access control are only on Plus.',
     accent: 'amber',
   },
 ] as const;
@@ -131,6 +133,8 @@ export type SubscriptionSnapshot = {
     supplierPortal?: boolean;
     accounting?: boolean;
     pos?: boolean;
+    accountingStandard?: boolean;
+    accountingAdvanced?: boolean;
     integrations: boolean;
     api: boolean;
     vendorPortal: boolean;

@@ -14,6 +14,7 @@ import { requireCompanyId } from '../../../common/utils/shop-scope';
 import type { DateOrder, StatementMapping } from './bank-statement';
 import { BankAccountsService } from './bank-accounts.service';
 import { BankRulesService } from './bank-rules.service';
+import { TrialDocumentCap } from '../../billing/decorators/trial-document-cap.decorator';
 
 /** Statements are small: 5 MB, one file, in memory (checked before it is read). */
 const statementUpload: MulterOptions = {
@@ -120,6 +121,7 @@ export class BankAccountsController {
   }
 
   @RequirePermission('accounting:bank')
+  @TrialDocumentCap('bank_accounts')
   @Post()
   @ApiOperation({ summary: 'Add a bank account for a bank ledger (an existing one, or a new one under Bank Accounts)' })
   create(@CurrentUser() user: RequestUser, @Body() dto: CreateBankAccountDto) {

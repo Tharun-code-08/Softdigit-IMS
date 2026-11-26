@@ -70,7 +70,9 @@ describe('PLAN_CATALOG', () => {
 
   it('shows what each plan leaves out: the trial has no POS, supplier portal, integrations or backups; Pro no dispatch, API access or audit logs', () => {
     expect(labels('trial', false)).toEqual(['POS and e-way bills', 'Contracts and supplier portal', 'Integrations and backups']);
-    expect(labels('pro', false)).toEqual(['Dispatch, API access and audit logs']);
+    expect(labels('pro', false)).toEqual(['Dispatch, advanced accounting, API and audit logs']);
+    expect(labels('pro', true)).toContain('Banking, TDS and GSTR-2B accounting');
+    expect(labels('plus', true)).toContain('Budgets, fixed assets, multi-currency, e-invoicing');
     expect(labels('pro', true)).toEqual(expect.arrayContaining(['POS and e-way bills', 'Contracts and supplier portal', 'Price lists, customer groups, serial numbers', '1 integration and backups']));
     expect(labels('plus', true)).toEqual(expect.arrayContaining(['Dispatch: pick lists and delivery notes', 'API keys and webhooks']));
     expect(labels('plus', false)).toEqual([]);

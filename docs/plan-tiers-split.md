@@ -1,10 +1,9 @@
 # Trial / Pro / Plus: detailed split
 
-Status: steps 1 and 2 of section 10 are implemented: the limits in sections 1 and 2, the gates
-that already had a key, and new gates for the point of sale, e-way bills, price lists, customer
-groups, serial numbers and dispatch. Rows still marked "New gate key" or "new code" are
-proposals, so until they ship those features follow the nearest existing gate (for example
-reports can be exported on the trial, and backups on Pro can be scheduled).
+Status: the limits (sections 1 and 2), the module gates, and the accounting split with the
+trial's document caps (section 7) are implemented. Rows still marked "new code" or "Not gated
+yet" are proposals; until they ship those features follow the nearest existing gate (for
+example reports can be exported on the trial, and backups on Pro can be scheduled).
 
 Numbers marked **(set)** were given by the product owner; the rest are suggestions to confirm.
 
@@ -84,33 +83,42 @@ All config (`IMPORT_LIMITS`). A trial must be able to onboard, so every import t
 
 ## 7. Accounting
 
-The module has one on/off gate (`accounting`). Every sub-feature row below is new code.
+Implemented with two plan features on top of `accounting` (which every plan has):
+`accounting_standard` (Pro and Plus) and `accounting_advanced` (Plus only). Like every plan
+gate they refuse writes and keep reads open, except reports, where reading is the feature.
 
-| Area | Trial | Pro | Plus |
-|---|---|---|---|
-| Chart of accounts, fiscal year, opening balances | Yes, 1 fiscal year | Yes | Yes |
-| Supplier bills | 25 documents | Yes | Yes |
-| Supplier payments, payment entries | 25 documents | Yes | Yes |
-| Journal entries | 10 documents | Yes | Yes |
-| Trial balance, general ledger, P&L, balance sheet | View only | Yes | Yes |
-| Party ledger, party balances, aging | View only | Yes | Yes |
-| GST setup and GST registers | Yes | Yes | Yes |
-| Payment terms, modes of payment | Yes | Yes | Yes |
-| Bank reconciliation, bank rules, bank clearance | No | Yes | Yes |
-| Cheques | No | Yes | Yes |
-| TDS (deduction, challans, 26Q) | No | Yes | Yes |
-| GSTR-2B matching, bills of entry | No | Yes | Yes |
-| Cash flow statement | No | Yes | Yes |
-| Collections and late fees | No | Yes | Yes |
-| Recurring journals | No | No | Yes |
-| Budgets and budget variance | No | No | Yes |
-| Fixed assets and depreciation | No | No | Yes |
-| Deferred revenue / expense | No | No | Yes |
-| Multi-currency and FX revaluation | No | No | Yes |
-| Bank guarantees, payment orders | No | No | Yes |
-| Invoice discounting, shares | No | No | Yes |
-| Custom statements, analysis reports | No | No | Yes |
-| E-invoicing, GST portal | No | No | Yes, once a real GSP is live |
+| Area | Trial | Pro | Plus | Gate |
+|---|---|---|---|---|
+| Chart of accounts, setup, opening balances | Yes | Yes | Yes | `accounting` |
+| Fiscal years | 1 | Yes | Yes | trial cap |
+| Sales invoices + credit notes | 25 documents | Yes | Yes | trial cap |
+| Supplier bills | 25 documents | Yes | Yes | trial cap |
+| Payments (customer, supplier, payment entries together) | 25 documents | Yes | Yes | trial cap |
+| Journal entries (made by hand) | 10 documents | Yes | Yes | trial cap |
+| Bank accounts | 1 | Yes | Yes | trial cap |
+| Trial balance, general ledger, P&L, balance sheet | Yes | Yes | Yes | `accounting` |
+| Party ledger, party balances, aging | Yes | Yes | Yes | `accounting` |
+| GST setup and GST registers, GST portal set-up | Yes | Yes | Yes | `accounting` |
+| Payment terms, modes of payment | Yes | Yes | Yes | `accounting` |
+| Bank reconciliation, bank rules, bank clearance | No | Yes | Yes | `accounting_standard` |
+| Cheques | No | Yes | Yes | `accounting_standard` |
+| TDS (deduction, challans, 26Q) | No | Yes | Yes | `accounting_standard` |
+| GSTR-2B matching, bills of entry | No | Yes | Yes | `accounting_standard` |
+| Cash flow statement | No | Yes | Yes | `accounting_standard` (reads too) |
+| Collections and late fees | No | Yes | Yes | `accounting_standard` |
+| Recurring journals | No | No | Yes | `accounting_advanced` |
+| Budgets and budget variance | No | No | Yes | `accounting_advanced` |
+| Fixed assets and depreciation | No | No | Yes | `accounting_advanced` |
+| Deferred revenue / expense | No | No | Yes | `accounting_advanced` |
+| Exchange rates and FX revaluation | No | No | Yes | `accounting_advanced` (reading rates stays open) |
+| Bank guarantees, payment orders | No | No | Yes | `accounting_advanced` |
+| Invoice discounting, shares, customer subscriptions | No | No | Yes | `accounting_advanced` |
+| Analysis reports, custom statements | No | No | Yes | `accounting_advanced` (reads too) |
+| E-invoicing | No | No | Yes | `accounting_advanced`, once a real GSP is live |
+
+Trial document caps count per company. Opening invoices and bills, and journal entries made by
+the opening-balance tools, are not counted. Reports are not view-only on the trial: exports are
+still part of the report-export slice.
 
 ## 8. Admin and platform
 
@@ -140,7 +148,7 @@ The module has one on/off gate (`accounting`). Every sub-feature row below is ne
    - **Approvals are not gated.** Stocktakes, material requests, journal entries and payment entries raise approval requests; refusing approve or reject on Trial and Pro would leave those documents stuck. Gating approvals needs a rule for what a plan without them does instead (skip the approval step), which is a behaviour change to decide first.
    - **Report export is not gated.** Only one export runs on the server; the rest are built in the browser by three helpers used across about 18 pages, and list exports (products, suppliers) share them. It needs its own slice and a decision on whether list exports count.
    - Still open: enterprise reports, form studio / extensions.
-3. **New code (larger):** accounting sub-feature gates, trial document caps, bank-account and custom-field caps, manual vs scheduled backups.
+3. **New code (larger):** accounting sub-feature gates and trial document caps (done). Still open: custom-field caps, manual vs scheduled backups, report export, approvals.
 4. **Tests:** unit and e2e specs that now expect "every plan has everything" (plan-config, plan-feature guard, plan-limit race, module registry).
 
 ## 11. Open decisions

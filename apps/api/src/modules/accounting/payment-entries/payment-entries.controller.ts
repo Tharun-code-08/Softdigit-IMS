@@ -7,6 +7,7 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { AllocatePaymentEntryDto, CreatePaymentEntryDto, ListPaymentEntriesDto, OutstandingQueryDto, ReasonDto } from './payment-entry.dto';
 import { PaymentEntryService } from './payment-entry.service';
+import { TrialDocumentCap } from '../../billing/decorators/trial-document-cap.decorator';
 
 /** Reading needs accounting:read; recording, allocating, unreconciling and cancelling need accounting:post. */
 @ApiTags('accounting')
@@ -38,6 +39,7 @@ export class PaymentEntriesController {
   }
 
   @RequirePermission('accounting:post')
+  @TrialDocumentCap('payments')
   @Post()
   @ApiOperation({ summary: 'Record money received or paid (PE-<fiscal year>-NNNNN); posts now, or waits for approval at or above the threshold' })
   create(@CurrentUser() user: RequestUser, @Body() dto: CreatePaymentEntryDto) {

@@ -8,6 +8,8 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, todayDateString, unwrap } from './helpers/e2e-http';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
+import { activateBooks } from './helpers/accounting-books';
+import { TenantContext } from '../src/common/tenant/tenant-context';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -94,6 +96,48 @@ describe('PlanFeatureGuard (e2e)', () => {
     expect((await apiB.post('/api/v1/contracts').send({})).status).toBe(400);
     expect((await apiB.post('/api/v1/pos/sales').send({})).status).toBe(400);
     expect((await apiB.post('/api/v1/eway-bills').send({})).status).toBe(400);
+  });
+
+  it('accounting by plan: the trial has the core books with document caps, Pro everyday accounting, Plus the rest', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const t = await seedWorkflowMasterData(app);
+    await activateBooks(app, t);
+    const api = authed(app, t.token);
+    const fiscalYears = await TenantContext.runWithSystemAccess(() => app.get(PrismaService).fiscalYear.count({ where: { companyId: t.companyId } }));
+    expect(fiscalYears).toBeGreaterThanOrEqual(1);
+
+    await setPlan(t.companyId, SubscriptionPlan.TRIAL);
+    // The core books stay open on the trial.
+    await api.get('/api/v1/accounting/reports/trial-balance').expect(200);
+    await api.get('/api/v1/accounting/reports/profit-and-loss').expect(200);
+    // Everyday accounting starts at Pro; the cash flow statement is gated even for reading.
+    const rules = await api.post('/api/v1/accounting/bank-rules').send({});
+    expect(rules.status).toBe(403);
+    expect(rules.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', message: 'This accounting feature requires a paid plan. Upgrade from Settings → Upgrade.', details: { feature: 'accounting_standard' } });
+    expect((await api.get('/api/v1/accounting/reports/cash-flow')).status).toBe(403);
+    // Advanced accounting is Plus only, and says so.
+    const budgets = await api.post('/api/v1/accounting/budgets').send({});
+    expect(budgets.body.error).toMatchObject({ code: 'PLAN_FEATURE_REQUIRED', message: 'This accounting feature requires the Plus plan. Upgrade from Settings → Upgrade.', details: { feature: 'accounting_advanced' } });
+
+    // Document caps: one fiscal year (set up with the books) and one bank account.
+    const year = await api.post('/api/v1/accounting/fiscal-years').send({});
+    expect(year.status).toBe(403);
+    expect(year.body.error).toMatchObject({ code: 'PLAN_LIMIT_REACHED', details: { limit: 1, plan: 'TRIAL', document: 'fiscal_years' } });
+    await api.post('/api/v1/accounting/bank-accounts').send({ bankName: 'ICICI Bank', accountNumber: '000401234567', ifsc: 'ICIC0000004', kind: 'SAVINGS' }).expect(201);
+    const second = await api.post('/api/v1/accounting/bank-accounts').send({ bankName: 'HDFC Bank', accountNumber: '000401234999', ifsc: 'HDFC0000004', kind: 'SAVINGS' });
+    expect(second.status).toBe(403);
+    expect(second.body.error).toMatchObject({ code: 'PLAN_LIMIT_REACHED', message: 'The trial allows up to 1 bank account. Subscribe to add more.' });
+
+    // Pro: no document caps, everyday accounting open, advanced accounting still refused.
+    await setPlan(t.companyId, SubscriptionPlan.PRO);
+    await api.post('/api/v1/accounting/bank-accounts').send({ bankName: 'HDFC Bank', accountNumber: '000401234999', ifsc: 'HDFC0000004', kind: 'SAVINGS' }).expect(201);
+    await api.get('/api/v1/accounting/reports/cash-flow').expect(200);
+    expect((await api.post('/api/v1/accounting/bank-rules').send({})).status).toBe(400);
+    expect((await api.post('/api/v1/accounting/budgets').send({})).status).toBe(403);
+
+    // Plus: advanced accounting gets as far as validation.
+    await setPlan(t.companyId, SubscriptionPlan.PLUS);
+    expect((await api.post('/api/v1/accounting/budgets').send({})).status).toBe(400);
   });
 
   it('integrations need a paid plan; Pro has one connection and Plus three (#240)', async () => {

@@ -8,6 +8,7 @@ import { RequirePermission } from '../../../common/decorators/require-permission
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { ExchangeRatesService } from './exchange-rates.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 export class ExchangeRateDto {
   @ApiProperty({ example: 'USD' }) @IsString() @Length(3, 3) currency!: string;
@@ -32,6 +33,8 @@ export class RateLookupQueryDto {
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Plus only: advanced accounting. Reads stay open after a downgrade.
+@RequiresPlanFeature('accounting_advanced')
 @Controller('accounting')
 export class ExchangeRatesController {
   constructor(private readonly rates: ExchangeRatesService) {}

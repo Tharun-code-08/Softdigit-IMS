@@ -11,6 +11,7 @@ import { RequirePermission } from '../../../common/decorators/require-permission
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { Gstr2bService } from './gstr2b.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 /** A large GSTR-2B comes from the portal as several JSON files; up to 10 are read together. */
 const gstr2bUpload: MulterOptions = {
@@ -58,6 +59,8 @@ export class Gstr2bCandidatesQueryDto {
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Pro and Plus: the everyday accounting a trial does not include. Reads stay open after a downgrade.
+@RequiresPlanFeature('accounting_standard')
 @Controller('accounting/gstr2b')
 export class Gstr2bController {
   constructor(private readonly gstr2b: Gstr2bService) {}

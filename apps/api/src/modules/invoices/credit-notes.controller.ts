@@ -9,6 +9,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { CreditNotesService } from './credit-notes.service';
 import { CreateCreditNoteDto, ListCreditNotesDto, VoidCreditNoteDto } from './dto/credit-note.dto';
 import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
+import { TrialDocumentCap } from '../billing/decorators/trial-document-cap.decorator';
 
 /** Credit notes: listed and read like invoices; made (without a return) and voided by those who make invoices. */
 @ApiTags('credit-notes')
@@ -33,6 +34,7 @@ export class CreditNotesController {
   }
 
   @RequireAnyPermission('shop:write', 'billing:write')
+  @TrialDocumentCap('invoices')
   @Post()
   @ApiOperation({ summary: 'Make a credit note without a return (price adjustment, discount), with lines and GST' })
   create(@CurrentUser() user: RequestUser, @Body() dto: CreateCreditNoteDto) {

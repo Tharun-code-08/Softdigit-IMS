@@ -1,10 +1,10 @@
 import { SubscriptionPlan } from '@prisma/client';
-import { IMPORT_LIMITS, PLAN_LIMITS, planAllowsFeature, planNeededFor, type PlanFeature } from './plan-config';
+import { IMPORT_LIMITS, PLAN_LIMITS, TRIAL_DOCUMENT_CAPS, planAllowsFeature, planNeededFor, type PlanFeature } from './plan-config';
 
 const ALL_FEATURES: PlanFeature[] = [
   'reports', 'purchase_orders', 'integrations', 'api', 'vendor_portal', 'audit_rbac', 'rfqs', 'contracts',
   'sales_orders', 'sales_quotations', 'invoices', 'payments', 'supplier_portal', 'backups', 'accounting',
-  'pricing', 'customer_groups', 'serials', 'dispatch', 'eway_bills', 'pos',
+  'pricing', 'customer_groups', 'serials', 'dispatch', 'eway_bills', 'pos', 'accounting_standard', 'accounting_advanced',
 ];
 const allowed = (plan: SubscriptionPlan) => ALL_FEATURES.filter((feature) => planAllowsFeature(plan, feature)).sort();
 
@@ -13,8 +13,8 @@ describe('planAllowsFeature', () => {
     expect(allowed(SubscriptionPlan.PLUS)).toEqual([...ALL_FEATURES].sort());
   });
 
-  it('blocks only API access, audit logs + RBAC and dispatch on Pro', () => {
-    expect(ALL_FEATURES.filter((feature) => !planAllowsFeature(SubscriptionPlan.PRO, feature)).sort()).toEqual(['api', 'audit_rbac', 'dispatch']);
+  it('blocks only API access, audit logs + RBAC, dispatch and advanced accounting on Pro', () => {
+    expect(ALL_FEATURES.filter((feature) => !planAllowsFeature(SubscriptionPlan.PRO, feature)).sort()).toEqual(['accounting_advanced', 'api', 'audit_rbac', 'dispatch']);
     // The counter, e-way bills, price lists, customer groups and serial numbers start at Pro.
     for (const feature of ['pos', 'eway_bills', 'pricing', 'customer_groups', 'serials'] as const) {
       expect(planAllowsFeature(SubscriptionPlan.PRO, feature)).toBe(true);
@@ -28,7 +28,7 @@ describe('planAllowsFeature', () => {
     expect(allowed(SubscriptionPlan.TRIAL)).toEqual(
       ['accounting', 'invoices', 'payments', 'purchase_orders', 'reports', 'rfqs', 'sales_orders', 'sales_quotations'],
     );
-    for (const feature of ['contracts', 'supplier_portal', 'vendor_portal', 'integrations', 'backups', 'api', 'audit_rbac', 'pos', 'eway_bills', 'pricing', 'customer_groups', 'serials', 'dispatch'] as const) {
+    for (const feature of ['contracts', 'supplier_portal', 'vendor_portal', 'integrations', 'backups', 'api', 'audit_rbac', 'pos', 'eway_bills', 'pricing', 'customer_groups', 'serials', 'dispatch', 'accounting_standard', 'accounting_advanced'] as const) {
       expect(planAllowsFeature(SubscriptionPlan.TRIAL, feature)).toBe(false);
     }
   });
@@ -79,5 +79,20 @@ describe('planNeededFor', () => {
     expect(planNeededFor('api')).toBe('the Plus plan');
     expect(planNeededFor('pos')).toBe('a paid plan');
     expect(planNeededFor('dispatch')).toBe('the Plus plan');
+    expect(planNeededFor('accounting_standard')).toBe('a paid plan');
+    expect(planNeededFor('accounting_advanced')).toBe('the Plus plan');
+  });
+});
+
+describe('TRIAL_DOCUMENT_CAPS', () => {
+  it('lets a trial try the books end to end, in small numbers', () => {
+    expect(Object.fromEntries(Object.entries(TRIAL_DOCUMENT_CAPS).map(([kind, cap]) => [kind, cap.limit]))).toEqual({
+      invoices: 25,
+      supplier_bills: 25,
+      payments: 25,
+      journal_entries: 10,
+      bank_accounts: 1,
+      fiscal_years: 1,
+    });
   });
 });

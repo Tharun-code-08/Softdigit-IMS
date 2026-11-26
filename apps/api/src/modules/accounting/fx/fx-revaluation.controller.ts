@@ -7,6 +7,7 @@ import { RequirePermission } from '../../../common/decorators/require-permission
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { FxRevaluationService } from './fx-revaluation.service';
+import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
 
 export class FxRevaluationPreviewDto {
   @ApiPropertyOptional({ example: '2026-11-30', description: 'Defaults to today' }) @IsOptional() @IsDateString() date?: string;
@@ -27,6 +28,8 @@ export class FxRevaluationCancelDto {
 @ApiTags('accounting')
 @ApiBearerAuth()
 @RequiresModule('accounting')
+// Plus only: advanced accounting. Reads stay open after a downgrade.
+@RequiresPlanFeature('accounting_advanced')
 @Controller('accounting/fx-revaluations')
 export class FxRevaluationController {
   constructor(private readonly revaluations: FxRevaluationService) {}
