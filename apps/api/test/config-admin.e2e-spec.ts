@@ -12,6 +12,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, login, unwrap } from './helpers/e2e-http';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
+import { MODULE_KEYS } from '../src/common/config/module-registry';
 
 const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL ?? 'admin@retailims.com';
 const PASSWORD = 'E2eConfig@123';
@@ -182,7 +183,7 @@ describe('Platform config admin API (e2e)', () => {
     const drafts = unwrap<{ modules: { key: string; draft: { revision: number } | null; shops: unknown[] }[] }>(
       (await admin().get(`${base}/draft/modules`).expect(200)).body,
     );
-    expect(drafts.modules).toHaveLength(30);
+    expect(drafts.modules).toHaveLength(MODULE_KEYS.length);
     const poSchema = (drafts.modules.find((m) => m.key === 'purchase-orders') as unknown as { configSchema: { properties: Record<string, { items?: { enum?: string[] } }> } }).configSchema;
     expect(poSchema.properties.mandatoryFields.items?.enum).toContain('remarks');
     expect(poSchema.properties).toHaveProperty('label');
