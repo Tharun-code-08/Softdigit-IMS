@@ -12,7 +12,7 @@ vi.mock('@/lib/secure-storage', () => ({ clearSession: vi.fn(), loadSession: vi.
 vi.mock('@/lib/session-cleanup', () => ({ clearLocalSession: vi.fn() }));
 vi.mock('@/lib/query-client', () => ({ clearQueryCache: h.clearQueryCache }));
 vi.mock('@/lib/warehouse-queue', () => ({ warehouseQueue: { list: async () => h.queue } }));
-vi.mock('@/lib/biometric', () => ({ disableBiometric: vi.fn() }));
+vi.mock('@/lib/auth/legacy-cleanup', () => ({ cleanUpLegacySignIn: vi.fn() }));
 vi.mock('@/lib/device-info', () => ({ unregisterCurrentDevice: vi.fn() }));
 vi.mock('@/lib/mfa', () => ({ extractMfaChallenge: () => null }));
 

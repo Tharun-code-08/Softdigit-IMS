@@ -19,7 +19,7 @@ export default function FinishSetupScreen() {
   const [checking, setChecking] = useState(false);
   const [note, setNote] = useState<string | null>(null);
 
-  if (!accessToken || !user) return <Redirect href="/(auth)/login" />;
+  if (!accessToken || !user) return <Redirect href="/(auth)/sign-in" />;
   if (!needsSetup(user)) return <Redirect href="/(app)/(tabs)" />;
 
   const copy = setupCopy(user.onboardingStage);
@@ -53,7 +53,7 @@ export default function FinishSetupScreen() {
         <Button label="Open the website" icon="open-outline" onPress={() => void Linking.openURL(`${getWebOrigin()}${path}`)} />
         <Button label="I’ve finished" variant="secondary" loading={checking} onPress={() => void checkAgain()} />
         {note ? <Muted style={styles.center}>{note}</Muted> : null}
-        <Button label="Sign out" variant="ghost" onPress={() => void logoutSession().then(() => router.replace('/(auth)/login' as Href))} />
+        <Button label="Sign out" variant="ghost" onPress={() => void logoutSession().then(() => router.replace('/(auth)/sign-in' as Href))} />
       </View>
     </Screen>
   );

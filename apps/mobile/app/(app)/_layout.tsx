@@ -23,7 +23,7 @@ export default function AppLayout() {
   useQueryLifecycle();
 
   if (!accessToken) {
-    return <Redirect href="/(auth)/login" />;
+    return <Redirect href="/(auth)/sign-in" />;
   }
   // A set-up step is pending: the server refuses the workspace until it is done.
   if (needsSetup(user)) {

@@ -24,7 +24,7 @@ export default function MoreScreen() {
         text: 'Sign out',
         style: 'destructive',
         onPress: () => {
-          void logoutSession().then(() => router.replace('/(auth)/login' as Href));
+          void logoutSession().then(() => router.replace('/(auth)/sign-in' as Href));
         },
       },
     ]);

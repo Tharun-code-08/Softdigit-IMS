@@ -5,8 +5,8 @@ import { needsSetup, setupCopy, startRoute } from './start-route';
 
 describe('start route', () => {
   it('no session → sign in', () => {
-    expect(startRoute(null, { onboardingStage: 'DONE' })).toBe('/(auth)/login');
-    expect(startRoute('t', null)).toBe('/(auth)/login');
+    expect(startRoute(null, { onboardingStage: 'DONE' })).toBe('/(auth)/sign-in');
+    expect(startRoute('t', null)).toBe('/(auth)/sign-in');
   });
   it('finished set-up (or an older server without a stage) → the app', () => {
     expect(startRoute('t', { onboardingStage: 'DONE' })).toBe('/(app)/(tabs)');
