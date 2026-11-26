@@ -1,4 +1,6 @@
+import { Platform } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
+import * as ScreenCapture from 'expo-screen-capture';
 import * as SecureStore from 'expo-secure-store';
 import { parseLockSettings, unlockMethodsLabel, type LockSettings, type UnlockOutcome } from '@/lib/auth/app-lock-rules';
 import { useLockStore } from '@/store/lockStore';
@@ -49,6 +51,28 @@ export async function promptUnlock(promptMessage = 'Unlock SoftdigitIMS'): Promi
     return result.success ? { success: true } : { success: false, error: result.error };
   } catch {
     return { success: false, error: 'unknown' };
+  }
+}
+
+const PREVIEW_KEY = 'app-lock';
+let previewHidden: boolean | null = null;
+
+/**
+ * Hides the app's picture in the recent-apps screen while the lock is on, so business data is not
+ * visible without unlocking. Android does this with FLAG_SECURE, which also blocks screenshots and
+ * screen recording of the app; iPhone blurs the picture and keeps screenshots.
+ */
+export async function setPreviewHidden(hidden: boolean): Promise<void> {
+  if (previewHidden === hidden) return;
+  previewHidden = hidden;
+  try {
+    if (Platform.OS === 'android') {
+      await (hidden ? ScreenCapture.preventScreenCaptureAsync(PREVIEW_KEY) : ScreenCapture.allowScreenCaptureAsync(PREVIEW_KEY));
+    } else if (Platform.OS === 'ios') {
+      await (hidden ? ScreenCapture.enableAppSwitcherProtectionAsync(0.9) : ScreenCapture.disableAppSwitcherProtectionAsync());
+    }
+  } catch {
+    previewHidden = null; // try again on the next change
   }
 }
 

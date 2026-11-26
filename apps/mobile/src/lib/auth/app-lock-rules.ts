@@ -71,6 +71,18 @@ export function shouldLockOnReturn(input: {
 export type UnlockOutcome = { success: true } | { success: false; error?: string };
 
 /** What to show after an unlock attempt (expo-local-authentication result). */
+/**
+ * Whether the recent-apps picture is hidden: only for a signed-in app whose lock is on. With the
+ * lock off (the person's choice, e.g. a team that shares screenshots) the picture and screenshots
+ * stay available, and the server's idle sign-out applies instead.
+ */
+export const PREVIEW_NOTE =
+  'While the lock is on, the app’s picture in recent apps is hidden. On Android, screenshots and screen recordings of the app are blocked too; turn the lock off if your team needs them.';
+
+export function previewShouldHide(state: { signedIn: boolean; ready: boolean; active: boolean }): boolean {
+  return state.signedIn && state.ready && state.active;
+}
+
 export function unlockMessage(result: UnlockOutcome): string | null {
   if (result.success) return null;
   switch (result.error) {

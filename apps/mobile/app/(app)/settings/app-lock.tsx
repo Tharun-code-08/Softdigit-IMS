@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { Badge, Card, IconCircle, ListRow, Muted, Screen, Subtitle, colors } from '@/components/ui';
 import { promptUnlock, saveLockSettings, unlockMethods } from '@/lib/auth/app-lock';
-import { LOCK_AFTER_CHOICES, lockActive, unlockMessage, type LockAfterMinutes } from '@/lib/auth/app-lock-rules';
+import { LOCK_AFTER_CHOICES, PREVIEW_NOTE, lockActive, unlockMessage, type LockAfterMinutes } from '@/lib/auth/app-lock-rules';
 import { useLockStore } from '@/store/lockStore';
 import { spacing } from '@/theme';
 
@@ -67,6 +67,7 @@ export default function AppLockScreen() {
               ))}
             </View>
             <Muted>The app always locks when it is opened again after being closed.</Muted>
+            <Muted>{PREVIEW_NOTE}</Muted>
           </>
         ) : (
           <Muted>

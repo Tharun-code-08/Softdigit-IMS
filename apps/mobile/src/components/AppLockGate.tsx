@@ -1,8 +1,8 @@
 import { type ReactNode, useEffect } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
 import { LockScreen } from '@/components/LockScreen';
-import { deviceCanLock } from '@/lib/auth/app-lock';
-import { lockActive, shouldLockOnReturn } from '@/lib/auth/app-lock-rules';
+import { deviceCanLock, setPreviewHidden } from '@/lib/auth/app-lock';
+import { lockActive, previewShouldHide, shouldLockOnReturn } from '@/lib/auth/app-lock-rules';
 import { useAuthStore } from '@/store/authStore';
 import { useLockStore } from '@/store/lockStore';
 
@@ -42,6 +42,11 @@ export function AppLockGate({ children }: { children: ReactNode }) {
     });
     return () => subscription.remove();
   }, []);
+
+  const hidePreview = previewShouldHide({ signedIn, ready, active });
+  useEffect(() => {
+    void setPreviewHidden(hidePreview);
+  }, [hidePreview]);
 
   const showLock = signedIn && ready && active && locked;
   if (showLock && !firstUnlockDone) return <LockScreen />;
