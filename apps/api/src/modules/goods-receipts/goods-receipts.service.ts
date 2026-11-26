@@ -935,7 +935,7 @@ export class GoodsReceiptsService {
       <p>Date: {{grDate}} | Shop: {{shopName}}</p>
       <p>Supplier: {{supplierName}}</p>
       <table><thead><tr><th>Product</th><th>Qty</th><th>Rate</th><th>Value</th></tr></thead><tbody>
-      {{#each lines}}<tr><td>{{code}}</td><td>{{qty}}</td><td>{{rate}}</td><td>{{value}}</td></tr>{{/each}}
+      {{#each lines}}<tr><td>{{code}}</td><td>{{this.qty}}</td><td>{{rate}}</td><td>{{value}}</td></tr>{{/each}}
       </tbody></table>
       </body></html>`);
     return tpl({

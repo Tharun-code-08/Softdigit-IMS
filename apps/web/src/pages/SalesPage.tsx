@@ -89,6 +89,8 @@ import {
   type SalesOrder,
 } from '@/hooks/use-sales-orders';
 import { useAuthStore } from '@/store/authStore';
+import { usePricesIncludeTax } from '@/hooks/use-tax-pricing';
+import { hasPermission } from '@/lib/permissions';
 import { useModuleFields } from '@/hooks/use-module-config';
 import { fieldLabel, missingFieldsMessage, visibleCsvColumns } from '@/lib/module-field-ui';
 import { useTableColumns } from '@/hooks/use-table-columns';
@@ -282,6 +284,8 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
   const navigate = useNavigate();
   const location = useLocation();
   const user = useAuthStore((s) => s.user);
+  // Adding a customer from the order form needs the same permission as the Customers page.
+  const canAddCustomer = hasPermission(user, 'shop:write');
   const { data: shops = [] } = useShops();
   const { data: customers = [] } = useCustomers(undefined, { fetchAll: true });
   const { data: quotations = [] } = useSalesQuotations();
@@ -317,6 +321,9 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
   const products = useMemo(() => extractProductRows(productsQuery.data), [productsQuery.data]);
 
   const { data: editingOrder } = useSalesOrder(editingId ?? '', !!editingId);
+  // MRP pricing: an order keeps the basis it was made on; a new one takes the company's.
+  const companyPricesIncludeTax = usePricesIncludeTax();
+  const pricesIncludeTax = editingId && editingOrder ? Boolean(editingOrder.pricesIncludeTax) : companyPricesIncludeTax;
 
   useEffect(() => {
     const editOrderId = (location.state as { editOrderId?: string } | null)?.editOrderId;
@@ -505,7 +512,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
 
   const validateAndBuildPayload = (mode: 'create' | 'update') => {
     if (!form.customerId) {
-      toast.error('Customer is required');
+      toast.error(canAddCustomer ? 'Pick a customer, or type a name and choose “Add as a new customer”' : 'Customer is required');
       return null;
     }
     if (mode === 'create' && !resolvedShopId) {
@@ -535,6 +542,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
         cessRate: Number(line.cessRate || 0),
         cessPerUnit: Number(line.cessPerUnit || 0) * (line.uomFactor || 1),
         supplyType: gstSupplyType,
+        pricesIncludeTax,
       });
       return {
         productId: line.productId,
@@ -653,9 +661,10 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
             cessRate: Number(line.cessRate || 0),
             cessPerUnit: Number(line.cessPerUnit || 0) * (line.uomFactor || 1),
             supplyType: gstSupplyType,
+            pricesIncludeTax,
           }),
         ),
-    [form.items, gstSupplyType],
+    [form.items, gstSupplyType, pricesIncludeTax],
   );
 
   const salesOrderForm = (
@@ -669,6 +678,9 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
               id="so-customer"
               value={form.customerId}
               onValueChange={handleCustomerChange}
+              allowCreate={canAddCustomer}
+              createShopId={resolvedShopId || undefined}
+              placeholder="Search or type a new customer name…"
             />
           </div>
           <div className="space-y-2">
@@ -749,6 +761,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
       </section>
 
       <SalesOrderLineItemsEditor
+        pricesIncludeTax={pricesIncludeTax}
         items={form.items}
         products={products}
         supplyType={gstSupplyType}
@@ -1030,6 +1043,9 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
                     id="so-edit-customer"
                     value={form.customerId}
                     onValueChange={handleCustomerChange}
+                    allowCreate={canAddCustomer}
+                    createShopId={resolvedShopId || undefined}
+                    placeholder="Search or type a new customer name…"
                   />
                 </div>
                 <div className="space-y-2">
@@ -1106,6 +1122,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
             <PlaceOfSupplySelect id="so-place-of-supply" value={placeOfSupply} automatic={!form.placeOfSupply} supplyType={gstSupplyType} onChange={handlePlaceOfSupplyChange} />
 
             <SalesOrderLineItemsEditor
+        pricesIncludeTax={pricesIncludeTax}
               items={form.items}
               products={products}
               supplyType={gstSupplyType}

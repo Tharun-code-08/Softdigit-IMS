@@ -54,6 +54,8 @@ function buildTx() {
 function makePrisma(tx: any) {
   return {
     $transaction: async (fn: (t: any) => any) => fn(tx),
+    // Prices exclusive of GST here (the MRP basis is covered by its own tests).
+    companySetting: { findUnique: jest.fn().mockResolvedValue({ value: 'false' }) },
     salesOrderHeader: {
       findUnique: jest.fn(),
     },

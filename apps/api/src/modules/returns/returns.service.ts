@@ -214,6 +214,7 @@ export class ReturnsService {
         customerId: true,
         status: true,
         gstSupplyType: true,
+        pricesIncludeTax: true,
         items: {
           select: { productId: true, quantity: true, unitPrice: true, discountAmount: true, cgstRate: true, sgstRate: true, igstRate: true, cessRate: true, cessPerUnit: true },
         },
@@ -262,7 +263,7 @@ export class ReturnsService {
       }
       if (asMoney(it.unitPrice).gt(line.maxPrice)) {
         throw new BadRequestException(
-          `Return price cannot exceed the net price the product was sold at (${line.maxPrice.toString()} before GST)`,
+          `Return price cannot exceed the net price the product was sold at (${line.maxPrice.toString()} ${so.pricesIncludeTax ? 'including' : 'before'} GST)`,
         );
       }
       requested.set(it.productId, (requested.get(it.productId) ?? new Prisma.Decimal(0)).add(asMoney(it.quantity)));
@@ -276,7 +277,7 @@ export class ReturnsService {
         );
       }
     }
-    return { salesOrderId, gst: { supplyType: so.gstSupplyType, lines: sold } };
+    return { salesOrderId, gst: { supplyType: so.gstSupplyType, pricesIncludeTax: so.pricesIncludeTax, lines: sold } };
   }
 
   async createCustomerReturn(user: RequestUser, dto: CreateCustomerReturnDto) {
@@ -303,6 +304,8 @@ export class ReturnsService {
           igstRate: rates?.igstRate ?? 0,
           cessRate: rates?.cessRate ?? 0,
           cessPerUnit: rates?.cessPerUnit ?? 0,
+          // Returned on the sale's own pricing basis (at an MRP, the price includes the GST).
+          pricesIncludeTax: gst?.pricesIncludeTax ?? false,
         },
         gst?.supplyType,
       );
@@ -674,6 +677,7 @@ export class ReturnsService {
             select: {
               taxTemplateId: true,
               reverseCharge: true,
+              pricesIncludeTax: true,
               totalIgst: true,
               items: { select: { grItemId: true, productId: true, unitCost: true, gstRate: true, cessRate: true, cessPerUnit: true, itcEligible: true } },
             },

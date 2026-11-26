@@ -64,8 +64,9 @@ export function emptySalesLine(): SalesLineDraft {
     quantity: '1',
     unitPrice: '0',
     uom: 'pcs',
-    cgstPercent: '9',
-    sgstPercent: '9',
+    // A line without a product carries no GST; picking a product takes its rate.
+    cgstPercent: '0',
+    sgstPercent: '0',
     igstPercent: '18',
     cessRate: '0',
     cessPerUnit: '0',
@@ -83,6 +84,8 @@ type Props = {
   scanShopId?: string;
   /** B2.1c-2: the order's customer, shop and date, so lines take the suggested price. */
   pricing?: PricingContext;
+  /** MRP pricing: the prices include GST; the tax shown is worked back out of them. */
+  pricesIncludeTax?: boolean;
 };
 
 function updateLine(items: SalesLineDraft[], index: number, patch: Partial<SalesLineDraft>) {
@@ -120,7 +123,8 @@ function GstPercentSelect({
 
 /**
  * A line's GST from the product: its effective rate (the HSN code's rate and cess
- * from GST setup, else its own rate), the way the server prices invoices and POS sales.
+ * from GST setup, else its own rate, which follows its category), split into CGST + SGST
+ * or IGST, the way the server prices invoices and POS sales.
  */
 export function applyProductGstToLine(
   product: Pick<Product, 'gstRate' | 'effectiveGstRate' | 'effectiveCessRate' | 'effectiveCessPerUnit'> | undefined,
@@ -128,7 +132,7 @@ export function applyProductGstToLine(
 ): Partial<SalesLineDraft> {
   const cess = { cessRate: String(product?.effectiveCessRate ?? 0), cessPerUnit: String(product?.effectiveCessPerUnit ?? 0) };
   const gstRate = Number(product?.effectiveGstRate ?? product?.gstRate ?? 0);
-  if (gstRate <= 0) return cess;
+  if (gstRate <= 0) return { cgstPercent: '0', sgstPercent: '0', igstPercent: '0', ...cess };
   const percents = productGstRateToLinePercents(gstRate, supplyType);
   return {
     cgstPercent: String(percents.cgstPercent),
@@ -179,6 +183,7 @@ export function SalesOrderLineItemsEditor({
   compact,
   scanShopId,
   pricing,
+  pricesIncludeTax = false,
 }: Props) {
   const selectContentClass = compact ? 'max-w-[min(24rem,90vw)]' : undefined;
   const interState = isInterStateSupply(supplyType);
@@ -360,6 +365,7 @@ export function SalesOrderLineItemsEditor({
                 // Cess per unit is per stock unit: a box of 12 pays it 12 times.
                 cessPerUnit: Number(line.cessPerUnit ?? 0) * (line.uomFactor || 1),
                 supplyType,
+                pricesIncludeTax,
               });
               const product = products.find((p) => p.id === line.productId);
               const suggestion = suggestions.get(String(index));

@@ -17,8 +17,6 @@ import {
 } from 'recharts';
 import {
   Package,
-  DollarSign,
-  AlertTriangle,
   ArrowRightLeft,
   TrendingDown,
   TrendingUp,
@@ -26,7 +24,6 @@ import {
   Plus,
   ClipboardList,
   BarChart3,
-  Ban,
   ShoppingCart,
   Truck,
   ReceiptText,
@@ -210,14 +207,10 @@ export function DashboardPage() {
     [dashboard?.baseCurrency],
   );
 
-  // Two strips of four, the stock position and the period's activity, so the
-  // existing four-column tile layout is kept.
-  const { stockCards, activityCards } = useMemo(() => {
+  // One strip of four tiles: the selected period's activity.
+  const { activityCards } = useMemo(() => {
     const ctx = dashboard?.kpiContext ?? EMPTY_DASHBOARD.kpiContext;
     const periodData = dashboard?.period ?? EMPTY_DASHBOARD.period;
-    const added = ctx.productsAddedThisMonth;
-    const productsContext =
-      added > 0 ? `+${added.toLocaleString('en-IN')} this month` : 'No new products this month';
     const transactionTrend = computePeriodTrend(
       dashboard?.recentTransactions ?? 0,
       ctx.transactionsPriorPeriod,
@@ -227,61 +220,8 @@ export function DashboardPage() {
     const salesContext = `${periodData.salesCount.toLocaleString('en-IN')} invoice${periodData.salesCount === 1 ? '' : 's'}${
       periodData.salesReturns > 0 ? ` · ${money(periodData.salesReturns)} returned` : ''
     }`;
-    const outOfStock = dashboard?.outOfStockCount ?? 0;
 
     // Only tiles whose module this user can actually use.
-    const stock = [
-      {
-        key: 'products',
-        label: 'Total Products',
-        numericValue: dashboard?.totalProducts ?? 0,
-        context: productsContext,
-        icon: Package,
-        accent: 'sky' as const,
-        ariaLabel: `Total Products: ${(dashboard?.totalProducts ?? 0).toLocaleString('en-IN')}. View products.`,
-        path: '/products',
-        onClick: () => navigate('/products'),
-      },
-      {
-        key: 'stock-value',
-        label: 'Inventory Value',
-        numericValue: dashboard?.totalStockValue ?? 0,
-        format: money,
-        context: `Avg product value ${money(ctx.stockValueAvgPerProduct)}`,
-        icon: DollarSign,
-        accent: 'emerald' as const,
-        tooltip:
-          'Calculated using current quantity × unit cost across all inventory items.',
-        ariaLabel: `Inventory Value: ${money(dashboard?.totalStockValue ?? 0)}. View products.`,
-        path: '/products',
-        onClick: () => navigate('/products'),
-      },
-      {
-        key: 'low-stock',
-        label: 'Low Stock Alerts',
-        numericValue: dashboard?.lowStockCount ?? 0,
-        context: `Critical: ${dashboard?.lowStockCriticalCount ?? 0} · Warning: ${dashboard?.lowStockWarningCount ?? 0}`,
-        icon: AlertTriangle,
-        accent: 'amber' as const,
-        tooltip: 'Products at or below their minimum stock level, including those with none left.',
-        ariaLabel: `Low Stock Alerts: ${dashboard?.lowStockCount ?? 0} items. View low stock report.`,
-        path: lowStockReportPath,
-        onClick: () => navigate(lowStockReportPath),
-      },
-      {
-        key: 'out-of-stock',
-        label: 'Out of Stock',
-        numericValue: outOfStock,
-        context: outOfStock > 0 ? 'Nothing left on hand at the location' : 'Every product has stock on hand',
-        icon: Ban,
-        accent: 'rose' as const,
-        tooltip: 'Product locations with zero (or negative) stock on hand.',
-        ariaLabel: `Out of Stock: ${outOfStock} items. View low stock report.`,
-        path: lowStockReportPath,
-        onClick: () => navigate(lowStockReportPath),
-      },
-    ].filter((card) => usable(card.path));
-
     const activity = [
       {
         key: 'sales',
@@ -334,8 +274,8 @@ export function DashboardPage() {
       },
     ].filter((card) => usable(card.path));
 
-    return { stockCards: stock, activityCards: activity };
-  }, [dashboard, lowStockReportPath, money, navigate, periodKey, usable]);
+    return { activityCards: activity };
+  }, [dashboard, money, navigate, periodKey, usable]);
 
   return (
     <AppLayout active="Dashboard">
@@ -397,13 +337,8 @@ export function DashboardPage() {
         )}
 
         {!isError && <>
-        {/* KPI strips: stock position, then the selected period's activity. Two columns until the content area is wide enough for four. */}
+        {/* KPI strip: the selected period's activity. Two columns until the content area is wide enough for four. */}
         {widgetVisible('kpis') && <>
-          <div className="metric-strip grid-cols-2! xl:grid-cols-4! max-xl:[&>*:nth-child(2n)]:border-r-0! max-xl:[&>*:nth-child(n+3)]:border-t! max-xl:[&>*:nth-child(n+3)]:border-t-border!" aria-label="Stock position">
-            {isLoading
-              ? Array.from({ length: 4 }).map((_, i) => <DashboardKpiCardSkeleton key={i} />)
-              : stockCards.map((card) => <DashboardKpiCard {...card} key={card.key} />)}
-          </div>
           <div className="metric-strip grid-cols-2! xl:grid-cols-4! max-xl:[&>*:nth-child(2n)]:border-r-0! max-xl:[&>*:nth-child(n+3)]:border-t! max-xl:[&>*:nth-child(n+3)]:border-t-border!" aria-label={`Activity · ${DASHBOARD_PERIOD_LABELS[periodKey]}`}>
             {isLoading
               ? Array.from({ length: 4 }).map((_, i) => <DashboardKpiCardSkeleton key={i} />)

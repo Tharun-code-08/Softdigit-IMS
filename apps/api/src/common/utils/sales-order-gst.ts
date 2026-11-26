@@ -23,6 +23,11 @@ export type SalesOrderLineGstInput = {
   /** Cess per unit of quantity (specific cess). */
   cessPerUnit?: number;
   supplyType?: GstSupplyType;
+  /**
+   * The price includes GST (and cess), as an MRP does: the line total is the price
+   * times the quantity, and the taxable value and tax are worked back out of it.
+   */
+  pricesIncludeTax?: boolean;
 };
 
 /** Percents to four places: exact for every notified rate and its half (0.125, 0.75, 3.75, …). */
@@ -116,7 +121,23 @@ export function computeSalesOrderLineTotals(
   if (discount.lt(0) || discount.gt(subTotal)) {
     throw new BadRequestException('Line discount must be between 0 and the line subtotal');
   }
-  const taxable = subTotal.sub(discount);
+  // Exclusive: the price is the taxable value and tax goes on top. Inclusive (MRP): the
+  // line total is fixed at price × quantity and the taxable value is worked back out of it.
+  const inclusive = item.pricesIncludeTax === true;
+  const grossInclusive = roundMoney(subTotal.sub(discount));
+  const gstPercentTotal = isInterStateSupply(supplyType)
+    ? new Prisma.Decimal(igstPercent)
+    : new Prisma.Decimal(cgstPercent).add(sgstPercent);
+  const taxable = inclusive
+    ? Prisma.Decimal.max(
+        roundMoney(
+          grossInclusive
+            .sub(quantity.mul(cessPerUnit))
+            .div(new Prisma.Decimal(1).add(gstPercentTotal.add(cessRate).div(100))),
+        ),
+        0,
+      )
+    : subTotal.sub(discount);
 
   let cgstAmount = new Prisma.Decimal(0);
   let sgstAmount = new Prisma.Decimal(0);
@@ -134,9 +155,25 @@ export function computeSalesOrderLineTotals(
     if (cgstAmount.gt(gstAmount)) cgstAmount = gstAmount;
     sgstAmount = gstAmount.sub(cgstAmount);
   }
-  const cessAmount = roundMoney(taxable.mul(cessRate).div(100).add(quantity.mul(cessPerUnit)));
+  let cessAmount = roundMoney(taxable.mul(cessRate).div(100).add(quantity.mul(cessPerUnit)));
+  if (inclusive) {
+    // Whatever rounding leaves over goes to the tax, so taxable + tax is exactly the MRP total.
+    const rest = grossInclusive.sub(taxable);
+    if (cessAmount.isZero()) {
+      gstAmount = rest;
+    } else {
+      cessAmount = Prisma.Decimal.max(rest.sub(gstAmount), 0);
+      gstAmount = rest.sub(cessAmount);
+    }
+    if (isInterStateSupply(supplyType)) {
+      igstAmount = gstAmount;
+    } else {
+      if (cgstAmount.gt(gstAmount)) cgstAmount = gstAmount;
+      sgstAmount = gstAmount.sub(cgstAmount);
+    }
+  }
   const taxAmount = gstAmount.add(cessAmount);
-  const lineValue = roundMoney(subTotal.sub(discount).add(taxAmount));
+  const lineValue = inclusive ? grossInclusive : roundMoney(subTotal.sub(discount).add(taxAmount));
   const combinedPercent = isInterStateSupply(supplyType)
     ? new Prisma.Decimal(igstPercent)
     : new Prisma.Decimal(cgstPercent).add(sgstPercent);

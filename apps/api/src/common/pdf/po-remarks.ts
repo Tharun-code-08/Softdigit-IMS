@@ -19,6 +19,8 @@ export type PoDocumentMeta = {
   shippingAmount?: number;
   taxAmount?: number;
   lineItemTaxes?: Array<{ productId: string; taxPercent: number }>;
+  /** MRP pricing: the line rates include GST. */
+  pricesIncludeTax?: boolean;
 };
 
 const MARKER = '<!--PO_DOCUMENT:';

@@ -37,6 +37,8 @@ export type PoDocumentMeta = {
    * (or description for service lines); older POs stored product id only.
    */
   lineItemTaxes?: PoLineTax[];
+  /** MRP pricing: the line rates include GST (tax worked back out of them; stock is costed without it). */
+  pricesIncludeTax?: boolean;
   /** @deprecated Legacy header-level tax; kept for older saved POs. */
   taxPercent?: number;
   cgstPercent?: number;

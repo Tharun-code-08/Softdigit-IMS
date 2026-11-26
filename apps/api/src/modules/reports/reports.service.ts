@@ -383,7 +383,7 @@ export class ReportsService {
       this.prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
         WITH lines AS (${lines}), sold AS (
           SELECT l.shop_id, ${pid} product_id, l.currency,
-            SUM(l.quantity) units, SUM(l.quantity*l.unit_price) gross,
+            SUM(l.quantity) units, SUM(l.line_value - COALESCE(l.tax_amount,0) + COALESCE(l.discount_amount,0)) gross,
             SUM(l.discount_amount) discounts, SUM(l.tax_amount) tax, SUM(l.line_value) value
           FROM lines l
           JOIN products p ON p.id=l.product_id
@@ -484,7 +484,7 @@ export class ReportsService {
       this.prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
         WITH lines AS (${invoicedLines(scope, from, to)})
         SELECT p.id product_id,p.product_code,p.description,p.category,l.currency,
-          SUM(l.quantity)::text units_sold,SUM(l.quantity*l.unit_price) gross_sales,
+          SUM(l.quantity)::text units_sold,SUM(l.line_value - COALESCE(l.tax_amount,0) + COALESCE(l.discount_amount,0)) gross_sales,
           SUM(l.line_value) sales_value,SUM(l.tax_amount) tax_value
         FROM lines l
         JOIN products p ON p.id=l.product_id
@@ -2231,17 +2231,17 @@ COALESCE(
           p.description,
           p.category,
           COALESCE(SUM(soi.quantity), 0)::int as units_sold,
-          SUM(soi.quantity * soi.unit_price)::numeric as revenue,
+          SUM(soi.line_value - COALESCE(soi.tax_amount,0) + COALESCE(soi.discount_amount,0))::numeric as revenue,
           COALESCE(ss.avg_cost, p.purchase_price, 0)::numeric as avg_cost_per_unit,
           (SUM(soi.quantity) * COALESCE(ss.avg_cost, p.purchase_price, 0))::numeric as cogs,
-          (SUM(soi.quantity * soi.unit_price) - (SUM(soi.quantity) * COALESCE(ss.avg_cost, p.purchase_price, 0)))::numeric as profit,
+          (SUM(soi.line_value - COALESCE(soi.tax_amount,0) + COALESCE(soi.discount_amount,0)) - (SUM(soi.quantity) * COALESCE(ss.avg_cost, p.purchase_price, 0)))::numeric as profit,
           CASE
-            WHEN SUM(soi.quantity * soi.unit_price) = 0 THEN 0
-            ELSE ((SUM(soi.quantity * soi.unit_price) - (SUM(soi.quantity) * COALESCE(ss.avg_cost, p.purchase_price, 0))) / SUM(soi.quantity * soi.unit_price) * 100)::int
+            WHEN SUM(soi.line_value - COALESCE(soi.tax_amount,0) + COALESCE(soi.discount_amount,0)) = 0 THEN 0
+            ELSE ((SUM(soi.line_value - COALESCE(soi.tax_amount,0) + COALESCE(soi.discount_amount,0)) - (SUM(soi.quantity) * COALESCE(ss.avg_cost, p.purchase_price, 0))) / SUM(soi.line_value - COALESCE(soi.tax_amount,0) + COALESCE(soi.discount_amount,0)) * 100)::int
           END as margin_percentage,
           CASE
             WHEN SUM(soi.quantity) = 0 THEN 0
-            ELSE (SUM(soi.quantity * soi.unit_price) / SUM(soi.quantity))::numeric
+            ELSE (SUM(soi.line_value - COALESCE(soi.tax_amount,0) + COALESCE(soi.discount_amount,0)) / SUM(soi.quantity))::numeric
           END as avg_selling_price
         FROM products p
         JOIN sales_order_items soi ON soi.product_id = p.id
@@ -2251,7 +2251,7 @@ COALESCE(
         ${filters.category ? Prisma.sql`AND p.category = ${filters.category}` : Prisma.empty}
         GROUP BY p.id, p.product_code, p.description, p.category, ss.avg_cost, p.purchase_price
         HAVING SUM(COALESCE(soi.quantity, 0)) > 0
-        ${filters.show_loss_only ? Prisma.sql`AND (SUM(soi.quantity * soi.unit_price) - (SUM(soi.quantity) * COALESCE(ss.avg_cost, p.purchase_price, 0))) < 0` : Prisma.empty}
+        ${filters.show_loss_only ? Prisma.sql`AND (SUM(soi.line_value - COALESCE(soi.tax_amount,0) + COALESCE(soi.discount_amount,0)) - (SUM(soi.quantity) * COALESCE(ss.avg_cost, p.purchase_price, 0))) < 0` : Prisma.empty}
         ORDER BY ${
           sortBy === 'margin'
             ? Prisma.sql`margin_percentage DESC`
@@ -2281,9 +2281,9 @@ COALESCE(
           COALESCE(SUM(CASE WHEN profit < 0 THEN ABS(profit) ELSE 0 END), 0)::text as unprofitable_value
         FROM (
           SELECT
-            SUM(soi.quantity * soi.unit_price) as revenue,
+            SUM(soi.line_value - COALESCE(soi.tax_amount,0) + COALESCE(soi.discount_amount,0)) as revenue,
             (SUM(soi.quantity) * COALESCE(ss.avg_cost, p.purchase_price, 0)) as cogs,
-            (SUM(soi.quantity * soi.unit_price) - (SUM(soi.quantity) * COALESCE(ss.avg_cost, p.purchase_price, 0))) as profit
+            (SUM(soi.line_value - COALESCE(soi.tax_amount,0) + COALESCE(soi.discount_amount,0)) - (SUM(soi.quantity) * COALESCE(ss.avg_cost, p.purchase_price, 0))) as profit
           FROM products p
           JOIN sales_order_items soi ON soi.product_id = p.id
           JOIN sales_order_header soh ON soh.id = soi.so_header_id AND soh.order_date >= ${dateFrom} AND soh.order_date <= ${dateTo} AND soh.shop_id = ANY(${shopArray}) AND soh.status::text NOT IN ('CANCELLED', 'DRAFT')

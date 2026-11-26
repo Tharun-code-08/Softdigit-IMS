@@ -4,6 +4,8 @@ type IconProps = SVGProps<SVGSVGElement> & { size?: number | string; strokeWidth
 export type LucideIcon = ReturnType<typeof makeIcon>;
 const paths: Record<string, string> = {
   grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  /** Nine dots: the app launcher (switch between apps). */
+  apps: 'M4.5 3.4a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z M12 3.4a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z M19.5 3.4a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z M4.5 10.9a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z M12 10.9a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z M19.5 10.9a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z M4.5 18.4a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z M12 18.4a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z M19.5 18.4a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z',
   box: 'M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10 M7 5l10 4',
   chart: 'M4 3v17h17 M8 15v-4 M13 15V7 M18 15v-7',
   file: 'M14 3H5v18h14V8z M14 3v5h5 M8 12h8 M8 16h6',
@@ -63,6 +65,7 @@ function makeIcon(name: string, glyph = 'file', rotation = 0) {
   Icon.displayName = name;
   return Icon;
 }
+export const AppLauncher=makeIcon('Apps','apps');
 export const LayoutDashboard=makeIcon('Dashboard','grid'), Shapes=makeIcon('Shapes','grid'), Square=makeIcon('Square','square'), QrCode=makeIcon('QrCode','grid');
 export const Lightbulb=makeIcon('Idea','idea');
 export const Tags=makeIcon('Price tags','tag');

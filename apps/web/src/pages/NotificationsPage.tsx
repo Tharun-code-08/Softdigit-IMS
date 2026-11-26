@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Bell, ChevronDown, ChevronUp } from '@/components/ui/icons';
+import { Link } from 'react-router-dom';
+import { ArrowLeft, Bell, ChevronDown, ChevronUp } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { Button } from '@/components/ui/button';
@@ -106,7 +107,10 @@ export function NotificationsPage() {
   return (
     <AppLayout active="Notifications">
       <div className="space-y-4">
-        <PageHeader title="Notifications" description="Configure alert rules and channels by module.">
+        <Link to="/notifications" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Notifications
+        </Link>
+        <PageHeader title="Notification settings" description="Configure alert rules and channels by module.">
           <Button onClick={onSave} disabled={!config || updateMutation.isPending}>
             {updateMutation.isPending ? 'Saving…' : 'Save settings'}
           </Button>

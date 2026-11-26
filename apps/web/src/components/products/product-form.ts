@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Product } from '@/hooks/use-products';
 import type { ProductFormValues } from '@/lib/payload-mappers';
 import { normalizeUom } from './uom';
+import { ALLOWED_GST_RATES } from '@/hooks/accounting/use-gst';
 
 const optionalNumber = z
   .union([z.coerce.number().min(0, 'Must be 0 or more'), z.literal(''), z.null(), z.undefined()])
@@ -75,7 +76,11 @@ export const productSchema = z.object({
   drawingReference: z.string().optional(),
   brand: z.string().optional(),
   taxPreference: z.enum(['TAXABLE', 'NON_TAXABLE']),
-  gstRate: z.coerce.number().min(0, 'Must be 0 or more').max(28, 'Max 28%'),
+  gstRate: z.coerce
+    .number()
+    .min(0, 'Must be 0 or more')
+    .max(40, 'Max 40%')
+    .refine((v) => ALLOWED_GST_RATES.includes(v), { message: 'Use a GST rate such as 0, 5, 18 or 40' }),
   purchasePrice: z.coerce.number().min(0, 'Must be 0 or more'),
   sellingPrice: z.coerce.number().min(0, 'Must be 0 or more'),
   /** Maximum retail price; blank when the product has none. */

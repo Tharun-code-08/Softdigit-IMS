@@ -26,6 +26,7 @@ import { useOpenShifts } from '@/hooks/use-pos-shifts';
 import { VariantGridDialog, type VariantPick } from '@/components/products/VariantGridDialog';
 import { SerialPicker } from '@/components/serials/SerialPicker';
 import { useModuleUsable } from '@/hooks/use-module-config';
+import { usePricesIncludeTax } from '@/hooks/use-tax-pricing';
 
 /** `isFree`: units a pricing rule gives (B2.1c-2), sold at no charge. */
 /** `uom`/`uomFactor` (B3.1c-3): the unit the line is sold in (a box of 12), when not the product's stock unit. */
@@ -97,6 +98,8 @@ export function PosPage() {
   );
   // In the line's unit: the lists' rate for it (a box), else the piece rate times the pieces in it.
   const factorOf = (line: CartLine) => (line.uomFactor && line.uomFactor > 0 ? line.uomFactor : 1);
+  // MRP pricing: the shelf price includes GST (the company's basis, as the server bills it).
+  const pricesIncludeTax = usePricesIncludeTax();
   const priceOf = (line: CartLine, index: number) => {
     if (line.isFree) return 0;
     const s = suggestions.get(String(index));
@@ -118,6 +121,8 @@ export function PosPage() {
       // Cess per unit is per stock unit: a box of 12 pays it 12 times.
       cessPerUnit: Number(line.product.effectiveCessPerUnit ?? 0) * factorOf(line),
       supplyType: 'INTRA_STATE',
+      // MRP pricing (as the server bills it): the shelf price includes the GST.
+      pricesIncludeTax,
     });
   });
   const totals = computeOrderGstTotals(lineTax);

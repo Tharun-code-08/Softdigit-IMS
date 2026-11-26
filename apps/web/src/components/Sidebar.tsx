@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronsLeft, ChevronUp, Settings, HelpCircle } from '@/components/ui/icons';
+import { ChevronsLeft, ChevronsRight, ChevronUp, Settings, HelpCircle } from '@/components/ui/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { resetClientSessionState } from '@/lib/reset-session-state';
@@ -84,7 +84,28 @@ export function Sidebar({ collapsed, onCollapsedChange, isMobile = false, mobile
     <aside inert={isMobile && !mobileOpen ? true : undefined} aria-hidden={isMobile && !mobileOpen} className={cn('sidebar simple-sidebar no-print fixed inset-y-0 left-0 z-50 flex flex-col border-r border-border bg-card transition-[width,transform] duration-200',
       isMobile ? ['w-[280px] max-w-[85vw] md:hidden', mobileOpen ? 'translate-x-0' : '-translate-x-full'] : collapsed ? 'w-[72px]' : 'w-[240px]')}>
       <div className="simple-sidebar-brand">
-        <BrandLogo size={30} iconOnly />
+        {expanded ? (
+          <BrandLogo size={30} iconOnly />
+        ) : (
+          // Collapsed: the logo is the way back. Hover or focus flips it over to show », and a click expands.
+          <button
+            type="button"
+            onClick={() => onCollapsedChange(false)}
+            aria-label="Expand sidebar"
+            title="Expand sidebar"
+            className="group/expand relative h-[34px] w-[34px] shrink-0 rounded-lg [perspective:600px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary"
+            data-testid="sidebar-expand"
+          >
+            <span className="absolute inset-0 transition-transform duration-500 ease-out [transform-style:preserve-3d] group-hover/expand:[transform:rotateY(180deg)] group-focus-visible/expand:[transform:rotateY(180deg)]">
+              <span className="absolute inset-0 flex items-center justify-center [backface-visibility:hidden]">
+                <BrandLogo size={30} iconOnly />
+              </span>
+              <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-accent text-primary [backface-visibility:hidden] [transform:rotateY(180deg)]">
+                <ChevronsRight size={18} aria-hidden="true" />
+              </span>
+            </span>
+          </button>
+        )}
         {expanded && <span className="text-sm font-semibold">SoftdigitIMS</span>}
         {expanded && <button type="button" className="ml-auto rounded p-1 text-muted-foreground hover:bg-accent" onClick={() => isMobile ? onMobileOpenChange?.(false) : onCollapsedChange(true)} aria-label={isMobile ? 'Close navigation' : 'Collapse sidebar'}><ChevronsLeft size={16} aria-hidden="true" /></button>}
       </div>

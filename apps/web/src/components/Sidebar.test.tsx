@@ -127,6 +127,23 @@ describe('simple sidebar', () => {
     renderAt('/products', <Sidebar collapsed onCollapsedChange={vi.fn()} />);
     expect(within(mainNav()).getAllByRole('link').map((b) => b.getAttribute('aria-label'))).toEqual(['Home', 'Products', 'Stock', 'Buying', 'Selling', 'People', 'Reports', 'More tools']);
   });
+
+  it('collapses from the « button and expands again from the logo', () => {
+    const onCollapsedChange = vi.fn();
+    const { unmount } = renderAt('/products', <Sidebar collapsed={false} onCollapsedChange={onCollapsedChange} />);
+    expect(screen.queryByRole('button', { name: 'Expand sidebar' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    expect(onCollapsedChange).toHaveBeenLastCalledWith(true);
+    unmount();
+
+    renderAt('/products', <Sidebar collapsed onCollapsedChange={onCollapsedChange} />);
+    expect(screen.queryByRole('button', { name: 'Collapse sidebar' })).not.toBeInTheDocument();
+    // The logo flips to » on hover or focus; clicking it expands the sidebar.
+    const expand = screen.getByRole('button', { name: 'Expand sidebar' });
+    expect(expand).toHaveAttribute('title', 'Expand sidebar');
+    fireEvent.click(expand);
+    expect(onCollapsedChange).toHaveBeenLastCalledWith(false);
+  });
 });
 
 describe('section tabs', () => {

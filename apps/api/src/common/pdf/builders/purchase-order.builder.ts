@@ -96,9 +96,12 @@ export async function buildPurchaseOrderPdfViewModel(
     const qty = Number(i.entryUom ? i.entryQuantity : i.orderQty);
     const rate = Number(i.entryUom ? i.entryRate : i.rate);
     const taxPercent = taxByProductId.get(i.productId) ?? 0;
-    const lineSubtotal = i.entryUom ? Number(i.lineValue) : qty * rate;
-    const lineTaxAmount = lineSubtotal * (taxPercent / 100);
-    const lineTotal = lineSubtotal + lineTaxAmount;
+    const lineAmount = i.entryUom ? Number(i.lineValue) : qty * rate;
+    // MRP pricing: the amount includes the GST, which is worked back out of it; else GST goes on top.
+    const inclusive = document.pricesIncludeTax === true;
+    const lineSubtotal = inclusive ? lineAmount / (1 + taxPercent / 100) : lineAmount;
+    const lineTaxAmount = inclusive ? lineAmount - lineSubtotal : lineSubtotal * (taxPercent / 100);
+    const lineTotal = inclusive ? lineAmount : lineSubtotal + lineTaxAmount;
     return {
       code: i.product?.productCode ?? i.productId,
       description: i.lineDescription?.trim() || i.product?.description || '',
@@ -115,14 +118,15 @@ export async function buildPurchaseOrderPdfViewModel(
     vatAmt = po.items.reduce((sum, item) => {
       const taxPct = taxByProductId.get(item.productId) ?? 0;
       const sub = item.entryUom ? Number(item.lineValue) : Number(item.orderQty) * Number(item.rate);
-      return sum + sub * (taxPct / 100);
+      return sum + (document.pricesIncludeTax ? sub - sub / (1 + taxPct / 100) : sub * (taxPct / 100));
     }, 0);
   }
   if (vatAmt === 0) {
     vatAmt = Number(po.taxAmount) || 0;
   }
 
-  const totalNet = po.items.reduce((sum, i) => sum + Number(i.lineValue), 0);
+  // At MRP prices the stored line values include the GST: the net is what is left without it.
+  const totalNet = po.items.reduce((sum, i) => sum + Number(i.lineValue), 0) - (document.pricesIncludeTax ? vatAmt : 0);
   const deliveryAmt = Number(document.shippingAmount) || 0;
   const storedGrandTotal = Number(po.totalValue) || 0;
   const grandTotal = Math.max(totalNet + vatAmt + deliveryAmt, storedGrandTotal);

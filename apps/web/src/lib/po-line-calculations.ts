@@ -9,25 +9,32 @@ export function numPo(value: number | string | undefined): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-/** Per-line amounts: subtotal (qty × rate), tax, and line total including tax. */
-export function computePoLineAmounts(line: PoLineInput) {
+/**
+ * Per-line amounts: subtotal (before GST), tax, and line total including tax. With MRP pricing the
+ * rate includes GST: the line total is qty × rate and the subtotal and tax are worked back out of it.
+ */
+export function computePoLineAmounts(line: PoLineInput, pricesIncludeTax = false) {
   const qty = numPo(line.orderQty);
   const rate = numPo(line.rate);
   const taxPercent = Math.max(0, numPo(line.taxPercent));
-  const subtotal = qty * rate;
-  const taxAmount = subtotal * (taxPercent / 100);
+  const amount = qty * rate;
+  if (pricesIncludeTax) {
+    const subtotal = Math.round((amount / (1 + taxPercent / 100)) * 100) / 100;
+    return { subtotal, taxPercent, taxAmount: Math.round((amount - subtotal) * 100) / 100, lineTotal: amount };
+  }
+  const taxAmount = amount * (taxPercent / 100);
   return {
-    subtotal,
+    subtotal: amount,
     taxPercent,
     taxAmount,
-    lineTotal: subtotal + taxAmount,
+    lineTotal: amount + taxAmount,
   };
 }
 
-export function sumPoLineTotals(lines: PoLineInput[]) {
+export function sumPoLineTotals(lines: PoLineInput[], pricesIncludeTax = false) {
   return lines.reduce(
     (acc, line) => {
-      const row = computePoLineAmounts(line);
+      const row = computePoLineAmounts(line, pricesIncludeTax);
       acc.subtotal += row.subtotal;
       acc.taxTotal += row.taxAmount;
       acc.grandTotal += row.lineTotal;

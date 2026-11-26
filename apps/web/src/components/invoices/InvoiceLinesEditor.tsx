@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { usePricesIncludeTax } from '@/hooks/use-tax-pricing';
 import { FreeOffers, SuggestedPrice } from '@/components/pricing/SuggestedPrice';
 import { Button } from '@/components/ui/button';
 import { XCircle } from '@/components/ui/icons';
@@ -33,7 +34,7 @@ export function withInvoiceVariantLines(lines: InvoiceLineDraft[], key: number, 
           unitPrice: String(Number(variant.sellingPrice)),
           uom: catalog.uom,
           uomFactor: 1,
-          productGstRate: catalog.gstRate != null ? String(catalog.gstRate) : '',
+          productGstRate: (catalog.effectiveGstRate ?? catalog.gstRate) != null ? String(catalog.effectiveGstRate ?? catalog.gstRate) : '',
         };
       },
       empty: emptyInvoiceLine,
@@ -107,12 +108,18 @@ export function InvoiceLinesEditor({
       uomFactor: 1,
       // Left blank so the server applies the HSN code's rate (GST setup), else the product's own.
       gstRate: '',
-      productGstRate: product?.gstRate != null ? String(product.gstRate) : '',
+      productGstRate: (product?.effectiveGstRate ?? product?.gstRate) != null ? String(product?.effectiveGstRate ?? product?.gstRate) : '',
     });
   };
-  const estimated = estimateInvoice(lines);
-  const totals = withoutTax ? { ...estimated, tax: 0, total: estimated.taxable } : estimated;
-  const lineTotal = (line: InvoiceLineDraft) => (withoutTax ? estimateLine(line).taxable : estimateLine(line).total);
+  // MRP pricing (the company's basis): totals are price × quantity, GST worked back out of them.
+  const pricesIncludeTax = usePricesIncludeTax();
+  const estimated = estimateInvoice(lines, pricesIncludeTax);
+  // No tax charged (letter of undertaking): an exclusive price stays its taxable value; an MRP stays the price.
+  const totals = withoutTax ? { ...estimated, tax: 0, taxable: estimated.total - (pricesIncludeTax ? 0 : estimated.tax), total: pricesIncludeTax ? estimated.total : estimated.taxable } : estimated;
+  const lineTotal = (line: InvoiceLineDraft) => {
+    const e = estimateLine(line, pricesIncludeTax);
+    return withoutTax && !pricesIncludeTax ? e.taxable : e.total;
+  };
   const numeric = (v: string) => v.replace(/[^\d.]/g, '');
   // B3.1c-2: a suggestion per stock unit, in the line's unit.
   const scaled = <S extends { rate: number }>(line: InvoiceLineDraft, s: S | undefined) => (s ? { ...s, rate: lineRate(line, s) } : undefined);
@@ -259,7 +266,7 @@ export function InvoiceLinesEditor({
               const product = products.find((p) => p.id === offer.productId);
               onChange((current) => [
                 ...current,
-                { ...emptyInvoiceLine(), productId: offer.productId, description: product?.description ?? '', quantity: String(offer.quantity), unitPrice: '0', isFree: true, productGstRate: product?.gstRate != null ? String(product.gstRate) : '' },
+                { ...emptyInvoiceLine(), productId: offer.productId, description: product?.description ?? '', quantity: String(offer.quantity), unitPrice: '0', isFree: true, productGstRate: (product?.effectiveGstRate ?? product?.gstRate) != null ? String(product?.effectiveGstRate ?? product?.gstRate) : '' },
               ]);
             }}
           />

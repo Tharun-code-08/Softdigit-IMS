@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import { usePricesIncludeTax } from '@/hooks/use-tax-pricing';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { LinkedDocuments } from '@/components/documents/LinkedDocuments';
@@ -325,12 +326,15 @@ function purchaseOrderTotals(
 } {
   const { document } = parsePoRemarks(po.remarks);
   const sanitizedDocument = sanitizePoDocumentTaxes(document, productLookup);
-  const subtotal = po.items.reduce((sum, item) => {
-    const lineSubtotal = Number.isFinite(Number(item.lineValue))
+  // MRP pricing: the stored line values include GST, so the net is what is left once it is taken out.
+  const inclusive = sanitizedDocument.pricesIncludeTax === true;
+  const lineAmounts = po.items.reduce((sum, item) => {
+    const lineAmount = Number.isFinite(Number(item.lineValue))
       ? Number(item.lineValue)
       : computePoLineAmounts(orderedAmounts(item)).subtotal;
-    return sum + lineSubtotal;
+    return sum + lineAmount;
   }, 0);
+  let subtotal = lineAmounts;
 
   let taxTotal = 0;
   if (sanitizedDocument.lineItemTaxes?.length) {
@@ -341,12 +345,20 @@ function purchaseOrderTotals(
         computePoLineAmounts({
           ...orderedAmounts(item),
           taxPercent,
-        }).taxAmount
+        }, inclusive).taxAmount
       );
     }, 0);
+    if (inclusive) subtotal = lineAmounts - taxTotal;
   } else {
     const legacyTax = computeGstAmounts(subtotal, sanitizedDocument).totalTax;
-    taxTotal = legacyTax > 0 ? legacyTax : Math.max(0, Number(sanitizedDocument.taxAmount) || 0);
+    if (inclusive && legacyTax > 0 && subtotal > 0) {
+      // One rate for the whole order, on MRP prices: the GST is inside the amount, not added to it.
+      const rate = legacyTax / subtotal;
+      taxTotal = Math.round((subtotal - subtotal / (1 + rate)) * 100) / 100;
+      subtotal -= taxTotal;
+    } else {
+      taxTotal = legacyTax > 0 ? legacyTax : Math.max(0, Number(sanitizedDocument.taxAmount) || 0);
+    }
   }
 
   const shippingAmount = Math.max(0, Number(sanitizedDocument.shippingAmount) || 0);
@@ -415,6 +427,9 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
   // ---- UI state ----
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingPO, setEditingPO] = useState<PurchaseOrder | null>(null);
+  // MRP pricing: a PO keeps the basis it was made on; a new one takes the company's.
+  const companyPricesIncludeTax = usePricesIncludeTax();
+  const poPricesIncludeTax = editingPO ? parsePoRemarks(editingPO.remarks).document.pricesIncludeTax === true : companyPricesIncludeTax;
   const [detailId, setDetailId] = useState<string | null>(() => new URLSearchParams(location.search).get('record'));
   const [confirmState, setConfirmState] = useState<{ type: 'confirm'; id: string; poNumber: string } | null>(null);
   const [cancelDialog, setCancelDialog] = useState<{
@@ -635,7 +650,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       })),
     [watchedItems, productMap],
   );
-  const lineTotals = sumPoLineTotals(normalizedWatchedItems);
+  const lineTotals = sumPoLineTotals(normalizedWatchedItems, poPricesIncludeTax);
   const detailTotals = useMemo(
     () => (detailPO ? purchaseOrderTotals(detailPO, productMap) : null),
     [detailPO, productMap],
@@ -711,7 +726,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               computePoLineAmounts({
                 ...orderedAmounts(item),
                 taxPercent,
-              }).lineTotal,
+              }, parsePoRemarks(current.remarks).document.pricesIncludeTax === true).lineTotal,
             );
           },
         },
@@ -994,7 +1009,9 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     form.setValue(`items.${idx}.lineDescription`, p.description ?? '', { shouldDirty: true });
     form.setValue(`items.${idx}.lineCategory`, p.category ?? '', { shouldDirty: true });
     form.setValue(`items.${idx}.rate`, p.purchasePrice ?? 0, { shouldDirty: true });
-    form.setValue(`items.${idx}.taxPercent`, p.taxPreference === 'NON_TAXABLE' ? 0 : '', {
+    // GST from the product: its effective rate (HSN code's, else its own, which follows its category).
+    const productGst = Number(p.effectiveGstRate ?? p.gstRate ?? 0);
+    form.setValue(`items.${idx}.taxPercent`, p.taxPreference === 'NON_TAXABLE' ? 0 : productGst > 0 ? productGst : '', {
       shouldDirty: true,
       shouldValidate: true,
     });
@@ -1104,7 +1121,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       }
       const deliveryShop = shops.find((s) => s.id === resolvedShopId);
       const mappedPayload = mapPoFormToCreatePayload({
-        values: normalizedValues,
+        values: { ...normalizedValues, pricesIncludeTax: poPricesIncludeTax },
         resolvedShopId,
         shop: deliveryShop,
         sourceType,
@@ -1857,7 +1874,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                     row.taxPercent,
                     productMap,
                   ),
-                });
+                }, poPricesIncludeTax);
 
                 return (
                   <TableRow key={field.id}>
@@ -2663,7 +2680,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                     const line = computePoLineAmounts({
                       ...orderedAmounts(item),
                       taxPercent,
-                    });
+                    }, detailTotals?.document.pricesIncludeTax === true);
                     return (
                       <TableRow key={item.id}>
                         <TableCell className="text-muted-foreground">{i + 1}</TableCell>

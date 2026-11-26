@@ -529,7 +529,7 @@ export class GoodsIssuesService {
       <p>Date: {{giDate}} | Shop: {{shopName}}</p>
       <p>Reason: {{issueReason}}</p>
       <table><thead><tr><th>Product</th><th>Qty</th></tr></thead><tbody>
-      {{#each lines}}<tr><td>{{code}}</td><td>{{qty}}</td></tr>{{/each}}
+      {{#each lines}}<tr><td>{{code}}</td><td>{{this.qty}}</td></tr>{{/each}}
       </tbody></table>
       </body></html>`);
     return tpl({

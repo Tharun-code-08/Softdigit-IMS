@@ -3114,6 +3114,8 @@ model SalesOrderHeader {
   discountAmount    Decimal           @default(0) @map("discount_amount") @db.Decimal(14, 2)
   taxAmount         Decimal           @default(0) @map("tax_amount") @db.Decimal(14, 2)
   totalValue        Decimal?          @map("total_value") @db.Decimal(14, 2)
+  /// Prices on the lines include GST (MRP): totals are price × quantity, tax worked back out of them. Fixed when the document is made.
+  pricesIncludeTax  Boolean           @default(false) @map("prices_include_tax")
   gstSupplyType     GstSupplyType     @default(INTRA_STATE) @map("gst_supply_type")
   /// Place of supply: the GST state code (29, 33, …) the goods go to; null before slice 4.2b.
   placeOfSupply     String?           @map("place_of_supply") @db.VarChar(2)
@@ -3224,6 +3226,8 @@ model InvoiceHeader {
   discountAmount     Decimal        @default(0) @map("discount_amount") @db.Decimal(14, 2)
   taxAmount          Decimal        @default(0) @map("tax_amount") @db.Decimal(14, 2)
   totalValue         Decimal        @map("total_value") @db.Decimal(14, 2)
+  /// Prices on the lines include GST (MRP): totals are price × quantity, tax worked back out of them. Fixed when the document is made.
+  pricesIncludeTax   Boolean        @default(false) @map("prices_include_tax")
   paidValue          Decimal        @default(0) @map("paid_value") @db.Decimal(14, 2)
   /// Settled by credit notes (returns) rather than payments. Open balance = totalValue - paidValue - creditedValue.
   creditedValue      Decimal        @default(0) @map("credited_value") @db.Decimal(14, 2)
@@ -3863,6 +3867,8 @@ model SupplierBillHeader {
   brandingSnapshot      Json?              @map("branding_snapshot")
   templateVersion       Int                @default(1) @map("template_version")
   totalValue            Decimal            @map("total_value") @db.Decimal(14, 2)
+  /// Prices on the lines include GST (MRP): totals are price × quantity, tax worked back out of them. Fixed when the document is made.
+  pricesIncludeTax      Boolean            @default(false) @map("prices_include_tax")
   paidValue             Decimal            @default(0) @map("paid_value") @db.Decimal(14, 2)
   /// Supplier returns (debit notes) applied to this bill (RET-06).
   debitedValue          Decimal            @default(0) @map("debited_value") @db.Decimal(14, 2)

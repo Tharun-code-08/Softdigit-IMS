@@ -161,6 +161,7 @@ const ReturnAcknowledgementPage = lazyPage(
   'ReturnAcknowledgementPage',
 );
 const NotificationsPage = lazyPage(() => import('@/pages/NotificationsPage'), 'NotificationsPage');
+const NotificationInboxPage = lazyPage(() => import('@/pages/NotificationInboxPage'), 'NotificationInboxPage');
 const ApprovalsPage = lazyPage(() => import('@/pages/ApprovalsPage'), 'ApprovalsPage');
 const EwayBillsPage = lazyPage(() => import('@/pages/EwayBillsPage'), 'EwayBillsPage');
 const HelpSupportPage = lazyPage(() => import('@/pages/HelpSupportPage'), 'HelpSupportPage');
@@ -633,7 +634,8 @@ export function AppRoutes() {
               </Protected>
             }
           />
-          <Route path="/notifications" element={<Protected><NotificationsPage /></Protected>} />
+          <Route path="/notifications" element={<Protected><NotificationInboxPage /></Protected>} />
+          <Route path="/notifications/settings" element={<Protected><NotificationsPage /></Protected>} />
           <Route path="/approvals" element={<Protected><ApprovalsPage /></Protected>} />
           <Route path="/approvals/:id" element={<Protected><ApprovalsPage /></Protected>} />
           <Route path="/eway-bills" element={<Protected><EwayBillsPage /></Protected>} />

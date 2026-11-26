@@ -34,6 +34,8 @@ export type SalesOrderItem = {
 export type SalesOrderReservation = { salesOrderItemId: string; quantity: string | number; reservedQuantity: string | number; status: 'OPEN' | 'RELEASED'; releaseReason: string | null };
 
 export type SalesOrder = {
+  /** MRP pricing: the line prices include GST (fixed when the order was made). */
+  pricesIncludeTax?: boolean;
   customFields?: Record<string, unknown> | null;
   stockReservations?: SalesOrderReservation[];
   /** B3.5b: its delivery notes (dispatch module). */

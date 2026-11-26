@@ -24,6 +24,7 @@ import { CreateProductDto } from './dto/create-product.dto';
 import { ListProductsDto } from './dto/list-products.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { SearchHsnDto } from './dto/search-hsn.dto';
+import { ApplyGstCategoryRulesDto } from './dto/apply-gst-category-rules.dto';
 import { GstHsnService } from './gst-hsn.service';
 import { ProductsService } from './products.service';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
@@ -99,6 +100,22 @@ export class ProductsController {
   })
   searchHsn(@Query() query: SearchHsnDto) {
     return this.gstHsn.search(query.q);
+  }
+
+  @RequirePermission('product:read')
+  @Get('gst-category-rules')
+  @ApiOperation({ summary: 'GST rate rules by category and item name (GST 2.0 slabs), with a disclaimer' })
+  gstCategoryRules() {
+    return this.products.gstCategoryRules();
+  }
+
+  @RequirePermission('product:write')
+  @Post('gst-rates/apply-category-rules')
+  @ApiOperation({
+    summary: "Set every product's GST % from the category rules (dryRun reports the changes without saving)",
+  })
+  applyGstCategoryRules(@CurrentUser() user: RequestUser, @Body() dto: ApplyGstCategoryRulesDto) {
+    return this.products.applyGstCategoryRules(user, { dryRun: dto.dryRun });
   }
 
   @RequirePermission('product:read')
