@@ -61,6 +61,20 @@ describe('Choose a plan', () => {
     expect(await screen.findByText('Dashboard')).toBeInTheDocument();
   });
 
+  it('trial by Google account: no phone step, then the workspace opens', async () => {
+    vi.mocked(api.get).mockResolvedValue(plan({ trial: { available: true, method: 'google', testMode: false, eligible: true } }));
+    vi.mocked(api.post).mockResolvedValue({ data: { data: { stage: 'DONE', companyId: 'c1' } } });
+    const user = setup();
+    await user.click(await screen.findByRole('checkbox', { name: /I agree/ }));
+    await user.click(within(card('Free trial')).getByRole('button', { name: 'Start free trial' }));
+    expect(screen.queryByLabelText('Mobile number')).not.toBeInTheDocument();
+    expect(screen.getByText(/one free trial per Google account/)).toBeInTheDocument();
+    await user.click(within(screen.getByRole('region', { name: 'Start your free trial' })).getByRole('button', { name: 'Start free trial' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/welcome/trial/google', { agreedToTerms: true, marketingOptIn: false, turnstileToken: undefined }));
+    expect(api.post).not.toHaveBeenCalledWith('/welcome/trial/start', expect.anything());
+    expect(await screen.findByText('Dashboard')).toBeInTheDocument();
+  });
+
   it('trial is shown as coming soon when phone verification is not available', async () => {
     vi.mocked(api.get).mockResolvedValue(plan({ trial: { available: false, testMode: false, eligible: true } }));
     setup();
