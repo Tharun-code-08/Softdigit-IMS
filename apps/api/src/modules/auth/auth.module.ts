@@ -14,11 +14,14 @@ import { GoogleIdentityService } from './google-identity.service';
 import { GoogleOnboardingService } from './google-onboarding.service';
 import { GoogleOnboardingController } from './google-onboarding.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
+import { OtpModule } from '@/common/otp/otp.module';
+import { PhoneNumberController } from './phone-number.controller';
+import { PhoneNumberService } from './phone-number.service';
 
 @Module({
-  imports: [PassportModule, BillingModule, SubscriptionLifecycleModule, CacheModule],
-  controllers: [AuthController, GoogleOnboardingController],
-  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService],
+  imports: [PassportModule, BillingModule, SubscriptionLifecycleModule, CacheModule, OtpModule],
+  controllers: [AuthController, GoogleOnboardingController, PhoneNumberController],
+  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService],
   exports: [AuthService, InviteService, MfaService, PasswordResetService],
 })
 export class AuthModule {}

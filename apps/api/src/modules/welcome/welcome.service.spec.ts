@@ -116,6 +116,14 @@ describe('Welcome: free trial', () => {
     expect(prisma.userConsent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: 'u1', termsVersion: '2.0', privacyPolicyVersion: '2.1', marketingOptIn: false, ipAddress: '10.0.0.1', acceptedAt: expect.any(Date) }) });
     expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { onboardingStage: 'DONE', onboardingRequired: false } });
     expect(lifecycle.onTrialStarted).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'c1' }));
+    // The trial's verified number becomes the account's number, unless it already has one.
+    expect(prisma.user.updateMany).toHaveBeenCalledWith({ where: { id: 'u1', phoneE164: null }, data: { phoneE164: '+919876543210', phoneVerifiedAt: expect.any(Date) } });
+  });
+  it('a number another account already uses is simply not added; the trial still starts', async () => {
+    const { service, prisma, lifecycle } = setup();
+    prisma.user.updateMany.mockRejectedValue(new Prisma.PrismaClientKnownRequestError('dup', { code: 'P2002', clientVersion: 'x' }));
+    await expect(service.verifyTrial(actor, verify, ctx)).resolves.toEqual({ stage: 'DONE', companyId: 'c1' });
+    expect(lifecycle.onTrialStarted).toHaveBeenCalled();
   });
   it('when two accounts race for the same phone, the database claim refuses the second', async () => {
     const { service, prisma, lifecycle } = setup();
@@ -160,6 +168,7 @@ describe('Welcome: free trial proven by the Google account (no SMS provider)', (
     expect(prisma.company.create.mock.calls[0][0].data).toMatchObject({ subscriptionPlan: 'TRIAL', subscriptionStatus: 'ACTIVE' });
     expect(prisma.shop.updateMany).not.toHaveBeenCalled();
     expect(prisma.userConsent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: 'u1', marketingOptIn: true }) });
+    expect(prisma.user.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ phoneE164: expect.anything() }) }));
     expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { onboardingStage: 'DONE', onboardingRequired: false } });
     expect(otp.verifyVerification).not.toHaveBeenCalled();
     expect(lifecycle.onTrialStarted).toHaveBeenCalled();

@@ -34,6 +34,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { resolveRolePermissions } from '../../common/auth/role-permissions';
 import { AvatarStorageService } from '../../common/upload/avatar-storage.service';
 import { AuditService } from '../audit/audit.service';
+import { maskPhone } from '../../common/otp/phone';
 import { AttemptSource } from '../../common/enums/attempt-source.enum';
 import { AuditReason } from '../../common/enums/audit-reason.enum';
 import { LoginDto } from './dto/login.dto';
@@ -975,6 +976,7 @@ export class AuthService {
       mfaRecommended: mfaRecommendedFor(roleName as RoleName),
       googleConnected: Boolean(google),
       googleEmail: google?.verifiedEmail ?? null,
+      phone: user.phoneE164 ? maskPhone(user.phoneE164) : null,
     };
   }
 

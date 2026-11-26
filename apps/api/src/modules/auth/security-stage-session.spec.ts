@@ -173,7 +173,7 @@ describe('account security prompts', () => {
   // The session user lists the shops the person may act in (B6.1b).
   userShopAccess: { findMany: jest.fn().mockResolvedValue([]) },
   shop: { findMany: jest.fn().mockResolvedValue([]) },
-      user: { findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'u1', mfaEnabled }) },
+      user: { findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'u1', mfaEnabled, phoneE164: role === 'OWNER' ? '+919876543210' : null }) },
       oAuthAccount: { findUnique: jest.fn().mockResolvedValue(google) },
     };
     return { auth: new AuthService(prisma as never, {} as never, config, {} as never, {} as never), role };
@@ -183,13 +183,13 @@ describe('account security prompts', () => {
     process.env.MFA_REQUIRED_ROLES = '';
     const { auth, role } = service('OWNER', false, { verifiedEmail: 'o@example.com' });
     await expect(auth.accountSecurity('u1', role))
-      .resolves.toEqual({ mfaEnabled: false, mfaRecommended: true, googleConnected: true, googleEmail: 'o@example.com' });
+      .resolves.toEqual({ mfaEnabled: false, mfaRecommended: true, googleConnected: true, googleEmail: 'o@example.com', phone: '+91••••••3210' });
   });
 
   it('does not nag staff roles, and reports no Google account', async () => {
     const { auth, role } = service('SALES', false, null);
     await expect(auth.accountSecurity('u1', role))
-      .resolves.toEqual({ mfaEnabled: false, mfaRecommended: false, googleConnected: false, googleEmail: null });
+      .resolves.toEqual({ mfaEnabled: false, mfaRecommended: false, googleConnected: false, googleEmail: null, phone: null });
   });
 });
 
