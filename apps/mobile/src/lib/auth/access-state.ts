@@ -1,0 +1,64 @@
+/**
+ * Turns the server's account-level refusals into one app-wide state (mobile roadmap P1).
+ * Screens keep showing their own errors for everything else.
+ *
+ * - NO_WORKSPACE: the person is no longer a member of any workspace → signed out, told why.
+ * - ONBOARDING_INCOMPLETE: a set-up step is pending → the "finish setting up" screen.
+ * - SUBSCRIPTION_READ_ONLY: the plan has ended → a banner; reading still works.
+ */
+export type AccessState =
+  | { kind: 'no-workspace'; message: string }
+  | { kind: 'onboarding'; stage: string }
+  | { kind: 'read-only'; message: string };
+
+type ErrorBody = {
+  code?: unknown;
+  message?: unknown;
+  details?: { stage?: unknown } | null;
+  error?: { code?: unknown; message?: unknown; details?: { stage?: unknown } | null } | null;
+};
+
+const text = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value : undefined);
+
+export const NO_WORKSPACE_MESSAGE = 'You are not part of any workspace now. Ask your administrator to invite you again.';
+export const READ_ONLY_MESSAGE = 'Your plan has ended. You can still look at everything; renew on the website to add or change things.';
+
+/** The access state behind an HTTP error, or null when it is not an account-level refusal. */
+export function accessStateFromError(status: number | undefined, body: unknown): AccessState | null {
+  if (status !== 403 || !body || typeof body !== 'object') return null;
+  const raw = body as ErrorBody;
+  const inner = raw.error && typeof raw.error === 'object' ? raw.error : raw;
+  const code = text(inner.code) ?? text(raw.code);
+  switch (code) {
+    case 'NO_WORKSPACE':
+      return { kind: 'no-workspace', message: NO_WORKSPACE_MESSAGE };
+    case 'ONBOARDING_INCOMPLETE': {
+      const stage = text(inner.details?.stage) ?? text(raw.details?.stage);
+      return { kind: 'onboarding', stage: stage ?? 'PROFILE' };
+    }
+    case 'SUBSCRIPTION_READ_ONLY':
+      return { kind: 'read-only', message: READ_ONLY_MESSAGE };
+    default:
+      return null;
+  }
+}
+
+export type ModuleBlock = { usable: boolean; blockedBy?: string | null; requiredPlan?: string | null; label?: string };
+
+/** Why a module is not available, in plain words (from /me/config). */
+export function moduleBlockedMessage(module: ModuleBlock | undefined): string {
+  const name = module?.label?.trim() || 'This module';
+  switch (module?.blockedBy) {
+    case 'plan': {
+      const plan = module.requiredPlan === 'PLUS' ? 'Plus' : module.requiredPlan === 'PRO' ? 'Pro' : 'a higher';
+      return `${name} is part of the ${plan} plan. Upgrade on the website to use it.`;
+    }
+    case 'config':
+      return `${name} is switched off for your workspace. An administrator can turn it on in Settings on the website.`;
+    case 'role':
+    case 'permission':
+      return `Your role does not include ${name.toLowerCase() === 'this module' ? 'this module' : name}. Ask your administrator for access.`;
+    default:
+      return 'This module is not available for your account.';
+  }
+}

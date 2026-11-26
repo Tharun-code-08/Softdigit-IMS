@@ -9,9 +9,13 @@ const mocks = vi.hoisted(() => ({
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: { apiUrl: 'https://api.example.test' } } } }));
 vi.mock('@/lib/secure-storage', () => ({ saveSession: mocks.saveSession }));
 vi.mock('@/lib/session-cleanup', () => ({ clearLocalSession: mocks.clearLocalSession }));
+vi.mock('@/lib/auth/client-identity', () => ({
+  clientIdentityHeaders: async () => ({ 'X-Client': 'mobile-app', 'X-Device-Id': 'device-test-0001' }),
+}));
 
 import { api, refreshSessionOnce } from './client';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
+import { useAccessStore } from '@/store/accessStore';
 
 const user: AuthUser = { id: 'u1', email: 'u@example.test', name: 'U', role: 'OWNER', shopId: null, permissions: [] };
 
@@ -19,9 +23,14 @@ type Handler = (config: InternalAxiosRequestConfig) => { status: number; data?: 
 
 /** Replaces the HTTP layer; non-2xx and network results reject the way axios does. */
 function serve(handler: Handler) {
-  const calls: { url: string; auth?: string }[] = [];
+  const calls: { url: string; auth?: string; client?: string; device?: string }[] = [];
   const adapter: AxiosAdapter = async (config) => {
-    calls.push({ url: config.url ?? '', auth: config.headers?.Authorization as string | undefined });
+    calls.push({
+      url: config.url ?? '',
+      auth: config.headers?.Authorization as string | undefined,
+      client: config.headers?.['X-Client'] as string | undefined,
+      device: config.headers?.['X-Device-Id'] as string | undefined,
+    });
     const result = handler(config);
     if (result === 'network') throw new AxiosError('Network Error', 'ERR_NETWORK', config);
     const response = { data: result.data, status: result.status, statusText: '', headers: {}, config };
@@ -149,6 +158,54 @@ describe('expired access token handling', () => {
 
     await expect(api.get('/products')).rejects.toMatchObject({ response: { status: 500 } });
 
+    expect(mocks.clearLocalSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('phone-app identity and account states', () => {
+  beforeEach(() => {
+    useAccessStore.setState({ readOnlySince: null, signedOutReason: null });
+  });
+
+  it('sends the app and device headers on every request, refresh included', async () => {
+    const calls = serve((config) => {
+      if (config.url === '/auth/mobile/refresh') return { status: 200, data: refreshed };
+      return config.headers?.Authorization === 'Bearer new-access' ? { status: 200, data: {} } : { status: 401 };
+    });
+    await api.get('/products');
+    expect(calls.map((c) => [c.url, c.client, c.device])).toEqual([
+      ['/products', 'mobile-app', 'device-test-0001'],
+      ['/auth/mobile/refresh', 'mobile-app', 'device-test-0001'],
+      ['/products', 'mobile-app', 'device-test-0001'],
+    ]);
+  });
+
+  it('NO_WORKSPACE signs out and keeps the reason for the sign-in screen', async () => {
+    serve(() => ({ status: 403, data: { success: false, error: { code: 'NO_WORKSPACE', message: 'x' } } }));
+    await expect(api.get('/products')).rejects.toMatchObject({ response: { status: 403 } });
+    expect(mocks.clearLocalSession).toHaveBeenCalledTimes(1);
+    expect(useAccessStore.getState().signedOutReason).toMatch(/not part of any workspace/);
+  });
+
+  it('ONBOARDING_INCOMPLETE records the stage, so the app opens the set-up screen', async () => {
+    serve(() => ({ status: 403, data: { error: { code: 'ONBOARDING_INCOMPLETE', details: { stage: 'SECURITY' } } } }));
+    await expect(api.get('/products')).rejects.toBeTruthy();
+    expect(useAuthStore.getState().user?.onboardingStage).toBe('SECURITY');
+    expect(mocks.saveSession).toHaveBeenCalledWith('old-access', 'old-refresh', JSON.stringify({ ...user, onboardingStage: 'SECURITY' }));
+    expect(mocks.clearLocalSession).not.toHaveBeenCalled();
+  });
+
+  it('SUBSCRIPTION_READ_ONLY shows the banner and keeps the session', async () => {
+    serve(() => ({ status: 403, data: { error: { code: 'SUBSCRIPTION_READ_ONLY' } } }));
+    await expect(api.post('/goods-receipts', {})).rejects.toBeTruthy();
+    expect(useAccessStore.getState().readOnlySince).not.toBeNull();
+    expect(mocks.clearLocalSession).not.toHaveBeenCalled();
+  });
+
+  it('other 403s change nothing', async () => {
+    serve(() => ({ status: 403, data: { error: { code: 'FORBIDDEN' } } }));
+    await expect(api.get('/products')).rejects.toBeTruthy();
+    expect(useAccessStore.getState()).toMatchObject({ readOnlySince: null, signedOutReason: null });
     expect(mocks.clearLocalSession).not.toHaveBeenCalled();
   });
 });

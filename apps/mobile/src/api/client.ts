@@ -3,6 +3,9 @@ import Constants from 'expo-constants';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { saveSession } from '@/lib/secure-storage';
 import { clearLocalSession } from '@/lib/session-cleanup';
+import { clientIdentityHeaders } from '@/lib/auth/client-identity';
+import { accessStateFromError } from '@/lib/auth/access-state';
+import { useAccessStore } from '@/store/accessStore';
 
 export function getApiOrigin(): string {
   const configured =
@@ -14,6 +17,14 @@ export function getApiOrigin(): string {
     console.warn('EXPO_PUBLIC_API_URL is not HTTPS in a release build');
   }
   return configured.replace(/\/$/, '');
+}
+
+/** The website (EXPO_PUBLIC_WEB_URL, else the API origin), for steps finished there. */
+export function getWebOrigin(): string {
+  const configured =
+    process.env.EXPO_PUBLIC_WEB_URL?.trim() ||
+    (Constants.expoConfig?.extra as { webUrl?: string } | undefined)?.webUrl?.trim();
+  return (configured || getApiOrigin()).replace(/\/$/, '');
 }
 
 function apiBaseUrl(): string {
@@ -140,22 +151,51 @@ export function refreshSessionOnce(): Promise<string | null> {
   return refreshPromise;
 }
 
-api.interceptors.request.use((config) => {
+api.interceptors.request.use(async (config) => {
   const requestId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   config.headers = config.headers ?? {};
-  (config.headers as Record<string, string>)['x-request-id'] = requestId;
+  const headers = config.headers as Record<string, string>;
+  headers['x-request-id'] = requestId;
+  // The phone-app identity on every request: the server binds the session to this device.
+  Object.assign(headers, await clientIdentityHeaders());
   const token = useAuthStore.getState().accessToken;
   if (token) {
-    (config.headers as Record<string, string>).Authorization = `Bearer ${token}`;
+    headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
+
+/** Account-level refusals (no workspace, set-up pending, plan ended) handled app-wide. */
+async function applyAccessState(status: number | undefined, body: unknown): Promise<void> {
+  const state = accessStateFromError(status, body);
+  if (!state) return;
+  if (state.kind === 'read-only') {
+    useAccessStore.getState().markReadOnly();
+    return;
+  }
+  if (state.kind === 'onboarding') {
+    const auth = useAuthStore.getState();
+    if (!auth.user || auth.user.onboardingStage === state.stage) return;
+    auth.setOnboardingStage(state.stage);
+    const next = useAuthStore.getState();
+    if (next.accessToken && next.refreshToken && next.user) {
+      await saveSession(next.accessToken, next.refreshToken, JSON.stringify(next.user));
+    }
+    return;
+  }
+  // No workspace any more: nothing in the app can work, so sign out and say why.
+  if (!useAuthStore.getState().accessToken) return;
+  useAccessStore.getState().setSignedOutReason(state.message);
+  applyAccessToken(null);
+  await clearLocalSession();
+}
 
 api.interceptors.response.use(
   (res) => res,
   async (error) => {
     const status = error.response?.status;
     const original = error.config as InternalAxiosRequestConfig & { __isRetry?: boolean };
+    await applyAccessState(status, error.response?.data).catch(() => undefined);
 
     if (
       status === 401 &&

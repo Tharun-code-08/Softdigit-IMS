@@ -3,7 +3,8 @@ import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { useAuthStore } from '@/store/authStore';
 
-export type MobileConfig = { version: number; modules: Record<string, { usable: boolean; label: string; config: Record<string, unknown> }> };
+/** `blockedBy` / `requiredPlan` say why a module is not usable (plan, config, role, permission). */
+export type MobileConfig = { version: number; modules: Record<string, { usable: boolean; label: string; blockedBy?: string | null; requiredPlan?: string | null; config: Record<string, unknown> }> };
 export const routeModule = (path: string): string | undefined => {
   const segment = path.split('/').filter((value) => value && !value.startsWith('('))[0];
   return ({ 'sales-orders': 'sales', 'stock-count': 'warehouse', warehouses: 'warehouse', 'barcode-print': 'products', 'barcode-management': 'products' } as Record<string, string>)[segment] ?? (['products', 'suppliers', 'customers', 'invoices', 'purchase-orders', 'goods-receipts', 'goods-issues', 'reports', 'approvals'].includes(segment) ? segment : undefined);

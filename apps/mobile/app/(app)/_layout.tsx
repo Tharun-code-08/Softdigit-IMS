@@ -1,15 +1,15 @@
-import { Redirect } from 'expo-router';
-import { Drawer } from 'expo-router/drawer';
+import { Redirect, Stack } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useAuthStore } from '@/store/authStore';
-import { DrawerContent } from '@/components/DrawerContent';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { useNotificationSetup, useNotificationListener } from '@/hooks/use-notifications';
 import { colors } from '@/theme';
 import { MobileConfigGate } from '@/components/MobileConfigGate';
 import { useQueryLifecycle } from '@/lib/query-lifecycle';
 import { OfflineBanner } from '@/components/OfflineBanner';
+import { ReadOnlyBanner } from '@/components/ReadOnlyBanner';
 import { sectionRootOptions } from '@/components/HeaderButtons';
+import { needsSetup } from '@/lib/auth/start-route';
 
 function NotificationInitializer() {
   useNotificationSetup();
@@ -19,45 +19,33 @@ function NotificationInitializer() {
 
 export default function AppLayout() {
   const accessToken = useAuthStore((s) => s.accessToken);
+  const user = useAuthStore((s) => s.user);
   useQueryLifecycle();
 
   if (!accessToken) {
     return <Redirect href="/(auth)/login" />;
+  }
+  // A set-up step is pending: the server refuses the workspace until it is done.
+  if (needsSetup(user)) {
+    return <Redirect href="/finish-setup" />;
   }
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ErrorBoundary>
         <MobileConfigGate>
-        <NotificationInitializer />
-        <Drawer
-          drawerContent={(props) => (
-            <DrawerContent onClose={() => props.navigation.closeDrawer()} />
-          )}
-          screenOptions={{
-            headerShown: false,
-            // Navigation lives in the bottom tabs (More replaces this drawer).
-            swipeEnabled: false,
-            drawerStyle: { width: 280, backgroundColor: colors.bg },
-          }}
-        >
-          <Drawer.Screen name="(tabs)" options={{ title: 'Home' }} />
-          <Drawer.Screen name="approvals" options={{ ...sectionRootOptions, title: 'Approvals', headerShown: true }} />
-          <Drawer.Screen name="purchase-orders" options={{ drawerItemStyle: { display: 'none' } }} />
-          <Drawer.Screen name="goods-receipts" options={{ drawerItemStyle: { display: 'none' } }} />
-          <Drawer.Screen name="sales-orders" options={{ drawerItemStyle: { display: 'none' } }} />
-          <Drawer.Screen name="invoices" options={{ drawerItemStyle: { display: 'none' } }} />
-          <Drawer.Screen name="suppliers" options={{ drawerItemStyle: { display: 'none' } }} />
-          <Drawer.Screen name="customers" options={{ drawerItemStyle: { display: 'none' } }} />
-          <Drawer.Screen name="reports" options={{ drawerItemStyle: { display: 'none' } }} />
-          <Drawer.Screen name="barcode-print" options={{ title: 'Print labels' }} />
-          <Drawer.Screen name="search" options={{ drawerItemStyle: { display: 'none' } }} />
-          {/* A single-file route has no stack of its own, so it needs the drawer's header to get back out. */}
-          <Drawer.Screen name="notifications" options={{ ...sectionRootOptions, title: 'Notifications', headerShown: true }} />
-          <Drawer.Screen name="alerts" options={{ ...sectionRootOptions, title: 'Low stock alerts', headerShown: true }} />
-          <Drawer.Screen name="sync-status" options={{ ...sectionRootOptions, title: 'Sync status', headerShown: true }} />
-        </Drawer>
-        <OfflineBanner />
+          <NotificationInitializer />
+          {/* Navigation lives in the bottom tabs and the More tab; sections push onto this stack. */}
+          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
+            <Stack.Screen name="(tabs)" options={{ title: 'Home' }} />
+            {/* Single-file routes have no stack of their own, so they take this stack's header. */}
+            <Stack.Screen name="approvals" options={{ ...sectionRootOptions, title: 'Approvals', headerShown: true }} />
+            <Stack.Screen name="notifications" options={{ ...sectionRootOptions, title: 'Notifications', headerShown: true }} />
+            <Stack.Screen name="alerts" options={{ ...sectionRootOptions, title: 'Low stock alerts', headerShown: true }} />
+            <Stack.Screen name="sync-status" options={{ ...sectionRootOptions, title: 'Sync status', headerShown: true }} />
+          </Stack>
+          <OfflineBanner />
+          <ReadOnlyBanner />
         </MobileConfigGate>
       </ErrorBoundary>
     </GestureHandlerRootView>

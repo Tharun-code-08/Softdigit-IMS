@@ -2,6 +2,7 @@ import { applyAccessToken, extractMobileAuthPayload, api, refreshSessionOnce } f
 import { clearSession, loadSession, saveSession } from '@/lib/secure-storage';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { clearLocalSession } from '@/lib/session-cleanup';
+import { useAccessStore } from '@/store/accessStore';
 import { clearQueryCache } from '@/lib/query-client';
 import { warehouseQueue } from '@/lib/warehouse-queue';
 import { disableBiometric } from '@/lib/biometric';
@@ -63,6 +64,7 @@ async function storeSignedInSession(payload: unknown): Promise<void> {
   const auth = extractMobileAuthPayload(payload);
   if (!auth) throw new Error('Unexpected login response');
   useAuthStore.getState().setSession(auth.accessToken, auth.refreshToken, auth.user);
+  useAccessStore.getState().setSignedOutReason(null);
   applyAccessToken(auth.accessToken);
   await saveSession(auth.accessToken, auth.refreshToken, JSON.stringify(auth.user));
   // Device + push registration runs from useNotificationSetup once the
