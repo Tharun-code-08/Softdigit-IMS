@@ -109,6 +109,12 @@ export default function SettingsScreen() {
             onPress={() => router.push('/settings/app-lock' as Href)}
           />
           <ListRow
+            left={<IconCircle name="call-outline" tone="default" size={36} />}
+            title="Mobile number"
+            subtitle="Sign in to this app with a code"
+            onPress={() => router.push('/settings/phone' as Href)}
+          />
+          <ListRow
             left={<IconCircle name="phone-portrait-outline" tone="default" size={36} />}
             title="Active devices"
             subtitle="Phones signed in to your account"

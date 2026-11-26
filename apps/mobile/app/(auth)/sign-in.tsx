@@ -5,19 +5,25 @@ import { router, type Href } from 'expo-router';
 import { Button, Input, Muted, Screen, colors } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
 import { getApiOrigin } from '@/api/client';
-import { loginWithCredentials } from '@/lib/session';
+import { getSignInOptions, loginWithCredentials, startPhoneSignIn } from '@/lib/session';
 import { signInErrorMessage, validateSignIn } from '@/lib/auth/sign-in-rules';
+import { NUMBER_HELP, phoneErrorMessage, phoneProblem, tenDigits } from '@/lib/auth/phone-sign-in-rules';
+import { extractApiError } from '@/lib/envelope';
 import { getEmailHint, setEmailHint } from '@/lib/auth/legacy-cleanup';
 import { useAccessStore } from '@/store/accessStore';
 import { useSignInStore } from '@/store/signInStore';
 import { radius, spacing, typography } from '@/theme';
 
 /**
- * Sign in (mobile roadmap P3a): email and password. The server opens the workspace used last
- * (switch in Settings). The mobile number (P3b) and "Continue with Google" (P5) are added
- * above the password form when their server parts exist.
+ * Sign in (mobile roadmap P3a/P3b): the mobile number on top (only while the server sends text
+ * messages), then email and password. The server opens the workspace used last (switch in
+ * Settings). "Continue with Google" (P5) goes between the two when it exists.
  */
 export default function SignInScreen() {
+  const [phoneOn, setPhoneOn] = useState(false);
+  const [phone, setPhone] = useState('');
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +33,30 @@ export default function SignInScreen() {
 
   useEffect(() => {
     void getEmailHint().then((hint) => setEmail((current) => current || hint));
+    // Without an answer (offline, older server) the screen shows email and password only.
+    void getSignInOptions().then((o) => setPhoneOn(o.phone)).catch(() => setPhoneOn(false));
   }, []);
+
+  async function onSendCode() {
+    const problem = phoneProblem(phone);
+    if (problem) {
+      setPhoneError(problem);
+      return;
+    }
+    const digits = tenDigits(phone)!;
+    setPhoneError(null);
+    setSending(true);
+    try {
+      const sent = await startPhoneSignIn(digits);
+      useSignInStore.getState().setPhone(digits, sent);
+      router.push('/(auth)/code' as Href);
+    } catch (err) {
+      const status = (err as { response?: { status?: number } }).response?.status;
+      setPhoneError(phoneErrorMessage(status, extractApiError(err)));
+    } finally {
+      setSending(false);
+    }
+  }
 
   async function onSignIn() {
     const problem = validateSignIn(email, password);
@@ -67,6 +96,40 @@ export default function SignInScreen() {
             <View style={styles.notice} accessibilityRole="alert">
               <Text style={styles.noticeText}>{signedOutReason}</Text>
             </View>
+          ) : null}
+          {phoneOn ? (
+            <>
+              <View style={styles.card}>
+                <Input
+                  testID="sign-in-phone"
+                  label="Mobile number"
+                  placeholder="98765 43210"
+                  keyboardType="phone-pad"
+                  autoComplete="tel"
+                  textContentType="telephoneNumber"
+                  returnKeyType="send"
+                  maxLength={16}
+                  value={phone}
+                  onChangeText={(v) => {
+                    setPhone(v);
+                    if (phoneError) setPhoneError(null);
+                  }}
+                  onSubmitEditing={() => void onSendCode()}
+                />
+                {phoneError ? (
+                  <Text testID="sign-in-phone-error" style={styles.error} accessibilityRole="alert">
+                    {phoneError}
+                  </Text>
+                ) : null}
+                <Button label="Send code" size="lg" onPress={() => void onSendCode()} loading={sending} />
+                <Muted style={styles.help}>{NUMBER_HELP}</Muted>
+              </View>
+              <View style={styles.divider} accessibilityRole="text">
+                <View style={styles.rule} />
+                <Text style={styles.or}>or use your email</Text>
+                <View style={styles.rule} />
+              </View>
+            </>
           ) : null}
           <View style={styles.card}>
             <Input
@@ -132,4 +195,8 @@ const styles = StyleSheet.create({
   link: { color: colors.primaryText, fontSize: 14, fontWeight: '600' },
   footer: { textAlign: 'center', color: colors.muted, fontSize: 12, marginTop: spacing.lg },
   dev: { marginTop: spacing.sm, fontSize: 11, color: colors.muted, textAlign: 'center' },
+  help: { marginTop: spacing.md, fontSize: 13, textAlign: 'center' },
+  divider: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginVertical: spacing.lg },
+  rule: { flex: 1, height: 1, backgroundColor: colors.border },
+  or: { color: colors.muted, fontSize: 13 },
 });

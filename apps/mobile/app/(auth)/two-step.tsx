@@ -30,7 +30,7 @@ export default function TwoStepScreen() {
   async function onVerify() {
     if (!challenge || verifying) return;
     if (isChallengeExpired(challenge)) {
-      setError('This step has expired. Sign in with your password again.');
+      setError('This step has expired. Sign in again.');
       return;
     }
     const parsed = parseMfaFactor(input, useBackupCode);
