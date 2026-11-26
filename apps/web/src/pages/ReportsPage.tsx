@@ -113,6 +113,21 @@ const REPORT_TABS = [
 
 type ReportTab = (typeof REPORT_TABS)[number];
 
+/**
+ * Reports grouped by the job they serve, in the order people reach for them. Each group may
+ * end with a link to a related report that lives on its own page.
+ */
+const REPORT_GROUPS: ReadonlyArray<{ label: string; tabs: readonly ReportTab[]; link?: { to: string; label: string } }> = [
+  { label: 'Overview', tabs: ['executive-summary', 'action-center'], link: { to: '/reports/enterprise', label: 'Enterprise reports' } },
+  { label: 'Stock', tabs: ['low-stock', 'stock-ledger', 'inventory-aging', 'dead-stock', 'reorder-intelligence', 'gi-register', 'shop-summary'] },
+  { label: 'Buying', tabs: ['purchase-orders', 'gr-register', 'rfq-analytics'] },
+  { label: 'Selling', tabs: ['sales-orders', 'product-profitability'], link: { to: '/aging', label: 'Customer aging' } },
+];
+
+function reportGroupLabel(tab: ReportTab): string {
+  return REPORT_GROUPS.find((group) => group.tabs.includes(tab))?.label ?? 'Reports';
+}
+
 function isReportTab(value: string | null): value is ReportTab {
   return REPORT_TABS.includes(value as ReportTab);
 }
@@ -464,6 +479,35 @@ function PurchaseOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' 
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            className="h-9 w-[180px]"
+            placeholder="PO Number"
+            value={filters.poNumber ?? ''}
+            onChange={(e) => onChange({ poNumber: e.target.value || undefined })}
+          />
+          <Input
+            className="h-9 w-[180px]"
+            placeholder="Supplier"
+            value={filters.supplier ?? ''}
+            onChange={(e) => onChange({ supplier: e.target.value || undefined })}
+          />
+          <ColumnFilter
+            label="STATUS"
+            filterLabel="Filter by Status"
+            value={statusValue}
+            onChange={(v) => onChange({ poStatus: v === ALL ? undefined : v })}
+            options={[
+              { value: 'DRAFT', label: 'Draft' },
+              { value: 'CONFIRMED', label: 'Confirmed' },
+              { value: 'CANCELLED', label: 'Cancelled' },
+            ]}
+          />
+        </div>
+        <ReportExportButton onExport={handleExport} disabled={isLoading} />
+      </div>
+
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <TabKpiCard label="Total POs" value={Number(kpis.totalCount ?? 0).toLocaleString('en-IN')} />
         <TabKpiCard label="PO Value" value={`₹${Number(kpis.totalValue ?? 0).toLocaleString('en-IN')}`} />
@@ -519,35 +563,6 @@ function PurchaseOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' 
           )}
         </div>
       )}
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            className="h-9 w-[180px]"
-            placeholder="PO Number"
-            value={filters.poNumber ?? ''}
-            onChange={(e) => onChange({ poNumber: e.target.value || undefined })}
-          />
-          <Input
-            className="h-9 w-[180px]"
-            placeholder="Supplier"
-            value={filters.supplier ?? ''}
-            onChange={(e) => onChange({ supplier: e.target.value || undefined })}
-          />
-          <ColumnFilter
-            label="STATUS"
-            filterLabel="Filter by Status"
-            value={statusValue}
-            onChange={(v) => onChange({ poStatus: v === ALL ? undefined : v })}
-            options={[
-              { value: 'DRAFT', label: 'Draft' },
-              { value: 'CONFIRMED', label: 'Confirmed' },
-              { value: 'CANCELLED', label: 'Cancelled' },
-            ]}
-          />
-        </div>
-        <ReportExportButton onExport={handleExport} disabled={isLoading} />
-      </div>
 
       {isLoading ? (
         <TableSkeleton />
@@ -640,6 +655,37 @@ function SalesOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | '
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            className="h-9 w-[180px]"
+            placeholder="Order Number"
+            value={filters.orderNumber ?? ''}
+            onChange={(e) => onChange({ orderNumber: e.target.value || undefined })}
+          />
+          <Input
+            className="h-9 w-[180px]"
+            placeholder="Customer"
+            value={filters.customer ?? ''}
+            onChange={(e) => onChange({ customer: e.target.value || undefined })}
+          />
+          <ColumnFilter
+            label="STATUS"
+            filterLabel="Filter by Status"
+            value={statusValue}
+            onChange={(v) => onChange({ salesStatus: v === ALL ? undefined : v })}
+            options={[
+              { value: 'DRAFT', label: 'Draft' },
+              { value: 'CONFIRMED', label: 'Confirmed' },
+              { value: 'FULFILLED', label: 'Fulfilled' },
+              { value: 'CLOSED', label: 'Closed' },
+              { value: 'CANCELLED', label: 'Cancelled' },
+            ]}
+          />
+        </div>
+        <ReportExportButton onExport={handleExport} disabled={isLoading} />
+      </div>
+
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <TabKpiCard label="Total Orders" value={Number(kpis.totalCount ?? 0).toLocaleString('en-IN')} />
         <TabKpiCard label="Sales Value" value={`₹${Number(kpis.totalValue ?? 0).toLocaleString('en-IN')}`} />
@@ -687,37 +733,6 @@ function SalesOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | '
           </Card>
         </div>
       )}
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            className="h-9 w-[180px]"
-            placeholder="Order Number"
-            value={filters.orderNumber ?? ''}
-            onChange={(e) => onChange({ orderNumber: e.target.value || undefined })}
-          />
-          <Input
-            className="h-9 w-[180px]"
-            placeholder="Customer"
-            value={filters.customer ?? ''}
-            onChange={(e) => onChange({ customer: e.target.value || undefined })}
-          />
-          <ColumnFilter
-            label="STATUS"
-            filterLabel="Filter by Status"
-            value={statusValue}
-            onChange={(v) => onChange({ salesStatus: v === ALL ? undefined : v })}
-            options={[
-              { value: 'DRAFT', label: 'Draft' },
-              { value: 'CONFIRMED', label: 'Confirmed' },
-              { value: 'FULFILLED', label: 'Fulfilled' },
-              { value: 'CLOSED', label: 'Closed' },
-              { value: 'CANCELLED', label: 'Cancelled' },
-            ]}
-          />
-        </div>
-        <ReportExportButton onExport={handleExport} disabled={isLoading} />
-      </div>
 
       {isLoading ? (
         <TableSkeleton />
@@ -1008,7 +1023,7 @@ function LowStockTab({
             {rows.length === 0 ? (
               <EmptyRow colSpan={7} message="No low-stock products found." />
             ) : (
-              rows.map((item) => {
+              rows.map((item, index) => {
                 const shortfall = item.minStockLevel - item.currentStock;
                 const ratio =
                   item.minStockLevel > 0
@@ -1025,7 +1040,7 @@ function LowStockTab({
                 const variant: 'destructive' | 'warning' =
                   ratio < 0.25 ? 'destructive' : 'warning';
                 return (
-                  <TableRow key={item.id}>
+                  <TableRow key={`${item.id}-${index}`}>
                     <TableCell className="font-medium">{item.productCode}</TableCell>
                     <TableCell>{item.description}</TableCell>
                     <TableCell>
@@ -1207,6 +1222,13 @@ function GrRegisterTab({
 
   return (
     <div>
+      {/* Receipts carry no tax: GST is worked out on the supplier bill made from each receipt, and
+          the Purchase register lists it (Compliance, with Accounting on). */}
+      <div className="mb-3 empty:hidden">
+        <AcrossLink module="accounting" to="/accounting/gst/registers?tab=purchases">
+          Tax on these receipts: Purchase register, input GST and ITC by supplier bill (Compliance) →
+        </AcrossLink>
+      </div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1">
           {isAdmin ? (
@@ -1820,9 +1842,10 @@ export function ReportsPage() {
           onCustomChange={handleCustomChange}
         />
 
-        {isAdmin && shops.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
+        {isAdmin && (
+          <div className="flex min-h-9 flex-wrap items-center gap-2">
             <span className="text-xs font-medium text-muted-foreground">Store</span>
+            {shops.length === 0 ? <Skeleton className="h-9 w-full sm:w-[220px]" /> : (
             <Select value={filters.shopId ?? ALL} onValueChange={handleStoreChange}>
               <SelectTrigger className="h-9 w-full sm:w-[220px]" aria-label="Store filter for all reports">
                 <SelectValue placeholder="All stores" />
@@ -1836,10 +1859,11 @@ export function ReportsPage() {
                 ))}
               </SelectContent>
             </Select>
+            )}
           </div>
         )}
 
-        <ReportsBreadcrumb items={['Reports', REPORT_LABELS[activeTab]]} />
+        <ReportsBreadcrumb items={['Reports', reportGroupLabel(activeTab), REPORT_LABELS[activeTab]]} />
 
         <ReportsGlobalKpiStrip isLoading={overviewLoading} items={kpiItems} />
 
@@ -1853,29 +1877,26 @@ export function ReportsPage() {
           isDeleting={deleteSavedFilter.isPending}
         />
 
-        <p className="mb-2 text-sm text-muted-foreground">
-          What customers owe by how overdue it is:{' '}
-          <Link to="/aging" className="font-medium text-primary hover:underline">
-            Customer aging →
-          </Link>
-        </p>
         <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
-          <TabsList className="flex h-auto w-full gap-1 overflow-x-auto pb-1 scrollbar-none [&::-webkit-scrollbar]:hidden">
-            <TabsTrigger value="executive-summary" className="shrink-0">Executive Summary</TabsTrigger>
-            <TabsTrigger value="purchase-orders" className="shrink-0">PO Reports</TabsTrigger>
-            <TabsTrigger value="sales-orders" className="shrink-0">Sales Reports</TabsTrigger>
-            <TabsTrigger value="low-stock" className="shrink-0">Low Stock</TabsTrigger>
-            <TabsTrigger value="stock-ledger" className="shrink-0">Stock Ledger</TabsTrigger>
-            <TabsTrigger value="gr-register" className="shrink-0">GR Register</TabsTrigger>
-            <TabsTrigger value="gi-register" className="shrink-0">GI Register</TabsTrigger>
-            <TabsTrigger value="shop-summary" className="shrink-0">Shop Summary</TabsTrigger>
-            <TabsTrigger value="inventory-aging" className="shrink-0">Inventory Aging</TabsTrigger>
-            <TabsTrigger value="rfq-analytics" className="shrink-0">RFQ Analytics</TabsTrigger>
-            <div className="mx-1 h-5 w-px self-center bg-border/60" />
-            <TabsTrigger value="action-center" className="shrink-0">Action Center</TabsTrigger>
-            <TabsTrigger value="dead-stock" className="shrink-0">Dead Stock</TabsTrigger>
-            <TabsTrigger value="reorder-intelligence" className="shrink-0">Reorder Intelligence</TabsTrigger>
-            <TabsTrigger value="product-profitability" className="shrink-0">Profitability</TabsTrigger>
+          {/* Grouped tabs: a fixed grid, so the strip keeps its height whatever the window width. */}
+          <TabsList className="grid h-auto w-full items-start justify-stretch gap-x-6 gap-y-3 p-3 sm:grid-cols-2 xl:grid-cols-[1fr_2fr_1.2fr_1fr]">
+            {REPORT_GROUPS.map((group) => (
+              <div key={group.label} role="presentation" className="min-w-0">
+                <p className="mb-1.5 px-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{group.label}</p>
+                <div className="flex gap-1 overflow-x-auto [scrollbar-width:none] sm:flex-wrap sm:overflow-visible">
+                  {group.tabs.map((tab) => (
+                    <TabsTrigger key={tab} value={tab} className="shrink-0">
+                      {tab === 'product-profitability' ? 'Profitability' : REPORT_LABELS[tab]}
+                    </TabsTrigger>
+                  ))}
+                  {group.link && (
+                    <Link to={group.link.to} className="inline-flex shrink-0 items-center rounded-md px-3 py-1.5 text-sm text-primary hover:bg-card hover:underline">
+                      {group.link.label} →
+                    </Link>
+                  )}
+                </div>
+              </div>
+            ))}
           </TabsList>
 
           <TabsContent value="executive-summary">
@@ -1955,7 +1976,7 @@ export function ReportsPage() {
           </TabsContent>
 
           <TabsContent value="action-center">
-            <ActionCenterReport shopId={filters.shopId} />
+            <ActionCenterReport shopId={filters.shopId} onOpenReport={(tab) => handleTabChange(tab)} />
           </TabsContent>
 
           <TabsContent value="dead-stock">

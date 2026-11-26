@@ -1,16 +1,7 @@
 import { useMemo, type ElementType } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ClipboardList, ShoppingCart, Zap } from '@/components/ui/icons';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { useFastMovingReport } from '@/hooks/use-reports';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import type { DashboardViewData } from '@/lib/dashboard-demo-data';
@@ -18,54 +9,35 @@ import { EMPTY_DASHBOARD } from '@/lib/dashboard-demo-data';
 import { cn } from '@/lib/cn';
 import { localDateString } from '@/lib/local-date';
 
-type InsightTileProps = {
+/** Fast movers shown on the dashboard: enough to act on, without a full table. */
+export const FAST_MOVING_ROWS = 3;
+
+type InsightStatProps = {
   label: string;
   value: number;
   hint: string;
   icon: ElementType;
   iconClassName: string;
-  iconWrapClassName: string;
   onClick: () => void;
 };
 
-function InsightTile({
-  label,
-  value,
-  hint,
-  icon: Icon,
-  iconClassName,
-  iconWrapClassName,
-  onClick,
-}: InsightTileProps) {
+/** One count on a single line: icon, label, value. The hint is the tooltip and the accessible name. */
+function InsightStat({ label, value, hint, icon: Icon, iconClassName, onClick }: InsightStatProps) {
   return (
     <button
       type="button"
       onClick={onClick}
+      title={hint}
+      aria-label={`${label}: ${value}. ${hint}`}
       className={cn(
-        'motion-kpi-card flex w-full flex-col rounded-xl border border-border bg-card p-4 text-left shadow-xs',
+        'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-accent',
         'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
       )}
-      aria-label={`${label}: ${value}. ${hint}`}
     >
-      <div className="flex items-center gap-2">
-        <div className={cn('flex h-8 w-8 items-center justify-center rounded-lg', iconWrapClassName)}>
-          <Icon className={cn('h-4 w-4', iconClassName)} aria-hidden />
-        </div>
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-      </div>
-      <p className="mt-2 text-2xl font-bold tabular-nums text-foreground">{value}</p>
-      <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
+      <Icon className={cn('h-4 w-4 shrink-0', iconClassName)} aria-hidden />
+      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{label}</span>
+      <span className="text-lg font-semibold tabular-nums text-foreground">{value}</span>
     </button>
-  );
-}
-
-function FastMovingSkeleton() {
-  return (
-    <div className="space-y-3">
-      {Array.from({ length: 5 }).map((_, i) => (
-        <Skeleton key={i} className="h-9 w-full" />
-      ))}
-    </div>
   );
 }
 
@@ -75,6 +47,10 @@ type DashboardInsightsPanelProps = {
   isLoading?: boolean;
 };
 
+/**
+ * Operational insights in one compact row: pending purchase and sales orders, and the
+ * top fast-moving products of the last 30 days.
+ */
 export function DashboardInsightsPanel({
   dashboard,
   shopId,
@@ -88,117 +64,88 @@ export function DashboardInsightsPanel({
     const to = new Date();
     const from = new Date();
     from.setDate(from.getDate() - 30);
-    return {
-      dateFrom: localDateString(from),
-      dateTo: localDateString(to),
-    };
+    return { dateFrom: localDateString(from), dateTo: localDateString(to) };
   }, []);
 
   const { data: fastMovingRaw = [], isLoading: fastMovingLoading } = useFastMovingReport(
-    {
-      shopId,
-      dateFrom: fastMovingRange.dateFrom,
-      dateTo: fastMovingRange.dateTo,
-      limit: 5,
-    },
+    { shopId, dateFrom: fastMovingRange.dateFrom, dateTo: fastMovingRange.dateTo, limit: FAST_MOVING_ROWS },
     { enabled: !!shopId },
   );
 
   const fastMovingRows = useMemo(() => {
     if (!Array.isArray(fastMovingRaw)) return [];
-    return fastMovingRaw.slice(0, 5).map((row: Record<string, unknown>) => ({
+    return fastMovingRaw.slice(0, FAST_MOVING_ROWS).map((row: Record<string, unknown>) => ({
       productCode: String(row.product_code ?? row.productCode ?? ''),
       description: String(row.description ?? ''),
       issuedQty: Number(row.total_issued_qty ?? row.totalIssuedQty ?? 0),
     }));
   }, [fastMovingRaw]);
 
-  return (
-    <section aria-label="Operational insights" className="insights-panel space-y-3">
-      <div>
-        <h2 className="text-sm font-semibold text-foreground">Operational Insights</h2>
-        <p className="text-xs text-muted-foreground">
-          Pending orders and movement highlights for your selected scope.
-        </p>
-      </div>
+  const showPo = usable('/purchase-orders');
+  const showSo = usable('/sales');
 
-      <div className="grid gap-3 lg:grid-cols-3">
-        {isLoading ? (
-          <>
-            <Skeleton className="h-28 rounded-xl" />
-            <Skeleton className="h-28 rounded-xl" />
-            <Skeleton className="h-28 rounded-xl lg:col-span-1" />
-          </>
-        ) : (
-          <>
-            {/* Only tiles whose module the user can open, like the KPI strip. */}
-            {usable('/purchase-orders') && (
-              <InsightTile
-                label="Pending Purchase Orders"
-                value={ctx.pendingPurchaseOrders}
-                hint="Confirmed POs not yet fully received"
-                icon={ClipboardList}
-                iconClassName="text-blue-600 dark:text-blue-400"
-                iconWrapClassName="bg-blue-500/15 border border-blue-400/20"
-                onClick={() => navigate('/purchase-orders')}
-              />
-            )}
-            {usable('/sales') && (
-              <InsightTile
-                label="Pending Sales Orders"
-                value={ctx.pendingSalesOrders}
-                hint="Confirmed orders not yet fulfilled"
-                icon={ShoppingCart}
-                iconClassName="text-primary"
-                iconWrapClassName="bg-accent border border-border"
-                onClick={() => navigate('/sales')}
-              />
-            )}
-            <Card className="surface-1 lg:col-span-1">
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                  <Zap className="h-4 w-4 text-amber-500" />
-                  Top Fast-Moving Products
-                </CardTitle>
-                <p className="text-xs font-normal text-muted-foreground">
-                  Highest issue volume in the last 30 days.
-                </p>
-              </CardHeader>
-              <CardContent>
-                {!shopId ? (
-                  <p className="py-6 text-center text-sm text-muted-foreground">
-                    Select a single plant to see fast-moving products.
-                  </p>
-                ) : fastMovingLoading ? (
-                  <FastMovingSkeleton />
-                ) : fastMovingRows.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-muted-foreground">
-                    No goods issues recorded in the last 30 days.
-                  </p>
-                ) : (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Code</TableHead>
-                        <TableHead>Product</TableHead>
-                        <TableHead className="text-right">Issued</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {fastMovingRows.map((row) => (
-                        <TableRow key={row.productCode}>
-                          <TableCell className="font-medium">{row.productCode}</TableCell>
-                          <TableCell className="max-w-[140px] truncate">{row.description}</TableCell>
-                          <TableCell className="text-right tabular-nums">{row.issuedQty}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                )}
-              </CardContent>
-            </Card>
-          </>
-        )}
+  return (
+    <section aria-label="Operational insights" className="rounded-[10px] border border-border bg-card px-4 py-3">
+      <h2 className="text-sm font-semibold text-foreground">Operational Insights</h2>
+      <div className="mt-2 grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] md:divide-x md:divide-border">
+        <div className="flex flex-col justify-center gap-0.5">
+          {isLoading ? (
+            <>
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </>
+          ) : (
+            <>
+              {/* Only counts whose module the user can open, like the KPI strip. */}
+              {showPo && (
+                <InsightStat
+                  label="Pending purchase orders"
+                  value={ctx.pendingPurchaseOrders}
+                  hint="Confirmed POs not yet fully received"
+                  icon={ClipboardList}
+                  iconClassName="text-blue-600 dark:text-blue-400"
+                  onClick={() => navigate('/purchase-orders')}
+                />
+              )}
+              {showSo && (
+                <InsightStat
+                  label="Pending sales orders"
+                  value={ctx.pendingSalesOrders}
+                  hint="Confirmed orders not yet fulfilled"
+                  icon={ShoppingCart}
+                  iconClassName="text-primary"
+                  onClick={() => navigate('/sales')}
+                />
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="min-w-0 md:pl-4">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+            <Zap className="h-3.5 w-3.5 text-amber-500" aria-hidden />
+            Top fast-moving products · last 30 days
+          </p>
+          {!shopId ? (
+            <p className="py-3 text-xs text-muted-foreground">Select a single plant to see fast-moving products.</p>
+          ) : fastMovingLoading || isLoading ? (
+            <div className="mt-2 space-y-1.5">
+              {Array.from({ length: FAST_MOVING_ROWS }).map((_, i) => <Skeleton key={i} className="h-6 w-full" />)}
+            </div>
+          ) : fastMovingRows.length === 0 ? (
+            <p className="py-3 text-xs text-muted-foreground">No goods issues recorded in the last 30 days.</p>
+          ) : (
+            <ol className="mt-1.5 divide-y divide-border" aria-label="Top fast-moving products">
+              {fastMovingRows.map((row) => (
+                <li key={row.productCode} className="flex items-center gap-3 py-1.5 text-xs">
+                  <span className="w-20 shrink-0 truncate font-medium text-foreground">{row.productCode}</span>
+                  <span className="min-w-0 flex-1 truncate text-muted-foreground" title={row.description}>{row.description}</span>
+                  <span className="shrink-0 tabular-nums text-foreground">{row.issuedQty} issued</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
       </div>
     </section>
   );

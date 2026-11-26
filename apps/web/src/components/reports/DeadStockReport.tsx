@@ -22,6 +22,10 @@ export default function DeadStockReport({ shopId }: Props) {
   });
 
   useEffect(() => {
+    setFilters((current) => (current.shopId === shopId ? current : { ...current, shopId }));
+  }, [shopId]);
+
+  useEffect(() => {
     const fetchData = async () => {
       try {
         setLoading(true);
@@ -47,7 +51,7 @@ export default function DeadStockReport({ shopId }: Props) {
     setFilters({ ...filters, sortBy, page: 1 });
   };
 
-  if (loading) return <Loading />;
+  if (loading && !data) return <Loading />;
   if (error) return <ErrorView message={error} />;
   if (!data) return <ErrorView message="No data available" />;
 
@@ -56,7 +60,7 @@ export default function DeadStockReport({ shopId }: Props) {
       {/* Header */}
       <div className="flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Dead Stock Report</h1>
+          <h2 className="text-lg font-semibold text-foreground">Dead Stock Report</h2>
           <p className="text-sm text-muted-foreground mt-1">Products unsold for extended periods</p>
         </div>
       </div>
@@ -141,8 +145,8 @@ export default function DeadStockReport({ shopId }: Props) {
                   </td>
                 </tr>
               ) : (
-                data.items.map((item) => (
-                  <tr key={item.productId} className="hover:bg-muted">
+                data.items.map((item, index) => (
+                  <tr key={`${item.productId}-${index}`} className="hover:bg-muted">
                     <td className="px-6 py-4 text-sm font-medium text-foreground">
                       <div>
                         <div className="font-semibold">{item.productCode}</div>

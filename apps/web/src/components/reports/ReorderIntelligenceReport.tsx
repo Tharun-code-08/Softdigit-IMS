@@ -22,6 +22,10 @@ export default function ReorderIntelligenceReport({ shopId }: Props) {
   const [showCalculation, setShowCalculation] = useState<string | null>(null);
 
   useEffect(() => {
+    setFilters((current) => (current.shopId === shopId ? current : { ...current, shopId }));
+  }, [shopId]);
+
+  useEffect(() => {
     const fetchData = async () => {
       try {
         setLoading(true);
@@ -43,7 +47,7 @@ export default function ReorderIntelligenceReport({ shopId }: Props) {
     setFilters({ ...filters, sortBy, page: 1 });
   };
 
-  if (loading) return <Loading />;
+  if (loading && !data) return <Loading />;
   if (error) return <ErrorView message={error} />;
   if (!data) return <ErrorView message="No data available" />;
 
@@ -52,7 +56,7 @@ export default function ReorderIntelligenceReport({ shopId }: Props) {
       {/* Header */}
       <div className="flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Reorder Intelligence</h1>
+          <h2 className="text-lg font-semibold text-foreground">Reorder Intelligence</h2>
           <p className="text-sm text-muted-foreground mt-1">Predict stockouts and suggested order quantities</p>
         </div>
       </div>
@@ -124,8 +128,8 @@ export default function ReorderIntelligenceReport({ shopId }: Props) {
                   </td>
                 </tr>
               ) : (
-                data.items.map((item) => (
-                  <tr key={item.productId} className="hover:bg-muted">
+                data.items.map((item, index) => (
+                  <tr key={`${item.productId}-${index}`} className="hover:bg-muted">
                     <td className="px-6 py-4 text-sm font-medium text-foreground">
                       <div>
                         <div className="font-semibold">{item.productCode}</div>
@@ -184,8 +188,8 @@ export default function ReorderIntelligenceReport({ shopId }: Props) {
           <div className="bg-blue-50 dark:bg-blue-500/10 border-t border-border px-6 py-4">
             {data.items
               .filter((item) => item.productId === showCalculation)
-              .map((item) => (
-                <div key={item.productId} className="space-y-3">
+              .map((item, index) => (
+                <div key={`${item.productId}-${index}`} className="space-y-3">
                   <h4 className="font-semibold text-foreground">
                     {item.productCode} - {item.name}
                   </h4>
