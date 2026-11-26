@@ -137,6 +137,7 @@ import { CustomFieldsSection, CustomFieldValuesList } from '@/components/shared/
 import { useCustomFieldForm, useCustomFields, withCustomFieldColumns } from '@/hooks/use-custom-fields';
 import type { CustomFieldValues } from '@/lib/custom-fields';
 import { downloadCsv, toCsv, type CsvColumn } from '@/lib/csv';
+import { checkExportAllowed } from '@/lib/export-gate';
 
 /** Lets users clear a numeric field while typing; commits 0 on blur if left empty. */
 function PlantNumericInput({
@@ -894,6 +895,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
   );
 
   async function onExportCsv() {
+    if (!checkExportAllowed()) return;
     const allColumns: (CsvColumn<Product> & { field?: string })[] = [
       { header: 'SKU', value: (r) => r.productCode },
       { header: 'Name', value: (r) => r.description },

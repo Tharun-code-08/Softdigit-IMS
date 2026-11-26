@@ -141,7 +141,8 @@ export type PlanFeature =
   | 'accounting_advanced'
   | 'enterprise_reports'
   | 'customization'
-  | 'backup_automation';
+  | 'backup_automation'
+  | 'report_export';
 
 /**
  * What each plan includes. supplier_portal and vendor_portal are one feature: the
@@ -158,6 +159,7 @@ export type PlanFeature =
  * multi-currency, bank guarantees, payment orders, invoice discounting, shares, customer
  * subscriptions, e-invoicing, analysis and custom statements).
  */
+/** report_export: downloading reports and lists (CSV, Excel, PDF reports) starts at Pro; documents such as invoice PDFs are on every plan. */
 const TRIAL_FEATURES: ReadonlySet<PlanFeature> = new Set([
   'reports',
   'purchase_orders',

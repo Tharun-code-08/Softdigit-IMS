@@ -99,7 +99,7 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
       { header: 'Remarks', value: (payment) => payment.remarks ?? '' },
     ]);
     if (ok) toast.success('Payments exported');
-    else toast.error('No payments to export');
+    else if (ok === false) toast.error('No payments to export');
   };
 
   return (

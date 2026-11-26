@@ -20,7 +20,7 @@ export const PLAN_CATALOG = {
       { label: '1 warehouse', included: true },
       { label: '100 SKUs', included: true },
       { label: 'Stock, purchasing, sales and invoicing', included: true },
-      { label: 'Reports and core accounting (25 invoices, 25 bills)', included: true },
+      { label: 'Reports on screen and core accounting (25 invoices, 25 bills)', included: true },
       { label: 'POS and e-way bills', included: false },
       { label: 'Contracts and supplier portal', included: false },
       { label: 'Integrations and backups', included: false },
@@ -38,7 +38,7 @@ export const PLAN_CATALOG = {
       { label: 'Up to 3 users', included: true },
       { label: '2 warehouses', included: true },
       { label: '2,000 SKUs', included: true },
-      { label: 'Everything in Trial', included: true },
+      { label: 'Everything in Trial, plus report downloads', included: true },
       { label: 'POS and e-way bills', included: true },
       { label: 'Contracts and supplier portal', included: true },
       { label: 'Price lists, customer groups, serial numbers', included: true },
@@ -140,6 +140,7 @@ export type SubscriptionSnapshot = {
     enterpriseReports?: boolean;
     customization?: boolean;
     backupAutomation?: boolean;
+    reportExport?: boolean;
     integrations: boolean;
     api: boolean;
     vendorPortal: boolean;

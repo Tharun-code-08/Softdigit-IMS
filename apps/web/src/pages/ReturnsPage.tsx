@@ -271,7 +271,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
       { header: 'Acknowledged At', value: (ret) => csvDate(ret.acknowledgedAt) },
     ]);
     if (ok) toast.success('Goods returns exported');
-    else toast.error('No return orders to export');
+    else if (ok === false) toast.error('No return orders to export');
   };
 
   const openCreate = () => {

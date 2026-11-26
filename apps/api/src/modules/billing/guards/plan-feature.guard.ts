@@ -18,6 +18,7 @@ const FEATURE_LABELS: Partial<Record<PlanFeature, string>> = {
   accounting_advanced: 'This accounting feature',
   enterprise_reports: 'Enterprise reports',
   customization: 'Customization',
+  report_export: 'Downloading reports',
 };
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);

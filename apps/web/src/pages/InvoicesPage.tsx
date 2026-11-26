@@ -208,7 +208,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
       { header: 'Remarks', field: 'remarks', value: (invoice) => invoice.remarks ?? '' },
     ], fields.isHidden));
     if (ok) toast.success('Invoices exported');
-    else toast.error('No invoices to export');
+    else if (ok === false) toast.error('No invoices to export');
   };
 
   const createForm = (

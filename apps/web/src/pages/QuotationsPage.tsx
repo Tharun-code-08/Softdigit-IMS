@@ -534,7 +534,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
       { header: 'Sales Order', value: (quote) => quote.salesOrder?.soNumber ?? '' },
     ]);
     if (ok) toast.success('Sales quotations exported');
-    else toast.error('No sales quotations to export');
+    else if (ok === false) toast.error('No sales quotations to export');
   }
 
   function handleExportQuoteDetail(quote: SalesQuotation) {
@@ -559,7 +559,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
       ],
     );
     if (ok) toast.success('Quotation exported');
-    else toast.error('No quotation lines to export');
+    else if (ok === false) toast.error('No quotation lines to export');
   }
 
   function openView(q: SalesQuotation) {

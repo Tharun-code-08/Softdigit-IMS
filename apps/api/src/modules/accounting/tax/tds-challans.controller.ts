@@ -153,6 +153,8 @@ export class TdsChallansController {
   }
 
   @RequirePermission('accounting:report')
+  // Downloading a report starts at Pro; the trial reads it on screen.
+  @RequiresPlanFeature('report_export', { reads: true })
   @Get('26q/csv')
   @ApiOperation({ summary: "Form 26Q's deductions as CSV, each with its challan" })
   async form26qCsv(@CurrentUser() user: RequestUser, @Query() query: Form26qQueryDto, @Res() res: Response) {

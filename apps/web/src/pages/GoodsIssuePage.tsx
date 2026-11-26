@@ -210,7 +210,7 @@ export function GoodsIssuePage() {
       { header: 'Remarks', value: (gi) => gi.remarks ?? '' },
     ]);
     if (ok) toast.success('Goods issues exported');
-    else toast.error('No goods issues to export');
+    else if (ok === false) toast.error('No goods issues to export');
   };
 
   const handleExportGiDetail = (gi: GoodsIssue) => {
@@ -230,7 +230,7 @@ export function GoodsIssuePage() {
       { header: 'Remarks', value: ({ gi: current }) => current.remarks ?? '' },
     ]);
     if (ok) toast.success('Goods issue exported');
-    else toast.error('No GI lines to export');
+    else if (ok === false) toast.error('No GI lines to export');
   };
 
   async function handlePost(id: string) {

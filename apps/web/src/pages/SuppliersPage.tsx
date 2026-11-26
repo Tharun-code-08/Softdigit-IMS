@@ -72,6 +72,7 @@ import {
 } from '@/hooks/use-postal-code-lookup';
 import { useCompanies } from '@/hooks/use-companies';
 import { downloadCsv, toCsv, type CsvColumn } from '@/lib/csv';
+import { checkExportAllowed } from '@/lib/export-gate';
 
 type SupplierFormState = {
   companyId: string;
@@ -739,6 +740,7 @@ function SuppliersListView() {
   };
 
   const exportCsv = () => {
+    if (!checkExportAllowed()) return;
     downloadCsv('suppliers.csv', toCsv(filteredSuppliers, csvColumns));
     toast.success('CSV exported');
   };

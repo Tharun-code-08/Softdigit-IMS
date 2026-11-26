@@ -328,7 +328,7 @@ export function RfqDetailPage() {
       },
     ]);
     if (ok) toast.success('RFQ detail exported');
-    else toast.error('No RFQ items to export');
+    else if (ok === false) toast.error('No RFQ items to export');
   }
 
   const primaryAwarded = quotations.find((q) => awardedQuoteIds.has(q.id));

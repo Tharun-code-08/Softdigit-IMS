@@ -38,6 +38,8 @@ import { WorkspaceSwitcher } from '@/components/WorkspaceSwitcher';
 import { ShopSwitcher } from '@/components/ShopSwitcher';
 import { activeWorkspace } from '@/lib/workspaces';
 import { roleDisplayLabel } from '@/lib/roles';
+import { setExportAllowed } from '@/lib/export-gate';
+import { planAllows } from '@/components/FeatureGate';
 
 /** Below this width the sidebar starts collapsed to icons, so tablets keep room for content. */
 const COMPACT_SIDEBAR_QUERY = '(max-width: 1023px)';
@@ -99,6 +101,10 @@ export function AppLayout({ children, active }: AppLayoutProps) {
   const notifications = feedQuery.data?.data ?? [];
   const unreadCount = unreadCountQuery.data ?? feedQuery.data?.unreadCount ?? 0;
   const { data: subscription } = useSubscription(Boolean(user));
+  // Downloads follow the plan: report_export is on Pro and Plus, not the trial.
+  useEffect(() => {
+    setExportAllowed(planAllows(subscription, 'reportExport'));
+  }, [subscription]);
 
   const pageTitle = active ?? resolvePageTitle(location.pathname);
   const breadcrumbs = useBreadcrumbs();

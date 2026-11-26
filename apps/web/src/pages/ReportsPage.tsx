@@ -474,7 +474,7 @@ function PurchaseOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' 
       { header: 'Total Value', value: (r) => r.totalValue },
     ]);
     if (ok) toast.success('Report exported.');
-    else toast.error('No rows to export.');
+    else if (ok === false) toast.error('No rows to export.');
   };
 
   return (
@@ -650,7 +650,7 @@ function SalesOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | '
       { header: 'Total Value', value: (r) => r.totalValue },
     ]);
     if (ok) toast.success('Report exported.');
-    else toast.error('No rows to export.');
+    else if (ok === false) toast.error('No rows to export.');
   };
 
   return (
@@ -956,7 +956,7 @@ function LowStockTab({
       { header: 'Min Level', value: (r) => r.minStockLevel },
     ]);
     if (ok) toast.success('Report exported.');
-    else toast.error('No rows to export.');
+    else if (ok === false) toast.error('No rows to export.');
   };
 
   return (
@@ -1105,7 +1105,7 @@ function StockLedgerTab({
       { header: 'Reference', value: (r) => r.reference },
     ]);
     if (ok) toast.success('Report exported.');
-    else toast.error('No rows to export.');
+    else if (ok === false) toast.error('No rows to export.');
   };
 
   return (
@@ -1217,7 +1217,7 @@ function GrRegisterTab({
       { header: 'Status', value: (r) => r.status },
     ]);
     if (ok) toast.success('Report exported.');
-    else toast.error('No rows to export.');
+    else if (ok === false) toast.error('No rows to export.');
   };
 
   return (
@@ -1349,7 +1349,7 @@ function GiRegisterTab({
       { header: 'Status', value: (r) => r.status },
     ]);
     if (ok) toast.success('Report exported.');
-    else toast.error('No rows to export.');
+    else if (ok === false) toast.error('No rows to export.');
   };
 
   return (
@@ -1453,7 +1453,7 @@ function ShopSummaryTab({
       { header: 'Sales Value', value: (r) => r.salesValue },
     ] as CsvColumn<(typeof rows)[number]>[]);
     if (ok) toast.success('Report exported.');
-    else toast.error('No rows to export.');
+    else if (ok === false) toast.error('No rows to export.');
   };
 
   return (

@@ -64,6 +64,7 @@ import { buildWarehouseExpiryMap, useWarehouseInventory } from '@/hooks/use-ware
 import { downloadCsv, parseCsv, toCsv, type CsvColumn } from '@/lib/csv';
 import { isAdminUser, isShopOnlyUser, productListShopId } from '@/lib/shop-scope';
 import { useAuthStore } from '@/store/authStore';
+import { checkExportAllowed } from '@/lib/export-gate';
 
 /** Alert types arrive as enum keys (LOW_STOCK); show them as words. */
 /** Expiry is a calendar date: format it in UTC so no time zone shifts the day. */
@@ -449,6 +450,7 @@ export function WarehousePage() {
   const categoryData = dashboard?.categoryBreakdown ?? [];
 
   const onExport = () => {
+    if (!checkExportAllowed()) return;
     const columns: CsvColumn<StockRow>[] = [
       { header: 'SKU', value: (r) => r.sku },
       { header: 'Product', value: (r) => r.productName },

@@ -457,7 +457,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
       { header: 'Total Value', value: (order) => csvMoney(order.totalValue) },
     ], fields.isHidden));
     if (ok) toast.success('Sales orders exported');
-    else toast.error('No sales orders to export');
+    else if (ok === false) toast.error('No sales orders to export');
   };
 
   const lineGstPercents = (gstRate: number | string | null | undefined, supplyType: GstSupplyType) => {

@@ -24,7 +24,8 @@ export type TrialFeature =
   | 'accountingStandard'
   | 'accountingAdvanced'
   | 'enterpriseReports'
-  | 'customization';
+  | 'customization'
+  | 'reportExport';
 
 /** Plan feature flag -> module registry key. */
 const FEATURE_MODULE: Record<TrialFeature, string> = {
@@ -45,6 +46,7 @@ const FEATURE_MODULE: Record<TrialFeature, string> = {
   accountingAdvanced: 'accounting',
   enterpriseReports: 'reports',
   customization: 'settings',
+  reportExport: 'reports',
 };
 
 /** Features only Plus includes; the rest of the gated features start at Pro. */

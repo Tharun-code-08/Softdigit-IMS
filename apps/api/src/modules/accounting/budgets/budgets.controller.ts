@@ -59,6 +59,8 @@ export class BudgetsController {
   }
 
   @RequirePermission('accounting:report')
+  // Downloading a report starts at Pro; the trial reads it on screen.
+  @RequiresPlanFeature('report_export', { reads: true })
   @Get('budgets/variance/csv')
   @ApiOperation({ summary: 'The budget variance report as CSV' })
   async varianceCsv(@CurrentUser() user: RequestUser, @Query() query: BudgetVarianceQueryDto, @Res() res: Response) {
