@@ -1501,9 +1501,11 @@ enum PhoneVerificationPurpose {
 
 /// One phone OTP challenge, bound to a user, phone, purpose and expiry. SIGN_IN and LINK
 /// challenges are found by a single-use ticket (only its hash is stored) and are consumed once.
+/// A sign-in for a number no account uses gets a placeholder row (no user, provider "none",
+/// nothing sent, never verifies), so limits and answers are the same for every number.
 model PhoneVerification {
   id          String                   @id @default(uuid()) @db.Uuid
-  userId      String                   @map("user_id") @db.Uuid
+  userId      String?                  @map("user_id") @db.Uuid
   phoneE164   String                   @map("phone_e164") @db.VarChar(20)
   purpose     PhoneVerificationPurpose
   provider    String                   @db.VarChar(20)
@@ -1518,7 +1520,7 @@ model PhoneVerification {
   /// Who asked for the code, for the send limits: the app's device id and the network address.
   deviceId    String?                  @map("device_id") @db.VarChar(128)
   ip          String?                  @db.VarChar(64)
-  user        User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User?                    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, purpose, sentAt])
   @@index([phoneE164, sentAt])

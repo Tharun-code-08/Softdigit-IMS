@@ -31,6 +31,8 @@ export type OtpRequester = { deviceId?: string | null; ip?: string | null };
 export type VerifiedChallenge = { id: string; userId: string; phoneE164: string };
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+/** Provider name on a sign-in placeholder for a number no account uses: nothing sent, never verifies. */
+export const PLACEHOLDER_PROVIDER = 'none';
 const EXPIRED = 'This code has expired. Request a new one.';
 
 /**
@@ -59,7 +61,8 @@ export class OtpService {
 
   /** All codes sent in the last 24 hours, whatever their purpose, stay under the daily cap. */
   private async assertDailyCap(now: number): Promise<void> {
-    const sent = await this.prisma.phoneVerification.count({ where: { sentAt: { gt: new Date(now - 86_400_000) } } });
+    // Placeholders for unknown numbers send nothing, so they do not use up the cap.
+    const sent = await this.prisma.phoneVerification.count({ where: { sentAt: { gt: new Date(now - 86_400_000) }, provider: { not: PLACEHOLDER_PROVIDER } } });
     if (sent >= this.dailyCap) {
       this.logger.warn(`Daily text-message cap reached (${this.dailyCap}); codes are paused.`);
       throw new ServiceUnavailableException('Codes by text message are paused for now. Try again later, or sign in another way.');
@@ -90,8 +93,10 @@ export class OtpService {
    * code must be presented with (only its hash is stored). A sign-in code never cancels
    * another person's live code for the same number, so asking for codes to someone else's
    * number cannot stop them signing in; adding a number replaces the account's earlier code.
+   * With no user (a sign-in for a number no account uses) nothing is sent, but a placeholder
+   * is stored and counted the same way, so the answers never reveal whether a number is known.
    */
-  async startChallenge(args: { userId: string; phoneE164: string; purpose: TicketPurpose; requester: OtpRequester; trusted?: boolean }): Promise<{ ticket: string; expiresAt: Date }> {
+  async startChallenge(args: { userId: string | null; phoneE164: string; purpose: TicketPurpose; requester: OtpRequester; trusted?: boolean }): Promise<{ ticket: string; expiresAt: Date }> {
     const provider = this.requireProvider();
     return TenantContext.runWithSystemAccess(async () => {
       const now = Date.now();
@@ -104,22 +109,23 @@ export class OtpService {
           throw new HttpException('Too many codes have been sent to this number. Try again in an hour, or sign in another way.', HttpStatus.TOO_MANY_REQUESTS);
         }
       }
-      await this.assertDailyCap(now);
-      if (args.purpose === 'LINK') {
+      const placeholder = args.userId === null;
+      if (!placeholder) await this.assertDailyCap(now);
+      if (args.purpose === 'LINK' && args.userId) {
         await this.prisma.phoneVerification.updateMany({
           where: { userId: args.userId, purpose: 'LINK', consumedAt: null, expiresAt: { gt: new Date(now) } },
           data: { expiresAt: new Date(now) },
         });
       }
-      const sent = await provider.send(args.phoneE164, args.purpose);
+      const sent = placeholder ? {} : await provider.send(args.phoneE164, args.purpose);
       const ticket = randomBytes(32).toString('base64url');
       const expiresAt = new Date(now + OTP_TTL_MS);
       await this.prisma.phoneVerification.create({ data: {
-        userId: args.userId, phoneE164: args.phoneE164, purpose: args.purpose, provider: provider.name,
+        userId: args.userId, phoneE164: args.phoneE164, purpose: args.purpose, provider: placeholder ? PLACEHOLDER_PROVIDER : provider.name,
         codeHash: sent.codeHash ?? null, providerRef: sent.providerRef ?? null, expiresAt,
         ticketHash: sha256(ticket), deviceId: args.requester.deviceId?.slice(0, 128) ?? null, ip: args.requester.ip?.slice(0, 64) ?? null,
       } });
-      this.logger.log(`${args.purpose} code sent to ${maskPhone(args.phoneE164)}`);
+      if (!placeholder) this.logger.log(`${args.purpose} code sent to ${maskPhone(args.phoneE164)}`);
       return { ticket, expiresAt };
     });
   }
@@ -144,7 +150,8 @@ export class OtpService {
         data: { attempts: { increment: 1 } },
       });
       if (!reserved.count) throw new BadRequestException('Too many attempts. Request a new code.');
-      if (!(await provider.verify(challenge, code))) {
+      const matches = challenge.provider !== PLACEHOLDER_PROVIDER && challenge.userId !== null && (await provider.verify(challenge, code));
+      if (!matches) {
         const left = OTP_MAX_ATTEMPTS - challenge.attempts - 1;
         throw new BadRequestException(left > 0 ? 'That code is not correct.' : 'That code is not correct. Request a new code.');
       }
@@ -154,7 +161,7 @@ export class OtpService {
         data: { consumedAt: now, verifiedAt: now },
       });
       if (!consumed.count) throw new BadRequestException(EXPIRED);
-      return { id: challenge.id, userId: challenge.userId, phoneE164: challenge.phoneE164 };
+      return { id: challenge.id, userId: challenge.userId!, phoneE164: challenge.phoneE164 };
     });
   }
 

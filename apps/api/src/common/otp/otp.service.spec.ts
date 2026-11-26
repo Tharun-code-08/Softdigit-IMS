@@ -117,6 +117,15 @@ describe('OtpService', () => {
       expect(JSON.stringify(data)).not.toContain(ticket);
     });
 
+    it('for a number no account uses: sends nothing, stores a placeholder, and keeps the daily cap free', async () => {
+      const { service, prisma } = setup({ OTP_PROVIDER: 'dummy', NODE_ENV: 'test', OTP_DAILY_SMS_CAP: 0 });
+      const send = jest.spyOn(DummyOtpProvider.prototype, 'send');
+      await expect(start(service, { userId: null })).resolves.toHaveProperty('ticket');
+      expect(send).not.toHaveBeenCalled();
+      expect(prisma.phoneVerification.create.mock.calls[0][0].data).toMatchObject({ userId: null, provider: 'none', codeHash: null });
+      send.mockRestore();
+    });
+
     it('never cancels another live sign-in code for the same number', async () => {
       const { service, prisma } = setup();
       await start(service);
@@ -162,7 +171,7 @@ describe('OtpService', () => {
     describe('verify', () => {
       const live = async (overrides = {}) => {
         const sent = await new DummyOtpProvider('test', '000000').send(PHONE, 'SIGN_IN');
-        return { id: 'pv2', userId: 'u1', phoneE164: PHONE, purpose: 'SIGN_IN', codeHash: sent.codeHash, providerRef: null, attempts: 0,
+        return { id: 'pv2', userId: 'u1' as string | null, phoneE164: PHONE, purpose: 'SIGN_IN', provider: 'dummy', codeHash: sent.codeHash as string | null, providerRef: null, attempts: 0,
           verifiedAt: null, consumedAt: null, expiresAt: new Date(Date.now() + 60_000), ...overrides };
       };
 
@@ -190,6 +199,12 @@ describe('OtpService', () => {
         await expect(service.verifyChallenge('ticket-1', 'SIGN_IN', '000000', 'someone-else')).rejects.toThrow('expired');
         expect(prisma.phoneVerification.updateMany).not.toHaveBeenCalled();
         await expect(service.verifyChallenge('ticket-1', 'SIGN_IN', '000000', 'u1')).resolves.toHaveProperty('userId', 'u1');
+      });
+
+      it('a placeholder never verifies, even with the test code, and answers like a wrong code', async () => {
+        const { service, prisma } = setup();
+        prisma.phoneVerification.findUnique.mockResolvedValue(await live({ userId: null, provider: 'none', codeHash: null }));
+        await expect(service.verifyChallenge('ticket-1', 'SIGN_IN', '000000')).rejects.toThrow('That code is not correct.');
       });
 
       it('refuses an unknown ticket and a wrong code', async () => {
