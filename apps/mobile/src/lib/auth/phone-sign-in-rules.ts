@@ -42,7 +42,7 @@ export function phoneErrorMessage(status: number | undefined, serverMessage: str
 }
 
 /** Help shown under the number box: codes only reach numbers already on an account. */
-export const NUMBER_HELP = 'Codes go only to numbers added to an account. New here, or no number yet? Sign in with your email, then add your number in Settings.';
+export const NUMBER_HELP = 'Codes go only to numbers added to an account. Have an account but no number yet? Sign in with your email, then add your number in Settings.';
 
 const body = (payload: unknown): Record<string, unknown> | null => {
   const envelope = payload as { data?: Record<string, unknown> } & Record<string, unknown>;

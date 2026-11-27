@@ -1,10 +1,12 @@
 /**
- * Where the app opens for a person (mobile roadmap P1). The server keeps each person at an
+ * Where the app opens for a person (mobile roadmap P1, P6). The server keeps each person at an
  * onboarding stage until sign-up is finished (PROFILE → PLAN → DONE, SECURITY for roles that
- * must set up two-step first) and refuses everything else until then. Until the phone has its
- * own set-up screens (P6, P12), an unfinished stage opens a "finish setting up" screen.
+ * must set up two-step first) and refuses everything else until then. "About you" and the plan
+ * (with the free trial) are in the app (P6); any other stage (two-step set-up until P12) opens
+ * a "finish setting up" screen.
  */
-export type StartRoute = '/(auth)/sign-in' | '/(app)/(tabs)' | '/finish-setup';
+export type SetupRoute = '/welcome/about' | '/welcome/plan' | '/finish-setup';
+export type StartRoute = '/(auth)/sign-in' | '/(app)/(tabs)' | SetupRoute;
 
 export type StartUser = { onboardingStage?: string | null } | null | undefined;
 
@@ -14,9 +16,16 @@ export function needsSetup(user: StartUser): boolean {
   return Boolean(stage) && stage !== 'DONE';
 }
 
+/** The screen for an unfinished stage. */
+export function setupRoute(stage: string | null | undefined): SetupRoute {
+  if (stage === 'PROFILE') return '/welcome/about';
+  if (stage === 'PLAN') return '/welcome/plan';
+  return '/finish-setup';
+}
+
 export function startRoute(accessToken: string | null | undefined, user: StartUser): StartRoute {
   if (!accessToken || !user) return '/(auth)/sign-in';
-  return needsSetup(user) ? '/finish-setup' : '/(app)/(tabs)';
+  return needsSetup(user) ? setupRoute(user.onboardingStage) : '/(app)/(tabs)';
 }
 
 export type SetupCopy = { title: string; message: string };
