@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { BillingCycle, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { PRICES_INCLUDE_TAX_KEY } from '../../src/common/gst/prices-include-tax';
 import { DOCUMENT_SERIES_MODULES } from '../../src/modules/document-series/document-series.constants';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../src/prisma/prisma.service';
@@ -28,7 +29,7 @@ export const WORKFLOW_OWNER_PASSWORD = 'E2eOwner@123';
  * are only created during sign-up, so POST /companies intentionally
  * rejects. Business master data is then created through the real API.
  */
-export async function seedWorkflowMasterData(app: INestApplication): Promise<WorkflowContext> {
+export async function seedWorkflowMasterData(app: INestApplication, options: { pricesIncludeTax?: boolean } = {}): Promise<WorkflowContext> {
   const prisma = app.get(PrismaService);
   const suffix = uniqueCode('E2E');
 
@@ -100,6 +101,12 @@ export async function seedWorkflowMasterData(app: INestApplication): Promise<Wor
         }),
       ),
     );
+    // The company is made directly, like one that existed before GST-inclusive (MRP) pricing:
+    // those keep prices before GST (migration 20270203000000), so the suites' tax maths holds.
+    // A suite about MRP pricing passes { pricesIncludeTax: true }.
+    await tx.companySetting.create({
+      data: { companyId: company.id, key: PRICES_INCLUDE_TAX_KEY, value: String(options.pricesIncludeTax ?? false) },
+    });
     return { company, shop };
   });
 

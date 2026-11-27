@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, UnprocessableEntity
 import { AuditAction, ImportStatus, OnboardingStatus, Prisma, TemplateInstallStatus } from '@prisma/client';
 import { BUSINESS_TEMPLATES } from '../../common/config/config-transfer';
 import { MODULE_REGISTRY, isModuleKey } from '../../common/config/module-registry';
+import { PRICES_INCLUDE_TAX_KEY } from '../../common/gst/prices-include-tax';
 import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -160,9 +161,16 @@ export class OnboardingService {
     // Apply to the records that already hold these facts.
     await this.prisma.company.update({ where: { id: companyId }, data: { companyName: profile.businessName, address: addressLine(profile), updatedById: user.id } });
     await this.regional.update(user, { locale: profile.locale, timeZone: profile.timeZone, accountingCurrency: profile.currency });
+    // "Do your prices include tax?" decides how new documents work out GST (MRP pricing, #643).
+    const pricesIncludeTax = String(profile.tax.pricesIncludeTax);
+    await this.prisma.companySetting.upsert({
+      where: { companyId_key: { companyId, key: PRICES_INCLUDE_TAX_KEY } },
+      create: { companyId, key: PRICES_INCLUDE_TAX_KEY, value: pricesIncludeTax },
+      update: { value: pricesIncludeTax },
+    });
     const costing = await this.applyCostingMethod(companyId, profile, user.id);
     await this.markTask(companyId, 'business_profile', user.id, { businessName: profile.businessName });
-    await this.audit.log({ companyId, userId: user.id, action: AuditAction.ONBOARDING_UPDATED, entityType: 'TenantOnboarding', entityId: companyId, newValues: { step: 'business', revision: body.revision + 1, industry: profile.industry, currency: profile.currency, taxRegime: profile.tax.regime, costing } });
+    await this.audit.log({ companyId, userId: user.id, action: AuditAction.ONBOARDING_UPDATED, entityType: 'TenantOnboarding', entityId: companyId, newValues: { step: 'business', revision: body.revision + 1, industry: profile.industry, currency: profile.currency, taxRegime: profile.tax.regime, pricesIncludeTax: profile.tax.pricesIncludeTax, costing } });
     return { ...(await this.status(user)), costingMethodApplied: costing };
   }
 

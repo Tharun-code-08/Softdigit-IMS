@@ -786,18 +786,8 @@ export class ProductsService {
       }
     }
 
-    // No explicit rate but a new category or name: re-suggest the rate from them.
-    const categoryOrNameChanged =
-      (dto.category !== undefined && dto.category !== existing.category) ||
-      (dto.description !== undefined && dto.description !== existing.description);
-    if (dto.gstRate === undefined && categoryOrNameChanged) {
-      const suggested = suggestGstRate({
-        category: dto.category ?? existing.category,
-        description: dto.description ?? existing.description,
-        hsnCode: dto.hsnCode ?? existing.hsnCode,
-      });
-      dto = { ...dto, gstRate: suggested.rate };
-    }
+    // A saved GST rate changes only when the edit sends one: renaming or recategorising a product
+    // keeps it (a rate set on purpose must not move with a typo fix). New products get a suggestion.
 
     return this.prisma.$transaction(async (tx) => {
       const changedFields: ProductChangedFields = {};

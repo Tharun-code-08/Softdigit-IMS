@@ -110,5 +110,6 @@ describe('Platform subscriptions across tenants (e2e)', () => {
       (await authed(app, token).post('/api/v1/platform/subscriptions/backfill-invoices').expect(201)).body,
     );
     expect(result.companies).toBe(paidCompanies);
-  });
+    // One pass over every paid tenant in the database: a long-used local e2e database holds thousands.
+  }, 600_000);
 });

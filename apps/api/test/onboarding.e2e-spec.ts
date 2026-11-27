@@ -99,11 +99,19 @@ describeDb('Tenant onboarding (e2e)', () => {
     const company = await asTenant(() => prisma.company.findUniqueOrThrow({ where: { id: companyId } }));
     expect(company.companyName).toBe('Fresh Basket Grocers');
     expect(await asTenant(() => prisma.shop.findUniqueOrThrow({ where: { id: shopId } }))).toMatchObject({ costingMethod: 'FIFO' });
+    // "Do your prices include tax?" becomes the setting new documents price by (MRP pricing).
+    const pricing = () => asTenant(() => prisma.companySetting.findUnique({ where: { companyId_key: { companyId, key: 'tax.pricesIncludeTax' } } }));
+    expect((await pricing())?.value).toBe('true');
 
     // A second user editing from a stale copy gets a conflict, not a silent overwrite.
     const stale = await api.put('/api/v1/onboarding/profile').send({ profile: { ...PROFILE, businessName: 'Other' }, revision: 0 });
     expect(stale.status).toBe(409);
     expect(stale.body.error.code).toBe('ONBOARDING_REVISION_CONFLICT');
+
+    // Answering "No" later switches it off.
+    const exclusive = await api.put('/api/v1/onboarding/profile').send({ profile: { ...PROFILE, tax: { ...PROFILE.tax, pricesIncludeTax: false } }, revision: s.revision });
+    expect(exclusive.status).toBe(200);
+    expect((await pricing())?.value).toBe('false');
   });
 
   it('cannot complete onboarding while requirements are unmet', async () => {

@@ -182,21 +182,28 @@ describe('tenant usage PostgreSQL concurrency', () => {
     expect(total._sum).toEqual({ quantity: 80n, events: 40 });
     expect(await db.tenantUsageEvent.count({ where: { companyId: a.companyId, processedAt: null } })).toBe(0);
   });
+  // evaluateAlerts checks 100 budgets per call and carries on from there the next time, so with
+  // other tenants' budgets in the database one call may miss this test's. Finish the pass it is
+  // in, then make one whole pass.
+  const sweepAlerts = async () => {
+    while ((await usage.evaluateAlerts()) === 100);
+    while ((await usage.evaluateAlerts()) === 100);
+  };
   it('persists threshold alerts once, authorizes acknowledgement, and resolves after an upgrade', async () => {
     const a = await fixture(); const b = await fixture();
     const periodStart = new Date(); periodStart.setUTCDate(1); periodStart.setUTCHours(0, 0, 0, 0);
     await db.companySetting.create({ data: { companyId: a.companyId, key: 'tenant-quota-overrides-v1', value: JSON.stringify({ api_requests: { limit: 10, period: 'month', mode: 'hard' } }) } });
     await db.tenantQuotaBudget.create({ data: { companyId: a.companyId, resource: 'api_requests', periodStart, committed: 8 } });
-    await usage.evaluateAlerts(); await usage.evaluateAlerts();
+    await sweepAlerts(); await sweepAlerts();
     const alerts = await usage.alerts(a.user);
     expect(alerts.items).toHaveLength(2);
     expect(alerts.items.map((row) => row.threshold).sort()).toEqual([70, 80]);
     await expect(usage.acknowledgeAlert(b.user, alerts.items[0].id)).rejects.toThrow('outside your organisation');
     await usage.acknowledgeAlert(a.user, alerts.items[0].id);
-    await usage.evaluateAlerts();
+    await sweepAlerts();
     expect((await db.tenantUsageAlert.findUniqueOrThrow({ where: { id: alerts.items[0].id } })).status).toBe('ACKNOWLEDGED');
     await db.companySetting.update({ where: { companyId_key: { companyId: a.companyId, key: 'tenant-quota-overrides-v1' } }, data: { value: JSON.stringify({ api_requests: { limit: 20, period: 'month', mode: 'hard' } }) } });
-    await usage.evaluateAlerts();
+    await sweepAlerts();
     expect((await usage.alerts(a.user)).items.every((row) => row.status === 'RESOLVED')).toBe(true);
   });
   it('calculates response performance and correlation from tenant-only real aggregates', async () => {
