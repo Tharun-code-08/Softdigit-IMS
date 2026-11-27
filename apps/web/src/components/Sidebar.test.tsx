@@ -90,8 +90,8 @@ describe('simple sidebar', () => {
     ['/stock-transfers', 'Stock'],
     ['/storage-locations', 'Stock'],
     ['/barcode-print', 'Stock'],
-    ['/goods-receipts', 'Buying'],
-    ['/goods-receipts/new', 'Buying'],
+    ['/goods-receipts', 'Stock'],
+    ['/goods-receipts/new', 'Stock'],
     ['/purchase-orders', 'Buying'],
     ['/supplier-bills', 'Buying'],
     ['/pos', 'Selling'],
@@ -165,17 +165,17 @@ describe('section tabs', () => {
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
   });
 
-  it('shows the Stock pages on stock pages, without Products or Receive stock', () => {
+  it('shows the Stock pages on stock pages, Receive stock included, without Products', () => {
     renderAt('/goods-issues', <ModuleNavigation />);
     const tabs = tabLinks('Stock navigation');
-    expect(tabs).toEqual(['Stock overview', 'Send stock', 'Move stock', 'Storage areas', 'Print labels', 'Stock counts']);
+    expect(tabs).toEqual(['Stock overview', 'Receive stock', 'Send stock', 'Move stock', 'Storage areas', 'Print labels', 'Stock counts']);
     expect(within(screen.getByRole('navigation', { name: 'Stock navigation' })).getByRole('link', { name: 'Send stock' })).toHaveClass('module-active');
   });
 
-  it('shows the Buying pages on Receive stock, with the group landing first', () => {
+  it('shows the Stock pages on Receive stock, and Buying no longer lists it', () => {
     renderAt('/goods-receipts/new', <ModuleNavigation />);
-    expect(tabLinks('Buying navigation')).toEqual(['Buying', 'Purchase orders', 'Receive stock', 'Return items', 'Ask for prices', 'Supplier agreements', 'Supplier bills', 'Pay suppliers', 'Supplier portal']);
-    const nav = within(screen.getByRole('navigation', { name: 'Buying navigation' }));
+    expect(tabLinks('Stock navigation')).toEqual(['Stock overview', 'Receive stock', 'Send stock', 'Move stock', 'Storage areas', 'Print labels', 'Stock counts']);
+    const nav = within(screen.getByRole('navigation', { name: 'Stock navigation' }));
     expect(nav.getByRole('link', { name: 'Receive stock' })).toHaveClass('module-active');
     expect(nav.getByRole('link', { name: 'Receive stock' })).toHaveAttribute('href', '/goods-receipts');
   });
@@ -208,7 +208,7 @@ describe('group landing pages', () => {
     renderAt('/tools?section=buying', <ToolsPage />);
     expect(screen.getByRole('heading', { name: 'Buying' })).toBeInTheDocument();
     const link = (name: string) => screen.getByRole('link', { name: new RegExp(`^${name}`) });
-    expect(link('Receive stock')).toHaveAttribute('href', '/goods-receipts');
+    expect(screen.queryByRole('link', { name: /^Receive stock/ })).not.toBeInTheDocument();
     expect(link('Purchase orders')).toHaveAttribute('href', '/purchase-orders');
     expect(link('Pay suppliers')).toHaveAttribute('href', '/supplier-payments');
     expect(screen.getByRole('link', { name: 'See all tools' })).toHaveAttribute('href', '/tools');

@@ -15,8 +15,8 @@ import type { AuthUser } from '@/store/authStore';
  *
  * Every page here is a link of the apps manifest, so a page shows only when the
  * user's plan, modules and permissions allow it (the same rules as search and
- * More tools). Each page appears in exactly one group: stock operations live under
- * Stock (Receive stock under Buying), never under Products.
+ * More tools). Each page appears in exactly one group: stock operations (receiving,
+ * sending, moving, counting) live under Stock, never under Products or Buying.
  */
 
 export type NavGroupId = 'stock' | 'buying' | 'selling' | 'people';
@@ -74,9 +74,10 @@ export const NAV_GROUPS: NavGroupDef[] = [
   {
     id: 'stock',
     title: 'Stock',
-    description: 'See what you have, send it out, move it between places and print labels.',
+    description: 'See what you have, receive and send it, move it between places and print labels.',
     entries: [
       { id: 'warehouse', linkId: 'warehouse', label: 'Stock overview', icon: menuIcons.warehouseOps },
+      { id: 'goods-receipts', linkId: 'goods-receipts', label: 'Receive stock', icon: menuIcons.goodsReceipt },
       { id: 'goods-issues', linkId: 'goods-issues', label: 'Send stock', icon: menuIcons.goodsIssue },
       { id: 'stock-transfers', linkId: 'stock-transfers', label: 'Move stock', icon: menuIcons.stockTransfers },
       { id: 'storage-locations', linkId: 'storage-locations', label: 'Storage areas', icon: menuIcons.storageLocations },
@@ -87,10 +88,9 @@ export const NAV_GROUPS: NavGroupDef[] = [
   {
     id: 'buying',
     title: 'Buying',
-    description: 'Order items, receive deliveries and pay suppliers.',
+    description: 'Order items, return them and pay suppliers.',
     entries: [
       { id: 'purchase-orders', linkId: 'purchase-orders', label: 'Purchase orders', icon: menuIcons.purchaseOrders },
-      { id: 'goods-receipts', linkId: 'goods-receipts', label: 'Receive stock', icon: menuIcons.goodsReceipt },
       { id: 'returns', linkId: 'returns', label: 'Return items', icon: menuIcons.goodsReturns },
       { id: 'rfqs', linkId: 'rfqs', label: 'Ask for prices', icon: menuIcons.rfqs },
       { id: 'contracts', linkId: 'contracts', label: 'Supplier agreements', icon: menuIcons.contracts },
