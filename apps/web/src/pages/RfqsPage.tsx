@@ -614,7 +614,7 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
                 value={item.productId}
                 onValueChange={(v) => updateItemRow(index, 'productId', v)}
               >
-                <SelectTrigger className="h-8 text-xs" aria-label={`Product, line ${index + 1}`}>
+                <SelectTrigger className="h-9" aria-label={`Product, line ${index + 1}`}>
                   <SelectValue placeholder="Product" />
                 </SelectTrigger>
                 <SelectContent className="max-w-[min(24rem,90vw)]">
@@ -636,7 +636,7 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
               <Input
                 type="number"
                 min="1"
-                className="h-8 text-xs"
+                className="h-9"
                 aria-label={`Quantity, line ${index + 1}`}
                 placeholder="Qty"
                 value={item.quantity}
@@ -644,11 +644,11 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
               />
             </div>
             <div className="col-span-3 sm:col-span-2">
-              <Input className="h-8 text-xs" aria-label={`Unit, line ${index + 1}`} placeholder="Unit" value={item.uom === 'UNIT' ? 'Unit' : item.uom} readOnly />
+              <Input className="h-9" aria-label={`Unit, line ${index + 1}`} placeholder="Unit" value={item.uom === 'UNIT' ? 'Unit' : item.uom} readOnly />
             </div>
             <div className="col-span-5 sm:col-span-2">
               <Input
-                className="h-8 text-xs"
+                className="h-9"
                 aria-label={`Specifications, line ${index + 1}`}
                 placeholder="Specifications"
                 value={item.specifications}

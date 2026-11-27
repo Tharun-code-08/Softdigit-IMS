@@ -741,7 +741,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                   else updateItemRow(index, 'productId', v);
                 }}
               >
-                <SelectTrigger id={`quote-line-${index}-product`} className="h-8 text-xs">
+                <SelectTrigger id={`quote-line-${index}-product`} className="h-9">
                   <SelectValue placeholder="Product" />
                 </SelectTrigger>
                 <SelectContent className="max-w-[min(24rem,90vw)]">
@@ -767,7 +767,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                 inputMode="decimal"
                 min="0.001"
                 step="any"
-                className="h-8 text-xs"
+                className="h-9"
                 value={item.quantity}
                 onChange={(e) => updateItemRow(index, 'quantity', e.target.value)}
               />
@@ -798,7 +798,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                     inputMode="decimal"
                     min="0"
                     step="any"
-                    className="h-8 text-xs"
+                    className="h-9"
                     value={item.unitPrice}
                     readOnly={pricing.active && Boolean(pricing.suggestions.get(String(index))) && !pricing.canOverride}
                     onChange={(e) => updateItemRow(index, 'unitPrice', e.target.value)}

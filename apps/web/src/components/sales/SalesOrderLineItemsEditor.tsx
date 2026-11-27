@@ -104,7 +104,7 @@ function GstPercentSelect({
 }) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger aria-label={label} className={compact ? 'h-8 w-18 text-xs' : 'h-8 w-20 text-xs'}>
+      <SelectTrigger aria-label={label} className={compact ? 'h-9 w-18' : 'h-9 w-20'}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -392,7 +392,7 @@ export function SalesOrderLineItemsEditor({
                         );
                       }}
                     >
-                      <SelectTrigger aria-label={`Line ${index + 1} product`} className="h-8 text-xs">
+                      <SelectTrigger aria-label={`Line ${index + 1} product`} className="h-9">
                         <SelectValue placeholder="Product" />
                       </SelectTrigger>
                       <SelectContent className={selectContentClass}>
@@ -416,7 +416,7 @@ export function SalesOrderLineItemsEditor({
                       type="number"
                       inputMode="decimal"
                       min="0.0001"
-                      className="h-8 w-20 text-xs"
+                      className="h-9 w-20"
                       value={line.quantity}
                       onChange={(e) =>
                         onChange(updateLine(items, index, { quantity: e.target.value }))
@@ -444,7 +444,7 @@ export function SalesOrderLineItemsEditor({
                           type="number"
                           inputMode="decimal"
                           min="0"
-                          className="h-8 w-24 text-xs"
+                          className="h-9 w-24"
                           value={line.unitPrice}
                           readOnly={active && Boolean(suggestions.get(String(index))) && !canOverride}
                           title={active && !canOverride ? 'Your role uses the suggested price' : undefined}

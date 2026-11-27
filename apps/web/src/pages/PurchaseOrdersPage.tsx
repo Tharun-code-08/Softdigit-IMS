@@ -208,7 +208,9 @@ type POFormValues = z.infer<typeof poFormSchema>;
 const PAGE_SIZE = 10;
 const CREATE_SUPPLIER_OPTION = '__create_supplier__';
 /** Compact listboxes in the PO create sheet */
-const PO_SELECT_TRIGGER = 'h-8 min-h-8 py-1 px-2 text-xs';
+/** Header dropdowns use the shared field size; line-item cells are a little shorter. */
+const PO_SELECT_TRIGGER = '';
+const PO_CELL_FIELD = 'h-9';
 const PO_SELECT_CONTENT = 'max-h-52 text-xs';
 
 function todayDateString() {
@@ -1384,7 +1386,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       {!editingPO && (
         <>
             <div className="space-y-1">
-              <Label htmlFor="po-type" className="text-xs">PO Type</Label>
+              <Label htmlFor="po-type">PO Type</Label>
               <Select value={sourceType} onValueChange={(v: 'DIRECT' | 'RFQ' | 'CONTRACT') => setSourceType(v)}>
                 <SelectTrigger id="po-type" className={PO_SELECT_TRIGGER}><SelectValue /></SelectTrigger>
                 <SelectContent className={PO_SELECT_CONTENT}>
@@ -1396,7 +1398,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             </div>
             {sourceType === 'RFQ' && (
               <div className="space-y-1 sm:col-span-2">
-                <Label htmlFor="po-source-rfq" className="text-xs">RFQ</Label>
+                <Label htmlFor="po-source-rfq">RFQ</Label>
                 <Select
                   value={sourceRfqId || undefined}
                   onValueChange={(id) => {
@@ -1458,7 +1460,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             )}
             {sourceType === 'CONTRACT' && (
               <div className="space-y-1 sm:col-span-2">
-                <Label htmlFor="po-source-contract" className="text-xs">Contract</Label>
+                <Label htmlFor="po-source-contract">Contract</Label>
                 <Select
                   value={sourceContractId}
                   onValueChange={(id) => {
@@ -1496,7 +1498,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         </>
       )}
           <div className="space-y-1">
-            <Label htmlFor="po-delivery-plant" className="text-xs">Delivery Plant *</Label>
+            <Label htmlFor="po-delivery-plant">Delivery Plant *</Label>
             <Controller
               control={form.control}
               name="deliveryPlantId"
@@ -1546,7 +1548,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
           {/* Storage location is chosen on the goods receipt: a PO has no
               storage-location field, so selecting one here was discarded. */}
           <div className="space-y-1">
-            <Label htmlFor="supplier" className="text-xs">Supplier *</Label>
+            <Label htmlFor="supplier">Supplier *</Label>
             <Controller
               control={form.control}
               name="supplier"
@@ -1588,13 +1590,12 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             )}
           </div>
           <div className="space-y-1">
-            <Label htmlFor="poDate" className="text-xs">PO Date</Label>
+            <Label htmlFor="poDate">PO Date</Label>
             <Input
               id="poDate"
               type="date"
               max={todayDateString()}
               title="Date the order is issued (today or earlier)"
-              className="h-8 text-xs"
               {...form.register('poDate')}
             />
             {form.formState.errors.poDate && (
@@ -1602,7 +1603,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             )}
           </div>
           <div className="space-y-1">
-            <Label htmlFor="po-payment-terms" className="text-xs">Payment Terms</Label>
+            <Label htmlFor="po-payment-terms">Payment Terms</Label>
             <Controller
               control={form.control}
               name="paymentTerms"
@@ -1623,16 +1624,15 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="po-requisitioner" className="text-xs">Requested By</Label>
+            <Label htmlFor="po-requisitioner">Requested By</Label>
             <Input
               id="po-requisitioner"
-              className="h-8 text-xs"
               placeholder="Name"
               {...form.register('requisitioner')}
             />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="po-department" className="text-xs">Department</Label>
+            <Label htmlFor="po-department">Department</Label>
             <Controller
               control={form.control}
               name="department"
@@ -1653,7 +1653,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="po-priority" className="text-xs">Priority</Label>
+            <Label htmlFor="po-priority">Priority</Label>
             <Controller
               control={form.control}
               name="priority"
@@ -1674,7 +1674,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
           <div className="space-y-1 sm:col-span-2 lg:col-span-2">
             <p className="text-xs font-medium leading-none">PO numbering</p>
             <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex min-h-8 cursor-pointer items-center gap-2 text-xs">
+              <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm">
                 <input
                   type="checkbox"
                   className="h-4 w-4 accent-primary"
@@ -1687,7 +1687,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               </label>
               <Input
                 aria-label="PO number"
-                className="h-8 text-xs sm:w-64"
+                className="sm:w-64"
                 placeholder="PO-0001"
                 disabled={!manualNumberEnabled}
                 {...form.register('poNumberManual')}
@@ -1696,7 +1696,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             <p className="text-xs text-muted-foreground">Leave unchecked to auto-generate.</p>
           </div>
           <div className="space-y-1 sm:col-span-2 lg:col-span-2">
-            <Label htmlFor="po-delivery-address" className="text-xs">Delivery address</Label>
+            <Label htmlFor="po-delivery-address">Delivery address</Label>
             <p id="po-delivery-address-hint" className="text-xs text-muted-foreground">
               From selected plant
               {(() => { const n = shops.find((s) => s.id === resolvedDeliveryPlantId)?.shopName; return n ? `: ${n}` : ''; })()}
@@ -1705,7 +1705,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               id="po-delivery-address"
               aria-describedby="po-delivery-address-hint"
               readOnly
-              className="h-8 cursor-default bg-muted/80 text-xs"
+              className="cursor-default bg-muted/80"
               {...form.register('deliveryAddress')}
             />
           </div>
@@ -1720,11 +1720,11 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
           </DialogHeader>
           <div className="grid gap-3 py-2">
             <div className="space-y-1">
-              <Label htmlFor="po-quick-supplier-name" className="text-xs">Supplier Name *</Label>
+              <Label htmlFor="po-quick-supplier-name">Supplier Name *</Label>
               <Input
                 id="po-quick-supplier-name"
                 required
-                className="h-8 text-sm"
+                className="text-sm"
                 value={quickSupplier.supplierName}
                 onChange={(e) =>
                   setQuickSupplier((p) => ({ ...p, supplierName: e.target.value }))
@@ -1732,10 +1732,10 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="po-quick-supplier-contact" className="text-xs">Contact Person</Label>
+              <Label htmlFor="po-quick-supplier-contact">Contact Person</Label>
               <Input
                 id="po-quick-supplier-contact"
-                className="h-8 text-sm"
+                className="text-sm"
                 value={quickSupplier.contactPerson}
                 onChange={(e) =>
                   setQuickSupplier((p) => ({ ...p, contactPerson: e.target.value }))
@@ -1744,21 +1744,21 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
               <div className="space-y-1">
-                <Label htmlFor="po-quick-supplier-email" className="text-xs">Email</Label>
+                <Label htmlFor="po-quick-supplier-email">Email</Label>
                 <Input
                   id="po-quick-supplier-email"
-                  className="h-8 text-sm"
+                  className="text-sm"
                   type="email"
                   value={quickSupplier.email}
                   onChange={(e) => setQuickSupplier((p) => ({ ...p, email: e.target.value }))}
                 />
               </div>
               <div className="space-y-1">
-                <Label htmlFor="po-quick-supplier-phone" className="text-xs">Phone</Label>
+                <Label htmlFor="po-quick-supplier-phone">Phone</Label>
                 <Input
                   id="po-quick-supplier-phone"
                   type="tel"
-                  className="h-8 text-sm"
+                  className="text-sm"
                   value={quickSupplier.phone}
                   onChange={(e) => setQuickSupplier((p) => ({ ...p, phone: e.target.value }))}
                 />
@@ -1891,7 +1891,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                               handleProductChange(idx, v);
                             }}
                           >
-                            <SelectTrigger className={cn('h-8 w-full max-w-full text-xs', PO_SELECT_TRIGGER)} aria-label={`Product, line ${idx + 1}`}>
+                            <SelectTrigger className={cn('w-full max-w-full', PO_CELL_FIELD)} aria-label={`Product, line ${idx + 1}`}>
                               <SelectValue placeholder="Product (optional)…" className="truncate" />
                             </SelectTrigger>
                             <SelectContent className={PO_SELECT_CONTENT}>
@@ -1941,7 +1941,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                           <p className="text-xs">{product?.description ?? '—'}</p>
                         ) : (
                           <Input
-                            className="h-8 w-full text-xs"
+                            className="h-9 w-full"
                             aria-label={`Description, line ${idx + 1}`}
                             placeholder={product?.description ?? 'Description'}
                             {...form.register(`items.${idx}.lineDescription`)}
@@ -1982,7 +1982,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                         min={1}
                         step={1}
                         aria-label={`Order quantity, line ${idx + 1}`}
-                        className="h-8 w-full text-right text-xs"
+                        className="h-9 w-full text-right"
                         {...form.register(`items.${idx}.orderQty`, {
                           onChange: () => form.trigger(`items.${idx}.orderQty`),
                         })}
@@ -2016,7 +2016,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                         min={0}
                         step={0.01}
                         aria-label={`Rate, line ${idx + 1}`}
-                        className="h-8 w-full text-right text-xs"
+                        className="h-9 w-full text-right"
                         {...form.register(`items.${idx}.rate`, {
                           onChange: () => form.trigger(`items.${idx}.rate`),
                         })}
@@ -2031,7 +2031,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                         max={100}
                         step={0.01}
                         aria-label={`Tax percent, line ${idx + 1}`}
-                        className="h-8 w-full text-right text-xs"
+                        className="h-9 w-full text-right"
                         placeholder={isNonTaxable ? 'Fixed at 0' : '0'}
                         value={
                           isNonTaxable
