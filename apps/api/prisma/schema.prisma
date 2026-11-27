@@ -1651,6 +1651,10 @@ model Product {
   /// B3.7a: the warranty a sold unit carries, in months; its serial's warranty end is set from it.
   warrantyMonths   Int?           @map("warranty_months")
   isActive         Boolean        @default(true) @map("is_active")
+  /// Set when a product that has stock or history is deleted: it leaves product lists and new
+  /// documents, while its receipts, sales and stock history stay. Unused products are deleted outright.
+  archivedAt       DateTime?      @map("archived_at") @db.Timestamptz(6)
+  archivedById     String?        @map("archived_by") @db.Uuid
   createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById      String?        @map("created_by") @db.Uuid
