@@ -6,6 +6,7 @@ import {
   IsArray,
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -22,6 +23,7 @@ import { ProductPlantDto } from './product-plant.dto';
 import { ProductSpecificationDto } from './product-specification.dto';
 import { normalizeUom } from '../product-normalize';
 import { CustomFieldsProperty } from '../../../common/config/custom-field-values';
+import { ALLOWED_GST_RATES } from '../../../common/utils/gst-engine';
 
 /**
  * Create-product payload. The product master is plant-agnostic; the per-plant
@@ -99,12 +101,14 @@ export class CreateProductDto {
   taxPreference?: TaxPreference;
 
   @ApiPropertyOptional({
-    description: 'Default combined GST rate as percent (e.g. 18 for 18%)',
+    description:
+      'Default combined GST rate as percent (e.g. 18 for 18%). Left out, it is suggested from the category and item name (GST 2.0 slabs).',
     example: 18,
   })
   @IsOptional()
   @Type(() => Number)
   @Min(0)
+  @IsIn([...ALLOWED_GST_RATES], { message: `gstRate must be one of ${ALLOWED_GST_RATES.join(', ')}` })
   gstRate?: number;
 
   @ApiProperty()

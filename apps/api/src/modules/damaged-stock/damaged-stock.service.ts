@@ -295,7 +295,7 @@ export class DamagedStockService {
     const tpl = Handlebars.compile(`<!doctype html><html><head><meta charset="utf-8"><title>{{no}}</title>
       <style>body{font-family:Arial;padding:24px}</style></head><body>
       <h2>Damaged Stock {{no}}</h2>
-      <p>Date: {{d}} | Shop: {{shop}} | Product: {{code}} | Qty: {{qty}}</p>
+      <p>Date: {{d}} | Shop: {{shop}} | Product: {{code}} | Qty: {{this.qty}}</p>
       <p>Reason: {{reason}}</p>
       </body></html>`);
     return tpl({

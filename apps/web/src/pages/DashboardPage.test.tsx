@@ -98,12 +98,13 @@ describe('DashboardPage KPIs', () => {
   it('renders every KPI from the dashboard API response for today', async () => {
     renderDashboard();
 
-    expect(await screen.findByRole('button', { name: /^Total Products: 42\./ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Inventory Value: ₹2,500\.50\./ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Low Stock Alerts: 3 items/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Out of Stock: 2 items/ })).toBeInTheDocument();
-    const activity = screen.getByLabelText('Activity · Today');
-    expect(within(activity).getByRole('button', { name: /^Today's sales: ₹1,180\.00 from 1 invoices/ })).toBeInTheDocument();
+    const activity = await screen.findByLabelText('Activity · Today');
+    // The stock-position row (products, inventory value, low stock, out of stock) is not on the dashboard.
+    expect(screen.queryByLabelText('Stock position')).not.toBeInTheDocument();
+    for (const name of [/^Total Products/, /^Inventory Value/, /^Low Stock Alerts/, /^Out of Stock/]) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+    expect(await within(activity).findByRole('button', { name: /^Today's sales: ₹1,180\.00 from 1 invoices/ })).toBeInTheDocument();
     expect(within(activity).getByRole('button', { name: /^Today's purchases: ₹5,000\.00 from 2 purchase orders/ })).toBeInTheDocument();
     expect(within(activity).getByRole('button', { name: /^Pending Purchase Orders: 4\./ })).toBeInTheDocument();
     expect(screen.getByText(/1 invoice · ₹118\.00 returned/)).toBeInTheDocument();
@@ -138,7 +139,7 @@ describe('DashboardPage KPIs', () => {
   it('hides KPI tiles for modules the user cannot open', async () => {
     usableModules = (path) => !path.startsWith('/invoices') && !path.startsWith('/purchase-orders');
     renderDashboard();
-    expect(await screen.findByRole('button', { name: /^Total Products: 42\./ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^Recent Transactions: / })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Today's sales/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Pending Purchase Orders/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('table', { name: 'Recent sales' })).not.toBeInTheDocument();
@@ -156,11 +157,11 @@ describe('DashboardPage error state', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Could not load dashboard data. Network down');
-    expect(screen.queryByRole('button', { name: /^Total Products/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Pending Purchase Orders/ })).not.toBeInTheDocument();
 
     fail = false;
     fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('button', { name: /^Total Products: 42\./ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^Pending Purchase Orders: 4\./ })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(summaryCalls().length).toBe(2);
   });
@@ -171,7 +172,7 @@ describe('DashboardPage error state', () => {
     );
     renderDashboard();
     expect(await screen.findByRole('alert')).toHaveTextContent('The dashboard response was not recognised.');
-    expect(screen.queryByRole('button', { name: /^Total Products: 0/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Pending Purchase Orders: 0/ })).not.toBeInTheDocument();
   });
 });
 
@@ -234,7 +235,7 @@ describe('dashboard period', () => {
       scrollIntoView: () => undefined,
     });
     renderDashboard();
-    await screen.findByRole('button', { name: /^Total Products: 42\./ });
+    await screen.findByRole('button', { name: /^Pending Purchase Orders: 4\./ });
 
     fireEvent.pointerDown(screen.getByRole('combobox', { name: 'Sales and purchases period' }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
     fireEvent.click(await screen.findByRole('option', { name: 'Last 7 days' }));

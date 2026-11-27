@@ -22,6 +22,7 @@ import {
   ShoppingCart,
   ChevronUp,
   ChevronDown,
+  Tags,
 } from '@/components/ui/icons';
 
 import { cn } from '@/lib/cn';
@@ -41,6 +42,9 @@ import {
   useProductCategories,
 } from '@/hooks/use-product-categories';
 import { useGstHsnSearch } from '@/hooks/use-gst-hsn-search';
+import { useGstCategoryRules } from '@/hooks/use-gst-category-rules';
+import { gstSuggestionHint, suggestGstRate } from '@/lib/gst-category';
+import { GstCategoryDialog } from '@/components/products/GstCategoryDialog';
 import { resolveHsnSuggestion, type HsnSuggestion } from '@/lib/hsn-suggest';
 import { useAuthStore } from '@/store/authStore';
 import { ProductUnitsPanel } from '@/components/products/ProductUnitsPanel';
@@ -726,6 +730,10 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
   };
 
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [gstDialogOpen, setGstDialogOpen] = useState(false);
+  // Set once the user types a GST % themselves; until then it follows the category suggestion.
+  const [gstManual, setGstManual] = useState(false);
+  const canEditProducts = hasPermission(user, 'product:write');
   const [viewingProduct, setViewingProduct] = useState<Product | null>(null);
   const linkedProduct = useProduct(createOnly ? '' : searchParams.get('record') ?? '');
   useEffect(() => { if (linkedProduct.data) setViewingProduct(linkedProduct.data); }, [linkedProduct.data]);
@@ -984,6 +992,36 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
 
   const gstHsnQuery = useGstHsnSearch(hsnLookupDebounced, sheetOpen || createOnly);
 
+  // GST % suggested from the category and item name (GST 2.0 slabs).
+  const gstRules = useGstCategoryRules(sheetOpen || createOnly);
+  const watchedGstRate = form.watch('gstRate');
+  const gstSuggestion = useMemo(
+    () =>
+      gstRules.data && (selectedCategory || watchedDescription?.trim())
+        ? suggestGstRate(gstRules.data, { category: selectedCategory, description: watchedDescription })
+        : null,
+    [gstRules.data, selectedCategory, watchedDescription],
+  );
+  useEffect(() => {
+    if (!gstSuggestion || gstManual) return;
+    // Editing: keep the saved rate until the category or name is changed.
+    if (
+      editingProduct &&
+      selectedCategory === editingProduct.category &&
+      watchedDescription === editingProduct.description
+    ) {
+      return;
+    }
+    if (Number(form.getValues('gstRate')) !== gstSuggestion.rate) {
+      form.setValue('gstRate', gstSuggestion.rate, { shouldValidate: true, shouldDirty: true });
+    }
+  }, [gstSuggestion, gstManual, editingProduct, selectedCategory, watchedDescription, form]);
+  const applyGstSuggestion = () => {
+    if (!gstSuggestion) return;
+    setGstManual(false);
+    form.setValue('gstRate', gstSuggestion.rate, { shouldValidate: true, shouldDirty: true });
+  };
+
   const refreshHsnSuggestion = useCallback(() => {
     const gstTop = gstHsnQuery.data?.[0];
     if (gstTop) {
@@ -1070,6 +1108,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
 
   const resetCreateForm = () => {
     setEditingProduct(null);
+    setGstManual(false);
     // Admins must explicitly pick a plant; auto-selecting the first shop often
     // assigns the wrong plant so the product never appears under the intended filter.
     const defaultPlantShopId = isShopOnlyUser(user) ? user!.shopId! : '';
@@ -1103,6 +1142,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
 
   const openEdit = (product: Product) => {
     setEditingProduct(product);
+    setGstManual(false);
     customFieldForm.reset(product);
     form.reset(productToFormValues(product));
     const matchedPrefix = categoryConfig.find((c) => product.productCode.startsWith(c.skuPrefix))?.skuPrefix ?? '';
@@ -1848,10 +1888,30 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           id="gstRate"
           type="number"
           min={0}
-          max={28}
-          step={0.5}
-          {...form.register('gstRate')}
+          max={40}
+          step="any"
+          {...form.register('gstRate', { onChange: () => setGstManual(true) })}
         />
+        {form.formState.errors.gstRate && (
+          <p className="text-xs text-destructive">{form.formState.errors.gstRate.message}</p>
+        )}
+        {gstSuggestion ? (
+          <p className="text-xs text-muted-foreground" data-testid="gst-suggestion-hint">
+            {gstSuggestionHint(gstSuggestion)}
+            {Number(watchedGstRate) !== gstSuggestion.rate ? (
+              <>
+                {' · '}
+                <button
+                  type="button"
+                  className="font-medium text-primary underline-offset-2 hover:underline"
+                  onClick={applyGstSuggestion}
+                >
+                  Use {gstSuggestion.rate}%
+                </button>
+              </>
+            ) : null}
+          </p>
+        ) : null}
         <p className="text-xs text-muted-foreground">
           Combined rate (e.g. 18 for 18%). Auto-fills sales order line tax when this product is selected.
         </p>
@@ -2297,11 +2357,18 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
             <Upload className="mr-2 h-4 w-4" />
             {isImporting && !importDryRun ? 'Uploading…' : 'Upload'}
           </Button>
+          {canEditProducts ? (
+            <Button type="button" variant="outline" onClick={() => setGstDialogOpen(true)}>
+              <Tags className="mr-2 h-4 w-4" />
+              GST by category
+            </Button>
+          ) : null}
           <Button onClick={openCreate}>
             <Plus className="mr-2 h-4 w-4" />
             Add Product
           </Button>
         </PageHeader>
+        {canEditProducts ? <GstCategoryDialog open={gstDialogOpen} onOpenChange={setGstDialogOpen} /> : null}
 
         {lowStockFilter ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-300">

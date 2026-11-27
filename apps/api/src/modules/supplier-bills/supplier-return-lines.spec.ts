@@ -59,6 +59,19 @@ describe('supplier return amounts', () => {
     expect(totals).toMatchObject({ taxableValue: D(60), totalIgst: D(10.8), totalValue: D(60), reverseCharge: true });
   });
 
+  it('takes the GST back out of a bill entered at MRP instead of charging it again', async () => {
+    // Bought at ₹105 a bag including 5% GST: the return is worth ₹100 + ₹5 GST a bag, ₹420 for four.
+    const bill: ReturnBill = { reverseCharge: false, pricesIncludeTax: true, totalIgst: D(0), items: [billLine({ unitCost: D(105) })] };
+    const { rows, totals } = await supplierReturnAmounts(db, {
+      companyId: 'co', shop, supplier: registered, bill,
+      items: [{ goodsReceiptItemId: 'gi-1', productId: 'rice', quantity: D(4), unitCost: D(100) }],
+    });
+    expect(rows[0].unitCost.toFixed(2)).toBe('100.00');
+    expect(totals.taxableValue.toFixed(2)).toBe('400.00');
+    expect(totals.totalCgst.add(totals.totalSgst).toFixed(2)).toBe('20.00');
+    expect(totals.totalValue.toFixed(2)).toBe('420.00');
+  });
+
   it("without a bill, takes the receipt's price and the item's rate from a registered supplier, none from an unregistered one", async () => {
     const items = [{ goodsReceiptItemId: 'gi-1', productId: 'rice', quantity: D(10), unitCost: D(30), product: { hsnCode: null, gstRate: D(5) } }];
     const fromRegistered = await supplierReturnAmounts(db, { companyId: 'co', shop, supplier: registered, bill: null, items });

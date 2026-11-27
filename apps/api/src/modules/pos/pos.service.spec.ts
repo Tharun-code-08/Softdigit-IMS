@@ -17,6 +17,8 @@ describe('PosService', () => {
       tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ accountingCurrency: 'INR' }) },
       customer: { upsert: jest.fn().mockResolvedValue({ id: 'walkin', shopId: 'shop1', customerName: 'Walk-in customer', taxId: null, isActive: true }) },
       product: { findMany: jest.fn().mockResolvedValue([{ id: 'p1', productCode: 'SKU-1', description: 'Product', uom: 'UNIT', sellingPrice: 100, gstRate: 18, hsnCode: null, companyId: 'company1' }]) },
+      // Prices exclusive of GST here (the MRP basis is covered by its own tests).
+      companySetting: { findUnique: jest.fn().mockResolvedValue({ value: 'false' }) },
       hsnCode: { findMany: jest.fn().mockResolvedValue([]) },
       salesOrderHeader: { create: jest.fn().mockResolvedValue({ id: 'so1', soNumber: 'SO-1' }) },
       salesOrderItem: { create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: `line${tx.salesOrderItem.create.mock.calls.length}`, ...data })) },

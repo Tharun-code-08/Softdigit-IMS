@@ -30,6 +30,8 @@ type PoFormValues = Omit<PoLogisticsForm, 'items'> & {
   useManualPoNumber?: boolean;
   poNumberManual?: string;
   items: PoFormItem[];
+  /** MRP pricing: the line rates include GST (kept on the PO). */
+  pricesIncludeTax?: boolean;
 };
 
 export function mapPoFormToCreatePayload(args: {

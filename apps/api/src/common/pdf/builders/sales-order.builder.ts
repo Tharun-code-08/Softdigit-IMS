@@ -111,7 +111,8 @@ export async function buildSalesOrderPdfViewModel(
       sgstAmount: formatGstAmount(sgstAmount),
       igstPercent: formatGstPercent(igstRate),
       igstAmount: formatGstAmount(igstAmount),
-      amount: formatDocumentAmount(lineBase),
+      // MRP pricing: the line amount is the MRP total (GST inside it); else the amount before GST.
+      amount: formatDocumentAmount(order.pricesIncludeTax ? Number(item.lineValue) : lineBase),
     };
   });
 
@@ -150,6 +151,7 @@ export async function buildSalesOrderPdfViewModel(
 
   return {
     documentTitle: 'SALES ORDER',
+    pricesIncludeTax: order.pricesIncludeTax,
     documentNumber: order.soNumber,
     documentDate: formatDocumentDate(order.orderDate),
     terms: parsedRemarks.paymentTerms,

@@ -1,6 +1,6 @@
 ﻿import { NotFoundException } from '@nestjs/common';
 import { formatPlaceOfSupply } from '../../utils/gst-states';
-import { INVOICE_TYPE_LABEL, invoiceEndorsement } from '../../utils/gst-invoice-type';
+import { INVOICE_TYPE_LABEL, invoiceEndorsement, isExport } from '../../utils/gst-invoice-type';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
   documentPdfFilename,
@@ -8,6 +8,7 @@ import {
   formatDocumentDate,
   formatDocumentMoney,
 } from '../document-pdf.formatters';
+import { buildCommercialInvoiceHtml } from '../templates/commercial-invoice.template';
 import {
   buildDocumentLayoutHtml,
   type DocumentLayoutViewModel,
@@ -61,7 +62,16 @@ export async function buildInvoicePdfViewModel(
     const cess = Number(item.cessAmount);
     const gst = Number(item.cgstAmount) + Number(item.sgstAmount) + Number(item.igstAmount) + cess;
     const rate = Number(item.gstRate) > 0 ? ` (${ratePct(Number(item.gstRate))}${cess > 0 ? ' + cess' : ''})` : cess > 0 ? ' (cess)' : '';
+    const igst = Number(item.igstAmount);
+    const half = Number(item.gstRate) / 2;
     return {
+      hsn: item.hsnCode ?? '',
+      cgstPct: igst > 0 ? '' : ratePct(half),
+      cgstAmt: igst > 0 ? '' : formatDocumentCurrency(Number(item.cgstAmount), currency),
+      sgstPct: igst > 0 ? '' : ratePct(half),
+      sgstAmt: igst > 0 ? '' : formatDocumentCurrency(Number(item.sgstAmount), currency),
+      igstPct: ratePct(Number(item.gstRate)),
+      igstAmt: formatDocumentCurrency(igst, currency),
       code: item.product?.productCode ?? '—',
       description: [item.description, item.hsnCode ? `HSN: ${item.hsnCode}` : null].filter(Boolean).join(' | '),
       // B3.1c: a line entered in another unit prints as entered (2 BOX at 600); its amounts are the stored ones.
@@ -78,7 +88,18 @@ export async function buildInvoicePdfViewModel(
           const hsn = item.product?.hsnCode?.trim();
           // The order line's tax rate is a fraction (0.18 for 18%).
           const taxRatePct = Number(item.taxRate) > 0 ? ` (${ratePct(Number(item.taxRate) * 100)}${Number(item.cessAmount) > 0 ? ' + cess' : ''})` : '';
+          // The split as the GST registers work it out: CGST on the taxable value, SGST the rest of the GST.
+          const gstAmount = Number(item.taxAmount) - Number(item.cessAmount);
+          const taxable = Number(item.lineValue) - Number(item.taxAmount);
+          const cgstAmount = Math.min(Math.round(taxable * Number(item.cgstRate)) / 100, gstAmount);
           return {
+            hsn: hsn ?? '',
+            cgstPct: ratePct(Number(item.cgstRate)),
+            cgstAmt: formatDocumentCurrency(Number(item.igstRate) > 0 ? 0 : cgstAmount, currency),
+            sgstPct: ratePct(Number(item.sgstRate)),
+            sgstAmt: formatDocumentCurrency(Number(item.igstRate) > 0 ? 0 : gstAmount - cgstAmount, currency),
+            igstPct: ratePct(Number(item.igstRate)),
+            igstAmt: formatDocumentCurrency(Number(item.igstRate) > 0 ? gstAmount : 0, currency),
             code: item.product?.productCode ?? item.productId.slice(0, 8),
             description: [
               item.product?.description ?? '—',
@@ -144,13 +165,83 @@ export async function buildInvoicePdfViewModel(
     { label: 'Plant', value: ctx.shopName },
   ];
 
+  // Which house format: exports print as a commercial invoice; an invoice of services only (every line a SAC code,
+  // 99…) as a service invoice; everything else as the sales invoice.
+  const exported = isExport(invoice.invoiceType);
+  const sacOnly = invoice.items.length > 0 && invoice.items.every((item) => (item.hsnCode ?? '').trim().startsWith('99'));
+  const variant = exported ? 'commercial' : sacOnly ? 'service' : 'standard';
+  // MRP pricing: the rates include GST and the total is their sum; the CGST/SGST shown are inside it.
+  const inclusive = invoice.pricesIncludeTax === true;
+  const rateLabel = (sameRate: number | null, part: string) => (sameRate !== null && sameRate > 0 ? `${part} (${ratePct(sameRate)})` : part);
+  const lineRates = [...new Set(invoice.items.map((item) => Number(item.gstRate)))];
+  const oneRate = lineRates.length === 1 ? lineRates[0] : null;
+  const country = invoice.exportCountry ? countryName(invoice.exportCountry) : '';
+  // The payment line beside TOTAL, from the due date.
+  const dueInDays = invoice.dueDate
+    ? Math.round((startOfDay(invoice.dueDate) - startOfDay(invoice.invoiceDate)) / 86_400_000)
+    : null;
+  const paymentTerms =
+    dueInDays === null ? undefined : dueInDays <= 0 ? 'Payment is due on receipt.' : `Payment is due within ${dueInDays} day${dueInDays === 1 ? '' : 's'}.`;
   return {
-    documentTitle: debitNote ? 'DEBIT NOTE' : 'TAX INVOICE',
+    variant,
+    gstColumns: hasGstSplit ? (totalIgst > 0 ? 'igst' : 'split') : undefined,
+    columnHeaders: {
+      ...(variant === 'service' ? { unitPrice: inclusive ? 'Rate / Hour (incl. GST)' : 'Rate / Hour' } : { unitPrice: inclusive ? 'Rate (incl. GST)' : 'Unit Price' }),
+      ...(variant === 'commercial' ? { amount: `Total Price (${currency})` } : {}),
+    },
+    commercial: exported
+      ? {
+          invoiceNumber: invoice.invoiceNumber,
+          date: formatDocumentDate(invoice.invoiceDate),
+          customerPo: so?.soNumber ?? '',
+          dateOfExport: invoice.shippingBillDate ? formatDocumentDate(invoice.shippingBillDate) : '',
+          countryOfOrigin: 'India',
+          blAwbNumber: '',
+          finalDestination: country,
+          exportRoute: invoice.exportPortCode ? `Port ${invoice.exportPortCode}` : '',
+          termsOfSale: '',
+          termsOfPayment: paymentTerms ?? '',
+          freight: null,
+          marks: '',
+          notifyParty: [],
+          references: [
+            invoice.shippingBillNumber ? `Shipping Bill No. ${invoice.shippingBillNumber}${invoice.shippingBillDate ? ` dated ${formatDocumentDate(invoice.shippingBillDate)}` : ''}` : '',
+            invoice.lut ? `LUT ${invoice.lut.referenceNumber}` : '',
+            INVOICE_TYPE_LABEL[invoice.invoiceType] ?? '',
+          ],
+          currency,
+          lines: invoice.items.length
+            ? invoice.items.map((item) => ({
+                qty: item.entryUom ? `${formatQty(Number(item.entryQuantity))} ${item.entryUom}` : `${formatQty(Number(item.quantity))} ${item.uom}`,
+                description: item.description ?? item.product?.productCode ?? '—',
+                hsn: item.hsnCode ?? '',
+                unitPrice: formatDocumentCurrency(Number(item.entryUom ? item.entryRate : item.unitPrice), currency),
+                total: formatDocumentCurrency(Number(item.taxableValue), currency),
+              }))
+            : lines.map((line) => ({ qty: line.qty, description: line.description, hsn: 'hsn' in line ? line.hsn : '', unitPrice: line.unitPrice, total: line.amount })),
+          subtotal: formatDocumentCurrency(subtotal, currency),
+          handling: '-',
+          freightCharge: '-',
+          misc: discount > 0 ? `- ${formatDocumentCurrency(discount, currency)}` : '-',
+          taxRows: [
+            ...(totalIgst > 0 ? [{ label: rateLabel(oneRate, 'IGST'), value: formatDocumentCurrency(totalIgst, currency) }] : []),
+            ...(totalCess > 0 ? [{ label: 'Cess', value: formatDocumentCurrency(totalCess, currency) }] : []),
+          ],
+          total: formatDocumentCurrency(grandTotal, currency),
+          certification: '"We hereby certify this invoice to be true and correct."',
+          exportStatement: [
+            `These goods were exported from India${country ? ` to ${country}` : ''}`,
+            'in accordance with the export regulations. Diversion contrary to Indian law prohibited.',
+          ],
+          endorsement: invoiceEndorsement(invoice.invoiceType) ?? undefined,
+        }
+      : undefined,
+    documentTitle: debitNote ? 'DEBIT NOTE' : exported ? 'COMMERCIAL INVOICE' : sacOnly ? 'SERVICE INVOICE' : 'TAX INVOICE',
     documentNumber: invoice.invoiceNumber,
     documentDate: formatDocumentDate(invoice.invoiceDate),
     companyName: ctx.companyName,
     companyLines: ctx.companyLines,
-    partyLabel: 'Bill To',
+    partyLabel: exported ? 'Consignee' : 'Bill To',
     partyName: invoice.customer?.customerName ?? '—',
     partyLines: invoice.customer ? customerPartyLines(invoice.customer) : [],
     metaRows,
@@ -159,18 +250,18 @@ export async function buildInvoicePdfViewModel(
     extraColumnHeader: 'Tax',
     padRowCount: Math.max(0, MIN_ROWS - lines.length),
     totals: [
-      { label: 'Taxable Value', value: formatDocumentCurrency(subtotal, currency) },
+      { label: variant === 'service' ? 'Total Labor' : exported ? 'Subtotal' : 'Taxable Value', value: formatDocumentCurrency(subtotal, currency) },
       ...(discount > 0
         ? [{ label: 'Discount', value: formatDocumentCurrency(discount, currency) }]
         : []),
       ...(hasGstSplit && totalCgst > 0
-        ? [{ label: 'CGST', value: formatDocumentCurrency(totalCgst, currency) }]
+        ? [{ label: rateLabel(oneRate === null ? null : oneRate / 2, 'CGST'), value: formatDocumentCurrency(totalCgst, currency) }]
         : []),
       ...(hasGstSplit && totalSgst > 0
-        ? [{ label: 'SGST', value: formatDocumentCurrency(totalSgst, currency) }]
+        ? [{ label: rateLabel(oneRate === null ? null : oneRate / 2, 'SGST'), value: formatDocumentCurrency(totalSgst, currency) }]
         : []),
       ...(hasGstSplit && totalIgst > 0
-        ? [{ label: 'IGST', value: formatDocumentCurrency(totalIgst, currency) }]
+        ? [{ label: rateLabel(oneRate, 'IGST'), value: formatDocumentCurrency(totalIgst, currency) }]
         : []),
       ...(hasGstSplit && totalCess > 0
         ? [{ label: 'Cess', value: formatDocumentCurrency(totalCess, currency) }]
@@ -178,16 +269,33 @@ export async function buildInvoicePdfViewModel(
       ...(!hasGstSplit
         ? [{ label: 'Tax', value: formatDocumentCurrency(tax, currency) }]
         : []),
-      { label: 'Grand Total', value: formatDocumentCurrency(grandTotal, currency), bold: true },
+      { label: inclusive ? 'TOTAL (MRP)' : 'TOTAL', value: formatDocumentCurrency(grandTotal, currency), bold: true },
       ...(paid > 0 ? [{ label: 'Paid', value: formatDocumentCurrency(paid, currency) }] : []),
       ...(balance > 0 && paid > 0
         ? [{ label: 'Balance Due', value: formatDocumentCurrency(balance, currency), bold: true }]
         : []),
     ],
-    notes: [invoiceEndorsement(invoice.invoiceType), invoice.remarks].filter(Boolean).join('. ') || undefined,
+    notes:
+      [
+        inclusive ? 'Prices include GST (MRP): the CGST and SGST shown are part of the total, not added to it.' : null,
+        exported ? null : invoiceEndorsement(invoice.invoiceType),
+        invoice.remarks,
+      ].filter(Boolean).join(' ') || undefined,
+    paymentTerms,
     footerNote: 'This document was generated by SoftdigitIMS.',
     einvoice: await loadEinvoicePrint(prisma, debitNote ? 'DEBIT_NOTE' : 'INVOICE', invoice.id),
   };
+}
+
+/** Midnight UTC of a date, in ms: whole days between two dates. */
+function startOfDay(date: Date): number {
+  const d = new Date(date);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+/** A quantity as printed on the commercial form: 500, 2.5 (no trailing zeros). */
+function formatQty(value: number): string {
+  return Number.isFinite(value) ? String(Number(value.toFixed(3))) : '0';
 }
 
 /** A country's English name from its ISO 3166 code ("US" → "United States"), else the code. */
@@ -204,5 +312,9 @@ export function invoicePdfFilename(invoiceNumber: string): string {
 }
 
 export function renderInvoiceHtml(viewModel: DocumentLayoutViewModel): string {
+  // Exports print on the commercial invoice form; everything else in the house format.
+  if (viewModel.variant === 'commercial' && viewModel.commercial) {
+    return buildCommercialInvoiceHtml({ ...viewModel, commercial: viewModel.commercial });
+  }
   return buildDocumentLayoutHtml(viewModel);
 }

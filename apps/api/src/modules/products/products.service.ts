@@ -32,6 +32,25 @@ import {
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 import { expiryDay, normalizeUom } from './product-normalize';
+import { gstCategoryRulesPayload, suggestGstRate } from '../../common/gst/category-gst-rules';
+
+export type GstCategoryChange = {
+  id: string;
+  productCode: string;
+  description: string;
+  category: string;
+  from: number;
+  to: number;
+  label: string;
+};
+
+export type GstCategoryApplyResult = {
+  dryRun: boolean;
+  total: number;
+  changed: number;
+  unchanged: number;
+  changes: GstCategoryChange[];
+};
 
 const PRODUCT_INCLUDE = {
   plants: {
@@ -547,7 +566,8 @@ export class ProductsService {
           drawingReference: dto.drawingReference ?? null,
           brand: dto.brand ?? null,
           taxPreference: dto.taxPreference ?? TaxPreference.TAXABLE,
-          gstRate: new Prisma.Decimal(dto.gstRate ?? 0),
+          // An explicit rate from the client wins; otherwise suggest one from the category and name.
+          gstRate: new Prisma.Decimal(dto.gstRate ?? suggestGstRate(dto).rate),
           purchasePrice: new Prisma.Decimal(dto.purchasePrice),
           sellingPrice: new Prisma.Decimal(dto.sellingPrice),
           mrp: dto.mrp === undefined || dto.mrp === null ? null : new Prisma.Decimal(dto.mrp),
@@ -764,6 +784,19 @@ export class ProductsService {
         // expiry; existing ones (including older ones saved without either) stay editable.
         if (!prior) this.assertOpeningBatch(incoming);
       }
+    }
+
+    // No explicit rate but a new category or name: re-suggest the rate from them.
+    const categoryOrNameChanged =
+      (dto.category !== undefined && dto.category !== existing.category) ||
+      (dto.description !== undefined && dto.description !== existing.description);
+    if (dto.gstRate === undefined && categoryOrNameChanged) {
+      const suggested = suggestGstRate({
+        category: dto.category ?? existing.category,
+        description: dto.description ?? existing.description,
+        hsnCode: dto.hsnCode ?? existing.hsnCode,
+      });
+      dto = { ...dto, gstRate: suggested.rate };
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -1018,6 +1051,87 @@ export class ProductsService {
       });
       return this.serializeProduct(refreshed);
     });
+  }
+
+  /** The GST-by-category rule tables and disclaimer, for display and the form's matcher. */
+  gstCategoryRules() {
+    return gstCategoryRulesPayload();
+  }
+
+  /**
+   * Set every product's GST % from the category rules (GST 2.0 slabs).
+   * Company-wide roles cover the whole company catalogue; shop-scoped roles
+   * only the products assigned to their shops (as the product list shows them).
+   * A dry run only reports what would change.
+   */
+  async applyGstCategoryRules(
+    user: RequestUser,
+    options: { dryRun?: boolean } = {},
+  ): Promise<GstCategoryApplyResult> {
+    const companyId = requireCompanyId(user);
+    const dryRun = options.dryRun === true;
+    const where: Prisma.ProductWhereInput = { companyId };
+    if (isShopScopedRole(user.role)) {
+      where.plants = { some: { shopId: { in: shopIdsForUser(user) ?? [] } } };
+    }
+
+    const products = await this.prisma.product.findMany({
+      where,
+      select: { id: true, productCode: true, description: true, category: true, hsnCode: true, gstRate: true },
+      orderBy: [{ productCode: 'asc' }],
+    });
+
+    const changes: GstCategoryChange[] = [];
+    for (const product of products) {
+      const suggestion = suggestGstRate(product);
+      const from = Number(product.gstRate ?? 0);
+      if (from === suggestion.rate) continue;
+      changes.push({
+        id: product.id,
+        productCode: product.productCode,
+        description: product.description,
+        category: product.category,
+        from,
+        to: suggestion.rate,
+        label: suggestion.label,
+      });
+    }
+
+    if (!dryRun && changes.length > 0) {
+      // One update per target rate keeps this to at most four statements.
+      const idsByRate = new Map<number, string[]>();
+      for (const change of changes) {
+        idsByRate.set(change.to, [...(idsByRate.get(change.to) ?? []), change.id]);
+      }
+      await this.prisma.$transaction(async (tx) => {
+        for (const [rate, ids] of idsByRate) {
+          await tx.product.updateMany({
+            where: { companyId, id: { in: ids } },
+            data: { gstRate: new Prisma.Decimal(rate), updatedById: user.id },
+          });
+        }
+      }, BULK_TX_OPTIONS);
+
+      for (const change of changes) {
+        await this.audit.log(
+          buildUpdateProductAudit({
+            companyId,
+            userId: user.id,
+            productId: change.id,
+            productCode: change.productCode,
+            changedFields: { gstRate: { old: change.from, new: change.to } },
+          }),
+        );
+      }
+    }
+
+    return {
+      dryRun,
+      total: products.length,
+      changed: changes.length,
+      unchanged: products.length - changes.length,
+      changes,
+    };
   }
 
   async deletionImpact(user: RequestUser, id: string) {
@@ -1425,6 +1539,7 @@ export class ProductsService {
             drawingReference: row.drawingReference ?? null,
             brand: row.brand ?? null,
             taxPreference: row.taxPreference ?? TaxPreference.TAXABLE,
+            gstRate: new Prisma.Decimal(suggestGstRate(row).rate),
             purchasePrice: new Prisma.Decimal(row.purchasePrice),
             sellingPrice: new Prisma.Decimal(row.sellingPrice),
             isActive: row.isActive ?? true,

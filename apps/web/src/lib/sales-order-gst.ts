@@ -27,6 +27,8 @@ export type SalesLineGstInput = {
   /** Cess per unit of quantity. */
   cessPerUnit?: number;
   supplyType?: GstSupplyType;
+  /** MRP pricing: the price includes GST and cess; the line total is price × quantity (as the API works it out). */
+  pricesIncludeTax?: boolean;
 };
 
 export type SalesLineGstComputed = {
@@ -99,7 +101,17 @@ export function computeSalesLineGst(input: SalesLineGstInput): SalesLineGstCompu
   const supplyType = input.supplyType ?? 'INTRA_STATE';
 
   const subtotal = round2(qty * rate);
-  const taxable = round2(Math.max(subtotal - discount, 0));
+  const gross = round2(Math.max(subtotal - discount, 0));
+  const inclusive = input.pricesIncludeTax === true;
+  const gstPercent = isInterStateSupply(supplyType)
+    ? Number(input.igstPercent) || 0
+    : (Number(input.cgstPercent) || 0) + (Number(input.sgstPercent) || 0);
+  const cessRate = Number(input.cessRate) || 0;
+  const cessPerUnit = Number(input.cessPerUnit) || 0;
+  // Inclusive (MRP): the taxable value is worked back out of the price, as the API does.
+  const taxable = inclusive
+    ? Math.max(round2((gross - qty * cessPerUnit) / (1 + (gstPercent + cessRate) / 100)), 0)
+    : gross;
 
   let cgstAmount = 0;
   let sgstAmount = 0;
@@ -118,9 +130,24 @@ export function computeSalesLineGst(input: SalesLineGstInput): SalesLineGstCompu
   }
 
   // Cess as the API works it out: a % of the taxable value plus an amount per unit, rounded once.
-  const cessAmount = round2((taxable * (Number(input.cessRate) || 0)) / 100 + qty * (Number(input.cessPerUnit) || 0));
+  let cessAmount = round2((taxable * cessRate) / 100 + qty * cessPerUnit);
+  if (inclusive) {
+    // What rounding leaves over goes to the tax, so taxable + tax is exactly the MRP total.
+    const rest = round2(gross - taxable);
+    let gst = round2(cgstAmount + sgstAmount + igstAmount);
+    if (cessAmount === 0) gst = rest;
+    else {
+      cessAmount = Math.max(round2(rest - gst), 0);
+      gst = round2(rest - cessAmount);
+    }
+    if (isInterStateSupply(supplyType)) igstAmount = gst;
+    else {
+      cgstAmount = Math.min(cgstAmount, gst);
+      sgstAmount = round2(gst - cgstAmount);
+    }
+  }
   const taxAmount = round2(cgstAmount + sgstAmount + igstAmount + cessAmount);
-  const lineTotal = round2(taxable + taxAmount);
+  const lineTotal = inclusive ? gross : round2(taxable + taxAmount);
   const taxRate = isInterStateSupply(supplyType)
     ? (Number(input.igstPercent) || 0) / 100
     : ((Number(input.cgstPercent) || 0) + (Number(input.sgstPercent) || 0)) / 100;

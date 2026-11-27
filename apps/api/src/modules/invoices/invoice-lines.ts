@@ -109,6 +109,8 @@ export async function buildInvoiceLines(
     invoiceType?: GstInvoiceType;
     /** B2.1c: each line's rate and pricing columns (invoices only; credit notes follow the invoice). */
     pricing?: LinePricing[];
+    /** MRP pricing: the unit prices include GST (and cess); the tax is worked back out of them. */
+    pricesIncludeTax?: boolean;
   },
 ): Promise<{ rows: InvoiceLineRow[]; totals: InvoiceTotals; supplyType: GstSupplyType; placeOfSupply: string | null }> {
   const [shop, customer] = await Promise.all([
@@ -171,6 +173,7 @@ export async function buildInvoiceLines(
           igstRate: gst.igstPercent,
           cessRate: Number(tax.cessRate),
           cessPerUnit: Number(tax.cessPerUnit),
+          pricesIncludeTax: args.pricesIncludeTax,
         },
         supplyType,
       ),
@@ -179,7 +182,9 @@ export async function buildInvoiceLines(
     // Under a letter of undertaking the rate stays (GSTR-1 reports it) but no IGST or cess is charged.
     if (withoutTax) {
       for (const key of ['cgstAmount', 'sgstAmount', 'igstAmount', 'cessAmount'] as const) computed[key] = new Prisma.Decimal(0);
-      computed.lineValue = roundMoney(computed.taxable);
+      // At an MRP, the price stays the price: with no tax charged, all of it is taxable value.
+      if (args.pricesIncludeTax) computed.taxable = computed.lineValue;
+      else computed.lineValue = roundMoney(computed.taxable);
     }
     const service = servicePeriod(item.serviceStartDate, item.serviceEndDate, at);
     return {
@@ -212,7 +217,7 @@ export async function buildInvoiceLines(
 export async function linesFromSalesOrder(tx: Prisma.TransactionClient, salesOrderId: string): Promise<InvoiceLineRow[]> {
   const so = await tx.salesOrderHeader.findUniqueOrThrow({
     where: { id: salesOrderId },
-    select: { gstSupplyType: true, items: { include: { product: { select: { description: true, hsnCode: true } } }, orderBy: { createdAt: 'asc' } } },
+    select: { gstSupplyType: true, pricesIncludeTax: true, items: { include: { product: { select: { description: true, hsnCode: true } } }, orderBy: { createdAt: 'asc' } } },
   });
   return so.items.map((item, index) => {
     const computed = computeSalesOrderLineTotals(
@@ -226,6 +231,8 @@ export async function linesFromSalesOrder(tx: Prisma.TransactionClient, salesOrd
         igstRate: Number(item.igstRate),
         cessRate: Number(item.cessRate),
         cessPerUnit: Number(item.cessPerUnit),
+        // The order's own pricing basis (MRP-inclusive or not).
+        pricesIncludeTax: so.pricesIncludeTax,
       },
       so.gstSupplyType,
     );
@@ -268,7 +275,7 @@ export async function linesFromDeliveryNote(tx: Prisma.TransactionClient, delive
   const note = await tx.deliveryNote.findUniqueOrThrow({
     where: { id: deliveryNoteId },
     select: {
-      salesOrder: { select: { gstSupplyType: true } },
+      salesOrder: { select: { gstSupplyType: true, pricesIncludeTax: true } },
       items: { select: { quantity: true, salesOrderItem: { include: { product: { select: { description: true, hsnCode: true } } } } } },
     },
   });
@@ -285,6 +292,7 @@ export async function linesFromDeliveryNote(tx: Prisma.TransactionClient, delive
         igstRate: Number(item.igstRate),
         cessRate: Number(item.cessRate),
         cessPerUnit: Number(item.cessPerUnit),
+        pricesIncludeTax: note.salesOrder.pricesIncludeTax,
       },
       note.salesOrder.gstSupplyType,
     );

@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { LayoutDashboard } from '@/components/ui/icons';
+import { AppLauncher } from '@/components/ui/icons';
 import { menuIcons } from '@/config/iconMap';
 import { cn } from '@/lib/cn';
 import { useLauncherStore } from '@/lib/apps/launcher-store';
@@ -17,7 +17,7 @@ export function ApplicationLauncher() {
   const navigate = useNavigate();
   const { app: current, apps } = useActiveApp();
   return <>
-    <button className="erp-launcher-trigger" type="button" aria-label="Open application launcher" onClick={() => setOpen(true)} aria-haspopup="dialog"><LayoutDashboard size={19} aria-hidden="true" /></button>
+    <button className="erp-launcher-trigger" type="button" aria-label="Open application launcher" onClick={() => setOpen(true)} aria-haspopup="dialog"><AppLauncher size={20} aria-hidden="true" /></button>
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="erp-launcher-dialog sm:max-w-3xl">
       <div><DialogTitle>Your applications</DialogTitle><DialogDescription>Choose an app to work in.</DialogDescription></div>
       <div className="erp-launcher-list" data-testid="app-launcher">{apps.map(app => {

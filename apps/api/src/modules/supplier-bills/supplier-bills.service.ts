@@ -1,3 +1,4 @@
+import { companyPricesIncludeTax } from '../../common/gst/prices-include-tax';
 import {
   BadRequestException,
   ConflictException,
@@ -539,13 +540,15 @@ export class SupplierBillsService {
       const fx = await this.billCurrency(tx, { shopId, companyId: shop.companyId, dto, billDate });
       // An import (slice 9.4): from a supplier outside India. Its GST is IGST, and its goods carry none (paid at customs).
       const isImport = billIsImport(dto.isImport, Boolean(fx.rate), supplier);
-      const { rows, totals, supplyType } = await buildBillLines(tx, {
+      const { rows, totals, supplyType, pricesIncludeTax } = await buildBillLines(tx, {
         shopId,
         supplierId: dto.supplierId,
         items: dto.items,
         requireAccounts: books?.status === 'ACTIVE',
         reverseCharge,
         imported: isImport,
+        // MRP pricing: the company's basis (kept on the bill).
+        pricesIncludeTax: await companyPricesIncludeTax(tx, shop.companyId),
       });
       assertNoGstOnImportedGoods(rows, { isImport, reverseCharge });
       // Lines for a service over a period (6.4b): their cost waits in Deferred Expense and is recognized month by
@@ -571,6 +574,7 @@ export class SupplierBillsService {
         dto.billNumber?.trim() || (await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'SBILL', date: dto.billDate ? billDate : now }));
       const created = await tx.supplierBillHeader.create({
         data: {
+          pricesIncludeTax,
           billNumber,
           billDate,
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,

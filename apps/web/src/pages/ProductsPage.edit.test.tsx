@@ -18,6 +18,14 @@ const LOCATIONS = [{ id: 'loc-1', shopId: 'shop-1', code: 'SL-01', name: 'Rack A
 const CATEGORIES = [{ code: 'PUM', name: 'Pump', skuPrefix: 'PUM', defaultHsnCode: '' }];
 const NO_HSN_RESULTS: unknown[] = [];
 const NO_CUSTOM_FIELDS: unknown[] = [];
+const GST_RULES = {
+  effectiveFrom: '2025-09-22',
+  slabs: [0, 5, 18, 40],
+  disclaimer: 'Check the HSN code for your item.',
+  itemRules: [{ id: 'item.aerated-drinks', rate: 40, label: 'Aerated, sweetened and energy drinks', keywords: ['cola'] }],
+  categoryRules: [{ id: 'category.electronics', rate: 18, label: 'Electronics', keywords: ['electronics'] }],
+  defaultRule: { id: 'default.standard', rate: 18, label: 'Standard rate', keywords: [] },
+};
 
 // Radix primitives (Select, Switch) measure themselves; jsdom has no ResizeObserver.
 class ResizeObserverStub {
@@ -56,6 +64,10 @@ vi.mock('@/hooks/use-storage-locations', () => ({
 vi.mock('@/hooks/use-product-categories', () => ({
   useProductCategories: () => ({ categories: CATEGORIES, addCategory: vi.fn() }),
   buildProductCategoryEntry: vi.fn(),
+}));
+vi.mock('@/hooks/use-gst-category-rules', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/use-gst-category-rules')>()),
+  useGstCategoryRules: () => ({ data: GST_RULES }),
 }));
 vi.mock('@/hooks/use-gst-hsn-search', () => ({
   useGstHsnSearch: () => ({ data: NO_HSN_RESULTS, isFetching: false, isError: false }),
@@ -284,6 +296,45 @@ describe('ProductsPage edit product', () => {
     await waitFor(() => expect(retry).toBeEnabled());
     fireEvent.click(retry);
     await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(2));
+  });
+
+  it('keeps the saved GST % until the name changes, then follows the category suggestion', async () => {
+    const sheet = await openEditSheet();
+    const gst = within(sheet).getByLabelText('Default GST %');
+    expect(gst).toHaveValue(18);
+    expect(within(sheet).getByTestId('gst-suggestion-hint')).toHaveTextContent('18% — Standard rate');
+
+    fireEvent.change(within(sheet).getByLabelText('Product Name *'), { target: { value: 'Cola 500ml' } });
+
+    await waitFor(() => expect(gst).toHaveValue(40));
+    expect(within(sheet).getByTestId('gst-suggestion-hint')).toHaveTextContent(
+      '40% — Aerated, sweetened and energy drinks (suggested from the item name)',
+    );
+  });
+
+  it('leaves a GST % typed by hand alone and offers the suggestion instead', async () => {
+    const sheet = await openEditSheet();
+    const gst = within(sheet).getByLabelText('Default GST %');
+    fireEvent.change(gst, { target: { value: '5' } });
+    fireEvent.change(within(sheet).getByLabelText('Product Name *'), { target: { value: 'Cola 500ml' } });
+
+    const useSuggestion = await within(sheet).findByRole('button', { name: 'Use 40%' });
+    expect(gst).toHaveValue(5);
+    fireEvent.click(useSuggestion);
+    await waitFor(() => expect(gst).toHaveValue(40));
+  });
+
+  it('offers "GST by category" to users who can edit products', () => {
+    renderPage();
+    expect(screen.getByRole('button', { name: 'GST by category' })).toBeInTheDocument();
+  });
+
+  it('hides "GST by category" from users who cannot edit products', () => {
+    useAuthStore.setState({
+      user: { id: 'u2', name: 'Viewer', email: 'v@example.com', role: 'VIEWER', permissions: ['product:read'], shopId: 'shop-1', companyId: 'c1' } as never,
+    });
+    renderPage();
+    expect(screen.queryByRole('button', { name: 'GST by category' })).toBeNull();
   });
 
   it('blocks the save with a visible message when a new plant has stock but no batch/expiry', async () => {

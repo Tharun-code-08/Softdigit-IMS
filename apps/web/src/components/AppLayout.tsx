@@ -214,22 +214,18 @@ export function AppLayout({ children, active }: AppLayoutProps) {
         <header className="workspace-topbar sticky top-0 z-30 border-b border-border bg-card">
           <div className="flex h-16 items-center gap-2 px-4 sm:gap-3 sm:px-6">
             <div className="flex min-w-0 flex-1 items-center gap-3">
-              <button
-                type="button"
-                onClick={() =>
-                  isMobile ? setMobileSidebarOpen(true) : setSidebarCollapsed((c) => { sidebarChoice = !c; return !c; })
-                }
-                className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground dark:text-muted-foreground dark:hover:bg-slate-800 dark:hover:text-slate-100"
-                aria-label={
-                  isMobile
-                    ? 'Open navigation'
-                    : sidebarCollapsed
-                      ? 'Expand sidebar'
-                      : 'Collapse sidebar'
-                }
-              >
-                <Menu className="h-5 w-5" aria-hidden="true" />
-              </button>
+              {/* Phones only: the drawer has no other way in. On wider screens the sidebar
+                  collapses with its own « button and expands from its logo. */}
+              {isMobile && (
+                <button
+                  type="button"
+                  onClick={() => setMobileSidebarOpen(true)}
+                  className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground dark:text-muted-foreground dark:hover:bg-slate-800 dark:hover:text-slate-100"
+                  aria-label="Open navigation"
+                >
+                  <Menu className="h-5 w-5" aria-hidden="true" />
+                </button>
+              )}
               <ApplicationLauncher />
               <div className="erp-header-breadcrumb hidden min-w-0 lg:block">{breadcrumbs.items.length ? <Breadcrumbs items={breadcrumbs.items} /> : <span className="text-sm font-medium">{pageTitle}</span>}</div>
             </div>

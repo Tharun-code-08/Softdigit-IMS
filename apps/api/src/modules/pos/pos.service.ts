@@ -1,4 +1,5 @@
 import { PosProfilesService } from './pos-profiles.service';
+import { companyPricesIncludeTax } from '../../common/gst/prices-include-tax';
 import { PosShiftsService } from './pos-shifts.service';
 import { enteredRate, toStockLines } from '../units/unit-conversion';
 import { requireCompanyId } from '../../common/utils/shop-scope';
@@ -116,6 +117,8 @@ export class PosService {
       const supplyType = supplyTypeFor(shopState, placeOfSupply);
       // Each product's GST: its HSN code's rate and cess (GST setup), else its own rate.
       const hsnRates = await loadHsnRates(tx, shop.companyId);
+      // MRP pricing (the company's basis): the till total is the shelf price × quantity.
+      const pricesIncludeTax = await companyPricesIncludeTax(tx, shop.companyId);
       const lines = dto.lines.map((input, index) => {
         const product = productMap.get(input.productId)!;
         const at = `Line ${index + 1} (${product.productCode})`;
@@ -132,6 +135,7 @@ export class PosService {
             igstRate: gst.igstPercent,
             cessRate: Number(tax.cessRate),
             cessPerUnit: Number(tax.cessPerUnit),
+            pricesIncludeTax,
           }, supplyType),
         );
         return { product, input, computed, columns, entry: units.entries[index] };
@@ -170,6 +174,7 @@ export class PosService {
 
       const header = await tx.salesOrderHeader.create({
         data: {
+          pricesIncludeTax,
           soNumber, orderDate: saleDate, customerId: customer.id, salesPersonId: customer.salesPersonId, shopId, status: SalesOrderStatus.FULFILLED,
           fulfillmentStatus: 'FULL', remarks: dto.remarks ?? 'POS sale', currency, discountAmount: totalDiscount,
           taxAmount: totalTax, totalValue: total, gstSupplyType: supplyType, placeOfSupply, subtotalBeforeTax: roundMoney(total.sub(totalTax)),
@@ -218,7 +223,7 @@ export class PosService {
 
       // The tax template the rules pick for the sale (as its GST was charged): its accounts take the tax.
       const tax = await documentTaxTemplate(tx, shopId, { kind: 'SALES', partyGstin: customer.taxId, partyStateCode: placeOfSupply, supply: supplyType });
-      const invoice = await tx.invoiceHeader.create({ data: { invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, salesPersonId: customer.salesPersonId, posShiftId: shift?.id ?? null, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalCgst, totalSgst, totalIgst, totalCess, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', taxTemplateId: tax.templateId, placeOfSupply, createdById: user.id } });
+      const invoice = await tx.invoiceHeader.create({ data: { pricesIncludeTax, invoiceNumber, invoiceDate: saleDate, salesOrderId: order.id, customerId: customer.id, salesPersonId: customer.salesPersonId, posShiftId: shift?.id ?? null, shopId, status: InvoiceStatus.PAID, currency, discountAmount: totalDiscount, taxAmount: totalTax, totalCgst, totalSgst, totalIgst, totalCess, totalValue: total, paidValue: total, remarks: dto.remarks ?? 'POS sale', taxTemplateId: tax.templateId, placeOfSupply, createdById: user.id } });
       await this.outbox?.emit(tx, invoiceCreatedEvent(invoice, requireCompanyId(user), 'POS'));
       const payments = [] as Array<{ id: string; receiptNumber: string; amount: Prisma.Decimal; method: string | null }>;
       for (let i = 0; i < dto.payments.length; i += 1) {

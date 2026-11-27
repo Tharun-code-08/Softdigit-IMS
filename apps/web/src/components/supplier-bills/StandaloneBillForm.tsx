@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { usePricesIncludeTax } from '@/hooks/use-tax-pricing';
 import { toast } from 'sonner';
 import { BillCurrencyFields } from '@/components/fx/ForeignCurrencyFields';
 import { Button } from '@/components/ui/button';
@@ -35,6 +36,8 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
   const [fx, setFx] = useState({ currency: '', rate: '' });
   const [lines, setLines] = useState<Line[]>([blank()]);
   const needsAccounts = accounts.length > 0;
+  // MRP pricing (the company's basis, as the server bills it): costs include GST.
+  const pricesIncludeTax = usePricesIncludeTax();
   const isImport = billIsImport(importChoice, Boolean(fx.currency), suppliers.find((s) => s.id === head.supplierId));
   // Goods from abroad carry no GST: the IGST is paid at customs, on the bill of entry.
   const importOfGoods = isImport && !reverseCharge;
@@ -43,7 +46,7 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
   // supplier has a GSTIN or the bill is reverse charge.
   const totals = estimateBillTotals(
     lines.map((l) => ({ quantity: Number(l.quantity), unitCost: Number(l.unitCost), gstRate: importOfGoods ? 0 : Number(l.gstRate || 0) })),
-    { reverseCharge },
+    { reverseCharge, imported: isImport, pricesIncludeTax },
   );
   const problem = !head.supplierId
     ? 'Choose the supplier'

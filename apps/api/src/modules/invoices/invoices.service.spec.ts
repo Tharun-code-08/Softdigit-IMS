@@ -23,6 +23,8 @@ function buildTx() {
   const create = jest.fn();
   return {
     $queryRaw: jest.fn().mockResolvedValue([]),
+    // Prices exclusive of GST here (the MRP basis is covered by its own tests).
+    companySetting: { findUnique: jest.fn().mockResolvedValue({ value: 'false' }) },
     salesOrderHeader: { findUnique: jest.fn() },
     // The service creates the header, then reads it back with its lines: return what create returned.
     invoiceHeader: { create, findUniqueOrThrow: jest.fn(async () => create.mock.results.at(-1)?.value) },

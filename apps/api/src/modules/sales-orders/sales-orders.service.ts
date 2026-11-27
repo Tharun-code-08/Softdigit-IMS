@@ -1,4 +1,5 @@
 import { SerialNumbersService } from '../serials/serial-numbers.service';
+import { companyPricesIncludeTax } from '../../common/gst/prices-include-tax';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { assignableNode } from '../crm-groups/crm-nodes';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
@@ -161,6 +162,8 @@ export class SalesOrdersService {
     items: CreateSalesOrderItemDto[] | undefined,
     supplyType: GstSupplyType,
     pricing: LinePricing[] = [],
+    /** MRP pricing: the line prices include GST (the order's own basis, fixed when it was made). */
+    pricesIncludeTax = false,
   ) {
     let total = new Prisma.Decimal(0);
     let totalDiscount = new Prisma.Decimal(0);
@@ -173,7 +176,7 @@ export class SalesOrdersService {
 
     const lines = (items ?? []).map((item, i) => {
       const { unitPrice: priced, ...columns } = pricing[i] ?? { unitPrice: null, ...NO_PRICING };
-      const computed = computeSalesOrderLineTotals({ ...item, unitPrice: priced ?? item.unitPrice, supplyType }, supplyType);
+      const computed = computeSalesOrderLineTotals({ ...item, unitPrice: priced ?? item.unitPrice, supplyType, pricesIncludeTax }, supplyType);
       total = total.add(computed.lineValue);
       totalDiscount = totalDiscount.add(computed.discountAmount);
       totalTax = totalTax.add(computed.taxAmount);
@@ -241,6 +244,8 @@ export class SalesOrdersService {
       supplyType: dto.gstSupplyType,
     });
     const { items: stockLines, entries } = await this.stockItems(user, dto.items ?? []);
+    // New orders take the company's pricing basis (MRP-inclusive unless switched off) and keep it.
+    const pricesIncludeTax = await companyPricesIncludeTax(this.prisma, user.companyId);
     const {
       lines,
       total,
@@ -255,6 +260,7 @@ export class SalesOrdersService {
       stockLines,
       supplyType,
       await this.linePricing.priceDocumentLines(user, { shopId, customerId: dto.customerId ?? null, date: orderDate }, stockLines),
+      pricesIncludeTax,
     );
 
     // Same idempotency contract as PO create: a retried request (or an agent
@@ -292,6 +298,7 @@ export class SalesOrdersService {
       const currency = normalizeCurrencyCode(dto.currency) ?? (await baseCurrencyForShop(tx, shopId));
       const created = await tx.salesOrderHeader.create({
         data: {
+          pricesIncludeTax,
           customFields: customFieldsInput(dto.customFields),
           soNumber,
           orderDate,
@@ -448,6 +455,7 @@ export class SalesOrdersService {
       supplyType,
       // Lines kept as they were keep their suggestion and flags (edits never reprice, B2.1c).
       await this.linePricing.priceDocumentLines(user, { shopId: so.shopId, customerId, date: orderDate }, items, so.items.map((line) => storedPricing({ ...line, unitPrice: exactUnitRate(line) }))),
+      so.pricesIncludeTax,
     );
 
     const updatedSalesPersonId =

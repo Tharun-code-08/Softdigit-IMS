@@ -49,18 +49,26 @@ const paise = (n: number) => Math.round(n * 100);
  * product's own. The server's figures are final: it may take the rate and cess
  * from the HSN code (GST setup), and decides IGST versus CGST + SGST from the GSTINs.
  */
-export function estimateLine(line: Pick<InvoiceLineDraft, 'quantity' | 'unitPrice' | 'discountAmount' | 'gstRate'> & { productGstRate?: string }) {
+export function estimateLine(
+  line: Pick<InvoiceLineDraft, 'quantity' | 'unitPrice' | 'discountAmount' | 'gstRate'> & { productGstRate?: string },
+  /** MRP pricing: the price includes GST; the total is price × quantity and the tax is worked back out of it. */
+  pricesIncludeTax = false,
+) {
   const quantity = Number(line.quantity) || 0;
-  const taxable = Math.max(paise(quantity * (Number(line.unitPrice) || 0)) - paise(Number(line.discountAmount) || 0), 0);
-  const rate = line.gstRate.trim() !== '' ? line.gstRate : (line.productGstRate ?? '');
-  const tax = Math.round((taxable * (Number(rate) || 0)) / 100);
-  return { taxable, tax, total: taxable + tax };
+  const gross = Math.max(paise(quantity * (Number(line.unitPrice) || 0)) - paise(Number(line.discountAmount) || 0), 0);
+  const rate = Number(line.gstRate.trim() !== '' ? line.gstRate : (line.productGstRate ?? '')) || 0;
+  if (pricesIncludeTax) {
+    const taxable = Math.round(gross / (1 + rate / 100));
+    return { taxable, tax: gross - taxable, total: gross };
+  }
+  const tax = Math.round((gross * rate) / 100);
+  return { taxable: gross, tax, total: gross + tax };
 }
 
-export function estimateInvoice(lines: InvoiceLineDraft[]) {
+export function estimateInvoice(lines: InvoiceLineDraft[], pricesIncludeTax = false) {
   return lines.reduce(
     (sum, line) => {
-      const e = estimateLine(line);
+      const e = estimateLine(line, pricesIncludeTax);
       return { taxable: sum.taxable + e.taxable, tax: sum.tax + e.tax, total: sum.total + e.total };
     },
     { taxable: 0, tax: 0, total: 0 },

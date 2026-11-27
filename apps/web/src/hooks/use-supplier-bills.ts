@@ -239,11 +239,21 @@ export function useBillAccounts() {
  * Rough totals of bill lines before saving (the server splits GST into CGST + SGST or IGST). Under reverse
  * charge the supplier is owed the value before GST (payable), and the GST is yours to pay.
  */
-export function estimateBillTotals(lines: { quantity: number; unitCost: number; gstRate: number }[], options: { reverseCharge?: boolean } = {}) {
+export function estimateBillTotals(
+  lines: { quantity: number; unitCost: number; gstRate: number }[],
+  options: { reverseCharge?: boolean; imported?: boolean; pricesIncludeTax?: boolean } = {},
+) {
+  // MRP pricing as the server applies it: never under reverse charge or on an import.
+  const inclusive = Boolean(options.pricesIncludeTax) && !options.reverseCharge && !options.imported;
   const paise = lines.reduce(
     (acc, l) => {
-      const taxable = Math.round((Number(l.quantity) || 0) * (Number(l.unitCost) || 0) * 100);
-      return { taxable: acc.taxable + taxable, gst: acc.gst + Math.round((taxable * (Number(l.gstRate) || 0)) / 100) };
+      const amount = Math.round((Number(l.quantity) || 0) * (Number(l.unitCost) || 0) * 100);
+      const rate = Number(l.gstRate) || 0;
+      if (inclusive) {
+        const taxable = Math.round(amount / (1 + rate / 100));
+        return { taxable: acc.taxable + taxable, gst: acc.gst + (amount - taxable) };
+      }
+      return { taxable: acc.taxable + amount, gst: acc.gst + Math.round((amount * rate) / 100) };
     },
     { taxable: 0, gst: 0 },
   );

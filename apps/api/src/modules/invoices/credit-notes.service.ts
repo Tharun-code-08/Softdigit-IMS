@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { companyPricesIncludeTax } from '../../common/gst/prices-include-tax';
 import { toStockLines } from '../units/unit-conversion';
 import { requireCompanyId as companyOf } from '../../common/utils/shop-scope';
 import { AuditAction, CreditNoteStatus, EinvoiceDocumentType, GstInvoiceType, InvoiceStatus, Prisma } from '@prisma/client';
@@ -82,8 +83,9 @@ export class CreditNotesService {
       let invoicePlace: string | null = null;
       // Credited as the invoice was taxed: an export or SEZ supply in IGST, one under a letter of undertaking with none (9.3).
       let invoiceType: GstInvoiceType = GstInvoiceType.REGULAR;
+      let pricesIncludeTax: boolean | undefined;
       if (dto.invoiceId) {
-        const invoice = await tx.invoiceHeader.findUnique({ where: { id: dto.invoiceId }, select: { customerId: true, shopId: true, status: true, invoiceNumber: true, taxTemplateId: true, placeOfSupply: true, currency: true, fxRateUsed: true, invoiceType: true } });
+        const invoice = await tx.invoiceHeader.findUnique({ where: { id: dto.invoiceId }, select: { customerId: true, shopId: true, status: true, invoiceNumber: true, taxTemplateId: true, placeOfSupply: true, currency: true, fxRateUsed: true, invoiceType: true, pricesIncludeTax: true } });
         if (invoice) await assertBaseCurrencyInvoice(tx, invoice, 'A credit note');
         if (invoice) await assertNoLiveDeferral(tx, { id: dto.invoiceId, invoiceNumber: invoice.invoiceNumber }, 'A credit note');
         if (!invoice || invoice.customerId !== dto.customerId) throw new BadRequestException("The invoice must be this customer's");
@@ -93,6 +95,7 @@ export class CreditNotesService {
         invoiceTemplateId = invoice.taxTemplateId;
         invoicePlace = invoice.placeOfSupply;
         invoiceType = invoice.invoiceType;
+        pricesIncludeTax = invoice.pricesIncludeTax;
       }
       if (!shopId) throw new BadRequestException('Choose the shop');
       assertShopScope(user, shopId);
@@ -112,6 +115,8 @@ export class CreditNotesService {
         placeOfSupply: invoicePlace,
         overTheCounter: Boolean(dto.invoiceId) && !invoicePlace,
         invoiceType,
+        // Credited on the invoice's own pricing basis; without one, the company's.
+        pricesIncludeTax: pricesIncludeTax ?? (await companyPricesIncludeTax(tx, user.companyId)),
       });
       // Against an invoice, the tax is reversed on the invoice's own tax accounts (its template, else the defaults);
       // without one, on the template the rules pick.

@@ -148,6 +148,7 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/warehouse': { page: 'Warehouse', module: 'Operations' },
   '/reports': { page: 'Reports', module: 'Operations' },
   '/notifications': { page: 'Notifications', module: 'Operations' },
+  '/notifications/settings': { page: 'Notification settings', module: 'Operations' },
   '/barcode-print': { page: 'Barcode Print', module: 'Operations' },
   '/settings': { page: 'Settings', module: 'System' },
   '/settings/security': { page: 'Sessions and security', module: 'Admin' },

@@ -15,6 +15,8 @@ export type PoLogisticsForm = {
   fob?: string;
   shippingTerms?: string;
   items?: Array<{ productId?: string; lineDescription?: string; taxPercent?: number | string }>;
+  /** MRP pricing: the rates include GST (the company setting when the PO is made). */
+  pricesIncludeTax?: boolean;
 };
 
 function resolveDepartment(values: PoLogisticsForm): string | undefined {
@@ -53,6 +55,7 @@ export function documentFromPoForm(values: PoLogisticsForm, shop?: Shop | null):
     fob: values.fob || undefined,
     shippingTerms: values.shippingTerms || undefined,
     lineItemTaxes: lineItemTaxes.length ? lineItemTaxes : undefined,
+    ...(values.pricesIncludeTax ? { pricesIncludeTax: true } : {}),
     ...defaultShipToFromShop(shop, values.deliveryAddress),
   };
 }

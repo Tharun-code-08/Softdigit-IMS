@@ -1,4 +1,5 @@
 import { requireCompanyId } from '../../common/utils/shop-scope';
+import { companyPricesIncludeTax } from '../../common/gst/prices-include-tax';
 import { toStockLines, withEntries } from '../units/unit-conversion';
 import { assignableNode } from '../crm-groups/crm-nodes';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
@@ -319,6 +320,8 @@ export class InvoicesService {
       let orderSalesPersonId: string | null = null;
       let supplyType: GstSupplyType | null = null;
       let placeOfSupply: string | null = null;
+      // MRP pricing: the company's basis for lines sent; an invoiced order keeps its own (below).
+      let pricesIncludeTax = await companyPricesIncludeTax(tx, user.companyId);
       if (sent) {
         ({ rows, totals, supplyType, placeOfSupply } = await buildInvoiceLines(tx, {
           shopId,
@@ -328,6 +331,7 @@ export class InvoicesService {
           overTheCounter,
           invoiceType,
           pricing,
+          pricesIncludeTax,
         }));
         rows = withEntries(rows, sent.entries);
       }
@@ -365,6 +369,7 @@ export class InvoicesService {
             throw new ConflictException('This order is delivered on delivery notes: invoice each delivered note');
           }
         }
+        pricesIncludeTax = so.pricesIncludeTax;
         if (deliveryNote) {
           rows = await linesFromDeliveryNote(tx, deliveryNote.id);
           totals = totalsOf(rows);
@@ -456,6 +461,7 @@ export class InvoicesService {
       const lut = underLut(invoiceType) ? await lutFor(tx, shopId, invoiceDate) : null;
       const header = await tx.invoiceHeader.create({
         data: {
+          pricesIncludeTax,
           customFields: customFieldsInput(dto.customFields),
           invoiceNumber,
           invoiceDate,

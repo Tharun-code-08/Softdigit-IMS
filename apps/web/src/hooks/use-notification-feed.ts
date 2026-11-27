@@ -39,7 +39,7 @@ export type NotificationFeed = {
 
 const keys = {
   all: ['notification-feed'] as const,
-  list: (page: number, limit: number) => [...keys.all, 'list', page, limit] as const,
+  list: (page: number, limit: number, isRead?: boolean) => [...keys.all, 'list', page, limit, isRead ?? 'any'] as const,
   unread: () => [...keys.all, 'unread-count'] as const,
 };
 
@@ -48,13 +48,15 @@ function unwrap<T>(payload: unknown): T {
   return (env?.data ?? payload) as T;
 }
 
-export function useNotificationFeed(params?: { page?: number; limit?: number }) {
+/** `isRead: false` lists only unread notifications; leave it out for all of them. */
+export function useNotificationFeed(params?: { page?: number; limit?: number; isRead?: boolean }) {
   const page = params?.page ?? 1;
   const limit = params?.limit ?? 20;
+  const isRead = params?.isRead;
   return useQuery({
-    queryKey: keys.list(page, limit),
+    queryKey: keys.list(page, limit, isRead),
     queryFn: async (): Promise<NotificationFeed> => {
-      const res = await api.get('/notifications', { params: { page, limit } });
+      const res = await api.get('/notifications', { params: { page, limit, ...(isRead === undefined ? {} : { isRead }) } });
       // The list endpoint returns the envelope at the top level.
       const body = apiData(res) as NotificationFeed;
       return {

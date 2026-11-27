@@ -48,6 +48,8 @@ export type ReturnTotals = {
 /** The receipt's bill, as a return reads it. */
 export type ReturnBill = {
   reverseCharge: boolean;
+  /** The bill was entered at MRP: its unit costs include GST (and cess). */
+  pricesIncludeTax?: boolean;
   totalIgst: Prisma.Decimal;
   items: {
     grItemId: string | null;
@@ -90,8 +92,12 @@ export async function supplierReturnAmounts(
     const billed =
       (item.goodsReceiptItemId ? billLines.find((l) => l.grItemId === item.goodsReceiptItemId) : undefined) ??
       billLines.find((l) => l.productId === item.productId);
-    const unitCost = roundMoney(billed ? billed.unitCost : item.unitCost);
-    const lineValue = roundMoney(unitCost.mul(item.quantity));
+    // A bill entered at MRP holds GST-inclusive unit costs: take the tax back out so it is not charged twice.
+    const inclusive = Boolean(billed && args.bill?.pricesIncludeTax);
+    const cost = billed ? (inclusive ? costBeforeTax(billed) : billed.unitCost) : item.unitCost;
+    const unitCost = roundMoney(cost);
+    // The inclusive cost has four places: price the line from it, not from the rounded figure.
+    const lineValue = roundMoney((inclusive ? cost : unitCost).mul(item.quantity));
     const tax: ItemTax = billed
       ? { gstRate: billed.gstRate, cessRate: billed.cessRate, cessPerUnit: billed.cessPerUnit, source: 'LINE', hsnCode: null, rateName: null }
       : billLineTax(hsnRates, { hsnCode: item.product?.hsnCode, productRate: item.product?.gstRate, supplierRegistered, reverseCharge });
@@ -118,6 +124,12 @@ export async function supplierReturnAmounts(
   const totalCess = sum((r) => r.cessAmount);
   const totalValue = reverseCharge ? taxableValue : roundMoney(taxableValue.add(totalCgst).add(totalSgst).add(totalIgst).add(totalCess));
   return { rows, totals: { taxableValue, totalCgst, totalSgst, totalIgst, totalCess, totalValue, reverseCharge } };
+}
+
+/** A GST-inclusive unit cost without its GST and cess: (cost - cess per unit) / (1 + (GST% + cess%) / 100). */
+function costBeforeTax(line: { unitCost: Prisma.Decimal; gstRate: Prisma.Decimal; cessRate: Prisma.Decimal; cessPerUnit: Prisma.Decimal }): Prisma.Decimal {
+  const divisor = new Prisma.Decimal(1).add(line.gstRate.add(line.cessRate).div(100));
+  return line.unitCost.sub(line.cessPerUnit).div(divisor).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP);
 }
 
 type ByComponent = Record<GstComponent, Prisma.Decimal>;

@@ -201,13 +201,23 @@ const NOT_FOR_BILL_LINES = new Set<GlAccountType>([
  */
 export async function buildBillLines(
   tx: Prisma.TransactionClient,
-  args: { shopId: string; supplierId: string; items: BillLineInput[]; requireAccounts: boolean; reverseCharge?: boolean; imported?: boolean },
-): Promise<{ rows: BillLineRow[]; totals: BillTotals; supplyType: GstSupplyType; supplierRegistered: boolean }> {
+  args: {
+    shopId: string;
+    supplierId: string;
+    items: BillLineInput[];
+    requireAccounts: boolean;
+    reverseCharge?: boolean;
+    imported?: boolean;
+    /** MRP pricing: the unit costs include GST. Never under reverse charge or on an import, whose GST is not in the price. */
+    pricesIncludeTax?: boolean;
+  },
+): Promise<{ rows: BillLineRow[]; totals: BillTotals; supplyType: GstSupplyType; supplierRegistered: boolean; pricesIncludeTax: boolean }> {
   const [shop, supplier] = await Promise.all([
     tx.shop.findUnique({ where: { id: args.shopId }, select: { taxId: true, companyId: true, gstRegistration: { select: { stateCode: true } } } }),
     tx.supplier.findUnique({ where: { id: args.supplierId }, select: { taxId: true, state: true } }),
   ]);
   const reverseCharge = Boolean(args.reverseCharge);
+  const pricesIncludeTax = Boolean(args.pricesIncludeTax) && !reverseCharge && !args.imported;
   const supplierRegistered = supplierIsRegistered(supplier?.taxId);
   // In-state or out-of-state: the shop's GST state against the supplier's (its GSTIN's, else its address's). An
   // import (slice 9.4: from a supplier outside India) is an inter-state supply: IGST.
@@ -251,6 +261,7 @@ export async function buildBillLines(
           igstRate: gst.igstPercent,
           cessRate: Number(tax.cessRate),
           cessPerUnit: Number(tax.cessPerUnit),
+          pricesIncludeTax,
         },
         supplyType,
       ),
@@ -280,7 +291,7 @@ export async function buildBillLines(
       serviceEndDate: service?.end ?? null,
     };
   });
-  return { rows, totals: billTotals(rows), supplyType, supplierRegistered };
+  return { rows, totals: billTotals(rows), supplyType, supplierRegistered, pricesIncludeTax };
 }
 
 /** One goods-receipt line on its bill: the supplier's price where it differs, and the GST they charged. */
