@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { emptyInvoiceLine, toInvoiceItems, type InvoiceLineDraft } from '@/lib/invoice-lines';
 import type { Product } from '@/hooks/use-products';
 import { InvoiceLinesEditor } from './InvoiceLinesEditor';
+import { pickProduct } from '@/test/product-picker';
 
 const BOX = { id: 'box', code: 'BOX', name: 'Boxes', wholeNumber: true, isActive: true };
 vi.mock('@/hooks/use-units', () => ({
@@ -25,7 +26,7 @@ function Harness({ units }: { units: boolean }) {
 describe('InvoiceLinesEditor units (B3.1c-2)', () => {
   it('sells a product line in another unit, at the rate for that unit', () => {
     render(<Harness units />);
-    fireEvent.change(screen.getByLabelText('Line 1 product'), { target: { value: 'p1' } });
+    pickProduct(screen.getByLabelText('Line 1 product'), 'SKU-1');
     fireEvent.change(screen.getByLabelText('Line 1 unit'), { target: { value: 'BOX' } });
     expect(screen.getByLabelText('Line 1 unit price')).toHaveValue('600');
     expect(JSON.parse(screen.getByTestId('payload').textContent!)[0]).toMatchObject({ productId: 'p1', quantity: 1, unitPrice: 600, uom: 'BOX' });
@@ -33,7 +34,7 @@ describe('InvoiceLinesEditor units (B3.1c-2)', () => {
 
   it('has no unit column on credit notes (they stay in the stock unit)', () => {
     render(<Harness units={false} />);
-    fireEvent.change(screen.getByLabelText('Line 1 product'), { target: { value: 'p1' } });
+    pickProduct(screen.getByLabelText('Line 1 product'), 'SKU-1');
     expect(screen.queryByLabelText('Line 1 unit')).toBeNull();
   });
 });

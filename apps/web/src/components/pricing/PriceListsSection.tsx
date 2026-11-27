@@ -20,6 +20,7 @@ import type { Shop } from '@/hooks/use-shops';
 import { cn } from '@/lib/cn';
 import { listScope, price, validity } from '@/lib/pricing-format';
 import { caption, fail, section, selectClass, td, th } from './pricing-ui';
+import { ProductPicker } from '@/components/products/ProductPicker';
 
 type Scope = 'DEFAULT' | 'SHOP' | 'CUSTOMER' | 'GROUP' | 'NONE';
 type ListDraft = { name: string; kind: PriceListKind; scope: Scope; shopId: string; customerId: string; customerGroupId: string; isActive: boolean };
@@ -363,14 +364,7 @@ function ItemPricesSection({ list, canEdit, products }: { list: PriceList; canEd
           <div className="grid gap-3 md:grid-cols-5">
             <label className="space-y-1 text-sm md:col-span-2">
               <span className={caption}>Product</span>
-              <select aria-label="Item price product" className={selectClass} value={draft.productId} onChange={(e) => set('productId', e.target.value)}>
-                <option value="">Choose a product…</option>
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.productCode} {p.description}
-                  </option>
-                ))}
-              </select>
+              <ProductPicker products={products} value={draft.productId} price="selling" ariaLabel="Item price product" onSelect={(p) => set('productId', p.id)} />
             </label>
             <label className="space-y-1 text-sm">
               <span className={caption}>Unit (optional)</span>

@@ -47,6 +47,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useCustomers } from '@/hooks/use-customers';
 import { useProducts, type Product } from '@/hooks/use-products';
+import { ProductPicker } from '@/components/products/ProductPicker';
 import { VariantGridDialog } from '@/components/products/VariantGridDialog';
 import { placeVariantLines, type VariantPick } from '@/lib/variant-lines';
 import { useSuggestedPrices } from '@/hooks/use-suggested-prices';
@@ -105,13 +106,6 @@ function extractProductRows(raw: unknown): Product[] {
     if (Array.isArray(source.rows)) return source.rows;
   }
   return [];
-}
-
-function formatProductLabel(product: Product): string {
-  const code = product.productCode?.trim() || '—';
-  const name = product.description?.trim();
-  const label = name ? `${code} — ${name}` : code;
-  return product.isTemplate ? `${label} · pick variants` : label;
 }
 
 type QuoteLine = {
@@ -742,32 +736,20 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
           <div key={index} className="grid grid-cols-12 gap-2 rounded-lg border p-2">
             <div className="col-span-12 space-y-1 sm:col-span-5">
               <Label htmlFor={`quote-line-${index}-product`} className="text-xs text-muted-foreground sm:sr-only">Line {index + 1} product</Label>
-              <Select
+              <ProductPicker
+                id={`quote-line-${index}-product`}
+                products={products}
                 value={item.productId}
-                onValueChange={(v) => {
+                price="selling"
+                ariaLabel={`Line ${index + 1} product`}
+                placeholder={productsQuery.isLoading ? 'Loading products…' : undefined}
+                className="h-9"
+                onSelect={(picked) => {
                   // B3.2c: a template opens its grid (once this list has closed); the variants take this line's place.
-                  const picked = products.find((p) => p.id === v);
-                  if (picked?.isTemplate) window.setTimeout(() => setGrid({ index, template: picked }), 0);
-                  else updateItemRow(index, 'productId', v);
+                  if (picked.isTemplate) window.setTimeout(() => setGrid({ index, template: picked }), 0);
+                  else updateItemRow(index, 'productId', picked.id);
                 }}
-              >
-                <SelectTrigger id={`quote-line-${index}-product`} className="h-9">
-                  <SelectValue placeholder="Product" />
-                </SelectTrigger>
-                <SelectContent className="max-w-[min(24rem,90vw)]">
-                  {products.length === 0 ? (
-                    <SelectItem value="__none" disabled>
-                      {productsQuery.isLoading ? 'Loading products…' : 'No products found'}
-                    </SelectItem>
-                  ) : (
-                    products.map((p) => (
-                      <SelectItem key={p.id} value={p.id} className="text-xs">
-                        {formatProductLabel(p)}
-                      </SelectItem>
-                    ))
-                  )}
-                </SelectContent>
-              </Select>
+              />
             </div>
             <div className="col-span-4 space-y-1 sm:col-span-2">
               <Label htmlFor={`quote-line-${index}-qty`} className="text-xs text-muted-foreground sm:sr-only">Qty</Label>

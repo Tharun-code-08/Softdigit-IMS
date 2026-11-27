@@ -7,6 +7,7 @@ import type { Product } from '@/hooks/use-products';
 import type { Shop } from '@/hooks/use-shops';
 import { price } from '@/lib/pricing-format';
 import { caption, fail, section, selectClass } from './pricing-ui';
+import { ProductPicker } from '@/components/products/ProductPicker';
 
 /** Try the lists and rules: the price a sale would suggest for one product (POST /pricing/resolve). */
 export function PriceCheck({ shops, customers, products, lists, rules }: { shops: Shop[]; customers: Customer[]; products: Product[]; lists: PriceList[]; rules: PricingRule[] }) {
@@ -40,14 +41,7 @@ export function PriceCheck({ shops, customers, products, lists, rules }: { shops
       <div className="grid gap-3 md:grid-cols-5">
         <label className="space-y-1 text-sm md:col-span-2">
           <span className={caption}>Product</span>
-          <select aria-label="Check product" className={selectClass} value={productId} onChange={change(setProductId)}>
-            <option value="">Choose a product…</option>
-            {products.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.productCode} {p.description}
-              </option>
-            ))}
-          </select>
+          <ProductPicker products={products} value={productId} price="selling" ariaLabel="Check product" onSelect={(p) => setProductId(p.id)} />
         </label>
         <label className="space-y-1 text-sm">
           <span className={caption}>Quantity</span>
