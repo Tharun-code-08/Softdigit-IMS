@@ -168,7 +168,7 @@ describe('section tabs', () => {
   it('shows the Stock pages on stock pages, without Products or Receive stock', () => {
     renderAt('/goods-issues', <ModuleNavigation />);
     const tabs = tabLinks('Stock navigation');
-    expect(tabs).toEqual(['Stock overview', 'Send stock', 'Move stock', 'Storage areas', 'Print labels', 'Stock counts']);
+    expect(tabs).toEqual(['Stock overview', 'Low stock', 'Move stock', 'Send stock', 'Storage areas', 'Print labels', 'Stock counts']);
     expect(within(screen.getByRole('navigation', { name: 'Stock navigation' })).getByRole('link', { name: 'Send stock' })).toHaveClass('module-active');
   });
 
