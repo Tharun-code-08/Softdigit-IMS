@@ -41,6 +41,7 @@ const MODULE_BY_SEGMENT: Record<string, string> = {
   accounting: 'accounting',
   'stock-transfers': 'stock-transfers',
   warehouse: 'warehouse',
+  'low-stock': 'warehouse',
   reports: 'reports',
   notifications: 'notifications',
   approvals: 'approvals',

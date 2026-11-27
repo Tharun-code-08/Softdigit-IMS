@@ -18,7 +18,6 @@ import {
   Upload,
   Eye,
   CheckCircle2,
-  Shapes,
   ShoppingCart,
   ChevronUp,
   ChevronDown,
@@ -1268,8 +1267,16 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     if (!deleteTarget) return;
 
     try {
-      await deleteProduct.mutateAsync(deleteTarget.id);
-      toast.success(`${deleteTarget.description} deleted successfully`);
+      const result = await deleteProduct.mutateAsync(deleteTarget.id);
+      const writtenOffQty = result.writtenOff.reduce((sum, row) => sum + row.quantity, 0);
+      const notes = result.writtenOff.map((row) => row.damageNumber).filter(Boolean).join(', ');
+      toast.success(
+        !result.archived
+          ? `${deleteTarget.description} deleted`
+          : writtenOffQty > 0
+            ? `${deleteTarget.description} deleted. ${writtenOffQty} in stock written off${notes ? ` (${notes})` : ''}; its history is kept.`
+            : `${deleteTarget.description} deleted. Its history is kept.`,
+      );
       setDeleteTarget(null);
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, 'Failed to delete product'));
@@ -2436,7 +2443,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
             label="Total Products"
             value={stats.total}
             accent="bg-primary"
-            icon={<Shapes className="h-5 w-5 text-primary" />}
+            icon={<Package className="h-5 w-5 text-primary" />}
           />
           <KpiCard
             label="Active"
@@ -2877,61 +2884,64 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Product</AlertDialogTitle>
-            <AlertDialogDescription>
-              {deleteImpactQuery.isLoading ? (
-                <>Checking whether this product can be deleted…</>
-              ) : deleteImpactQuery.data?.canDelete ? (
-                <>
-                  This will permanently remove{' '}
-                  <span className="font-medium text-foreground">
-                    {deleteTarget?.description}
-                  </span>{' '}
-                  from the database.
-                </>
-              ) : (
-                <>
-                  {deleteImpactQuery.data?.reason ?? 'This product cannot be deleted right now.'}
-                  {deleteImpactQuery.data?.plants?.length ? (
-                    <>
-                      {' '}Affected plants:{' '}
-                      {deleteImpactQuery.data.plants
-                        .map((plant) => `${plant.shopNumber} (${plant.currentStock})`)
-                        .join(', ')}
-                      .
-                    </>
-                  ) : null}
-                </>
-              )}
+            <AlertDialogTitle>Delete product</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2">
+                {deleteImpactQuery.isLoading ? (
+                  <p>Checking this product…</p>
+                ) : deleteImpactQuery.data?.archived ? (
+                  <p>This product has already been deleted.</p>
+                ) : deleteImpactQuery.data?.canDelete ? (
+                  <p>
+                    <span className="font-medium text-foreground">{deleteTarget?.description}</span> has never been used, so it
+                    will be removed for good.
+                  </p>
+                ) : (
+                  <>
+                    <p>{deleteImpactQuery.data?.reason ?? 'This product will be archived.'}</p>
+                    {(deleteImpactQuery.data?.plants ?? []).some((plant) => plant.currentStock > 0) && (
+                      <ul className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground" aria-label="Stock to write off">
+                        {deleteImpactQuery.data!.plants
+                          .filter((plant) => plant.currentStock > 0)
+                          .map((plant) => (
+                            <li key={plant.shopId} className="flex justify-between gap-3 py-0.5">
+                              <span>{plant.shopName ?? plant.shopNumber}</span>
+                              <span className="tabular-nums">{plant.currentStock} to write off</span>
+                            </li>
+                          ))}
+                      </ul>
+                    )}
+                    <p className="text-xs">To keep it in lists as inactive instead, choose Deactivate only.</p>
+                  </>
+                )}
+              </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel
-              disabled={deleteProduct.isPending || updateProduct.isPending}
-            >
-              Cancel
-            </AlertDialogCancel>
-            {!deleteImpactQuery.isLoading && deleteImpactQuery.data && !deleteImpactQuery.data.canDelete ? (
+            <AlertDialogCancel disabled={deleteProduct.isPending || updateProduct.isPending}>Cancel</AlertDialogCancel>
+            {!deleteImpactQuery.isLoading && deleteImpactQuery.data && !deleteImpactQuery.data.canDelete && !deleteImpactQuery.data.archived ? (
               <AlertDialogAction
-                className="bg-primary text-primary-foreground hover:bg-primary/90"
-                disabled={updateProduct.isPending}
+                className="border border-input bg-background text-foreground hover:bg-accent"
+                disabled={updateProduct.isPending || deleteProduct.isPending}
                 onClick={handleDeactivateInstead}
               >
-                {updateProduct.isPending ? 'Deactivating...' : 'Deactivate Instead'}
+                {updateProduct.isPending ? 'Deactivating...' : 'Deactivate only'}
               </AlertDialogAction>
             ) : null}
             <AlertDialogAction
-              className={cn(
-                'bg-destructive text-destructive-foreground hover:bg-destructive/90',
-              )}
-              disabled={
-                deleteProduct.isPending ||
-                deleteImpactQuery.isLoading ||
-                (!!deleteImpactQuery.data && !deleteImpactQuery.data.canDelete)
-              }
-              onClick={handleDeleteProduct}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteProduct.isPending || deleteImpactQuery.isLoading || !deleteImpactQuery.data || !!deleteImpactQuery.data.archived}
+              onClick={(event) => {
+                // Stay open until the server answers: archiving writes off stock first.
+                event.preventDefault();
+                void handleDeleteProduct();
+              }}
             >
-              {deleteProduct.isPending ? 'Deleting...' : 'Delete'}
+              {deleteProduct.isPending
+                ? 'Deleting...'
+                : deleteImpactQuery.data && !deleteImpactQuery.data.canDelete && deleteImpactQuery.data.currentStock > 0
+                  ? 'Write off stock & delete'
+                  : 'Delete'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

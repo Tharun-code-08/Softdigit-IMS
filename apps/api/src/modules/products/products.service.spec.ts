@@ -333,55 +333,90 @@ describe('ProductsService bulk workflow', () => {
     expect(valuation.postOutflow).not.toHaveBeenCalled();
   });
 
-  it('returns a structured delete-blocking error when product history exists', async () => {
-    const prisma = makePrisma();
-    const stock = { postMovement: jest.fn() };
-    const subscriptions = { assertSkuLimit: jest.fn() };
-    const valuation = { postInflow: jest.fn().mockResolvedValue({ movement: { id: 'm1', value: null } }), postOutflow: jest.fn().mockResolvedValue({ movement: { id: 'm1', value: null } }) };
-    const service = new ProductsService(
-      prisma as never,
-      stock as never,
-      subscriptions as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      { log: jest.fn() } as never,
-      valuation as never, { post: jest.fn().mockResolvedValue(null) } as never,
-    );
-
-    jest.spyOn(service, 'get').mockResolvedValue(
-      makeProduct({ plants: [] }) as never,
-    );
-    jest.spyOn(service, 'deletionImpact').mockResolvedValue({
-      canDelete: false,
-      reason: 'Cannot delete because transaction history already exists.',
-      suggestedAction: 'deactivate',
-      currentStock: 0,
-      historyCount: 1,
-      history: {
-        goodsReceipts: 1,
-        goodsIssues: 0,
-        purchaseOrders: 0,
-        damaged: 0,
-        stockLedger: 0,
-      },
-      plants: [],
-    } as never);
-
-    let thrown: unknown;
-    try {
-      await service.remove(makeUser(), 'prod-1');
-    } catch (err) {
-      thrown = err;
+  describe('deleting a used product archives it', () => {
+    function archiveHarness(options: { plants?: Array<{ shopId: string; shopNumber: string; currentStock: number }>; archived?: boolean; postFails?: boolean } = {}) {
+      const prisma = makePrisma();
+      (prisma as unknown as { serialNumber: unknown }).serialNumber = { findMany: jest.fn().mockResolvedValue([]) };
+      // Write-offs are dated today in the store's calendar: no settings found, so India's.
+      (prisma.shop as unknown as { findUnique: jest.Mock }).findUnique = jest.fn().mockResolvedValue(null);
+      const audit = { log: jest.fn() };
+      let n = 0;
+      const damaged = {
+        create: jest.fn(async () => ({ id: `dm-${++n}` })),
+        post: jest.fn(async (_user: unknown, id: string) => {
+          if (options.postFails) throw new BadRequestException('Insufficient stock for posting');
+          return { id, damageNumber: `DM-0000${id.slice(-1)}`, status: 'POSTED' };
+        }),
+      };
+      const service = new ProductsService(
+        prisma as never,
+        { postMovement: jest.fn() } as never,
+        { assertSkuLimit: jest.fn() } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        audit as never,
+        {} as never,
+        { post: jest.fn() } as never,
+        damaged as never,
+      );
+      jest.spyOn(service, 'get').mockResolvedValue(makeProduct({ plants: [] }) as never);
+      const plants = options.plants ?? [];
+      const stock = plants.reduce((sum, plant) => sum + plant.currentStock, 0);
+      jest.spyOn(service, 'deletionImpact').mockResolvedValue({
+        canDelete: false,
+        action: 'archive',
+        archived: options.archived ?? false,
+        reason: 'Deleting archives this product.',
+        currentStock: stock,
+        historyCount: 3,
+        plants,
+      } as never);
+      return { service, prisma, damaged, audit };
     }
+    it('archives a product with history and no stock, without writing anything off', async () => {
+      const { service, damaged, audit } = archiveHarness();
+      const result = await service.remove(makeUser(), 'prod-1');
+      expect(result).toEqual({ ok: true, archived: true, writtenOff: [] });
+      expect(damaged.create).not.toHaveBeenCalled();
+      expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ archived: true }) }), expect.anything());
+    });
 
-    expect(thrown).toBeInstanceOf(BadRequestException);
-    const response = (thrown as BadRequestException).getResponse();
-    expect(response).toMatchObject({
-      message: 'Cannot delete because transaction history already exists.',
-      error: {
-        code: 'PRODUCT_DELETE_BLOCKED',
-      },
+    it('writes off the stock in each store, then archives the product', async () => {
+      const { service, prisma, damaged } = archiveHarness({
+        plants: [
+          { shopId: 'shop-1', shopNumber: 'HQ-001', currentStock: 21 },
+          { shopId: 'shop-2', shopNumber: 'BLR-01', currentStock: 0 },
+          { shopId: 'shop-3', shopNumber: 'CHN-01', currentStock: 8 },
+        ],
+      });
+      const result = await service.remove(makeUser(), 'prod-1');
+      expect(damaged.create).toHaveBeenCalledTimes(2);
+      expect(damaged.create).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ shopId: 'shop-1', productId: 'prod-1', damagedQuantity: 21, reason: 'Product deleted (archived)' }));
+      expect(damaged.create).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ shopId: 'shop-3', damagedQuantity: 8 }));
+      expect(damaged.post).toHaveBeenCalledTimes(2);
+      expect(result).toEqual({
+        ok: true,
+        archived: true,
+        writtenOff: [
+          { shopId: 'shop-1', shopNumber: 'HQ-001', quantity: 21, damageNumber: 'DM-00001' },
+          { shopId: 'shop-3', shopNumber: 'CHN-01', quantity: 8, damageNumber: 'DM-00002' },
+        ],
+      });
+      const update = (prisma as unknown as { $transaction: jest.Mock }).$transaction;
+      expect(update).toHaveBeenCalled();
+    });
+
+    it('leaves the product as it was when a write-off fails, so the delete can be retried', async () => {
+      const { service, prisma } = archiveHarness({ plants: [{ shopId: 'shop-1', shopNumber: 'HQ-001', currentStock: 5 }], postFails: true });
+      await expect(service.remove(makeUser(), 'prod-1')).rejects.toBeInstanceOf(BadRequestException);
+      expect((prisma as unknown as { $transaction: jest.Mock }).$transaction).not.toHaveBeenCalled();
+    });
+
+    it('refuses to delete a product that is already archived', async () => {
+      const { service, damaged } = archiveHarness({ archived: true });
+      await expect(service.remove(makeUser(), 'prod-1')).rejects.toThrow('already been deleted');
+      expect(damaged.create).not.toHaveBeenCalled();
     });
   });
 });

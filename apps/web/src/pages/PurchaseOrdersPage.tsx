@@ -862,7 +862,23 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     if (!productMap.has(prefill.productId)) return;
 
     prefillAppliedRef.current = true;
+    // The new form is set up by this prefill: without this, the next run (the delivery plant
+    // changing below re-creates openCreate) found no prefill and reset the form to a blank PO.
+    newRouteInitializedRef.current = true;
     if (!plantLocked) setSelectedShopId(prefill.shopId);
+    const prefillItems: POFormValues['items'] = [
+      {
+        productId: prefill.productId,
+        lineDescription: productMap.get(prefill.productId)?.description ?? '',
+        lineCategory: productMap.get(prefill.productId)?.category ?? '',
+        currentStock: prefill.currentStock,
+        minStock: prefill.minStockLevel,
+        suggestedQty: prefill.suggestedQty,
+        orderQty: prefill.orderQty,
+        rate: prefill.rate,
+        taxPercent: '',
+      },
+    ];
     form.reset({
       poDate: todayDateString(),
       priority: 'Medium',
@@ -877,25 +893,15 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
           : 'Reorder (low stock)',
       useManualPoNumber: false,
       poNumberManual: '',
-      items: [
-        {
-          productId: prefill.productId,
-          lineDescription: productMap.get(prefill.productId)?.description ?? '',
-          lineCategory: productMap.get(prefill.productId)?.category ?? '',
-          currentStock: prefill.currentStock,
-          minStock: prefill.minStockLevel,
-          suggestedQty: prefill.suggestedQty,
-          orderQty: prefill.orderQty,
-          rate: prefill.rate,
-          taxPercent: '',
-        },
-      ],
+      items: prefillItems,
     });
     setSourceType('DIRECT');
     setSourceRfqId('');
     setSourceContractId('');
+    // The line items are a field array: show the prefilled line, as the RFQ prefill does.
+    replace(prefillItems);
     navigate(location.pathname, { replace: true, state: null });
-  }, [location.pathname, location.state, openCreate, productMap, form, navigate, shops, user?.shopId, plantLocked]);
+  }, [location.pathname, location.state, openCreate, productMap, form, navigate, shops, user?.shopId, plantLocked, replace]);
 
   const openEdit = useCallback(
     (po: PurchaseOrder) => {
