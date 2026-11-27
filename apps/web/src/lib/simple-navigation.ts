@@ -1,6 +1,6 @@
 import type { MeConfig } from '@/api/me-config';
 import type { LucideIcon } from '@/components/ui/icons';
-import { CalendarClock, ClipboardList, CornerDownLeft, MoreHorizontal, ScanBarcode, TrendingDown, UserCog } from '@/components/ui/icons';
+import { CalendarClock, ClipboardList, CornerDownLeft, MoreHorizontal, ScanBarcode, UserCog } from '@/components/ui/icons';
 import { menuIcons } from '@/config/iconMap';
 import { APP_MANIFEST } from '@/lib/apps/manifest';
 import { linkState } from '@/lib/apps/resolve';
@@ -77,9 +77,8 @@ export const NAV_GROUPS: NavGroupDef[] = [
     description: 'See what you have, send it out, move it between places and print labels.',
     entries: [
       { id: 'warehouse', linkId: 'warehouse', label: 'Stock overview', icon: menuIcons.warehouseOps },
-      { id: 'low-stock', linkId: 'low-stock', label: 'Low stock', icon: TrendingDown },
-      { id: 'stock-transfers', linkId: 'stock-transfers', label: 'Move stock', icon: menuIcons.stockTransfers },
       { id: 'goods-issues', linkId: 'goods-issues', label: 'Send stock', icon: menuIcons.goodsIssue },
+      { id: 'stock-transfers', linkId: 'stock-transfers', label: 'Move stock', icon: menuIcons.stockTransfers },
       { id: 'storage-locations', linkId: 'storage-locations', label: 'Storage areas', icon: menuIcons.storageLocations },
       { id: 'barcode-print', linkId: 'barcode-print', label: 'Print labels', icon: menuIcons.printLabels },
       { id: 'stocktakes', linkId: 'stocktakes', label: 'Stock counts', icon: ClipboardList },

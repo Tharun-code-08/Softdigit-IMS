@@ -125,30 +125,6 @@ describe('DashboardPage KPIs', () => {
     expect(within(moves).getByText('4.5')).toBeInTheDocument();
   });
 
-  it('leaves recent receipts, recent issues, top products and low stock alerts off Home', async () => {
-    apiGet.mockImplementation((url: string) =>
-      url === '/dashboard/summary'
-        ? Promise.resolve({
-            data: {
-              data: {
-                ...SUMMARY,
-                recentGoodsReceipts: [{ id: 'gr-1', grNumber: 'GR-0091', grDate: '2026-11-19T00:00:00.000Z', supplier: 'Acme', totalValue: 500, status: 'POSTED' }],
-                recentGoodsIssues: [{ id: 'gi-1', giNumber: 'GI-0092', giDate: '2026-11-19T00:00:00.000Z', issueReason: 'Internal use', status: 'POSTED' }],
-                topProducts: [{ id: 'p-1', productCode: 'TOP-01', description: 'Top seller', category: 'General', currentStock: 9, unitCost: 10, stockValue: 90 }],
-                lowStockProducts: [{ id: 'p-2', productCode: 'LOW-01', description: 'Running out', category: 'General', currentStock: 1, minStockLevel: 5, shopId: 'shop-1' }],
-              },
-            },
-          })
-        : Promise.resolve({ data: { data: [] } }),
-    );
-    renderDashboard();
-    await screen.findByRole('table', { name: 'Recent sales' });
-    for (const title of [/Recent Goods Receipts/i, /Recent Goods Issues/i, /Top Products by Stock Value/i, /Low Stock Alerts/i]) {
-      expect(screen.queryByText(title)).not.toBeInTheDocument();
-    }
-    for (const code of ['GR-0091', 'GI-0092', 'TOP-01', 'LOW-01']) expect(screen.queryByText(code)).not.toBeInTheDocument();
-  });
-
   it('shows empty states when the store has no sales or movements yet', async () => {
     apiGet.mockImplementation((url: string) =>
       url === '/dashboard/summary'

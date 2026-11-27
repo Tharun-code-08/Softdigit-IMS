@@ -6,7 +6,6 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   Download,
-  Boxes,
   PackageCheck,
   TrendingDown,
   Upload,
@@ -513,7 +512,7 @@ export function WarehousePage() {
                 value={dashboard?.totalProducts ?? products.length}
                 hint={`${scopeFilteredRows.length} slot(s) in current view`}
                 accent="blue"
-                icon={Boxes}
+                icon={PackageCheck}
               />
               <KpiCard
                 title="Products in Stock"
@@ -634,7 +633,7 @@ export function WarehousePage() {
                 <Button
                   variant="link"
                   className="self-start text-amber-900 sm:self-auto dark:text-amber-300"
-                  onClick={() => navigate('/low-stock')}
+                  onClick={() => navigate('/notifications')}
                 >
                   View All →
                 </Button>

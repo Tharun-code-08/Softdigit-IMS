@@ -19,7 +19,6 @@ const LOOKUP_PRODUCT_SELECT = {
   sellingPrice: true,
   gstRate: true,
   isActive: true,
-  archivedAt: true,
   barcodes: {
     select: { id: true, barcode: true, barcodeType: true, isPrimary: true },
     orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
@@ -91,14 +90,12 @@ export class BarcodesService {
       : null;
     const unit = barcode?.uom && unitRow ? { code: barcode.uom.code, factor: Number(unitRow.factor) } : null;
 
-    // An archived (deleted) product is not found: it can no longer be added to new documents.
-    const matched =
+    const product =
       barcode?.product ??
       (await this.prisma.product.findFirst({
-        where: { productCode: code, archivedAt: null, ...this.productScope(user) },
+        where: { productCode: code, ...this.productScope(user) },
         select: LOOKUP_PRODUCT_SELECT,
       }));
-    const product = matched && !matched.archivedAt ? matched : null;
 
     if (!duplicate) {
       await this.log(

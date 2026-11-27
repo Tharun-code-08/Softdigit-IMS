@@ -40,7 +40,6 @@ export const APP_MANIFEST: AppManifest[] = [
         icon: 'warehouseOps',
         links: [
           { id: 'warehouse', label: 'Stock', hint: 'See what is available and where it is kept', path: '/warehouse', module: 'warehouse', permission: 'report:view' },
-          { id: 'low-stock', label: 'Low stock', hint: 'Items at or below their minimum level; set minimum, reorder and maximum levels', path: '/low-stock', module: 'warehouse', permission: 'report:view', keywords: ['reorder', 'minimum stock', 'reorder level', 'stock alert'] },
           { id: 'stocktakes', label: 'Stocktakes', hint: 'Count stock and correct the differences', path: '/stocktakes', module: 'warehouse', keywords: ['count', 'physical'] },
           { id: 'goods-receipts', label: 'Receive stock', hint: 'Record items arriving from a supplier', path: '/goods-receipts', module: 'goods-receipts', keywords: ['GRN', 'goods receipt'], actions: [{ label: 'New goods receipt', path: '/goods-receipts/new' }] },
           { id: 'landed-costs', label: 'Landed costs', hint: 'Add freight, duty and insurance to the cost of goods received', path: '/landed-costs', module: 'goods-receipts', permission: 'goods_receipt:read', keywords: ['freight', 'duty', 'landed cost', 'LCV'] },

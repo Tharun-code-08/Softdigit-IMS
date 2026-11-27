@@ -97,7 +97,6 @@ const importers: Record<string, () => Promise<unknown>> = {
   '/accounting/opening-invoices': () => import('@/pages/accounting/OpeningInvoicesPage'),
   '/stock-transfers': () => import('@/pages/StockTransfersPage'),
   '/warehouse': () => import('@/pages/WarehousePage'),
-  '/low-stock': () => import('@/pages/LowStockPage'),
   '/reports': () => import('@/pages/ReportsPage'),
   '/notifications': () => import('@/pages/NotificationInboxPage'),
   '/notifications/settings': () => import('@/pages/NotificationsPage'),

@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
-import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
-import { Prisma, PurchaseOrderStatus, SerialNumberStatus, TaxPreference, TransactionType } from '@prisma/client';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, PurchaseOrderStatus, TaxPreference, TransactionType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, isShopScopedRole, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
@@ -17,7 +17,6 @@ import type { ProductSortField, ProductStockStatus, SortDirection } from './dto/
 import { DocumentSeriesService } from '../document-series/document-series.service';
 import { SubscriptionService } from '../billing/subscription.service';
 import { AuditService } from '../audit/audit.service';
-import { DamagedStockService } from '../damaged-stock/damaged-stock.service';
 import { BulkInventoryDto, BulkInventoryRowDto } from './dto/bulk-inventory.dto';
 import { BulkProductUpsertDto, BulkProductUpsertRowDto } from './dto/bulk-product-upsert.dto';
 import { ProductImageStorageService } from '../../common/upload/product-image-storage.service';
@@ -63,9 +62,6 @@ const PRODUCT_INCLUDE = {
 
 type ProductRow = Prisma.ProductGetPayload<{ include: typeof PRODUCT_INCLUDE }>;
 
-/** Stock written off in one store when a used product is deleted (archived). */
-export type ArchiveWriteOff = { shopId: string; shopNumber: string; quantity: number; damageNumber: string | null };
-
 type BulkUpsertRowStatus = 'created' | 'updated' | 'validated' | 'failed';
 
 type BulkUpsertRowResult = {
@@ -96,8 +92,6 @@ export class ProductsService {
     private readonly audit: AuditService,
     private readonly valuation: StockValuationService,
     private readonly stockVouchers: DocumentVoucherService,
-    /** Writes off remaining stock when a used product is deleted (archived). */
-    @Optional() private readonly damaged?: DamagedStockService,
   ) {}
 
   /**
@@ -452,7 +446,6 @@ export class ProductsService {
           : { shop: { companyId } };
 
     const where: Prisma.ProductWhereInput = {
-      archivedAt: null,
       ...(query.category ? { category: query.category } : {}),
       ...(query.is_active !== undefined ? { isActive: query.is_active } : {}),
       ...(query.hide_variants ? { templateId: null } : {}),
@@ -1167,22 +1160,22 @@ export class ProductsService {
     const historyCount =
       goodsReceiptCount + goodsIssueCount + purchaseOrderCount + damagedCount + ledgerCount;
 
-    const canDelete = currentStock === 0 && historyCount === 0;
-    const keeps = 'It leaves product lists and new documents; its past receipts, sales and stock history stay.';
-    let reason = 'This product has never been used, so it will be removed for good.';
-    if (currentStock > 0) {
-      reason = `Deleting archives this product. The ${currentStock} left in stock will be written off as damaged stock. ${keeps}`;
+    let reason = 'This product can be deleted.';
+    if (currentStock > 0 && historyCount > 0) {
+      reason =
+        'Cannot delete this product because stock is still available and transaction history already exists. Deactivate it instead.';
+    } else if (currentStock > 0) {
+      reason =
+        'Cannot delete this product because stock is still available in one or more plants. Move the stock to zero first or deactivate it instead.';
     } else if (historyCount > 0) {
-      reason = `Deleting archives this product, because it has been used before. ${keeps}`;
+      reason =
+        'Cannot delete this product because transaction history already exists, even though visible stock is zero. Deactivate it instead.';
     }
 
     return {
-      /** True when the product can be removed for good; otherwise deleting archives it. */
-      canDelete,
-      action: canDelete ? ('delete' as const) : ('archive' as const),
-      archived: Boolean((existing as { archivedAt?: Date | null }).archivedAt),
+      canDelete: currentStock === 0 && historyCount === 0,
       reason,
-      suggestedAction: canDelete ? null : 'archive',
+      suggestedAction: currentStock === 0 && historyCount === 0 ? null : 'deactivate',
       currentStock,
       historyCount,
       history: {
@@ -1211,8 +1204,16 @@ export class ProductsService {
   async remove(user: RequestUser, id: string) {
     const existing = await this.get(user, id);
     const impact = await this.deletionImpact(user, id);
-    if (impact.archived) throw new BadRequestException('This product has already been deleted (archived).');
-    if (!impact.canDelete) return this.archive(user, existing, impact);
+    if (!impact.canDelete) {
+      throw new BadRequestException({
+        message: impact.reason,
+        error: {
+          message: impact.reason,
+          code: 'PRODUCT_DELETE_BLOCKED',
+          details: impact,
+        },
+      });
+    }
 
     await this.prisma.$transaction(async (tx) => {
       await tx.product.delete({ where: { id } });
@@ -1228,72 +1229,7 @@ export class ProductsService {
       );
     });
 
-    return { ok: true, archived: false, writtenOff: [] as ArchiveWriteOff[] };
-  }
-
-  /**
-   * Deleting a product that has stock or history archives it: stock still on hand is written
-   * off through damaged stock (stock ledger, valuation, books and audit, like any write-off),
-   * then the product is made inactive and marked archived, so it leaves lists and new documents
-   * while every past receipt, sale and movement keeps pointing at it.
-   *
-   * Each store's write-off posts on its own; if one fails, the product is not archived and the
-   * delete can be retried (stock already written off is not written off twice).
-   */
-  private async archive(
-    user: RequestUser,
-    existing: { id: string; productCode: string; description: string; isSerialised?: boolean | null },
-    impact: { plants: Array<{ shopId: string; shopNumber: string; currentStock: number }> },
-  ) {
-    const companyId = assertCompanyId(user);
-    const writtenOff: ArchiveWriteOff[] = [];
-    const stocked = impact.plants.filter((plant) => plant.currentStock > 0);
-    if (stocked.length > 0 && !this.damaged) {
-      throw new BadRequestException('Stock write-off is unavailable, so this product cannot be archived right now.');
-    }
-
-    for (const plant of stocked) {
-      const quantity = plant.currentStock;
-      const serialNumbers = existing.isSerialised
-        ? (
-            await this.prisma.serialNumber.findMany({
-              where: { companyId, productId: existing.id, shopId: plant.shopId, status: SerialNumberStatus.IN_STOCK },
-              select: { serial: true },
-              orderBy: { createdAt: 'asc' },
-              take: Math.ceil(quantity),
-            })
-          ).map((row) => row.serial)
-        : undefined;
-      const damageDate = (await shopToday(this.prisma, plant.shopId)).toISOString().slice(0, 10);
-      const draft = (await this.damaged!.create(user, {
-        damageDate,
-        shopId: plant.shopId,
-        productId: existing.id,
-        damagedQuantity: quantity,
-        reason: 'Product deleted (archived)',
-        remarks: `Stock left when ${existing.productCode} was deleted. The product was archived.`,
-        serialNumbers,
-      })) as { id: string };
-      const posted = (await this.damaged!.post(user, draft.id)) as { damageNumber?: string | null };
-      writtenOff.push({ shopId: plant.shopId, shopNumber: plant.shopNumber, quantity, damageNumber: posted?.damageNumber ?? null });
-    }
-
-    await this.prisma.$transaction(async (tx) => {
-      await tx.product.update({
-        where: { id: existing.id },
-        data: { isActive: false, archivedAt: new Date(), archivedById: user.id, updatedById: user.id },
-      });
-      const base = buildDeleteProductAudit({
-        companyId,
-        userId: user.id,
-        productId: existing.id,
-        productCode: existing.productCode,
-        description: existing.description,
-      });
-      await this.audit.log({ ...base, metadata: { ...((base.metadata as Record<string, unknown> | undefined) ?? {}), archived: true, writtenOff } }, tx);
-    });
-
-    return { ok: true, archived: true, writtenOff };
+    return { ok: true };
   }
 
   /**
