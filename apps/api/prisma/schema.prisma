@@ -1078,6 +1078,10 @@ model SignupVerification {
   phoneOtpHash        String?   @map("phone_otp_hash")
   sessionTokenHash    String?   @map("session_token_hash")
   totpSecretEncrypted String?   @map("totp_secret_encrypted")
+  /// Phone app sign-up (mobile roadmap A6): who asked, and when the email code was proved.
+  deviceId            String?   @map("device_id") @db.VarChar(128)
+  ip                  String?   @db.VarChar(64)
+  emailVerifiedAt     DateTime? @map("email_verified_at") @db.Timestamptz(6)
   attemptCount        Int       @default(0) @map("attempt_count")
   expiresAt           DateTime  @map("expires_at") @db.Timestamptz(6)
   consumedAt          DateTime? @map("consumed_at") @db.Timestamptz(6)
@@ -1086,6 +1090,8 @@ model SignupVerification {
   @@index([email])
   @@index([sessionTokenHash])
   @@index([expiresAt])
+  @@index([deviceId, createdAt])
+  @@index([ip, createdAt])
   @@map("signup_verifications")
 }
 
@@ -1524,6 +1530,8 @@ enum PhoneVerificationPurpose {
   SIGN_IN
   /// Adding a number to the signed-in account.
   LINK
+  /// Creating an account in the phone app: the number is proved before the account exists.
+  SIGN_UP
 }
 
 /// One phone OTP challenge, bound to a user, phone, purpose and expiry. SIGN_IN and LINK

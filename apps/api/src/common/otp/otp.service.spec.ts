@@ -126,6 +126,15 @@ describe('OtpService', () => {
       send.mockRestore();
     });
 
+    it('a sign-up code has no account yet but is a real code: sent, and it verifies', async () => {
+      const { service, prisma } = setup();
+      const send = jest.spyOn(DummyOtpProvider.prototype, 'send');
+      await start(service, { userId: null, purpose: 'SIGN_UP' });
+      expect(send).toHaveBeenCalled();
+      expect(prisma.phoneVerification.create.mock.calls[0][0].data).toMatchObject({ userId: null, purpose: 'SIGN_UP', provider: 'dummy' });
+      send.mockRestore();
+    });
+
     it('never cancels another live sign-in code for the same number', async () => {
       const { service, prisma } = setup();
       await start(service);
@@ -205,6 +214,12 @@ describe('OtpService', () => {
         const { service, prisma } = setup();
         prisma.phoneVerification.findUnique.mockResolvedValue(await live({ userId: null, provider: 'none', codeHash: null }));
         await expect(service.verifyChallenge('ticket-1', 'SIGN_IN', '000000')).rejects.toThrow('That code is not correct.');
+      });
+
+      it('a sign-up code verifies without an account, and returns no user', async () => {
+        const { service, prisma } = setup();
+        prisma.phoneVerification.findUnique.mockResolvedValue(await live({ userId: null, purpose: 'SIGN_UP' }));
+        await expect(service.verifyChallenge('ticket-1', 'SIGN_UP', '000000')).resolves.toEqual({ id: 'pv2', userId: null, phoneE164: PHONE });
       });
 
       it('refuses an unknown ticket and a wrong code', async () => {

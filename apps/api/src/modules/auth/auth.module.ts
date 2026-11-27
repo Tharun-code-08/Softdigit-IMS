@@ -19,11 +19,12 @@ import { PhoneNumberController } from './phone-number.controller';
 import { PhoneNumberService } from './phone-number.service';
 import { PhoneSignInService } from './phone-sign-in.service';
 import { DeviceTrustService } from './device-trust.service';
+import { MobileSignupService } from './mobile-signup.service';
 
 @Module({
   imports: [PassportModule, BillingModule, SubscriptionLifecycleModule, CacheModule, OtpModule],
   controllers: [AuthController, GoogleOnboardingController, PhoneNumberController],
-  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, DeviceTrustService],
+  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, DeviceTrustService, MobileSignupService],
   exports: [AuthService, InviteService, MfaService, PasswordResetService],
 })
 export class AuthModule {}

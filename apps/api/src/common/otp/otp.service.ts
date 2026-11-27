@@ -26,9 +26,11 @@ export const CHALLENGE_LIMITS = {
 } as const;
 export const DEFAULT_DAILY_SMS_CAP = 500;
 
-export type TicketPurpose = Extract<PhoneVerificationPurpose, 'SIGN_IN' | 'LINK'>;
+export type TicketPurpose = Extract<PhoneVerificationPurpose, 'SIGN_IN' | 'LINK' | 'SIGN_UP'>;
 export type OtpRequester = { deviceId?: string | null; ip?: string | null };
-export type VerifiedChallenge = { id: string; userId: string; phoneE164: string };
+/** userId is null only for a SIGN_UP code (the account does not exist yet). */
+export type VerifiedChallenge = { id: string; userId: string | null; phoneE164: string };
+const TICKET_PURPOSES: TicketPurpose[] = ['SIGN_IN', 'LINK', 'SIGN_UP'];
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 /** Provider name on a sign-in placeholder for a number no account uses: nothing sent, never verifies. */
@@ -74,7 +76,7 @@ export class OtpService {
   private async assertRequesterLimits(requester: OtpRequester, now: number): Promise<void> {
     const tenMinutesAgo = new Date(now - 10 * 60_000);
     const dayAgo = new Date(now - 86_400_000);
-    const purposes: TicketPurpose[] = ['SIGN_IN', 'LINK'];
+    const purposes = TICKET_PURPOSES;
     const checks: Array<Promise<boolean>> = [];
     const over = async (where: object, limit: number) => (await this.prisma.phoneVerification.count({ where: { ...where, purpose: { in: purposes } } })) >= limit;
     if (requester.deviceId) {
@@ -105,13 +107,15 @@ export class OtpService {
       await this.assertRequesterLimits(args.requester, now);
       if (!args.trusted) {
         const byNumber = await this.prisma.phoneVerification.count({
-          where: { phoneE164: args.phoneE164, purpose: { in: ['SIGN_IN', 'LINK'] }, sentAt: { gt: new Date(now - 3600_000) } },
+          where: { phoneE164: args.phoneE164, purpose: { in: TICKET_PURPOSES }, sentAt: { gt: new Date(now - 3600_000) } },
         });
         if (byNumber >= CHALLENGE_LIMITS.numberPerHour) {
           throw new HttpException('Too many codes have been sent to this number. Try again in an hour, or sign in another way.', HttpStatus.TOO_MANY_REQUESTS);
         }
       }
-      const placeholder = args.userId === null;
+      // A sign-in for a number no account uses: nothing is sent. A sign-up code has no account yet
+      // either, but it is a real code (the number is being proved before the account exists).
+      const placeholder = args.userId === null && args.purpose === 'SIGN_IN';
       if (!placeholder) await this.assertDailyCap(now);
       if (args.purpose === 'LINK' && args.userId) {
         await this.prisma.phoneVerification.updateMany({
@@ -152,7 +156,8 @@ export class OtpService {
         data: { attempts: { increment: 1 } },
       });
       if (!reserved.count) throw new BadRequestException('Too many attempts. Request a new code.');
-      const matches = challenge.provider !== PLACEHOLDER_PROVIDER && challenge.userId !== null && (await provider.verify(challenge, code));
+      const real = challenge.userId !== null || challenge.purpose === 'SIGN_UP';
+      const matches = challenge.provider !== PLACEHOLDER_PROVIDER && real && (await provider.verify(challenge, code));
       if (!matches) {
         const left = OTP_MAX_ATTEMPTS - challenge.attempts - 1;
         throw new BadRequestException(left > 0 ? 'That code is not correct.' : 'That code is not correct. Request a new code.');
@@ -163,7 +168,7 @@ export class OtpService {
         data: { consumedAt: now, verifiedAt: now },
       });
       if (!consumed.count) throw new BadRequestException(EXPIRED);
-      return { id: challenge.id, userId: challenge.userId!, phoneE164: challenge.phoneE164 };
+      return { id: challenge.id, userId: challenge.userId, phoneE164: challenge.phoneE164 };
     });
   }
 
