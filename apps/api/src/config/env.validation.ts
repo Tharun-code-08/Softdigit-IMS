@@ -1,3 +1,4 @@
+import { readAwsSmsConfig } from '../common/otp/aws-sms-config';
 import * as Joi from 'joi';
 
 export const envValidationSchema = Joi.object({
@@ -84,7 +85,22 @@ export const envValidationSchema = Joi.object({
   TURNSTILE_SECRET_KEY: Joi.string().trim().empty('').optional(),
   // Phone codes (trial verification). Only the local test provider exists today; with
   // no provider the trial is unavailable. The dummy provider is refused in production.
-  OTP_PROVIDER: Joi.string().trim().lowercase().valid('dummy').empty('').optional(),
+  OTP_PROVIDER: Joi.string().trim().lowercase().valid('dummy', 'aws-sms').empty('').optional(),
+  // AWS End User Messaging SMS (OTP_PROVIDER=aws-sms); checked together by otpProviderProblem.
+  OTP_AWS_REGION: Joi.string().trim().empty('').optional(),
+  OTP_AWS_ACCESS_KEY_ID: Joi.string().trim().empty('').optional(),
+  OTP_AWS_SECRET_ACCESS_KEY: Joi.string().trim().empty('').optional(),
+  OTP_SMS_SENDER_ID: Joi.string().trim().empty('').optional(),
+  OTP_DLT_ENTITY_ID: Joi.string().trim().empty('').optional(),
+  OTP_SMS_CONFIGURATION_SET: Joi.string().trim().empty('').optional(),
+  OTP_DLT_TEMPLATE_ID_SIGN_IN: Joi.string().trim().empty('').optional(),
+  OTP_DLT_TEMPLATE_ID_LINK: Joi.string().trim().empty('').optional(),
+  OTP_DLT_TEMPLATE_ID_SIGN_UP: Joi.string().trim().empty('').optional(),
+  OTP_DLT_TEMPLATE_ID_TRIAL: Joi.string().trim().empty('').optional(),
+  OTP_SMS_TEXT_SIGN_IN: Joi.string().empty('').optional(),
+  OTP_SMS_TEXT_LINK: Joi.string().empty('').optional(),
+  OTP_SMS_TEXT_SIGN_UP: Joi.string().empty('').optional(),
+  OTP_SMS_TEXT_TRIAL: Joi.string().empty('').optional(),
   OTP_DUMMY_CODE: Joi.string().pattern(/^\d{6}$/).empty('').optional(),
   // Most text-message codes sent in any 24 hours (all purposes); 0 pauses them.
   OTP_DAILY_SMS_CAP: Joi.number().integer().min(0).empty('').optional(),
@@ -166,10 +182,19 @@ export function secretProblem(env: Record<string, unknown>): string | null {
   return null;
 }
 
-/** A known OTP code must never be a production verification mechanism: no override. */
+/**
+ * A known OTP code must never be a production verification mechanism: no override. A real
+ * provider in production must be fully set up, or the server refuses to start (listing
+ * everything that is missing), rather than failing on the first sign-in.
+ */
 export function otpProviderProblem(env: Record<string, unknown>): string | null {
-  if (env.NODE_ENV === 'production' && env.OTP_PROVIDER === 'dummy') {
+  const provider = String(env.OTP_PROVIDER ?? '').trim().toLowerCase();
+  if (env.NODE_ENV === 'production' && provider === 'dummy') {
     return 'OTP_PROVIDER=dummy is for local development only and cannot run in production. Configure a real provider or leave OTP_PROVIDER unset (the trial stays off).';
+  }
+  if (env.NODE_ENV === 'production' && provider === 'aws-sms') {
+    const { problems } = readAwsSmsConfig(env);
+    if (problems.length) return `OTP_PROVIDER=aws-sms is not fully set up: ${problems.join('; ')}.`;
   }
   return null;
 }

@@ -12,5 +12,5 @@ export interface OtpProvider {
   verify(challenge: { phoneE164: string; codeHash: string | null; providerRef: string | null }, code: string): Promise<boolean>;
 }
 
-export const OTP_PROVIDERS = ['dummy'] as const;
+export const OTP_PROVIDERS = ['dummy', 'aws-sms'] as const;
 export type OtpProviderName = (typeof OTP_PROVIDERS)[number];
