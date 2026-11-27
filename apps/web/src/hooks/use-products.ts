@@ -510,39 +510,26 @@ export function useToggleProductStatus(id: string) {
   });
 }
 
-/** What deleting did: removed for good, or archived with any remaining stock written off. */
-export type ProductDeleteResult = {
-  id: string;
-  archived: boolean;
-  writtenOff: Array<{ shopId: string; shopNumber: string; quantity: number; damageNumber: string | null }>;
-};
-
 export function useDeleteProduct() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string): Promise<ProductDeleteResult> => {
-      const res = await api.delete(`/products/${id}`);
-      const data = (apiData(res) ?? {}) as Partial<ProductDeleteResult>;
-      return { id, archived: Boolean(data.archived), writtenOff: data.writtenOff ?? [] };
+    mutationFn: async (id: string) => {
+      await api.delete(`/products/${id}`);
+      return id;
     },
-    onSuccess: async ({ id, writtenOff }) => {
-      // The product is gone from lists: drop its detail instead of refetching it.
+    onSuccess: async (id) => {
+      // The product is gone: drop its detail instead of refetching it into a 404.
       qc.removeQueries({ queryKey: productKeys.detail(id), exact: true });
       void qc.invalidateQueries({ queryKey: dashboardKeys.all });
-      // Stock written off changes stock levels, the stock ledger and damaged stock.
-      if (writtenOff.length > 0) void qc.invalidateQueries({ predicate: (q) => /stock|damaged|ledger|report/i.test(JSON.stringify(q.queryKey)) });
       await qc.invalidateQueries({ queryKey: productKeys.lists(), refetchType: 'active' });
     },
   });
 }
 
 export type ProductDeletionImpact = {
-  /** True when the product was never used and is removed for good; otherwise deleting archives it. */
   canDelete: boolean;
-  action?: 'delete' | 'archive';
-  archived?: boolean;
   reason: string;
-  suggestedAction?: 'archive' | 'deactivate' | null;
+  suggestedAction?: 'deactivate' | null;
   currentStock: number;
   historyCount: number;
   history: {

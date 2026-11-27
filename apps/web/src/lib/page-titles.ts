@@ -146,7 +146,6 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/eway-bills/new': { page: 'New E-way bill', module: 'Sales & Finance' },
   '/approvals': { page: 'Approvals', module: 'Operations' },
   '/warehouse': { page: 'Warehouse', module: 'Operations' },
-  '/low-stock': { page: 'Low stock', module: 'Operations' },
   '/reports': { page: 'Reports', module: 'Operations' },
   '/notifications': { page: 'Notifications', module: 'Operations' },
   '/notifications/settings': { page: 'Notification settings', module: 'Operations' },

@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
+import { api } from '@/api/client';
 import {
   BarChart,
   Bar,
@@ -16,6 +18,9 @@ import {
 import {
   Package,
   ArrowRightLeft,
+  TrendingDown,
+  TrendingUp,
+  ArrowRight,
   Plus,
   ClipboardList,
   BarChart3,
@@ -24,6 +29,7 @@ import {
   ReceiptText,
 } from '@/components/ui/icons';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Table,
@@ -48,6 +54,7 @@ import {
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { DashboardInsightsPanel } from '@/components/dashboard/DashboardInsightsPanel';
 import { DashboardQuickActions } from '@/components/dashboard/DashboardQuickActions';
+import { DashboardRecentDocuments } from '@/components/dashboard/DashboardRecentDocuments';
 import {
   DASHBOARD_PERIODS,
   DASHBOARD_PERIOD_LABELS,
@@ -60,6 +67,7 @@ import { useShops } from '@/hooks/use-shops';
 import { useAuthStore } from '@/store/authStore';
 import { AppLayout } from '@/components/AppLayout';
 import { isAdminUser, productListShopId } from '@/lib/shop-scope';
+import { formatRegionalDate } from '@/lib/format-money';
 import {
   Select,
   SelectContent,
@@ -81,6 +89,14 @@ const COLORS = ['#153b70', '#2459a6', '#4c83d5', '#92b4dd', '#3e9677', '#d6a23a'
 
 /** Legend text in the page's foreground colour; the series colour stays on the swatch (light series fail contrast as text). */
 const legendLabel = (value: string) => <span className="text-foreground">{value}</span>;
+
+function formatAmount(value: number): string {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 2,
+  }).format(value);
+}
 
 /** Money in the tenant's accounting currency (the API converts period totals into it). */
 function moneyFormatter(currency: string): (value: number) => string {
@@ -119,6 +135,19 @@ function TableSkeleton({ rows = 5 }: { rows?: number }) {
   );
 }
 
+type ReorderSuggestion = {
+  productId: string;
+  shopId: string;
+  supplier: string | null;
+  orderQty: number;
+  rate: number;
+  currentStock: number;
+  minStockLevel: number;
+  suggestedQty: number;
+  hasPriorOrder: boolean;
+  lastPoNumber: string | null;
+};
+
 /** Rows the dashboard lists show; each links to its full page. */
 const DASHBOARD_LIST_ROWS = 5;
 
@@ -139,7 +168,39 @@ export function DashboardPage() {
   const reducedMotion = usePrefersReducedMotion();
   const chartAnimate = !reducedMotion;
 
+  const handleLowStockReorder = async (p: {
+    id: string;
+    shopId: string;
+  }) => {
+    try {
+      const res = await api.get(`/products/${p.id}/reorder-suggestion`, {
+        params: { shop_id: p.shopId },
+      });
+      const suggestion = res.data?.data as ReorderSuggestion;
+      navigate('/purchase-orders/new', { state: { poPrefill: suggestion } });
+      if (suggestion.hasPriorOrder && suggestion.supplier) {
+        toast.success(`Opening PO with supplier ${suggestion.supplier}`);
+      } else {
+        toast.message('No prior PO for this product — pick a supplier on the order form');
+      }
+    } catch {
+      toast.error('Could not load reorder details');
+    }
+  };
+
   const dashboard = data as DashboardViewData | undefined;
+  // With "All plants" the same product appears once per plant, so the plant is shown to tell the rows apart.
+  const showPlant = !dashboardShopId && shopList.length > 1;
+  const plantName = (shopId?: string) => shopList.find((s) => s.id === shopId)?.shopName ?? '—';
+  // Top products carry a plant only once the API returns shopId per row; until then the column stays hidden there.
+  const topProducts = (dashboard?.topProducts ?? []) as Array<DashboardViewData['topProducts'][number] & { shopId?: string }>;
+  const showTopPlant = showPlant && topProducts.some((p) => p.shopId);
+
+  const lowStockReportPath = useMemo(() => {
+    const params = new URLSearchParams({ tab: 'low-stock' });
+    if (dashboardShopId) params.set('shopId', dashboardShopId);
+    return `/reports?${params.toString()}`;
+  }, [dashboardShopId]);
 
   const money = useMemo(
     () => moneyFormatter(dashboard?.baseCurrency ?? EMPTY_DASHBOARD.baseCurrency),
@@ -399,6 +460,43 @@ export function DashboardPage() {
         </div>
 
         {widgetVisible('attention') && <DashboardInsightsPanel dashboard={dashboard} shopId={dashboardShopId} isLoading={isLoading} />}
+        {/* Recent activity: the newest few receipts and issues, side by side once there is room. */}
+        {(widgetVisible('receipts') || widgetVisible('issues')) && (
+          <div className="grid gap-4 xl:grid-cols-2">
+            {widgetVisible('receipts') && (
+              <DashboardRecentDocuments
+                title="Recent Goods Receipts"
+                isLoading={isLoading}
+                emptyText="No recent goods receipts."
+                viewAllHref={usable('/goods-receipts') ? '/goods-receipts' : undefined}
+                rows={dashboard?.recentGoodsReceipts?.map((gr) => ({
+                  id: gr.id,
+                  number: gr.grNumber,
+                  date: formatRegionalDate(gr.grDate),
+                  detail: gr.supplier,
+                  amount: formatAmount(gr.totalValue ?? 0),
+                  status: gr.status,
+                }))}
+              />
+            )}
+            {widgetVisible('issues') && (
+              <DashboardRecentDocuments
+                title="Recent Goods Issues"
+                isLoading={isLoading}
+                emptyText="No recent goods issues."
+                viewAllHref={usable('/goods-issues') ? '/goods-issues' : undefined}
+                rows={dashboard?.recentGoodsIssues?.map((gi) => ({
+                  id: gi.id,
+                  number: gi.giNumber,
+                  date: formatRegionalDate(gi.giDate),
+                  detail: gi.issueReason,
+                  status: gi.status,
+                }))}
+              />
+            )}
+          </div>
+        )}
+
         {/* Recent sales and stock movements, from invoices and the stock ledger */}
         <div className="grid gap-4 lg:grid-cols-2">
           {widgetVisible('kpis') && usable('/invoices') && <Card interactive className="surface-1">
@@ -507,6 +605,161 @@ export function DashboardPage() {
           </Card>}
         </div>
 
+        {/* Top products by stock value */}
+        {widgetVisible('top-products') && <Card className="surface-1">
+          <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0 pb-2">
+            <div className="space-y-1">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <TrendingUp className="h-4 w-4 text-emerald-500" />
+                Top Products by Stock Value
+              </CardTitle>
+              <p className="text-xs font-normal text-muted-foreground">
+                Highest inventory value (unit cost × on-hand stock) for your plant.
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              onClick={() => navigate('/products')}
+            >
+              View all products
+              <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {isLoading ? (
+              <TableSkeleton rows={5} />
+            ) : !dashboard?.topProducts?.length ? (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                No products with stock value yet. Add products and post goods receipts to see rankings.
+              </p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-10">#</TableHead>
+                    <TableHead>Product Code</TableHead>
+                    <TableHead>Description</TableHead>
+                    {showTopPlant && <TableHead>Plant</TableHead>}
+                    <TableHead>Category</TableHead>
+                    <TableHead className="text-right">Stock</TableHead>
+                    <TableHead className="text-right">Unit Cost</TableHead>
+                    <TableHead className="text-right">Stock Value</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {topProducts.slice(0, DASHBOARD_LIST_ROWS).map((p, index) => (
+                    <TableRow
+                      key={`${p.id}-${p.shopId ?? index}`}
+                      className="cursor-pointer hover:bg-muted/50"
+                      onClick={() => navigate('/products')}
+                    >
+                      <TableCell className="text-muted-foreground tabular-nums">
+                        {index + 1}
+                      </TableCell>
+                      <TableCell className="font-medium">{p.productCode}</TableCell>
+                      <TableCell className="max-w-[200px] truncate">{p.description}</TableCell>
+                      {showTopPlant && <TableCell className="whitespace-nowrap">{plantName(p.shopId)}</TableCell>}
+                      <TableCell>
+                        <Badge variant="secondary" className="font-normal">
+                          {p.category}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{p.currentStock}</TableCell>
+                      <TableCell className="text-right tabular-nums text-muted-foreground">
+                        {formatAmount(p.unitCost)}
+                      </TableCell>
+                      <TableCell className="text-right font-medium tabular-nums">
+                        {formatAmount(p.stockValue)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>}
+
+        {/* Low stock alerts */}
+        {widgetVisible('low-stock') && <Card className="surface-1">
+          <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0 pb-2">
+            <div className="space-y-1">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <TrendingDown className="h-4 w-4 text-amber-500" />
+                Low Stock Alerts
+              </CardTitle>
+              <p className="text-xs text-muted-foreground font-normal">
+                Click a row to start a purchase order with your last supplier and suggested qty.
+              </p>
+            </div>
+            {usable(lowStockReportPath) && (dashboard?.lowStockProducts?.length ?? 0) > DASHBOARD_LIST_ROWS && (
+              <Button variant="outline" size="sm" className="shrink-0" onClick={() => navigate(lowStockReportPath)}>
+                View all
+                <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+              </Button>
+            )}
+          </CardHeader>
+          <CardContent>
+            {isLoading ? (
+              <TableSkeleton rows={3} />
+            ) : !dashboard?.lowStockProducts?.length ? (
+              <p className="text-sm text-muted-foreground py-8 text-center">
+                All products are sufficiently stocked.
+              </p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Product Code</TableHead>
+                    <TableHead>Description</TableHead>
+                    {showPlant && <TableHead>Plant</TableHead>}
+                    <TableHead>Category</TableHead>
+                    <TableHead className="text-right">Current Stock</TableHead>
+                    <TableHead className="text-right">Min Level</TableHead>
+                    <TableHead>Severity</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {dashboard.lowStockProducts.slice(0, DASHBOARD_LIST_ROWS).map((p) => {
+                    const isCritical =
+                      p.currentStock === 0 ||
+                      (p.minStockLevel > 0 && p.currentStock < 0.25 * p.minStockLevel);
+                    const severity = isCritical ? 'Critical' : 'Warning';
+                    const variant: 'destructive' | 'warning' = isCritical ? 'destructive' : 'warning';
+                    return (
+                      <TableRow
+                        key={`${p.id}-${p.shopId}`}
+                        className="cursor-pointer hover:bg-muted/50"
+                        onClick={() => handleLowStockReorder(p)}
+                      >
+                        <TableCell className="font-medium">
+                          {p.productCode}
+                        </TableCell>
+                        <TableCell>{p.description}</TableCell>
+                        {showPlant && <TableCell className="whitespace-nowrap">{plantName(p.shopId)}</TableCell>}
+                        <TableCell>
+                          <Badge variant="secondary" className="font-normal">
+                            {p.category}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-right font-medium">
+                          {p.currentStock}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {p.minStockLevel}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={variant}>{severity}</Badge>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>}
         </div>
         <aside className="dashboard-context" aria-label="Workspace shortcuts">
           <section className="context-panel">

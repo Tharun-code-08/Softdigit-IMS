@@ -53,11 +53,6 @@ const paths: Record<string, string> = {
   sparkle: 'M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8z M18.5 14l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z',
   square: 'M4 4h16v16H4z',
   checkSquare: 'M4 4h16v16H4z M8 12l3 3 5-6',
-  boxes: 'M3 13h8v8H3z M13 13h8v8h-8z M8 3h8v8H8z',
-  boxCheck: 'M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M8 15l2.5 2.5L15.5 13',
-  trendDown: 'M3 6l6 6 4-4 8 8 M21 11v5h-5',
-  trendUp: 'M3 18l6-6 4 4 8-8 M21 13V8h-5',
-  checkCircle: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M8 12.5l2.7 2.7L16 9.5',
   tag: 'M3 3h8l10 10-8 8L3 11z M7.5 6.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2',
   network: 'M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M5 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M19 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M12 9v3 M12 12l-5 3 M12 12l5 3',
 };
@@ -75,12 +70,12 @@ export const LayoutDashboard=makeIcon('Dashboard','grid'), Shapes=makeIcon('Shap
 export const Lightbulb=makeIcon('Idea','idea');
 export const Tags=makeIcon('Price tags','tag');
 export const Network=makeIcon('Customer groups','network');
-export const Package=makeIcon('Package','box'), Boxes=makeIcon('Boxes','boxes'), PackageOpen=makeIcon('Open package','box'), PackageCheck=makeIcon('Checked package','boxCheck'), PackagePlus=makeIcon('Add package','box'), PackageSearch=makeIcon('Find package','box'), Warehouse=makeIcon('Warehouse','building');
-export const BarChart3=makeIcon('Analytics','chart'), Activity=makeIcon('Activity','chart'), TrendingUp=makeIcon('Trend up','trendUp'), TrendingDown=makeIcon('Trend down','trendDown');
+export const Package=makeIcon('Package','box'), Boxes=makeIcon('Boxes','box'), PackageOpen=makeIcon('Open package','box'), PackageCheck=makeIcon('Checked package','box'), PackagePlus=makeIcon('Add package','box'), PackageSearch=makeIcon('Find package','box'), Warehouse=makeIcon('Warehouse','building');
+export const BarChart3=makeIcon('Analytics','chart'), Activity=makeIcon('Activity','chart'), TrendingUp=makeIcon('Trend up','chart'), TrendingDown=makeIcon('Trend down','chart');
 export const Users=makeIcon('Users','people'), User=makeIcon('User','people'), UserCircle=makeIcon('UserCircle','people'), UserCog=makeIcon('UserCog','people'), Handshake=makeIcon('Partners','people');
 export const Building2=makeIcon('Company','building'), Factory=makeIcon('Plant','building'), Store=makeIcon('Store','building'), Monitor=makeIcon('Monitor','monitor');
 export const ArrowRight=makeIcon('Right','arrow'), ArrowLeft=makeIcon('Left','arrow',180), ArrowUpRight=makeIcon('Open','arrow',-45), ArrowUpFromLine=makeIcon('Outbound','arrow',-90), ArrowDownToLine=makeIcon('Inbound','download'), ArrowDown=makeIcon('Down','arrow',90), ArrowRightFromLine=makeIcon('Exit','arrow'), ArrowLeftRight=makeIcon('Transfer','arrow'), ArrowRightLeft=makeIcon('Movement','arrow'), ExternalLink=makeIcon('External','arrow',-45), LogOut=makeIcon('Sign out','logout');
-export const Check=makeIcon('Check','check'), CheckCircle2=makeIcon('Complete','checkCircle'), CheckSquare=makeIcon('Checked','checkSquare'), BadgeCheck=makeIcon('Verified','check'), ShieldCheck=makeIcon('Secure','check');
+export const Check=makeIcon('Check','check'), CheckCircle2=makeIcon('Complete','check'), CheckSquare=makeIcon('Checked','checkSquare'), BadgeCheck=makeIcon('Verified','check'), ShieldCheck=makeIcon('Secure','check');
 export const Clock=makeIcon('Clock','clock'), Clock3=makeIcon('Time','clock'), CalendarClock=makeIcon('Calendar','calendar'), Calendar=makeIcon('Calendar','calendar');
 export const Search=makeIcon('Search','search'), Compass=makeIcon('Navigate','search'), Bell=makeIcon('Notifications','bell'), Settings=makeIcon('Settings','settings'), SlidersHorizontal=makeIcon('Filters','settings'), ListFilter=makeIcon('Filter','menu');
 export const AlertTriangle=makeIcon('Warning','warning'), AlertCircle=makeIcon('Alert','warning'), ShieldAlert=makeIcon('Security alert','warning'), HelpCircle=makeIcon('Help','help');
