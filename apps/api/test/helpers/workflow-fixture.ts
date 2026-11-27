@@ -120,6 +120,9 @@ export async function seedWorkflowMasterData(app: INestApplication, options: { p
     category: 'e2e',
     purchasePrice: 10,
     sellingPrice: 19.99,
+    // Saved at 0% like a product made before GST suggestions (#643): edits keep it, and the
+    // suites' totals stay before tax. A suite that needs GST on the line sets its own rate.
+    gstRate: 0,
     plants: [{ shopId: shop.id, openingStock: 0, minStockLevel: 5 }],
   });
   expect(productRes.status).toBe(201);
