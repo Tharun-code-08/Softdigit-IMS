@@ -173,8 +173,8 @@ describe('Receive stock: full-screen editor', () => {
     items: [{ productId: 'p1', orderQty: 12, rate: 495 }], receiptProgress: [{ productId: 'p1', remainingQty: 12 }],
   });
   const editor = () => within(screen.getByTestId('goods-receipt-editor'));
-  const comboTexts = () => editor().getAllByRole('combobox').map((c) => c.textContent?.trim());
-  const lineInputs = () => [...screen.getByTestId('goods-receipt-editor').querySelectorAll('tbody tr')][0].querySelectorAll('input');
+  const comboTexts = () => editor().getAllByRole('combobox').map((c) => (c instanceof HTMLInputElement ? c.value : c.textContent?.trim()));
+  const lineInputs = () => [...screen.getByTestId('goods-receipt-editor').querySelectorAll('tbody tr')][0].querySelectorAll('input:not([role="combobox"])');
 
   it('fills every detail of an accepted PO: plant, PO, supplier, product, quantity, unit, rate and storage area', async () => {
     mocks.po = confirmedPo();
@@ -182,7 +182,7 @@ describe('Receive stock: full-screen editor', () => {
     renderAt('/goods-receipts/new?fromPo=po9');
     await waitFor(() => expect(screen.getByLabelText('Supplier Name *')).toHaveValue('Acme Foods'));
     await waitFor(() => expect(comboTexts()).toContain('Main store'));
-    expect(comboTexts()).toEqual(expect.arrayContaining(['SH-001 — HQ Store', 'PO-0009 - Acme Foods', 'OIL-01Coconut Oil 1L', 'Main store']));
+    expect(comboTexts()).toEqual(expect.arrayContaining(['SH-001 — HQ Store', 'PO-0009 - Acme Foods', 'OIL-01 — Coconut Oil 1L', 'Main store']));
     const [quantity, uom] = lineInputs();
     expect(quantity).toHaveValue(12);
     expect(uom).toHaveValue('unit');

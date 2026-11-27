@@ -44,6 +44,7 @@ import {
   type GoodsReceiptStatus,
 } from '@/hooks/use-goods-receipts';
 import { useProducts, type Product } from '@/hooks/use-products';
+import { ProductPicker } from '@/components/products/ProductPicker';
 import { StatusBadge } from '@/components/shared/status-badge';
 
 import { Button } from '@/components/ui/button';
@@ -1475,31 +1476,17 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                             control={form.control}
                             name={`items.${index}.productId`}
                             render={({ field: f }) => (
-                              <Select
+                              <ProductPicker
+                                products={productList}
                                 value={f.value}
-                                onValueChange={(v) => onProductSelect(index, v)}
-                              >
-                                <SelectTrigger
-                                  aria-label={`Product, line ${index + 1}`}
-                                  className={cn(
-                                    'h-8 min-w-[180px] text-xs',
-                                    form.formState.errors.items?.[index]?.productId &&
-                                      'border-destructive',
-                                  )}
-                                >
-                                  <SelectValue placeholder="Select product" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {productList.map((p) => (
-                                    <SelectItem key={p.id} value={p.id}>
-                                      <span className="font-mono text-[11px] mr-1.5">
-                                        {p.productCode}
-                                      </span>
-                                      {p.description}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
+                                price="purchase"
+                                ariaLabel={`Product, line ${index + 1}`}
+                                className={cn(
+                                  'h-8 min-w-[180px] text-xs',
+                                  form.formState.errors.items?.[index]?.productId && 'border-destructive',
+                                )}
+                                onSelect={(p) => onProductSelect(index, p.id)}
+                              />
                             )}
                           />
                         </TableCell>

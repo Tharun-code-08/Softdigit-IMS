@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useProducts } from '@/hooks/use-products';
+import { ProductPicker } from '@/components/products/ProductPicker';
 import { useShops } from '@/hooks/use-shops';
 import { useUsers } from '@/hooks/use-users';
 import {
@@ -120,14 +121,14 @@ function RequestForm({ initial, onDone }: { initial?: MaterialRequest; onDone: (
             const product = products.find((p) => p.id === line.productId);
             return (
               <div key={index} className="grid grid-cols-12 items-center gap-2">
-                <select aria-label={`Line ${index + 1} product`} className={`${fieldClass} col-span-12 sm:col-span-6`} value={line.productId} onChange={(e) => setLine(index, { productId: e.target.value })}>
-                  <option value="">Choose a product</option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.productCode} · {p.description}
-                    </option>
-                  ))}
-                </select>
+                <div className="col-span-12 sm:col-span-6">
+                  <ProductPicker
+                    products={products}
+                    value={line.productId}
+                    ariaLabel={`Line ${index + 1} product`}
+                    onSelect={(p) => setLine(index, { productId: p.id })}
+                  />
+                </div>
                 <Input aria-label={`Line ${index + 1} quantity`} className="col-span-4 sm:col-span-2" type="number" inputMode="decimal" min="0" value={line.quantity} onChange={(e) => setLine(index, { quantity: e.target.value })} />
                 <span className="col-span-2 text-xs text-muted-foreground sm:col-span-1">{product?.uom ?? ''}</span>
                 <Input aria-label={`Line ${index + 1} note`} className="col-span-5 sm:col-span-2" placeholder="Note" value={line.notes} onChange={(e) => setLine(index, { notes: e.target.value })} />

@@ -27,6 +27,7 @@ import {
   type StockTransferLine,
 } from '@/hooks/use-stock-transfers';
 import { useProducts, type Product } from '@/hooks/use-products';
+import { ProductPicker } from '@/components/products/ProductPicker';
 import { useShops } from '@/hooks/use-shops';
 import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -340,21 +341,13 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                       {lines.map((line, index) => (
                         <TableRow key={index}>
                           <TableCell>
-                            <Select
+                            <ProductPicker
+                              products={products}
                               value={line.productId}
-                              onValueChange={(v) => onProductSelect(index, v)}
-                            >
-                              <SelectTrigger aria-label={`Product, line ${index + 1}`} className="min-w-[200px]">
-                                <SelectValue placeholder="Product" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {products.map((p) => (
-                                  <SelectItem key={p.id} value={p.id}>
-                                    {p.productCode} — {p.description}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                              ariaLabel={`Product, line ${index + 1}`}
+                              className="min-w-[200px]"
+                              onSelect={(p) => onProductSelect(index, p.id)}
+                            />
                           </TableCell>
                           <TableCell>
                             <Input

@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import { ProductPicker } from '@/components/products/ProductPicker';
 import { usePricesIncludeTax } from '@/hooks/use-tax-pricing';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -1291,17 +1292,6 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     navigate(`/goods-receipts/new?fromPo=${poId}`);
   }
 
-  // ---- product search in form ----
-  const [productSearch, setProductSearch] = useState('');
-
-  const filteredProducts = useMemo(() => {
-    if (!productSearch.trim()) return selectableProducts;
-    const s = productSearch.toLowerCase();
-    return selectableProducts.filter(
-      (p) => p.description.toLowerCase().includes(s) || p.productCode.toLowerCase().includes(s),
-    );
-  }, [selectableProducts, productSearch]);
-
   useEffect(() => {
     watchedItems.forEach((item, idx) => {
       if (!item?.productId) return;
@@ -1889,52 +1879,31 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                         control={form.control}
                         name={`items.${idx}.productId`}
                         render={({ field: f }) => (
-                          <Select
-                            value={f.value || '__none__'}
-                            onValueChange={(v) => {
-                              if (v === '__none__') {
+                          <ProductPicker
+                            products={selectableProducts}
+                            value={f.value}
+                            price="purchase"
+                            ariaLabel={`Product, line ${idx + 1}`}
+                            placeholder="Type product name or code (optional)…"
+                            className={cn('h-8 w-full max-w-full text-xs', PO_SELECT_TRIGGER)}
+                            leadingOption={{
+                              label: 'Service line',
+                              onSelect: () => {
                                 f.onChange('');
                                 form.setValue(`items.${idx}.lineCategory`, 'Service', { shouldDirty: true });
                                 form.setValue(`items.${idx}.rfqItemId`, undefined, { shouldDirty: true });
-                                return;
-                              }
+                              },
+                            }}
+                            onSelect={(picked) => {
                               // B3.2c: a template opens its grid (once this list has closed); the variants take this line's place.
-                              const picked = productMap.get(v);
-                              if (picked?.isTemplate) {
+                              if (picked.isTemplate) {
                                 window.setTimeout(() => setVariantGrid({ idx, template: picked }), 0);
                                 return;
                               }
-                              f.onChange(v);
-                              handleProductChange(idx, v);
+                              f.onChange(picked.id);
+                              handleProductChange(idx, picked.id);
                             }}
-                          >
-                            <SelectTrigger className={cn('h-8 w-full max-w-full text-xs', PO_SELECT_TRIGGER)} aria-label={`Product, line ${idx + 1}`}>
-                              <SelectValue placeholder="Product (optional)…" className="truncate" />
-                            </SelectTrigger>
-                            <SelectContent className={PO_SELECT_CONTENT}>
-                              <SelectItem value="__none__">Service line</SelectItem>
-                              <div className="p-2">
-                                <Input
-                                  aria-label="Search products"
-                                  placeholder="Search products..."
-                                  value={productSearch}
-                                  onChange={(e) => setProductSearch(e.target.value)}
-                                  onKeyDown={(e) => e.stopPropagation()}
-                                  className="mb-2"
-                                />
-                              </div>
-                              {filteredProducts.map((p) => (
-                                <SelectItem key={p.id} value={p.id}>
-                                  <span className="font-medium">{p.productCode}</span>
-                                  <span className="ml-1 text-muted-foreground">- {p.description}</span>
-                                  {p.isTemplate ? <span className="ml-1 text-primary">· pick variants</span> : null}
-                                </SelectItem>
-                              ))}
-                              {filteredProducts.length === 0 && (
-                                <p className="px-2 py-4 text-center text-sm text-muted-foreground">No products found</p>
-                              )}
-                            </SelectContent>
-                          </Select>
+                          />
                         )}
                       />
                       {form.formState.errors.items?.[idx]?.productId && (

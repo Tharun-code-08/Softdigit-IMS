@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { MaterialRequestsPage } from './MaterialRequestsPage';
 import type { MaterialRequest } from '@/hooks/use-material-requests';
+import { pickProduct, productOptions } from '@/test/product-picker';
 
 const create = vi.fn();
 const submit = vi.fn();
@@ -74,8 +75,8 @@ describe('MaterialRequestsPage (B3.3a)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New request' }));
     const form = screen.getByTestId('material-request-form');
     expect(within(form).getByLabelText('Shop')).toHaveValue('shop-1');
-    expect(within(within(form).getByLabelText('Line 1 product')).queryByText(/^TEE · Tee$/)).toBeNull();
-    fireEvent.change(within(form).getByLabelText('Line 1 product'), { target: { value: 'p1' } });
+    expect(productOptions(within(form).getByLabelText('Line 1 product'))).toEqual([expect.stringContaining('TEE-S — Tee (S)')]);
+    pickProduct(within(form).getByLabelText('Line 1 product'), 'TEE-S');
     fireEvent.change(within(form).getByLabelText('Line 1 quantity'), { target: { value: '24' } });
     fireEvent.change(within(form).getByLabelText('To'), { target: { value: 'TRANSFER' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
