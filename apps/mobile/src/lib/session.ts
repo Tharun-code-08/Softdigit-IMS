@@ -64,6 +64,8 @@ async function runBootstrap(): Promise<void> {
     if (status === 401 || status === 403) {
       applyAccessToken(null);
       await clearLocalSession();
+      // Nobody is signed in any more: nothing to lock (the sign-in screen opens unlocked).
+      useLockStore.getState().unlock();
     }
   }
   useAuthStore.getState().setInitialized(true);
@@ -75,13 +77,14 @@ export type PhoneSignInResult = LoginResult | { status: 'email-code'; step: Emai
 async function storeSignedInSession(payload: unknown): Promise<void> {
   const auth = extractMobileAuthPayload(payload);
   if (!auth) throw new Error('Unexpected login response');
+  // The person just proved who they are: unlock before the session appears, so the lock
+  // screen never flashes up (and asks for a fingerprint) on a fresh sign-in.
+  useLockStore.getState().unlock();
   useAuthStore.getState().setSession(auth.accessToken, auth.refreshToken, auth.user);
   useAccessStore.getState().setSignedOutReason(null);
   // The server remembers this phone after a full sign-in (number sign-ins skip the email code).
   const deviceToken = extractDeviceToken(payload);
   if (deviceToken) await setDeviceToken(deviceToken);
-  // The person just proved who they are: the app opens unlocked.
-  useLockStore.getState().unlock();
   applyAccessToken(auth.accessToken);
   await saveSession(auth.accessToken, auth.refreshToken, JSON.stringify(auth.user));
   // Device + push registration runs from useNotificationSetup once the
