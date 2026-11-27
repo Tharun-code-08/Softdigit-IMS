@@ -47,6 +47,9 @@ const renderAt = (url: string, ui: React.ReactNode = <Sidebar collapsed={false} 
 const mainNav = () => screen.getByRole('navigation', { name: 'Main navigation' });
 const navLabels = () => within(mainNav()).getAllByRole('link').map((b) => b.textContent);
 const activeLabel = () => within(mainNav()).queryAllByRole('link').find((b) => b.getAttribute('aria-current') === 'page')?.textContent ?? null;
+const appNav = (title: string) => screen.getByRole('navigation', { name: `${title} navigation` });
+const appNavLabels = (title: string) => within(appNav(title)).getAllByRole('link').map((b) => b.textContent);
+const appNavActive = (title: string) => within(appNav(title)).queryAllByRole('link').find((b) => b.getAttribute('aria-current') === 'page')?.textContent ?? null;
 
 describe('simple sidebar', () => {
   beforeEach(() => {
@@ -103,7 +106,6 @@ describe('simple sidebar', () => {
     ['/reports/enterprise', 'Reports'],
     ['/tools', 'More tools'],
     ['/tools?section=buying', 'Buying'],
-    ['/accounting/journals', 'More tools'],
   ])('marks the entry for %s as %s', (url, label) => {
     renderAt(url);
     expect(activeLabel()).toBe(label);
@@ -227,8 +229,63 @@ describe('group landing pages', () => {
   });
 });
 
+describe('app sidebars', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    state.role = 'OWNER';
+    state.permissions = [];
+    state.config = config(MODULE_BY_SEGMENT_VALUES);
+    useLauncherStore.setState({ open: false });
+  });
+
+  const withLauncher = <><ApplicationLauncher /><Sidebar collapsed={false} onCollapsedChange={vi.fn()} /></>;
+  const pick = (app: string) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Open application launcher' }));
+    fireEvent.click(within(screen.getByTestId('app-launcher')).getByText(app));
+  };
+
+  it('shows an Accounting page with the Accounting sections, not the Inventory entries', () => {
+    renderAt('/accounting');
+    expect(screen.queryByRole('navigation', { name: 'Main navigation' })).not.toBeInTheDocument();
+    expect(appNavLabels('Accounting')).toEqual(['Overview', 'Receivables', 'Payables', 'Setup']);
+    expect(appNavActive('Accounting')).toBe('Overview');
+    expect(screen.getByTestId('sidebar-app-switch')).toHaveTextContent('Accounting');
+  });
+
+  it('switches the sidebar to the app picked in the launcher', () => {
+    renderAt('/dashboard', withLauncher);
+    expect(navLabels()).toContain('Stock');
+    pick('Compliance');
+    expect(screen.getByTestId('where')).toHaveTextContent('/compliance');
+    expect(appNavLabels('Compliance')).toContain('GST');
+    pick('Inventory');
+    expect(navLabels()).toEqual(['Home', 'Products', 'Stock', 'Buying', 'Selling', 'People', 'Reports', 'More tools']);
+  });
+
+  it('keeps the picked app on a page two apps share: Invoices stays under Accounting when opened from it', () => {
+    renderAt('/dashboard', withLauncher);
+    pick('Accounting');
+    fireEvent.click(within(appNav('Accounting')).getByRole('link', { name: 'Receivables' }));
+    expect(screen.getByTestId('where')).toHaveTextContent('/invoices');
+    expect(appNavActive('Accounting')).toBe('Receivables');
+  });
+
+  it("keeps Invoices under Inventory's Selling in a new tab", () => {
+    renderAt('/invoices');
+    expect(activeLabel()).toBe('Selling');
+  });
+
+  it('keeps the sidebar on Settings and Help, which belong to no app', () => {
+    renderAt('/dashboard', withLauncher);
+    pick('Accounting');
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }));
+    expect(appNavLabels('Accounting')).toContain('Receivables');
+  });
+});
+
 describe('application launcher', () => {
   beforeEach(() => {
+    sessionStorage.clear();
     state.role = 'OWNER';
     state.permissions = [];
     state.config = config(['dashboard', 'products', 'warehouse', 'customers', 'invoices', 'payments', 'supplier-bills', 'eway-bills', 'settings', 'reports', 'sales']);
@@ -236,11 +293,11 @@ describe('application launcher', () => {
   });
 
   it('opens from the header with one tile per app and the current one marked', () => {
-    renderAt('/eway-bills', <ApplicationLauncher />);
+    renderAt('/accounting', <ApplicationLauncher />);
     fireEvent.click(screen.getByRole('button', { name: 'Open application launcher' }));
     const tiles = within(screen.getByTestId('app-launcher')).getAllByRole('button');
     expect(tiles.map((t) => t.querySelector('strong')?.textContent)).toEqual(['Inventory', 'Accounting', 'Compliance', 'Admin']);
-    expect(tiles[2]).toHaveAttribute('aria-current', 'true');
+    expect(tiles[1]).toHaveAttribute('aria-current', 'true');
   });
 
   it('keeps Admin out of the launcher for users who are not org admins', () => {

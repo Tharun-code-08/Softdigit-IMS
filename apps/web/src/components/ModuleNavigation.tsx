@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Lock } from '@/components/ui/icons';
 import { useMeConfig } from '@/hooks/use-me-config';
 import { activeLinkIn } from '@/lib/apps/resolve';
-import { useActiveApp } from '@/lib/apps/use-active-app';
+import { useSidebarApp } from '@/lib/apps/sidebar-app';
 import { activeEntryIn, groupForPath, isNavGroupId, resolveGroup } from '@/lib/simple-navigation';
 import { useAuthStore } from '@/store/authStore';
 
@@ -11,13 +11,14 @@ import { useAuthStore } from '@/store/authStore';
  * The second header row.
  * - On a page of the Stock, Buying, Selling or People group: that group's pages as tabs.
  * - Home and Products show no tabs: Products holds product work only, stock work lives under Stock.
- * - Other pages (Reports, Accounting, Compliance, Admin) keep the tabs of their app section.
+ * - Other pages (Reports, Accounting, Compliance, Admin) keep the tabs of their app section,
+ *   and so does any page while the Accounting, Compliance or Admin sidebar is showing.
  */
 export function ModuleNavigation() {
   const location = useLocation();
   const user = useAuthStore(s => s.user);
   const meConfig = useMeConfig();
-  const { app } = useActiveApp();
+  const { app } = useSidebarApp();
   const activeRef = useRef<HTMLAnchorElement | null>(null);
   // The tab row scrolls sideways on narrow screens: keep the current page's tab in view.
   useEffect(() => {
@@ -25,7 +26,9 @@ export function ModuleNavigation() {
   }, [location.pathname]);
 
   const section = new URLSearchParams(location.search).get('section');
-  const groupId = location.pathname === '/tools' ? (isNavGroupId(section) ? section : null) : groupForPath(location.pathname);
+  // Inventory's groups give the tabs while its sidebar is showing; another app's sidebar shows its own section's tabs.
+  const inInventory = !app || app.id === 'inventory';
+  const groupId = !inInventory ? null : location.pathname === '/tools' ? (isNavGroupId(section) ? section : null) : groupForPath(location.pathname);
   if (groupId) {
     const group = resolveGroup(groupId, user, meConfig);
     if (!group) return null;
