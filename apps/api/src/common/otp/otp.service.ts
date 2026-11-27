@@ -5,6 +5,8 @@ import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext } from '../tenant/tenant-context';
 import { DummyOtpProvider } from './dummy-otp.provider';
+import { AWS_SMS_ENV, SMS_PURPOSES, readAwsSmsConfig } from './aws-sms-config';
+import { AwsSmsOtpProvider, SmsSendError } from './aws-sms-otp.provider';
 import type { OtpProvider } from './otp-provider';
 import { maskPhone } from './phone';
 
@@ -36,6 +38,16 @@ const sha256 = (value: string) => createHash('sha256').update(value).digest('hex
 /** Provider name on a sign-in placeholder for a number no account uses: nothing sent, never verifies. */
 export const PLACEHOLDER_PROVIDER = 'none';
 const EXPIRED = 'This code has expired. Request a new one.';
+const NOT_SENT = 'We couldn’t send the code. Try again in a moment, or sign in another way.';
+
+/** Every setting the AWS provider reads, collected from ConfigService. */
+function awsSmsEnv(config: ConfigService): Record<string, unknown> {
+  const names = [
+    AWS_SMS_ENV.region, AWS_SMS_ENV.accessKeyId, AWS_SMS_ENV.secretAccessKey, AWS_SMS_ENV.senderId, AWS_SMS_ENV.entityId, AWS_SMS_ENV.configurationSet,
+    ...SMS_PURPOSES.flatMap((p) => [AWS_SMS_ENV.templateId(p), AWS_SMS_ENV.text(p)]),
+  ];
+  return Object.fromEntries(names.map((n) => [n, config.get<string>(n)]));
+}
 
 /**
  * Phone verification codes, independent of who delivers them. Each challenge is bound
@@ -57,10 +69,34 @@ export class OtpService {
     // The kill switch turns every text-message code off at once (sign-in, adding a number, the trial).
     const disabled = String(config.get('OTP_SMS_DISABLED') ?? '').trim().toLowerCase() === 'true';
     // Unknown or unset: no provider, so phone verification (and the trial) is unavailable.
-    this.provider = !disabled && name === 'dummy' && nodeEnv !== 'production' ? new DummyOtpProvider(nodeEnv, config.get<string>('OTP_DUMMY_CODE')) : null;
+    this.provider = disabled ? null : this.chooseProvider(name, nodeEnv, config);
     this.dummyCode = config.get<string>('OTP_DUMMY_CODE');
     const cap = Number(config.get('OTP_DAILY_SMS_CAP'));
     this.dailyCap = Number.isInteger(cap) && cap >= 0 ? cap : DEFAULT_DAILY_SMS_CAP;
+  }
+
+  private chooseProvider(name: string | undefined, nodeEnv: string | undefined, config: ConfigService): OtpProvider | null {
+    if (name === 'dummy') return nodeEnv !== 'production' ? new DummyOtpProvider(nodeEnv, config.get<string>('OTP_DUMMY_CODE')) : null;
+    if (name === 'aws-sms') {
+      const { config: sms, problems } = readAwsSmsConfig(awsSmsEnv(config));
+      // Production refuses to start with these problems (env validation); elsewhere codes stay off.
+      if (!sms) {
+        this.logger.warn(`Text-message codes are off: ${problems.join('; ')}`);
+        return null;
+      }
+      return new AwsSmsOtpProvider(sms, config.get<string>('JWT_SECRET') ?? '');
+    }
+    return null;
+  }
+
+  /** Sends through the provider; a send that fails is a plain "try again", and nothing is stored. */
+  private async deliver(provider: OtpProvider, phoneE164: string, purpose: PhoneVerificationPurpose) {
+    try {
+      return await provider.send(phoneE164, purpose);
+    } catch (error) {
+      if (error instanceof SmsSendError) throw new ServiceUnavailableException(NOT_SENT);
+      throw error;
+    }
   }
 
   /** All codes sent in the last 24 hours, whatever their purpose, stay under the daily cap. */
@@ -123,7 +159,7 @@ export class OtpService {
           data: { expiresAt: new Date(now) },
         });
       }
-      const sent = placeholder ? {} : await provider.send(args.phoneE164, args.purpose);
+      const sent = placeholder ? {} : await this.deliver(provider, args.phoneE164, args.purpose);
       const ticket = randomBytes(32).toString('base64url');
       const expiresAt = new Date(now + OTP_TTL_MS);
       await this.prisma.phoneVerification.create({ data: {
@@ -213,7 +249,7 @@ export class OtpService {
       await this.assertDailyCap(now);
       // A new code replaces any earlier one for this user and purpose.
       await this.prisma.phoneVerification.updateMany({ where: { userId, purpose, verifiedAt: null, expiresAt: { gt: new Date(now) } }, data: { expiresAt: new Date(now) } });
-      const sent = await provider.send(phoneE164, purpose);
+      const sent = await this.deliver(provider, phoneE164, purpose);
       const expiresAt = new Date(now + OTP_TTL_MS);
       await this.prisma.phoneVerification.create({ data: {
         userId, phoneE164, purpose, provider: provider.name, codeHash: sent.codeHash ?? null, providerRef: sent.providerRef ?? null, expiresAt,

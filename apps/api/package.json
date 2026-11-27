@@ -20,6 +20,7 @@
     "verify:inventory": "ts-node --transpile-only scripts/verify-inventory.ts",
     "config:preflight": "ts-node --transpile-only -r tsconfig-paths/register scripts/config-preflight.ts",
     "vault:rewrap": "ts-node --transpile-only -r tsconfig-paths/register scripts/vault-rewrap.ts",
+    "otp:test-send": "ts-node --transpile-only -r tsconfig-paths/register scripts/otp-test-send.ts",
     "products:tenant-check": "ts-node --transpile-only -r tsconfig-paths/register scripts/products-tenant-check.ts",
     "test": "jest --config ./jest.config.js",
     "test:watch": "jest --config ./jest.config.js --watch",
@@ -34,6 +35,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.8.0",
+    "@aws-sdk/client-pinpoint-sms-voice-v2": "^3.1172.0",
     "@aws-sdk/client-s3": "^3.1172.0",
     "@aws-sdk/s3-request-presigner": "^3.1172.0",
     "@nestjs/bullmq": "^12.0.2",

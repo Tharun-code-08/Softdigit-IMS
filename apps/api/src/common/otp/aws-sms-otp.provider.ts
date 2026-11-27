@@ -1,0 +1,76 @@
+import { Logger } from '@nestjs/common';
+import { PinpointSMSVoiceV2Client, SendTextMessageCommand } from '@aws-sdk/client-pinpoint-sms-voice-v2';
+import type { PhoneVerificationPurpose } from '@prisma/client';
+import { createHash, createHmac, randomInt, timingSafeEqual } from 'crypto';
+import { smsText, type AwsSmsConfig, type SmsPurpose } from './aws-sms-config';
+import type { OtpProvider } from './otp-provider';
+import { maskPhone } from './phone';
+
+/** The smallest piece of the AWS client this provider uses (a stand-in is passed in tests). */
+export type SmsSender = Pick<PinpointSMSVoiceV2Client, 'send'>;
+
+/** A send that did not go out: the caller tells the person to try again or sign in another way. */
+export class SmsSendError extends Error {
+  constructor(readonly reason: string) {
+    super(`Text message not sent: ${reason}`);
+  }
+}
+
+/**
+ * Text-message codes through AWS End User Messaging SMS (mobile roadmap A7). The code is made
+ * here, sent once, and only a keyed hash is kept (HMAC with a key derived from the server's
+ * JWT secret): a plain hash of a 6-digit code could be reversed instantly by anyone able to read
+ * the table while the code is live. Every message names the DLT entity and the purpose's
+ * template, and uses that template's registered text with only the code filled in.
+ */
+export class AwsSmsOtpProvider implements OtpProvider {
+  readonly name = 'aws-sms';
+  private readonly logger = new Logger('AwsSmsOtpProvider');
+  private readonly hashKey: Buffer;
+
+  constructor(
+    private readonly config: AwsSmsConfig,
+    hashSecret: string,
+    private readonly client: SmsSender = new PinpointSMSVoiceV2Client({
+      region: config.region,
+      credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+    }),
+  ) {
+    if (!hashSecret) throw new Error('The text-message provider needs JWT_SECRET to protect stored codes.');
+    this.hashKey = createHash('sha256').update(`otp-code:${hashSecret}`).digest();
+  }
+
+  private hash(code: string): string {
+    return createHmac('sha256', this.hashKey).update(code).digest('hex');
+  }
+
+  async send(phoneE164: string, purpose: PhoneVerificationPurpose, options: { dryRun?: boolean } = {}) {
+    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    const template = this.config.templates[purpose as SmsPurpose];
+    if (!template) throw new SmsSendError(`no template for ${purpose}`);
+    try {
+      const result = await this.client.send(new SendTextMessageCommand({
+        DestinationPhoneNumber: phoneE164,
+        OriginationIdentity: this.config.senderId,
+        MessageBody: smsText(this.config, purpose as SmsPurpose, code),
+        MessageType: 'TRANSACTIONAL',
+        DestinationCountryParameters: { IN_ENTITY_ID: this.config.entityId, IN_TEMPLATE_ID: template.templateId },
+        ...(this.config.configurationSet ? { ConfigurationSetName: this.config.configurationSet } : {}),
+        ...(options.dryRun ? { DryRun: true } : {}),
+      }));
+      this.logger.log(`${purpose} code sent to ${maskPhone(phoneE164)} (message ${result.MessageId ?? 'unknown'}${options.dryRun ? ', dry run' : ''})`);
+    } catch (error) {
+      const reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      this.logger.error(`${purpose} code to ${maskPhone(phoneE164)} not sent: ${reason}`);
+      throw new SmsSendError(reason);
+    }
+    return { codeHash: this.hash(code) };
+  }
+
+  async verify(challenge: { codeHash: string | null }, code: string) {
+    if (!challenge.codeHash || !/^\d{6}$/.test(code)) return false;
+    const a = Buffer.from(this.hash(code));
+    const b = Buffer.from(challenge.codeHash);
+    return a.length === b.length && timingSafeEqual(a, b);
+  }
+}
