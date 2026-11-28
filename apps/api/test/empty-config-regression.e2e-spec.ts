@@ -57,9 +57,13 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown | ((row: Record<stri
   { field: 'totalCess', value: '0', on: (row) => 'totalCgst' in row },
   // Sales documents record a place of supply (#444). Null when it is the seller's own state.
   { field: 'placeOfSupply', value: null, on: (row) => 'totalCgst' in row },
+  // Documents record whether their prices include GST (MRP pricing, #643). False for a company that
+  // keeps prices before GST, as every company existing before #643 does (migration 20270203000000).
+  { field: 'pricesIncludeTax', value: false, on: () => true },
   // Products report the GST rate that applies and where it came from (#440, HSN rates).
   // With no HSN rates configured, that is the product's own rate.
-  { field: 'effectiveGstRate', value: '0', on: (row) => 'productCode' in row && row.gstRate === 0 },
+  // The rate that applies is the product's own here (no HSN rate); #643 made that a suggested rate (below).
+  { field: 'effectiveGstRate', value: (row) => String(row.gstRate), on: (row) => 'productCode' in row },
   { field: 'effectiveCessRate', value: '0', on: (row) => 'productCode' in row },
   { field: 'effectiveCessPerUnit', value: '0', on: (row) => 'productCode' in row },
   { field: 'gstRateSource', value: 'PRODUCT', on: (row) => 'productCode' in row },
@@ -235,6 +239,11 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown | ((row: Record<stri
  * field changing anywhere else still fails the suite.
  */
 const CHANGED_SINCE_BASELINE: { field: string; now: unknown; was: unknown; on: (row: Record<string, unknown>) => boolean }[] = [
+  // A product created without a GST rate gets one suggested from its category and name (#643); the
+  // fixture's "E2E Widget" in category "e2e" matches no rule, so it gets the standard 18% (was 0).
+  // Documents show it as a string on their nested product.
+  { field: 'gstRate', now: 18, was: 0, on: (row) => 'productCode' in row },
+  { field: 'gstRate', now: '18', was: '0', on: (row) => 'productCode' in row },
   // Documents carry the tenant's base currency (INR) instead of the column's
   // USD default (#401, accounting roadmap slice 0.4).
   {

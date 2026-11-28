@@ -3,7 +3,7 @@ import { ProductsService } from './products.service';
 
 /**
  * GST by category: new products get the suggested rate unless the client sends
- * one, a category/name change re-suggests it, and the bulk action overwrites
+ * one, an edit changes the rate only when it sends one, and the bulk action overwrites
  * the company's catalogue (dry run reports only).
  */
 
@@ -127,16 +127,12 @@ describe('ProductsService GST by category', () => {
   });
 
   describe('update', () => {
-    it('re-suggests the rate when the category changes without a rate', async () => {
+    it('keeps the saved rate when the category or name changes without a rate', async () => {
       const { service, tx } = makeHarness();
       await service.update(makeUser(), 'prod-1', { category: 'Fruits & Vegetables' } as never);
-      expect(Number(tx.product.update.mock.calls[0][0].data.gstRate)).toBe(0);
-    });
-
-    it('re-suggests the rate when the name changes without a rate', async () => {
-      const { service, tx } = makeHarness();
       await service.update(makeUser(), 'prod-1', { description: 'Sugar 1kg' } as never);
-      expect(Number(tx.product.update.mock.calls[0][0].data.gstRate)).toBe(5);
+      expect(tx.product.update.mock.calls[0][0].data.gstRate).toBeUndefined();
+      expect(tx.product.update.mock.calls[1][0].data.gstRate).toBeUndefined();
     });
 
     it('keeps an explicit rate even when the category changes', async () => {
