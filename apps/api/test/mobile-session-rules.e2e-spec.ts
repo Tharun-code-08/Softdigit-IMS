@@ -1,3 +1,4 @@
+import { DEFAULT_REFRESH_EXPIRES, webSessionTtlMs } from '../src/common/auth/session-cookie';
 import { randomUUID } from 'crypto';
 import type { INestApplication } from '@nestjs/common';
 import { BillingCycle, OnboardingStage, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
@@ -115,19 +116,38 @@ describe('Mobile session rules (e2e)', () => {
     await refresh(auth.refreshToken, headers).expect(401);
   });
 
-  it('the workspace idle timeout does not sign the phone app out, but still signs the old app out', async () => {
+  /** The workspace's idle limit (Security > Sessions); off by default since #662. */
+  const setIdleLimit = async (hours: number | null) => {
+    const companyId = created[0];
+    if (hours === null) await prisma.companySetting.deleteMany({ where: { companyId, key: 'security.idleTimeoutHours' } });
+    else await prisma.companySetting.upsert({ where: { companyId_key: { companyId, key: 'security.idleTimeoutHours' } }, create: { companyId, key: 'security.idleTimeoutHours', value: String(hours) }, update: { value: String(hours) } });
+  };
+
+  it('a workspace idle limit does not sign the phone app out (its lock protects it), but signs the old app out', async () => {
     if (!E2E_DB_ENABLED) return;
-    const headers = appHeaders('device-aaaa-0005');
-    const phone = body(await login(headers).expect(201));
-    const old = body(await login().expect(201));
-    const longAgo = new Date(Date.now() - 13 * 3600_000); // default idle timeout: 12 hours
-    await prisma.session.updateMany({ where: { id: { in: [sidOf(phone.refreshToken), sidOf(old.refreshToken)] } }, data: { lastSeenAt: longAgo } });
-    await refresh(phone.refreshToken, headers).expect(201);
-    const refused = await refresh(old.refreshToken).expect(401);
-    expect(JSON.stringify(refused.body)).toContain('without activity');
+    await setIdleLimit(12);
+    try {
+      const headers = appHeaders('device-aaaa-0005');
+      const phone = body(await login(headers).expect(201));
+      const old = body(await login().expect(201));
+      const longAgo = new Date(Date.now() - 13 * 3600_000);
+      await prisma.session.updateMany({ where: { id: { in: [sidOf(phone.refreshToken), sidOf(old.refreshToken)] } }, data: { lastSeenAt: longAgo } });
+      await refresh(phone.refreshToken, headers).expect(201);
+      const refused = await refresh(old.refreshToken).expect(401);
+      expect(JSON.stringify(refused.body)).toContain('without activity');
+    } finally {
+      await setIdleLimit(null);
+    }
   });
 
-  it('a phone app that cannot lock (X-App-Lock: off) is signed out by the idle timeout; with the lock on it is not', async () => {
+  it('without a workspace limit, the old app stays signed in (sessions last until logout)', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const old = body(await login().expect(201));
+    await prisma.session.update({ where: { id: sidOf(old.refreshToken) }, data: { lastSeenAt: new Date(Date.now() - 30 * DAY) } });
+    await refresh(old.refreshToken).expect(201);
+  });
+
+  it('a phone app that cannot lock (X-App-Lock: off) is signed out after 12 hours without use even with no workspace limit; with the lock on it is not', async () => {
     if (!E2E_DB_ENABLED) return;
     const headers = appHeaders('device-aaaa-0012');
     const unlocked = body(await login(headers).expect(201));
@@ -135,8 +155,23 @@ describe('Mobile session rules (e2e)', () => {
     const longAgo = new Date(Date.now() - 13 * 3600_000);
     await prisma.session.updateMany({ where: { id: { in: [sidOf(unlocked.refreshToken), sidOf(locked.refreshToken)] } }, data: { lastSeenAt: longAgo } });
     const refused = await refresh(unlocked.refreshToken, { ...headers, 'X-App-Lock': 'off' }).expect(401);
-    expect(JSON.stringify(refused.body)).toContain('without activity');
+    expect(JSON.stringify(refused.body)).toContain('12 hours without activity');
     await refresh(locked.refreshToken, appHeaders('device-bbbb-0012', { 'X-App-Lock': 'on' })).expect(201);
+  });
+
+  it('a phone app that cannot lock follows a longer workspace limit when one is set', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await setIdleLimit(24);
+    try {
+      const headers = appHeaders('device-aaaa-0013');
+      const unlocked = body(await login(headers).expect(201));
+      await prisma.session.update({ where: { id: sidOf(unlocked.refreshToken) }, data: { lastSeenAt: new Date(Date.now() - 13 * 3600_000) } });
+      const refreshed = body(await refresh(unlocked.refreshToken, { ...headers, 'X-App-Lock': 'off' }).expect(201));
+      await prisma.session.update({ where: { id: sidOf(refreshed.refreshToken) }, data: { lastSeenAt: new Date(Date.now() - 25 * 3600_000) } });
+      expect(JSON.stringify((await refresh(refreshed.refreshToken, { ...headers, 'X-App-Lock': 'off' }).expect(401)).body)).toContain('24 hours without activity');
+    } finally {
+      await setIdleLimit(null);
+    }
   });
 
   it('signing in again on the same phone ends that phone’s old session only', async () => {
@@ -160,14 +195,16 @@ describe('Mobile session rules (e2e)', () => {
     expect((await sessionOf(b.refreshToken)).revokedAt).not.toBeNull();
   });
 
-  it('the installed app and the desktop app (no X-Client) keep a fixed 7-day session', async () => {
+  it('the installed app and the desktop app (no X-Client) keep the browser session rule: it slides on each refresh (#662)', async () => {
     if (!E2E_DB_ENABLED) return;
+    const ttl = webSessionTtlMs(process.env.JWT_REFRESH_EXPIRES ?? DEFAULT_REFRESH_EXPIRES);
     const auth = body(await login({}, { deviceName: 'Office PC' }).expect(201));
     const session = await sessionOf(auth.refreshToken);
     expect(session).toMatchObject({ client: null, deviceId: null, deviceName: 'Office PC' });
-    near(session.expiresAt!.getTime(), Date.now() + 7 * DAY);
+    near(session.expiresAt!.getTime(), Date.now() + ttl);
+    await prisma.session.update({ where: { id: session.id }, data: { expiresAt: new Date(Date.now() + DAY) } });
     const refreshed = body(await refresh(auth.refreshToken).expect(201));
-    expect((await sessionOf(refreshed.refreshToken)).expiresAt!.getTime()).toBe(session.expiresAt!.getTime());
+    near((await sessionOf(refreshed.refreshToken)).expiresAt!.getTime(), Date.now() + ttl);
   });
 
   it('the app headers are ignored on a browser request', async () => {

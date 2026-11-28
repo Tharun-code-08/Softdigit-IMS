@@ -24,6 +24,7 @@ import {
 } from '../../common/auth/app-session';
 import { DEFAULT_REFRESH_EXPIRES, webSessionTtlMs } from '../../common/auth/session-cookie';
 import {
+  idleTimeoutHoursFor,
   IDLE_TIMEOUT_KEY,
   MAX_SESSIONS_KEY,
   inactiveMs,
@@ -572,11 +573,12 @@ export class AuthService {
     const idleFor = inactiveMs(session.lastSeenAt, ctx.idleMs);
     // The phone app locks itself after time away instead of being signed out; its session
     // still ends after MOBILE_REFRESH_EXPIRES without use (the sliding expiry above). When it
-    // cannot lock (lock off, no screen lock: X-App-Lock: off) the idle timeout applies as on the web.
-    const idleRuleApplies = !isApp || ctx.appLockOff === true;
-    if (idleRuleApplies && policy.idleTimeoutHours > 0 && idleFor > policy.idleTimeoutHours * 3600_000) {
+    // cannot lock (lock off, no screen lock: X-App-Lock: off) it has an idle limit: the workspace's,
+    // or 12 hours when the workspace sets none (idleTimeoutHoursFor).
+    const idleHours = idleTimeoutHoursFor(policy, { phoneApp: isApp, appLockOff: ctx.appLockOff === true });
+    if (idleHours > 0 && idleFor > idleHours * 3600_000) {
       await this.prisma.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
-      throw new UnauthorizedException(`Signed out after ${policy.idleTimeoutHours} hours without activity. Please sign in again.`);
+      throw new UnauthorizedException(`Signed out after ${idleHours} hours without activity. Please sign in again.`);
     }
 
     // Issue the new secret BEFORE rotating, then atomic compare-and-swap on the
