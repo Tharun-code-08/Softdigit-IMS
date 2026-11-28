@@ -56,6 +56,8 @@ export type AiConversationResult = {
   toolErrorCount: number;
   toolRounds: number;
   stopReason: string | null;
+  /** The model that answered, when it is not the one asked for (a backup provider took the turn). */
+  model?: string;
 };
 
 export interface AiProvider {
