@@ -5,8 +5,9 @@ import { router, type Href } from 'expo-router';
 import { Button, Input, Muted, Screen, Title, colors } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
 import { CodeInput } from '@/components/CodeInput';
+import { GoogleButton, GoogleTermsNote } from '@/components/GoogleButton';
 import { getWebOrigin } from '@/api/client';
-import { signupStart, signupStartPhone, signupVerifyEmail, signupVerifyPhone, type SignupPhoneSent, type SignupStarted } from '@/lib/session';
+import { getSignInOptions, signupStart, signupStartPhone, signupVerifyEmail, signupVerifyPhone, type SignupPhoneSent, type SignupStarted } from '@/lib/session';
 import { codeIsSpent, codeProblem, phoneErrorMessage, phoneProblem, resendWait, tenDigits } from '@/lib/auth/phone-sign-in-rules';
 import { emailProblem, nameProblem } from '@/lib/welcome-rules';
 import { extractApiError } from '@/lib/envelope';
@@ -42,6 +43,12 @@ export default function CreateAccountScreen() {
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
   const verifying = useRef(false);
+  const [googleOn, setGoogleOn] = useState(false);
+  const [googleError, setGoogleError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void getSignInOptions().then((o) => setGoogleOn(o.google)).catch(() => setGoogleOn(false));
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -167,7 +174,20 @@ export default function CreateAccountScreen() {
           {step === 'details' ? (
             <>
               <Title style={styles.center}>Create your account</Title>
-              <Muted style={[styles.center, styles.gap]}>Your name and email first. Next we’ll confirm your email and your mobile number.</Muted>
+              {googleOn ? (
+                <>
+                  <GoogleButton purpose="signup" onError={setGoogleError} />
+                  {googleError ? (
+                    <Text style={[styles.checkText, styles.center, { color: colors.dangerSolid, marginTop: spacing.sm }]} accessibilityRole="alert">
+                      {googleError}
+                    </Text>
+                  ) : null}
+                  <GoogleTermsNote />
+                  <Muted style={[styles.center, styles.gap]}>Or create one with your email: name and email first, then we’ll confirm your email and your mobile number.</Muted>
+                </>
+              ) : (
+                <Muted style={[styles.center, styles.gap]}>Your name and email first. Next we’ll confirm your email and your mobile number.</Muted>
+              )}
               <Input testID="create-name" label="Your name" placeholder="Asha Rao" autoComplete="name" textContentType="name" value={name} onChangeText={setName} maxLength={100} />
               <Input
                 testID="create-email"
